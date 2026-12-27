@@ -202,11 +202,19 @@ def scale_bar(ax, um_per_px, w, h=None):
     """Calibrated scale bar, bottom right.  um_per_px is the pixel size of the DISPLAYED array (after down-sampling);
     w, h are its width and height in pixels.  Bar length = largest round value up to 30 % of the image width."""
     h = w if h is None else h
-    if not np.isfinite(um_per_px): return
-    c = [v for v in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000) if v <= 0.3 * w * um_per_px]
-    if not c: return
-    L = max(c); px = L / um_per_px
-    ax.plot([w - 8 - px, w - 8], [h - 10, h - 10], color="w", lw=2, solid_capstyle="butt"); ax.text(w - 8 - px / 2, h - 16, f"{L} \u00b5m", color="w", ha="center", va="bottom", fontsize=6)
+    from matplotlib.patheffects import withStroke
+    from lmproc.qc.guards import bar_length
+    line = [withStroke(linewidth=1.5, foreground="k")]      # dark, round white letters and bar: to be seen on a bright image
+    try:
+        if not (np.isfinite(um_per_px) and um_per_px > 0): raise ValueError
+        L = bar_length(w * um_per_px); px = L / um_per_px
+    except ValueError:                              # no usable pixel size: avg-thumbnails has said which image, and why
+        ax.text(0.98, 0.03, "no scale bar", color="w", ha="right", va="bottom", fontsize=6, transform=ax.transAxes, path_effects=line); return
+    ax.plot([w - 8 - px, w - 8], [h - 10, h - 10], color="w", lw=2, solid_capstyle="butt", path_effects=[withStroke(linewidth=3, foreground="k")])
+    t = ax.text(w - 8 - px / 2, h - 16, f"{L:g} \u00b5m", color="w", ha="center", va="bottom", fontsize=6, path_effects=line)
+    ax.set_xlim(-0.5, w - 0.5); ax.set_ylim(h - 0.5, -0.5); ax.apply_aspect()
+    over = t.get_window_extent().transformed(ax.transData.inverted()).x1 - (w - 1.5)      # a label that is wider than its bar can
+    if over > 0: t.set_x(t.get_position()[0] - over)                                       # reach over the edge: moved to the left
 
 def build(session, family, label, is_ref=False):
     global D

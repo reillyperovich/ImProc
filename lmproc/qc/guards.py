@@ -42,6 +42,40 @@ def refuse_inside_repository(folders: dict) -> None:
                           "choose a folder outside it")
 
 
+def pixel_size_for_bar(tif: str, stated) -> float:
+    """The pixel size in um that a scale bar of this image may be drawn with. `stated`: pixel_size_um_xyz of table 01
+    ('x;y;z') or its first value. ValueError, with the reason, when there is none, when the pixels are not square within
+    1 % (a bar would be right in one direction only), or when the table and the OME-TIFF differ by more than 1 %."""
+    import math
+    import tifffile
+    from lmproc.verify import ome_xml_facts
+    part = [] if stated is None else [p.strip() for p in str(stated).split(";")]
+    num = [None if p.lower() in ("", "nan", "none") else float(p) for p in part[:2]]
+    x, y = (num + [None, None])[:2]
+    with tifffile.TiffFile(tif) as tf:
+        xml = tf.ome_metadata
+    size = ome_xml_facts(xml)["physical_um"] if xml else {}
+    fx, fy = size.get("x"), size.get("y")
+    for ax, a, b in (("X", x, fx), ("Y", y, fy)):
+        if a is not None and b is not None and not math.isclose(a, b, rel_tol=0.01):
+            raise ValueError(f"table 01 gives the pixel size {ax} {a:g} um, the OME-TIFF {b:g} um")
+    x, y = fx if x is None else x, fy if y is None else y
+    if x is None or not math.isfinite(x) or x <= 0:
+        raise ValueError(f"no usable pixel size ({stated})")
+    if y is not None and not math.isclose(x, y, rel_tol=0.01):
+        raise ValueError(f"the pixels are not square ({x:g} x {y:g} um)")
+    return x
+
+
+def bar_length(width_um: float):
+    """The largest round length (um) up to 30 % of the width of the picture; ValueError when none fits."""
+    fit = [v for v in (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000,
+                       50000) if v <= 0.3 * width_um]
+    if not fit or fit[-1] < 0.1 * width_um:
+        raise ValueError(f"no round length suits a picture {width_um:g} um wide")
+    return fit[-1]
+
+
 def intensity_hard_checks(intensity_dir: str):
     """Result of the hard checks of intensity-report for the tables in intensity_dir.
 

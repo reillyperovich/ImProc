@@ -51,7 +51,7 @@ TABLES = {
         columns=[
             ("item_id", ALL_STEPS, "unique identifier of the catalogue item (any text without ';')"),
             ("ome_tiff_relpath", ("dup-hash",), "path of the OME-TIFF relative to --root of dup-hash; empty when not converted"),
-            ("pixel_size_um_xyz", ("review-select", "avg-thumbnails"), "pixel size in um, 'x;y;z' (the first value is used)"),
+            ("pixel_size_um_xyz", ("review-select", "avg-thumbnails"), "pixel size in um, 'x;y;z' (x and y are compared with the OME-TIFF; an image whose pixels are not square gets no scale bar)"),
             ("raw_rel", ("intensity-metrics",), "raw source file of the item (used to document output-name collisions)"),
         ]),
     T03: dict(

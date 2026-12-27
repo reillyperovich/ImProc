@@ -415,8 +415,8 @@ class TestThumbnailsOfAnotherImage(Base):
         t01 = os.path.join(self.qc, "01_sheet_catalogue_reconciliation.csv")
         t = pd.read_csv(t01, dtype=str, keep_default_na=False)
         at = t.item_id == "IT-02"
-        x, _, rest = t.loc[at, "pixel_size_um_xyz"].iloc[0].partition(";")
-        t.loc[at, "pixel_size_um_xyz"] = f"{float(x) * 2:g};{rest}"
+        x, y, z = t.loc[at, "pixel_size_um_xyz"].iloc[0].split(";")
+        t.loc[at, "pixel_size_um_xyz"] = f"{float(x) * 2:g};{float(y) * 2:g};{z}"
         t.to_csv(t01, index=False)
         um = float(self.thumb("IT-02")["um_per_px"])
         self.assertEqual(self.thumbnails()[2], dict(kept, **{"IT-02": "ok"}))

@@ -73,7 +73,7 @@ Current state and roadmap: [docs/lmproc/HANDOVER.md](../docs/lmproc/HANDOVER.md)
 | Resumable | verified series and analysed series are skipped on a re-run unless `--force`; a converted series is skipped only while its OME-TIFF has the size and the SHA-256 that its `conversion.json` holds and its source files were not replaced, otherwise it is named in the log and converted again (a record of 1.2.0 or earlier, which holds no SHA-256, is accepted only against the run manifest of the run that converted it, see `docs/lmproc/WORKFLOW.md`, "Re-run"); files that would be replaced are moved to `_superseded/` |
 | Duplicates by content | identical copies are found by SHA-256 of their pixel-bearing files or decoded planes, not by name; one canonical copy is converted |
 | No invented dates | dates come from the file metadata (UTC converted to the configured time zone); an undated series is held (`hold:NODATE`) unless it can inherit from its parent acquisition or a single-date container |
-| Calibrated scale bar on every PNG | from the OME pixel size × the PNG binning factor; a PNG without a calibration has no bar and is listed with the reason |
+| Calibrated scale bar on every PNG | from the OME pixel size × the PNG binning factor; a PNG without a calibration, or too small for a bar and its label, has no bar and is listed with the reason |
 
 ## Install (once per machine)
 

@@ -92,20 +92,26 @@ def thumbnail_source(path):
 
 def run(QC):
     """Write the thumbnails; returns the log (list of dicts, one per item, status 'ok', 'cached' or 'ERROR ...')."""
+    from lmproc.qc.guards import pixel_size_for_bar
     from lmproc.qc.schema import ID_DTYPES                       # item ids are text
     OUT = os.path.join(QC, "averages", "_thumbs"); os.makedirs(OUT, exist_ok=True)
     tf = pd.read_csv(os.path.join(QC, "treatment_flags.csv"), low_memory=False, dtype=ID_DTYPES)
     ca = pd.read_csv(os.path.join(QC, "04_control_assignment.csv"), low_memory=False,
                      dtype=ID_DTYPES).set_index("item_id")
     st = pd.read_csv(os.path.join(QC, "03_acquisition_settings_per_channel.csv"), low_memory=False, dtype=ID_DTYPES)
-    px = pd.read_csv(os.path.join(QC, "01_sheet_catalogue_reconciliation.csv"), low_memory=False, dtype=ID_DTYPES).set_index("item_id").pixel_size_um_xyz.astype(str).str.split(";").str[0]
+    px = pd.read_csv(os.path.join(QC, "01_sheet_catalogue_reconciliation.csv"), low_memory=False, dtype=ID_DTYPES).set_index("item_id").pixel_size_um_xyz
     chs = {k: d.sort_values("channel")[["channel", "em_class"]].values.tolist() for k, d in st.groupby("item_id")}
     items = tf[tf.independent_observation.astype(str).str.lower().isin(["true", "1", "yes"]) & tf.item_id.isin(chs)].item_id.tolist()
-    log = []; n_gone = n_blind = 0
+    log = []; n_gone = n_blind = 0; no_bar = []
     for it in items:
         dst = os.path.join(OUT, it + ".npz"); rec = dict(item_id=it, status="ok"); t0 = time.time()
         try:
-            source = made_from(ca.tif_path.get(it), chs[it], px.get(it))
+            tif = ca.tif_path.get(it); um, why = np.nan, ""
+            if isinstance(tif, str) and os.path.exists(tif):
+                try: um = pixel_size_for_bar(tif, px.get(it))
+                except ValueError as e: why = str(e)
+            if why: no_bar.append(f"{it}: {why}"); rec["no_scale_bar"] = why
+            source = made_from(tif, chs[it], um)
             if os.path.exists(dst) and (source is None or source == thumbnail_source(dst)):
                 rec["status"] = "cached"; log.append(rec); note_kept(dst); n_gone += source is None; continue
             n_blind += not refuse_changed(ca.loc[it, "tif_path"])
@@ -113,8 +119,7 @@ def run(QC):
             small = []; f = 1
             for c in ks:
                 s_, f = area_mean(a[c], P); small.append(s_)
-            try: um = float(px.get(it)) * f                                          # pixel size of the down-sampled image
-            except Exception: um = np.nan
+            um *= f                                                                  # pixel size of the down-sampled image
             savez(dst, compressed=True, finished=[], chs=np.stack(small), ch_keys=np.array(ks), classes=np.array(cl), um_per_px=um, shape_yx=np.array(a.shape[1:]), made_from=np.array(source or ""))
         except Exception as e:
             rec["status"] = "ERROR " + type(e).__name__ + ": " + str(e)[:300]
@@ -123,6 +128,8 @@ def run(QC):
         pd.DataFrame(log).to_csv(os.path.join(OUT, "_log.csv"), index=False)
     pd.DataFrame(log).to_csv(os.path.join(OUT, "_log.csv"), index=False)
     print(len(items), "items;", pd.Series([x["status"][:20] for x in log]).value_counts().to_dict())
+    if no_bar:
+        print(f"{len(no_bar)} image(s) get no scale bar: " + "; ".join(no_bar))
     if n_gone:
         print(f"{n_gone} thumbnail(s) kept without a comparison: the OME-TIFF that table 04 names is not there")
     if n_blind:

@@ -43,6 +43,7 @@ import time
 
 import numpy as np
 import pandas as pd
+from lmproc.qc.guards import bar_length, pixel_size_for_bar
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 
 
@@ -50,6 +51,25 @@ def _fonts():
     from PIL import ImageFont
     from matplotlib import font_manager
     return (ImageFont.truetype(font_manager.findfont("DejaVu Sans"), 15), ImageFont.truetype(font_manager.findfont("DejaVu Sans"), 12))
+
+
+def _panel(im, P):
+    """The image in a P x P panel, reduced with ONE factor for both directions (the rest of the panel stays black)."""
+    from PIL import Image
+    k = P / max(im.size); out = Image.new(im.mode, (P, P))
+    out.paste(im.resize(tuple(max(1, round(n * k)) for n in im.size), Image.BOX), (0, 0)); return out
+
+
+def _scale_bar(panel, um, font) -> float:
+    """Draw a bar and its label in the lower right corner of a square panel, white with a dark line round them, and return the
+    length in um. um: per pixel of the panel. ValueError when no round length suits (guards.bar_length)."""
+    from PIL import ImageDraw
+    P = panel.size[0]; bar_um = bar_length(P * um); n = int(round(bar_um / um)); text = f"{bar_um:g} \u00b5m"
+    d = ImageDraw.Draw(panel); dark, white = (20, 20, 20), (255, 255, 255)
+    d.rectangle([P - 13 - n, P - 17, P - 12, P - 10], fill=dark); d.rectangle([P - 12 - n, P - 16, P - 13, P - 11], fill=white)
+    x = min(P - 12 - n, P - 3 - int(np.ceil(d.textlength(text, font=font))))      # a long label starts left of its bar: not cut
+    d.text((x, P - 34), text, font=font, fill=white, stroke_width=1, stroke_fill=dark)
+    return bar_um
 
 
 def render_round1(WS: str, QC: str) -> list:
@@ -80,11 +100,7 @@ def render_round1(WS: str, QC: str) -> list:
         hi = max(float(np.percentile(a, 99.9)), lo + 10 * max(sd, 1e-6), lo + 1)
         return lo, hi
     def small(a01):
-        im = Image.fromarray((np.clip(a01, 0, 1) * 255).astype(np.uint8)); return im.resize((P, P), Image.BOX)
-    def nice(x):
-        for v in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000):
-            if v >= x: return v
-        return 5000
+        im = Image.fromarray((np.clip(a01, 0, 1) * 255).astype(np.uint8)); return _panel(im, P)
     os.makedirs(os.path.join(WS, "review", "sheets"), exist_ok=True)
     log = []; strips = []
     for r in rl.itertuples():
@@ -112,15 +128,14 @@ def render_round1(WS: str, QC: str) -> list:
             for ci, k in fl:
                 x = a[int(ci)].astype(np.float32); l2, h2 = robust(x); x = np.clip((x - l2) / (h2 - l2), 0, 1)
                 for j in range(3): rgb[..., j] += x * COL[k][j]
-            p3 = Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8)).resize((P, P), Image.BOX)
+            p3 = _panel(Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8)), P)
             # scale bar on panel 1
             try:
-                um = float(r.um_per_px) * (W / P); bar_um = nice(0.2 * P * um) if 0.2 * P * um <= 5000 else 5000
-                bar_um = max(v for v in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000) if v <= 0.3 * P * um) if 0.3 * P * um >= 1 else 1
-                bpx = int(round(bar_um / um)); d1 = ImageDraw.Draw(p1); d1.rectangle([P - 12 - bpx, P - 16, P - 12, P - 11], fill=(255, 255, 255))
-                d1.text((P - 12 - bpx, P - 34), f"{bar_um} \u00b5m", font=fsm, fill=(255, 255, 255)); rec["scale_bar_um"] = bar_um
+                um = pixel_size_for_bar(r.tif_path, r.um_per_px) * max(H, W) / P      # um per pixel of the panel
+                rec["scale_bar_um"] = _scale_bar(p1, um, fsm)
             except Exception as e:              # no calibrated scale bar: the row must not stay 'ok'
                 rec["scale_bar_um"] = None; rec["status"] = f"scale bar missing: {type(e).__name__}: {str(e)[:100]}"
+                ImageDraw.Draw(p1).text((P - 90, P - 20), "no scale bar", font=fsm, fill=(255, 255, 255), stroke_width=1, stroke_fill=(20, 20, 20))
             strip = Image.new("RGB", (3 * P + 70, P + 4), (0, 0, 0)); ds = ImageDraw.Draw(strip)
             ds.text((6, 8), r.code, font=font, fill=(255, 255, 0))
             for j, pim in enumerate((p1, p2, p3)): strip.paste(pim, (70 + j * P, 2))
@@ -162,7 +177,7 @@ def render_round2(WS: str) -> list:
         lo = float(np.percentile(a, 1)); med = float(np.median(a)); below = a[a <= med]
         sd = 1.4826 * float(np.median(np.abs(below - np.median(below)))) if below.size else 0.0
         return lo, max(float(np.percentile(a, 99.9)), lo + 10 * max(sd, 1e-6), lo + 1)
-    def small(a01): return Image.fromarray((np.clip(a01, 0, 1) * 255).astype(np.uint8)).resize((P, P), Image.BOX)
+    def small(a01): return _panel(Image.fromarray((np.clip(a01, 0, 1) * 255).astype(np.uint8)), P)
     out = os.path.join(WS, "review", "sheets2"); os.makedirs(out, exist_ok=True)
     log = []; strips = []
     for r in rl.itertuples():
@@ -174,14 +189,13 @@ def render_round2(WS: str) -> list:
             for ci, k in fl:
                 x = a[int(ci)].astype(np.float32); l2, h2 = robust(x); x = np.clip((x - l2) / (h2 - l2), 0, 1)
                 for j in range(3): rgb[..., j] += x * COL[k][j]
-            p3 = Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8)).resize((P, P), Image.BOX)
+            p3 = _panel(Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8)), P)
             try:
-                um = float(r.um_per_px) * (W / P)
-                bar_um = max([v for v in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000) if v <= 0.3 * P * um] or [1])
-                bpx = int(round(bar_um / um)); d1 = ImageDraw.Draw(p1); d1.rectangle([P - 12 - bpx, P - 16, P - 12, P - 11], fill=(255, 255, 255))
-                d1.text((P - 12 - bpx, P - 34), f"{bar_um} \u00b5m", font=fsm, fill=(255, 255, 255)); rec["scale_bar_um"] = bar_um
+                um = pixel_size_for_bar(r.tif_path, r.um_per_px) * max(H, W) / P      # um per pixel of the panel
+                rec["scale_bar_um"] = _scale_bar(p1, um, fsm)
             except Exception as e:              # no calibrated scale bar: the row must not stay 'ok'
                 rec["scale_bar_um"] = None; rec["status"] = f"scale bar missing: {type(e).__name__}: {str(e)[:100]}"
+                ImageDraw.Draw(p1).text((P - 90, P - 20), "no scale bar", font=fsm, fill=(255, 255, 255), stroke_width=1, stroke_fill=(20, 20, 20))
             strip = Image.new("RGB", (2 * P + 70, P + 4), (0, 0, 0)); ImageDraw.Draw(strip).text((6, 8), r.code, font=font, fill=(255, 255, 0))
             strip.paste(p1, (70, 2)); strip.paste(p3, (70 + P, 2)); strips.append(strip)
         except Exception as e:

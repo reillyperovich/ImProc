@@ -688,8 +688,13 @@ confirmed the value: `confirmed`, `NOT COMPARED`, `no pixel size`, `replaced`, `
 (0.15) of the image width, at most `max_fraction` (0.30) of the width and at least `min_px` (8) pixels. Thickness
 max(`min_thickness_px`, `thickness_fraction` × height); margin max(`min_margin_px`, `margin_fraction` × width); white
 bar with a dark outline and an optional `N µm` label, readable on dark fluorescence and bright transmitted light.
-With no calibrated pixel size (absent, not finite, ≤ 0 or outside `plausible_um_per_px`, such as LAS X plot images, or taken out by the check of section 3.2, step 3 (f)) no
-bar is drawn and the PNG is listed in `scale_bar_missing.csv` with the reason. The bar exists only in the 8-bit display
+On a flat image the bar lies nearer to the lower edge, and on a tall, narrow one it has the thickness and label of a
+square image of that width, so that bar and label are wholly in the picture. After drawing, the pixels of the bar are
+counted.
+With no calibrated pixel size (absent, not finite, ≤ 0 or outside `plausible_um_per_px`, such as LAS X plot images, or taken
+out by the check of section 3.2, step 3 (f)), in an image too small for bar and label (about 20 pixels high or 40 wide), or when the count is not the intended one, no bar is
+drawn and the PNG is listed in `scale_bar_missing.csv` with the reason. The bar is a whole number of pixels long, so it
+can be up to half a pixel longer or shorter than its label (`scale_bar_px_drawn`). The bar exists only in the 8-bit display
 copy.
 
 **Display groups** (`render.display_groups`, since 1.2.0). By default each image is scaled on its own percentiles, so

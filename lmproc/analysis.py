@@ -595,7 +595,9 @@ def meta_dir_of(row: dict) -> str:
 
 # what the run says of figures that stay although of_an_earlier_reading (cli.py, tools/qa_full_run.py)
 KEPT = ("a saturation value, laser lines or lifetimes that are not, or may not be, those of the source file (made by version 1.3.1 or "
-        "earlier, or while the saved metadata could not be read; known issues 100, 102, 108 and 109)")
+        "earlier, or while the saved metadata could not be read; known issues 100, 102, 108 and 109), or, on a very flat, narrow or "
+        "small image, a scale bar that may lie outside the picture, on a FLIM map one that may be too long, or the figures of one of "
+        "several FLIM images alone (version 1.4.0 or earlier, known issues 129, 149 and 153)")
 # why such an image is not analysed again (inputs_can_be_read), and what to do
 KEPT_WHY = {".lif": ("the .lif is not there, cannot be opened, is damaged or is not the file that was converted; or its decays were "
                      "fitted from a PTU export that cannot be found or read (the package ptufile reads it), or their table is open in "
@@ -658,14 +660,38 @@ def _table_of(row: dict, acfg: dict, kind: str):
         return pd.DataFrame()
 
 
+SCALE_BARS_COUNTED = "scale_bars_counted"      # key of <base>__analysis.json: scalebar.burn counted the pixels of each bar
+
+
+def shape_of_concern(row: dict) -> bool:
+    """Whether 1.4.0 or earlier could draw the scale bar of this image, or its label, outside the picture (KNOWN_ISSUES 129):
+    it is less than 128 pixels high or wide, or one side is more than 6 times the other."""
+    short, long = sorted(_f(row.get(k)) or 0 for k in ("size_x", "size_y"))
+    return 0 < short and (short < 128 or long > 6 * short)
+
+
+def has_flim_bar(row: dict, acfg: dict, record: dict) -> bool:
+    """Whether a FLIM map of this record has a scale bar. Up to 1.4.0 it was too long on a map with fewer pixels than the
+    image (KNOWN_ISSUES 149), and nothing beside the figure says how many pixels the map has."""
+    folder = analysis_dir(row, acfg)
+    return any(side_file(folder, f).get("scale_bar_um") for f in listed_outputs(record) or [] if "__flim_" in f and f.endswith(".png"))
+
+
 def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
     """Whether 1.3.1 or earlier analysed this image with a saturation value of the storage type although the file states fewer
     bits and no value of the image is above them (KNOWN_ISSUES 100), or gave the laser lines of the first sequence of a .lif
     to every channel (KNOWN_ISSUES 102), or fitted the decays of a FLIM image, where it could take the decay of a region for
     that of the whole image and either of two solutions with one curve (KNOWN_ISSUES 108 and 109; its table lacks a column);
     also when the table has to say that the bits are not known or differ between the channels, and when the saved metadata
-    could not be read then (BITS_NOT_KNOWN) and can be now. record: <base>__analysis.json."""
+    could not be read then (BITS_NOT_KNOWN) and can be now. Or whether 1.4.0 or earlier drew its scale bars and can have drawn
+    them, or their labels, outside the pictures (KNOWN_ISSUES 129), or too long on the maps of LAS X (149), or
+    replaced the files of one FLIM image by those of another (153). record: <base>__analysis.json."""
     inputs = record.get("inputs") or {}
+    listed = listed_outputs(record) or []
+    if SCALE_BARS_COUNTED not in record and (len(set(listed)) < len(listed) or                      # see flim_stems
+                                             _f((inputs.get("pixel_size_um") or {}).get("x")) and shape_of_concern(row) or
+                                             file_type(row) == ".lif" and has_flim_bar(row, acfg, record)):
+        return True
     fits = _table_of(row, acfg, "flim_fits") if file_type(row) == ".lif" else None
     if fits is not None and "other_solution" not in fits:
         return True
@@ -1000,7 +1026,9 @@ def why_again(row: dict, acfg: dict) -> str:
                                       "earlier)",
             STATUS_OF_AN_EARLIER_READING: "version 1.3.1 or earlier did not read the bits or the laser lines that its "
                                           "source file states, or fitted its FLIM decays (known issues 100, 102, 108 and 109), or its "
-                                          "table of these fits is damaged",
+                                          "table of these fits is damaged; or version 1.4.0 or earlier could draw the scale bar "
+                                          "of an image this flat, narrow or small outside the picture, or that of a FLIM map too "
+                                          "long (known issues 129 and 149), or kept only the last of several FLIM images (153)",
             STATUS_IN_FALSE_COLOURS: "version 1.4.0 or earlier drew its image panel, which has no scale bar, in false colours and not in "
                                      "grey (known issue 139)",
             STATUS_FILES_MISSING: f"files that its record lists are gone: {detail}",
@@ -1421,7 +1449,8 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
 
         # ---------------- FLIM (separate track) ---------------------------------
         if str(row.get("path", "")).lower().endswith(".lif"):
-            fres = run_flim_hook(row, out_dir, base, acfg, px, lif_occurrence, log=log)
+            fres = run_flim_hook(row, out_dir, base, acfg, px, lif_occurrence, log=log, size_yx=(st.sy, st.sx),
+                                 render=cfg.get("render"))
             idx += fres["index"]
             skipped += fres["skipped"]
             errors += fres.get("errors", [])
@@ -1430,7 +1459,7 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
 
     note_absent_products(row, acfg, made=[r["file"] for r in idx])
     status = "partial" if errors else "ok"
-    summ = dict(common_side, status=status, series=base, out_folder=row.get("out_folder"),
+    summ = dict(common_side, status=status, series=base, out_folder=row.get("out_folder"), **{SCALE_BARS_COUNTED: True},
                 n_outputs=len(idx), outputs=[r["file"] for r in idx], skipped=skipped, errors=errors,
                 index=idx, spectral_missing=missing)       # the rows of the tables in reports/ (recorded_rows)
     write_json(summ, os.path.join(out_dir, f"{base}__analysis.json"),      # the next run takes the series as done from here on
@@ -1477,7 +1506,20 @@ def flim_images_of(lif_path: str, name: str, occurrence: int = 0) -> list:
     return out
 
 
-def run_flim_hook(row, out_dir, base, acfg, um_per_px, occurrence=0, log=print) -> dict:
+def flim_stems(base: str, images: list) -> list:
+    """The start of the file names of each raw FLIM image of a series: <base>, and <base>__<name of the FLIM image> when there are
+    several. Up to 1.4.0 all had <base>, so that the last one replaced the figures and tables of the others (KNOWN_ISSUES 153)."""
+    from . import naming as nm
+    if len(images) == 1:
+        return [base]
+    out = []
+    for p in images:
+        name = f"{base}__{nm.safe(str(p).rsplit('/', 1)[-1], 40) or 'FLIM'}"
+        out.append(next(x for x in (name, *(f"{name}_{k}" for k in range(2, len(images) + 2))) if x not in out))
+    return out
+
+
+def run_flim_hook(row, out_dir, base, acfg, um_per_px, occurrence=0, log=print, size_yx=None, render=None) -> dict:
     """FLIM track of one .lif series: {'index', 'skipped', 'errors'}. 'errors' holds the failures that make the
     series not 'ok' (LIF structure unreadable, FLIM module unavailable, a FLIM image that raised); products that
     lmproc.flim reports as not makeable (record with 'skipped') and a series without FLIM data are not errors."""
@@ -1504,9 +1546,12 @@ def run_flim_hook(row, out_dir, base, acfg, um_per_px, occurrence=0, log=print) 
         return {"index": [], "skipped": skipped,
                 "errors": [f"flim: not available ({type(e).__name__}: {e})"[:300]]}
     errors = []
-    for p in imgs:
+    for i, (p, stem) in enumerate(zip(imgs, flim_stems(base, imgs))):
         try:
-            res = fn(row["path"], p, out_dir, base, acfg.get("flim") or {}, um_per_px)
+            if p in imgs[:i]:                     # analyse_lif_flim takes the first image of a path
+                raise ValueError("two raw FLIM images of this series have the same name: only the first is analysed")
+            res = fn(row["path"], p, out_dir, stem, {**({"render": render} if render else {}), **(acfg.get("flim") or {})}, um_per_px,
+                     **({} if size_yx is None else {"size_yx": size_yx}))
             if isinstance(res, dict):
                 res = res.get("index") or res.get("outputs") or [res]
             for r in (res or []):

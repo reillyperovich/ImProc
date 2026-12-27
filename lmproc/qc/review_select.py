@@ -60,7 +60,7 @@ def load(qc, flags, assignment):
     ind = D[D.independent_observation.astype(str).str.lower().isin(["true", "1", "yes"])].copy()
     SET = pd.read_csv(os.path.join(qc, "03_acquisition_settings_per_channel.csv"), low_memory=False, dtype=ID_DTYPES)
     chs = {k: d.sort_values("channel")[["channel", "em_class", "name", "exposure_s"]].values.tolist() for k, d in SET.groupby("item_id")}
-    um = pd.read_csv(os.path.join(qc, "01_sheet_catalogue_reconciliation.csv"), dtype=ID_DTYPES).set_index("item_id").pixel_size_um_xyz.str.split(";").str[0]
+    um = pd.read_csv(os.path.join(qc, "01_sheet_catalogue_reconciliation.csv"), dtype=ID_DTYPES).set_index("item_id").pixel_size_um_xyz
     return D, ind, chs, um
 
 

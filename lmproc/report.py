@@ -478,6 +478,13 @@ def methods_text(s: dict, cfg: dict) -> str:
     from .scalebar import settings as _sbs
     sb = _sbs(r)
     sb_mant, sb_frac = "/".join(str(m) for m in sb["allowed_mantissas"]), float(sb["target_fraction"])
+    bar_text = "No scale bar was drawn on the PNGs (switched off in the settings)." if not sb["enabled"] else (
+        f"""{_n(s, 'pngs_with_scale_bar')} PNGs carry a burned-in scale bar whose length ({sb_mant} x 10^n um, the
+value closest to {sb_frac:.0%} of the image width) was computed from the OME
+physical pixel size (X) corrected for any display block-averaging; bar length
+in um and pixels is recorded per PNG. Images without a calibrated pixel size,
+or too small for a bar and its label, received no bar and are listed with the
+reason ({_n(s, 'pngs_without_scale_bar')} PNGs).""")
     todo_line = (f"\nTODO: {s['sessions_todo']} session row(s) have organism/description NOT confirmed by "
                  "the owner (sessions_status.csv); folder names using them are provisional.\n"
                  if s.get("sessions_todo") else "")
@@ -544,12 +551,8 @@ autofluorescence, magenta; DAPI, blue). Display ranges are recorded for every
 PNG. PNGs were used only for viewing and figure layout; all measurements are
 made on the OME-TIFFs. FLIM-derived Leica channels (TauContrast, mean arrival
 time) were preserved in the OME-TIFFs but excluded from intensity merges.
-Every PNG carries a burned-in scale bar whose length ({sb_mant} x 10^n um, the
-value closest to {sb_frac:.0%} of the image width) was computed from the OME
-physical pixel size (X) corrected for any display block-averaging; bar length
-in um and pixels is recorded per PNG ({_n(s, 'pngs_with_scale_bar')} PNGs).
-Images without a calibrated pixel size received no bar and are listed
-({_n(s, 'pngs_without_scale_bar')} PNGs). cellSens maximum-intensity
+{bar_text}
+cellSens maximum-intensity
 projections exported by the acquisition software (`*_Maximum_Z.vsi`) were
 converted losslessly as separate, flagged images (`__CSMIP`) and rendered in
 greyscale only because their channel names are not stored. Channel names were

@@ -1928,14 +1928,56 @@ def weighted_percentiles(v, w, qs):
     return [float(np.interp(q / 100.0, c, v)) for q in qs]
 
 
-def _barred(rgb, um_per_px, b, render_cfg):
+def stated_map_sizes(images) -> dict:
+    """{(rows, columns): um per pixel in X} that LAS X maps state themselves (field from centre to centre, in m, in the XML).
+    Maps of a fit often state a field of 1 m, which is no size: they have the pixels of another map of their shape."""
+    out = {}
+    for im in images:
+        d = {e.get("DimID"): e for e in im.xml_element.iterfind("./Data/Image/ImageDescription/Dimensions/DimensionDescription")}
+        try:
+            nx, ny, field = int(d["1"].get("NumberOfElements")), int(d["2"].get("NumberOfElements")), abs(float(d["1"].get("Length")))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if nx > 1 and 0 < field < 1:
+            out.setdefault((ny, nx), field * 1e6 / (nx - 1))
+    return out
+
+
+def map_pixel_size(shape, grid, cal, stated) -> tuple:
+    """(um per pixel, "") of a map of `shape` (rows, columns), or (None, why it gets no scale bar). `cal` is the pixel size of
+    an image of `grid` (rows, columns). A map that LAS X calculated with binning has fewer pixels, each a whole number of
+    times as large; the file has to state that size for a map of this shape (`stated`), and no other. Up to 1.4.0 such a map
+    got a scale bar as if it had the pixels of the image: 2 times too long in a public file (KNOWN_ISSUES 149)."""
+    if cal is None:
+        return None, "no pixel size in the OME-TIFF or the LAS X RawData (uncalibrated)"
+    own, near = stated.get(tuple(shape)), 0.01 + 1.5 / shape[1]                    # 1.5 / n: a field from edge to edge
+    if own is not None and abs(own / cal - 1) <= near:                             # the pixels of the image, or of a part of it
+        return cal, ""
+    f = max(1, round(grid[1] / shape[1]))
+    what = f"the map has {shape[1]} x {shape[0]} pixels, the image {grid[1]} x {grid[0]}"
+    if any(n not in (g // f, -(-g // f)) for n, g in zip(shape, grid)):
+        return None, what
+    if own is None and f > 1:
+        return None, f"{what}, and the .lif does not state the pixel size of the map"
+    if own is not None and abs(own / (cal * f) - 1) > near:
+        return None, f"{what}, and the .lif states {own:.6g} um per pixel for the map, the image has {cal:.6g} um"
+    return cal * f, ""
+
+
+def _barred(rgb, um_per_px, b, render_cfg, no_size=""):
     from . import scalebar
+    if no_size:                                   # map_pixel_size
+        return rgb, None, no_size
     out, rec, why = scalebar.bar_for(rgb, um_per_px, um_per_px, b, render_cfg)
     return out, (rec.get("scale_bar_um") if not why else None), why
 
 
-def _show(ax, rgb, title):
+def _show(ax, rgb, title, no_bar=""):
+    from matplotlib.patheffects import withStroke
     ax.imshow(rgb, interpolation="nearest")
+    if no_bar:                                    # the reason is in the notes
+        ax.text(0.02, 0.02, "no scale bar", transform=ax.transAxes, color="w", fontsize=6, va="bottom",
+                path_effects=[withStroke(linewidth=1.5, foreground="k")])
     ax.set_xticks([]); ax.set_yticks([])
     for sp in ax.spines.values():
         sp.set_visible(False)
@@ -1977,6 +2019,8 @@ def _child_plane(im, c, max_ram_gb):
             acc = pl if acc is None else acc + pl
         a = acc
     a = np.asarray(a, dtype=np.float64)
+    if a.ndim == 1:                               # liffile leaves out an axis of one row or column
+        a = a[None, :] if "X" in dims else a[:, None]
     if str(im.dtype) == "float16" and fac not in (0.0, 1.0):
         a = a / fac
     if parse_child_name(im.name)["kind"] in ZERO_IS_NOT_FITTED:
@@ -2057,7 +2101,7 @@ def own_fit_skip_reason(fd, channel: int, raw_format, raw_note: str = "", ptu_re
 
 # ---------------------------------------------------------------------------
 def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cfg: dict,
-                     um_per_px: float | None) -> list[dict]:
+                     um_per_px: float | None, size_yx: tuple | None = None) -> list[dict]:
     """
     Analyse one raw FLIM acquisition (`image_path` = liffile path of a
     LifFlimImage) and write every output into `out_dir` as
@@ -2067,6 +2111,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
     um_per_px: pixel size of the converted series (OME PhysicalSizeX, um).
     If None, the acquisition's own vendor calibration (RawData VoxelSizeX)
     is used; the source is recorded. Never assumed.
+    size_yx: rows and columns of the converted series, which um_per_px belongs
+    to (None: those of the acquisition); map_pixel_size.
     Sources are opened read-only; nothing is written next to them.
     """
     import liffile
@@ -2106,6 +2152,12 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
             or recorded_laser_lines(flim.xml_element)
         stats = xml_image_stats(fd)
         rtol = fc["lasx"]["unit_check_rtol"]
+        def size_of(shape):                       # um per pixel of a map of this many rows and columns
+            raw, stated = tuple(flim.sizes.get(d, 1) for d in "YX"), stated_map_sizes(kids)
+            if vx > 0:
+                stated.setdefault(raw, vx)
+            return map_pixel_size(shape, raw if size_yx is None or um_per_px is None else tuple(size_yx), cal, stated)
+
         # children by kind / channel
         single, stack = {}, {}
         for k in kids:
@@ -2171,6 +2223,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 w = _child_plane(stack["Intensity"], c, fc["max_ram_gb"]); w_src = "LAS X 'Intensity'"
             if w is not None:
                 b = display_bin(w.shape, fc)
+                um, no_um = size_of(w.shape)      # every LAS X map below has the pixels of w
                 imax_full = float(np.percentile(w, fc["display"]["intensity_percentile"]))
 
                 def tau_panel(ax, val_ns, title, fig, label="lifetime (ns)", rng=None):
@@ -2183,15 +2236,17 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                         lo_, hi_ = mid * 0.99, mid * 1.01
                     imax = float(np.percentile(I, fc["display"]["intensity_percentile"])) or 1.0
                     rgb = lifetime_rgb(V, I, lo_, hi_, imax, fc["display"]["tau_cmap"])
-                    rgb, sb, why = _barred(rgb, cal, b, render_cfg)
-                    _show(ax, rgb, title)
+                    rgb, sb, why = _barred(rgb, um, b, render_cfg, no_um)
+                    _show(ax, rgb, title, why)
                     _cbar(fig, ax, lo_, hi_, fc["display"]["tau_cmap"], label)
                     return sb, why, (lo_, hi_, imax)
 
                 disp_note = (f"display: block-binned x{b} (photons summed, lifetime photon-weighted); colour linear "
                              f"between photon-weighted p{fc['display']['tau_percentiles'][0]:g}-p{fc['display']['tau_percentiles'][1]:g} "
                              f"of pixels >= {thr_l} photons; brightness linear 0..p{fc['display']['intensity_percentile']:g} "
-                             f"of binned photons; weights = {w_src}; pixel size {cal} um ({cal_src})")
+                             f"of binned photons; weights = {w_src}; pixel size {um} um ({cal_src})"
+                             + (f"; {w.shape[1]} x {w.shape[0]} map pixels, each of {um / cal:g} x {um / cal:g} pixels of the image"
+                                if um and um != cal else ""))
                 # mean decay time
                 k_md = single.get(("FlimMeanDecayTime", c, 1))
                 if k_md is not None:
@@ -2235,8 +2290,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                             A = _block(np.nan_to_num(av), b, "sum")
                             hi_a = float(np.percentile(A, fc["display"]["intensity_percentile"])) or 1.0
                             rgb = grey_rgb(A, 0.0, hi_a, fc["display"]["map_cmap"])
-                            rgb, sbc2, why2 = _barred(rgb, cal, b, render_cfg)
-                            _show(axs[1, j], rgb, f"amplitude A{comp}")
+                            rgb, sbc2, why2 = _barred(rgb, um, b, render_cfg, no_um)
+                            _show(axs[1, j], rgb, f"amplitude A{comp}", why2)
                             _cbar(fig, axs[1, j], 0, hi_a, fc["display"]["map_cmap"], "A (LAS X units, binned sum)")
                             st_a = _map_stats(f"FlimAmplitude {comp}", av, np.ones_like(av), "LAS X amplitude units",
                                               unit_check(av, ka.uuid, stats, None, "FlimAmplitude", rtol), 0.5)
@@ -2248,7 +2303,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     W.figure(fig, f"lasx_components_{chl}", c + 1, sbc, float(w.sum()),
                              "LAS X per-component FlimDecayTime / FlimAmplitude maps (LAS X fit results). "
                              "A constant tau map means LAS X fixed the lifetimes globally and fitted amplitudes per pixel. "
-                             + "; ".join(notes_c) + "; " + disp_note,
+                             + "; ".join(notes_c) + "; " + disp_note + ("" if sbc else f"; NO SCALE BAR: {why}"),
                              {"components": comps})
                 # tau histograms (mean + components)
                 if k_md is not None or comps:
@@ -2294,13 +2349,14 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                         lo_q, hi_q = (np.percentile(fin, [1, 99]) if fin.size else (0, 1))
                         hi_q = hi_q if hi_q > lo_q else lo_q + 1e-6
                         rgb = grey_rgb(V, lo_q, hi_q, fc["display"]["map_cmap"])
-                        rgb, sbq, why = _barred(rgb, cal, b, render_cfg)
-                        _show(axs[0, j], rgb, t_)
+                        rgb, sbq, why = _barred(rgb, um, b, render_cfg, no_um)
+                        _show(axs[0, j], rgb, t_, why)
                         _cbar(fig, axs[0, j], lo_q, hi_q, fc["display"]["map_cmap"], f"{t_} [{u_}]" if u_ != "ns" else t_)
                         nq.append(f"{k_}: median {st.get('photon_weighted_median', float('nan')):.4g} {u_}, unit {uc['status']}")
                     fig.tight_layout()
                     W.figure(fig, f"lasx_fitqc_{chl}", c + 1, sbq, float(w.sum()),
-                             "LAS X per-pixel fit QC maps (block-mean binned x%d, linear p1-p99): " % b + "; ".join(nq),
+                             "LAS X per-pixel fit QC maps (block-mean binned x%d, linear p1-p99): " % b + "; ".join(nq)
+                             + ("" if sbq else f"; NO SCALE BAR: {why}"),
                              {"maps": [q[0] for q in qc]})
                 # fast FLIM
                 if "Fast Flim" in stack:
@@ -2508,6 +2564,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     phasor_rows += [prow, prow2]
                     # figure
                     b = display_bin(mean_.shape, fc)
+                    um_p, no_um_p = size_of(mean_.shape)
                     fig = plt.figure(figsize=(7.2, 6.0))
                     gs = fig.add_gridspec(2, 2)
                     ax0 = fig.add_subplot(gs[0, 0])
@@ -2531,8 +2588,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                             lo_, hi_ = 0.0, 5.0
                         imax = float(np.percentile(_block(mean_, b, "sum"), fc["display"]["intensity_percentile"])) or 1.0
                         rgb = lifetime_rgb(V, _block(mean_, b, "sum"), lo_, hi_, imax, fc["display"]["tau_cmap"])
-                        rgb, sbp, whyp = _barred(rgb, cal, b, render_cfg)
-                        _show(axm, rgb, nm + " (phasor-derived)")
+                        rgb, sbp, whyp = _barred(rgb, um_p, b, render_cfg, no_um_p)
+                        _show(axm, rgb, nm + " (phasor-derived)", whyp)
                         _cbar(fig, axm, lo_, hi_, fc["display"]["tau_cmap"], nm.split()[1] + " lifetime (ns)")
                     axh = fig.add_subplot(gs[1, 1])
                     hr = []
@@ -2555,7 +2612,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                              f"modulation {irfp['modulation']:.4f}) - no reference dye; median filter "
                              f"{fc['phasor']['median_size']}x{fc['phasor']['median_size']} x{fc['phasor']['median_repeat']}; threshold "
                              f">= {fc['phasor']['min_photons_per_pixel']} photons/pixel; maps block-binned x{b}; "
-                             "phasor plot panel has no scale bar (plot)" + ("" if sbp else "; NO SCALE BAR on maps"),
+                             "phasor plot panel has no scale bar (plot)" + ("" if sbp else f"; NO SCALE BAR on maps: {whyp}"),
                              {"irf_phasor": irfp}, csv_rows=hr)
                 else:
                     phasor_rows.append(prow)
