@@ -144,9 +144,9 @@ class TestStoredLifetimeMaps(unittest.TestCase):
     say 7.5 ns, so that no value of the one can pass for a value of the other."""
     HALF = np.repeat([[LASX_TAU, 4.0]], 24, 1).reshape(1, 48) * np.ones((32, 1))             # ns; left 7.5, right 4.0
 
-    def run_flim(self, photons=None, factor=1e9, highest=LASX_TAU, mean=(LASX_TAU + 4.0) / 2, times=None, more=()):
+    def run_flim(self, photons=None, factor=1e9, highest=LASX_TAU, mean=(LASX_TAU + 4.0) / 2, times=None, more=(), phasor=False):
         """factor: what the file states for its 16-bit times; highest, mean: the statistics in its XML, in ns; times: the maps, in ns;
-        more: names of further maps with the values of `times`."""
+        more: names of further maps with the values of `times`; phasor: the two maps of the phasor, with that of the stored decay in each pixel."""
         times = self.HALF if times is None else times
         import liffile
         d = tempfile.TemporaryDirectory()
@@ -174,6 +174,10 @@ class TestStoredLifetimeMaps(unittest.TestCase):
         raw = Acquisition()
         maps = [Map("Phasor Intensity", photons, None, "u0"), Map("FlimMeanDecayTime 1 ch1", times, factor, "u1"),
                 Map("Fast Flim", times, factor, "u2"), *(Map(name, times, factor, name) for name in more)]
+        if phasor:
+            turn = np.exp(2j * np.pi * FREQ * (np.arange(BINS) + 0.5) * STEP)
+            point = (counts * turn).sum() / counts.sum()
+            maps += [Map("Phasor Real", np.full(times.shape, point.real), None, "u3"), Map("Phasor Imaginary", np.full(times.shape, point.imag), None, "u4")]
         children = {id(m.xml_element) for m in maps}
         source = os.path.join(d.name, "a.lif")
         open(source, "wb").close()
@@ -225,14 +229,14 @@ class TestStoredLifetimeMaps(unittest.TestCase):
         for name, times, photons, mean in (("equal", np.stack([self.HALF] * 5), np.stack([flat] * 5), (LASX_TAU + 4.0) / 2),
                                            ("two", two, np.stack([3 * flat, flat]), (3 * 4.0 + LASX_TAU) / 4)):
             with self.subTest(name):
-                stem = self.run_flim(photons, times=times, mean=mean, more=("FlimDecayTime 1 ch1", "ChiSquare ch1", "ChiSquare 1 ch1"))
+                stem = self.run_flim(photons, times=times, mean=mean, more=("FlimDecayTime 1 ch1", "ChiSquare ch1", "ChiSquare 1 ch1"), phasor=True)
                 table = self.statistics(stem)
                 for kind, figure in (("FlimMeanDecayTime", "lasx_meantau_ch1"), ("Fast Flim", "fastflim_ch1")):
                     self.assertAlmostEqual(table.photon_weighted_mean[kind], mean, places=2)
                     self.assertEqual(table.n_photons[kind], photons.sum())
                     self.assertEqual(table.unit_check[kind], "verified")
                     self.assertIn(f"{len(times)} Z planes", load_json(f"{stem}{figure}.json")["notes"])
-                for figure in ("lasx_tauhist_ch1", "lasx_fitqc_ch1"):              # each figure from these maps
+                for figure in ("lasx_tauhist_ch1", "lasx_fitqc_ch1", "phasor_ch1"):              # each figure from these maps
                     self.assertIn(f"{len(times)} Z planes", load_json(f"{stem}{figure}.json")["notes"])
 
     def test_how_the_planes_of_a_map_are_put_together(self):

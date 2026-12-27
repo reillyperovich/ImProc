@@ -2599,7 +2599,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                         G, S, I = pr, pi_, pint
                         pmap_src = ("LAS X per-pixel 'Phasor Real/Imaginary' (computed by LAS X from raw photons; verified to be "
                                     f"uncalibrated raw-frame phasors: |mean difference| = {chk['distance']:.2g}), re-calibrated "
-                                    "with the fitted-IRF phasor")
+                                    "with the fitted-IRF phasor" + planes_note)
                     else:
                         pmap_src = None
                         prow["note"] = "LAS X phasor maps not in the raw frame (frame check failed); per-pixel phasor not reported"
