@@ -18,6 +18,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -249,6 +250,23 @@ class TestAnalysisConfig(Case):
         self.refused(self.block({"analysis": {}, "flim": {}}), "'flim' is not a known key")
         self.refused(self.block({"analysis": {"intensity": {"projection": "zt"}}}), "'analysis.intensity.projection' is 'zt'")
         self.refused(self.block({"analysis": {"output_root": os.path.join(REPO, "x")}}), "inside the code repository")
+
+    def test_a_changed_value_changes_the_hash_of_the_settings_in_the_manifest(self):
+        """README.md: "a hash of the settings used". Up to 1.4.0 it was the hash of the file given with --config alone."""
+        from improc import provenance as pv
+        found = []
+        for dpi in (200, 201, 200):
+            c = self.block({"analysis": {"flim": {"display": {"dpi": dpi}}}})
+            p = os.path.join(self.tmp, "pipeline.yaml")
+            with open(p, "w", encoding="utf8") as fh:
+                yaml.safe_dump(c, fh)
+            with mock.patch.object(cli, "run_steps", return_value={}), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli.main(["--config", p, "--steps", "report"]), 0)
+            found.append(pv.run_block())
+        self.assertEqual(len({f["config_sha256"] for f in found}), 1)
+        one, two, again = (f["settings_sha256"] for f in found)
+        self.assertNotEqual(one, two)
+        self.assertEqual(one, again)
 
 
 class TestFlimSettings(Case):

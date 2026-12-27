@@ -539,10 +539,13 @@ class TestTableOfEachFigure(FolderCase):
             with mock.patch.object(F, "_image_tree", return_value=({}, lambda e: raw if id(e) in children else None)):
                 return real(source, *args, **kwargs)
 
-        with mock.patch.object(F, "analyse_lif_flim", with_phasors), Drawn() as drawn:
+        with mock.patch.object(F, "analyse_lif_flim", with_phasors), Drawn() as drawn, \
+                mock.patch.object(F, "irf_words", side_effect=lambda fit: f"response: {fit['irf_model']}"):
             maps.run_flim()
         self.assertIs(F._image_tree, tree)
         (stem, fig), = ((k, v) for k, v in drawn.figures.items() if k.endswith("__flim_phasor_ch1"))
+        summary = pd.read_csv(stem.replace("_phasor_ch1", "_phasor") + ".csv")     # names the response that was fitted (up to 1.4.0: always Gaussian)
+        self.assertTrue(summary.calibration.dropna().str.startswith("response: gaussian ").all() and summary.calibration.notna().any())
         table = pd.read_csv(stem + ".csv")
         plot = fig.axes[0].images[0]
         semicircle = fig.axes[0].lines[0]                                          # the same line for every file, not a value of this one
