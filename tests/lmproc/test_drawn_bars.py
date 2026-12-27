@@ -4,7 +4,8 @@
 tests/lmproc/test_drawn_bars.py -- every scale bar is measured in the FINISHED picture, not in the code that draws it.
 
 What is measured, in the pixels of the files that a user gets
-    render    the PNGs of render_series, over a grid of image shapes, reductions and pixel sizes
+    render    the PNGs of render_series, over a grid of image shapes, reductions and pixel sizes; and every kind of PNG: channels,
+              merged pictures, time points, colour pictures
     analyse   the intensity figure (PNG and PDF) of analyse_series; the maps of FLIM images that LAS X calculated with and
               without binning
     lmproc.qc the contact sheets of both review rounds, and the averages PDF
@@ -338,6 +339,42 @@ class TestRenderedPng(InAFolder):
 
     def test_the_bar_is_as_long_as_its_label_says(self):
         self.assertGreaterEqual(self.check(self.pictures(self.SHAPES, self.SIZES)), 56)
+
+    def test_merged_and_colour_pictures_and_time_points(self):
+        """Every PNG of an image has the bar: each channel in grey and in its colour, the merged pictures, the first time point and the maximum
+        over time, and the picture of a colour camera."""
+        from lmproc import render
+        from lmproc.convert import Projector
+        channels = [dict(index=k, name=name, role=role, colour=colour) for k, (name, role, colour) in
+                    enumerate((("GFP", "FL", "green"), ("mCherry", "FL", "red"), ("TL", "TL", "grey")))]
+        cfg, seen, um = config(self.d), set(), 0.21
+        cfg["render"]["max_png_px"] = self.LONGEST
+        for (h, w), chans, times in (((512, 512), channels, 2), ((900, 2600), channels, 2), ((900, 2600), channels, 1),
+                                     ((900, 2600), [dict(index=0, name="RGB", role="RGB", colour="native")], 1)):
+            colour = len(chans) == 1
+            a, n = ruler_image(h, w, math.ceil(max(h, w) / self.LONGEST))
+            r = dict(row_of(self.d, f"i{h}x{w}_{len(chans)}_{times}"), channels=json.dumps(chans), size_c=len(chans), size_t=times)
+            proj = Projector(dict(size_x=w, size_y=h, rgb_channel_count=3 if colour else 1, size_c=3 if colour else len(chans), size_t=times), self.LONGEST)
+            for c in range(len(chans)):
+                for t in range(times):
+                    proj.add_band(np.repeat(a[..., None], 3, -1).astype(np.uint8) if colour else a, 0, c, t)
+            meta = os.path.join(self.d, FOLDER, "meta", r["out_base"])
+            proj.save(meta + ".proj.npz", dict(channels=chans, bin=proj.f, size_t=times, size_z=1, physical_size_x_um=um, physical_size_y_um=um,
+                                               physical_size_x_source="bioformats"))
+            with open(meta + ".conversion.json", "w", encoding="utf8") as fh:
+                json.dump({"status": "ok", "series_info": {"pixel_type": "uint8" if colour else "uint16"}}, fh)
+            bars, missing = [], []
+            render.render_series(r, cfg, {"lmproc": "test", "git_commit": "test"}, bars=bars, bars_missing=missing)
+            files = {x for x in os.listdir(r["out_png_dir"]) if x.startswith(r["out_base"] + "__")}
+            self.assertEqual((missing, {os.path.basename(x["png"]) for x in bars}, len(bars)), ([], files, len(files)))
+            for x in bars:
+                with self.subTest(x["png"]), Image.open(x["png"]) as im:
+                    rgb = np.asarray(im.convert("RGB"))
+                    bar_px, ruler_px, bar = measure_png(rgb)
+                    self.right(find_label(rgb, bar, max(10, round(0.035 * rgb.shape[0]))), bar_px, ruler_px, n * um, 0, x["png"])
+                    self.assertEqual(int(x["scale_bar_px_drawn"]), bar_px)
+                    seen.add(x["variant"])
+        self.assertTrue(seen >= {"rgb", "merge_noTL", "merge_noTL__t0", "merge_noTL__Tmax", "merge_all__Tmax", "green_red", "ch02_TL_grey__Tmax", "ch00_GFP_green__t0"}, sorted(seen))
 
     def test_an_image_with_room_for_a_bar_has_one(self):
         shapes = [(18, 512), (20, 1000), (40, 40), (64, 64), (1000, 60), (4096, 300)]
