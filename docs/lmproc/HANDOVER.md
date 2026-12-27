@@ -19,8 +19,8 @@ Read this first. Last updated 2026-12-23.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 1,666 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,425 for the core package and 241 for `lmproc.qc`.
+5. Tests: 1,678 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,437 for the core package and 241 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -33,7 +33,7 @@ Read this first. Last updated 2026-12-23.
    | `test_lmproc` | 12 | channel roles (LIF dye first, cellSens names), dates and naming, merge and display range, and the Bio-Formats round trip with a forced verification failure (both skipped without Java) |
    | `test_flim_lasers` | 11 | excitation lines read from LAS X settings (one per wavelength), satellite note for two, one or no recorded lines |
    | `test_cli_strict` | 10 | unknown configuration keys and step names refused (exit code 2), exit code 1 when a series failed |
-   | `test_combine` | 6 | combined PDF, and what its cover says (skipped without pypdf) |
+   | `test_combine` | 7 | combined PDF, and what its cover says (skipped without pypdf) |
    | `test_qa_no_flim` | 13 | `qa_full_run` on a run without FLIM, or whose FLIM acquisitions have no decay to fit; two output folders that hold a series of one name; figures that are gone or not in the table, a record that cannot be read |
    | `test_core_failure_reporting` | 81 | failures that must not pass silently: output-name collisions, a series that failed in `analyse`, `crosscheck_lif` and `qa_full_run` exit codes, damaged or partial tables, resume after an interrupted run |
    | `test_installed_layout` | 5 | a run started from an installed package without a clone: the installed template, the placeholder refusal, the installed analysis block, the clone's own files first |
@@ -43,7 +43,7 @@ Read this first. Last updated 2026-12-23.
    | `test_bf_locate` | 34 | where the Bio-Formats jar and the JVM are taken from: only inside the environment that runs the pipeline unless `LMPROC_BF_JAR` / `LMPROC_JVM` name another |
    | `test_second_decoder` | 47 | the second, independent decode of `.lif` and `.nd2` sources and its use by `convert` and `crosscheck_lif` |
    | `test_second_decoder_ims` | 49 | the second decode of `.ims` sources with h5py, on small HDF5 files built by the test, and its use by `convert`, also with another release of Bio-Formats; the pixel size of every series against the length that the file states, in its unit; the commands of README.md and RUNNING.md, word for word, on one folder with a filled-in copy of the template |
-   | `test_names_and_leftovers` | 62 | files under an output name that belong to another source file or series, or to an earlier image: none is used, also not in a combined PDF, and what is not made again is moved to `_superseded/`; an `analyse` that was stopped leaves no `ok` and no gap in the tables |
+   | `test_names_and_leftovers` | 64 | files under an output name that belong to another source file or series, or to an earlier image: none is used, also not in a combined PDF, and what is not made again is moved to `_superseded/`; an `analyse` that was stopped leaves no `ok` and no gap in the tables |
    | `test_verify` | 43 | the step `verify`: an existing OME-TIFF, written by any converter, checked against its source |
    | `test_display_groups` | 29 | renders of a set of images on one stated display range |
    | `test_identical_bytes` | 15 | two runs on one synthetic source: identical data outputs with `--identical-bytes`, run keys in every record without it |
@@ -54,10 +54,10 @@ Read this first. Last updated 2026-12-23.
    | `test_complete` | 38 | the check for incomplete source files, on small files built by the test, cut at every length or with more bytes behind them, and the command `check_sources` |
    | `test_source_state` | 46 | `convert` with an incomplete, a replaced or a missing source file; the place of a file that failed a check |
    | `test_planes_of_zeros` | 6 | images of which some planes hold nothing but zeros: named at the end of `convert` and in `source_check_note`, from the records of earlier versions too |
-   | `test_czi_names` | 29 | `.czi` files that Bio-Formats exchanges or joins because of their names: refused, unless they are parts of one recording or a file with an exact copy that changes nothing; a part whose number a copy has taken; the images of an earlier version that `convert` names |
+   | `test_czi_names` | 31 | `.czi` files that Bio-Formats exchanges or joins because of their names: refused, unless they are parts of one recording or a file with an exact copy that changes nothing; a part whose number a copy has taken; the images of an earlier version that `convert` names |
    | `test_czi_tiles` | 11 | `.czi` files whose planes are not numbered from 0, and `.czi` mosaics of which Bio-Formats gives one tile only: refused; a single tile that moves, tiles that are images of their own, and files with a pyramid are read; the images of an earlier version that `convert` names |
    | `test_plane_times` | 26 | the time between the time points of an `.lsm`, `.oif` or `.oib`, the date of an `.lsm`, the times of the planes of an `.oir`, the exposure times of a `.czi`, and times of its planes that are no times; whole runs over what an earlier version converted, with `verify` |
-   | `test_czi_planes` | 26 | `.czi` files of which Bio-Formats gives black, empty, cut, moved or exchanged images: each file is read by Bio-Formats alone, whose pixels show the fault, and refused; files beside them that it reads right are accepted, also with an exact copy beside the file or without a whole list of blocks; a file whose blocks and list differ is called damaged; the images that an earlier version made of a refused file are named; a channel that lies some pixels beside the others is named in the log, the tables, the record and the methods text |
+   | `test_czi_planes` | 28 | `.czi` files of which Bio-Formats gives black, empty, cut, moved or exchanged images: each file is read by Bio-Formats alone, whose pixels show the fault, and refused; files beside them that it reads right are accepted, also with an exact copy beside the file or without a whole list of blocks; a file whose blocks and list differ is called damaged; the images that an earlier version made of a refused file are named; a channel that lies some pixels beside the others is named in the log, the tables, the record and the methods text |
    | `test_czi_photos` | 5 | photos of the label and of the whole slide in a `.czi`: one of which Bio-Formats gives a part, or its first channel only, is refused, and the scans are converted; whole runs over what an earlier version wrote, after another file took the name, and with a small photo in colour |
    | `test_rerun_and_empty_runs` | 19 | an output that a re-run does not accept, also one with the record of another series, and whose new conversion fails is not shown as converted; `catalog` without a readable file and `qa_full_run` without its tables end with a message and exit code 1 |
    | `test_path_limit_and_errors` | 36 | every step for a series whose longest output path has the 250 characters that are let through, with the path limit of Windows in force; a conversion that ends with an error is failed in the tables and leaves no OME-TIFF without a record; an earlier combined PDF after an analysis that failed |
@@ -75,7 +75,7 @@ Read this first. Last updated 2026-12-23.
    | `test_channel_names` | 4 | since 1.4.1: channel names that hold a fluorophore and also a word for transmitted light |
    | `test_colour_camera` | 5 | since 1.4.1: PNGs of colour-camera images of 8 to 16 bits |
    | `test_config_values` | 24 | since 1.4.1: words, types and nested keys of a configuration, the file named in `analysis_config`, and settings that had no effect |
-   | `test_confirmed_pixel_sizes` | 41 | since 1.4.1: what is said of the pixel size behind each scale bar: confirmed, not compared or put right; images of earlier versions with another size are made again or named |
+   | `test_confirmed_pixel_sizes` | 42 | since 1.4.1: what is said of the pixel size behind each scale bar: confirmed, not compared or put right; images of earlier versions with another size are made again or named |
    | `test_czi_pixel_size` | 7 | since 1.4.1: the pixel size that a `.czi` states for each of its images, PALM images and photos of the label included |
    | `test_display_settings` | 5 | since 1.4.1: `render.max_png_px` and `render.time_mode` do what they say, or say why not |
    | `test_drawn_bars` | 22 | since 1.4.1: every kind of scale bar measured in the pixels of the finished pictures, and its label |
@@ -85,12 +85,12 @@ Read this first. Last updated 2026-12-23.
    | `test_lsm_pixel_size` | 17 | since 1.4.1: the pixel size that an `.lsm` states |
    | `test_methods_text` | 10 | since 1.4.1: the methods text and `summary.json` say what was done in this archive, and no more |
    | `test_nd2_pixel_size` | 5 | since 1.4.1: the pixel size of an `.nd2` against the package nd2, and images that were never calibrated |
-   | `test_negative_values` | 10 | since 1.4.1: negative grey values and pixels without a number in projections, display ranges and PNGs |
+   | `test_negative_values` | 11 | since 1.4.1: negative grey values and pixels without a number in projections, display ranges and PNGs |
    | `test_oif_pixel_size` | 27 | since 1.4.1: the pixel size that an `.oif` or `.oib` states |
    | `test_oir_pixel_size` | 17 | since 1.4.1: the pixel size that an `.oir` states |
    | `test_pixel_size_corrections` | 18 | since 1.4.1: smaller levels of an `.ims`, the planes of Andor Fusion, `.ims` without a known size, and `.nd2` with a former calibration |
    | `test_published_promises` | 16 | since 1.4.1: sentences of the public documents that had no test of their own |
-   | `test_sessions_table` | 68 | since 1.4.1: `sessions.csv` after a spreadsheet program has saved it, and the confirmed names of `.lsm` images whose day is another one now |
+   | `test_sessions_table` | 71 | since 1.4.1: `sessions.csv` after a spreadsheet program has saved it, and the confirmed names of `.lsm` images whose day is another one now |
    | `test_vsi_pixel_size` | 12 | since 1.4.1: the images, pixel sizes and stack folders that a `.vsi` lists; missing folders |
    | `qc/test_averages_build` | 18 | since 1.4.1: averaged documents: one for each group, with the reference values, ratios and lifetimes of the flags |
    | `qc/test_marks_copies_and_no_flim` | 21 | since 1.4.1: marked images, copies, and studies without lifetimes, decays or a file of decisions |
@@ -108,7 +108,7 @@ Read this first. Last updated 2026-12-23.
 
    `tests/tools` holds 54: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README, 3 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
-6. Whole repository at 1.4.1, each arm in its own pinned environment: `tests/lmproc` 1,666, `tests/emproc` 457
+6. Whole repository at 1.4.1, each arm in its own pinned environment: `tests/lmproc` 1,678, `tests/emproc` 458
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 216 (1 skipped), `tests/tools` 54; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 

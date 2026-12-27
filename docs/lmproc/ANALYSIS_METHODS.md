@@ -211,7 +211,9 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
 * Inputs are the top-level `<base>__*.pdf` files of `analysis/` whose longest matching item base is `<base>` (so
   `X__DECON__*.pdf` never lands in item `X`); combined PDFs and `_superseded/` are never inputs. A figure of a kind that
   `analyse` makes and that `<base>__analysis.json` does not list is of an earlier analysis: it is left out and named in the
-  column `detail` (since 1.4.0). A PDF of any other kind, `<base>__<your name>.pdf`, is an input.
+  column `detail` (since 1.4.0). A PDF of any other kind, `<base>__<your name>.pdf`, is an input. (Do not
+  name files of your own `<base>__<name>__flim_summary.json`: beside such a file, a file `<base>__<name>__flim_…`
+  with a name that `analyse` uses, such as `flim_fits.csv`, counts as one of a FLIM image of the series.)
 * An item is skipped (`up-to-date`) when its combined PDF is newer than every input, the input list is unchanged and, since 1.4.0,
   the cover page would say the same of the image (output folder, series, instrument, organism, construct, date, pixel size; the PDF
   records them in its metadata as `/LmprocCover`), unless `--force`. The path of the source file and the versions on the cover are those of

@@ -108,7 +108,7 @@ qc = [
     "scipy>=1.17",
     "requests>=2.34",
 ]
-# Volume EM beyond the core (emproc.vem): scipy for truez, morpho and traced; scikit-image for morpho;
+# Volume EM beyond the core (emproc.vem): scipy for truez, morpho and traced; scikit-image for morpho and mesh;
 # zstandard to decode Dragonfly session records in session-read, export-compare, morpho, traced and mesh.
 # emproc.sem needs nothing beyond the core.
 em = [

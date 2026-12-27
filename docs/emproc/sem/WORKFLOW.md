@@ -177,7 +177,8 @@ Choose `field_width` or `pixel_size` only after checking one micrograph of the s
 bar or a calibration specimen; the choice applies to every mismatching micrograph of the run. `field_width` is
 refused where the stored height contradicts the stored width, and a warning names each micrograph whose frame is not
 the raster of its header: there `pixel_size` is right for a cropped and wrong for a resized picture, `field_width` the
-other way round (both since 1.4.1).
+other way round (both since 1.4.1). `field_width` is also refused where the file stores no field width and only the magnification
+contradicts the pixel size: no size is taken from the magnification.
 
 **Steps that are run apart** (since 1.4.1). `render` stops for a micrograph whose OME-TIFF holds another pixel size than
 `micrographs.csv` (catalog was run again, convert was not), and `report` ends with exit code 1 when the table, the

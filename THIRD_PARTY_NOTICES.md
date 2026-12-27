@@ -109,7 +109,7 @@ redistributes neither.
 | tzdata (Python package) | 2026.6 / - | IANA time zones for `zoneinfo` on Windows | Apache-2.0 (P); the conda `tzdata` package (IANA database) is public domain (C) | P, C |
 | jpype1 | 1.7.1 / - | in-process Java bridge to Bio-Formats | Apache-2.0 | P, C |
 | zstandard | - / 0.25.0 | Dragonfly session container decoding | BSD-3-Clause | P, C |
-| scikit-image | 0.26.0 / 0.25.2 | lmproc: one test (Otsu cross-check); emproc: `morpho` | BSD-3-Clause (C; P: BSD licence text) | P, C |
+| scikit-image | 0.26.0 / 0.25.2 | lmproc: one test (Otsu cross-check); emproc: `morpho`, `mesh` | BSD-3-Clause (C; P: BSD licence text) | P, C |
 | xarray | 2026.9.0 / - | required by phasorpy (not imported by ImProc) | Apache-2.0 | P |
 | scikit-learn | 1.9.1 / - | required by phasorpy (not imported by ImProc) | BSD-3-Clause | P |
 | ptufile | not pinned | optional: PicoQuant PTU FLIM exports (`lmproc/flim.py`) | BSD-3-Clause (Y, latest 2026.11.18; not installed in the tested environment) | Y |

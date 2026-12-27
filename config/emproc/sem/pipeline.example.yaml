@@ -29,7 +29,8 @@ catalog:
   calibration_tolerance: 0.005
   # A micrograph whose pixel size and stored field width disagree by more than calibration_tolerance:
   #   refuse       treated as uncalibrated: no physical pixel size, no scale bar, exit code 1 (default)
-  #   field_width  the pixel size implied by the stored field width is used (you state that the width holds)
+  #   field_width  the pixel size implied by the stored field width is used (you state that the width holds);
+  #                refused as above when the file stores none and only the magnification contradicts the pixel size
   #   pixel_size   the pixel size of the header key is used, as before 1.1.0 (you state that the key holds)
   on_calibration_mismatch: refuse
 

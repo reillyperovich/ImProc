@@ -150,7 +150,7 @@ Records in order: `UserInfo`; `TreeData` x 7; `Labels`; `BeginInt`; `EndInt`; `L
 
 | Check | Step | What it tests | What it does not test |
 |---|---|---|---|
-| Stored totals and tree structure | `session-read` | every run table against the XML | orientation |
+| Stored totals and tree structure | `session-read` | the run table of every label image against the XML | orientation |
 | Layout controls with swapped axes | `session-read` | x fastest, z slowest | flips |
 | Same content in two encodings | `session-read` on two sessions | label image against separately stored regions | anything outside the reader |
 | Surface mesh exported from Dragonfly | `mesh` | voxel count, voxel size, grid origin (5 % in volume, one voxel in place) | orientation; which label the surface is from |

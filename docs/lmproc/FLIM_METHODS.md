@@ -51,7 +51,8 @@ analysis results of LAS X are child images of that element.
   value is `f16 / factor` (factor 1e9 for time quantities, i.e. stored in ns, internal SI seconds). Each child is
   compared with the XML statistics (`Minimum`/`Maximum`, SI) of the same `UniqueIdentifier` (`unit_check`, relative
   tolerance `lasx.unit_check_rtol`); `Fast Flim` is checked against `FastFlimImage/Mean`. The result is written to
-  `<base>__flim_lasx_mapstats.csv` and the sidecars.
+  `<base>__flim_lasx_mapstats.csv` and the sidecars. For `FlimAmplitude` of a z-stack the comparison itself is wrong
+  and says `mismatch` ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 254).
 * **Pixel size.** Scale bars use the OME `PhysicalSizeX` of the converted series (argument `um_per_px`), else the
   acquisition's `RawData/VoxelSizeX`; the source is recorded. The maps of LAS X can have fewer pixels than the series
   (calculated with binning), each then f × f pixels of the image. Many state their own size in the file, others only
@@ -62,7 +63,9 @@ analysis results of LAS X are child images of that element.
   drawn and the reason is in the notes. Up to version 1.4.0 a map with fewer pixels had a bar f times too long
   (known issue 149).
 * **Several FLIM images in one series.** The files of each are named `<base>__<name of the FLIM image>__flim_...`; with one
-  FLIM image, the usual case, they are named `<base>__flim_...`.
+  FLIM image, the usual case, they are named `<base>__flim_...`. When several have the same name in the `.lif`, only the last
+  one is analysed, and nothing says so. When the analysis of one failed or was stopped, its `flim_summary.json` says
+  `"status": "begun"` and nothing else but the name, and the next `analyse` replaces it.
 
 ## 2. LAS X results (section A of the module)
 

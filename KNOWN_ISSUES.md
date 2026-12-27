@@ -454,6 +454,18 @@ Also in all earlier releases, without a message.
 - What the user sees: the names and the status `CONFIRMED`, without a `WARNING` of `catalog`; when the image had been converted before, `convert` names it as one that has another folder or name now. Pixels, sizes and scale bars are right. None of 922 public files is a deconvolved `.lsm`.
 - What to do: keep a raw image beside what was made of it, in every run.
 
+#### 252. LmProc `catalog`: a `.vsi` whose folder of pixel files is a link to a folder that you may not read gives its small preview picture
+
+- What happens: when `_<name>_` beside a `.vsi` is a link, and the folder that it points to, or one below it, cannot be read, Bio-Formats finds no pixel files and gives the small picture that the `.vsi` itself holds. `convert` writes it with the status `ok`.
+- What the user sees: the folder is not in `access_denied.csv`, and the exit code is 0. `source_check` in `conversion_log.csv` is `not checked`, and the image is much smaller than the recording. A folder that is no link is named, with exit code 1.
+- What to do: see that the user who runs ImProc can open the folders behind such links. Planned: such folders are listed, too, and the `.vsi` is refused.
+
+#### 254. LmProc `analyse`: the unit of an amplitude map of a FLIM z-stack is called `mismatch` although it is right
+
+- What happens: for the amplitude maps that LAS X fitted (`flim_lasx_components`), the sum over the planes of a z-stack is compared with the range that LAS X stored for one plane.
+- What the user sees: `mismatch` in the column `unit_check` of `<base>__flim_lasx_mapstats.csv` for these maps. The status is `ok`. The maps, the lifetimes and their units are right. An image with one plane is not concerned, nor are the maps of the mean lifetime.
+- What to do: nothing for the map itself. Do not take this `mismatch` for a fault of the file.
+
 ### vEmProc (volume EM)
 
 #### 187. vEmProc: what a step cannot find out by itself
@@ -486,7 +498,7 @@ Also in all earlier releases, without a message.
   enlarged to its first size, a montage that keeps the header of one frame, an image cropped by less than 0.5 % of its width, and another picture under the same name cannot be found from the file. The bar in the picture is found, but its label is
   not read, because that needs text recognition (not a dependency).
 - All values in a file come from one calibration of the microscope, so none of them shows that the calibration is right.
-- Until fixed: for the micrographs that a `WARNING` names, compare the scale bar with the one in the picture before you measure. The settings `field_width` and `pixel_size` apply to every mismatching micrograph of a run; check
+- Until fixed: for the micrographs that a `WARNING` names, compare the scale bar with the one in the picture before you measure. The settings `field_width` and `pixel_size` apply to every mismatching micrograph of a run (`field_width` gives no size where the file stores no field width and only the magnification contradicts the pixel size); check
   one micrograph per session against its data bar before choosing either.
 - In one public Hitachi file (SU3800) the bar in the picture and the pixel size of the sidecar differ by 2.3 %. Which one is right cannot be told from the file, and ImProc does not see the difference.
 
@@ -498,9 +510,16 @@ Also in all earlier releases, without a message.
 
 #### 239. SEmProc: white text on black below a picture that is black there, too, is not recognized as an information bar
 
-- What happens: the step `databar` finds an information bar by its edge. White text on a black band has none when the picture above it is also black, as with a reduced raster (1 of 159 public Zeiss pictures). The rows with the text then count as image in `min`, `max`, the mean and the histogram, and ImProc's scale bar can lie on the text. The bar and its length are right.
+- What happens: the step `catalog` finds an information bar by its edge. White text on a black band has none when the picture above it is also black, as with a reduced raster (1 of 159 public Zeiss pictures). The rows with the text then count as image in `min`, `max`, the mean and the histogram, and ImProc's scale bar can lie on the text. The bar and its length are right.
 - What the user sees: the column `reason` of `catalog/databar.csv` says "no qualifying bar".
 - What to do: look at the lower edge of the pictures with this reason, and use the measures of such an image only after a look at its rows. It is the same in all earlier releases.
+
+#### 253. SEmProc: the information bar of a float image with grey values between 0 and 1 is not found, or found too low
+
+- What happens: the step `catalog` looks for the bar in whole grey values. A micrograph that was saved as float and scaled to 0 to 1 has only the values 0 and 1 for it. The rows of the bar then count as image in the measures of `analyse` and in the display range, and ImProc's scale bar can lie on the bar.
+  The pixel size and the length of ImProc's bar are right. The pictures that the microscopes save themselves hold whole numbers and are not concerned.
+- What the user sees: the column `reason` of `catalog/databar.csv` says "no qualifying bar"; or a bar is named that begins at the lower edge of the real one (`databar_first_row`), with "text fraction 1.0000".
+- What to do: use the file that the microscope saved, or the image without its bar.
 
 ### All arms
 
@@ -553,10 +572,11 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     what happens to a `.lif` in which whole blocks of pixel data are missing: liffile stops at the first of them, and the
     message of 1.3.1 is only `KeyError('MemBlock_...')`;
   - a file of full size with an unfilled end is still converted with status `ok` and exit code 0, because a complete file
-    with black pixels at its end looks the same. This was seen with `.lif`, `.lsm` and `.czi`. When 4096 or more bytes at
-    the end of a file of any format are zero, the last lines of `convert`, the column `source_check` of
+    with black pixels at its end looks the same. This was seen with `.lif`, `.lsm` and `.czi`. When the image
+    data at the end of a file end with 4096 or more zero bytes, the last lines of `convert`, the column `source_check` of
     `conversion_log.csv` (`ends in zeros`), `summary.json` and the methods text say so: look at the last planes of these
-    series, or compare the file with the original;
+    series, or compare the file with the original. Fewer zeros in the image data are not reported, also when more follow
+    behind them;
   - a `.lsm` with compressed pixel data (LZW or Deflate) that is cut inside the last block of pixel data in the file is
     still converted with status `ok` and exit code 0, with no warning: the tables of the file give the place where
     each block begins, and the length of a compressed block only for the first plane. The file is refused when it is
@@ -577,8 +597,8 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
   - damage in the middle of a file is not looked for, and `.oib` and the other formats have no such check. An `.ims` has one
     since 1.4.0 (UPGRADING, entry 41), and an `.oir` and an `.oif` since 1.4.1 (entries 101 and 134).
   - Since 1.4.0, `convert.on_suspect_source: refuse` leaves out the files that are marked `ends in zeros` or `not
-    closed`, so that no such image has the status `ok` before somebody looked at it. A `.czi` that ZEN divided into several files is not safe by this: when the list of blocks stands in front of the pixels and one file is damaged in its last block,
-    only that file is marked or refused, and the images of the others are `ok` with black pixels in its place. The default stays `convert`, because
+    closed`, so that no such image has the status `ok` before somebody looked at it. Of a `.czi` that ZEN divided
+    into several files each one is looked at, and the worst result holds for the whole recording (known issue 251). The default stays `convert`, because
     about one in ten of the complete `.lif` above are marked.
   - Of the 27 wrong results in the table below, 19 are now refused (all 17 files that were cut short and 2 with an
     unfilled end) and 8 are converted and marked `ends in zeros` (6 `.lif`, 2 `.lsm`). 7 copies whose planes were right
@@ -710,7 +730,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   now the mean interval of the times of the planes, or none (entry 92). The time courses that `analyse` draws and writes were right, and so were the times of the planes, except in images of the
   reference scan of an `.oif` or `.oib`: their planes had the times 0 s, 1 s, 2 s and so on, which are only the numbers of the planes. They have none now.
   `convert` names the `.oif` and `.oib` images of an earlier version that still have a wrong interval, also when their source files are gone.
-- **153.** `analyse`, in all earlier releases: of several raw FLIM images in one series, only the figures and tables of the last one were kept (entry 93). None of five public files has such a series.
+- **153.** `analyse`, in all earlier releases: of several raw FLIM images in one series, only the figures and tables of the last one were kept (entry 93). None of five public files has such a series. Still so, without a message, when the FLIM images have the same name (seen in a file made for the test).
 - **155.** Imaris `.ims` of Andor Fusion (Dragonfly), in all earlier releases: the distance between the planes was too small by one part in n for n planes: 2 % for 51 planes, 10 % for 10, half for 2. The file
   states the first and the last focus position, which are n − 1 steps apart, and Bio-Formats divides by n. All 13 public stacks of Fusion that were found are so. The step that the settings in the file
   state is put in now (entry 95). X, Y and the scale bars were right.
@@ -987,6 +1007,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   the rest for the whole table, and no message said so; only an empty file, and a cut inside a cell in quotation marks or inside a letter such as ä, stopped it with an error. Now the new table is written under another name and takes the place of the earlier one when it is complete. In a folder in which
   you can write the table but make or replace no file, it is still written in its place: a full disk leaves the earlier table there, unless another program takes the room at that moment, and when a run is stopped at that moment, the names are lost as before, but the next run stops and says that the table has no column names. When Zeiss
   `.lsm` images need other files beside the table, the run stops in such a folder before it changes anything ([docs/UPGRADING.md](docs/UPGRADING.md), entry 100).
+- **251.** LmProc `convert` and `python -m lmproc verify`, in all earlier releases: when one file of a `.czi` recording that ZEN had divided into several was cut short, or its end was never filled, the image of the whole recording was black there, with the status `ok`, and no message named it: the check looked at the first
+  file only, and Bio-Formats says nothing. This happens when the list of the blocks stands before the pixels in the file, as in 2 of 6 public `.czi` files that were looked at (neither is a divided recording), and with every file whose end was never filled. Now each file of the recording is checked, and what is found in one holds for the image of all of them: it is refused as incomplete, or marked `ends in zeros` ([docs/UPGRADING.md](docs/UPGRADING.md), entry 156). One case is left: when neither `Exp (1).czi` nor `Exp (2).czi` is there, and each file states only its own number of tiles or none, a later file that was cut short within its last block is not found. When two files have the same number (`Exp (1).czi` and `Exp(1).czi`), Bio-Formats reads one of them, but both are checked. When each of two copies of a recording has another damaged file, a third, whole copy counts as a duplicate of the two and is not converted: `duplicates.csv` names it, and `exclude_paths` leaves the damaged copies out. Shown with files made for the test.
 - **209.** LmProc `catalog`, in all earlier releases: when a copy of a `.vsi` that was cut short lay in the sources beside the whole one, both with the same folders of pixel files, the one with the shorter path was taken for both. If that was the cut
   one, no image of the whole file was converted. In `catalog_files.csv` the cut file then has the class `unreadable` (exit code 1, but no line said that a whole copy was left out) or `header_only` with the reason
   "only cellSens thumbnail readable" (exit code 0 beside other files): look for rows `duplicate` whose `canonical_copy` has one of these two classes. When the cut file has the class `raw`, compare the number of images (232).

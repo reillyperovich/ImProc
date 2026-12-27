@@ -111,7 +111,7 @@ One row per catalogue item: treatment, expected channel and the reference images
 | `series_class` | intensity-flags | raw, cs_projection (vendor maximum projection) or deconvolved |
 | `parent_item` | intensity-flags, intensity-report, consolidate | item this one is derived from or a copy of (empty for independent acquisitions) |
 | `unit_role` | intensity-flags, consolidate, flim-flags | text starting 'independent observation' for independent acquisitions; anything else is not counted |
-| `treatment` | intensity-flags, flim-flags, review-select, consolidate, avg-build | treatment label of the item (free text; the FLIM reference rules are keyed on it) |
+| `treatment` | intensity-flags, flim-flags, review-select, consolidate, avg-build | treatment label of the item (free text; the FLIM reference rules are keyed on it). `None`, `NA`, `N/A`, `null` and `nan` count as an empty cell, and when all labels are numbers, `01` and `1` are one label |
 | `reference_class` | intensity-flags, intensity-report, flim-flags, review-select, consolidate | empty for treated items; one of vocabulary.reference_classes for reference images; vocabulary.positive_control_class for positive controls |
 | `expected_colour` | intensity-flags, consolidate, avg-build | emission class of the expected label (';' if several) |
 | `expected_channels` | intensity-flags, flim-flags, review-select, consolidate | ';'-separated channel indices (table 03) that should carry the label; empty for references |

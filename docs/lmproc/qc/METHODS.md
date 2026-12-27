@@ -56,8 +56,8 @@ uninformative.
 * **Checks.** Leave-one-out evaluation of every reference against the other references of its group (false-flag rate
   on tissue without label), evaluation of positive controls, and re-evaluation under alternative definitions
   (`stability`). Full definitions: `INTENSITY_METHODS.md`, written by intensity-report into `<qc>/intensity`.
-* **Verification.** intensity-metrics compares every raw statistic it recomputes with lmproc's
-  `__intensity_stats.csv`. A mismatch, a row that cannot be compared, or an item of which nothing was compared makes
+* **Verification.** intensity-metrics compares the raw statistics it recomputes with those in lmproc's
+  `__intensity_stats.csv`. A percentile that `analysis.intensity.table_percentiles` leaves out, and a channel without a row there, are not compared, and no message says so. A mismatch, a row that cannot be compared, or an item of which nothing was compared makes
   it end with exit code 1, and intensity-report stops on the same conditions (hard checks `verification_n_mismatch`,
   `verification_rows_not_compared`, `verification_n_items_compared`). intensity-report also checks the four tables
   it does not use for numbers (`thresholds_ratio.csv`, `per_image_channel_ratios.csv`, `sensitivity.csv`,
@@ -178,7 +178,7 @@ another channel than that of its flag (`visual_basis`, section 6) is named on th
 median with the range, and a bootstrap interval over images (4000 resamples, percentile 2.5 to 97.5) is given for means
 and ratios of medians (suppressed when the reference median is close to zero). Random numbers are seeded per group
 (`averages.seed` plus a CRC-32 of the group name). `verify_against_flags()` stops the step if a plotted value differs
-from the value the flag was computed from, and each document is checked again before it is written (a document that differs is an ERROR group); a geometric layout check is recorded per page.
+from the value the flag was computed from, and each document is checked again before it is written (a document that differs is an ERROR group). This compares the signal of each image and the maximum of the references; the channel ratios are drawn from `per_image_channel_ratios.csv` as they stand there; a geometric layout check is recorded per page.
 
 ## 9. Cross-date summary (avg-summary)
 

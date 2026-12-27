@@ -496,7 +496,8 @@ itself, without Java and by reading a few small parts of it:
   the place of its index, which its head gives (of a recording in several files, `name_00001` and so on, only for the `.oir`); `.vsi`:
   the tile table of every `.ets` file (below `_<stem>_` at any depth, also in a folder that is a link; names that
   begin with a dot are left out).
-* A `.czi` can be one of several files of one recording: `Exp.czi`, `Exp (1).czi` and so on (since 1.4.1). A later file without the
+* A `.czi` can be one of several files of one recording: `Exp.czi`, `Exp (1).czi` and so on (since 1.4.1). Bio-Formats fills one image from all of them, so each file is checked, and the worst result holds for the image: a file that was cut short makes it
+  *incomplete*, and one that ends in zeros gives a `WARNING` (known issue 251). A later file without the
   first one beside it, a file whose list of blocks names a part that is not there, and files between whose part numbers one is missing are
   *incomplete*, and the reason names the missing file, or its number when a file of that name is there; so are the files of a mosaic when a tile of a scene is in none of them and a later tile of
   this scene is (known issue 240). One file alone with such a gap is converted with a `WARNING`. A file that holds fewer channels, Z positions, time points, scenes or tiles than its
@@ -550,7 +551,8 @@ itself, without Java and by reading a few small parts of it:
   `<work_dir>/source_checks.csv` has one row per source file, also for files that were converted before this check
   existed.
 * For a file of which no complete copy exists, `convert.on_incomplete_source: convert` converts what is there, with a
-  `WARNING`. Planes can then be black, scrambled or missing.
+  `WARNING`. Planes can then be black, scrambled or missing. It has no effect on a file that is `unreadable` in `catalog`: when one file of a divided `.czi`
+  recording has lost its list of blocks, all its files are, until this file is moved out of the folder.
 * `convert.on_suspect_source: refuse` (since 1.4.0; default `convert`) does not convert a file that *ends in zeros* or is
   *not closed*: its series get the status `REFUSED_SUSPECT_SOURCE` and are counted as failed, and the exit code is 1. An
   output that an earlier run made and that is accepted as done stays, with status `ok`; an output that is not the file of
@@ -811,7 +813,7 @@ square image of that width, so that bar and label are wholly in the picture. Aft
 counted.
 With no calibrated pixel size (absent, not finite, ≤ 0 or outside `plausible_um_per_px`, such as LAS X plot images, or taken
 out by the check of section 3.2, step 3 (f)), in an image too small for bar and label (about 20 pixels high or 40 wide), or when the count is not the intended one, no bar is
-drawn and the PNG is listed in `scale_bar_missing.csv` with the reason. The bar is a whole number of pixels long, so it
+drawn and the PNG is listed in `scale_bar_missing.csv`. The column `reason` says which of these it is; a size that `convert` did not write is `no physical pixel size X` there, and `pixel_size_x_note` of `conversion_log.csv` says why. The bar is a whole number of pixels long, so it
 can be up to half a pixel longer or shorter than its label (`scale_bar_px_drawn`). The bar exists only in the 8-bit display
 copy.
 

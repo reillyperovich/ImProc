@@ -94,6 +94,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 151 | LmProc `analyse` | [The phases of a `.czi` are no time course](#151-the-phases-of-a-czi-are-no-time-course) | | no `__t_profile` for a `.czi` with several phases | |
 | 154 | LmProc `catalog`, `convert`, `report` | [A table of the images that have another folder or name now](#154-a-table-of-the-images-that-have-another-folder-or-name-now) | | new table `earlier_images.csv` | another reason in a `WARNING` |
 | 155 | LmProc `report` | [Only the PNGs of the present images are counted](#155-only-the-pngs-of-the-present-images-are-counted) | | | smaller numbers in the methods text and `summary.json` where images had got another folder |
+| 156 | LmProc `convert`, `verify` | [Every file of a divided `.czi` recording is checked](#156-every-file-of-a-divided-czi-recording-is-checked) | 0 → 1 for a recording with a file that was cut short; 0 → 2 with `python -m lmproc verify` | | no output for such a recording, where it was `ok` and black in part |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -156,8 +157,8 @@ width / height.
 - With `--match`, `--match-base` or `--limit`, a `WARNING` names the images with a wrong size that the run did not select.
 - `python -m lmproc verify` compares the size in the file with the second reading for every format, and fails when they differ.
 
-**What to do.** Put the source files in their place, and run all steps over each output folder that an earlier version made, once, with the new version. Images whose size was right stay as they are and are not converted again. Then
-look in `run.log` for `NOT ACCEPTED AS DONE`: do not use the earlier pictures of these images, and correct every length that you measured in them. For an image that the `WARNING` calls not compared (`NOT COMPARED` in the tables), compare a scale bar with
+**What to do.** Put the source files in their place, and run all steps over each output folder that an earlier version made, once, with the new version. Images whose size was right are not converted again for this reason. Then
+look in `run.log` for `NOT ACCEPTED AS DONE` with `its pixel size is not the one that the file states`: do not use the earlier pictures of these images, and correct every length that you measured in them. When another reason stands in the same line, such as the time of an `.lsm` (entry 100), the words about the size stand behind it. A line that names a changed file does not say whether the size was right: then compare `PhysicalSizeX` of the earlier file in `_superseded/` with that of the new one. For an image that the `WARNING` calls not compared (`NOT COMPARED` in the tables), compare a scale bar with
 the software of the microscope. A program that reads the statuses in `conversion_log.csv` has to know `WRONG_PIXEL_SIZE`; it is not `ok`.
 
 ### 80. SEmProc: pixel sizes are confirmed, or named
@@ -410,8 +411,8 @@ rows, and their images get the folder of the proposed names (with `Xx` for the o
 - An image that is not there in the first run, on a disk that is not connected for example, is compared when it comes back. The row of its day can then lose its names, also when you have confirmed it in the meantime: when the image had other names, or none, and the row does not say so yet. Write the names again; they stay.
 - An image that is new after the first run gets the confirmed names of the row of its session and day, as in every version, unless the earlier version would have put it into a row with other names and the row does not say so yet, or the row is still one of the earlier version, whose images were not there until now: then nothing is confirmed in the
   row any more, and the `WARNING` names it. If the new image shows another sample, put it into a session folder of its own (step 3).
-- While neither the last run of the earlier version nor a run of this one has found an `.lsm` image, there is nothing to compare: the rows of the earlier version keep their names, and `catalog_version` stays empty in them. The first `.lsm` image takes the names out of these rows of its session, once, with the same `WARNING`.
-- An image whose session folder was renamed, or that was moved to another one, before a run of this version had found it is known again by the name of its file and by its time (an image without a time only at its place). The column gives its names of before, but they are not confirmed for the new folder. An image that you
+- While neither the last run of the earlier version nor a run of this one has found an `.lsm` image, there is nothing to compare: the rows of the earlier version keep their names, and `catalog_version` stays empty in them. The first `.lsm` image takes the names out of these rows of its session, once, with the same `WARNING`. When another session has an `.lsm` image, the rows count as compared: names that were confirmed for an `.lsm` image that was away both in the last run of the earlier version and in the first run of this one then stay in the row, also for a new image, without a message (step 1 prevents it).
+- An image whose session folder was renamed, or that was moved to another one, before a run of this version had found it is known again by the name of its file and by its time (an image without a time only at its place, and an `.oib` or `.oif` only when its day is the same, too). The column gives its names of before, but they are not confirmed for the new folder. An image that you
   move later, or whose session folder you rename later, counts as new in its new folder: it gets the confirmed names of the row there, if there are any, and no message gives its names of before.
 
 The new column `confirmed_up_to_1.4.0` says what the images of a row had:
@@ -426,13 +427,13 @@ The new column `confirmed_up_to_1.4.0` says what the images of a row had:
 | `this row: Ab leaf` | the row itself had these names before they were taken out |
 
 Two files lie beside `sessions.csv`. `lsm_names_up_to_1.4.0.csv` lists each image of a session with `.lsm` images, with the row and the names that it had. `sessions_up_to_1.4.0.csv` is the table as it was; it is written only when something that you wrote into a row is not there any more or went into another row, and later copies have a number.
-A row whose images all stand in other rows now is removed from the table: its names are in the column `confirmed_up_to_1.4.0` of the new row, and a row in which you had written something is in the copy.
+A row whose images all stand in other rows now is removed from the table: its names are in the column `confirmed_up_to_1.4.0` of the new row, and a row in which you had written something is in the copy. When the column says `not known`, the names are only in the copy.
 
 **What to do.**
 1. Before you install this version, connect all your disks and run `--steps catalog` once more with the earlier version, because only the images of its last run are known with their names. Until the first run of this version is over, rename no folder, change no day in `sessions.csv`, add no rows for the right days, and keep
    `<work_dir>/catalog_series.csv`. Otherwise rows have to be confirmed again.
 2. Run `--steps catalog` with this version, with the same configuration (also the same `timezone`) and the same disks. It writes the list `lsm_names_up_to_1.4.0.csv` beside `sessions.csv` and, when names go to other rows, a copy of the table: when you may make no file in that folder, the run stops before it changes anything, and a person who may has to run it. The same
-   holds for a later run in which images come back or a row loses its names. Then make a copy of the list.
+   holds for a later run in which images come back or a row loses its names. Then make a copy of the list. When several people share `config_dir`, give all of them the right to write `sessions.csv` and the list, by a group to which each of them belongs, and use a symbolic link, not a hard one, for a table that has two names: `catalog` puts a new file in the place of the table.
 3. Look into `sessions.csv`. The rows to fill in have the `status` `TODO: organism not confirmed by owner`; the `WARNING` names ten of them at most, and only in the run that took their names out. Write `organism_confirmed` and `description_confirmed` before you convert. One row holds the names of one session and day. Images of the
    same day that need different names need session folders of their own. The name of such a folder holds no date, or the day that these images have now; with another day in it, the images can stay in the row of a folder that is named for their day. Move their files, run `catalog` again, look that each new folder has a row of its own,
    and write the names into the new rows.
@@ -686,7 +687,7 @@ The quality-control steps did the same: `review-sheets` and `avg-thumbnails` com
 `review-sheets` writes `no scale bar` on such an image, the reason into `render_log.csv` (`ImProc 1.4.0 did not compare this pixel size: run all steps of this version first`), and ends with exit code 1; `avg-thumbnails` names the images,
 and makes the thumbnails of 1.4.0 again. `avg-build` and `avg-summary` draw no bar on a thumbnail that 1.4.0 made.
 
-**What to do.** Run `--steps catalog,convert,render,analyse,report` once, with the source files in the folders that `sources` names. An image whose pixel size is right is not converted again.
+**What to do.** Run `--steps catalog,convert,render,analyse,report` once, with the source files in the folders that `sources` names. An image whose pixel size is right is not converted again for this reason; an `.lsm` with a date is, because of its time (entry 100).
 Then run the quality-control steps again, with the sizes of the present files in table 01. If `work_dir` is not in `output_root`, give it to `review-sheets` and `avg-thumbnails` with the new option `--work-dir`.
 
 Without the source files: do not run `catalog`, which finds no image then and leaves an empty catalogue. Set `render.scale_bar.enabled: false` in the configuration and run `--steps render,analyse,report --force`: the pictures, the figures and the combined PDFs are made again without a
@@ -709,7 +710,7 @@ with another time of change, needs `catalog` again too, because nothing shows th
 
 **What you see.** The notes of the figure give the number of planes. Figures of an earlier version are not made again by themselves.
 
-**What to do.** If your LAS X lifetime images have several planes in Z, or if `__flim_lasx_mapstats.csv` says `mismatch` in `unit_check`, run all steps once (entry 122), then `--steps analyse,report --force --match "<name>"`, and replace the lifetimes that you used.
+**What to do.** If your LAS X lifetime images have several planes in Z, or if `__flim_lasx_mapstats.csv` says `mismatch` in `unit_check` (but for the rows `FlimAmplitude` of a z-stack, known issue 254), run all steps once (entry 122), then `--steps analyse,report --force --match "<name>"`, and replace the lifetimes that you used.
 
 ### 125. Dates and raw images of deconvolved files
 
@@ -798,7 +799,7 @@ other formats do.
 ### 135. SEmProc: tables of earlier versions are refused, and a Hitachi size that contradicts the magnification gives no bar
 
 **What changed.** (1) `convert`, `render`, `analyse` and `report` stop when `catalog/micrographs.csv` was written by a version before 1.4.1, because that version did not say when nothing confirmed a pixel size. (2) A Hitachi pixel size that is
-more than 5 % away from the field width of the instrument (127 mm / Magnification; TM3000 164 mm) is a contradiction, for the models that were measured in public files (known issue 134). A smaller difference, and any difference of a model that was not among the public files, is named as not confirmed, and the size is used. (3) An OME-TIFF that fails its check is removed.
+more than 5 % away from the field width of the instrument (127 mm / Magnification; TM3000 164 mm) is a contradiction, for the models that were measured in public files (known issue 134). A smaller difference, and any difference of a model that was not among the public files, is named as not confirmed, and the size is used. No size is taken from the magnification: `catalog.on_calibration_mismatch: field_width` gives none for such an image, because the file stores no field width. (3) An OME-TIFF that fails its check is removed.
 Without Pillow the files are named as not read with a second reader; that is no failure. (4) The methods text and `summary.md` name refused sizes (known issue 210). `acquisition_table.csv` has two more columns, `mixing` and
 `calibration_decision`.
 
@@ -1027,6 +1028,17 @@ are added later, write its organism into `organism_confirmed` (`Xx` when the fol
 not connected). The tables of the same name in `work_dir` keep every row.
 
 **What to do.** When you took such a number from ImProc after images had got another folder, run all steps of this version once and take the number from the new `summary.json`. `--steps report` alone stops over an output of 1.4.0 or earlier (entry 122).
+
+### 156. Every file of a divided `.czi` recording is checked
+
+**What changed.** Of a recording that ZEN divided into `Exp.czi`, `Exp (1).czi` and so on, `convert` asked only the first file whether it is complete. Bio-Formats fills one image from all of them and says nothing about a file that was cut short: its part was black, with the status `ok` (known issue 251). Now every file of the recording is checked (the known issue names one case that is left).
+
+**What you see.** Exit code 1 and `Exp (2).czi, another file of the same recording, is incomplete`, with the reason. The status of the image is `REFUSED_INCOMPLETE_SOURCE`, and what an earlier version made of it is moved to `_superseded/`. When only the last block of such a file ends with zeros, the image is converted, and a `WARNING` and the
+column `source_check` (`ends in zeros`) name the file, as for a recording in one file. With `convert.on_suspect_source: refuse` it is refused, too.
+
+**What to do.** Run all steps once with the source files in their place. Copy the file that the message names again from where it was first saved, and run them again. Do not use the earlier image. Without a whole copy, `convert.on_incomplete_source: convert` converts what is there. When the list of the blocks of that file is
+gone, as in most files that were cut short, `catalog` calls all files of the recording `unreadable`, and this setting has no effect: move the damaged file out of the folder, then run `--steps catalog,convert --force --match "<name>"` and the other steps. Without `--force` the image of an earlier version stays: up to 1.4.0 a recording with a file whose end was never filled was converted, with a black part and the status `ok`. The part of
+the damaged file stays black or is left out, and a `WARNING` says that files are missing. When the damaged file is the first one (`Exp.czi`), each of the others gives an image of its own, and the image of an earlier version can stay in its old folder: do not use it. When the sources hold a second, whole copy of the recording, its image is the right one. It can have another name now, and the one that an earlier version made of the whole copy stays beside it under the earlier name.
 
 # From 1.3.1 to 1.4.0
 

@@ -134,7 +134,7 @@ and pypdf. That is enough to import every package, print the help of every comma
 | `bioformats` | JPype1, imagecodecs, zarr, nd2 (which brings dask, ome-types and pydantic), h5py | LmProc `catalog`/`convert` and every `lmproc` run (the command starts the JVM with Bio-Formats for each run). **Also needs a JVM and `bioformats_package.jar`, which pip cannot install.** |
 | `flim` | phasorpy (which brings xarray and scikit-learn), scipy | LmProc FLIM analysis (fits, phasors). PTU raw exports also need `ptufile` (optional, untested, not included). |
 | `qc` | scipy, requests | `python -m lmproc.qc` steps intensity-metrics and flim-flags (scipy); `references --online` (requests) |
-| `em` | scipy, scikit-image, zstandard | vEmProc truez, morpho and traced (scipy), morpho (scikit-image), decoding of Dragonfly sessions in session-read, export-compare, morpho, traced and mesh (zstandard). vEmProc inventory, mrc, session-index and versions need only the core. |
+| `em` | scipy, scikit-image, zstandard | vEmProc truez, morpho and traced (scipy), morpho and mesh (scikit-image), decoding of Dragonfly sessions in session-read, export-compare, morpho, traced and mesh (zstandard). vEmProc inventory, mrc, session-index and versions need only the core. |
 | `all` | all of the above | everything that pip can supply; also what the test suites import |
 
 ### Java and Bio-Formats for a pip installation
@@ -143,7 +143,7 @@ LmProc looks for the jar and the JVM in this order (see `lmproc/bf.py`):
 
 1. The environment variables `LMPROC_BF_JAR` (path to `bioformats_package.jar`) and `LMPROC_JVM` (path to the JVM
    library, `jvm.dll`, `libjvm.so` or `libjvm.dylib`). A variable that is set but names no file stops the command
-   with an error (exit code 2, nothing run); it is never passed over.
+   with an error (exit code 2, nothing run; exit code 1 and a traceback with `python -m lmproc.tools.crosscheck_lif`); it is never passed over.
 2. Fixed places inside the environment of the Python that runs ImProc (`sys.prefix`), nowhere else, in this
    order; the first that exists is used.
    - Jar: `bin/bioformats_package.jar` (where every bioconda build of `bftools` puts it, on Windows too), then
