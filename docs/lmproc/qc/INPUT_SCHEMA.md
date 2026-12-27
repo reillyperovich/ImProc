@@ -30,6 +30,7 @@ Conventions
   `item_id` of table 04 in case or by a space (`IT-01; IT-02`), and for a `ch_family` or `treatment` that differs in this way from
   a name in the configuration (`intensity.families_without_exposure_normalisation`, `flim.reference_rules`). `em_class` can hold any
   text for a channel without fluorescence: a word that is not known (`gren`) is not refused there, and `validate` names it in a warning.
+  The same holds for a reason in `assessability` without the words `not assessable` (`out of focus`): the image is used, and named.
   The words of the configuration are compared by `validate` and by the steps that use them: `reference_class` by `intensity-flags`,
   `intensity-report`, `flim-flags` and `review-select`, `ch_family` by `intensity-flags`, `treatment` by `flim-flags`. `consolidate` and the
   `avg-` steps do not compare them: after a change in table 04 run `validate --config <file>` first.

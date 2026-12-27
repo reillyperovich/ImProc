@@ -104,6 +104,8 @@ class TestTypedWords(Base):
                 (schema.T04, "IT-04", "channel_map_status", "unresolved: Treatment", "unresolved: treatment", "intensity-flags"),
                 (schema.T04, "IT-04", "assessability", "Not converted", "not converted", "intensity-metrics"),
                 (schema.T04, "IT-04", "assessability", "Assessable", "assessable", "flim-flags"),
+                (schema.T04, "IT-04", "assessability", "not-assessable: out of focus", "not assessable", "intensity-flags"),
+                (schema.T04, "IT-04", "assessability", "not_converted", "not converted", "intensity-metrics"),
                 (schema.T04, "IT-04", "expected_colour", "Green", "green", "avg-build"),
                 (schema.T04, "IT-04", "flim", "Y", "y", "flim-flags"),
                 (schema.T04, "IT-04", "control_tier", "a same date", "tier code", "intensity-flags"),
@@ -182,6 +184,14 @@ class TestTypedWords(Base):
         t.loc[(t.item_id == "IT-04") & (t.channel == 1), "em_class"] = "gren"      # the other channel; the expected one has to have a class of fluorescence
         t.to_csv(os.path.join(self.qc, schema.T03), index=False)
         self.assertIn("used as channels without fluorescence: 'gren' (", self.steps("validate"))
+
+    def test_a_reason_without_the_words_not_assessable_is_named(self):
+        """The image keeps its flag, because any other text is allowed in the column."""
+        self.assertNotIn("assessability:", self.steps("validate"))
+        self.cell(schema.T04, "IT-05", "assessability", "not assessable: out of focus")
+        self.cell(schema.T04, "IT-04", "assessability", "out of focus")
+        said, = [x for x in self.steps("validate").splitlines() if "assessability:" in x]
+        self.assertRegex(said, "^WARNING .*1 item.*used like assessable ones: IT-04 .'out of focus'")
 
     def test_texts_that_have_a_meaning_of_their_own_are_taken(self):
         self.cell(schema.T03, "IT-05", "em_class", "Transmitted")

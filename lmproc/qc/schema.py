@@ -266,13 +266,16 @@ def _starts(words, closed):
     return test
 
 
+NOT_USABLE = ("not converted", "not assessable", "empty")          # the words in the column assessability of an image that cannot be used
+
+
 def _contains(words, alone):
     """The steps look for these words inside the text; the same word in another case would not be found. alone: a word that
     has to be the whole cell."""
     def test(s):
         if s != alone and _plain(s) == _plain(alone):
             return f"write '{alone}'"
-        near = [w for w in words if w not in s and w in " ".join(s.lower().split())]
+        near = [w for w in words if w not in s and _plain(w) in _plain(s)]
         return f"write '{near[0]}'" if near else None
     return test
 
@@ -298,7 +301,7 @@ WORDS = [
     (T04, "series_class", _series_class),
     (T04, "unit_role", _starts(("independent observation",), False)),
     (T04, "channel_map_status", _channel_status),
-    (T04, "assessability", _contains(("not converted", "not assessable", "empty"), "assessable")),
+    (T04, "assessability", _contains(NOT_USABLE, "assessable")),
     (T04, "expected_colour", lambda s: next((w for w in map(_near_word(FL_CLASSES), s.split(";")) if w), None)),
     (T04, "control_tier", lambda s: None if s.split(" ")[0] in TIER_CODES else
      f"it does not start with a tier code ({', '.join(TIER_CODES[:8])})"),
@@ -558,6 +561,12 @@ def validate(qc: str, steps=None, cfg=None) -> list:
                 out.append(("ERROR", T04, f"expected_channels not present in {T03} for {len(bad)} item(s): {_examples(sorted(set(bad)))}"))
             if dark:                                 # up to 1.4.0 intensity-flags ended in a traceback (KeyError: 0)
                 out.append(("ERROR", T04, f"expected_channels name a channel that is not a fluorescence channel in {T03} for {len(dark)} item(s): {_examples(dark)}"))
+        if "assessability" in t04 and _read_by(T04, "assessability", steps):      # any text is allowed there, so a reason without the words is named
+            t = t04["assessability"].dropna().astype(str)
+            t = t[(t != "assessable") & ~t.map(lambda s: any(w in s for w in NOT_USABLE))]
+            if len(t):
+                out.append(("WARNING", T04, f"assessability: {len(t)} item(s) with another text than 'assessable' or 'not assessable: <reason>' are used like "
+                                            f"assessable ones: {_examples([f'{t04.item_id[n]} ({s!r})' for n, s in t.items()])}"))
         if "tif_path" in t04 and "intensity-metrics" in steps and "assessability" in t04:
             conv = t04[~t04["assessability"].astype(str).str.contains("not converted")]
             miss = conv[~conv["tif_path"].map(lambda p: isinstance(p, str) and os.path.exists(p))]
