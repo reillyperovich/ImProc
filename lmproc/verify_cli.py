@@ -102,7 +102,7 @@ from . import verify as V
 from .bf import ends_after_ctrl_c
 from .czi_names import MOVED
 from .czi_photos import cut_photo
-from .plane_times import other_times
+from .plane_times import NOT_STATED, other_times
 
 EXIT_VERIFIED, EXIT_NOT_VERIFIED, EXIT_REFUSED = 0, 1, 2
 CSV_COLUMNS = ["reader", "fact", "source_value", "file_value", "outcome"]
@@ -266,6 +266,7 @@ def _rows_of(reader: str, rec: dict, info: dict, names: list, want_px: dict,
     for ax, x in (c.get("physical_size_um") or {}).items():
         row(f"pixel size {ax.upper()} (um)", x.get("expected_um"), x.get("read_back_um"),
             pf(x.get("same")) if x.get("expected_um") is not None else
+            "pass: neither states one" if x.get("read_back_um") is None else
             "not compared: the source states no value; the value in the file cannot be checked")
     facts = c.get("pixel_facts")
     if isinstance(facts, dict) and "not_compared" in facts:
@@ -813,14 +814,16 @@ def main(argv=None) -> int:
             if r["reader"] == "OME-XML" and r["outcome"].startswith("not compared") and "the file states none" not in r["outcome"]:
                 print(f"  {r['fact']}: {r['outcome']}" + (f"; source {r['source_value'] or 'none'} file {r['file_value']}" if r["file_value"] else ""))
         for r in rec["rows"]:                              # times of the planes that nothing proves
-            if r["reader"] == "source" and r["outcome"].startswith("not compared: differs"):
-                print(f"  {r['fact']}: {r['outcome']}; source {r['source_value']} file {r['file_value']}")
+            if r["reader"] == "source" and r["outcome"].startswith(("not compared: differs", NOT_STATED)):
+                print(f"  {r['fact']}: {r['outcome']}; source {r['source_value'] or 'none'} file {r['file_value']}")
         stated = {r["fact"].split(" (um)")[0] for r in rec["rows"] if r["reader"] == "source"}
         for r in rec["rows"]:                              # a size that somebody put in, or that no reader of the source gives
             axis = r["fact"].split(" (um)")[0]
             if r["reader"] == "tifffile" and axis.startswith("pixel size ") and axis not in stated and r["file_value"] \
                     and r["outcome"].startswith("not compared"):
                 print(f"  {axis}: NOT CHECKED: the source states none that ImProc can read; the file says {r['file_value']} um")
+            if r["reader"] == "tifffile" and r["fact"] == "time_increment_s" and r["file_value"] and r["outcome"].startswith("not compared"):
+                print(f"  time between time points: NOT CHECKED: the source states none, or the image has one time point; the file says {r['file_value']} s")
         expected = rec.get("expected") or {}
         for ax in "xy":                                    # a size that no second reading of the source confirmed: the file has it, nothing more
             c = ((expected.get("pixel_size_check") or {}).get("axes") or {}).get(ax) or {}

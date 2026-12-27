@@ -105,7 +105,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `render`: a snapshot in colour in a `.lif` gets its picture; the step ended with an error at it.
 - **LmProc: the time between the time points of an `.oif`, `.oib` or `.lsm` was not the time that passed** (`TimeIncrement` in the OME-TIFF; known issue 152; UPGRADING, entry
   92; new module `lmproc/plane_times.py`): 1 % too long for 100 time points of an `.oib`, 4 to 5 % too short in five public `.lsm`, and 1 s in images with one time point. It is now the mean of the times
-  between the planes. The time of each plane was right, and so are the time courses of `analyse`.
+  between the planes. The time courses of `analyse` were right, and so was the time of each plane, except in images of the reference scan of an `.oif` or `.oib`, whose planes were numbered 0 s, 1 s, 2 s; they have no times now.
 - **LmProc: the times of the planes of an `.oir` time series are those of the microscope** (known issue 105; UPGRADING, entry 110). When the microscope waited between the scans, `DeltaT` in the OME-TIFF and the time axis of the time courses of
   `analyse` were too short, by any factor. All planes of a time point have the time at which it began. Also in all earlier releases.
 - **LmProc: the exposure times of a Zeiss `.czi` are those that the file records for each channel** (known issues 93 and 104; UPGRADING, entry 110). They were 1000 times too long, and could be those of another channel. Where the file does not
@@ -313,6 +313,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   time course of `analyse`, or `NaN` in the OME-TIFF. Such images of an earlier version are converted again. Also in all earlier releases.
 - **LmProc `analyse`: the phases of a Zeiss `.czi` were analysed as a time series**, with a time profile and a bleaching ratio along the phases (known issue 242; UPGRADING, entry 151). Such an image has no time profile now, and `analysis_skipped.csv` gives the reason. Also in all earlier
   releases.
+- `python -m lmproc verify` names a time between time points, and a time of a plane, that the checked file has and the source does not state (known issue 152; UPGRADING, entry 92). Two times that are both `NaN` are the same, and a pixel size that neither the source nor the file states is no longer
+  listed as one that cannot be checked.
 - **SEmProc: the scale bar does not cover the scale of the microscope** (UPGRADING, entry 147): it is at the top right where the microscope drew its own scale into the image. New column `place` in `scale_bars.csv`.
 - LmProc `analyse`: a lifetime fit no longer ends with "array must not contain infs or NaNs" when one step of the search is no number (seen on one test machine). It goes on from its other starts. The error was named in `run.log`, and no lifetime was wrong.
 

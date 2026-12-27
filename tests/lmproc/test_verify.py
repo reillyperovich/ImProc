@@ -533,6 +533,9 @@ class VerifyStep(unittest.TestCase):
         code, rec, rows = self.run_verify(f, source=src)
         self.assertEqual(code, 0, json.dumps(self.failed(rows), indent=1))
         out = {(r["reader"], r["fact"]): r["outcome"] for r in rows}
+        nothing = rewrite_description(f, lambda xml: re.sub(r' PhysicalSizeZ(Unit)?="[^"]*"', "", xml))        # nor does this file: nothing is left unchecked
+        code, _, rows = self.run_verify(nothing, source=src)
+        self.assertEqual((code, {r["outcome"] for r in rows if r["fact"] == "pixel size Z (um)"}), (0, {"pass: neither states one"}))
         for reader in ("tifffile", "Bio-Formats"):
             self.assertIn("channels [1] not compared", out[(reader, "channel names")])
             self.assertTrue(out[(reader, "pixel size Z (um)")].startswith("not compared"))
@@ -601,6 +604,30 @@ class VerifyStep(unittest.TestCase):
             self.assertEqual([(r["source_value"], r["file_value"]) for r in found[:1]], [row] if row else [], found)
         self.assertEqual({(r["fact"], r["outcome"]) for r in found}, {(f"{f} (s) of 6 of 6 planes", "not compared: the file states none")
                                                                       for f in ("DeltaT", "ExposureTime")})
+
+    def test_times_that_are_no_number(self):
+        """NaN beside NaN is no difference, and a NaN among the times does not change how exactly the others are compared."""
+        def times(name, *delta):
+            planes = "".join(f'<Plane TheZ="{i // 2}" TheC="{i % 2}" TheT="0" DeltaT="{v}"/>' for i, v in enumerate(delta))
+            return rewrite_description(write_copy(self.copy_path(name), self.data),
+                                       lambda xml: re.sub(r"<Plane [^>]*/>", "", xml).replace("</Pixels>", planes + "</Pixels>"))
+        source = times("numbers", "NaN", 0.1, 1000.0, 0.2, 0.3, 0.4)
+        for name, first, second, found in (("same", "NaN", 0.10005, []), ("first", 0.0, 0.1, [("NaN", "0.0")]), ("second", "NaN", 0.2, [("0.1", "0.2")])):
+            code, _, rows = self.run_verify(times(name, first, second, 1000.0, 0.2, 0.3, 0.4), source=source)
+            got = [(r["source_value"].replace("nan", "NaN"), r["file_value"]) for r in rows if r["fact"].startswith("DeltaT")]
+            self.assertEqual((code, got), (0, found), name)
+
+    def test_a_time_between_time_points_that_the_source_does_not_state(self):
+        def without(xml):
+            return re.sub(r' TimeIncrement(Unit)?="[^"]*"', "", xml)
+        stated, same = (write_copy(self.copy_path(name), self.data) for name in ("interval", "same_interval"))
+        none, neither = (rewrite_description(write_copy(self.copy_path(name), self.data), without) for name in ("no_interval", "neither"))
+        for checked, source, line in ((stated, none, True), (neither, none, False), (same, stated, False)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = self.run_verify(checked, source=source)[0]
+            self.assertEqual((code, "time between time points: NOT CHECKED: the source states none, or the image has one time point; the file says 2.0 s" in out.getvalue()),
+                             (0, line), out.getvalue())
 
     def test_the_bits_that_the_source_states(self):
         """KNOWN_ISSUES 100: Bio-Formats writes 16 significant bits for .czi images of 12, although it reads the 12: a file with 12 is right."""

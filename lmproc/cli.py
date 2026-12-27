@@ -967,7 +967,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
                                    "times too long (known issues 93 and 104). So is exposure_s in the tables of analyse"),
                           ((".oif", ".oib"), 92, "the time between two time points (TimeIncrement) in {} .oif or .oib image(s) of an earlier version is not "
                                    "the time that passed, or there is one although the image has one time point (known issue 152). Other programs show it as "
-                                   "the frame interval. The times of the planes, the pictures and the tables of analyse are right")):
+                                   "the frame interval. The pictures and the tables of analyse are right, and so are the times of the planes, except in an image of "
+                                   "the reference scan, whose planes are numbered 0 s, 1 s, 2 s")):
             other = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(exts) for r in records
                      if other_times_in_file(r)]
             if other:

@@ -49,7 +49,8 @@ Usage:   changes = correct_times(src)        src: lmproc.bf.Source; corrects src
          other_times(ome_tiff, src, s)       [(OME field, plane, time in src, time in the file, outcome)] for DeltaT and ExposureTime: the first
                                              plane in an OME-TIFF of series s that has another time than in src (a FAIL for DeltaT of an .oir and
                                              ExposureTime of a .czi, whose times are proved, and for DeltaT of a .czi that is no time (no_czi_times)
-                                             and that src has not; else "not compared", with both values), and the
+                                             and that src has not; else "not compared", with both values, also for a time that was taken
+                                             out of src), and the
                                              number of planes for which the file, unlike src, states none (OME does not ask for them); [] when
                                              there is neither, or when the OME-XML cannot be read
 Credit:  Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -58,6 +59,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import math
 import os
 import re
 import struct
@@ -68,6 +70,7 @@ LSM_LATE = dt.timedelta(hours=5)            # by this much the date that Bio-For
 SAME = 1e-6                                 # relative: the two numbers are the same
 CLOCK = 0.1                                 # seconds: the time of a frame and its date, which is written to 0.001 s, agree
 BEFORE = 2 * 24 * 3600.0                    # seconds: two time zones, or two clocks that were set, differ by less
+NOT_STATED = "not compared: ImProc has no time of the source for it"      # an outcome of other_times: a time that Bio-Formats gives and correct_times took out
 HEAD, FRAME, LAST_KIND = 96, 1, 5           # of an .oir: bytes of the head, the type of a block with the text of a frame, the largest type
 
 
@@ -243,19 +246,21 @@ def other_times(ome_tiff: str, src, s: int) -> list:
     for field, file_has in found.items():
         get = getattr(src.meta, "getPlane" + field)
         right = {place: seconds(get(s, p)) for p, place in enumerate(at)}
-        last = max([v for v in right.values() if v is not None], default=0.0) if field == "DeltaT" else 0.0
+        last = max([v for v in right.values() if v is not None and v < float("inf")], default=0.0) if field == "DeltaT" else 0.0      # NaN is not < inf
         no_times = field == "DeltaT" and str(src.path).lower().endswith(".czi") and no_czi_times(file_has, str(src.path), int(src.reader.getSizeT()))
+        removed = f"Plane.{field}(removed)" in src.times_corrected.get(s, {})
         other, left_out = None, 0                                    # the first plane with another time; planes without one in the file
         for place, time in right.items():
             there = file_has.get(place)
             if time is None:
-                differs = there is not None and (field == judged and s in src.times_corrected or no_times)
+                differs = there is not None and (field == judged and s in src.times_corrected or no_times or removed)
             else:
                 left_out += there is None
                 differs = there is not None and not same(time, there, last)
             if differs and other is None:
                 other = (field, "plane Z {}, C {}, T {}".format(*place), time, there,
-                         "FAIL" if field == judged or no_times else "not compared: differs, but another program can count or round these times otherwise")
+                         "FAIL" if field == judged or no_times else NOT_STATED if time is None else
+                         "not compared: differs, but another program can count or round these times otherwise")
         out += [other] if other else []
         if left_out:
             out.append((field, f"{left_out} of {len(right)} planes", None, None, "not compared: the file states none"))
@@ -263,8 +268,9 @@ def other_times(ome_tiff: str, src, s: int) -> list:
 
 
 def same(a: float, b: float, last: float = 0.0) -> bool:
-    """Whether two times are the same. last: the last one of a time series, whose settings can hold more decimals than its frames."""
-    return abs(a - b) <= SAME * max(abs(a), abs(b), last)
+    """Whether two times are the same; two that are no number are. last: the last one of a time series, whose settings can hold more decimals than its
+    frames."""
+    return a != a and b != b or math.isclose(a, b, rel_tol=SAME, abs_tol=SAME * max(last, 0.0))
 
 
 def shown(times: list) -> str:

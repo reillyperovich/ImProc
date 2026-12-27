@@ -310,7 +310,8 @@ that passed (known issue 152). It is now the mean time between the time points, 
 
 **What you see.** A row in `reports/metadata_corrections.csv` for each image that is converted. The `.lsm` images of an earlier version are converted again, because of their date (entry 100); one whose file states no date is not. The `.oif` and `.oib` images of an earlier
 version stay as they are: `convert` names those with a wrong interval in a `WARNING`. Images whose source files are not there are named only while the catalogue still holds them: run `--steps convert` alone, before `catalog`; after a `catalog`, copy the earlier catalogue back first (entry 122). `python -m lmproc verify` fails for a time series of these formats that an earlier version converted (`time_increment_s`).
-The time of each plane (`DeltaT`) was right, and `analyse` takes it for `t_profile.csv`, so no table or figure of a time course changes.
+The time of each plane (`DeltaT`) was right, except in the images of the reference scan above, and `analyse` takes it for `t_profile.csv`, so no table or figure of a time course changes: an image of the reference scan has one time point. For an image with one time point
+`verify` does not fail, because Bio-Formats writes the same numbers; lines below the result name the time between time points (`NOT CHECKED`) and the first of the plane times that the source does not state.
 
 **What to do.** If you read the interval of such a time series from the OME-TIFF in another program, take it from this version: run `--steps catalog,convert --match "[.](lsm|oif|oib)$" --force`, then the other steps. Speeds, rates and
 time axes that were calculated from the interval of an earlier OME-TIFF are off by the factor above.

@@ -47,6 +47,14 @@ class Interval(unittest.TestCase):
             self.assertIn(why, got[1])
 
 
+class Same(unittest.TestCase):
+    def test_no_number(self):
+        nan, inf = float("nan"), float("inf")
+        for a, b, last, right in ((nan, nan, 0.0, True), (nan, 1.0, 0.0, False), (1.0, nan, 5.0, False), (inf, inf, 0.0, True), (inf, 5.0, 0.0, False),
+                                  (0.0, 0.0, 0.0, True), (0.2, 0.2000009, 1.0, True), (0.2, 0.2000009, 0.0, False), (-1.0, -1.0, -1.0, True)):
+            self.assertEqual(plane_times.same(a, b, last), right, (a, b, last))
+
+
 class Lsm(unittest.TestCase):
     """Small .lsm files whose settings hold a time between two stacks, read with Bio-Formats."""
     @classmethod
@@ -243,6 +251,20 @@ class OifAndOib(unittest.TestCase):
                                           (False, 2000.0, [0.0, 2.0, 4.0], "ms"), (False, 3, [0.0, 1.0], "frames")):
             with self.subTest(step=step, times=times):
                 self.assertEqual(another_interval(self.xml(step, times, *unit), len(times)), wrong)
+
+    def test_verify_names_the_numbers_of_the_planes(self):
+        """The planes of a reference scan had 0 s, 1 s, 2 s (known issue 152). They are taken out of the source, so a file that has them is named."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        path = os.path.join(folder, "a.ome.tif")
+        tifffile.imwrite(path, np.zeros((2, 8, 8), "uint8"), description=self.xml(None, [0.0, 1.0]), metadata=None)
+        src = mock.MagicMock(path="a.oib", times_corrected={0: {"Plane.DeltaT(removed)": "0 s, 1 s ..."}})
+        src.reader.getZCTCoords, src.meta.getPlaneCount.return_value = lambda p: (0, 0, p), 2
+        src.meta.getPlaneDeltaT.return_value = src.meta.getPlaneExposureTime.return_value = None
+        row = ("DeltaT", "plane Z 0, C 0, T 0", None, 0.0, "not compared: ImProc has no time of the source for it")
+        self.assertEqual(plane_times.other_times(path, src, 0), [row])
+        src.times_corrected = {}                                                # no version took anything out: the file has more than the source
+        self.assertEqual(plane_times.other_times(path, src, 0), [])
 
     def test_the_images_that_convert_names(self):
         folder = tempfile.mkdtemp()
@@ -480,6 +502,10 @@ class Czi(Conversions):
             tifffile.tiffcomment(earlier, re.sub(r'(?<= DeltaT=")[^"]*', false, tifffile.tiffcomment(earlier)).encode("utf-8"))
             code, text = self.verify("good.czi", earlier)
             self.assertEqual((code, f"FAIL source: DeltaT (s) of plane Z 0, C 0, T 0: source 1.0 file {false}" in text), (1, True), text)
+        given = re.sub(r'TheT="(\d)"', r'\g<0> DeltaT="1\1"', tifffile.tiffcomment(files["placeholder"]))         # 10 s and 11 s, from another program
+        tifffile.tiffcomment(files["placeholder"], given.encode("utf-8"))
+        code, text = self.verify("placeholder.czi", files["placeholder"])
+        self.assertEqual((code, "DeltaT (s) of plane Z 0, C 0, T 0: not compared: ImProc has no time of the source for it; source none file 10.0" in text), (0, True), text)
 
     def test_a_copy_that_is_gone(self):
         """Bio-Formats read an exact copy beside the file, too: it is not needed for the times."""

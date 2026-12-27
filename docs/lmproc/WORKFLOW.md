@@ -994,12 +994,14 @@ SHA-256 before and after the run is recorded and must be equal.
    plane is found in the file by its Z, C and T index (through the `TiffData` elements of the file's OME-XML for
    tifffile, through the plane index that Bio-Formats gives for that Z, C and T), not by its position. A value
    that the source does not state but the file does (a channel name, a pixel size and its unit, a time
-   increment) is listed as not compared, with the value in the file: it neither passes nor fails. Since 1.4.1 a pixel size fails
+   increment) is listed as not compared, with the value in the file: it neither passes nor fails; a line `NOT CHECKED` below the
+   result names a time increment, too (since 1.4.1). Since 1.4.1 a pixel size fails
    where the source gives no size for that axis and the file has the one of Bio-Formats all the same: Y of a line scan (it is time), a photo of the slide in a `.czi` with the size of the scan
    (known issue 127), a file that was never calibrated, the resolution of a screen. Since 1.4.1 also `DeltaT` of an `.oir` time series and
    `ExposureTime` of a `.czi` are compared, with the times that the file itself records (section 3.2, step 1): another time fails, and so does one
    that Bio-Formats gives and the file does not prove, such as a `DeltaT` of a `.czi` that is more than two days before the start or no number. For the other formats, a time of a plane that differs, and planes for which the checked file states no time, are listed as
-   `not compared`, because another program can count or round these times otherwise. Not looked at: the positions of the stage, the aperture, the gain, the pinhole and
+   `not compared`, because another program can count or round these times otherwise; so is a time that Bio-Formats gives for a plane of an `.oif` or `.oib` and
+   that is only the number of the plane. Not looked at: the positions of the stage, the aperture, the gain, the pinhole and
    every other setting of the microscope. The number of
    channels is still compared, and a value that the source states must be in the file, the same. The check of the
    write (3.2 (d)) does not apply, because the text given to the other writer is not known. The OME-XML of the file
