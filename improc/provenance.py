@@ -1520,9 +1520,10 @@ def manifest_base(path) -> Path:
     `_superseded/<UTC>/improc_manifest.json`). For such a file the base is the folder that holds `_superseded`,
     not the folder the file now lies in."""
     path = Path(path)
-    for parent in (path.parent, path.parent.parent):
-        if parent.name == "_superseded":
-            return parent.parent
+    if path.parent.name == "_superseded":
+        return path.parent.parent
+    if path.parent.parent.name == "_superseded" and re.match(r"\d{8}T\d{6}Z", path.parent.name):       # <UTC>, and not an output folder that somebody put there
+        return path.parent.parent.parent
     return path.parent
 
 
@@ -1545,7 +1546,7 @@ def check_manifest(path, base=None) -> list[dict]:
     with 0 files checked."""
     path = Path(path)
     root = Path(base) if base is not None else manifest_base(path)
-    archived = path.parent if base is None and path.parent.parent.name == "_superseded" else None
+    archived = path.parent if base is None and path.parent.parent.name == "_superseded" and root != path.parent else None
     out = []
     for e in manifest_entries(path)[1]:
         p = root / e["path"]

@@ -58,6 +58,7 @@ Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as _dt
 import json
 import os
@@ -384,6 +385,20 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
     return out
 
 
+def as_last_written(folder: Path) -> set:
+    """The keys of the run records below `folder` that are as the last run that wrote them left them, by the manifests that the default check uses."""
+    now = find_manifests(folder, False)[0]
+    earlier = earlier_entries(now, [m for m in find_manifests(folder, True)[0] if m not in now])      # UnreadableManifest, also for one of now
+    last = {**{m: pv.manifest_entries(m)[1] for m in now}, **earlier}
+    found = {}
+    for m, files in last.items():
+        for e in files:
+            if pv.output_class(e["path"]) == pv.RUN_RECORD:
+                with contextlib.suppress(OSError):             # verify() names the file that cannot be read
+                    found.setdefault(_path_key(pv.manifest_base(m), e["path"]), set()).add(pv.check_entry(pv.manifest_base(m) / e["path"], e)["status"])
+    return {key for key, said in found.items() if said == {"same"}}
+
+
 def verify(args) -> int:
     """`python -m improc verify`: 0 all files match (but for run.log, source_hashes.csv and run_config.used.yaml, which a
     later command may change: improc.provenance.RUN_RECORDS_REWRITTEN) and none is missing; 1 a difference; 2 nothing to check
@@ -426,6 +441,12 @@ def verify(args) -> int:
     else:
         print(f"python -m improc verify: {display_path(target)} does not exist", file=sys.stderr)
         return 2
+    try:
+        rewritten = as_last_written(pv.manifest_base(target / pv.MANIFEST_NAME if os.path.isdir(pv.long_path(str(target))) else target)) \
+            if args.include_superseded or "_superseded" in (target.name, target.parent.name, target.parent.parent.name) else set()
+    except UnreadableManifest as err:
+        print(f"python -m improc verify: cannot read {display_path(err.manifest)}: {type(err.reason).__name__}: {err.reason}", file=sys.stderr)
+        return 2
     counts = {"files": 0, "data_bad": 0, "record_bad": 0, "record_changed": 0, "missing": 0, "earlier": 0}
 
     def shown(m: Path) -> str:
@@ -452,6 +473,9 @@ def verify(args) -> int:
             elif r["expected"]:
                 counts["record_changed"] += 1
                 print(f"  changed  {r['class']:<10s} {r['path']}  (run record: expected to differ; not counted)")
+            elif r["class"] == pv.RUN_RECORD and _path_key(base, r["path"]) in rewritten and not os.path.isfile(pv.long_path(m.parent / r["path"])):
+                counts["record_changed"] += 1
+                print(f"  changed  {r['class']:<10s} {r['path']}  (a later run wrote it again, and it is as that run left it; not counted)")
             elif r["class"] == pv.RUN_RECORD:
                 counts["record_bad"] += 1
                 print(f"  CHANGED  {r['class']:<10s} {r['path']}  (not as the last run that wrote it left it)")

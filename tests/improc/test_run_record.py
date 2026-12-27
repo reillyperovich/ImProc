@@ -693,6 +693,57 @@ class TestVerifyCommand(Isolated):
         self.assertEqual(self.flagged(so), ["b.csv", "b.csv"], so)
         self.assertIn("verify: 3 manifest(s), 5 files; 2 data file(s) changed", so)
         self.assertNotIn("earlier run's manifest", so)
+        out, rec = self.dir / "records", "s/meta/x.conversion.json"     # a record that a later run wrote again is neither damaged nor edited
+        self.later_run(out, {rec: b"1\n"}, created="2030-01-01T00:00:00+00:00")
+        self.later_run(out, {rec: b"2\n"}, created="2030-01-02T00:00:00+00:00")
+        self.later_run(out, {"c.csv": b"3\n"}, created="2030-01-03T00:00:00+00:00")
+        code, so, _ = verify_cli(out, "--include-superseded")
+        self.assertEqual((code, self.flagged(so)), (0, [rec]), so)
+        self.assertIn("a later run wrote it again, and it is as that run left it; not counted", so)
+        for data, times in ((b"9\n", 2), (b"1\n", 1)):                  # edited; or the earlier one put back: not as the last run left it
+            (out / rec).write_bytes(data)
+            code, so, _ = verify_cli(out, "--include-superseded")
+            self.assertEqual((code, so.count("CHANGED  run-record"), verify_cli(out)[0]), (1, times, 1), so)
+            if times == 2:                                              # also when the later run's clock was behind, or one manifest is named
+                (out / rec).write_bytes(b"2\n")
+        self.assertEqual(verify_cli(out)[0], 1)
+        for k, second in enumerate(("2029-12-31T23:58:00+00:00", "2030-01-01T00:00:00+00:00", "2030-01-02T00:00:00+00:00")):
+            out = self.dir / f"clock{k}"
+            self.later_run(out, {rec: b"1\n"}, created="2030-01-01T00:00:00+00:00")
+            self.later_run(out, {rec: b"2\n"}, created=second)
+            old, = (out / "_superseded").glob("*improc_manifest.json")
+            for said in ((out, "--include-superseded"), (old,), (old, "--include-superseded")):
+                code, so, _ = verify_cli(*said)
+                self.assertEqual((code, self.flagged(so)), (0, [rec]), so)
+            (out / rec).write_bytes(b"1\n")                             # the record of the first run is not that of the last one
+            self.assertEqual((verify_cli(out)[0], verify_cli(out, "--include-superseded")[0]), (1, 1))
+        out = self.dir / "copy"                                         # an archived copy of a record was damaged: no later run wrote it
+        self.later_run(out, {"conversion_log.csv": b"1\n"}, created="2030-01-01T00:00:00+00:00")
+        folder = out / "_superseded" / "20300102T000000Z"
+        folder.mkdir(parents=True)
+        (folder / "conversion_log.csv").write_bytes(b"1\n")
+        (out / "improc_manifest.json").rename(folder / "improc_manifest.json")
+        self.later_run(out, {"conversion_log.csv": b"2\n"}, created="2030-01-02T00:00:00+00:00")
+        self.assertEqual(verify_cli(out, "--include-superseded")[0], 0)
+        (folder / "conversion_log.csv").write_bytes(b"damaged\n")
+        self.assertEqual(verify_cli(out, "--include-superseded")[0], 1)
+        out = self.dir / "folder"                                       # the folder _superseded itself; and an output folder that lies in one
+        self.later_run(out, {rec: b"1\n"}, created="2030-01-01T00:00:00+00:00")
+        self.later_run(out, {rec: b"2\n"}, created="2030-01-02T00:00:00+00:00")
+        for more in ((), ("--include-superseded",)):
+            code, so, _ = verify_cli(out / "_superseded", *more)
+            self.assertEqual((code, self.flagged(so)), (0, [rec]), so)
+        for name in ("out", "20300101_study"):
+            aside = self.dir / "old" / "_superseded" / name
+            shutil.copytree(out, aside)
+            self.assertEqual((verify_cli(aside)[0], verify_cli(aside / "improc_manifest.json")[0]), (0, 0), name)
+        with mock.patch.object(pv, "file_sha256", side_effect=PermissionError(13, "Permission denied")):     # a record that nobody can open now: exit code 2, as without the option
+            code, so, se = verify_cli(out, "--include-superseded")
+        self.assertEqual((code, "Traceback" in se), (2, False), so + se)
+        (out / "improc_manifest.json").write_bytes(b"")                 # what the last run left is not known: exit code 2, and no record is called edited
+        old, = (out / "_superseded").glob("*improc_manifest.json")
+        code, so, se = verify_cli(old)
+        self.assertEqual((code, "cannot read" in se, "CHANGED" in so), (2, True, False), so + se)
 
     def test_newest_superseded_manifest_that_lists_a_file_is_the_one_used(self):
         """Three runs write a; the third manifest is superseded by a run that writes b. a is checked against the
