@@ -486,7 +486,7 @@ Also in all earlier releases, without a message.
 
 #### 239. SEmProc: white text on black below a picture that is black there, too, is not recognized as an information bar
 
-- What happens: the step `databar` finds an information bar by its edge. White text on a black band has none when the picture above it is also black, as with a reduced raster (1 of 159 public Zeiss pictures). The rows with the text then count as image in `min`, `max`, the mean and the histogram, and ImProc's scale bar can lie on the text. The bar and its length are right. In 2 more of these 159 pictures the microscope wrote its text straight into the image, without a band: ImProc's bar covers the magnification at the lower right there, not the microscope's own scale at the lower left.
+- What happens: the step `databar` finds an information bar by its edge. White text on a black band has none when the picture above it is also black, as with a reduced raster (1 of 159 public Zeiss pictures). The rows with the text then count as image in `min`, `max`, the mean and the histogram, and ImProc's scale bar can lie on the text. The bar and its length are right.
 - What the user sees: the column `reason` of `catalog/databar.csv` says "no qualifying bar".
 - What to do: look at the lower edge of the pictures with this reason, and use the measures of such an image only after a look at its rows. It is the same in all earlier releases.
 
