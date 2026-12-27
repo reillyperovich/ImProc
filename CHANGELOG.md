@@ -39,6 +39,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc: the tables of `morpho`, `session-index`, `export-compare`, `traced` and `mesh` say which session they describe (`tag`, `source_session`; known issue 187; UPGRADING, entry 119).
 - vEmProc `mrc`: the column `zero_slices_at_end` and a `WARNING` name a volume that ends in slices of zeros, as a copy does that was stopped after its full size was reserved (known issue 187; UPGRADING, entry 119).
 - Tests of what vEmProc must not leave out (`tests/emproc/vem/test_nothing_left_out.py`).
+- LmProc `report`: the methods text and `summary.json` (`pixel_size_x_of_series_converted_ok`) say how many pixel sizes a second reading of the file confirmed, how many were replaced, and how many rest on Bio-Formats alone.
+- A test that every known issue and every UPGRADING entry that the code or a document names is there (`tests/tools/test_numbers_in_texts.py`).
 
 ### Changed
 - The citation request in `README.md` "How to cite", `NOTICE` and `CITATION.cff` speaks of a coming preprint in place of a manuscript, and
@@ -1528,7 +1530,7 @@ passed before gives the same outputs, except where noted under "Changed".
   `pixel_size_accepted` or `refused_mismatch`; the report counts each decision and names it in the methods
   paragraph. Micrographs whose two values agree are unaffected. Existing configuration files need no change.
 - **LmProc `convert`: both read-backs now compare the pixel sizes, and the tifffile read-back compares the channel
-  names** (known issue 4, now closed). A pixel size (X, Y, Z) that the source has must read back with the same
+  names** (known issue 4 of 1.0.0, now closed). A pixel size (X, Y, Z) that the source has must read back with the same
   value (relative tolerance 1e-9, in micrometres) through tifffile's copy of the OME-XML and through Bio-Formats;
   a missing or different value fails the conversion. The tifffile read-back parses the OME-XML (it searched the
   text before) and fails when a channel name differs or the XML cannot be parsed. `conversion.json` gains
