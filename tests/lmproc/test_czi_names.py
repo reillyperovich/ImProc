@@ -138,6 +138,20 @@ class Names(unittest.TestCase):
         copies.append(self.copy(copies[0], "Copy (1).czi"))
         self.assertEqual([other_recording(p, copies) for p in copies], ["", ""])
 
+    def test_a_recording_that_was_stopped_within_a_stack(self):
+        """8 of 1,893 public .czi files are so (Zenodo records 6830734 and 14969478): Bio-Formats gives black planes for those that were never recorded."""
+        def blocks(*left_out, scenes=1):
+            return [(picture(i), {**dict(zip("STZC", at)), "X": 100 * at[0]}) for i, at in enumerate(itertools.product(range(scenes), range(3), range(2), range(2)))
+                    if at not in left_out]
+        warning = lambda *a, **k: complete.check(self.put("a.czi", blocks(*a, **k)))["warning"]
+        self.assertEqual([warning(), warning(scenes=2)], ["", ""])
+        self.assertIn("the file holds 11 of the 12 planes that its channels, Z positions and time points make: Bio-Formats gives black planes for "
+                      "the other 1.", warning((0, 2, 1, 1)))
+        self.assertIn("the file holds 21 of the 24 planes", warning((1, 2, 0, 1), (1, 2, 1, 0), (1, 2, 1, 1), scenes=2))
+        one_layer_only = [(0, t, 1, 1) for t in range(3)]                                 # the second channel at the first Z only
+        self.assertIn("the file holds 9 of the 12 planes", warning(*one_layer_only))
+        self.assertEqual(complete.check(self.put("b.czi", blocks((0, 2, 1, 1))))["outcome"], "complete")                       # converted, with a WARNING
+
     def test_a_part_of_one_recording_that_is_missing(self):
         """ZEN writes "Exp.czi" (part 0), "Exp (1).czi" (part 1) ...; Bio-Formats says nothing when it does not find one of them."""
         info = "<Image><SizeC>4</SizeC><SizeT>1</SizeT></Image>"

@@ -262,8 +262,17 @@ def _what_is_missing(heads: list, first: str) -> tuple:
         stated = max(int(h["sizes"].get(axis, 0)) for h in heads)
         if 0 < len(held) < stated:
             short.append(f"{len(held)} of the {stated} {what}")
-    return "", (f"the file holds {', '.join(short)} that its metadata state. The others can be in another file of the same recording "
-                f"({os.path.splitext(first)[0]} (1).czi, ...), or the recording was stopped" if short else "")
+    look = [f"the file holds {', '.join(short)} that its metadata state. The others can be in another file of the same recording "
+            f"({os.path.splitext(first)[0]} (1).czi, ...), or the recording was stopped"] if short else []
+    planes = {}                                                  # of each scene: its planes, as (channel, Z, time point)
+    for plane in {plane for h in heads for plane in h["tiles"]}:
+        at = dict(plane)
+        planes.setdefault(tuple(v for v in plane if v[0] not in (b"C", b"Z", b"T")), set()).add(tuple(at.get(a, 0) for a in (b"C", b"Z", b"T")))
+    held, all_of_them = sum(map(len, planes.values())), sum(math.prod(len({at[k] for at in v}) for k in range(3)) for v in planes.values())
+    if held < all_of_them:
+        look.append(f"the file holds {held:,} of the {all_of_them:,} planes that its channels, Z positions and time points make: Bio-Formats gives "
+                    f"black planes for the other {all_of_them - held:,}. The recording was stopped, or a channel was recorded less often than another")
+    return "", ". ".join(look)
 
 
 def missing_parts(path: str) -> tuple:
@@ -272,7 +281,7 @@ def missing_parts(path: str) -> tuple:
     ZEN can divide a recording into several files, "Exp.czi" (part 0), "Exp (1).czi" (part 1) ... Bio-Formats reads the parts that it finds
     by their names. It does not say that others are missing: their planes are left out, or black. A part names itself so in its head.
     The first file alone looks like a recording that was stopped, so its channels, Z positions and time points give only something to look
-    at. Scenes and tiles that are missing are not found. Files beside it are read only when the file does not hold everything itself."""
+    at; and so do planes that the file does not have, as of a recording that was stopped within a stack (known issue 162). Scenes and tiles that are missing are not found. Files beside it are read only when the file does not hold everything itself."""
     folder, name = os.path.split(os.path.abspath(path))
     stem = os.path.splitext(name)[0]
     first = stem[:stem.rindex("(")].rstrip() if NUMBER.search(stem) else stem

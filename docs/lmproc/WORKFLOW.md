@@ -460,7 +460,9 @@ itself, without Java and by reading a few small parts of it:
 * A `.czi` can be one of several files of one recording: `Exp.czi`, `Exp (1).czi` and so on (since 1.4.1). A later file without the
   first one beside it, and a file whose list of blocks names a part that is not there, are *incomplete*. A file that holds fewer
   channels, Z positions or time points than its metadata state is converted with a `WARNING` and `source_check_note`: the others
-  can be in a file that is missing, or the recording was stopped. Missing scenes and tiles are not found.
+  can be in a file that is missing, or the recording was stopped. So is a file without some of the planes that its channels, Z positions
+  and time points make, as when the recording was stopped within a stack: Bio-Formats gives black planes for them. Missing scenes and
+  tiles are not found.
 * A `.vsi` keeps each of its image stacks in a folder `stack<number>` below `_<stem>_`. When none of them holds an `.ets`
   file, the `.vsi` is *not checked*, and `python -m lmproc.tools.check_sources` names it with the reason. When some hold one
   and others do not, a `WARNING` and the column `source_check_note` say how many: images can be missing (since 1.4.0).
