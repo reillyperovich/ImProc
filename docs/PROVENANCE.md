@@ -497,7 +497,7 @@ the absolute path of the source file or of the output, with every folder name in
 The metadata that the microscope wrote are kept too, and they can hold the name of the person who recorded the image, and
 paths of the microscope PC: in the OME-TIFF, in `*.original_metadata.json` and, in SEmProc, in `metadata_long.csv`. Check all of
 these before sharing a run folder outside your group. A run on a copy of the data in a folder whose path says nothing (for
-example `D:\data`) keeps the paths out; it does not change the metadata of the microscope.
+example a folder `data` on a second drive) keeps the paths out; it does not change the metadata of the microscope.
 
 A manifest lists every file that was created or changed in its folder during the run, whatever wrote it, because
 files are attributed by comparing the folder before and after the run. Keep other programs' files out of an output
