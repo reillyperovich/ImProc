@@ -435,6 +435,13 @@ class TestParentImages(unittest.TestCase):
         got, _ = self.found(["p/day2/cells_decon.vsi"], {"p/day1/cells.vsi": 5, "p/day2/cells.vsi": (5, dict(acquisition_date=None))})
         self.assertEqual(got, [self.NONE])
 
+    def test_an_image_that_is_younger_is_not_the_parent_in_any_place(self):
+        """The deconvolved image is of day 28; an image of day 30 with its name cannot be what it was made of, also when it lies beside it."""
+        for raw in ("p/day1/cells.vsi", "p/day2/cells.vsi", "q/cells.vsi"):
+            with self.subTest(raw):
+                self.assertEqual(self.found(["p/day2/cells_decon.vsi"], {raw: 30})[0], [self.NONE])
+        self.assertEqual(self.found(["p/day2/cells_decon.vsi"], {"p/day2/cells.vsi": 28})[0], [("p/day2/cells.vsi", 28, "")])
+
     def test_two_formats_beside_it(self):
         got, _ = self.found(["p/a_decon.vsi"], {"p/a.czi": 5, "p/a.vsi": 6})
         self.assertEqual(got, [("p/a.vsi", 6, "")])

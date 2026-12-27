@@ -1753,7 +1753,7 @@ class ParentImages:
        copy that is in the catalogue stands for it. When it is there and gives no date (unreadable, undated), nothing is looked for elsewhere.
     2. Else, in the same session folder, the file of that name in the nearest folder, when there is only one.
     3. Else, in the other session folders, when there is only one, and its name is not one that microscope programs give by themselves.
-    For 2 and 3 X and Y must be equal, for 3 also Z (of a deconvolved file), C and T, and it must not be younger than what was made of it.
+    For 2 and 3 X and Y must be equal, for 3 also Z (of a deconvolved file), C and T. In no place may it be younger than what was made of it.
     Up to 1.4.0 the first image of that name in the session was taken, or the only one in all sessions, whatever it was."""
     SAME, SESSION, OTHER = "", "(another folder)", "(another session)"
 
@@ -1807,7 +1807,8 @@ class ParentImages:
             near = [p for p in near if os.path.splitext(p)[1].lower() == child.ext] or near
             found = {q: self._one_image(self.rows[q], child) for q in map(self.in_the_catalogue, near) if q}
             dated = [r for r in found.values() if r is not None]
-            return (dated[0], self.SAME) if len(dated) == len(found) and len({r.acq_local_date for r in dated}) == 1 else (None, "")
+            one = len(dated) == len(found) and len({r.acq_local_date for r in dated}) == 1 and self._fits(dated[0], child, "")
+            return (dated[0], self.SAME) if one else (None, "")
         session = child.session if isinstance(child.session, str) else ""
         own = [p for p, s in same_name if s == session]
         if own:                                                                   # the nearest: most folders in common with the child
