@@ -552,7 +552,8 @@ itself, without Java and by reading a few small parts of it:
   existed.
 * For a file of which no complete copy exists, `convert.on_incomplete_source: convert` converts what is there, with a
   `WARNING`. Planes can then be black, scrambled or missing. It has no effect on a file that is `unreadable` in `catalog`: when one file of a divided `.czi`
-  recording has lost its list of blocks, all its files are, until this file is moved out of the folder.
+  recording has lost its list of blocks, all its files are, until this file is moved out of the folder. When it is not the last file, that helps only
+  for a mosaic divided by its tiles ([UPGRADING.md](../UPGRADING.md), entry 156).
 * `convert.on_suspect_source: refuse` (since 1.4.0; default `convert`) does not convert a file that *ends in zeros* or is
   *not closed*: its series get the status `REFUSED_SUSPECT_SOURCE` and are counted as failed, and the exit code is 1. An
   output that an earlier run made and that is accepted as done stays, with status `ok`; an output that is not the file of
