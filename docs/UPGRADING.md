@@ -54,6 +54,13 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 110 | LmProc `convert`, `verify` | [Times of `.oir` time series, and exposure times of `.czi` images](#110-times-of-oir-time-series-and-exposure-times-of-czi-images) | 0 → 1 with `python -m lmproc verify` for such an image of an earlier version | | other `DeltaT` and time axes for an `.oir`; another `ExposureTime` for a `.czi`, or none |
 | 112 | LmProc `catalog`, `convert` | [A `.czi` with an enlarged image that Bio-Formats does not read as such is refused](#112-a-czi-with-an-enlarged-image-that-bio-formats-does-not-read-as-such-is-refused) | 0 → 1 for such a file | | such a file has no output |
 | 113 | LmProc `convert` | [An `.nd2` that Bio-Formats cuts otherwise than the file says is refused](#113-an-nd2-that-bio-formats-cuts-otherwise-than-the-file-says-is-refused) | 0 → 1 for such a file | | such an image has no output |
+| 114 | `lmproc.qc` `review-select`, `review-sheets`, `consolidate`, `avg-thumbnails`, `avg-build`, `avg-summary` | [The blinded sheets show the channel of the flag, and the averaged documents say only what the tables hold](#114-the-blinded-sheets-show-the-channel-of-the-flag-and-the-averaged-documents-say-only-what-the-tables-hold) | 1 → 0 for images with transmitted light, for few scores in round 2 and for several expected channels; 0 → 1 for a render list of 1.4.0 or earlier | `render_list*.csv` and `render_log*.csv` have no item and no file name | visual scores of a label that is not green; pictures and texts of the averaged documents |
+| 115 | `lmproc.qc`, all steps | [Unknown words, unfilled configurations and unchecked tables are refused](#115-lmprocqc-unknown-words-unfilled-configurations-and-unchecked-tables-are-refused) | 0 → 1 for a word that is not known and after a failed check; 0 → 2 for a configuration with a placeholder or a wrong lifetime rule | `checked_tables` in `qa_checks.json` | |
+| 116 | `lmproc.qc` `intensity-flags`, `flim-flags`, `consolidate`, `avg-build`, `avg-summary` | [Copies are no references, and every image is counted](#116-lmprocqc-copies-are-no-references-and-every-image-is-counted) | 1 → 0 for a study with one fluorescence channel per image; 0 → 1 in `avg-build` for an image without a session | column `ph_px_planes`; group `(not recorded)` | other flags and limits where a copy of a reference was counted; other counts where a cell of table 04 is empty |
+| 117 | LmProc, all steps and `verify` | [A configuration, `sessions.csv` and what is left out are checked, and nothing is passed over in silence](#117-a-configuration-sessionscsv-and-what-is-left-out-are-checked-and-nothing-is-passed-over-in-silence) | 0 or 1 → 2 for a configuration with a wrong value, also in `qa_full_run`; 1 → 2 for `crosscheck_lif` without its catalogue; 0 → 1 for a `sessions.csv` with a date that can be two days, for a linked folder, for a source inside `output_root`, and for `verify` when a colour, an emission wavelength, the magnification or the date differs; 1 in place of a run that never ends, for an `.nd2` whose end was never filled | folders with the confirmed organism and description in place of `Xx`, where `sessions.csv` was saved by a spreadsheet program | other FLIM maps where a `flim` block was not read; the rest unchanged |
+| 118 | LmProc `analyse`, `report` | [Figures of `analyse` as the methods document says, and a methods text of what was done](#118-figures-of-analyse-as-the-methods-document-says-and-a-methods-text-of-what-was-done) | 0 in place of 1 for some 32-bit images | no `__t_profile` for wavelength scans; new keys in `summary.json` | other histograms and image panels; other sentences and gigabytes in the methods text |
+| 119 | vEmProc | [Nothing is left out, and a comparison of nothing is no success](#119-vemproc-nothing-is-left-out-and-a-comparison-of-nothing-is-no-success) | 0 → 1 for a comparison, a prefix or an export title that finds nothing, a surface that does not fit its voxels, files of an earlier export that differ, a link to a folder in `inventory`, a margin that leaves nothing; 0 → 2 for a step folder that is a source folder; 1 → 0 for a region that fills its slices, a folder called `NA`, and grids of one or two slices | with `--session` or `--tag`: `_<tag>` at the end of the tables of `session-index`, `export-compare`, `morpho`, `traced` and `mesh` | more rows (labels without a name, regions of one title, the class of the regions); in `traced`, `uncertain` for `yes` beside an erased slice; new columns `tag`, `source_session`, `objects`, `zero_slices_at_end` |
+| 120 | all; SEmProc | [Records that were damaged count, and images are read back twice](#120-records-that-were-damaged-count-and-images-are-read-back-twice) | `improc verify`: 0 → 1 for a changed `<image>.conversion.json`; SEmProc: 0 → 1 without a micrograph | | new column `pixel_sha256_readback_2`, new field `settings_sha256`, DOI in the citation |
 | 122 | LmProc `render`, `analyse`, `report` | [No scale bar by a catalogue of an earlier version](#122-no-scale-bar-by-a-catalogue-of-an-earlier-version) | 0 → 1 without `catalog` over an output of 1.4.0 or before | | nothing is drawn until `catalog` and `convert` have run once |
 | 123 | LmProc | [Source files that change between two steps](#123-source-files-that-change-between-two-steps) | 0 → 1 for such a file | | `RECORD_OF_ANOTHER_SOURCE` where the tables said `ok`; new column `source_stamp` |
 | 124 | LmProc `analyse` | [Lifetime maps of FLIM z-stacks](#124-lifetime-maps-of-flim-z-stacks) | | | other lifetimes for such images |
@@ -464,6 +471,98 @@ recorded as `not compared` and passed. A recording that was stopped before its e
 earlier version made is named (`NOT ACCEPTED AS DONE`) and goes to `_superseded/` with its pictures.
 
 **What to do.** Do not use the earlier image, its projection or numbers measured in it. Read the file with NIS-Elements, or with the library nd2 in Python (`nd2.imread`).
+
+### 114. The blinded sheets show the channel of the flag, and the averaged documents say only what the tables hold
+
+**What changed.** The blinded sheets show the channel that the intensity flag of an image rests on. Before, they showed the green channel in most studies, also for a label in another channel. A reference is shown in the channel in which it was compared, on the same control
+scale, so that its row looks like the others (known issue 178). The averaged documents show fluorescence only, give the range of each group, and name no microscope, no plants and no quality of fits that the tables or the configuration do not hold. A document
+describes one channel. An image whose flag rests on another of its expected channels is named on the cover, and has no value on the pages with signal (known issue 179).
+
+**What you see.** `consolidate` prints a `WARNING` with the images that were scored in another channel, and says so in the column `visual_basis` of `treatment_flags.csv`. The scores of these images still count as evidence until they are made again; the averaged documents and the summary name the images. A second `WARNING`
+says that round 1 was not fully blind, when only the references had a grey middle panel: this is so for nearly all sheets of 1.4.0 or earlier. `review-select --check` ends with exit code 1 for a stored key with such images, or with references that were compared in another channel than the one shown. The codes and the images
+that are drawn stay the same with the same seed. `render_list.csv`, `render_log.csv` and those of round 2 no longer hold `item_id`, `tif_path` and `expected_channel`: the key joins them by `code`. `review-sheets` needs the key beside the render list, and refuses a render list of
+1.4.0 or earlier. The tables of the averaged documents have new rows (`group minimum`, `group maximum`, `references minimum`, `references maximum`). `avg-build` prints the name that it uses for each acquisition family.
+
+**What to do.** Run `consolidate` again. When it names images that were scored in another channel, run `review-select` and `review-sheets` again, have the named images scored again, put the new keys and scores in `<qc>/visual_review`, and then run `consolidate`, `avg-thumbnails`, `avg-build` and `avg-summary`. Without such images, run the last three steps
+again: they make all documents anew. A configuration that was copied from the template of 1.4.0 or earlier still holds the names of the microscopes. Write your own names under `averages.family_names` and `averages.family_short_names`, or delete these lines for neutral names, and
+look at the item "Replication" under `summary.open_items`. When `consolidate` says that round 1 was not fully blind, say so with the scores, or have round 1 scored again. Give the scorer the folder with the sheets only.
+
+### 115. `lmproc.qc`: unknown words, unfilled configurations and unchecked tables are refused
+
+**What changed.** The words that a person types into the input tables are checked before a step starts: `em_class`, `series_class`, `unit_role`, `channel_map_status`, `assessability`, `expected_colour`, `control_tier`, `flim`, `reference_class`, `visual_score`, `action`, and the item ids in `control_items` and `parent_item`.
+Before, "Red" was not `red`, and nothing said so (known issue 180). A configuration in which a `<placeholder>` of the template is left, or in which a rule of `flim.reference_rules` has an unknown key or mode, is refused. The steps after `intensity-report` refuse tables whose check failed, and tables that were made after the last
+`intensity-report` (known issue 182). `review-sheets` (with `--qc`) and `avg-summary` look at this result now, too.
+
+**What you see.** Exit code 1 and a line such as `refused: 03_acquisition_settings_per_channel.csv: column em_class, 1 cell(s) with a word that is not known: IT-04 (row 5): 'Red', write 'red'`. Row 1 is the header. Nothing is computed. `validate` lists the same cells as errors. For a configuration, exit code 2 and the name of the setting.
+After a failed or missing check, a line that begins with `refused:` and says which step to run again. Tables of 1.4.0 or earlier are accepted, with a note that their record does not say which tables were checked.
+
+**What to do.** Run `validate` first. Correct the cells that it names, and run the steps from `intensity-metrics` on again. Results that were made with such a cell have to be made again. Always run `intensity-report` after `intensity-flags`.
+
+### 116. `lmproc.qc`: copies are no references, and every image is counted
+
+**What changed.** A copy of a reference, or an image derived from it, is not counted beside it, neither in `intensity-flags` nor in `flim-flags`. Images with an empty date, session, organism, family or treatment are counted in the group `(not recorded)`. The projection of a duplicate takes the visual score of the original. An empty list of laser lines
+means "not recorded" (known issue 181). `flim-flags` says "not assessable" where the references are so alike that no region can be computed. After a corrected rule or published lifetime it says "pending". It uses all planes of a z-stack for the per-pixel phasor (known issue 182).
+
+**What you see.** In studies without copies among the references and without empty cells, the tables stay the same. In others, `baseline_n`, `n_control`, limits and flags can differ. `references_excluded` names the copy ("the same acquisition as ..."), and in `flim_flags.csv` its `flag_reason` says that it is not used. A group that has fewer than three different
+references is no longer used by `flim-flags`. The summaries can have a new row `(not recorded)`. `avg-build` ends with exit code 1 when an image has no `session_folder`, because its document has no folder to go to. Per-pixel phasors of an earlier version are read again from the `.lif`; when that file is not there, a `WARNING` names them.
+
+**What to do.** Run `validate`, then `intensity-flags`, `intensity-report`, `consolidate`, `avg-thumbnails`, `avg-build` and `avg-summary` again; they compute everything anew. In a study with lifetimes, run `flim-flags all` and then, when it says "pending", `flim-flags reference` before `consolidate`. Compare `flim_flags.csv` and `treatment_flags.csv` with
+the earlier ones when table 04 holds a copy of a reference.
+
+### 117. A configuration, `sessions.csv` and what is left out are checked, and nothing is passed over in silence
+
+**What changed.** LmProc checks more before it starts, and names more in `run.log` (known issues 183 and 184).
+
+- Configuration: each value must have the right type, and a word must be one that LmProc knows. A pair of limits, such as `render.fl_percentiles`, must have the lower number first. A single number is checked for its type only. The keys inside lists are checked too, and so is the file in `analysis_config`. `phasor.harmonic` takes only 1. A `flim` block belongs under `analysis`, and each part of it is used.
+- `sessions.csv`: a table with semicolons or tabs, and dates that a spreadsheet program wrote in another form, are read. A date that can be two days, two confirmed rows that contradict one another, and a table that is not in UTF-8 are refused.
+- `catalog`: linked folders, which are not searched, a source inside `output_root`, paths in `exclude_paths` and `exclude_files` that do not exist, and files that take longer than one minute are named. An `.nd2` whose end was never filled is not opened, unless `convert.on_incomplete_source` is set to `convert`.
+- `convert`: images without a date, and images that no second decoder compared, are named.
+- `verify`: the colours of the channels, the emission wavelengths, the magnification and the date must agree where both the source and the file state them. A fact that only one of them states, a differing excitation wavelength and the emission wavelength of a `.vsi` are listed as `not compared`.
+
+**What you see.** Exit code 2, and a list of the wrong values with the allowed ones, for a configuration that 1.4.0 took. Exit code 1 for a `sessions.csv` that cannot be used, before anything is converted, and for a source that is left out as a link or inside `output_root`.
+New lines `NOT CONVERTED` (images without a date) and `WARNING` (images that were not compared, or analysed with other settings) do not change the exit code. `verify` can say `NOT VERIFIED` for a file that 1.4.0 verified. An OME-TIFF that 1.4.0 or earlier made of a Zeiss `.lsm` is such a file, because its date is 5 hours late (entry 100). Images, figures and tables of a right configuration do not change.
+
+**What to do.** Correct the values that the message names. When a setting had been passed over until now, run `--steps catalog,convert --force` after a correction under `constructs`, then all steps, and `--steps analyse --force` after a correction under `analysis` or in the file of `analysis_config`.
+Write the dates of `sessions.csv` as `YYYY-MM-DD`, and format the column as text in the spreadsheet program. When a confirmed row is used for the first time, the images go into a new folder with the confirmed name; the earlier folder with `Xx` stays, and can be deleted once the new one is there.
+Give the place that a linked folder leads to under `sources`, or name the link in `exclude_paths`. Put `output_root` beside the source folders, not above them.
+
+### 118. Figures of `analyse` as the methods document says, and a methods text of what was done
+
+**What changed.** A wavelength scan of a Leica `.lif` has no time profile and no bleaching ratio. All bins of a histogram of whole numbers have one width. The histogram of a colour camera is divided by the width of its bins. The
+image panel of a member of a display group has the range of the group, like its PNG (known issue 185). The methods text and `summary.json` take their facts from the tables and records of the archive (known issue 186). All other numbers in
+the tables of `analyse` are the same.
+
+**What you see.** The first `analyse` over an earlier folder makes these images again, says why in `run.log`, and moves the earlier files to `_superseded/`: wavelength scans with a time profile, colour images with values above 1023,
+images of 32-bit whole numbers, members of a display group, and images whose panels were drawn with other percentiles than `render` uses now. Until then the status of their analysis is `ANALYSIS_DRAWN_OTHERWISE`. When the `.lif` is not in its place, or the
+saved metadata of a `.vsi` cannot be read, the figures stay and a `WARNING` names them. A `NOTE` names the images whose histograms still have bins that grow in width; they are right and are not made again. For most images of 12 to 16
+bits the histogram then looks coarser at low grey values. After a change of the display range of a FLIM image its decays are fitted again, too, which can take minutes.
+The methods text has fewer sentences when the archive holds no `.lif`, no `.vsi`, no cellSens projection or no PNG, and new lines `NOT ANALYSED` and `NOT CONVERTED` when they hold. When PNGs are there and `display_ranges.csv` holds none of
+them, the text has a `TODO` in place of the display ranges.
+
+**What to do.** Run `--steps analyse,report` over the earlier folder, with the `.lif` files in their place. Do not use time profiles and bleaching ratios of wavelength scans. To have all histograms with bins of one width, run
+`--steps analyse --force`. For narrower bins set `analysis.intensity.histogram_max_bins` higher. Read the new methods text before you use it, and compare it with a text that you copied from an earlier one.
+
+### 119. vEmProc: nothing is left out, and a comparison of nothing is no success
+
+**What changed.** Known issues 21 and 187. `morpho` measures labels without a name and all regions that share a title. `morpho`, `mesh`, `session-read` and `export-compare` fail when they could not compare or write what the configuration asks for. `mesh` fails when the volumes of surface and voxels
+differ by more than 5 %, or when the corner of the surface lies more than one voxel from the corner of the grid. A surface with gaps or with turned triangles has no volume, and is `NOT VERIFIED`. The tables name their session. In `traced`, a slice inside an object that has an empty slice on one side only is `uncertain`, not `yes`. `mrc` names volumes that end in slices of zeros.
+
+**What you see.** New rows and columns. `class_name` is empty for a label without a name. Regions that share a title have the beginning of their identifier behind it, as in `mito 1 [4B43B0AE]`. With `--session` or `--tag` the tables of `session-index`, `export-compare`, `morpho`, `traced` and `mesh` have the tag at the end of
+their names, such as `morphometrics_friday.csv`. Exit code 1, with a line that names the reason, where a step passed over something before. A run whose results were complete gives the same numbers as before.
+
+**What to do.** Run `morpho` again on finished sessions that can have labels without a name or regions with the same title. Run `traced` again when slices of an object were erased after the interpolation. Read the row `result` of `mesh_vs_voxels.csv`. Run `export-compare` again when `export_manifest.csv` holds `skipped (file exists)`. A script that reads
+`morphometrics.csv` after a run with `--session` has to read the name with the tag. A table without the tag that an earlier version made with `--session` stays in the folder and has no column `tag`: move it away. A script that takes the last three columns for the voxel size has to use the names `voxel_x_nm`, `voxel_y_nm` and `voxel_z_nm`. Name linked folders in `inventory.roots`.
+
+### 120. Records that were damaged count, and images are read back twice
+
+**What changed.** Known issues 188 and 189. `python -m improc verify` counts every changed file, but for `run.log`, `source_hashes.csv` and `run_config.used.yaml`, which later commands change. An empty one of these three counts too. The manifest holds the hash of all settings, and the citation has the DOI.
+SEmProc reads every OME-TIFF back with a second program and fails when it finds no micrograph.
+
+**What you see.** `CHANGED  run-record  <image>.conversion.json  (not as the last run that wrote it left it)` and exit code 1, when such a file was edited, damaged or emptied after the run. A finished folder that nobody changed gives exit code 0, as before. New images differ in their bytes from those of 1.4.0, because
+the citation inside them has the DOI. The pixels are the same.
+
+**What to do.** Run `python -m improc verify` on finished folders. Where a record is `CHANGED`, run `convert` again for LmProc: it makes an emptied record again. For a `.json` in `intensity/_cache/` run `python -m lmproc.qc intensity-metrics` with `--force`. Where you edited a record by hand on purpose, nothing else is
+wrong. SEmProc folders of earlier versions need no new run.
 
 ### 122. No scale bar by a catalogue of an earlier version
 
