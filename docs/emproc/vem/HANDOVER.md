@@ -7,7 +7,7 @@ Read this first. Last updated 2026-12-23.
 1. vEmProc (`emproc.vem`, emproc 1.4.1): ten steps (see `WORKFLOW.md`), run as `python -m emproc.vem`; the former
    command `python -m emproc` is kept as a deprecated alias. Readers for MRC, the depth-resampling sidecar,
    the Dragonfly session container and binary STL.
-2. Tests: 251 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the
+2. Tests: 252 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the
    pinned environment: session container and run tables (`test_caifz`, 24), command line and configuration checks
    (`test_cli`, 25), MRC, depth-resampling sidecar, noise and STL readers (`test_readers`, 17), the `session-read` step
    with its hard checks and layout controls (`test_session_read`, 9), the other steps (`test_steps`, 32), the
@@ -24,7 +24,7 @@ Read this first. Last updated 2026-12-23.
    Added for 1.4.1: the second reading of the voxel size in a session, and objects whose two sizes differ
    (`test_dragonfly_voxel_size`, 21); voxel sizes of MRC headers that are zero, negative, missing or contradicted by the
    sidecar (`test_voxel_size_checks`, 4); and what a step has to name or refuse instead of passing over it, with the tags
-   of the sessions, the surfaces of `mesh` and the layout controls (`test_nothing_left_out`, 44).
+   of the sessions, the surfaces of `mesh` and the layout controls (`test_nothing_left_out`, 45).
    The tests of the repository tools are in `tests/tools` (54).
 3. Validation on real data is done outside this repository. What may be said here: before 1.0.0, all steps except
    `export-compare` were run on real acquisition files and sessions, and their tables were identical to those of the
