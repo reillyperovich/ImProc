@@ -26,7 +26,9 @@ Conventions (they change the numbers, so they are fixed here and written to the 
                   tests check that the slab size changes the result by less than 1e-6 relative).
     AREA BIAS     marching cubes on a binary mask overestimates smooth surfaces: the unit tests
                   measure +8 % on a digitised sphere of radius 20 voxels, while its voxel
-                  volume is within 1 % of the analytic value. Areas are therefore comparable
+                  volume is within 1 % of the analytic value. Where the voxels are not cubes the
+                  bias is larger (+22 to +28 % for 4 x 7 x 31 and 10 x 10 x 50 nm) and depends on
+                  the tilt of the surface; the step prints a warning. Areas are therefore comparable
                   between objects measured the same way, not with areas from a different
                   estimator. Measure the bias at your own voxel size before quoting an area.
 
@@ -62,7 +64,8 @@ Outputs (<work_dir>/morpho/)
     morphometrics.csv               source ("multi-ROI: <title>", "class ROI" or "object ROI"),
                                     class_name, label, object_id ("class total" or 1..n), voxels,
                                     volume_um3, surface_area_um2, n_objects, z_first, z_last,
-                                    connectivity, surface_convention
+                                    connectivity, surface_convention, voxel_x_nm, voxel_y_nm,
+                                    voxel_z_nm (the voxel size used; since 1.4.1)
     morphometrics_comparison.csv    quantity, this_code, dragonfly, dragonfly_source, agree, note
 How to run
     python -m emproc.vem --config <yaml> --steps morpho
@@ -84,6 +87,8 @@ CONNECTIVITY_26 = np.ones((3, 3, 3), dtype=bool)
 SLAB = 32
 TABLE_COLUMNS = ["source", "class_name", "label", "object_id", "voxels", "volume_um3", "surface_area_um2",
                  "n_objects", "z_first", "z_last"]
+SIZE_COLUMNS = ["voxel_x_nm", "voxel_y_nm", "voxel_z_nm"]       # the voxel size that the row was computed with
+UNEQUAL_VOXELS = 1.5     # largest to smallest edge of a voxel above which a warning about the surface areas is printed
 
 
 def bounding_box(mask: np.ndarray):
@@ -136,6 +141,11 @@ def measure(mask: np.ndarray, spacing_um, max_objects: int, base: dict) -> list[
     return rows
 
 
+def size_cells(entry: dict) -> dict:
+    """The voxel size of an object as cells of the table (since 1.4.1)."""
+    return dict(zip(SIZE_COLUMNS, (round(float(v), 5) for v in entry["geom"]["spacing_nm"])))
+
+
 def run(cfg) -> int:
     """Write morphometrics.csv and morphometrics_comparison.csv. Returns 1 on a failed comparison (see the
     module header, "failures"), else 0."""
@@ -156,6 +166,11 @@ def run(cfg) -> int:
     nx, ny, nz = o["geom"]["n"]
     spacing_um = tuple(float(v) / 1000.0 for v in o["geom"]["spacing_nm"][::-1])        # (z, y, x) in micrometres
     print(f"multi-ROI {o['title']!r}: grid {nx}x{ny}x{nz}, spacing (x,y,z) nm {[round(v, 5) for v in o['geom']['spacing_nm']]}")
+    print("\n".join(caifz.voxel_size_lines([q for q in objs if q["cls"] in (caifz.CLASS_MULTIROI, caifz.CLASS_ROI)
+                                            and not caifz.is_undo_buffer(q)]) + caifz.large_grid_lines(objs)))
+    if max(spacing_um) > UNEQUAL_VOXELS * min(spacing_um):
+        print("WARNING: the voxels are not cubes, and the areas of curved or tilted surfaces are then too large: for spheres by "
+              "about 11 % at 10 x 10 x 16 nm and 22 to 28 % at 10 x 10 x 50 and 4 x 7 x 31 nm (cubic voxels: about 8 %)")
     b, e, lab = caifz.read_caifz_multiroi_runs(session, records, o)
     names = caifz.read_caifz_label_names(session, records, o)
     total_xml = int(o["obj"].attrib["TotalLabelSize"])
@@ -165,7 +180,7 @@ def run(cfg) -> int:
     for k in sorted(names):
         t0 = time.time()
         got = measure(volume == k, spacing_um, max_objects,
-                      dict(source=f"multi-ROI: {o['title']}", class_name=names[k], label=k))
+                      dict(source=f"multi-ROI: {o['title']}", class_name=names[k], label=k, **size_cells(o)))
         rows += got
         print(f"  label {k} {names[k]!r}: {got[0]['voxels']} voxels, {got[0]['volume_um3']:.4f} um3, "
               f"{got[0]['surface_area_um2']:.3f} um2, {got[0]['n_objects']} objects ({time.time() - t0:.0f} s)")
@@ -193,7 +208,7 @@ def run(cfg) -> int:
         rx, ry, rz = r["geom"]["n"]
         sp = tuple(float(v) / 1000.0 for v in r["geom"]["spacing_nm"][::-1])
         got = measure(caifz.runs_to_volume(rb, re_, 1, (rz, ry, rx)).astype(bool), sp, max_objects if kind == "class ROI" else 0,
-                      dict(source=kind, class_name=roi_title, label=1))
+                      dict(source=kind, class_name=roi_title, label=1, **size_cells(r)))
         rows += got
         print(f"  {kind} {roi_title!r}: {got[0]['voxels']} voxels, {got[0]['volume_um3']:.4f} um3, "
               f"{got[0]['surface_area_um2']:.3f} um2, {got[0]['n_objects']} objects")
@@ -214,6 +229,18 @@ def run(cfg) -> int:
                 comp.append(dict(quantity=f"class '{label_name}' vs ROI '{roi_title}'", this_code="", dragonfly="",
                                  dragonfly_source=Path(other).name, agree="n/a", note="object or label not found"))
                 continue
+            here, there = o["geom"], hit[0]["geom"]         # equal run numbers mean equal voxels on equal grids only
+            apart = [abs(p - q) / s for p, q, s in zip(there["origin_nm"] or (), here["origin_nm"] or (), here["spacing_nm"])]
+            turned = not np.allclose(there["axes"], here["axes"], rtol=0, atol=1e-6)
+            if there["n"] != here["n"] or not np.allclose(there["spacing_nm"], here["spacing_nm"], rtol=1e-6, atol=0) or turned or (
+                    apart and max(apart) >= 0.1):            # a tenth of a voxel: another place, not a rounding error
+                comp.append(dict(quantity=f"voxel set of label '{label_name}' vs ROI '{roi_title}'", this_code=str(here["n"]),
+                                 dragonfly=str(there["n"]), dragonfly_source=f"ROI stored in {Path(other).name}", agree=False,
+                                 note=f"another grid: {here['n']} voxels of {tuple(round(v, 5) for v in here['spacing_nm'])} nm here, "
+                                      f"{there['n']} of {tuple(round(v, 5) for v in there['spacing_nm'])} nm there"
+                                      + (f"; origins up to {max(apart):.1f} voxels apart" if apart and max(apart) >= 0.1 else "")
+                                      + ("; the axes of the two grids point in different directions" if turned else "")))
+                continue
             qb, qe = caifz.merge_touching_runs(*caifz.read_caifz_roi_runs(other, orec, hit[0]))
             k = by_name[label_name]
             mb, me = caifz.merge_touching_runs(b[lab == k], e[lab == k])
@@ -226,9 +253,10 @@ def run(cfg) -> int:
                          dragonfly_source=str(other), agree="NOT COMPARED",
                          note="compare_session not given" if not other else "compare_session not found"))
 
-    table = pd.DataFrame(rows, columns=TABLE_COLUMNS)
+    table = pd.DataFrame(rows, columns=TABLE_COLUMNS + SIZE_COLUMNS)
     table["connectivity"] = 26
     table["surface_convention"] = "closed (mask padded with background)"
+    table = table[[c for c in table.columns if c not in SIZE_COLUMNS] + SIZE_COLUMNS]
     table.to_csv(out_dir / "morphometrics.csv", index=False)
     pd.DataFrame(comp).to_csv(out_dir / "morphometrics_comparison.csv", index=False)
     print(pd.DataFrame(comp)[["quantity", "this_code", "dragonfly", "agree"]].to_string(index=False))

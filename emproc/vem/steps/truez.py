@@ -64,6 +64,7 @@ from emproc.vem.steps.mrc import inventory_table
 
 SUMMARY_COLUMNS = ["xml", "n_virtual_slices", "n_physical_files", "virtual_dz_nm", "physical_dz_nm_median",
                    "physical_dz_nm_p05", "physical_dz_nm_p95", "physical_dz_nm_max", "z_span_um", "source_dir"]
+DZ_TOLERANCE = 0.01        # largest relative difference between the slice spacing of the MRC header and of the sidecar
 ZERO_FRACTION_MAX = 0.01   # largest zero-pixel fraction inside the crop of any slice that counts as "no padding"
 REGIME_COLUMNS = ["first_slice", "last_slice", "n", "sigma_median", "spearman_rho", "p_value",
                   "sigma_near_half_blend", "n_half", "sigma_near_pure", "n_pure"]
@@ -111,7 +112,8 @@ def common_valid_crop(vol, margin: int) -> tuple[slice, slice]:
 
 
 def run(cfg) -> int:
-    """Write the three tables. Returns 1 if the crop holds more zero pixels than ZERO_FRACTION_MAX, else 0."""
+    """Write the three tables. Returns 1 if the crop holds more zero pixels than ZERO_FRACTION_MAX, or if the slice
+    spacing of the MRC header and of the sidecar disagree by more than DZ_TOLERANCE (since 1.4.1), else 0."""
     from scipy.stats import spearmanr
 
     out = cfg.out_dir("truez")
@@ -132,9 +134,12 @@ def run(cfg) -> int:
     if len(ip["w"]) != nz:
         raise ValueError(f"sidecar and MRC disagree on the number of virtual slices ({len(ip['w'])} vs {nz})")
     hdr_dz = read_mrc_header(mrc_path)["voxel_z_nm"]
-    xml_dz = float(np.median(np.diff(ip["virtual_z_um"])) * 1000.0)
+    zs = ip["virtual_z_um"]                      # mean spacing over the volume: the sidecar rounds each Z value
+    xml_dz = float(abs(zs[-1] - zs[0]) / (nz - 1) * 1000.0) if nz > 1 else float("nan")
     print(f"virtual dz: MRC header {hdr_dz:.3f} nm vs sidecar {xml_dz:.3f} nm "
           f"(ratio {hdr_dz / xml_dz:.4f}; (nz-1)/nz = {(nz - 1) / nz:.4f})")
+    # The header stores nz or nz - 1 spacings over nz slices; any other ratio means that the two disagree (NaN too).
+    dz_agree = any(abs(hdr_dz / xml_dz / f - 1) <= DZ_TOLERANCE for f in (1.0, (nz - 1) / nz))
 
     ysl, xsl = common_valid_crop(vol, margin)
     pred = np.sqrt(ip["w"] ** 2 + (1.0 - ip["w"]) ** 2)
@@ -173,5 +178,12 @@ def run(cfg) -> int:
         print(f"FAILED: largest zero fraction inside the crop {zero_frac:.4f} exceeds {ZERO_FRACTION_MAX}: the crop "
               f"holds zero padding, so the noise values in noise_vs_blend.csv and noise_regimes.csv are biased "
               f"(see the valid crop printed above; truez.margin_px trims it)")
+        return 1
+    if not dz_agree:
+        if not hdr_dz > 0:
+            print(f"FAILED: the MRC header holds no slice spacing, so the one of the sidecar ({xml_dz:.3f} nm) is not confirmed")
+            return 1
+        print(f"FAILED: the slice spacing of the MRC header ({hdr_dz:.3f} nm) and of the sidecar ({xml_dz:.3f} nm) disagree "
+              f"by more than {DZ_TOLERANCE:.0%}: one of them is wrong, or the sidecar belongs to another volume")
         return 1
     return 0

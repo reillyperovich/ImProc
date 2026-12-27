@@ -57,8 +57,17 @@ Voxel layout (all decoders)
     linear voxel index = x + nx * (y + ny * z)        (x fastest, z slowest)
     so numpy arrays are returned as (z, y, x). VERIFIED for image channels by neighbour
     correlation against a swapped-axis control, and for labels by controls against the image
-    (see emproc.vem.steps.session_read). ASSUMED: objects are axis-aligned and not time series; the
-    direction vectors are ignored, rotated objects and TSize > 1 are not handled.
+    (see emproc.vem.steps.session_read). ASSUMED: objects are not time series (TSize > 1 is not handled).
+    Direction vectors: voxel sizes, voxel counts and volumes do not depend on them; the slice number of a label frame
+    does, so the step `traced` places frames only where the third grid axis is z (geom["z_is_slice"], since 1.4.1; a
+    grid turned or mirrored in the image plane keeps its slices).
+
+Voxel size (since 1.4.1)
+    <orientationBox> holds it. <VoxelIndexToRCSMatrix> of the same object holds it a second time (length of each column;
+    the determinant is the voxel volume). The two agreed within 1e-15 in all 595 objects of 41 public files. An object
+    that states two different sizes, a sheared grid, or a size that is zero, negative or missing cannot be used: it is
+    named when the session is loaded (voxel_size_lines) and refused when a step needs it (_NoGeometry). An object without
+    the matrix is named as not confirmed.
 
 Runtime notes
     Indexing reads only block headers: it scales with the number of records and segments, not
@@ -316,21 +325,89 @@ def caifz_record_slots(root: ET.Element) -> list[tuple[ET.Element, ET.Element, i
     return slots
 
 
+VOXEL_SIZE_TOLERANCE = 1e-6          # largest relative difference between the two voxel sizes of one object
+VOXEL_SIZE_RANGE_NM = (1e-2, 1e5)    # 0.01 nm to 0.1 mm; a size outside is named in a warning (an image without a scale)
+
+
+def _second_voxel_size(obj: ET.Element) -> tuple[np.ndarray, float] | None:
+    """(voxel size along the three grid axes, voxel volume) in metres from <VoxelIndexToRCSMatrix>, or None without it."""
+    m = obj.find("VoxelIndexToRCSMatrix")
+    if m is None:
+        return None
+    a = np.array([[float(m.attrib[f"r{i}c{j}"]) for j in range(3)] for i in range(3)])
+    return np.linalg.norm(a, axis=0), abs(float(np.linalg.det(a)))
+
+
 def caifz_object_geometry(obj: ET.Element) -> dict | None:
     """Voxel grid of an object from its <orientationBox>: n = (nx, ny, nz), spacing in nm, origin in nm.
 
-    The XML stores spacing and total size in metres; n is size / spacing rounded to an integer.
-    Returns None if the object has no orientationBox.
+    The XML stores spacing and total size in metres; n is size / spacing rounded to an integer. size_check says whether
+    a second value of the file confirms the spacing (ok, not_checked), z_is_slice whether the third grid axis is z, so that
+    a z position is a slice number.
+    Returns None if the object has no orientationBox. Raises ValueError, with the title of the object, for a voxel size
+    that is missing, zero, negative or not a number, and where the two values of the file disagree (module header).
+    An object that is no image, ROI or multi-ROI (a visual, for example) is not checked; None if its box has no spacing.
     """
     box = obj.find("orientationBox")
     if box is None:
         return None
-    spacing = [float(box.attrib[f"direction{i}Spacing"]) for i in range(3)]
-    size = [float(box.attrib[f"direction{i}Size"]) for i in range(3)]
+    name, voxels = f"{obj.tag} {obj.findtext('title')!r}", obj.tag in (CLASS_CHANNEL, CLASS_ROI, CLASS_MULTIROI)
+    try:
+        spacing = [float(box.attrib[f"direction{i}Spacing"]) for i in range(3)]
+        size = [float(box.attrib[f"direction{i}Size"]) for i in range(3)]
+    except (KeyError, ValueError) as err:
+        if not voxels:
+            return None
+        raise ValueError(f"{name}: voxel size or box size missing or not a number ({err})") from None
+    if not voxels and not all(np.isfinite(s) and np.isfinite(d) and d != 0 for s, d in zip(size, spacing)):
+        return None
+    if voxels and not all(np.isfinite(v) and v > 0 for v in spacing + size):
+        raise ValueError(f"{name}: voxel size {spacing} m and box size {size} m must be above zero")
+    second = _second_voxel_size(obj) if voxels else None
+    if second is not None:
+        apart = max(float(np.max(np.abs(second[0] / spacing - 1))), abs(second[1] / float(np.prod(spacing)) - 1))
+        if not apart <= VOXEL_SIZE_TOLERANCE:
+            raise ValueError(f"{name}: the file states two different voxel sizes: orientationBox "
+                             f"{[round(v * 1e9, 5) for v in spacing]} nm, VoxelIndexToRCSMatrix "
+                             f"{[round(float(v) * 1e9, 5) for v in second[0]]} nm (or its grid is sheared)")
+    axes = [tuple(float(a == b) for b in "xyz") if d is None else tuple(float(d.attrib[b]) for b in "xyz")
+            for a, d in (("xyz"[i], box.find(f"direction{i}")) for i in range(3))]
+    z_is_slice = all(abs(v - w) < 1e-6 for v, w in zip(axes[2], (0.0, 0.0, 1.0)))
     origin = box.find("origin")
-    return dict(n=tuple(int(round(s / d)) for s, d in zip(size, spacing)),
+    return dict(size_check="not_checked" if second is None else "ok", z_is_slice=z_is_slice, axes=axes,
+                n=tuple(int(round(s / d)) for s, d in zip(size, spacing)),
                 spacing_nm=tuple(d * 1e9 for d in spacing),
                 origin_nm=tuple(float(origin.attrib[a]) * 1e9 for a in "xyz") if origin is not None else None)
+
+
+class _NoGeometry(dict):
+    """The geometry of an object whose voxel grid cannot be used: any look-up raises ValueError with the reason. So one bad
+    object that no step needs (an empty label image, a hidden undo buffer) does not stop the others."""
+
+    def __init__(self, reason: str):
+        super().__init__()
+        self.reason = reason
+
+    def __bool__(self):
+        return True
+
+    def __getitem__(self, key):
+        raise ValueError(self.reason)
+
+
+def geometry_error(entry: dict) -> str:
+    """'' or the reason why the voxel grid of an object cannot be used (an entry of caifz_objects)."""
+    return getattr(entry["geom"], "reason", "")
+
+
+def _geometry_or_reason(obj: ET.Element):
+    try:
+        geom = caifz_object_geometry(obj)
+    except ValueError as err:
+        return _NoGeometry(str(err))
+    if geom is None and obj.tag in (CLASS_CHANNEL, CLASS_ROI, CLASS_MULTIROI):
+        return _NoGeometry(f"{obj.tag} {obj.findtext('title')!r}: no orientationBox, so its voxel grid is not known")
+    return geom
 
 
 # --------------------------------------------------------------------------- objects
@@ -340,7 +417,8 @@ def caifz_objects(root: ET.Element, records: list[dict]) -> list[dict]:
     Returns one dict per top-level object that has at least one record:
         obj    the XML element          cls   its tag, e.g. "CxvChannel"
         guid   32 hex digits            title text of <title> (may be None)
-        geom   caifz_object_geometry(obj) or None
+        geom   caifz_object_geometry(obj) or None; where that raises, a stand-in that raises the same when it is used
+               (geometry_error(entry) gives the reason)
         rec    {(slot, k): record_number}; slot is "(self)" for the object's own record,
                otherwise the tag of the child element that owns the record
                ("Entry:<Key>" for <Entry Key="..."> elements).
@@ -354,7 +432,7 @@ def caifz_objects(root: ET.Element, records: list[dict]) -> list[dict]:
         entry = table.get(id(obj))
         if entry is None:
             entry = table[id(obj)] = dict(obj=obj, cls=obj.tag, guid=obj.attrib.get("GUID", "")[:32],
-                                          title=obj.findtext("title"), geom=caifz_object_geometry(obj), rec={})
+                                          title=obj.findtext("title"), geom=_geometry_or_reason(obj), rec={})
         if el is obj:
             slot = "(self)"
         elif el.tag == "Entry" and "Key" in el.attrib:
@@ -373,6 +451,44 @@ def load_session(path: str | os.PathLike) -> tuple[dict, list[dict], list[dict]]
     idx = read_caifz_index(path)
     records = index_caifz_records(path)
     return idx, records, caifz_objects(parse_caifz_xml(idx["xml"]), records)
+
+
+def voxel_size_lines(objects: list[dict]) -> list[str]:
+    """Lines for the screen: how many voxel sizes a second value of the file confirms; by title those that nothing
+    confirms, those outside VOXEL_SIZE_RANGE_NM and those that cannot be used. Since 1.4.1."""
+    bad = [r for r in map(geometry_error, objects) if r]
+    objects = [o for o in objects if o["geom"] and not geometry_error(o)]
+    def names(some):
+        return ", ".join(repr(o["title"]) for o in some[:10]) + (f" and {len(some) - 10} more" if len(some) > 10 else "")
+    open_ = [o for o in objects if o["geom"]["size_check"] != "ok"]
+    odd = [o for o in objects if not all(VOXEL_SIZE_RANGE_NM[0] <= v <= VOXEL_SIZE_RANGE_NM[1] for v in o["geom"]["spacing_nm"])]
+    out = [f"voxel size confirmed by a second value of the file: {len(objects) - len(open_)} of {len(objects)} object(s)"]
+    if open_:
+        out.append(f"WARNING: the voxel size of {len(open_)} object(s) could not be confirmed by a second reading of the "
+                   f"file; it is used as stored: {names(open_)}")
+    if odd:
+        out.append(f"WARNING: the voxel size of {len(odd)} object(s) is not between 0.01 nm and 0.1 mm; check that the "
+                   f"image was loaded with its scale: {names(odd)}")
+    if bad:
+        out.append(f"WARNING: {len(bad)} object(s) have no voxel grid that can be used: " + "; ".join(bad[:10])
+                   + (f"; and {len(bad) - 10} more" if len(bad) > 10 else ""))
+    return out
+
+
+def beyond_32_bits(geom: dict) -> bool:
+    """True for a grid of more than 2**32 voxels, whose later voxels a 32-bit run table cannot name."""
+    return int(np.prod(geom["n"], dtype=object)) > 2 ** 32
+
+
+def large_grid_lines(objects: list[dict]) -> list[str]:
+    """The warning for ROIs with 32-bit runs only on a grid of more than 2**32 voxels, by title. Since 1.4.1."""
+    some = [o for o in objects if o["cls"] == CLASS_ROI and not geometry_error(o) and not is_undo_buffer(o)
+            and beyond_32_bits(o["geom"]) and o["obj"].find("RecordOffsetLL") is None]
+    if not some:
+        return []
+    return [f"WARNING: {len(some)} region(s) on a grid of more than 2^32 voxels hold no second record: voxels after the first 2^32, "
+            "if the region had any, are not in the file. Compare their voxel numbers with Dragonfly: "
+            + ", ".join(repr(o["title"]) for o in some[:10]) + (f" and {len(some) - 10} more" if len(some) > 10 else "")]
 
 
 def is_undo_buffer(entry: dict) -> bool:
@@ -404,7 +520,13 @@ def read_caifz_channel(path: str | os.PathLike, records: list[dict], entry: dict
 def read_caifz_roi_runs(path: str | os.PathLike, records: list[dict], entry: dict) -> tuple[np.ndarray, np.ndarray]:
     """Decode a CxvVolume_ROI to its runs: (begin, end), int64, INCLUSIVE linear voxel indices.
 
-    The object's own record is a flat array of little-endian uint32 pairs (begin, end).
+    The object's own record is a flat array of little-endian uint32 pairs (begin, end). On a grid of more than 2**32
+    voxels (2048 x 2048 from slice 1025 on) the object can have a second own record, named <RecordOffsetLL> in the XML, with
+    the runs that end above 2**32 - 1 as uint64 pairs; where the XML names it and the file holds one record, the ROI is
+    refused. Real files also hold ROIs on such grids without that name (4 of 10 in PorosityAll.ORSSession): they are read,
+    and large_grid_lines names them. Up to 1.4.0 that record was left out without a word, so such a ROI
+    lost voxels. VERIFIED on ROI "5050-matrix" of the public session PorosityAll.ORSSession (doi 10.5281/zenodo.13382997):
+    40,986 more runs, sorted, inside the grid, and after the last run of the first record.
     Checked here on every call (ValueError otherwise): length divisible by 8, begin <= end,
     begins strictly increasing, runs do not overlap, all inside the grid.
     Runs that TOUCH (next begin == previous end + 1) are allowed: real files contain ROIs with
@@ -416,10 +538,17 @@ def read_caifz_roi_runs(path: str | os.PathLike, records: list[dict], entry: dic
     The XML holds no voxel count for a ROI, so there is no stored number to compare with.
     """
     nx, ny, nz = entry["geom"]["n"]
-    raw = read_caifz_record(path, records[entry["rec"][("(self)", 0)]])
-    if len(raw) % 8:
-        raise ValueError(f"ROI record length {len(raw)} is not a multiple of 8")
-    pairs = np.frombuffer(raw, dtype="<u4").reshape(-1, 2).astype(np.int64)
+    own = sorted(k for slot, k in entry["rec"] if slot == "(self)")
+    if own != ([0] if entry["obj"].find("RecordOffsetLL") is None else [0, 1]):
+        raise ValueError(f"ROI {entry['title']!r} has {len(own)} record(s) of its own: layout unknown")
+    parts = []
+    for k, item in zip(own, ("<u4", "<u8")):
+        raw = read_caifz_record(path, records[entry["rec"][("(self)", k)]])
+        pair_bytes = 2 * np.dtype(item).itemsize
+        if len(raw) % pair_bytes:
+            raise ValueError(f"ROI record length {len(raw)} is not a multiple of {pair_bytes}")
+        parts.append(np.frombuffer(raw, dtype=item).reshape(-1, 2).astype(np.int64))
+    pairs = np.concatenate(parts)
     begin, end = pairs[:, 0].copy(), pairs[:, 1].copy()
     if begin.size:
         if np.any(end < begin) or np.any(begin[1:] <= end[:-1]) or end[-1] >= nx * ny * nz:
@@ -458,13 +587,18 @@ def read_caifz_multiroi_runs(path: str | os.PathLike, records: list[dict],
     nodes are those reachable through left/right from <LabelData><TreeData Root="...">.
     Node 0 is a header and is never live; parent[0] is NOT the root (that reading was tried and
     reaches almost nothing). The meaning of TreeData 5 and 6 is UNKNOWN in detail; neither is
-    used.
+    used. On a grid of more than 2**32 voxels Dragonfly writes the run limits a second time (LLBeginInt, LLEndInt);
+    their layout is not known, so such a multi-ROI is refused (since 1.4.1; 1.4.0 stopped at a check or, where every
+    voxel lies above the limit, could have named wrong slices).
     Checked on every call (ValueError otherwise):
         parent[Root] == 0; nodes reached == IntervalCount; begin-sorted live nodes follow the
         `next` chain; live runs do not overlap; no live label is 0; inside the grid; and the
         run lengths sum to the object's TotalLabelSize attribute (Dragonfly's own voxel count).
     """
     obj = entry["obj"]
+    if beyond_32_bits(entry["geom"]) and obj.find("LabelData/LLBeginInt") is not None and int(obj.attrib["TotalLabelSize"]):
+        raise ValueError(f"multi-ROI {entry['title']!r} lies on a grid of more than 2^32 voxels: its run limits are in LLBeginInt "
+                         "and LLEndInt, and the layout of these records is not known")
     tree = obj.find("LabelData/TreeData")
     root_id, n_intervals = int(tree.attrib["Root"]), int(tree.attrib["IntervalCount"])
     total = int(obj.attrib["TotalLabelSize"])

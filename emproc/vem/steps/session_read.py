@@ -224,6 +224,13 @@ def run(cfg) -> int:
     if len(records) != declared:
         return write_tables()                            # records cannot be assigned to objects
     objs = caifz.caifz_objects(root, records)
+    print("\n".join(caifz.voxel_size_lines([o for o in objs if o["cls"] in EXPORT_KINDS]) + caifz.large_grid_lines(objs)))
+    # An object whose voxel grid cannot be used is left out, and a failed check unless it is a hidden undo buffer; the others
+    # are read (since 1.4.1).
+    bad = [caifz.geometry_error(o) for o in objs if caifz.geometry_error(o) and not caifz.is_undo_buffer(o)]
+    if bad:
+        check("objects with a voxel grid that can be used", "hard", len(objs) - len(bad), len(objs), False, "; ".join(bad)[:400])
+    objs = [o for o in objs if not caifz.geometry_error(o)]
 
     n_arr = n_bad = 0
     for o in objs:

@@ -135,7 +135,8 @@ def run(cfg) -> int:
     export_errors = man[man.status == "ERROR"]          # objects the macro failed to export: listed, never compared
     print(f"manifest: {len(man)} objects listed, {len(exported)} exported; statuses {man.status.value_counts().to_dict()}")
     _idx, records, all_objs = caifz.load_session(session)
-    objs = [o for o in all_objs if o["cls"] in KIND_CLASS.values()]
+    objs = [o for o in all_objs if o["cls"] in KIND_CLASS.values() and not caifz.geometry_error(o)]
+    print("\n".join(caifz.voxel_size_lines([o for o in all_objs if o["cls"] in KIND_CLASS.values()])))
     by_guid = {o["guid"]: o for o in objs}
 
     rows, used = [], set()
@@ -172,6 +173,28 @@ def run(cfg) -> int:
             row["result"] = "different"
             rows.append(row)
             print(f"  {r.kind:<8s} {r.title[:50]:<50s} DIFFERENT: {row['diagnosis']}")
+            continue
+        # Since 1.4.1 the order of the axes and the voxel size are compared too: an export with x and y swapped, or with
+        # other proportions of the voxel in its manifest, was "identical" before. The macro assumes that Dragonfly returns
+        # metres; a common factor on all axes may be another unit, so it is a warning and not a difference.
+        sizes = [float(v) * 1e9 if v else None for v in (r.get("spacing_x"), r.get("spacing_y"), r.get("spacing_z"))]
+        wrong = ""
+        if [n for n in tif.shape if n > 1] != [n for n in reader.shape if n > 1]:
+            wrong = f"axes in another order: {row['shape_export']} in the export, {row['shape_reader']} in the session"
+        elif None not in sizes:
+            ratio = np.array(sizes) / np.array(entry["geom"]["spacing_nm"])
+            if entry["geom"]["n"][2] == 1:                  # one slice: what the macro writes as its thickness is not known
+                ratio = ratio[:2]
+            text = (f"voxel size of the export {[float(f'{v:.6g}') for v in sizes]} nm, of the session "
+                    f"{[float(f'{v:.6g}') for v in entry['geom']['spacing_nm']]} nm")
+            if not np.allclose(ratio, ratio[0], rtol=1e-6, atol=0) or not ratio[0] > 0:
+                wrong = text
+            elif not np.isclose(ratio[0], 1, rtol=1e-6, atol=0):
+                print(f"  WARNING: {r.title!r}: {text}, the same factor on every axis: another unit, or another size")
+        if wrong:
+            row.update(diagnosis=wrong, result="different")
+            rows.append(row)
+            print(f"  {r.kind:<8s} {r.title[:50]:<50s} DIFFERENT: {wrong}")
             continue
         tif = tif.reshape(reader.shape)                 # a single-slice TIFF is read back as 2-D
         if r.kind == "roi":

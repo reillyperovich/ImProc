@@ -53,7 +53,11 @@ def run(cfg) -> int:
     hits = [o for o in objs if o["cls"] == caifz.CLASS_MULTIROI and o["title"] == title]
     if not hits:
         raise ValueError(f"no multi-ROI titled {title!r} in the session")
+    if len(hits) > 1:                                       # up to 1.4.0 the first one was taken without a word
+        raise ValueError(f"{len(hits)} multi-ROIs of the session are titled {title!r}: rename them in Dragonfly, "
+                         "the file does not say which one the surface was made from")
     mr = hits[0]
+    print("\n".join(caifz.voxel_size_lines([mr])))
     begin, end, label = caifz.read_caifz_multiroi_runs(session, recs, mr)
     names = caifz.read_caifz_label_names(session, recs, mr)
     ks = [i for i, nm in names.items() if nm == label_name]

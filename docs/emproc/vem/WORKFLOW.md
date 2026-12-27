@@ -65,7 +65,13 @@ are printed (measured values).
   every complete volume of a mode that is read is opened again with the independent library `mrcfile` and the header
   fields and a SHA-256 of the voxel values are compared (`mrc_crosscheck.csv`); a difference fails the step. `mrcfile`
   is not in the environment files: where it is not installed the cross-check is recorded as `not run` and does not
-  change the exit code.
+  change the exit code. It reads the same header, so it shows that the header was read right, not that the voxel size in
+  it is right.
+  An MRC header holds its voxel size once: `mrc` lists what the file says and nothing in the file can confirm it. Since
+  1.4.1 the column `voxel_size_note` and a `WARNING` name the headers whose size is no size: a cell or grid sampling of
+  zero, below zero or not a number (the size is then empty, earlier 0.0), 1 Angstrom on every axis (written by programs
+  that do not know the size), a size outside 0.01 nm to 0.1 mm, an image stack (its Z value is no distance), and axes
+  stored in another order. The exit code does not change.
 - **`truez`**: a stack resampled onto a regular depth grid is not the raw data: each resampled slice is a weighted blend
   of two physical slices, and the weights are stored in a sidecar file. The step reports physical and resampled slice
   spacing, then measures the noise of every resampled slice inside the region that is valid in all slices and tests the
@@ -73,14 +79,28 @@ are printed (measured values).
   prediction holds, noise is slice-dependent and shared between neighbouring slices, which matters for denoising
   (see `DENOISING_EVALUATION.md`). The spacing table lists every sidecar found by `inventory` and the configured
   `truez.interpolation_xml`; identical copies are counted once, so the table is not empty when a sidecar is configured.
+  Since 1.4.1 the step fails when the slice spacing of the MRC header and of the sidecar differ by more than 1 %.
   If more than 1 % of the pixels inside the valid region are zero in any slice (zero padding left in the crop), the
   noise values are biased and the step fails (exit code 1) after writing its tables.
 
 ### Segmentation session
 
+An object of a session holds its voxel size twice, in its box and in the matrix from voxel to position. Since 1.4.1 every
+step that decodes objects compares the two: `session-read`, `morpho` and `mesh` print how many are confirmed, an object
+with one value only is named in a `WARNING`. An object whose two values differ, whose grid is sheared, or that holds
+no size above zero is named too and cannot be used: `session-read` and `traced` leave it out and end with exit code 1,
+the other steps stop when they need it. Agreement shows that the file is consistent; it cannot show that the
+images were loaded into Dragonfly with the right voxel size.
+
+A region (ROI) on a grid of more than 2^32 voxels (2048 x 2048 from 1025 slices on) can have a second record with the
+runs above that limit. Versions up to 1.4.0 left it out, so voxel count, volume and slice range of such a region were
+too small; 1.4.1 reads both, and names the regions on such grids that have one record. A label image (multi-ROI) on such
+a grid is refused where it stores its run limits a second time, because the layout of these records is not known.
+
 - **`session-index`**: reads only the XML index of a session: object classes, titles, grid size and spacing. Sessions in
   the older `ORSZ` container (written by Dragonfly versions before the `CAIFZ` container) are not read: the step stops
   with one line that names the format, and `versions` lists which saved sessions use which container.
+  Titled objects without a usable voxel size or box are named in a `WARNING` and are not in the table.
 - **`session-read`**: decodes image channels, regions and label images; writes an object catalogue (one row per object and
   label: voxels, runs, slice range) and a validation table (hard checks and layout controls). A failed record walk or
   hard check is written to the validation table and gives exit code 1. A failed layout control gives exit code 1 under
@@ -91,8 +111,9 @@ are printed (measured values).
 - **`export-compare`**: compares decoded objects with an export made inside Dragonfly by
   `macros/emproc/dragonfly_export_session.py`, object by object and voxel for voxel; where they differ it tests simple
   explanations (flips, intensity scaling) and names the one that fits. Every object that is not identical is printed
-  with its diagnosis. Dragonfly can return objects that it creates when it loads a session and that are not stored in
-  the session file (seen with Dragonfly 2027.1: a channel titled `volume_roi_channel <multi-ROI title>`); an exported
+  with its diagnosis. Since 1.4.1 the order of the axes and the proportions of the voxel are compared too, and a
+  voxel size that differs by one factor on every axis gets a `WARNING`. Dragonfly can return objects that it creates
+  when it loads a session and that are not stored in the session file (seen with Dragonfly 2027.1: a channel titled `volume_roi_channel <multi-ROI title>`); an exported
   object with no match in the session that the export marks as not representable is listed as
   `runtime-only (not compared)` and does not fail the step. Any other unmatched object, and any voxel difference,
   fails it. An object the macro failed to export (manifest status `ERROR`) is listed as
@@ -100,8 +121,10 @@ are printed (measured values).
   Without an export (no `export_manifest.csv`) the step is `NOT VERIFIED`.
 - **`morpho`**: voxel count, volume and number of connected components for every label of a chosen label image, for
   chosen regions, and per object where the number of objects is small. A surface area from marching cubes is included
-  and is labelled as such: it overestimates smooth surfaces and need not agree with other software. The step fails
-  (exit code 1) when a voxel set differs from the ROI in `compare_session`, a title in `class_roi_titles` is not
+  and is labelled as such: it overestimates smooth surfaces and need not agree with other software (more so where the
+  voxels are not cubes; the step then prints a `WARNING`). Since 1.4.1 the last three columns of `morphometrics.csv` are
+  the voxel size that the volumes were computed with. The step fails
+  (exit code 1) when a voxel set or (since 1.4.1) the grid (size, spacing, origin, directions) differs from the ROI in `compare_session`, a title in `class_roi_titles` is not
   found exactly once (listed in `morphometrics_comparison.csv`), or a configured `compare_session` does not exist.
 - **`traced`**: for objects annotated on sparse slices and then interpolated. Direct evidence is the undo buffer of an
   object, which holds its state before the last edit; where none exists, a slice-shape detector is used and its calls
@@ -109,12 +132,16 @@ are printed (measured values).
   when an entry of `traced.object_roi_prefixes` matches no named ROI of the session (1.1.0 wrote empty tables and
   exit code 0, so a mistyped prefix went unnoticed); single-slice multi-ROIs that cannot be placed on the full grid
   (empty, no z origin, or an origin off the grid) are counted and named on the console and in
-  `traced_slices_detector_validation.csv` instead of being left out without a word.
+  `traced_slices_detector_validation.csv` instead of being left out without a word. Since 1.4.1 this holds for a frame
+  on a grid tilted against z too, and a session with images of different slices gets a `WARNING` that says which image the
+  slice numbers belong to; so do objects whose slice numbers count from a cropped grid of their own, and label images of
+  2 or 3 slices, which are in no table.
 - **`versions`**: lists the distinct saved versions of a session found under the source folders (same name and size = one
   version), where the copies are, and the container magic and format number in each header.
 - **`mesh`**: measures a binary STL surface exported from Dragonfly (closed or not, enclosed volume, area, bounding box)
   and compares it with the decoded voxels of one label. Agreement confirms voxel count, voxel size and grid origin. It
-  does not test orientation: a mirrored volume has the same volume and box.
+  does not test orientation: a mirrored volume has the same volume and box. Since 1.4.1 a title that several multi-ROIs
+  of the session have is refused (before, the first one was taken).
 
 ## 4. Outputs
 

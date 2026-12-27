@@ -142,6 +142,16 @@ def shape_measures(begin, end, grid, rim_yes: float, rim_uncertain: float):
     return out
 
 
+def same_slices(a: dict, b: dict) -> bool:
+    """True if slice k of grid a is slice k of grid b: as many slices, the same z spacing, and z origins that differ by less
+    than a tenth of a slice (Dragonfly stores positions with rounding errors). An origin that is not stored counts as equal."""
+    if a["n"][2] != b["n"][2] or abs(a["spacing_nm"][2] / b["spacing_nm"][2] - 1) > 1e-6:
+        return False
+    if a["origin_nm"] is None or b["origin_nm"] is None:
+        return True
+    return abs(a["origin_nm"][2] - b["origin_nm"][2]) < 0.1 * b["spacing_nm"][2]
+
+
 def run(cfg) -> int:
     """Write the three traced-slice tables. Returns 1 when an entry of traced.object_roi_prefixes
     matches no named ROI of the session (a mistyped prefix would otherwise give an empty result
@@ -156,6 +166,13 @@ def run(cfg) -> int:
     multiple = cfg.require("traced", "round_multiple")
 
     _idx, records, objs = caifz.load_session(session)
+    # Objects whose voxel grid cannot be used are left out and named; a named one makes the step fail (since 1.4.1).
+    bad = [o for o in objs if caifz.geometry_error(o)]
+    objs = [o for o in objs if not caifz.geometry_error(o)]
+    for o in bad:
+        print(f"{'WARNING' if caifz.is_undo_buffer(o) else 'FAILED'}: left out: {caifz.geometry_error(o)}")
+    for line in caifz.large_grid_lines(objs):
+        print(line)
     rois = [o for o in objs if o["cls"] == caifz.CLASS_ROI]
     named = {o["guid"]: o for o in rois if not caifz.is_undo_buffer(o)}
     undo_of = {}                                              # guid of edited object -> undo buffer
@@ -179,7 +196,7 @@ def run(cfg) -> int:
         zs = np.nonzero(occupied_slices(b, e, sl, nz))[0]
         is_object = bool(prefixes) and (o["title"] or "").startswith(prefixes)
         traced_direct = None
-        if guid in undo_of and occupancy(zs) >= dense:
+        if guid in undo_of and undo_of[guid]["geom"]["n"] == o["geom"]["n"] and occupancy(zs) >= dense:
             ub, ue = caifz.read_caifz_roi_runs(session, records, undo_of[guid])
             uz = np.nonzero(occupied_slices(ub, ue, sl, nz))[0] if ub.size else np.array([], dtype=np.int64)
             if len(uz) and occupancy(uz) < sparse and set(uz.tolist()) <= set(zs.tolist()):
@@ -222,9 +239,12 @@ def run(cfg) -> int:
                             fraction_traced=round(n_yes / len(zs), 4)))
 
     # sparse whole-slice labels (training slices): multi-ROIs occupying isolated slices
+    thin = []                                                 # 2 or 3 slices: neither rule applies
     for o in [o for o in objs if o["cls"] == caifz.CLASS_MULTIROI and not caifz.is_undo_buffer(o)]:
         nx, ny, nz = o["geom"]["n"]
         if nz < 4:
+            if nz > 1:
+                thin.append(o["title"])
             continue
         b, e, _lab = caifz.read_caifz_multiroi_runs(session, records, o)
         if b.size == 0:
@@ -255,6 +275,10 @@ def run(cfg) -> int:
         not_placed = [(o["title"], "no image channel with a z origin gives the full grid") for o in frames]
         frames = []
     if frames:
+        others = [c for c in objs if c["cls"] == caifz.CLASS_CHANNEL and not same_slices(c["geom"], full["geom"])]
+        if others:
+            print(f"WARNING: the session holds {len(others) + 1} images, not all with the same slices. The slice numbers are those of "
+                  f"{full['title']!r}, the image with the most slices; the file does not say to which image a frame belongs")
         z_ref, dz = full["geom"]["origin_nm"][2], full["geom"]["spacing_nm"][2]
         for o in frames:
             b, e, _lab = caifz.read_caifz_multiroi_runs(session, records, o)
@@ -263,6 +287,10 @@ def run(cfg) -> int:
                 continue
             if o["geom"]["origin_nm"] is None:
                 not_placed.append((o["title"], "no z origin"))
+                continue
+            if not (o["geom"]["z_is_slice"] and full["geom"]["z_is_slice"]):
+                not_placed.append((o["title"], "the slices of the frame or of the image are not at right angles to z (a tilted "
+                                               "grid), so its z origin is no slice number"))
                 continue
             pos = (o["geom"]["origin_nm"][2] - z_ref) / dz
             if abs(pos - round(pos)) > 0.01 or not 0 <= round(pos) < full["geom"]["n"][2]:
@@ -277,6 +305,16 @@ def run(cfg) -> int:
                              source_session=session_name, detector_call="", rim_index="", odd_pixels=""))
             summary.append(dict(object=o["title"], guid=o["guid"], evidence="direct (single-slice multi-ROI)", z_first=z, z_last=z,
                                 labelled_slices=1, traced_yes=1, uncertain=0, median_spacing=np.nan, fraction_traced=1.0))
+    if thin:
+        print(f"WARNING: {len(thin)} multi-ROI(s) with 2 or 3 slices are in no table of this step: {', '.join(map(repr, thin[:10]))}")
+    # An object on a grid of its own (cropped in Dragonfly) keeps the slice numbers of that grid.
+    if full is not None:
+        by_guid = {o["guid"]: o for o in objs}
+        own = [s["object"] for s in summary if by_guid[s["guid"]]["geom"]["n"][2] > 1
+               and not same_slices(by_guid[s["guid"]]["geom"], full["geom"])]
+        if own:
+            print(f"WARNING: the slice numbers of {len(own)} object(s) count from the first slice of their own grid, not of the image "
+                  f"{full['title']!r}: {', '.join(map(repr, own[:10]))}" + (f" and {len(own) - 10} more" if len(own) > 10 else ""))
     print(f"single-slice multi-ROIs placed on the full grid: {n_frames}; not placed: {len(not_placed)}")
     for title, why in not_placed:
         print(f"  not placed: {title!r}: {why}")
@@ -325,4 +363,4 @@ def run(cfg) -> int:
               f"match no named ROI of {session_name}: {', '.join(repr(p) for p in unmatched)} (no per-object rows "
               "for them; check the prefix against the ROI titles in session_read)")
         return 1
-    return 0
+    return 1 if any(not caifz.is_undo_buffer(o) for o in bad) else 0

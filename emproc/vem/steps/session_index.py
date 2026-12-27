@@ -34,6 +34,7 @@ Runtime: scales with the size of the XML index; the binary records are not touch
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import collections
+import math
 import re
 
 import pandas as pd
@@ -62,10 +63,12 @@ def run(cfg) -> int:
     cls = pd.DataFrame(sorted(classes.items(), key=lambda kv: (-kv[1], kv[0])), columns=["object_class", "distinct_objects"])
     cls.to_csv(out / "session_index_classes.csv", index=False)
 
-    rows = []
-    for title, attrs in _BOX.findall(xml):
+    rows, no_size = [], []
+    found = _BOX.findall(xml)
+    for title, attrs in found:
         a = {k: float(v) for k, v in _ATTR.findall(attrs)}
-        if len(a) < 6:
+        if len(a) < 6 or not all(math.isfinite(v) and v > 0 for v in a.values()):
+            no_size.append(title)                               # left out of the table without a word up to 1.4.0
             continue
         sp = [a[f"direction{i}Spacing"] for i in range(3)]      # metres
         sz = [a[f"direction{i}Size"] for i in range(3)]         # metres
@@ -75,8 +78,15 @@ def run(cfg) -> int:
     obj = pd.DataFrame(rows, columns=OBJECT_COLUMNS).drop_duplicates()
     obj.to_csv(out / "session_index_objects.csv", index=False)
     print(f"titled objects with geometry: {len(obj)} (unique titles {obj.title.nunique()})")
+    print("The voxel sizes are listed as stored; session-read, morpho and mesh compare them with the second value of the file.")
+    if no_size:
+        print(f"WARNING: {len(no_size)} titled object(s) without a usable voxel size or box size are not in the table: "
+              + ", ".join(repr(t) for t in no_size[:10]) + (f" and {len(no_size) - 10} more" if len(no_size) > 10 else ""))
+    if xml.count("<orientationBox ") != len(found):
+        print(f"WARNING: {xml.count('<orientationBox ') - len(found)} box(es) of the index belong to an object with no title, a "
+              "title of more than 200 characters, or a title too far away: not in the table (session-read lists every object)")
     if len(obj):
-        geo = obj.groupby(["spacing_x_nm", "spacing_z_nm", "nx", "ny", "nz"]).size().rename("objects").reset_index()
+        geo = obj.groupby(["spacing_x_nm", "spacing_y_nm", "spacing_z_nm", "nx", "ny", "nz"]).size().rename("objects").reset_index()
         print(geo.sort_values("objects", ascending=False).head(8).to_string(index=False))
     print(f"wrote session_index_classes.csv and session_index_objects.csv in {out}")
     return 0
