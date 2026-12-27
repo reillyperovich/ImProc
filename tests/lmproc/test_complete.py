@@ -2,7 +2,7 @@
 # Copyright 2026 Reilly J. Perovich
 """lmproc/complete.py: is a source file complete?
 
-What is tested, on small files that this test builds byte by byte (.lif, .czi, .nd2, .ets, .ims) or with tifffile (.lsm):
+What is tested, on small files that this test builds byte by byte (.lif, .czi, .nd2, .ets, .ims, .oir) or with tifffile (.lsm):
   - a complete file is "complete", without a warning; also a compressed .lsm, whose strip lengths are those before
     compression, a .czi that names subblocks of another file part, and a .vsi with its .ets files; a .vsi with a stack
     folder that holds no .ets file gets a warning;
@@ -124,6 +124,14 @@ def ims(version=2, n=600, user=0) -> bytes:
     return bytes(user) + head + struct.pack("<QQQ", user, 2 ** 64 - 1, end) + b"\x11" * behind + pixels(n)
 
 
+def oir(blocks=3) -> bytes:
+    """An .oir file: the head, the blocks, and the index with the position of each."""
+    data = [pixels(400) for _ in range(blocks)]
+    index = 56 + 400 * blocks
+    head = b"OLYMPUSRAWFORMAT" + struct.pack("<iiiiqqq", 12, 0, 1, 2, index + 4 + 8 * blocks, index, blocks)
+    return head + b"".join(data) + struct.pack(f"<i{blocks}q", -1, *(56 + 400 * i for i in range(blocks)))
+
+
 def lsm(compression=None, pages=3, shape=(24, 30)) -> bytes:
     """A classic TIFF as an .lsm file is one."""
     import tifffile
@@ -140,7 +148,8 @@ def look(data: bytes, ext: str) -> dict:
 
 
 WHOLE = {"lif": (".lif", lif()), "old lif": (".lif", lif(old=True)), "czi": (".czi", czi()), "nd2": (".nd2", nd2()),
-         "ets": (".ets", ets()), "lsm": (".lsm", lsm()), "ims": (".ims", ims()), "old ims": (".ims", ims(0))}
+         "ets": (".ets", ets()), "lsm": (".lsm", lsm()), "ims": (".ims", ims()), "old ims": (".ims", ims(0)),
+         "oir": (".oir", oir())}
 
 
 class TestCompleteFiles(unittest.TestCase):
@@ -230,7 +239,7 @@ class TestDamagedFiles(unittest.TestCase):
             for n in (1, 100, len(data) // 2):
                 with self.subTest(name, zeros=n):
                     r = look(data[:-n] + b"\0" * n, ext)
-                    if ext in (".czi", ".nd2", ".ets") and n >= 100:
+                    if ext in (".czi", ".nd2", ".ets", ".oir") and n >= 100:
                         self.assertEqual(r["outcome"], "incomplete", r)       # the structure at the end is gone
                     else:
                         self.assertNotEqual(r["outcome"], "not checked", r)
@@ -238,6 +247,19 @@ class TestDamagedFiles(unittest.TestCase):
         r = look(big[:-2 * co.ZERO_RUN] + b"\0" * 2 * co.ZERO_RUN, ".lif")
         self.assertEqual((r["outcome"], r["zero_bytes_at_end"]), ("ends in zeros", 2 * co.ZERO_RUN))
         self.assertIn("unfilled end of a copy that stopped", r["warning"])
+
+    def test_an_oir_shorter_than_its_header_says(self):
+        """Bio-Formats gives fewer planes, or black ones, for such a file, and no error."""
+        data = oir()
+        r = look(data[:900], ".oir")
+        self.assertEqual((r["outcome"], r["missing_bytes"]), ("incomplete", len(data) - 900), r)
+        self.assertIn(f"the file header gives {len(data):,} bytes, the file has 900", r["reason"])
+        r = look(data[:900] + bytes(len(data) - 900), ".oir")                # full size, not filled
+        self.assertEqual(r["outcome"], "incomplete", r)
+        self.assertIn("no index of the blocks stands at byte 1,256", r["reason"])
+        for at in (32, 40, 48):                                              # a head of another kind is not refused
+            other = data[:at] + struct.pack("<q", 10 ** 6) + data[at + 8:]
+            self.assertEqual(look(other, ".oir")["outcome"], "not checked", at)
 
     def test_an_nd2_without_its_index(self):
         """Not closed by the recording program: every chunk is whole, so nothing is refused, but a warning is given."""

@@ -22,6 +22,7 @@ What is checked
                 chain of chunks from the first byte to the index or to the last byte;
          .ims   an Imaris file is an HDF5 file: its head (the superblock) gives the position where the data of the
                 file end;
+         .oir   the length of the file and the position of its index (the list of its blocks), both in its head;
          .vsi   for every .ets file with its pixels: the table of its tiles, their offsets and lengths. The folders of
                 the image stacks that hold no .ets file are counted: with none at all the .vsi is "not checked", and
                 when some have one, "warning" says how many have not (the outcome stays that of the .ets files). Since
@@ -38,8 +39,9 @@ What is checked
        attachments, do not count.
 
 What is not checked
-    Damage in the middle of a file, and pixel values. .oib, .oir and .oif have no check of kind 1: Bio-Formats
-    refused every damaged .oib in the tests or gave the right planes.
+    Damage in the middle of a file, and pixel values. .oib and .oif have no check of kind 1: Bio-Formats
+    refused every damaged .oib in the tests or gave the right planes. Of an .oir that goes on in more files
+    (name_00001, ...) only the first file is checked.
     A structure that this module does not know gives "not checked", never "incomplete": an unknown file is not refused.
 
 Result (check)
@@ -53,7 +55,7 @@ Inputs, outputs, dependencies
 
 Layouts
     .lif, .czi (ZISRAW), .nd2 (chunk map) and .ets as read by liffile, czifile, nd2 and Bio-Formats; TIFF 6.0 for .lsm;
-    the HDF5 File Format Specification, version 3.0, section II.A (superblock) for .ims.
+    the HDF5 File Format Specification, version 3.0, section II.A (superblock) for .ims; .oir as found in 45 public files of 17 records.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -388,10 +390,26 @@ def check_ims(f, size: int) -> tuple:
     return f"HDF5, the last data end at byte {end:,}", end
 
 
+def check_oir(f, size: int) -> tuple:
+    """Olympus/Evident .oir: 16 bytes signature, four int32, then int64 the length of the file, the position of its index and
+    the number of its entries. The index is an int32 -1 and one int64 (the position of a block) per entry, and the last
+    thing in the file. A head whose three numbers do not agree is not known."""
+    if _read(f, 0, 16, size, "the file header") != b"OLYMPUSRAWFORMAT":
+        raise Unknown("not an .oir file")
+    length, index, count = struct.unpack("<qqq", _read(f, 32, 24, size, "the file header"))
+    if index < 56 or count < 0 or length != index + 4 + 8 * count:
+        raise Unknown("an .oir header that is not known")
+    if length > size:
+        raise Incomplete(f"the file header gives {length:,} bytes, the file has {size:,}", length - size)
+    if _read(f, index, 4, size, "the index of the blocks") != b"\xff" * 4:
+        raise Incomplete(f"no index of the blocks stands at byte {index:,}, where the file names it")
+    return f"the file has the {length:,} bytes that its header gives, with the index of {count} blocks at their end", length
+
+
 # extension -> check(open file, size): returns (text for "reason", position at which the last data end that the file
 # names), or raises Incomplete or Unknown
 CHECKS = {".lif": check_lif, ".lsm": check_lsm, ".czi": check_czi, ".nd2": check_nd2, ".ets": check_ets,
-          ".ims": check_ims}
+          ".ims": check_ims, ".oir": check_oir}
 
 
 def zero_run(f, size: int, limit: int = ZERO_LIMIT) -> int:
