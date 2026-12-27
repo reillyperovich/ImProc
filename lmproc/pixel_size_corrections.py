@@ -8,7 +8,7 @@
   - .ims of Andor Fusion (Dragonfly), distance of the planes: the two ends in Z that the file states are the first and the last focus position. For
     51 planes they are 50 steps apart; Bio-Formats divides by 51. The settings in the same file state the step (lmproc.verify.ims_extent, "z_step").
   - .ims that Imaris made from a Zeiss .lsm: Bio-Formats takes the size of the recording block, which has three decimals (0.143 for 0.14282 um).
-  - .nd2: a file that NIS-Elements saved again can hold a former calibration. Bio-Formats takes X from it and Y from the valid one.
+  - .nd2: a file that NIS-Elements wrote again can hold a former calibration. Bio-Formats takes X from it and Y from the valid one.
 
 Nothing is guessed: a size is put in only where two places of the file agree on it, and every other difference is left to the check of the pixel size
 (lmproc.verify.check_pixel_size), which refuses the image.

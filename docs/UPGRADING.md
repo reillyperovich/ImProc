@@ -181,7 +181,7 @@ where it is not certain. Do not use what 1.4.0 or earlier made of such a file: t
 ### 88. `.nd2`: compared, and no size for an image that is not calibrated
 
 **What changed.** The pixel size and the Z step of an `.nd2` are read a second time with the library nd2, and compared (known issue 147). When the file says that the image was never calibrated, the OME-TIFF has no `PhysicalSize`
-and the PNGs have no scale bar; up to 1.4.0 it had 1 µm per pixel. A file that was calibrated again, or whose image was made smaller, in NIS-Elements and saved can hold the former calibration too. Bio-Formats then takes X from
+and the PNGs have no scale bar; up to 1.4.0 it had 1 µm per pixel. A file that NIS-Elements wrote again, for example when a field was recorded with another zoom under the same name, can hold the former calibration too. Bio-Formats then takes X from
 it, and Y from the valid one. The valid size is put in for X when nd2 reads the same value in X and Y as Bio-Formats in Y; every other difference is refused.
 
 **What you see.** A row in `reports/metadata_corrections.csv` for a size that was put right. `pixel_size_check` in `conversion_log.csv` is `ok` where it was `not_checked`. An image without a calibration has a row in `scale_bar_missing.csv`.

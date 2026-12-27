@@ -3,9 +3,9 @@
 """The pixel size that a Nikon .nd2 states, read a second time without Bio-Formats (since 1.4.1).
 
 The library nd2 follows the map of the file to the valid metadata. Bio-Formats 8.0.0 searches the file from its beginning instead, and differs in
-two cases, both seen on changed copies of public files:
-  - NIS-Elements leaves the former metadata in a file that it saves again. Bio-Formats takes X from the first entry it finds, which can be the
-    former calibration, and Y from the last;
+two cases, seen on public files and on changed copies of them:
+  - NIS-Elements leaves the former metadata in a file that it writes again. Bio-Formats takes X from the first entry it finds, which can be the
+    former calibration, and Y from the last (seen in a public file: lmproc.pixel_size_corrections);
   - an image that was never calibrated holds the number 1.0 and says that it is not calibrated (bCalibrated is false). Bio-Formats gives 1.0 um.
 
 Usage:   sizes = nd2_pixel_sizes(path, infos)    infos: lmproc.bf.Source.series_info of every series
@@ -56,6 +56,9 @@ def nd2_pixel_sizes(path: str, infos: list) -> list:
                 r[f"{ax}_um"] = float(value)
         if info["size_z"] < 2:
             r["not_checked"]["z"] = "a single plane"
+        elif size.get("Z", info["size_z"]) != info["size_z"]:
+            r["no_length"]["z"] = (f"the file states a stack of {size['Z']} planes and Bio-Formats gives {info['size_z']}: its axes are exchanged, and the planes "
+                                   "of this image are not one stack")
         elif legacy or not steps or not (math.isfinite(steps[0]) and steps[0] > 0):
             r["not_checked"]["z"] = "the file states no step of a Z loop"
         else:

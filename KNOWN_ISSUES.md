@@ -643,10 +643,11 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   an incomplete copy, Bio-Formats 8.0.0 gives every later image the width, the height and the pixel size of another one, with the status `ok`: in a public slide scan without the folder of its
   overview, the 40x scan got 3.47 instead of 0.172 µm per pixel. The same holds for the small preview pictures in a `.vsi` that was copied without its folder, and for a unit other than µm. A `.vsi`
   with all of its folders was right. Now such a file is refused, and the message names the missing folders (entry 87).
-- **147.** Nikon `.nd2`, in all earlier releases: an image that the file calls not calibrated got 1 µm per pixel and a scale bar, and a file that NIS-Elements had saved again after a new calibration could get the
-  former pixel size in X. The first was shown on a changed copy of a public file. For the second there is a public example: an image that was made smaller in NIS-Elements and saved in the same file got
-  0.2445 instead of 0.3667 µm in X, so its scale bar was 1.5 times too long. Y was right. Of 753 public files, 210 hold former settings, and only in this one are they another calibration. The size
-  is compared now, the right one is put in, and it is left out when the image is not calibrated (entry 88).
+- **147.** Nikon `.nd2`, in all earlier releases: an image that the file calls not calibrated got 1 µm per pixel and a scale bar, and a file that NIS-Elements had written again could get the
+  former pixel size in X. The first was shown on a changed copy of a public file. For the second there is a public example: a field that was recorded again with another zoom, under the same file name, got
+  0.2445 instead of 0.3667 µm in X, so its scale bar was 1.5 times too long. Y was right. Of 836 public files, 275 hold former settings, and only in this one are they another pixel size. The size
+  is compared now, the right one is put in, and it is left out when the image is not calibrated (entry 88). So is the distance of the planes when Bio-Formats took the time points for them, as in the
+  file of entry 25 above that `nd2` and Bio-Formats cut differently.
 - **148.** Olympus `.oif` and `.oib` and Zeiss `.lsm`, in all earlier releases: the rows of a line scan are times, and Bio-Formats gives them the height of a pixel in µm, which
   stood in the OME-TIFF as `PhysicalSizeY` (7 of 198 images in 191 public `.oif` and `.oib` files; none in 325 `.lsm` files). An image of one plane had a `PhysicalSizeZ` that its file does not state:
   1 µm in an `.oif` or `.oib`, 10⁻¹³ µm in an `.lsm`. Both are left out now (entry 89). The scale bar goes by X, and was right.

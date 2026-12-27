@@ -63,6 +63,12 @@ class Nd2PixelSize(unittest.TestCase):
         self.assertIn("not calibrated", v["no_length"]["x"])
         self.assertIn("not a length", read(axes=("distance", "time", "distance"))[0]["no_length"]["y"])
 
+    def test_time_points_that_bio_formats_takes_for_planes_have_no_distance(self):
+        """A public file of 11 time points and 7 planes comes as 7 images of 11 planes, with the step of the Z loop."""
+        v = read(shape={"T": 11, "Z": 7, "Y": 48, "X": 64}, infos=[{**INFO, "size_z": 11}] * 7)
+        self.assertEqual({outcomes(r) for r in v}, {"==-"})
+        self.assertIn("a stack of 7 planes and Bio-Formats gives 11", v[0]["no_length"]["z"])
+
     def test_what_cannot_be_read_is_not_checked(self):
         for more, says in (({"error": ValueError("no map")}, "no map"), ({"shape": {"X": 32, "Y": 48}}, "another than this series"),
                            ({"size": (0.0, float("nan"), 1.0), "step": None}, "no positive calibration")):
