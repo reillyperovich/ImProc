@@ -17,7 +17,7 @@ that Bio-Formats has given to each block. No pixel is read. A file is refused wh
     a warning, see lmproc.czi_names.moved_planes);
   - the pixels of a block are stored in a way that Bio-Formats does not decode (the raw exposures of an ApoTome), or decodes wrongly in this file;
   - a smaller copy is drawn over the image, or images are stored larger than they are and are not the first ones;
-  - several scenes or angles are the planes of one image;
+  - several scenes, acquisitions or angles are the planes of one image;
   - the scenes are in another order than their numbers, and so have the names and the places of each other;
   - Bio-Formats gives an image for a scene that the file does not hold.
 
@@ -59,7 +59,8 @@ def wrongly_read(reader, paths: list) -> str:
             if all(check(p)["outcome"] == INCOMPLETE for p in files.values()):          # each names the damage of the others, and `convert` asks one of them
                 # cut short: `convert` refuses it, or converts it with on_incomplete_source: convert. But not when the blocks that are left are read wrongly, too
                 there = {b[:2] for b in given}
-                what = compare(*_once({k: v for k, v in listed.items() if k in there}, given, *more), cut=True)
+                left = {k: v for k, v in listed.items() if k in there}
+                what = _renumbered(listed, left) or compare(*_once(left, given, *more), cut=True)
                 return what and f"Bio-Formats reads this file wrongly, and not only because it is incomplete: {what}"
             return ("the file is damaged, or a program changed a part of it only: its list of blocks and the blocks themselves do not say the same. Copy it "
                     "again from where it was recorded, or open it in ZEN and look at each image")
@@ -67,6 +68,18 @@ def wrongly_read(reader, paths: list) -> str:
         return ""
     return what and (f"Bio-Formats reads this file wrongly: {what}. Export its images from ZEN, or save each of them there at its full size "
                      "as a file of its own")
+
+
+def _renumbered(listed: dict, left: dict) -> str:
+    """Whether the blocks that are left of a file that was cut short get other places than they have in the whole one: "" or what is wrong. Bio-Formats counts
+    the time points that there are, and puts every number beyond this count on the last place; of Z planes and channels it takes the largest number. The
+    planes of a second phase, rotation or illumination stand behind all time points, Z planes or channels of the first."""
+    for axis, outer, name in (("T", "H", "time points"), ("Z", "R", "Z planes"), ("C", "I", "channels")):
+        whole, now = ({axes.get(axis, (0,))[0] for small, axes, *_ in blocks.values() if not small} for blocks in (listed, left))
+        n, m = (len(v) if axis == "T" else max(v, default=0) + 1 for v in (whole, now))
+        if n != m and (any(axes.get(outer, (0,))[0] for _, axes, *_ in left.values()) or axis == "T" and any(min(t, n - 1) != min(t, m - 1) for t in now)):
+            return f"{name} are gone, and it gives other planes their numbers"
+    return ""
 
 
 def _once(listed: dict, given: list, *more) -> tuple:
@@ -161,9 +174,6 @@ def compare(listed: dict, given: list, core: list, stitched: bool, rows: int, kn
         if _line_scan(full, several, given, core, stitched, rows):
             return ""
         return "blocks of the file hold several planes each, and Bio-Formats does not show them all: planes are black or incomplete"
-    times = {dict(w).get("T", 0) for w in full.values()} if cut else set()
-    if times != set(range(len(times))):
-        return "time points are gone, and it gives others their numbers"
     images, at, types = {}, {}, {}                    # {(image, plane): [GIVEN]}; {image: the plane of its first block}; {image: {type of pixels}}
     for b in given:
         if b.level == 0 and (b.file, b.place) in full:
@@ -177,8 +187,8 @@ def compare(listed: dict, given: list, core: list, stitched: bool, rows: int, kn
         if len(planes) > 1 or (len(bs) > 1 and not stitched) or len({b[5:] for b in bs}) < len(bs):
             return "several planes, scenes or tiles have one place in its images: one hides the others, and other planes are black"
         plane = dict(planes.pop())
-        if any(plane.get(a) != at.setdefault(i, plane).get(a) for a in "SV"):
-            return "it gives several scenes or angles as the planes of one image"
+        if any(plane.get(a) != at.setdefault(i, plane).get(a) for a in ("BSV" if cut else "SV")):
+            return "it gives several scenes, acquisitions or angles as the planes of one image"
         types.setdefault(i, set()).update(listed[b.file, b.place][2] for b in bs)
     parts = {tuple((a, k) for a, k in sorted(at[i].items()) if a in "BSV") for i in at}                    # scenes, acquisitions and angles
     if any(len(t) > 1 for t in types.values()) or (len(parts) > 1 and len(set().union(*types.values())) > 1):

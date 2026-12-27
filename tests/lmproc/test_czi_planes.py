@@ -226,7 +226,27 @@ class Planes(unittest.TestCase):
         with bf.Source(path) as src:
             self.assertEqual(src.series_count, 1)                        # its head is there: a black part, and no other place
         os.truncate(path, os.path.getsize(path) - 1200)
-        with self.assertRaisesRegex(bf.OtherRecording, "not only because it is incomplete: time points are gone, and it gives others their numbers"):
+        with self.assertRaisesRegex(bf.OtherRecording, "not only because it is incomplete: time points are gone, and it gives other planes their numbers"):
+            bf.Source(path)
+        for name, outer, axis, whole, gone in (("Phases", "H", "T", 4, "time points"), ("Rotations", "R", "Z", 3, "Z planes"), ("Illuminations", "I", "C", 3, "channels")):
+            blocks = [(tile(10 * k + j + 1), {axis: k, outer: j}, 0) for k in range(whole) for j in range(3)]      # Bio-Formats puts those of number 1 of the outer
+            for left, moved in ((3 * whole - 1, False), (6, True)):                                               # axis behind ALL time points of number 0
+                write_czi(path := os.path.join(self.tmp, f"{name}{left}.czi"), blocks, front=1)
+                cut(path, left)
+                os.truncate(path, os.path.getsize(path) - 1200)
+                with self.subTest(outer=name, left=left), (self.assertRaisesRegex(bf.OtherRecording, f"{gone} are gone, and it gives other") if moved else contextlib.nullcontext()):
+                    bf.Source(path).close()
+        for name, blocks in (("Five", [{"T": 5, "Z": k} for k in range(4)]), ("Two", [{"T": t, "Z": k} for t in (0, 2) for k in range(4)])):    # no time point is gone
+            write_czi(path := os.path.join(self.tmp, name + ".czi"), [(tile(k + 1), at, 0) for k, at in enumerate(blocks)], front=1)
+            cut(path, len(blocks) - 1)
+            os.truncate(path, os.path.getsize(path) - 1200)
+            with self.subTest(name), bf.Source(path) as src:
+                self.assertEqual([src.read_plane(0, k)[0, 0] == k + 1 for k in range(3)], [True] * 3)
+        path = os.path.join(self.tmp, "Acquisitions.czi")                 # of two acquisitions one time point each is left, and Bio-Formats makes one image of them
+        write_czi(path, [(tile(k + 1), {"B": b, "T": t}, 0) for k, (b, t) in enumerate(((0, 0), (1, 1), (0, 1), (1, 0)))], front=1)
+        cut(path, 2)
+        os.truncate(path, os.path.getsize(path) - 1200)
+        with self.assertRaisesRegex(bf.OtherRecording, "several scenes, acquisitions or angles as the planes"):
             bf.Source(path)
         files = [os.path.join(self.tmp, n) for n in ("Exp.czi", "Exp (3).czi", "Exp (4).czi")]
         for f, k in zip(files, (0, 3, 4)):
@@ -340,7 +360,7 @@ class Planes(unittest.TestCase):
                 bf.Source(path).close()
 
     def test_planes_of_one_image(self):
-        self.wrong([(tile(k + 1), {"S": k, "T": k, "X": 100 * k}, 0) for k in range(3)], [[{1: 480}, {2: 480}, {3: 480}]], "several scenes or angles as the planes")
+        self.wrong([(tile(k + 1), {"S": k, "T": k, "X": 100 * k}, 0) for k in range(3)], [[{1: 480}, {2: 480}, {3: 480}]], "several scenes, acquisitions or angles as the planes")
         self.wrong(square((1, 20, 24, 0, 0), (2, 20, 24, 0, 0)), [[{2: 480}]], "one place in its images")
 
     def test_planes_that_begin_at_another_corner(self):
