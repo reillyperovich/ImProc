@@ -68,13 +68,14 @@ class TestPlanesOfZeros(unittest.TestCase):
         one.update(plane_zct=one["plane_zct"][:1], plane_sha256=one["plane_sha256"][:1])
         self.assertEqual(planes_of_zeros(one), "")
 
-    def test_it_is_not_said_twice(self):
-        """The records of an .ims and of a .czi can say already that planes were never recorded."""
-        self.assertEqual(planes_of_zeros(record([2], verification={"second_decoder": {"planes_not_recorded": 1}})), "")
-        self.assertTrue(planes_of_zeros(record([2], verification={"second_decoder": {"planes_not_recorded": 0}})))
+    def test_the_planes_are_named_in_every_format(self):
+        """The records of an .ims and of a .czi can say already that planes were never recorded, and not which ones."""
         said = f"the file holds 3 of the 4 planes that its channels, Z positions and time points make: {czi_names.NEVER_RECORDED} 1."
-        self.assertEqual(planes_of_zeros(record([2], source_check={"outcome": "complete", "warning": said})), "")
-        self.assertTrue(planes_of_zeros(record([2], source_check={"outcome": "ends in zeros", "warning": "zeros"})))
+        want = planes_of_zeros(record([2]))
+        self.assertIn("1 of the ", want)
+        for more in (dict(verification={"second_decoder": {"planes_not_recorded": 1}}), dict(source_check={"outcome": "complete", "warning": said}),
+                     dict(source_check={"outcome": "ends in zeros", "warning": "zeros"})):
+            self.assertEqual(planes_of_zeros(record([2], **more)), want)
 
     def test_a_record_that_does_not_hold_the_values(self):
         for bad in ({}, {"status": "ok"}, {**record([2]), "series_info": None}, {**record([2]), "series_info": {"pixel_type": "bit"}},
@@ -120,6 +121,12 @@ class TestPlanesOfZeros(unittest.TestCase):
             self.assertEqual(set(t.status), {"ok"})
             self.assertEqual((t.source_check_note["i00"], t.source_check_note["i01"], t.source_check_note["i23"]),
                              (NOTE, "the file ends in zeros. " + NOTE, ""))
+            said = f"the file holds 6 of the 8 planes: {czi_names.NEVER_RECORDED} 2."                    # a .czi whose recording was stopped
+            core.write_record(rows[2], **record([2, 3], source_check={"outcome": "complete", "reason": "", "warning": said}), output_bytes=1,
+                              uncompressed_bytes=2)
+            rp.build_reports(cfg, core.VERSIONS, log=lambda *x: None)
+            t = pd.read_csv(os.path.join(cfg["work_dir"], "reports", "conversion_log.csv"), keep_default_na=False).set_index("image")
+            self.assertEqual(t.source_check_note["i02"], f"{said} {NOTE}")
 
 
 if __name__ == "__main__":

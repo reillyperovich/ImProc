@@ -1709,10 +1709,9 @@ def planes_of_zeros(record: dict) -> str:
 
     A recording that was stopped keeps its full size in a Leica .lif, and every reader gives zeros for the planes that were never recorded, so no
     comparison of two readers finds them. The SHA-256 of each plane shows it, also in the records of earlier versions. Zeros can be real, too: a dark
-    end of a computed stack, a channel without any signal. So this is something to look at, and no fault. "" when all planes are so, and when the
-    record says it already (never_recorded)."""
+    end of a computed stack, a channel without any signal. So this is something to look at, and no fault. "" when all planes are so."""
     info, hashes, zct = record.get("series_info") or {}, record.get("plane_sha256") or [], record.get("plane_zct") or []
-    if len(hashes) < 2 or never_recorded(record):
+    if len(hashes) < 2:
         return ""
     try:
         size = BYTES_OF_A_SAMPLE[info["pixel_type"]] * int(info["size_x"]) * int(info["size_y"]) * int(info.get("rgb_channel_count") or 1)

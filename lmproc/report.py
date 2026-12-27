@@ -280,7 +280,7 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
             second_decoder_reason=_second_decoder_note(d),
             source_check=chk.get("outcome", ""),
             source_check_note=". ".join(filter(None, (chk.get("warning") or (chk.get("reason", "") if chk.get("outcome") == INCOMPLETE else ""),
-                                                      planes_of_zeros({**d, "source_check": chk}) if d["status"] == "ok" else ""))),
+                                                      planes_of_zeros(d) if d["status"] == "ok" else ""))).replace(".. ", ". "),
             original_metadata_annotations=v.get("checks", {}).get("original_metadata_annotations"),
             seconds=d.get("seconds", {}).get("total"),
             **_pixel_size_check_columns(v.get("pixel_size_check")), status_reason=d.get("reason", ""),

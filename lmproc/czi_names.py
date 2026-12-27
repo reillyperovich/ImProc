@@ -253,7 +253,7 @@ def other_recording(path: str, used: list) -> str:
     return ""
 
 
-NEVER_RECORDED = "Bio-Formats gives black planes for the other"          # lmproc.verify.planes_of_zeros does not say it twice
+NEVER_RECORDED = "Bio-Formats gives black planes for the other"          # looked for by lmproc.verify.never_recorded
 MOVED = "the tiles of a mosaic do not begin at the same place in all channels, Z positions and time points"       # looked for by lmproc.report
 
 
