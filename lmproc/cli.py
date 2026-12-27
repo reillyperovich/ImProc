@@ -852,7 +852,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .convert import (CATALOGUE_OUTPUTS, black_plane_lines, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
                               lif_other_names_shown, note_compared_sizes, other_times_in_file, path_key, pixel_size_lines, record_path,
                               second_decode_counts)
-        from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
+        from .dedupe import check_hash_table, hash_rows as read_hash_rows, keep_hash_row
         from .jobs import convert_file, run_jobs
         from .source_change import stamp
         from .verify import h5py_installed
@@ -860,6 +860,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         usable = check_hash_table(hpath, log)
         hcache = read_hash_rows(hpath, ("mtime", float)) if usable else {}
         set_aside_changed(["source_checks.csv"], wd, log, ROWS_AWAY.format("convert"))
+        refused = []               # source_hashes.csv, when it takes no row
         second = []                # second decode of every series that is ok or already done, one status each
         t0 = time.time()
         files = [(path, g.to_dict("records")) for path, g in todo.groupby("path", sort=False)]
@@ -889,7 +890,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 hash_rows[k] = row["sha256"]
                 hcache[k] = row["sha256"]
                 if usable:
-                    add_hash_row(hpath, row)
+                    keep_hash_row(hpath, row, log, refused)
             elif kind in ("ok", "retried"):
                 counts[kind] += 1
             else:

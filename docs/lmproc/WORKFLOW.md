@@ -595,7 +595,8 @@ accepted output of a file that ends in zeros or was not closed stays, also with 
 Since 1.3.1, the source files are compared too, with the SHA-256 in the record
 (`source_used_files_sha256`). A source file that was replaced, also one `.ets` file of a `.vsi`, gives the same line and
 the series is converted again. A file is read for this only when `source_hashes.csv` holds no SHA-256 for its path, size
-and time of change; so an archive that nobody touched, or that was moved with its times, is not read. Two limits: a
+and time of change; so an archive that nobody touched, or that was moved with its times, is not read. When this table cannot
+be written, for example because it is open in Excel, the files are read and compared all the same, and a `WARNING` says so (since 1.4.1). Two limits: a
 file that was replaced by one with the same size and the same time of change is taken as the same (use `--force`), and a
 series whose source files are not there any more, or whose record holds no SHA-256 of them, stays done. A recorded file
 that is not there does not end the comparison: the others are still compared.

@@ -40,6 +40,7 @@ sys.path.insert(0, HERE)
 from improc import provenance as pv  # noqa: E402
 from lmproc import cli  # noqa: E402
 from lmproc import convert as cv  # noqa: E402
+from lmproc import dedupe as dd  # noqa: E402
 from lmproc import jobs  # noqa: E402
 from lmproc import report  # noqa: E402
 from lmproc import source_change as sc  # noqa: E402
@@ -418,6 +419,28 @@ class TestReplacedSource(SourceCase):
         self.put("b.czi", tc.czi(3))
         failed, logs, _ = self.run_convert(n_jobs=2)
         self.assertIn("ok 2, failed 0, already done 1", self.summary(logs))
+
+    def test_a_replaced_file_while_the_table_of_the_hashes_is_locked(self):
+        """source_hashes.csv is open in another program or write-protected. Up to 1.4.0 the replaced file counted as the one that was
+        converted: "already done", new pictures of the earlier image, exit code 0, and no word about it."""
+        locked = mock.patch.object(dd, "add_hash_row", side_effect=PermissionError(13, "Permission denied"))
+        _, _, root = self.run_convert()
+        old = self.record(root, "b_01")["source_used_files_sha256"]
+        self.put("a.czi", self.whole["a.czi"])                       # a new time of change, the same content
+        self.put("b.czi", tc.czi(3))
+        with locked:
+            found = sc.replaced_sources(self.rows(root), os.path.join(root, "_pipeline"), (said := []).append)
+        self.assertEqual(sorted(found), [(FOLDER, "b_01"), (FOLDER, "b_02")])
+        self.assertEqual(len([x for x in said if "source_hashes.csv cannot be written" in x]), 1, said)
+        for n_jobs in (1, 2):
+            with self.subTest(n_jobs=n_jobs):
+                self.put("b.czi", tc.czi(3))                         # another content each time
+                with locked:
+                    failed, logs, _ = self.run_convert(n_jobs=n_jobs)
+                self.assertEqual(failed, 0, logs)
+                self.assertIn("ok 2, failed 0, already done 1", self.summary(logs))
+                self.assertEqual(len([x for x in logs if x.startswith("WARNING: ") and "source_hashes.csv cannot be written" in x]), 1, logs)
+        self.assertNotEqual(self.record(root, "b_01")["source_used_files_sha256"], old)
 
     def test_an_unchanged_source_is_not_read(self):
         self.run_convert()

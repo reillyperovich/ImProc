@@ -90,12 +90,12 @@ def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None =
     A source file that is incomplete now (lmproc.complete) replaces nothing: `convert` keeps the image that was made of the whole file."""
     from . import complete
     from .convert import file_sha256, recorded_sources, source_state
-    from .dedupe import add_hash_row, check_hash_table, hash_rows
+    from .dedupe import check_hash_table, hash_rows, keep_hash_row
     table = os.path.join(work_dir, "source_hashes.csv")
     if usable is None:
         usable = check_hash_table(table, log)
     have = hash_rows(table, ("mtime", float)) if usable else {}
-    to_read = {}
+    to_read, refused = {}, []
     for r in rows:
         for path, (was, _) in recorded_sources(r).items():
             try:
@@ -114,7 +114,7 @@ def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None =
         if key not in have:
             have[key] = file_sha256(path)
             if usable:
-                add_hash_row(table, dict(path=path, bytes=st.st_size, mtime=st.st_mtime, sha256=have[key]))
+                keep_hash_row(table, dict(path=path, bytes=st.st_size, mtime=st.st_mtime, sha256=have[key]), log, refused)
         return have[key]
     found, cut = {}, {}
     for r in rows:

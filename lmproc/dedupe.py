@@ -243,6 +243,19 @@ def add_hash_row(csv_path: str, row: dict) -> None:
     note_finished([csv_path])
 
 
+def keep_hash_row(csv_path: str, row: dict, log, refused: list) -> None:
+    """add_hash_row for a table that can be locked (open in another program, write-protected, full disk). The file was read and its hash
+    is known, so the run goes on with it. Up to 1.4.0 the error went on to source_state, which took it for a source file that cannot be
+    read: a replaced file counted as the one that was converted. refused: the tables that took no row, so that a step says it once."""
+    try:
+        add_hash_row(csv_path, row)
+    except OSError as e:
+        if csv_path not in refused:
+            refused.append(csv_path)
+            log(f"WARNING: {csv_path} cannot be written ({type(e).__name__}: {e.strerror or e}). If it is open in another program, close it there. "
+                "This run compares the source files all the same; a later run reads them again")
+
+
 class HashCache:
     """(path, bytes, mtime_ns) -> sha256, persisted as CSV (append-only).
 
