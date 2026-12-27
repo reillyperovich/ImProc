@@ -277,6 +277,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc `truez` reads signed bytes of IMOD, and names empty slices (known issue 215; UPGRADING, entry 139). Also in all earlier releases.
 - vEmProc `morpho` and `versions` fail when they compared or found nothing (known issue 216; UPGRADING, entry 139). Also in all earlier releases.
 - vEmProc `mrc`: no note on the space group for a header without the MAP stamp.
+- **LmProc `report` alone and `qa_full_run` said that all was in order for a copy of an archive, although they had looked at the files of the original** (known issue 222; UPGRADING, entry 142). They stop now. An OME-TIFF with another number of bytes than its record, an analysis that was refused, an empty PNG or figure and a failed `render` are failures. Also in all earlier releases.
+- `python -m improc verify` says `OK for the files checked; n file(s) NOT CHECKED` in its last line when the folder holds files that no manifest lists (known issue 222; UPGRADING, entry 142).
+- `python -m lmproc verify` names times of planes that differ, for each format, takes a 12-bit `.czi` that another program converted with the right number of bits as right, and refuses to compare a file with itself (UPGRADING, entry 142).
+- LmProc: an image that 1.3.1 or earlier made of an `.ims` whose unit is no length keeps no scale bar in micrometres: it is made again without one (known issue 158; UPGRADING, entry 98).
 
 ## 1.4.0 - 2026-12-26
 

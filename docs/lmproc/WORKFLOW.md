@@ -83,8 +83,9 @@ outcomes and do not count); an analysis whose spectral or FLIM part raised an er
 `status: partial`, and the series is analysed again on the next run); a combined PDF that could not be built;
 failed series counted by `report`; a member of a display group that cannot be rendered on the group's range
 (`render`, since 1.2.0; section 3.3); a selection that holds no series (`NOT VERIFIED`: nothing was checked); and, since 1.4.0,
-`convert`, `render` or `analyse` without `catalog` when the catalogue gives another place than `output_root` for the images,
-as in a copy of an archive (nothing is done). An exception that stops the run also gives exit code 1 (traceback appended to `run.log`). Exit code 0 means that every
+`convert`, `render`, `analyse` or (since 1.4.1) `report` without `catalog` when the catalogue gives another place than `output_root` for the images,
+as in a copy of an archive (nothing is done; `python -m lmproc.tools.qa_full_run` stops there too). An OME-TIFF that no longer has the number of bytes of its
+record is counted as failed by `report`, with the status `OUTPUT_CHANGED` (since 1.4.1). An exception that stops the run also gives exit code 1 (traceback appended to `run.log`). Exit code 0 means that every
 requested step ran and no item failed or was left unverified. Every run writes `<work_dir>/run_config.used.yaml` (configuration,
 command line, software versions, `git_commit`, `git_tree_lmproc`) and appends everything it prints to
 `<work_dir>/run.log`. `git_commit` is the commit of the checkout, with `-dirty` when `lmproc/` or `config/lmproc/`
@@ -985,11 +986,13 @@ SHA-256 before and after the run is recorded and must be equal.
    where the source gives no size for that axis: Y of a line scan (it is time), a photo of the slide in a `.czi` with the size of the scan
    (known issue 127), a file that was never calibrated, the resolution of a screen. Since 1.4.1 also `DeltaT` of an `.oir` time series and
    `ExposureTime` of a `.czi` are compared, with the times that the file itself records (section 3.2, step 1): another time fails, and so does one
-   that Bio-Formats gives and the file does not prove. The number of
+   that Bio-Formats gives and the file does not prove. For the other formats, a time of a plane that differs, and planes for which the checked file states no time, are listed as
+   `not compared`, because another program can count or round these times otherwise. Not looked at: the positions of the stage, the aperture, the gain, the pinhole and
+   every other setting of the microscope. The number of
    channels is still compared, and a value that the source states must be in the file, the same. The check of the
    write (3.2 (d)) does not apply, because the text given to the other writer is not known. The OME-XML of the file
    is validated against the OME schema (Bio-Formats `OMEXMLService`).
-4. **Differences that do not change the image** are reported by class and never fail; any other difference fails.
+4. **Differences that do not change the image** are reported by class and never fail. Any other difference in the pixels, or in a fact that the source and the file both state and step 3 compares, fails.
    The classes (`lmproc.verify.HARMLESS_CLASSES`) and why none of them can change a pixel or a compared fact:
 
    | Class | Reason |
@@ -1001,7 +1004,7 @@ SHA-256 before and after the run is recorded and must be equal.
    | `creator` | the `Creator` attribute of the OME-XML and the TIFF `Software` tag name the writer, not the image |
    | `rgb_sample_layout` | RGB samples stored planar instead of interleaved: compared after reordering to interleaved |
    | `bigtiff` | 64-bit offsets instead of classic TIFF: a property of the container |
-   | `significant_bits_unstated` | no `SignificantBits` attribute in the file while the source uses every bit of the pixel type: the attribute is optional in the OME schema (2016-06) and a value equal to the width of the type adds nothing to the pixel type; a smaller source value that the file leaves out still fails |
+   | `significant_bits_unstated` | no `SignificantBits` attribute in the file while the source uses every bit of the pixel type: the attribute is optional in the OME schema (2016-06) and a value equal to the width of the type adds nothing to the pixel type; a smaller source value that the file leaves out still fails. Since 1.4.1 a file passes, too, when it holds the smaller number that the source states and Bio-Formats writes the width of the type (many `.czi` files; known issue 100) |
    | `image_name` | the name of the image is given by the program that writes the file (tifffile writes `Image0`): it changes no pixel and no other fact |
    | `sub_resolutions` | reduced-resolution copies in SubIFDs: only the full resolution is compared, and the record says so |
 

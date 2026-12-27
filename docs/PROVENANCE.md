@@ -323,7 +323,7 @@ verify: 2 manifest(s), 15 files; 1 data file(s) changed, 0 missing; 0 run-record
 ```
 
 Files that no manifest lists cannot be checked. Given a folder, the command counts those below it (since 1.4.0), before the
-last line, and names the first three. They were made by a run that was stopped or by a tool that writes no manifest
+last line, and names the first three. Since 1.4.1 the last line then ends with `OK for the files checked; n file(s) NOT CHECKED`. They were made by a run that was stopped or by a tool that writes no manifest
 (`crosscheck_lif --out`, for example), or somebody put them there, like the input tables in a folder of `lmproc.qc`. This
 does not change the exit code, with one exception (since 1.4.1): when the manifest that a present one names under `replaces` is
 gone, because `_superseded/` was deleted or not copied, it is reported as MISSING, and the exit code is 1. Up to 1.4.0 the result was

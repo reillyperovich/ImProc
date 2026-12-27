@@ -888,6 +888,10 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   was asked for; `inventory` was `ok` with an empty list of folders, had no row for a folder that is empty or missing, and counted the unreadable entries of `.../ab` for `.../a`, too (entry 139).
 - **220.** LmProc `analyse`, in all earlier releases: `<base>__flim_fit_ch<k>.csv`, `<base>__flim_phasor_ch<k>.csv` and `<base>__rgb_histogram.csv` did not hold every value of their figure, although the documents say so of every figure. They do now ([docs/UPGRADING.md](docs/UPGRADING.md), entry 140).
 - **221.** LmProc `catalog`, in all earlier releases: with `olympus_oif.enabled: false`, `.oif` files were converted all the same, and the files of their folders counted as exported TIFFs. They are left out and named now ([docs/UPGRADING.md](docs/UPGRADING.md), entry 141).
+- **222.** LmProc, in all earlier releases: some checks of an output folder passed over what they could not see. (a) `--steps report` alone and `python -m lmproc.tools.qa_full_run`, run in a copy of an archive or after `output_root` was changed, looked at the
+  files of the original folder and said that all was in order. (b) An OME-TIFF with another number of bytes than its record says, as after a copy that was stopped, was counted as converted by `report`. (c) `qa_full_run` ended with exit code 0 when an analysis had been refused, when a PNG
+  was empty or in no table, or when `render` had failed for an image. The columns of its table were right. (d) An empty figure or table of `analyse` counted as made. All of these end with exit code 1 now (entry 142). The line of `python -m improc verify` that counts files in no manifest
+  was easy to miss after `OK`: the last line says `OK for the files checked; n file(s) NOT CHECKED` now.
 - **192.** LmProc, in all earlier releases: `render`, `analyse` or `report` alone, over an output of an earlier version, drew the scale bars by the pixel sizes of that version, without a word in `run.log`.
   A wrong one came back, for example "100 µm" on the photo of a whole slide, 1,595 pixels wide (known issue 127, public file). These steps stop now before they draw a bar, until `catalog` and
   `convert` have run once (entry 122). The review sheets and the averaged documents of `lmproc.qc` had the same
@@ -1192,7 +1196,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   detectors; of 15 of these `.czi` files, 8 had saturated voxels that were not counted. Now the stated bits are used, unless
   the image holds a higher value (entry 70). `lmproc.qc intensity-metrics` takes the value from the table of `analyse`.
   For 1.3.1 and earlier: a channel of such an image has saturated voxels when its `max` is exactly 4095 or 16383. What stays:
-  `SignificantBits` in the OME-TIFF is 16, as Bio-Formats gives it; channels with different bits in one image keep 65535, and the
+  `SignificantBits` in the OME-TIFF is 16, as Bio-Formats gives it (`python -m lmproc verify` takes a file of another program that holds the stated number as right, since 1.4.1); channels with different bits in one image keep 65535, and the
   column `saturation_rule` says so; tables that an earlier version made of a `.lif` stay as they are while the `.lif` that was converted is
   not there or is damaged, and those of a `.vsi` while its saved metadata cannot be read; a `WARNING` counts them. `analyse` reads the bits from `<base>.original_metadata.json`: when that file is gone or
   damaged and Bio-Formats gives no smaller number, a `WARNING` and `saturation_rule` say that they are not known, also once for a `.lif`, `.czi` or `.nd2`

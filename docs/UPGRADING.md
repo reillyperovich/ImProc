@@ -82,6 +82,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 139 | vEmProc | [A search that finds nothing is no success](#139-vemproc-a-search-or-a-comparison-that-finds-nothing-is-no-success) | 0 → 1 for `morpho` and `versions`, 0 → 2 for an empty list of folders | | more rows in `inventory_summary.csv` |
 | 140 | LmProc `analyse` | [Three tables of figures hold every plotted value](#140-three-tables-of-figures-hold-every-plotted-value) | | new columns and rows in three tables | |
 | 141 | LmProc `catalog` | [`olympus_oif.enabled: false` leaves `.oif` files out](#141-olympus_oifenabled-false-leaves-oif-files-out) | | | only with this setting |
+| 142 | LmProc, `improc verify` | [What a check could not see is no success](#142-what-a-check-could-not-see-is-no-success) | 0 → 1 for `report` and `qa_full_run` in a copy of an archive, for changed, empty and missing files, and for a failed `render` | status `OUTPUT_CHANGED` | another last line of `improc verify` when files are in no manifest |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -352,6 +353,7 @@ The scans and the other photo of the file are converted as before.
 
 **What changed.** A program that makes an `.ims` from pictures without a pixel size states the number of pixels as the length, and that reads as 1 µm on every axis. The image and its smaller levels have no `PhysicalSize` and no
 scale bar now (known issue 158). An `.ims` with 1 µm on one or two axes only keeps its size, and is named in `run.log` when these are X and Y (entry 78).
+An `.ims` whose unit is no length, such as `Pixel`, has no size either; an image that 1.3.1 or earlier made of it, with the number as micrometres, is made again.
 
 **What you see.** A row in `scale_bar_missing.csv` with the reason. `convert` makes such images of an earlier version again.
 
@@ -784,6 +786,22 @@ phasor plot that holds photons, and the rows `phasor_summed_decay`, `phasor_fitt
 **What changed.** The setting did nothing (known issue 221). `.oif` files and the files of their folders are left out now, and named in `run.log` and `catalog_files.csv`.
 
 **What to do.** Only when your configuration has `olympus_oif.enabled: false` and you want the images: set it to `true`.
+
+### 142. What a check could not see is no success
+
+**What changed.** Known issue 222.
+
+- `--steps report` alone and `python -m lmproc.tools.qa_full_run` stop when the catalogue gives another place than `output_root` for the images, as `convert`, `render` and `analyse` do since 1.4.0.
+- An OME-TIFF that has another number of bytes than its record says gets the status `OUTPUT_CHANGED` in the tables of `report`, and counts as failed.
+- `qa_full_run` fails when an analysis was refused, when a PNG is empty or in no table, and when `render` failed for an image.
+- `analyse` makes the figures and tables of an image again when one of them is empty.
+- `python -m improc verify` ends with `OK for the files checked; n file(s) NOT CHECKED` when the folder holds files that no manifest lists. The exit code stays 0.
+- `python -m lmproc verify` lists the times of the planes that differ in the other formats as `not compared`, takes a file that holds the number of bits stated by the source as right, and refuses `--source` and `--ome-tiff` that are the same file (exit code 2).
+
+**What you see.** Exit code 1 and a line that names the folder or the files. The checks of an archive that is whole, and in its place, end as before.
+
+**What to do.** For a copy of an archive use `python -m improc verify <folder>`, which compares each file with the manifests that lie in the copy. For `OUTPUT_CHANGED`, put the file back or run `convert` again. A script that looks for `: OK` at the end of the last line of `improc verify` has to
+read the exit code.
 
 # From 1.3.1 to 1.4.0
 
