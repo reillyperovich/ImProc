@@ -680,7 +680,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **165.** SEmProc, in all earlier releases: the OME-TIFF and the PNGs of a micrograph that is stored as WhiteIsZero, or with an inverted colour table, are its negative. The stored numbers are right (entry 104).
 - **176.** Nikon `.nd2`, 1.2.0 to 1.4.0: wrong images with the status `ok`, when Bio-Formats 8.0.0 gives other numbers of planes, time points, positions or colour values than the file holds. Two of 56 public files: one of 11 time points and 7
   planes came as 7 images of 11 "planes", so that each stack and its projection mixed two time points; one of 4 colour channels came as 4 planes of stripes. The second decoder saw it and said `not compared`. Such an image is refused now
-  (entry 113). 1.1.0 and earlier had no second decoder for `.nd2` and gave the same images.
+  (entry 113). `python -m lmproc verify` called an OME-TIFF with the same mixed stacks verified, whichever program wrote it; it refuses such a source now. 1.1.0 and earlier had no second decoder for `.nd2` and gave the same images.
 - **172.** SEmProc, in all earlier releases: the Zeiss field "model-NN-NN" was split at its last hyphen, so the tables and `METHODS_sem.md` gave the first two digits of the serial number to the name of the model. All 40 older instruments in the
   public files are written so (entry 80).
 - **173.** vEmProc, in all earlier releases: Dragonfly stores the voxels of a region above voxel 4,294,967,295 of the grid in a second record, which was not read. Voxel count, volume and range of slices of such a region were too small, with exit

@@ -466,9 +466,10 @@ at most two images. Otherwise it reads the first bytes as if the image were stor
 
 **What changed.** The numbers of planes, time points, positions, pixels and values per pixel that the library nd2 reads in an `.nd2` have to be those that Bio-Formats gives (known issue 176). Up to 1.4.0, an image with other numbers was
 recorded as `not compared` and passed. A recording that was stopped before its end, an `.nd2` of the older kind (JPEG 2000) and a file that nd2 cannot open are still `not compared`.
+`python -m lmproc verify` compares the planes of a `.lif`, `.nd2` or `.ims` with those of the second decoder too. Before, it said `VERIFIED` for an OME-TIFF with the same mixed stacks.
 
 **What you see.** `FAILED_VERIFICATION` with `second decoder: the file holds 11 time point(s), 7 plane(s) in a stack, 1 position(s), and Bio-Formats gives 1, 11, 7` in `run.log`, the image in `tif/_failed/`, no pictures, and exit code 1. An image that an
-earlier version made is named (`NOT ACCEPTED AS DONE`) and goes to `_superseded/` with its pictures.
+earlier version made is named (`NOT ACCEPTED AS DONE`) and goes to `_superseded/` with its pictures. `lmproc verify` ends with exit code 2 and `are not confirmed by a second reader`; it decodes these sources twice and takes longer.
 
 **What to do.** Do not use the earlier image, its projection or numbers measured in it. Read the file with NIS-Elements, or with the library nd2 in Python (`nd2.imread`).
 

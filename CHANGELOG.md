@@ -230,6 +230,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc ends with exit code 1 when it finds no micrograph (known issue 188; UPGRADING, entry 120). Also in all earlier releases.
 - **`python -m improc verify` gives a damaged, edited or emptied `<image>.conversion.json` as `CHANGED`, with exit code 1** (known issue 189; UPGRADING, entry 120). Before, the check records of an image were "expected to differ". Also in all earlier releases.
 - The citation inside images and manifests has the DOI, as in `CITATION.cff`, and `python -m improc provenance --explain` names every field (known issue 189). Also in all earlier releases.
+- **`python -m lmproc verify` said VERIFIED for an OME-TIFF with the mixed stacks that Bio-Formats makes of some `.nd2` files** (known issue 176; UPGRADING, entry 113), because it decoded the source with
+  Bio-Formats only. It compares the planes of a `.lif`, `.nd2` or `.ims` with the second decoder of `convert` first, and refuses a source on which the two differ (exit code 2). In 1.2.0 to 1.4.0.
 
 ## 1.4.0 - 2026-12-26
 
