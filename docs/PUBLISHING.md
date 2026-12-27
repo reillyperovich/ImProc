@@ -29,7 +29,7 @@ The job "build" of `publish.yml` runs on Linux with Python 3.11 and stops the ru
    installation", the templates byte-identical to the tag).
 5. Every test suite passes with the dependencies that pip resolved from the wheel's metadata. Without
    Bio-Formats the LmProc tests that start it are skipped. The pinned conda environments are tested
-   separately on Windows by `tests.yml`.
+   separately on Windows and on Linux by `tests.yml`.
 
 The SHA-256 of both files is written to the run summary, and the files are kept as the artifact `dist` for
 90 days. The upload jobs only download that artifact: what was checked is what is uploaded. Each upload also

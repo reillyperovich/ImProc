@@ -178,7 +178,7 @@ python -m unittest discover -s tests/improc -t .
 python -m unittest discover -s tests/tools -t .
 ```
 
-The `tests` workflow (`.github/workflows/tests.yml`) runs these in each arm's pinned environment on Windows for every
+The `tests` workflow (`.github/workflows/tests.yml`) runs these in each arm's pinned environment on Windows and on Linux for every
 pull request. It reports the number of tests run as an annotation and fails if none ran, because the pinned Python
 3.11 reports success when it finds no test.
 

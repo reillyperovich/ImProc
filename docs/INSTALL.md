@@ -188,6 +188,18 @@ match a published run exactly. The lock files `environment-lmproc.lock.txt` and 
 environment-lmproc.linux-64.lock.txt` (or `micromamba create`) installs exactly the conda packages listed, then the
 `pip install --no-deps ...` line in the header of the lmproc file adds the packages that pip installed.
 
+On Windows, cut the lock file in two at its line `# pip`: the conda packages above it into `conda.txt`, the packages below it
+into `pip.txt` (the file of emproc has no second part). Then:
+
+```bat
+conda create --name lmproc --override-channels --channel conda-forge --channel bioconda --file conda.txt
+conda activate lmproc
+python -m pip install --no-deps -r pip.txt
+```
+
+(Tried on 2026-12-27 as a dry run of micromamba and pip for `win-64`: exactly the 122 conda packages of lmproc and the 117 of
+emproc were chosen, and every pip package was found.)
+
 ## Known limits of a plain pip install
 
 These apply to a **non-editable** installation (a wheel, or `pip install` from a `git+` or archive URL), in
@@ -200,7 +212,8 @@ of Route 2 do not have them.
    keys a configuration may hold) and the analysis parameter block from the installed copy; set your own values
    in your configuration file (key `analysis`), not by editing files under `site-packages`, which the next
    installation replaces.
-3. **Tests, documentation and figures are not installed.** They are in the repository and in the source archive.
+3. **Tests, documentation and figures are not installed.** They are in the repository; the source archive holds the text of the
+   documentation, too.
 
 In ImProc 1.0.0 a plain pip installation could not start a pipeline, because the templates were not in the
 package; the route above needs 1.0.1 or later.
