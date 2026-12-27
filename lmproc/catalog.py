@@ -917,6 +917,10 @@ def ims_pixel_size(info: dict, extent: dict, first: dict) -> dict:
                 out[f"{ax}_um"] = about
             else:
                 out["not_checked"][ax] = "this smaller copy does not have the pixels of the full image halved, so its size is known to about one pixel of its length"
+    other = {ax: n for ax, n in (extent.get("pixels") or {}).items() if n != info[f"size_{ax}"] and f"{ax}_um" in out} if not level else {}
+    if other:                                      # then the sizes differ for this reason: the length is that of the stated number of pixels
+        out["source"] += "; the image has another number of pixels in Bio-Formats: " + ", ".join(
+            f"{info[f'size_{ax}']} in {ax.upper()}, where the file states {n}" for ax, n in other.items())
     if extent.get("z_step") and "z_um" in out:
         out["source"] += "; Z: ResolutionZ in the settings of Andor Fusion"
     if level:

@@ -140,8 +140,9 @@ def type_problems(cfg: dict, allowed: dict, where: str = "") -> list:
         elif isinstance(default, list):
             if isinstance(v, list):
                 out += _list_problems(key, v, default)
-            elif v is not None or key in ("sources", "deconvolved_suffixes"):
+            elif v is not None or key in ("sources", "deconvolved_suffixes", "render.fl_percentiles", "render.tl_percentiles"):
                 out.append(f"'{key}' is {v!r}; it must be a list, also for one entry: [{v!r}]" if v is not None else
+                           f"'{key}' is empty; it must be two numbers, the lower one first" if key in RANGES else
                            f"'{key}' is empty; it must be a list ([] for none)")
         elif isinstance(default, bool):
             if not isinstance(v, bool):
