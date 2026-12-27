@@ -257,6 +257,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   incomplete. Also in all earlier releases.
 - **LmProc: an `.nd2` that was cut just behind its images could give images of another width, height and number of channels**, with the status `ok` and the mark `not closed` (known issue 54; UPGRADING, entry 134). It is refused now. Also in
   all earlier releases.
+- LmProc `analyse`: three tables did not hold every value that their figure shows: the fit that LAS X stored with a decay, the phasor plot, and the saturation line of the histogram of a colour camera. They have new columns and rows (known issue
+  220; UPGRADING, entry 140). The figures were right. Also in all earlier releases.
+- LmProc `render`: a snapshot in colour in a `.lif` that an earlier version converted gets its picture without a new conversion. It ended with an error at every run.
+- LmProc `catalog`: `olympus_oif.enabled: false` leaves `.oif` files out (known issue 221; UPGRADING, entry 141). It changed nothing.
 
 ## 1.4.0 - 2026-12-26
 

@@ -75,6 +75,8 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 132 | LmProc `catalog` | [Files that LmProc does not read, and unused rows of `sessions.csv`, are named](#132-files-that-lmproc-does-not-read-and-unused-rows-of-sessionscsv-are-named) | | | `reason` in `catalog_files.csv` |
 | 133 | `lmproc.qc`, `improc quickstart` | [`--identical-bytes` leaves the time out of the reference tables](#133---identical-bytes-leaves-the-time-out-of-the-reference-tables) | | | with the switch, no time in the files of `references` |
 | 134 | LmProc `convert` | [An `.oif` or `.nd2` file that was cut short is refused in two more cases](#134-an-oif-or-nd2-file-that-was-cut-short-is-refused-in-two-more-cases) | 0 → 1 for such a file | | such a file has no output |
+| 140 | LmProc `analyse` | [Three tables of figures hold every plotted value](#140-three-tables-of-figures-hold-every-plotted-value) | | new columns and rows in three tables | |
+| 141 | LmProc `catalog` | [`olympus_oif.enabled: false` leaves `.oif` files out](#141-olympus_oifenabled-false-leaves-oif-files-out) | | | only with this setting |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -713,6 +715,21 @@ missing too (known issue 54).
 other formats do.
 
 **What to do.** Copy the file again, for an `.oif` with its whole folder, from where it was first saved. `python -m lmproc.tools.check_sources <folder>` finds such files without a conversion.
+
+### 140. Three tables of figures hold every plotted value
+
+**What changed.** Known issue 220. `<base>__flim_fit_ch<k>.csv` has `irf_scaled` (the response as it is drawn) and, when LAS X stored a fit, `lasx_fit_t_ns` and `lasx_fit`. `<base>__flim_phasor_ch<k>.csv` has one row `phasor2d` for each bin of the
+phasor plot that holds photons, and the rows `phasor_summed_decay`, `phasor_fitted_tau1` and so on with `G` and `S`; the row `phasor2d_G_edges` is gone. `<base>__rgb_histogram.csv` has `saturation_value`.
+
+**What you see.** New analyses have them. An analysis of an earlier version is not made again for this. The figures are the same.
+
+**What to do.** Nothing, unless you need these values: then `--steps analyse --force` for the images.
+
+### 141. `olympus_oif.enabled: false` leaves `.oif` files out
+
+**What changed.** The setting did nothing (known issue 221). `.oif` files and the files of their folders are left out now, and named in `run.log` and `catalog_files.csv`.
+
+**What to do.** Only when your configuration has `olympus_oif.enabled: false` and you want the images: set it to `true`.
 
 # From 1.3.1 to 1.4.0
 
