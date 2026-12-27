@@ -53,7 +53,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   of 191 public files the difference is below 0.7 %, in 6 it is 1.0 %, in 2 it is 3.6 %, measured against 18 mm / √2 / magnification / zoom / pixels of the full frame,
   which gives the stated size, cut after three decimals, in all 198.
 - What you see: below 0.1 µm, `pixel_size_x_note` in `conversion_log.csv` says by how many per cent the true size can be larger.
-- Until fixed: for a measurement in such an image take the pixel size from that formula, with the magnification and the zoom in `meta/<base>.original_metadata.json`.
+- ImProc never calculates a pixel size from the objective: the scale bar follows the size that the file states. For a measurement in such an image, compare with the software of the microscope.
 
 #### 7. Display details of Leica LAS X channels
 
