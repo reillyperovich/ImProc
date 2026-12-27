@@ -708,7 +708,7 @@ class ConfigurationAndNames(Base):
         (self.dir / "other").mkdir()
         long = "2026-05-03_leaf_block_03_{}_segmentation_final_reviewed"
         for first, second in (("cell 1+2", "cell 1-2"), (long.format("cell_12"), long.format("cell_15")), ("Zelle_\xe4", "Zelle_\xf6"),
-                              ("friday", "other/friday"), ("Case", "case")):
+                              ("friday", "other/friday"), ("Case", "other/case")):          # Windows and macOS: Case and case in one folder are one file
             with self.subTest(first=first):
                 a = made(first, lab)
                 b = made(second, more)
