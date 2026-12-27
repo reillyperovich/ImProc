@@ -233,8 +233,9 @@ def build_report():
 
         # ================= page 6: example images =================
         page += 1; fig = newpage(TITLE, page); fig.text(0.05, 0.955, "Example images for each evidence class", fontsize=11, weight="bold")
+        drawn = {i for i in tr.item_id if thumb(i) is not None}                      # read once
         def pick(mask, by="c1_fold_over_ctrl_max", how="max"):
-            d = tr[mask & tr.item_id.map(lambda i: thumb(i) is not None)]
+            d = tr[mask & tr.item_id.isin(drawn)]
             if d.empty: return None
             d = d.sort_values(by, na_position="first"); return d.iloc[-1] if how == "max" else d.iloc[len(d) // 2]
         orgs = sorted(tr.organism.dropna().astype(str).unique()); per = []
@@ -282,7 +283,7 @@ def build_report():
         ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _p: f"{v:g}")); ax.xaxis.set_minor_formatter(matplotlib.ticker.FuncFormatter(lambda v, _p: f"{v:g}" if round(v / 10 ** np.floor(np.log10(v))) in (2, 5) else ""))
         ax.set_xlabel("image mean / maximum of its own matched reference means (log scale)")
         hd = [plt.Line2D([], [], marker="o", ls="none", ms=5, mfc=COL[c], mec="k", mew=0.3, label=c) for c in ORDER if (d.ev == c).any()]
-        ax.legend(handles=hd, loc="upper left", bbox_to_anchor=(-0.65, -0.10 * 0.5 / ax.get_position().height), ncol=len(hd), frameon=False, fontsize=6.5)
+        if hd: ax.legend(handles=hd, loc="upper left", bbox_to_anchor=(-0.65, -0.10 * 0.5 / ax.get_position().height), ncol=len(hd), frameon=False, fontsize=6.5)
         ybot = ax.get_position().y0 - 0.085
         ybot = para(fig, 0.07, ybot, f"One dot per image, coloured by evidence class. The ratio is the quantity of criterion (i): the in-mask mean of the expected channel divided by the highest mean among the image's own geometry- and settings-matched "
              f"references. It exists only where the control tier permits an absolute comparison ({len(d)} of {len(tr)} treated images). Dashed line = equal to the highest reference. "
