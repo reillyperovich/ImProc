@@ -20,7 +20,7 @@ What is checked
                 subblock in the directory, and the lengths of those that stand last in the file; since 1.4.1 also whether
                 the other files of a recording that was divided into several are there (lmproc/czi_names.py, missing_parts);
          .nd2   the signature and the position of the chunk map (the index) in the last 40 bytes; without them, the
-                chain of chunks from the first byte to the index or to the last byte;
+                chain of chunks from the first byte to the index or to the last byte; an .nd2 that is a TIFF file as .lsm;
          .ims   an Imaris file is an HDF5 file: its head (the superblock) gives the position where the data of the
                 file end;
          .oir   the length of the file and the position of its index (the list of its blocks), both in its head;
@@ -173,39 +173,39 @@ def check_lif(f, size: int) -> tuple:
     return f"{n} blocks, the last one ends at the end of the file", size
 
 
-def check_lsm(f, size: int) -> tuple:
+def check_lsm(f, size: int, order: str = "<") -> tuple:
     """Zeiss .lsm (a classic little-endian TIFF): every image file directory of the chain, and every strip or tile that
-    they name. The lengths of compressed strips are not used: .lsm files hold the lengths before compression there.
+    they name. order: ">" for a big-endian file (check_nd2). The lengths of compressed strips are not used: .lsm files hold the lengths before compression there.
     Of a compressed strip only two things can be told without decoding it: that its first byte is in the file, and
     that it does not begin with ZERO_START zero bytes, which neither LZW nor Deflate data do (an unfilled place)."""
     if size >= 2 ** 32:
         raise Unknown("4 GiB or larger: a .lsm holds its positions in 32 bits")
-    if _read(f, 0, 4, size, "the TIFF header") != b"II*\0":
-        raise Unknown("not a classic little-endian TIFF")
+    if _read(f, 0, 4, size, "the TIFF header") != (b"II*\0" if order == "<" else b"MM\0*"):
+        raise Unknown("not a classic TIFF of this byte order")
     head = _read(f, 0, 8, size, "the TIFF header")
-    at, n, seen, end = struct.unpack("<I", head[4:])[0], 0, set(), 0
+    at, n, seen, end = struct.unpack(order + "I", head[4:])[0], 0, set(), 0
     kinds = {3: ("H", 2), 4: ("I", 4)}
     packed, marks = [], set()                    # compressed strips (position, image); where anything known begins
 
     def values(entry):
-        typ, count = struct.unpack("<HI", entry[2:8])
+        typ, count = struct.unpack(order + "HI", entry[2:8])
         if typ not in kinds:
             raise Unknown(f"a strip table of TIFF type {typ}")
         code, width = kinds[typ]
         raw = entry[8:8 + width * count] if width * count <= 4 else \
-            _read(f, struct.unpack("<I", entry[8:])[0], width * count, size, f"a strip table of image {n + 1}")
-        return struct.unpack(f"<{count}{code}", raw)
+            _read(f, struct.unpack(order + "I", entry[8:])[0], width * count, size, f"a strip table of image {n + 1}")
+        return struct.unpack(f"{order}{count}{code}", raw)
 
     while at:
         if at in seen:
             raise Unknown("the image file directories form a loop")
         seen.add(at)
         marks.add(at)
-        k = struct.unpack("<H", _read(f, at, 2, size, f"image file directory {n + 1}"))[0]
+        k = struct.unpack(order + "H", _read(f, at, 2, size, f"image file directory {n + 1}"))[0]
         if k == 0:
             raise Incomplete(f"image file directory {n + 1} at byte {at:,} is empty")
         b = _read(f, at + 2, 12 * k + 4, size, f"image file directory {n + 1}")
-        tags = {struct.unpack("<H", b[12 * i:12 * i + 2])[0]: b[12 * i:12 * i + 12] for i in range(k)}
+        tags = {struct.unpack(order + "H", b[12 * i:12 * i + 2])[0]: b[12 * i:12 * i + 12] for i in range(k)}
         compression = values(tags[259])[0] if 259 in tags else 1
         for offsets, lengths in ((273, 279), (324, 325)):
             if offsets not in tags:
@@ -220,7 +220,7 @@ def check_lsm(f, size: int) -> tuple:
                 marks.add(p)
                 if compression in ZERO_START_IN:
                     packed.append((p, n + 1))
-        at = struct.unpack("<I", b[-4:])[0]
+        at = struct.unpack(order + "I", b[-4:])[0]
         n += 1
     for p, image in packed:
         if size - p >= ZERO_START and not any(_read(f, p, ZERO_START, size, f"the pixel data of image {image}")):
@@ -288,8 +288,12 @@ def check_czi(f, size: int) -> tuple:
 def check_nd2(f, size: int) -> tuple:
     """Nikon .nd2 (since NIS-Elements 3): the last 40 bytes are a signature of 32 bytes and the position of the chunk
     map, a chunk like any other (int32 0x0ABECEDA, ...) and the last one. When something else stands at the end, the
-    chunks are followed from the first one (nd2_chain). Older .nd2 files (JPEG 2000) are built differently."""
-    if _read(f, 0, 4, size, "the file header") != b"\xda\xce\xbe\x0a":
+    chunks are followed from the first one (nd2_chain). Older .nd2 files (JPEG 2000) are built differently. Some .nd2 files
+    are TIFF files: they are checked as a .lsm is."""
+    head = _read(f, 0, 4, size, "the file header")
+    if head in (b"II*\0", b"MM\0*"):
+        return check_lsm(f, size, "<" if head == b"II*\0" else ">")
+    if head != b"\xda\xce\xbe\x0a":
         raise Unknown("an older .nd2 (JPEG 2000) or another kind of file")
     end = _read(f, size - 40, 40, size, "the chunk map signature")
     if not end.startswith(b"ND2 CHUNK MAP SIGNATURE"):

@@ -437,7 +437,8 @@ itself, without Java and by reading a few small parts of it:
 
 * `.lif`: the chain of its blocks, and that every memory block with pixel data that the XML text names is there; `.lsm`:
   every image file directory and the place of every strip; `.czi`: the subblock directory, the metadata and the last 32
-  subblocks; `.nd2`: the index (chunk map) that the last 40 bytes name, and without it the chain of all chunks; `.ims`
+  subblocks; `.nd2`: the index (chunk map) that the last 40 bytes name, and without it the chain of all chunks (an
+  `.nd2` that is a TIFF file inside is checked like an `.lsm`, since 1.4.1); `.ims`
   (since 1.4.0): the end of all data that the head of an HDF5 file gives; `.oir` (since 1.4.1): the length of the file and
   the place of its index, which its head gives (of a recording in several files, `name_00001` and so on, only for the `.oir`); `.vsi`:
   the tile table of every `.ets` file (below `_<stem>_` at any depth, also in a folder that is a link; names that

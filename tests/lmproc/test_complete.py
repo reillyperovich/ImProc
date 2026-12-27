@@ -132,11 +132,11 @@ def oir(blocks=3) -> bytes:
     return head + b"".join(data) + struct.pack(f"<i{blocks}q", -1, *(56 + 400 * i for i in range(blocks)))
 
 
-def lsm(compression=None, pages=3, shape=(24, 30)) -> bytes:
-    """A classic TIFF as an .lsm file is one."""
+def lsm(compression=None, pages=3, shape=(24, 30), order="<") -> bytes:
+    """A classic TIFF as an .lsm file is one, and some .nd2 files (order ">": big-endian)."""
     import tifffile
     b = io.BytesIO()
-    with tifffile.TiffWriter(b, bigtiff=False, byteorder="<") as tw:
+    with tifffile.TiffWriter(b, bigtiff=False, byteorder=order) as tw:
         for i in range(pages):
             tw.write(RNG.integers(1, 255, size=shape, dtype=np.uint8), rowsperstrip=8, compression=compression,
                      metadata=None, contiguous=False)
@@ -149,7 +149,7 @@ def look(data: bytes, ext: str) -> dict:
 
 WHOLE = {"lif": (".lif", lif()), "old lif": (".lif", lif(old=True)), "czi": (".czi", czi()), "nd2": (".nd2", nd2()),
          "ets": (".ets", ets()), "lsm": (".lsm", lsm()), "ims": (".ims", ims()), "old ims": (".ims", ims(0)),
-         "oir": (".oir", oir())}
+         "oir": (".oir", oir()), "nd2, a TIFF": (".nd2", lsm()), "nd2, a big-endian TIFF": (".nd2", lsm(order=">"))}
 
 
 class TestCompleteFiles(unittest.TestCase):
@@ -239,7 +239,7 @@ class TestDamagedFiles(unittest.TestCase):
             for n in (1, 100, len(data) // 2):
                 with self.subTest(name, zeros=n):
                     r = look(data[:-n] + b"\0" * n, ext)
-                    if ext in (".czi", ".nd2", ".ets", ".oir") and n >= 100:
+                    if ext in (".czi", ".nd2", ".ets", ".oir") and "TIFF" not in name and n >= 100:
                         self.assertEqual(r["outcome"], "incomplete", r)       # the structure at the end is gone
                     else:
                         self.assertNotEqual(r["outcome"], "not checked", r)
@@ -382,7 +382,7 @@ class TestUnknownFiles(unittest.TestCase):
             for other in (pixels(5000), b"a note of 32 characters: see DOI", b"PK\x03\x04" + pixels(5000), b"plain text " * 400):
                 self.assertEqual(look(other, ext)["outcome"], "not checked", ext)
             for name, (kind, data) in WHOLE.items():
-                if kind != ext:
+                if kind != ext and (kind, ext) != (".lsm", ".nd2") and "TIFF" not in name:
                     self.assertEqual(look(data, ext)["outcome"], "not checked", (ext, name))
 
     def test_short_files_and_formats_without_a_check(self):
