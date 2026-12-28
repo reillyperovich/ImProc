@@ -7,7 +7,7 @@ files that microscope vendors' software writes, converts them losslessly to open
 images with scale bars calibrated from the file's own metadata, measures what can be measured without
 assumptions, and writes tables that record what was done and a draft of the methods paragraph, for you to check
 and complete. Every step is a named command; configuration lives outside the repository; sources are only ever
-read.
+read, never written over.
 
 ![ImProc overview: instruments and files, named steps of each arm, outputs](https://raw.githubusercontent.com/reillyperovich/ImProc/v1.4.1/docs/figures/improc_overview.png)
 
