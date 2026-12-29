@@ -43,7 +43,7 @@ from pathlib import Path
 import numpy as np
 
 from emproc.sem import databar, fields, hitachi, zeiss
-from emproc.sem.steps._common import Errors, read_frame
+from emproc.sem.steps._common import Errors, mark_begun, mark_finished, read_frame
 from emproc.sem.tables import file_sha256, pixel_sha256, write_csv
 
 TIFF_EXT = {".tif", ".tiff"}
@@ -394,6 +394,7 @@ def run(cfg) -> int:
     """Run the catalog step (see module header); 0 = no failed item, 1 otherwise."""
     out_dir = cfg.out_dir("catalog")
     errors = Errors("catalog")
+    mark_begun(out_dir)                               # until every table is written: later steps refuse the catalogue
     files = _walk(cfg, errors)
     cands = _classify(files, cfg, errors)
     for c in cands:
@@ -534,6 +535,7 @@ def run(cfg) -> int:
                    "CZ_SEM, a Hitachi image a text file with [SemImageFile] beside it (column kind of files.csv)")
         print(f"catalog: FAILED: {errors.rows[-1]['message']}")
     errors.write(out_dir / "errors.csv")
+    mark_finished(out_dir)
     n_ok = sum(1 for m in micro if m["status"] == "ok")
     print(f"catalog: {len(files)} files, {len(cands)} micrograph files, {len(micro)} unique "
           f"({n_ok} read), {len(twin_rows)} twin candidates, "

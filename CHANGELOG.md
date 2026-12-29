@@ -3,6 +3,13 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased: electron microscopy
+
+### Fixed
+- SEmProc `catalog`: a stored field of view that gives pixels outside 1 pm to 1 mm is refused with `on_calibration_mismatch: field_width`, too (known issue 300; UPGRADING, entry 190).
+- SEmProc `catalog`: `calibration_rel_diff` is the real difference where the magnification confirms the pixel size, not 0 (known issue 301; UPGRADING, entry 190).
+- SEmProc: a step that is run alone stops when the last `catalog` did not finish (known issue 302), `convert` finds a `metadata_long.csv` that was cut short (303), and `render` and `analyse` name the source files that were replaced since `convert` (304; UPGRADING, entry 191).
+
 ## 1.4.1 - 2026-12-27
 
 ### Added

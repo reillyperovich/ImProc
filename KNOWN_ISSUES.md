@@ -663,6 +663,16 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
   copy the file again and convert it with `--force` (entry 55). Where no original exists, look at the last planes of
   each stack. If the file was already incomplete when the microscope saved it, the missing planes cannot be recovered.
 
+## Closed after 1.4.1 (electron microscopy)
+
+What a user of 1.4.1 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given.
+
+- **300.** SEmProc, 1.1.0 to 1.4.1: with `catalog.on_calibration_mismatch: field_width` a stored field of view of any length was taken. `FOV=12.7 m`, where the micro sign was lost, gave pixels of 9.9 mm and a scale bar of 2000 mm, with the ordinary warning. A width that gives pixels outside 1 pm to 1 mm is now refused (UPGRADING, entry 190). The default setting refused such a picture already.
+- **301.** SEmProc 1.4.1: `calibration_rel_diff` was 0 for every Hitachi picture whose pixel size the magnification confirmed, because the size was compared with itself. The column now holds the real difference (UPGRADING, entry 190). No pixel size and no verdict changes.
+- **302.** SEmProc, in all earlier releases: after a `catalog` that did not finish, `convert`, `render`, `analyse` or `report` run alone took its tables as they were, also when they were cut short or of an earlier run. They now stop (UPGRADING, entry 191).
+- **303.** SEmProc, in all earlier releases: when `catalog/metadata_long.csv` had been cut short, `convert` wrote OME-TIFFs without a part of the vendor keys, with status `ok`. Such an image is now `failed` (UPGRADING, entry 191).
+- **304.** SEmProc, in all earlier releases: `render` or `analyse` without `convert`, after a source file had been replaced, showed or measured the former picture without a word. A `WARNING` now names these files (UPGRADING, entry 191).
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

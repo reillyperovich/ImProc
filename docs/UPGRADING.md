@@ -13,6 +13,30 @@ tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What 
 
 The numbers of the entries never change.
 
+# From 1.4.1 to the next version: electron microscopy
+
+| # | Arm | Change | Exit code | Output names | Result |
+|---|---|---|---|---|---|
+| 190 | SEmProc `catalog` | [The difference of the pixel size check is the real one, and an impossible field width is refused](#190-semproc-the-difference-of-the-pixel-size-check-is-the-real-one-and-an-impossible-field-width-is-refused) | 0 → 1 with `field_width` for a picture with such a field width | | `calibration_rel_diff` and `pixel_size_field_width_nm` of Hitachi pictures without a field of view |
+| 191 | SEmProc `convert`, `render`, `analyse`, `report` | [Steps that are run alone say when their tables or source files do not fit](#191-semproc-steps-that-are-run-alone-say-when-their-tables-or-source-files-do-not-fit) | 0 → 1 after an unfinished `catalog`, or with a table that was cut short | | a `WARNING` for a source file that was replaced |
+
+### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
+
+**What changed.** Where a Hitachi sidecar stores no field of view, the pixel size is confirmed by the magnification. `calibration_rel_diff` read 0 for every such picture; it now holds the difference between the two, and `pixel_size_field_width_nm` the size that the magnification implies (known issue 301).
+With `catalog.on_calibration_mismatch: field_width`, a field of view that gives pixels outside 1 pm to 1 mm is refused (known issue 300).
+
+**What you see.** Small numbers in place of 0, for example 0.0004. No pixel size, scale bar or `calibration_check` changes. A picture with an impossible field width has no scale bar, and the exit code is 1.
+
+**What to do.** Nothing for the numbers. If you used `field_width` before, look in `catalog/micrographs.csv` for `calibration_decision` = `field_width` with a `pixel_size_x_nm` above 1000000, and do not use the scale bars of these pictures.
+
+### 191. SEmProc: steps that are run alone say when their tables or source files do not fit
+
+**What changed.** `catalog` leaves a mark in `catalog/_unfinished/` until its last table is written. While the mark is there, the later steps stop (known issue 302). `convert` compares the number of vendor keys in `metadata_long.csv` with the one in `micrographs.csv` (known issue 303). `render` and `analyse` without `convert` read each source file again and compare its SHA-256 (known issue 304).
+
+**What you see.** `the last run of the step catalog did not finish`, or a `WARNING` that names the source files that are not the ones that were converted. The exit code stays 0 for the `WARNING`, because the pictures are right for the former file. Source files that cannot be read, for example on a drive that is not connected, are named in one line.
+
+**What to do.** Run all steps again.
+
 # From 1.4.0 to 1.4.1
 
 Corrections of pixel sizes, scale bars and pictures. No setting was removed or renamed, and the environment is the one of 1.4.0.

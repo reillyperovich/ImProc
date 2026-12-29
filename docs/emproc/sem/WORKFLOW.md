@@ -140,7 +140,8 @@ it is, since 1.4.1:
   width of the photograph for which Hitachi defines the magnification. In 641 public files of nine models this holds
   within 0.06 %, and the bar in the picture agrees in 617 of the 620 pictures in which it was read. The pixel size is
   compared with it, never taken from it. For the models on which the rule was measured (S-3400, S-3600N, S-4800, SU-70,
-  SU3500, SU3800, SU6600, SU8000, SU8200, SU8600, TM3000, TM4000) a width that is more than 5 % away contradicts the
+  SU3500, SU3800, SU6600, SU8000, SU8200, SU8600, TM3000, TM4000) a width that is more than 5 % away (or more than
+  `catalog.calibration_tolerance`, when that is larger) contradicts the
   magnification: the micrograph reads `mismatch` and gets no bar. Between 0.5 % and 5 %, and for any other model, it reads
   `not_checked`: other instruments of the model TM3000 have 162 and 170 mm.
 
@@ -155,7 +156,7 @@ exit code stays 0. The tolerance is the setting `catalog.calibration_tolerance` 
 = 0.5 %, the value of 1.1.0); the value used is written to the column `calibration_tolerance` of every row and
 to `report/run_info.json`; what 0.5 % rests on is said below. Both candidate values are kept in
 every row: `pixel_size_header_nm` (the header key, scaled as above for `ap_pixel_size`) and
-`pixel_size_field_width_nm` (field width / columns). No micrograph is checked
+`pixel_size_field_width_nm` (field width, or the second value in its place, / columns). No micrograph is checked
 against its data bar: `databar.py` finds the bar but does not read its length or label, and reading the
 label needs text recognition, which is not a dependency (TODO).
 
@@ -178,7 +179,7 @@ bar or a calibration specimen; the choice applies to every mismatching micrograp
 refused where the stored height contradicts the stored width, and a warning names each micrograph whose frame is not
 the raster of its header: there `pixel_size` is right for a cropped and wrong for a resized picture, `field_width` the
 other way round (both since 1.4.1). `field_width` is also refused where the file stores no field width and only the magnification
-contradicts the pixel size: no size is taken from the magnification.
+contradicts the pixel size: no size is taken from the magnification. The same holds for a field width that gives pixels outside 1 pm to 1 mm.
 
 **Steps that are run apart** (since 1.4.1). `render` stops for a micrograph whose OME-TIFF holds another pixel size than
 `micrographs.csv` (catalog was run again, convert was not), and `report` ends with exit code 1 when the table, the
@@ -186,7 +187,8 @@ OME-TIFF and the scale bar do not hold one size. `convert` and `render` name the
 did not write again; those are not deleted. One that a step began to write again and could not finish does not stay, and `errors.csv` names it. After a `catalog` of a version before 1.4.1, the steps `convert`, `render`, `analyse`
 and `report` stop with exit code 1: run all steps again, so that every pixel size is checked. When `catalog` itself cannot finish, for example because
 one of its tables is open in Excel, no later step of that run starts (`NOT RUN` in the last line, exit code 1), because it could take the pixel sizes of an
-earlier run: close the table and run the same steps again, with `catalog`. A later step that is run alone takes the catalogue as it is.
+earlier run: close the table and run the same steps again, with `catalog`. A later step that is run alone stops, too, until `catalog` has finished:
+`catalog/_unfinished/` holds a mark for that time. `render` and `analyse` without `convert` name in a `WARNING` each source file that is not the one that was converted.
 
 **What the scaling and the tolerance rest on, and how to measure them.** The scaling of `ap_pixel_size` and of the fourth
 unnamed value by 1024 / columns rests on 398 public SmartSEM headers of 41 named instruments, with frames of 512 to 3072

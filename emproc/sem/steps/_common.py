@@ -15,6 +15,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import contextlib
 import math
 import os
 from pathlib import Path
@@ -24,14 +25,38 @@ import numpy as np
 from emproc.sem.fields import names_text, old_catalogue_text
 from emproc.sem.steps import StepInputError
 from emproc.sem.tables import file_sha256, read_csv, write_csv
+from improc.provenance import NOTES_DIR
 
 ERROR_COLUMNS = ["step", "file", "id", "severity", "message"]
 
 
+# <work_dir>/catalog/_unfinished/catalog.txt is there from the start of the step catalog until its last table is written. The folder name
+# is one that no manifest and no `improc verify` takes for an output (improc.provenance.SKIP_DIRS).
+MARK_FOLDER, MARK_FILE = NOTES_DIR, "catalog.txt"
+
+
+def mark_begun(out_dir: Path) -> None:
+    """Say in the folder of the catalogue that its tables are being made (since 1.5): when the step is stopped or fails, they can be
+    missing, cut short or those of an earlier run, and need_table refuses them."""
+    (out_dir / MARK_FOLDER).mkdir(exist_ok=True)
+    (out_dir / MARK_FOLDER / MARK_FILE).write_text("The step catalog has not finished: run it again.\n", encoding="utf-8")
+
+
+def mark_finished(out_dir: Path) -> None:
+    """Every table of the catalogue is written: take the mark away."""
+    (out_dir / MARK_FOLDER / MARK_FILE).unlink()
+    with contextlib.suppress(OSError):              # something else lies in it
+        (out_dir / MARK_FOLDER).rmdir()
+
+
 def need_table(cfg, step: str, name: str) -> list[dict]:
     """Rows of <work_dir>/<step>/<name>; StepInputError naming the step to run first, also for a catalogue of a version before
-    1.4.1 (since 1.4.1): that version used pixel sizes that nothing confirmed, without a word."""
+    1.4.1 (since 1.4.1): that version used pixel sizes that nothing confirmed, without a word; and for one whose last run did not finish
+    (since 1.5)."""
     p = cfg.step_dir(step) / name
+    if step == "catalog" and (p.parent / MARK_FOLDER / MARK_FILE).is_file():
+        raise StepInputError("the last run of the step catalog did not finish: its tables can be missing, cut short or those of an earlier "
+                             "run, so nothing is made from them. Run all steps again (--steps all)")
     if not p.is_file():
         raise StepInputError(f"{p} not found: run the '{step}' step first")
     rows = read_csv(p)
@@ -120,6 +145,33 @@ def remove_begun(errors, begun: dict, source: str, rid: str) -> bool:
             errors.add(source, f"{path.name} could not be removed ({type(why).__name__}): do not use it", id_=rid)
             gone = False
     return gone
+
+
+def warn_replaced_sources(cfg, errors, conv: list[dict], micro: dict[str, dict]) -> None:
+    """For a step that runs without convert: name the converted images whose source file is another one now, because what the step makes shows
+    the former image. A source that cannot be read (a drive that is not connected) is no fault: one line. Since 1.5."""
+    if "convert" in getattr(cfg, "requested_steps", ()):
+        return                                              # convert has compared them in this run
+    replaced, unread = [], []
+    for c in conv:
+        m = micro.get(c["id"])
+        if c["status"] != "ok" or not m:
+            continue
+        try:
+            same = file_sha256(m["file"]) == m["sha256"]
+        except OSError:
+            unread.append(m)
+            continue
+        if not same:
+            replaced.append(m)
+            errors.add(m["file"], "the source file is not the one that was converted: this step used the former image. Run all steps again",
+                       "warning", id_=m["id"])
+    if replaced:
+        print(f"{errors.step}: WARNING: {len(replaced)} source file(s) are not the ones that were converted; this step used the former images. "
+              f"Run all steps again (names in {errors.step}/errors.csv): {names_text(replaced)}")
+    if unread:
+        print(f"{errors.step}: {len(unread)} source file(s) could not be read, so it was not checked whether they are still the ones that were "
+              f"converted: {names_text(unread)}")
 
 
 def rel_to(path: Path, root: Path) -> str:

@@ -34,7 +34,7 @@ import numpy as np
 from emproc.sem import databar, png
 from improc import provenance as _prov   # provenance record in the PNGs (docs/PROVENANCE.md)
 from emproc.sem.steps._common import (Errors, catalogue_row, need_table, read_converted, rel_to, remove_begun, same_size, stamp,
-                                       warn_earlier_files)
+                                       warn_earlier_files, warn_replaced_sources)
 from emproc.sem.tables import num, write_csv
 
 PERCENTILES = (0.1, 99.9)
@@ -53,6 +53,7 @@ def run(cfg) -> int:
     png_dir = out_dir / "png"
     png_dir.mkdir(exist_ok=True)
     errors = Errors("render")
+    warn_replaced_sources(cfg, errors, conv, micro)
     disp, bars = [], []
     fr = tuple(cfg.get("render", "scale_bar_fraction"))
     series = tuple(cfg.get("render", "series"))

@@ -21,7 +21,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 from emproc.sem import quality
-from emproc.sem.steps._common import Errors, catalogue_row, need_table, read_converted
+from emproc.sem.steps._common import Errors, catalogue_row, need_table, read_converted, warn_replaced_sources
 from emproc.sem.tables import write_csv
 
 COLUMNS = ["id", "rows_analysed", "cols", "dtype", "min", "max", "mean", "std", "saturated_count",
@@ -38,6 +38,7 @@ def run(cfg) -> int:
     hist_dir = out_dir / "analysis"
     hist_dir.mkdir(exist_ok=True)
     errors = Errors("analyse")
+    warn_replaced_sources(cfg, errors, conv, micro)
     rows = []
     for c in conv:
         if c["status"] != "ok":

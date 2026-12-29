@@ -78,6 +78,9 @@ def run(cfg) -> int:
             frame = read_frame(m["file"])
             if pixel_sha256(frame) != m["pixel_sha256"]:
                 raise ValueError("source pixels differ from the catalogued pixel SHA-256 (file changed since catalog)")
+            if write_meta and len(by_id.get(rid, [])) != int(m["n_vendor_keys"]):
+                raise ValueError(f"catalog/metadata_long.csv holds {len(by_id.get(rid, []))} vendor keys of this image, and "
+                                 f"catalog/micrographs.csv counts {m['n_vendor_keys']}: the table was cut short or edited. Run all steps again")
             px_nm = num(m["pixel_size_x_nm"])
             px_um = px_nm / 1000.0 if px_nm else None
             first = int(m["databar_first_row"]) if m["databar_present"] == "true" else None

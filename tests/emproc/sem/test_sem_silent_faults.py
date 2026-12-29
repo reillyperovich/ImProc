@@ -1,0 +1,165 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+tests/emproc/sem/test_sem_silent_faults.py -- runs that said nothing, or "ok", although something was wrong.
+
+Purpose
+    Each test repeats one fault of 1.4.1 (known issues 300 to 304) and asks for a plain word, a refusal or the right number:
+    300  catalog.on_calibration_mismatch: field_width took a stored field of view of any length ("12.7 m", the micro sign lost);
+    301  calibration_rel_diff read 0 where the magnification confirmed the size, because the size was compared with itself;
+    302  after a `catalog` that did not finish, a later step run alone took the tables as they were;
+    303  `convert` with a metadata_long.csv that was cut short wrote OME-TIFFs without a part of the vendor keys, status ok;
+    304  `render` or `analyse` alone, after a source file was replaced, showed the former picture without a word.
+How to run
+    python -m unittest tests.emproc.sem.test_sem_silent_faults        (synthetic files only)
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+try:
+    from . import _helpers as H
+except ImportError:  # run as a script from this folder
+    import _helpers as H  # type: ignore
+
+from emproc.sem import fields, hitachi, synthetic as synth  # noqa: E402
+from emproc.sem.steps import catalog as catalog_step  # noqa: E402
+from emproc.sem.tables import read_csv  # noqa: E402
+
+# 1280 x 960, x10000: 127 mm / 10000 = 12.7 um = 1280 x 9.921875 nm (relation of a real S-4800 sidecar)
+S4800 = {"DataSize": "1280x960", "PixelSize": "9.921875", "Magnification": "10000", "InstructName": "S-4800"}
+
+
+def hitachi_fields(cols=1280, rows=960, drop=("FOV",), tolerance=fields.CALIBRATION_TOLERANCE, **overrides):
+    """Normalised fields of a made-up Hitachi sidecar."""
+    entries, _a = hitachi.parse_sidecar_text(synth.sidecar_text("x.tif", {**S4800, **overrides}, drop=drop))
+    return fields.normalise("hitachi", hitachi.entry_map(entries), rows=rows, cols=cols, tolerance=tolerance)[0]
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.base = Path(tempfile.mkdtemp(prefix="semproc_test_"))      # rule: nothing is deleted
+        self.src, self.work = self.base / "source", self.base / "work"
+
+    def steps(self, steps="all", **sections):
+        """(exit code, everything printed) of one run of the command line."""
+        cfg = H.write_config(self.base / "pipeline.yaml", [self.src], self.work, **sections)
+        code, out, err = H.run_cli(["--config", str(cfg), "--steps", steps])
+        return code, out + err
+
+
+class ImpossibleFieldWidth(Case):
+    def test_field_width_of_metres_gives_no_size(self):
+        """Up to 1.4.1: pixels of 9.9 mm and a scale bar of 2000 mm, with the ordinary warning."""
+        v = hitachi_fields(drop=(), FOV="12.7 m")
+        v.update(rows=960, cols=1280)
+        self.assertEqual(v["calibration_check"], "mismatch")
+        text = fields.apply_calibration_policy(v, "field_width")
+        self.assertIsNone(v["pixel_size_x_nm"])
+        self.assertEqual(v["calibration_decision"], "refused_mismatch")
+        self.assertIn("no pixel size of an SEM image", text)
+
+    def test_a_possible_field_width_is_taken_as_before(self):
+        v = hitachi_fields(drop=(), FOV="25.4 um")
+        v.update(rows=960, cols=1280)
+        self.assertIsNone(fields.apply_calibration_policy(v, "field_width"))
+        self.assertAlmostEqual(v["pixel_size_x_nm"], 19.84375)
+
+
+class RealDifference(Case):
+    def test_difference_from_the_magnification_is_given(self):
+        for size, diff in (("9.921875", 0.0), ("9.96", 9.96 / 9.921875 - 1), ("9.9", 1 - 9.9 / 9.921875)):
+            with self.subTest(size=size):
+                v = hitachi_fields(PixelSize=size)
+                self.assertEqual(v["calibration_check"], "ok")
+                self.assertAlmostEqual(v["calibration_rel_diff"], diff, places=9)
+                self.assertEqual(v["pixel_size_x_nm"], float(size))        # never derived from the magnification
+
+    def test_a_raised_tolerance_shows_what_it_accepts(self):
+        v = hitachi_fields(PixelSize=str(9.921875 * 1.09), tolerance=0.1)
+        self.assertEqual(v["calibration_check"], "ok")
+        self.assertAlmostEqual(v["calibration_rel_diff"], 0.09, places=6)
+
+    def test_resized_image_is_a_mismatch_as_before(self):
+        v = hitachi_fields(cols=640, rows=480)
+        v.update(rows=480, cols=640)
+        self.assertEqual(v["calibration_check"], "mismatch")
+        self.assertIsNone(fields.apply_calibration_policy(v, "field_width"))
+        self.assertAlmostEqual(v["pixel_size_x_nm"], 19.84375)
+
+
+class UnfinishedCatalogue(Case):
+    def test_later_steps_refuse_it_until_catalog_has_finished(self):
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps()[0], 0)
+        real = catalog_step.write_csv
+
+        def full(path, rows, columns):                                      # the disk is full at the fifth table
+            if Path(path).name == "metadata_long.csv":
+                Path(path).write_bytes(b"id,vendor,order,section,key,label,value,number,unit\n")
+                raise OSError(28, "No space left on device")
+            return real(path, rows, columns)
+        with mock.patch.object(catalog_step, "write_csv", full):
+            self.assertEqual(self.steps("catalog")[0], 1)
+        for step in ("convert", "render", "analyse", "report"):
+            with self.subTest(step=step):
+                code, text = self.steps(step)
+                self.assertEqual(code, 1, text)
+                self.assertIn("the last run of the step catalog did not finish", text)
+        self.assertEqual(self.steps()[0], 0)                                # catalog has finished: all steps run again
+        self.assertEqual(self.steps("render")[0], 0)
+        self.assertEqual([p.name for p in (self.work / "catalog").iterdir() if p.suffix != ".csv"], [])
+
+    def test_the_mark_is_in_no_manifest(self):
+        synth.write_zeiss(self.src / "a.tif")
+        with mock.patch.object(catalog_step, "write_csv", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(self.steps("catalog")[0], 1)
+        manifest = self.work / "improc_manifest.json"
+        self.assertNotIn("unfinished", manifest.read_text(encoding="utf-8") if manifest.is_file() else "")
+
+
+class CutMetadata(Case):
+    def test_convert_compares_the_number_of_vendor_keys(self):
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps("catalog")[0], 0)
+        table = self.work / "catalog" / "metadata_long.csv"
+        lines = table.read_bytes().splitlines(keepends=True)
+        table.write_bytes(b"".join(lines[:len(lines) // 2]))
+        code, text = self.steps("convert")
+        self.assertEqual(code, 1, text)
+        row, = read_csv(self.work / "convert" / "conversion.csv")
+        self.assertEqual(row["status"], "failed")
+        self.assertIn("vendor keys", row["message"])
+
+
+class ReplacedSource(Case):
+    def test_a_step_run_alone_names_a_source_that_was_replaced(self):
+        synth.write_zeiss(self.src / "a.tif")
+        synth.write_zeiss(self.src / "b.tif", frame=synth.content(seed=3))
+        self.assertEqual(self.steps()[0], 0)
+        self.assertNotIn("WARNING", self.steps("render")[1])
+        synth.write_zeiss(self.src / "a.tif", frame=synth.content(seed=8))
+        for step in ("render", "analyse"):
+            with self.subTest(step=step):
+                code, text = self.steps(step)
+                self.assertIn(f"{step}: WARNING: 1 source file(s) are not the ones that were converted", text)
+                self.assertIn("a.tif", text)
+                self.assertEqual(code, 0, text)
+                self.assertIn("a.tif", (self.work / step / "errors.csv").read_text(encoding="utf-8"))
+
+    def test_a_source_that_is_not_there_is_not_called_replaced(self):
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps()[0], 0)
+        (self.src / "a.tif").rename(self.base / "away.tif")
+        code, text = self.steps("render")
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("are not the ones that were converted", text)
+        self.assertIn("1 source file(s) could not be read", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
