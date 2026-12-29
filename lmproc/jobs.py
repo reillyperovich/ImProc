@@ -37,7 +37,7 @@ from . import complete
 from .czi_names import MOVED, parts_not_read
 from .czi_photos import cut_photo
 from .czi_tiles import PICTURES
-from .source_change import changed_since_catalog, other_image
+from .source_change import SourceChanged, Unchanged, changed_since_catalog, other_image
 
 # Called in every worker process before its Java virtual machine starts (a function of a module that the worker
 # can import, or None). The tests use it to replace the reader and the conversion; a run leaves it None.
@@ -406,11 +406,15 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 raise
 
     try:
+        watched = Unchanged(path, file_sha256)
         src = open_source()
         used = src.used_files()
         sh = {}
         for f in used:
+            watched.about_to_hash(f)
             sh[f] = digest(f)
+            watched.hashed(f, sh[f])
+        watched.opened()
     except _Stop:
         close_source()
         raise
@@ -477,7 +481,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                         log(f"FAIL {r['out_folder']}/{r['out_base']}: {other}")
                         keep_error(r, other, versions, log)
                         break
-                    rep = convert_series(src, r, cfg, sh, versions, source_check=found)
+                    watched.check()                           # another image of the file met the change: nothing is read for this one
+                    rep = convert_series(src, r, cfg, sh, versions, source_check=found, unchanged=watched.check)
                     ok = rep["status"] == "ok"
                     if ok:
                         emit("ok")
@@ -504,6 +509,10 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                         log(f"note {r['out_folder']}/{r['out_base']}: {note}")
                 except _Stop:
                     raise
+                except SourceChanged as e:                    # also an earlier output that was good stays, with its record
+                    emit("fail", 1)
+                    log(f"FAIL {r['out_folder']}/{r['out_base']}: {e}")
+                    keep_error(r, str(e), versions, log, cv.current_step())
                 except Exception as e:
                     bf.stop_if_jvm_gone()
                     if not bf.out_of_java_heap(e):

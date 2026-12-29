@@ -4,7 +4,8 @@ This file lists what is known not to work as documented, or not to be checked ye
 (its changes are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md)). It has two parts.
 **Open in this release**: each entry states what happens, what the user sees, and what to do until it is fixed.
 **Closed in this release**: one or two lines for each entry that this release fixes or decides, with a link to the
-changelog. The numbers never change and are never reused, so that a number quoted elsewhere keeps pointing at the
+changelog. Between the two, **Fixed for the version after 1.4.1** lists what is corrected here and is in no release yet.
+The numbers never change and are never reused, so that a number quoted elsewhere keeps pointing at the
 same issue.
 
 Upgrading from 1.4.0 or earlier: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change that alters the result, the
@@ -662,6 +663,18 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
   `Get-FileHash <file>` (Windows PowerShell), `sha256sum <file>` (Linux) or `shasum -a 256 <file>` (macOS). If they differ,
   copy the file again and convert it with `--force` (entry 55). Where no original exists, look at the last planes of
   each stack. If the file was already incomplete when the microscope saved it, the missing planes cannot be recovered.
+
+## Fixed for the version after 1.4.1
+
+These faults are in 1.4.1. They are corrected here and in no release yet.
+
+#### 270. LmProc `convert`: a source file that changes while it is converted gave an image with the status `ok`
+
+- When a source file was replaced, or a copy of it was still running, while `convert` read it, the pixels of an image could come from two states of the file, and the SHA-256 in its record was that of one of them. The status was `ok`
+  and the exit code 0. Seen in made-up runs only.
+- Corrected: the size and the time of every source file are looked at before the file is opened, after its SHA-256 and after the last reading of each image. When one of them is another one, the file is read once more. With another content, the image
+  that is being read and those after it fail. [docs/UPGRADING.md](docs/UPGRADING.md), entry 170.
+- With 1.4.1: do not start `convert` while files are being copied into the source folders.
 
 ## Closed in this release
 

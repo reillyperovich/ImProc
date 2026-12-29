@@ -3,6 +3,17 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+Not released, and not a part of 1.4.1. What a user of 1.4.1 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), entries 170 and following.
+
+### Added
+
+### Changed
+
+### Fixed
+- **LmProc `convert`: a source file that changes while it is converted gives no image** (known issue 270; UPGRADING, entry 170; class `Unchanged` in `lmproc/source_change.py`). Tests: `tests/lmproc/test_source_changes_while_read.py`.
+
 ## 1.4.1 - 2026-12-27
 
 ### Added

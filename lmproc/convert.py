@@ -879,9 +879,10 @@ def write_heap_failure_record(row: dict, reason: str, error: str, step: str, jvm
 
 
 def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versions: dict,
-                   source_check: dict | None = None) -> dict:
+                   source_check: dict | None = None, unchanged=None) -> dict:
     """Convert one catalogued series. Returns the report dict (also saved). source_check: what lmproc/complete.py
-    found for the source file; it is written into the record."""
+    found for the source file; it is written into the record. unchanged() is called after the last reading of the source and raises
+    when a source file is not the one of source_hashes any more (source_change.Unchanged); then no output takes its name."""
     t_start = time.time()
     set_step(STEP_METADATA)
     s = int(row["series"])
@@ -1090,6 +1091,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         if (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".ims":
             second = ims_without_second_reader(second, versions.get("bioformats"), second_on)
         ver["second_decoder"] = second
+        if unchanged is not None:
+            unchanged()                     # the last reading of the source is over
         # a pixel-size mismatch with on_pixel_size_mismatch: refuse leaves the result not verified (pixels verified)
         px_check["refused"] = px_check["outcome"] == "mismatch" and px_check["policy"] == "refuse"
         ver["pixel_size_check"] = px_check

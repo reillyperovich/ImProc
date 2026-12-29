@@ -5,6 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
+- From 1.4.1: read [From 1.4.1 to the version after it](#from-141-to-the-version-after-it) (entry 170 and those after it). These changes are not released yet.
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entry 76 and those after it). It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
@@ -12,6 +13,24 @@ tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What 
 - From 1.1.0: read all parts, [From 1.1.0 to 1.2.0](#from-110-to-120) (entries 1 to 16) first.
 
 The numbers of the entries never change.
+
+# From 1.4.1 to the version after it
+
+No setting was removed or renamed.
+
+| # | Arm | Change | Exit code | Output names | Result |
+|---|---|---|---|---|---|
+| 170 | LmProc `convert` | [A source file that changes while it is converted](#170-a-source-file-that-changes-while-it-is-converted) | 0 → 1 for such a file |  | such an image has no output, or keeps its earlier one |
+
+
+### 170. A source file that changes while it is converted
+
+**What changed.** `convert` looks at each source file again after the last reading of every image. When the file is not the one of which the SHA-256 goes into the record (replaced, cut, still being copied, or gone), the image that is being read and the
+images after it are not converted. Up to 1.4.1 such an image could hold pixels of two states of the file, with the status `ok` (known issue 270). A file that has only another time, with the same content, is converted as before; it is read once more for that.
+
+**What you see.** `FAIL`, with `the source file ... changed while it was converted`, the status `FAILED_NOT_CONVERTED` and exit code 1. Images of the file that were finished before the change stay. So does an earlier output that was good, when it was made again with `--force`.
+
+**What to do.** Wait until nothing writes to the file, then run `catalog` and `convert` again.
 
 # From 1.4.0 to 1.4.1
 
