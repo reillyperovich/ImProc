@@ -333,7 +333,10 @@ def second_field_width_um(vendor: str, values_by_key: dict[str, str], px: float 
     photo_mm = HITACHI_PHOTO_WIDTH_OF_MODEL.get(model, HITACHI_PHOTO_WIDTH_MM)
     photo = photo_mm * 1000.0 / mag if mag > 0 else None
     if photo and abs(width - photo) / photo <= tolerance:
-        return width, f"PixelSize x DataSize = {photo_mm:g} mm / Magnification"
+        # The width of the magnification, so that calibration_rel_diff is the real difference (up to 1.4.1 the size was compared
+        # with itself: 0). Of a frame that was cropped or resized it is the width of PixelSize x DataSize: that is a mismatch, and
+        # no size is taken from a magnification (apply_calibration_policy).
+        return photo if raster_cols == cols else width, f"PixelSize x DataSize = {photo_mm:g} mm / Magnification"
     if raster_cols != cols:                        # cropped or resized: a mismatch, whatever the magnification says
         return width, "PixelSize x DataSize"
     if photo and model in HITACHI_PHOTO_WIDTH_OF_MODEL and abs(width - photo) / photo > max(HITACHI_CONTRADICTION, tolerance):
@@ -543,7 +546,9 @@ def apply_calibration_policy(values: dict, policy: str) -> str | None:
     height = height * 1000.0 / values["rows"] if height and values.get("rows") else None
     both = width and height and abs(width - height) / height > values["calibration_tolerance"]
     from_magnification = PHOTO_WIDTH in str(values.get("calibration_basis"))
-    if policy == "field_width" and width and not both and not from_magnification:
+    # "12.7 m" for a lost micro sign: pixels of 9.9 mm. Up to 1.4.1 such a width was taken, and the bar read 2000 mm.
+    impossible = bool(width) and not PIXEL_SIZE_RANGE_NM[0] <= width <= PIXEL_SIZE_RANGE_NM[1]
+    if policy == "field_width" and width and not both and not from_magnification and not impossible:
         values["pixel_size_x_nm"] = values["pixel_size_y_nm"] = width
         values["calibration_decision"] = "field_width"
         return None
@@ -557,6 +562,8 @@ def apply_calibration_policy(values: dict, policy: str) -> str | None:
                "was only cropped (its data bar cut off, for example)" if both else
                "The file stores no field width, and no pixel size is taken from the magnification, so field_width cannot be used; pixel_size "
                "holds if the bar in the picture agrees with the header" if from_magnification else
+               f"{width:g} nm is no pixel size of an SEM image (1 pm to 1 mm), so the stored field width is wrong and field_width cannot be "
+               "used; pixel_size holds if the bar in the picture agrees with the header" if impossible else
                "State which value holds with catalog.on_calibration_mismatch: field_width or pixel_size")
             + (f" (but {split_basis(values)[1]})" if split_basis(values)[1] else ""))
 
