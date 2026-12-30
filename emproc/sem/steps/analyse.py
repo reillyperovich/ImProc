@@ -21,7 +21,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 from emproc.sem import quality
-from emproc.sem.steps._common import Errors, catalogue_row, need_table, not_converted, read_converted, set_aside_earlier, warn_replaced_sources, write_tables
+from emproc.sem.steps._common import Errors, catalogue_row, need_table, not_converted, note_version, read_converted, set_aside_earlier, warn_replaced_sources, write_tables
 from emproc.sem.tables import write_csv
 
 COLUMNS = ["id", "rows_analysed", "cols", "dtype", "min", "max", "mean", "std", "saturated_count",
@@ -71,4 +71,5 @@ def run(cfg) -> int:
     if clipped:
         print(f"NOTE: {len(clipped)} of {len(rows)} pictures have more than {CLIPPED:.0%} of their pixels clipped at the bright or the dark end "
               "(white_fraction, black_fraction in image_quality.csv)")
+    note_version(cfg.step_dir("analyse"))
     return 1 if errors.failed else 0

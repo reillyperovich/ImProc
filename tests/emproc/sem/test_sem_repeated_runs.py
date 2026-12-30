@@ -367,5 +367,70 @@ class LeftOutOrLeftOver(Case):
         self.assertIn("2 image(s) whose pixels another file holds under another sample name", text)
 
 
+class FifthReading(Case):
+    """Known issue 542."""
+
+    def test_files_of_another_version_are_named(self):
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps()[0], 0)
+        self.assertNotIn("another version", self.text("report/METHODS_sem.md"))
+        (self.work / "convert" / "made_by.csv").unlink()                           # as a version before 1.5 left it
+        (self.work / "render" / "made_by.csv").write_text("tool,version\nemproc.sem,1.4.9\n", encoding="utf-8")
+        code, text = self.steps("catalog,report")
+        self.assertEqual(code, 1, text)
+        self.assertIn("the files of the step convert were made by another version of emproc.sem (before 1.5)", text)
+        self.assertIn("Made by another version of it: the files of convert (before 1.5), render (1.4.9).", self.text("report/METHODS_sem.md"))
+        self.assertEqual(self.steps()[0], 0)
+        self.assertNotIn("another version", self.text("report/METHODS_sem.md"))
+
+    def test_pictures_that_were_left_out_are_counted_in_the_text(self):
+        synth.write_hitachi(self.src / "A", "good")
+        for folder, name in (("A", "renamed"), ("B", "only")):
+            made = synth.write_hitachi(self.src / folder, name, seed=4)
+            made["image"].rename(made["image"].with_name(f"{name}_2.tif"))
+            made["image"].with_name(f"{name}_2.txt").write_bytes(made["sidecar"].read_bytes())
+        self.steps()
+        out = [f["note"] for f in read_csv(self.work / "catalog" / "files.csv") if f["note"].startswith("left out")]
+        self.assertEqual(len(out), 2, out)
+        self.assertEqual(self.text("report/METHODS_sem.md").count("Not described: 1 file of this folder that could not be read as micrographs or were left out"), 2)
+
+    def test_a_size_that_contradicts_the_field_width_and_the_drawn_scale(self):
+        frame, _r, _c = synth.add_hitachi_legend(synth.content(960, 1280), places=(0.62, 0.03125))       # 400 pixels are 5 um at 12.5 nm
+        big = np.repeat(np.repeat(frame, 3, 0), 3, 1)[::2, ::2]                                          # enlarged 1.5 times
+        synth.write_hitachi(self.src, "a", frame=big, overrides={"DataSize": "1280x960", "PixelSize": "12.5", "FOV": "16.00 um", "Magnification": "7937"})
+        for policy, exit_code in (("refuse", 1), ("pixel_size", 0)):
+            code, text = self.steps(catalog={"on_calibration_mismatch": policy})
+            self.assertEqual(code, exit_code, text)
+            self.assertRegex(self.text("report/summary.md"), r"pixel size and field width disagree .*\| 1 \|")
+        self.assertIn("contradicted the pixel size", self.text("report/METHODS_sem.md"))
+        self.assertRegex(self.text("report/summary.md"), r"header pixel size accepted by configuration \| 1 \|")
+
+    def test_a_copy_with_mixed_up_text_files_does_not_take_the_right_one_with_it(self):
+        for seed, name in ((0, "cell_1"), (5, "cell_2")):
+            synth.write_hitachi(self.src / "original", name, seed=seed)
+        (self.src / "figures").mkdir()                                              # sorts before `original`
+        for a, b in (("cell_1", "cell_2"), ("cell_2", "cell_1")):
+            (self.src / "figures" / f"{a}.tif").write_bytes((self.src / "original" / f"{a}.tif").read_bytes())
+            (self.src / "figures" / f"{a}.txt").write_bytes((self.src / "original" / f"{b}.txt").read_bytes())
+        code, text = self.steps()
+        self.assertEqual(code, 0, text)
+        self.assertEqual([(r["folder"], r["status"]) for r in read_csv(self.work / "catalog" / "micrographs.csv")], [("original", "ok")] * 2)
+        said = [r for r in read_csv(self.work / "catalog" / "errors.csv") if "which is read in its place" in r["message"]]
+        self.assertEqual((len(said), {r["severity"] for r in said}), (2, {"warning"}))
+
+    def test_the_order_of_the_encodings_changes_nothing(self):
+        synth.write_hitachi(self.src, "a")
+        self.assertEqual(self.steps(catalog={"sidecar_encodings": ["utf-16", "utf-8", "cp1252"]})[0], 0)
+        self.assertEqual(self.steps("report", catalog={"sidecar_encodings": ["utf-8", "utf-16", "cp1252"]})[0], 0)
+        self.assertEqual(self.steps("report", catalog={"sidecar_encodings": ["utf-8", "utf-16"]})[0], 1)
+
+    def test_a_region_of_a_bar_that_the_catalogue_no_longer_has(self):
+        synth.write_hitachi(self.src, "a", band=40)
+        self.assertEqual(self.steps()[0], 0)
+        self.assertEqual(read_csv(self.work / "catalog" / "micrographs.csv")[0]["databar_present"], "true")
+        code, text = self.steps("catalog,render,analyse,report", databar={"method": "none"})
+        self.assertEqual((code, "names the region of a data bar" in text), (1, True), text)
+
+
 if __name__ == "__main__":
     unittest.main()

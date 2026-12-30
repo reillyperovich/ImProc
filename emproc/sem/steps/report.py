@@ -38,7 +38,7 @@ from emproc.outputs import unfinished
 from emproc.sem import __version__
 from emproc.sem.config import REPO_ROOT
 from emproc.sem.fields import split_basis, tilt_correction_text
-from emproc.sem.steps._common import FORMER_NAME, former_names, need_table, optional_table, other_text_file, same_size
+from emproc.sem.steps._common import FORMER_NAME, former_names, made_by, need_table, optional_table, other_text_file, same_size
 from emproc.sem.tables import num, write_csv
 
 VENDOR_NAME = {"zeiss": "Zeiss SmartSEM", "hitachi": "Hitachi"}
@@ -208,10 +208,10 @@ def copies_text(copies: list[dict], where: dict[str, tuple], here: tuple) -> str
 
 def not_read_text(n: int) -> str:
     """The sentence on the files of a folder that catalog could not read, copies of them included (known issue 508)."""
-    return (f" Not described: {n} file{'s' if n != 1 else ''} of this folder that could not be read as micrographs (reasons in catalog/errors.csv)." if n else "")
+    return (f" Not described: {n} file{'s' if n != 1 else ''} of this folder that could not be read as micrographs or were left out (reasons in catalog/errors.csv)." if n else "")
 
 
-def methods_paragraph(rows: list[dict], done: dict[str, set], same_pixels: dict[str, str] | None = None) -> str:
+def methods_paragraph(rows: list[dict], done: dict[str, set], same_pixels: dict[str, str] | None = None, others: dict[str, str] | None = None) -> str:
     """Generated methods text for the micrographs of one folder (see module header). done: ids with status ok of the steps
     convert, render and analyse (empty for a step that was not run); the text states only what was done."""
     vendors = ", ".join(sorted({VENDOR_NAME.get(r["vendor"], r["vendor"]) for r in rows}))
@@ -226,8 +226,8 @@ def methods_paragraph(rows: list[dict], done: dict[str, set], same_pixels: dict[
     n_fw, n_acc, n_ref, n_side, n_scale = (sum(1 for r in rows if r.get("calibration_decision") == d) for d in
                                   ("field_width", "pixel_size_accepted", "refused_mismatch", "refused_sidecars",
                                    "refused_drawn_scale"))
-    n_acc_scale = sum(1 for r in rows if r.get("calibration_decision") == "pixel_size_accepted" and r.get("calibration_check") == "scale_mismatch")
-    n_acc -= n_acc_scale
+    n_acc_scale = sum(1 for r in rows if r.get("calibration_decision") == "pixel_size_accepted" and r.get("drawn_scale_check") == "contradicts")
+    n_acc = sum(1 for r in rows if r.get("calibration_decision") == "pixel_size_accepted" and r.get("calibration_check") == "mismatch")      # both can be so (known issue 542)
     n_unc = sum(1 for r in rows if r.get("pixel_size_x_nm") and r.get("calibration_check") == "not_checked")
     n_ion = sum(1 for r in rows if split_basis(r)[1])           # also one whose size was refused
     decel = [r for r in rows if r["landing_energy_kv"]]
@@ -236,6 +236,7 @@ def methods_paragraph(rows: list[dict], done: dict[str, set], same_pixels: dict[
     corrected = [abs(num(r.get("tilt_correction_deg")) or 0.0) for r in rows if tilt_correction_text(r)]
     no_size = [r for r in rows if not r.get("pixel_size_x_nm") and tilt_correction_text({**r, "pixel_size_x_nm": 1})]      # corrected, too (known issue 508)
     corrected = [{"tilt": t if t < 90 else 0.0} for t in corrected]              # 0: no usable angle, and none is stated
+    angles = [t for t in corrected if t["tilt"]]
     tilts = [{"tilt": abs(num(r.get("stage_tilt_deg")) or 0.0), "known": bool(r.get("tilt_correction"))} for r in rows      # the direction does not matter
              if not tilt_correction_text(r) and r not in no_size]                    # also without a pixel size: the sentence counts tilted pictures (known issue 493)
     tilted = [t for t in tilts if t["tilt"] >= 1.0]
@@ -293,8 +294,8 @@ def methods_paragraph(rows: list[dict], done: dict[str, set], same_pixels: dict[
          + (f" The text file{'s' if compensated != 1 else ''} of {compensated} micrograph{'s' if compensated != 1 else ''} name{'' if compensated != 1 else 's'} a tilt "
             "compensation; its effect on the scale in Y is not known." if compensated else "")
          + (f" {len(corrected)} micrograph{'s were' if len(corrected) != 1 else ' was'} taken with the tilt correction of the microscope"
-            + (f" ({num_range(corrected, 'tilt', 'degrees')})" if all(t["tilt"] for t in corrected) else "")
-            + "; the pixel size holds in X, and in Y only along a surface that is tilted by this angle." if corrected else "")
+            + (f" ({num_range(angles, 'tilt', 'degrees')}" + (f"; the angle of {len(corrected) - len(angles)} is not known" if len(angles) < len(corrected) else "") + ")" if angles else "")
+            + "; the pixel size holds in X, and in Y only along a surface that is tilted by the angle of the correction." if corrected else "")
          + (f" {len(no_size)} micrograph{'s' if len(no_size) != 1 else ''} without a pixel size {'were' if len(no_size) != 1 else 'was'} taken with the tilt correction of the "
             "microscope, so that X and Y have one scale only along a surface that is tilted by its angle." if no_size else ""),
          (f"A burned-in information bar was detected in {n_bar} micrograph{'s' if n_bar != 1 else ''}"
@@ -306,7 +307,8 @@ def methods_paragraph(rows: list[dict], done: dict[str, set], same_pixels: dict[
          + (f" and {'' if n_converted == len(rows) else f'{n_converted} of them '}converted losslessly to OME-TIFF (pixel "
             f"SHA-256 verified on read-back) ({n_converted} of {len(rows)} converted)" if n_converted else "")
          + f" with SEmProc (emproc.sem {__version__}, ImProc, Reilly Perovich, "
-           "https://orcid.org/0009-0002-2767-9060)."]
+           "https://orcid.org/0009-0002-2767-9060)."
+         + (" Made by another version of it: the files of " + ", ".join(f"{s} ({v})" for s, v in others.items()) + "." if others else "")]
     return " ".join(x.replace("  ", " ") for x in p if x)
 
 
@@ -340,7 +342,7 @@ def other_run(micro: list[dict], conv, disp, qual) -> list[dict]:
         for row, column, what in ((d, "valid_rows", "the picture shows"), (q, "rows_analysed", "the measured values are of")):
             if row and now and row.get(column) and int(num(row[column])) != int(num(now)):
                 said.append(f"{what} {row[column]} rows")
-        if c and c.get("databar_roi") and m.get("databar_present") and c["databar_roi"] != m["databar_present"]:
+        if c and c.get("databar_roi") and (c["databar_roi"] == "true") != (m.get("databar_present") == "true"):
             said.append(f"the OME-TIFF {'names' if c['databar_roi'] == 'true' else 'does not name'} the region of a data bar")
         if said:
             out.append({"severity": "error", "id": m["id"], "file": m["file"], "message": f"another data bar: catalog/micrographs.csv has {now} rows without it, and "
@@ -408,6 +410,10 @@ def run(cfg) -> int:
     stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"), qual)
     missed = left_out(micro, conv, disp, qual)
     stale += missed + other_run(micro, conv, disp, qual) + former_names(conv, micro, files)
+    ran = [s for s, rows in (("convert", conv), ("render", disp), ("analyse", qual)) if rows]
+    others = {s: v for s in ran if (v := made_by(cfg, s)) != __version__}
+    stale += [{"severity": "error", "id": "", "file": s, "message": f"the files of the step {s} were made by another version of emproc.sem ({v}), and the catalogue by "
+               f"{__version__}: numbers of two versions would stand side by side. Run all steps again (--steps all)"} for s, v in others.items()]
     cut = [s for s in ("convert", "render", "analyse") if unfinished(cfg.work_dir / s, s)]     # since 1.5; without catalog there is no report
     said = {s for s, why in getattr(cfg, "failed_steps", []) if why}              # of this run: named below with the error
     tables["report"] = stale + [{"severity": "warning", "id": "", "file": s, "message": f"the last run of the step {s} did not finish: its tables and "
@@ -453,7 +459,7 @@ def run(cfg) -> int:
          "| the scale that the microscope drew into the picture contradicts the pixel size (no pixel size used, no scale bar) | "
          f"{count(micro, lambda r: r.get('calibration_decision') == 'refused_drawn_scale')} |",
          "| the scale that the microscope drew contradicts the pixel size, which was used all the same by configuration | "
-         f"{count(micro, lambda r: r.get('calibration_decision') == 'pixel_size_accepted' and r['calibration_check'] == 'scale_mismatch')} |",
+         f"{count(micro, lambda r: r.get('calibration_decision') == 'pixel_size_accepted' and r.get('drawn_scale_check') == 'contradicts')} |",
          f"| micrographs that failed in catalog | {count(micro, lambda r: r['status'] != 'ok')} |", ""]
     for step, rows, what in (("convert", conv, "converted and verified"), ("render", disp, "rendered"),
                              ("analyse", qual, "analysed")):
@@ -498,7 +504,8 @@ def run(cfg) -> int:
         if m["status"] != "ok":
             failed[(int(m["source_index"]), m["folder"])] = failed.get((int(m["source_index"]), m["folder"]), 0) + 1
     for f in files:                                     # TIFFs that were to be micrographs and could not be opened or whose header could not be read
-        if f["kind"] in ("tiff_unreadable", "zeiss_tag_unreadable"):
+        if (f["kind"] in ("tiff_unreadable", "zeiss_tag_unreadable", "zeiss_multiframe")
+                or f["kind"] in ("tiff_other", "other") and (f["note"] or "").startswith(("left out: ", "not read: ", "a TIFF by its first bytes, not read"))):
             place = (int(f["source_index"]), Path(f["relpath"]).parent.as_posix())
             failed[place] = failed.get(place, 0) + 1
     for place, some in list(copies.items()):
@@ -515,7 +522,7 @@ def run(cfg) -> int:
     done = {step: {r["id"] for r in rows or [] if r["status"] == "ok"}
             for step, rows in (("convert", conv), ("render", disp), ("analyse", qual))}
     for (si, folder), rows in sorted(groups.items()):
-        M += [f"## Source {si}, folder `{folder}`", "", methods_paragraph(rows, done, same_pixels) + copies_text(copies.get((si, folder), []), where, (si, folder))
+        M += [f"## Source {si}, folder `{folder}`", "", methods_paragraph(rows, done, same_pixels, others) + copies_text(copies.get((si, folder), []), where, (si, folder))
               + not_read_text(failed.get((si, folder), 0)), ""]
     for (si, folder), n in sorted((k, len(some)) for k, some in copies.items()):
         if (si, folder) not in described:
@@ -546,5 +553,5 @@ def run(cfg) -> int:
     (out_dir / "run_info.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"report: {len(micro)} micrographs, {len(groups)} folder paragraph(s)")
     for r in tables["report"]:
-        print(f"report: error: {r['file'] or r['id']}: {r['message']}")
+        print(f"report: {r['severity']}: {r['file'] or r['id']}: {r['message']}")
     return 1 if any(r["severity"] == "error" for r in stale) else 0

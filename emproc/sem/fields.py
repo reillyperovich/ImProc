@@ -539,7 +539,7 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
         elif not vac.strip():
             out["vacuum_mode"] = "high vacuum"
             codes["chamber_pressure_pa"] = "not_applicable:high_vacuum"
-        elif _tabletop(values_by_key) and (vac.strip().lower() == "high" or 0 <= float(split_value(vac)[0] or -1) < TABLETOP_LEAST_PA):
+        elif _tabletop(values_by_key) and (vac.strip().lower() == "high" or str(split_value(vac)[1] or "Pa").lower() == "pa" and 0 <= float(split_value(vac)[0] or -1) < TABLETOP_LEAST_PA):
             # known issue 508: these models have modes and no high vacuum, so the word, or a number that is no pressure of theirs, is given as it is
             out["vacuum_mode"] = f"setting {vac.strip()} (pressure not recorded)"
             codes["chamber_pressure_pa"] = "ambiguous:Vacuum"
@@ -781,7 +781,8 @@ def apply_drawn_scale(values: dict, scale: tuple[int, str, float] | None, policy
                   scale_text=drawn_scale.text(pixels, kind, size, allowed))
     if agrees or not px:
         return None
-    values["calibration_check"] = "scale_mismatch"
+    if values.get("calibration_check") != "mismatch":           # a contradiction with the field width stays in the table, and is counted (known issue 542)
+        values["calibration_check"] = "scale_mismatch"
     if policy == "pixel_size":
         values["calibration_decision"] = "pixel_size_accepted"
         return None
@@ -800,7 +801,7 @@ def unchecked_text(values: dict) -> str:
         return ""
     if px is None:
         return f"no usable pixel size ({values.get('calibration_basis')}): no physical pixel size and no scale bar"
-    if values.get("calibration_check") == "scale_mismatch":
+    if values.get("drawn_scale_check") == "contradicts":
         return (f"pixel size {px:g} nm CONTRADICTED by the picture: {values['scale_text']}. It is used all the same, as chosen with "
                 "catalog.on_calibration_mismatch: pixel_size")
     if str(values.get("calibration_decision")) in CHOSEN_DECISIONS:

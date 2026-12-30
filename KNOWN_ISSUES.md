@@ -737,6 +737,12 @@ Also in all earlier releases, without a message.
 - `render`: when the number of columns cannot be divided by `downsample`, `bar_fraction` relates the bar to the reduced picture, whose last column stands for fewer pixels, and `field_width_display_um` to the source columns. The two differ by less than one reduced column (0.24994 and 0.25006 in a trial).
   The bar and its label are not affected.
 
+#### 543. vEmProc: two cases that the files do not settle
+
+- `session-read` can pass a layout control for a region by luck. In made-up sessions of plain noise, 56 of 100 had a passed row, so the `WARNING` that the order of x and y was not tested was missing. This matters only when the control of the image itself decides nothing, as in a square image. Until fixed: trust the
+  rows of the regions only when `|assumed|` is clearly larger than the noise of the image.
+- `traced` names a label image with labels on two neighbouring slices, but not one on three or more: annotated slices next to each other cannot be told from a thin object. Until fixed: compare the label images of the session with `traced_slices.csv` if you annotated neighbouring slices.
+
 #### 509. SEmProc: three cases that the files do not settle
 
 - A level edge of the specimen above a clipped black background can be taken for an information bar. In made-up pictures with an edge inclined by 0.2 degrees or less, 205 of 768 rows were left out of the picture and of the measures, and the methods text names a bar. No sign of it in 603 public
@@ -1002,6 +1008,8 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **507.** vEmProc `session-read`, up to 1.4.2 and in trials of 1.5: a layout control failed right sessions when a region was small or had no grey level of its own, and the table did not say which of several images was used (UPGRADING, entry 363).
 - **508.** SEmProc, up to 1.4.2 and in part trials of 1.5: a pair was lost when one of its files had been copied to an earlier folder; `Vacuum=High` of a tabletop microscope was given as high vacuum and `Vacuum=1` as 1 Pa; two sentences of the methods text were wrong for pictures without a size and for copies of unreadable files; pictures taken for copies were not named; and `calibration_agreement` could pass over a mismatch (UPGRADING, entry 364).
 - **540.** vEmProc, up to 1.4.2: `versions` counted session files that could not be opened as copies of each other, `inventory` listed such files as readable, links with another name counted as further files, and three small messages of `morpho`, `truez` and `export-compare` were incomplete (UPGRADING, entry 365).
+- **541.** vEmProc `session-read`, up to 1.4.2: a right session could fail its layout control when a strip at an edge of the image, shading or scan lines made the exchanged order of x and y look better. No voxel was read wrongly (UPGRADING, entry 366).
+- **542.** SEmProc, up to 1.4.2: after an update `report` named the new version for files that the earlier one had made; the methods text did not count pictures that `catalog` left out; a picture with mixed-up text files took its right copy with it (UPGRADING, entry 367).
 
 ## Fixed for the version after 1.4.2
 

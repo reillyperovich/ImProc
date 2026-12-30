@@ -21,7 +21,8 @@ Purpose
 Inputs
     catalog/micrographs.csv, catalog/metadata_long.csv, the source files
 Outputs (<work_dir>/convert/)
-    tif/<id>.ome.tif, conversion.csv (one row per micrograph, status ok | failed), errors.csv
+    tif/<id>.ome.tif, conversion.csv (one row per micrograph, status ok | failed), errors.csv,
+    made_by.csv (version of emproc.sem; also of render and analyse, since 1.5)
     Each OME-TIFF carries the ImProc provenance record (since 1.2.0) with the conversion identifier of its source
     file; by default the record also carries the run id and start time, and with --identical-bytes it holds
     none, so two runs give identical bytes.
@@ -35,7 +36,7 @@ import os
 
 from emproc.sem import ometiff
 from improc import provenance as _prov   # provenance record in the OME-XML (docs/PROVENANCE.md)
-from emproc.sem.steps._common import Errors, changed_sources, need_table, read_frame, rel_to, set_aside_earlier, write_tables
+from emproc.sem.steps._common import Errors, changed_sources, need_table, note_version, read_frame, rel_to, set_aside_earlier, write_tables
 from emproc.sem.tables import file_sha256, num, pixel_sha256
 
 COLUMNS = ["id", "source_file", "out_file", "rows", "cols", "dtype", "pixel_sha256_source",
@@ -151,4 +152,5 @@ def run(cfg) -> int:
     twice = sum(bool(r["pixel_sha256_readback_2"]) for r in good)
     print(f"convert: {len(good)} of {len(rows)} converted and verified (read back with tifffile"
           + (" and Pillow)" if twice == len(good) else f"; {len(good) - twice} of them not with a second reader, reasons in convert/errors.csv)"))
+    note_version(cfg.step_dir("convert"))
     return 1 if errors.failed else 0

@@ -816,6 +816,11 @@ class TracedTruezInventory(Base):
             self.skipTest("this system makes no links")
         self.step("versions", roots=[str(self.dir / "src")], name_contains="cell")
         self.assertEqual(self.table("versions/session_history.csv")[["name", "copies"]].values.tolist(), [["cell.ORSSession", 2]])
+        (self.dir / "links").mkdir()                                               # two links alone, with names of their own
+        for name in ("cell_a", "cell_b"):
+            os.symlink(self.dir / "src" / "x" / "cell.ORSSession", self.dir / "links" / f"{name}.ORSSession")
+        self.step("versions", roots=[str(self.dir / "links")], name_contains="cell")
+        self.assertEqual(len(self.table("versions/session_history.csv")), 1)
         self.step("inventory", roots=[str(self.dir / "src")])
         self.assertEqual(self.table("inventory/inventory_summary.csv").set_index("scope").files["ALL ROOTS, unique by name+size"], 1)
 
@@ -824,6 +829,11 @@ class TracedTruezInventory(Base):
         from emproc.vem.steps import export_compare, truez
         vol = np.zeros((40, 40, 200), np.uint8)
         vol[:20, 2:38, 5:190] = vol[20:, 2:38, 65:190] = 100
+        with contextlib.redirect_stdout(io.StringIO()) as text:
+            truez.common_valid_crop(vol, 4)
+        self.assertIn("field of view changes at virtual slices [20]", text.getvalue())
+        vol = np.zeros((40, 200, 40), np.uint8)
+        vol[:20, 5:190, 2:38] = vol[20:, 5:120, 2:38] = 100                       # and the lower one
         with contextlib.redirect_stdout(io.StringIO()) as text:
             truez.common_valid_crop(vol, 4)
         self.assertIn("field of view changes at virtual slices [20]", text.getvalue())
@@ -864,11 +874,12 @@ class TracedTruezInventory(Base):
             return lab
         most = [z for z in range(30) if z % 5]                                 # four of five: touching slices, so no choice of slices
         s = self.session(channels=[("img", image_of(on(range(36)) == 1))],
-                         multis=[(t, on(z), {1: "a"}) for t, z in (("one", [10]), ("second", range(4, 14, 2)), ("far", [5, 25]), ("most", most), ("all", range(36)))])
+                         multis=[(t, on(z), {1: "a"}) for t, z in (("one", [10]), ("second", range(4, 14, 2)), ("far", [5, 25]), ("most", most), ("two", [7, 8]), ("all", range(36)))])
         code, text = self.step("traced", s, **{**TRACED, "object_roi_prefixes": []})
         self.assertEqual(code, 0, text)
         t = self.table("traced/traced_slices.csv")
         self.assertEqual({o: g.slice.tolist() for o, g in t.groupby("object")}, {"one": [10], "second": [4, 6, 8, 10, 12], "far": [5, 25]})
+        self.assertIn("'two' (7 and 8)", text)
         self.assertIn("1 multi-ROI(s) with gaps along z fill 0.5 or more of their slices, and some of these touch", text)
         val = self.table("traced/traced_slices_detector_validation.csv").set_index("measure").value
         self.assertEqual(val["multi-ROIs with gaps along z that fill most slices, not judged (no rows)"], "most")

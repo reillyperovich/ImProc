@@ -106,6 +106,8 @@ The numbers of the entries never change.
 | 363 | vEmProc `session-read` | [A region without a grey level of its own does not fail a right session](#363-vemproc-a-region-without-a-grey-level-of-its-own-does-not-fail-a-right-session) | fewer false failures of a layout control | | nothing |
 | 364 | SEmProc | [Pairs, sentences and one side tool](#364-semproc-pairs-sentences-and-one-side-tool) | more rows in `twins.csv`; vacuum of tabletop microscopes in the tables and the methods text | | read the methods text again |
 | 365 | vEmProc `versions`, `inventory` and others | [Files that may not be opened are no copies, and five small ones](#365-vemproc-files-that-may-not-be-opened-are-no-copies-and-five-small-ones) | `inventory` ends with 1 when a file may not be read (Linux, macOS) | | look at rows with `UNREADABLE` in an earlier `session_history.csv` |
+| 366 | vEmProc `session-read` | [Edges, shading and scan lines do not decide the order of x and y](#366-vemproc-edges-shading-and-scan-lines-do-not-decide-the-order-of-x-and-y) | a right session with resin or padding at an edge does not end with 1 any more | | run `session-read` again if it ended with 1 only for a layout control |
+| 367 | SEmProc `catalog` and `report` | [Files of two versions, left out pictures and three small faults](#367-semproc-files-of-two-versions-left-out-pictures-and-three-small-faults) | `report` ends with 1 when the OME-TIFFs, pictures or measured values were made by another version | | after an update run all steps again |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -702,7 +704,7 @@ headers only; in 273 public headers without one the two values are equal, and no
 
 ### 330. vEmProc: one annotated slice, and every second one, are listed
 
-**What changed.** The step lists label images that hold only a few single slices, such as the slices that were painted to train a model. An image with labels on exactly one slice, or on every second slice, was in no table and in no message (known issue 485): one slice fills all of its own range. Both are listed now. A label image with gaps whose slices partly touch is still not taken for annotated slices, and is named now.
+**What changed.** The step lists label images that hold only a few single slices, such as the slices that were painted to train a model. An image with labels on exactly one slice, or on every second slice, was in no table and in no message (known issue 485): one slice fills all of its own range. Both are listed now. A label image with gaps that fills half or more of its slices, some of which touch, is still not taken for annotated slices, and is named now. So is one with labels on two neighbouring slices only.
 
 **What you see.** More rows with the evidence `direct: sparse whole-slice labels`; `1 multi-ROI(s) with gaps along z fill 0.5 or more of their slices, and some of these touch`; a new row in the validation table.
 
@@ -846,12 +848,43 @@ With several images on one grid the control uses the first in the file; the row 
 - `inventory` listed such files as readable and ended ok, although its description promises a failure. On Windows this is still not found out.
 - A link with another name than its file counted as one more version, and as one more file in `ALL ROOTS, unique by name+size`.
 - `morpho` with `compare_session`: the row of the labels that were not compared left out labels without a name.
-- `truez` named a change of the field of view at the right edge only. The region that is measured was right.
+- `truez` named a change of the field of view at the right edge only, not at the other three. The region that is measured was right.
 - `export-compare` called a flipped image with NaN values `unexplained` and not, for example, `flip y`.
 
 **What you see.** The rows and messages above.
 
 **What to do.** Before you delete a "copy" because of an earlier `session_history.csv`, look at the column `magic`: `UNREADABLE` means that the content was never compared.
+
+### 366. vEmProc: edges, shading and scan lines do not decide the order of x and y
+
+**What changed.** `session-read` tests whether the regions and label images fit the image better when x and y are exchanged, and fails if they do. Exchanged, a row becomes a column. Right sessions failed when a whole strip of the image was brighter or darker than the rest (known issue 541):
+
+- a region along the lower edge, and resin or the black padding of an aligned stack at the right edge;
+- two label classes of like grey value, and shading from left to right;
+- an empty slice with scan lines in the middle of the volume.
+
+The control now looks at the image a second time, without the median of each row and column. It does not fail when most of the advantage of the exchanged order goes with them. The other way round, it fails when only an edge or shading hides that the exchanged order fits better.
+
+In made-up sessions, 0 of 360 right ones without decisive regions failed, and 120 of 120 with exchanged regions did. The readers of the file did not change.
+
+**What you see.** Rows `not applicable` with `the swapped order fits better only because whole rows or columns of the image differ`.
+
+**What to do.** Nothing for results: no voxel, volume or voxel size was wrong. A session that ended with exit code 1 only for such a control can be read again.
+
+### 367. SEmProc: files of two versions, left out pictures and three small faults
+
+**What changed.** Six faults (known issue 542).
+
+- After an update, `--steps catalog,report` accepted the OME-TIFFs, pictures and measured values of the earlier version, and the methods text said that the new version had made them. `convert`, `render` and `analyse` now write their version to `made_by.csv`. `report` names files of another version in the methods text and ends with 1.
+- The methods text did not count pictures that `catalog` leaves out, for example because their text file names another image, or a SmartSEM TIFF with several images. In one public set these were 6 of 58.
+- A picture whose text files were mixed up was read in place of its byte-identical copy with the right text file, and both were lost. The right copy is read now, and a `WARNING` names the other.
+- A pixel size that contradicts the field width and also the scale drawn into the picture was counted only for the second (version after 1.4.2 only).
+- The sentence on tilt correction gives the angles that are known when one of them is not.
+- The same `sidecar_encodings` in another order made the later steps refuse the catalogue (version after 1.4.2 only). `report` called its warnings errors on the screen. It now also ends with 1 when the OME-TIFF names the region of a data bar and the catalogue was made without the search for bars.
+
+**What you see.** The files, rows and sentences above.
+
+**What to do.** After an update, run `--steps all`. In a methods text that you took from an earlier version, compare the number of micrographs with your folder.
 
 # From 1.4.2 to the version after it
 
