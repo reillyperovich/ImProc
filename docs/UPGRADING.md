@@ -539,6 +539,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 310 | LmProc `catalog`, `convert`, `render`, `analyse` | [Images of a `.lif` with a letter such as ’ or β in their name have their own channels](#310-images-of-a-lif-with-a-letter-such-as--or-β-in-their-name-have-their-own-channels) | unchanged | PNGs of these images have the names and colours of the channels in place of `unnamed` or a dye of the setting | channel names, roles, colours, merges, spectral windows and lifetimes of these images; images that LAS X calculated are left out |
 | 311 | LmProc `convert`, `verify` | [TIFF files with the ending `.nd2` are compared by a second decoder](#311-tiff-files-with-the-ending-nd2-are-compared-by-a-second-decoder) | 1 when the second decoder finds other pixels |  | `identical` in place of `not compared` for such files |
 | 312 | LmProc | [Texts in the figures of `analyse` no longer cover each other](#312-texts-in-the-figures-of-analyse-no-longer-cover-each-other) |  |  | figures `intensity`, `spectral_windows`, `z_profile`, `t_profile` and `emission_profile` |
+| 313 | LmProc `analyse` | [Bands and laser lines that were not read are no longer called absent](#313-bands-and-laser-lines-that-were-not-read-are-no-longer-called-absent) |  |  | other texts in `spectral_windows`, `emission_profile` and `spectral_missing.csv` |
 
 ### 58. Python 3.12
 
@@ -1098,6 +1099,14 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** New figures of these kinds are a little larger. Pictures, values and tables are the same.
 
 **What to do.** Nothing. Figures of an earlier version stay until their image is analysed again; `--steps analyse --force` draws them new.
+
+### 313. Bands and laser lines that were not read are no longer called absent
+
+**What changed.** The figure of the detection windows, the note of the emission profile and the column `reason` of `spectral_missing.csv` say that a detection band or an excitation wavelength was not read. Before, they said that it is not in the metadata, which is false for many `.czi`, `.lsm` and `.lif` files (known issue 442).
+
+**What you see.** Other sentences in new figures and in new rows of the table. All values are the same.
+
+**What to do.** If you took a band for not recorded because of an earlier figure, look at the file in the program of the vendor. A script that looks for the old sentences needs the new ones. Figures of an earlier version stay until their image is analysed again; `--steps analyse --force` draws them new.
 
 # From 1.4.1 to 1.4.2
 

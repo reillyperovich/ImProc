@@ -436,6 +436,12 @@ class TestLaserLines(unittest.TestCase):
         self.assertEqual([m["reason"] for m in w["missing"] if m["field"] == "hardware_setting"],
                          ["no HardwareSetting attachment; the HardwareSettingList of older files is not read for this table"])
         self.assertFalse([m for m in w["missing"] if m["field"] == "excitation"], w["missing"])
+        self.assertEqual({m["reason"] for m in w["missing"] if m["field"] == "detection_band"}, {"no HardwareSetting attachment"})
+
+    def test_a_channel_without_a_detector_is_said_to_have_none(self):
+        """The reason was "detector 'None' not in DetectorList" (known issue 442)."""
+        w = self.windows(lif.sequential())
+        self.assertEqual({m["reason"] for m in w["missing"] if m["field"] == "detection_band"}, {"the file names no detector beside this channel"})
 
 
 class TestTheNoteOfTheRun(unittest.TestCase):

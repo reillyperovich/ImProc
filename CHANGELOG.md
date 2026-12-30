@@ -59,6 +59,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc `catalog`, `report`: micrographs taken with the tilt correction of the microscope are named, because one pixel size does not hold for X and Y then (known issue 372; UPGRADING, entry 252).
 - LmProc: a `.lif` image whose name holds a letter beyond Latin-1 (a typographic apostrophe, a Greek letter) has the channel names, colours, spectral windows and lifetimes that the file states; its channels were grey and without names (known issue 439, UPGRADING entry 310). Tests in `tests/lmproc/test_lif_channels.py`.
 - LmProc `analyse`: texts in the figures no longer cover each other, and two channels of one colour can be told apart in the profiles (known issue 441, UPGRADING entry 312). Test in `tests/lmproc/test_analysis.py`.
+- LmProc `analyse`: detection bands and laser lines that ImProc did not read are no longer called absent from the file (known issue 442, UPGRADING entry 313). Tests in `tests/lmproc/test_analysis.py` and `test_lif_channels.py`.
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).

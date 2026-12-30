@@ -1404,6 +1404,17 @@ Also in 1.4.0 and earlier.
 - Corrected: the title stands above the names, sequences with the same line share one text, names of close lines are moved apart, the legends stand below the axis, and the colour bar gives its values in full.
 - The tables beside the figures were right and are the same.
 
+#### 442. LmProc `analyse`: detection bands and laser lines that the file states were called absent
+
+Also in 1.4.0 and earlier.
+
+- The figure `spectral_windows` said `band not in vendor metadata` and `excitation wavelengths not recorded in the metadata` when ImProc had not read them. `spectral_missing.csv` said `no emission band or wavelength in OME/vendor metadata`.
+- Many of these files state both. Of 268 images of public files, 237 had this sentence, and for 139 of them (`.czi`, `.lsm` and `.lif`) the bands are in the file. A reader could think that the microscope had recorded none.
+- Corrected: the figure and the table say that a band or a wavelength was *not read*, and why. For a `.lif` file whose channels name no detector the reason was `detector 'None' not in DetectorList`; it is said in words now.
+- In a figure with one or two channels, the note stood on the name of the axis. It stands below it now.
+- Not changed: which files the bands are read from. These are `.vsi`, and `.lif` files in which each channel names its detector. Read other bands in the program of the vendor.
+- No band and no wavelength that was given is concerned.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

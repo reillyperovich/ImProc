@@ -743,5 +743,29 @@ class ColoursOfTheSpectralWindows(unittest.TestCase):
                     self.assertIn("488 nm (5 %) seq 0, (2 %) seq 1", [t for t, _ in texts])
 
 
+    def test_what_was_not_read_is_not_called_absent(self):
+        """The figure said that a band is not in the metadata and an excitation not recorded; the .czi and the older .lif state both (known issue 442)."""
+        for n in (1, 2, 4):
+            rows = [dict(channel=k, name=f"c{k}", role="FL", colour="red", band_begin_nm=None, band_end_nm=None, band_confidence="missing") for k in range(n)]
+            texts = []
+
+            def measure(fig, *a, **k):
+                fig.canvas.draw()
+                ax = fig.axes[0]
+                texts.extend((t.get_text(), t.get_window_extent()) for t in [ax._left_title, ax.xaxis.label, *ax.texts])
+                return ["a.pdf", "a.png"]
+            with self.subTest(channels=n), tempfile.TemporaryDirectory() as tmp, mock.patch.object(an, "save_figure", side_effect=measure):
+                spx.windows_figure("a", dict(channels=rows, lasers=[], meta=dict(source="x"), missing=[]), tmp, an.settings(base_cfg(tmp), REPO), VERSIONS, {})
+                self.assertEqual([t for t, _ in texts][2:], ["band not read: see spectral_missing.csv"] * n + ["Excitation wavelengths not read: see spectral_missing.csv."])
+                for i, (one, a) in enumerate(texts):
+                    for two, b in texts[:i]:
+                        self.assertFalse(a.overlaps(b), (one, two))
+        st = mock.Mock(channels=[{}, dict(emission_nm=520.0)], planes={})
+        reasons = [m["reason"] for m in spx.ome_windows(st, [dict(name="a", role="FL"), dict(name="b", role="FL")])["missing"] if m["field"] == "detection_band"]
+        self.assertEqual(len(reasons), 2)
+        for r in reasons:
+            self.assertTrue(r.endswith("the bands that a file of this format can state are not read for this table"), r)
+
+
 if __name__ == "__main__":
     unittest.main()
