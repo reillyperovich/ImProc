@@ -85,6 +85,7 @@ to 64, and from 170.
 - **LmProc `convert` names earlier images whose conversion record cannot be read** (known issue 289). Tests: `tests/lmproc/test_confirmed_pixel_sizes.py`.
 - **LmProc `catalog` finds copies also when its table of hashes is locked** (known issue 290). Tests: `tests/lmproc/test_catalog_formats.py`.
 - **LmProc QC `flim-flags` names acquisitions with several FLIM images**, which it does not read (known issue 291). Tests: `tests/lmproc/qc/test_failure_review_flim.py`.
+- **LmProc `catalog`: a later file of a divided recording is refused also when its name ends with `.CZI`** (known issue 292; UPGRADING, entry 183). Tests: `tests/lmproc/test_czi_names.py`.
 
 ### Fixed
 - LmProc `analyse`, FLIM: the phasor of every pixel works with phasorpy 0.8 and later too (known issue 113), so the pip extra `flim` no

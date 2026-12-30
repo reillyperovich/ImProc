@@ -255,12 +255,16 @@ def _passed_over(used: list) -> list:
             and NUMBER.search(n) and os.path.normcase(n) not in read and is_czi(os.path.join(folder, n))]
 
 
+def _named(folder: str, stem: str) -> str:
+    """The path of the .czi with this name in the folder, or "". Its ending can be in capitals, which are other letters on Linux."""
+    return next((p for p in (os.path.join(folder, stem + end) for end in (".czi", ".CZI", ".Czi")) if os.path.exists(p)), "")
+
+
 def _first_file(path: str) -> str:
     """The path of the file beside "Exp (1).czi" that has the name without the number, "Exp.czi", or "" when there is none."""
     folder, name = os.path.split(os.path.abspath(path))
     stem = os.path.splitext(name)[0]
-    first = os.path.join(folder, NUMBER.sub("", stem).rstrip() + ".czi")
-    return first if NUMBER.search(stem) and os.path.exists(first) else ""
+    return _named(folder, NUMBER.sub("", stem).rstrip()) if NUMBER.search(stem) else ""
 
 
 def _read_without_the_first(path: str) -> str:
@@ -269,10 +273,11 @@ def _read_without_the_first(path: str) -> str:
     first, name = _first_file(path), os.path.basename(path)
     if not first or not _another_part(first, _asked([path])):
         return ""
-    stem = os.path.splitext(os.path.basename(first))[0]
-    whole = f"The image of {stem}.czi holds this part, too. " if name.startswith((stem + "(", stem + " (")) else ""
-    return (f"because of its name, Bio-Formats reads this file without {stem}.czi, the first file of the same recording. {whole}"
-            "Give the files of the recording names such as Exp.czi and Exp (1).czi, without other brackets and with nothing after the number")
+    stem, ending = os.path.splitext(os.path.basename(first))
+    first = stem + ending
+    whole = f"The image of {first} holds this part, too. " if name.startswith((stem + "(", stem + " (")) else ""
+    return (f"because of its name, Bio-Formats reads this file without {first}, the first file of the same recording. {whole}"
+            "Give the files of the recording names such as Exp.czi and Exp (1).czi, without other brackets, with nothing after the number and with the ending in small letters")
 
 
 def parts_not_read(path: str, used: list):
@@ -468,7 +473,7 @@ def missing_parts(path: str, others: list | None = None) -> tuple:
         # without " (", when the name ends with ")" ("Exp (1) 63x.czi" is read alone)
         end = stem.rfind(" (") if " (" in stem else stem.rfind("(")
         begin = stem[:end] if stem.endswith(")") and end > 0 and os.path.exists(os.path.join(folder, stem[:end] + ".czi")) else stem
-        if short or begin != stem or any(os.path.exists(os.path.join(folder, f"{begin}{gap}({k}).czi")) for gap in (" ", "") for k in (1, 2)):
+        if short or begin != stem or any(_named(folder, f"{begin}{gap}({k})") for gap in (" ", "") for k in (1, 2)):
             beside = [n for n in sorted(os.listdir(folder)) if n != name and (os.path.splitext(n)[0] == first and n.lower().endswith(".czi") or n.startswith(
                       (first + "(", first + " (")) and NUMBER.search(n) and is_czi(os.path.join(folder, n)))]
             if others is not None:

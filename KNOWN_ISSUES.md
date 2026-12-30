@@ -972,6 +972,12 @@ given.
 - Corrected: a WARNING names the acquisition and its FLIM images, and the column `own_model` says that none of them was read. They are still not evaluated: a row of table 04 stands for one image.
 - With 1.4.1: look for files `<image>__*__flim_summary.json` in the analysis folder.
 
+#### 292. LmProc: on Linux, the later files of a divided `.CZI` recording with its ending in capitals gave images of a part
+
+- Bio-Formats reads `Exp.CZI` together with `Exp (1).CZI`, and that image is whole. On a disk that tells capitals apart it reads `Exp (1).CZI` alone, because it looks for `Exp.czi`. The image of this file, with its part of the recording only, had the status `ok`. For `.czi` names of other kinds this was corrected in 1.4.1 (known issue 162).
+- Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 183.
+- With 1.4.1: rename such files to `.czi`, and use the image of the first file only.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

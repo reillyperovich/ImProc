@@ -629,6 +629,22 @@ class Names(unittest.TestCase):
         os.truncate(cut, os.path.getsize(cut) // 2)
         self.assertEqual(complete.check(os.path.join(self.tmp, "Slide (63x)(1).czi"))["outcome"], "complete")
 
+    def test_the_ending_in_capitals(self):
+        """Known issue 292. On Linux Bio-Formats reads "Exp (1).CZI" alone: up to 1.4.1 its image, with a part of the recording, got the status ok."""
+        scene = "<Document><CreationDate>1</CreationDate></Document>"
+        for end in (".CZI", ".Czi"):
+            with self.subTest(end):
+                first = self.put("Exp" + end, [(picture(0), {})], info=scene)
+                later = self.put("Exp (1)" + end, [(picture(1), {"T": 1})], info=scene, part=1)
+                said = other_recording(later, [later])
+                self.assertIn("reads this file without exp.czi, the first file of the same recording. the image of exp.czi holds this part, too.", said.lower())
+                self.assertIn("the ending in small letters", said)
+                self.assertEqual(part_not_read(later, [later]).lower(), "exp.czi")
+                self.assertEqual(other_recording(first, [first, later]), "")
+                self.put("Exp (1)" + end, [(picture(1), {})], info=scene.replace("1<", "2<"), recording=b"\2")       # a recording of its own
+                self.assertEqual(other_recording(later, [later]), "")
+                os.remove(first), os.remove(later)
+
     def test_the_heads(self):
         p = self.put("a.czi", [(picture(1), {"C": 1, "T": (2, 2), "X": 5})], part=3, info="<Image><Dimensions><SizeX>9</SizeX></Dimensions><SizeX>20</SizeX>"
                      "<AcquisitionDateAndTime> 7 </AcquisitionDateAndTime></Image>")
@@ -644,7 +660,7 @@ class Names(unittest.TestCase):
             bf.find_bioformats_jar()
         except Exception as e:
             self.skipTest(f"no Bio-Formats here: {e}")
-        names = {"Exp.czi": 1, "Exp (control).czi": 2, "Two.czi": 3, "Two (1).czi": 4, "Only (1).czi": 5}
+        names = {"Exp.czi": 1, "Exp (control).czi": 2, "Two.czi": 3, "Two (1).czi": 4, "Only (1).czi": 5, "Cap.CZI": 6, "Cap (1).CZI": 7}
         for n, seed in names.items():
             self.put(n, [(picture(seed), {})])
         code = ("import sys; sys.path.insert(0, sys.argv[1])\nfrom lmproc import bf\nimport numpy as np\nfor p in sys.argv[2:]:\n"
@@ -652,11 +668,14 @@ class Names(unittest.TestCase):
                 "    except bf.OtherRecording as e: print('REFUSED', e)\n")
         r = subprocess.run([sys.executable, "-c", code, ROOT, *(os.path.join(self.tmp, n) for n in names)], capture_output=True, text=True)
         said = [x for x in r.stdout.splitlines() if x.startswith(("READ", "REFUSED"))]
-        self.assertEqual(len(said), 5, r.stdout + r.stderr[-2000:])
+        self.assertEqual(len(said), 7, r.stdout + r.stderr[-2000:])
         self.assertEqual([said[0], said[4]], [f"READ {int(picture(k).sum())}" for k in (1, 5)])
         self.assertIn("reads Exp.czi instead of this file", said[1])
         self.assertIn("this file and Two (1).czi as one image", said[2])
         self.assertIn("this file and Two.czi as one image", said[3])
+        self.assertIn("this file and Cap (1).CZI as one image", said[5])
+        if not os.path.exists(os.path.join(self.tmp, "cap.czi")):                    # a disk that tells capitals apart (Linux)
+            self.assertEqual(said[6], f"READ {int(picture(7).sum())}")
 
 
 if __name__ == "__main__":

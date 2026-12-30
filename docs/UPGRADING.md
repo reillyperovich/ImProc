@@ -45,6 +45,7 @@ converted again.
 | 180 | LmProc `convert`, `render`, `analyse`, `report` | [An image that could not be compared with its source is named](#180-an-image-that-could-not-be-compared-with-its-source-is-named) | unchanged |  | unchanged |
 | 181 | LmProc QC | [Treatments, organisms and sessions that are numbers stay as they are written](#181-treatments-organisms-and-sessions-that-are-numbers-stay-as-they-are-written) | unchanged | names made of such a label keep its leading zeros | other groups when two labels differ only in leading zeros |
 | 182 | LmProc `catalog`, `render`, `analyse` | [Channels named AF488, AF594 and so on have a colour and are in the merges](#182-channels-named-af488-af594-and-so-on-have-a-colour-and-are-in-the-merges) | unchanged | new PNGs `merge_...` and one in colour for such channels | pixel values, sizes and tables unchanged |
+| 183 | LmProc `catalog`, `convert` | [A later file of a divided .CZI recording is refused on Linux, too](#183-a-later-file-of-a-divided-czi-recording-is-refused-on-linux-too) | 0 → 1 for such files | no image of the later files any more | the image of the first file is unchanged |
 
 ### 58. Python 3.12
 
@@ -322,6 +323,12 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What changed.** `AF` before the number of an Alexa Fluor dye, also as `AF 488`, `AF-488` or within `AF488-T1`, is read as the dye: 405 blue, 488 green, 546, 555, 568 and 594 red, 633, 647 and 660 magenta. Such a channel was drawn in grey only (known issue 286).
 
 **What to do.** Nothing for new images. For earlier ones, `--steps render` draws the missing pictures; no new conversion is needed. In the figures of `analyse`, the lines of such a channel in the profiles have its colour after `--steps analyse --force`.
+
+### 183. A later file of a divided .CZI recording is refused on Linux, too
+
+**What changed.** `Exp (1).CZI` beside `Exp.CZI` is not converted by itself when both are parts of one recording: it has the class `unreadable` in `catalog_files.csv`, with the reason, as such a file with another name has since 1.4.1 (entry 149). The image of `Exp.CZI` holds the whole recording. Files of different recordings, and files on Windows and macOS, are not concerned (known issue 292).
+
+**What to do.** Give the files the ending `.czi`; then all are read as one recording, without a message. An image of a later file that an earlier version made is named at the end of `convert`; delete it with its pictures.
 
 # From 1.4.0 to 1.4.1
 
@@ -1283,7 +1290,7 @@ A later file is also refused, with the class `unreadable`, when Bio-Formats read
 two spaces before it, or when the name of the first file has brackets of its own (`Exp (63x)(1).czi` beside `Exp (63x).czi`). Earlier versions made an image with a part of the recording of such a file, with the status `ok`; the same `WARNING` names it. When the reason says that the image of the first file holds this
 part, too, that image is whole.
 
-On Linux, when the names end with `.CZI` in capitals, each later file (`Exp (1).CZI` and so on) also gives an image of its own, with its part only, and no message says so; the image of the first file is whole. Rename such files to `.czi`.
+With 1.4.1 on Linux, when the names end with `.CZI` in capitals, each later file (`Exp (1).CZI` and so on) also gives an image of its own, with its part only, and no message says so; the image of the first file is whole. Rename such files to `.czi`. Later versions refuse them (entry 183).
 
 **What to do.** Copy all files of the recording into one folder and run all steps again; it does not matter whether you copy them before or after the first run of this version. Give the files of a recording that is refused because of its names other ones: the same name without brackets for all, and only the number behind it (`Exp 63x.czi`,
 `Exp 63x (1).czi`). Do not use the earlier images: a part of a scene is black or cut off in them, or time points are black or missing. Where the `WARNING` still names an earlier image and says that the image of the whole recording is there, delete the earlier one with its pictures. Keep one for which it says that there is no image now.
