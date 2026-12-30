@@ -42,8 +42,11 @@ regions and label images (doi 10.5281/zenodo.14051920 and 10.5281/zenodo.8027406
 grid of 4.97e9 voxels (doi 10.5281/zenodo.5553396) give exactly the stored `TotalLabelSize`. In the others the index alone was compared
 with the first records. The strongest test is one scan that is public in both forms (doi 10.5281/zenodo.21475584): an `ORSD` session of
 Dragonfly 2022.2, and the `CAIFZ` session that Dragonfly 2024.1 wrote after further work on it. The image (1445 x 1999 x 335, 16 bits) and the 14 label
-images that both hold are identical, voxel for voxel, with the same names, voxel size and identifiers. No TIFF export made by the older versions was
-compared.
+images that both hold are identical, voxel for voxel, with the same names, voxel size and identifiers. Images were also compared with the pictures
+that the authors loaded into Dragonfly, read with another library: the 16-bit image of the `ORSD` session equals its 59 PNG files in all 46,303,200
+voxels, in the order x, y, z that is described here (doi 10.5281/zenodo.8027406), and an 8-bit image of an `ORSZ` object equals its TIFF in all 1,228,800
+pixels (doi 10.5281/zenodo.14051920), where the voxel sizes of two other images are those of the text files of the microscope. No TIFF export made by
+the older versions was compared.
 
 The XML is not strictly well-formed: some element names contain `:`. The parser cuts the NUL padding and replaces `:`
 by `__` in element names.
@@ -111,7 +114,7 @@ could not be made is a row `not applicable` with the reason, and a file without 
   | `DataType` | Voxel | Evidence |
   |---|---|---|
   | 0 | unsigned 8-bit | sessions compared with Dragonfly's own export |
-  | 2 | unsigned 16-bit (since 1.5) | the most common type in public files; titles that name 16 bits; values above 32767 and pictures without jumps, as only this reading gives them |
+  | 2 | unsigned 16-bit (since 1.5) | an image of doi 10.5281/zenodo.8027406 equals the 59 PNG files that it was made from in every voxel; the most common type in public files; titles that name 16 bits; values above 32767 and pictures without jumps, as only this reading gives them |
   | 6 | 32-bit float (since 1.5) | an image of doi 10.5281/zenodo.16927937 equals, bit for bit, a slice of the MRC volume beside it (y turned round) |
 
 - UNKNOWN: any other `DataType` (the reader refuses it); the meaning of `DataDescription`.
