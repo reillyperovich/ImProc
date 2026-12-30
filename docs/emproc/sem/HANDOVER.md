@@ -49,7 +49,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.
    serial = the whole value.
 7. Zeiss pixels and Hitachi pixels are square (each stores one pixel size).
 8. Zeiss line/frame averaging counts are reported as stored; whether they took effect depends on
-   the noise-reduction mode, reported beside them.
+   the noise-reduction mode, reported beside them; since 1.5 `averaging_applied` names the one that did.
 9. Data-bar thresholds (WORKFLOW.md, method `row_stats_v2`) are fixed from the layouts described
    there and tested on synthetic frames. Fix 1 (after the 0.1.0 validation) added the framed_panel rule (SmartSEM zone
    anchored on its dark frame lines, for content clipped to the panel or line value directly

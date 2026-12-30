@@ -27,9 +27,22 @@ Purpose
         the whole value.
       * Zeiss landing_energy_kv only when "Beam deceleration" (dp_stage_bias_high) is On; cryo stage
         temperatures only when "Cryo stage fitted" is Yes (otherwise not_applicable).
-      * Zeiss line/frame averaging counts are reported as stored; whether they took effect depends
-        on noise_reduction_mode (reported beside them).
+      * Zeiss line/frame averaging counts are reported as stored. SmartSEM keeps both, but only the one of the
+        noise_reduction_mode took effect; averaging_applied names it (since 1.5). In 312 public headers the frame time is that
+        of the lines alone in the line and pixel modes, whatever the frame count is, and N times as long in the frame modes.
+      * Zeiss dp_dwell_time (dwell_time_ns) is 100 ns or 50 ns in every public header, at scan speeds from 1 to 12, so it is not the time
+        that the beam spends on a pixel. pixel_time_us is (since 1.5): line time / columns of the raster (all passes of a line together),
+        times the frames in a frame mode, confirmed by the frame time; empty where the two are more than 10 % apart.
+      * Zeiss ap_iprobe "200.0 nA" is no probe current (since 1.5): 110 of 312 public headers of 10 instruments hold exactly this number, at 1 to
+        20 kV and with every aperture, and instruments of one model have 240 pA with the same voltage and aperture when it is computed. The largest probe
+        current that the manual of SmartSEM 6 names is 100 nA. probe_current_a is left blank (placeholder:ap_iprobe).
+      * Zeiss ap_actualkv 0 is the state after the high voltage was switched off, not that of the picture: blank (beam_off:ap_actualkv, since 1.5).
+      * Zeiss ap_scanrotation keeps its angle when the scan rotation is off (dp_scan_rot; 23 of 312 public headers): blank then
+        (not_applicable:dp_scan_rot, since 1.5).
       * Hitachi pixels are square (one PixelSize key): pixel_size_y_nm = pixel_size_x_nm.
+      * Hitachi StagePositionT without a unit is kept in stage_tilt_stored (since 1.5), so that the methods text can name it.
+      * Hitachi StagePositionX and Y of 0 with blank Z, T and R (a tabletop microscope without a motor stage), and a probe current of 0 are
+        no values: blank (placeholder:<key>, since 1.5).
       * Hitachi Vacuum blank = high vacuum; a number = variable pressure, chamber_pressure_pa = it.
       * Hitachi StagePositionX/Y/Z numbers: TODO nm assumed (undocumented); StagePositionT/R,
         RasterRotation have no unit -> unit_unknown (raw value kept in metadata_long.csv).
@@ -118,6 +131,7 @@ EXTRA_FIELDS = [
     "status", "message", "calibration_tolerance", "pixel_size_scaling",
     "calibration_basis", "source_format", "drawn_scale_px", "drawn_scale_um", "drawn_scale_check",
     "sidecar_file", "sidecar_sha256", "tilt_correction", "tilt_correction_deg",
+    "averaging_applied", "pixel_time_us", "stage_tilt_stored",
 ]
 MICROGRAPH_COLUMNS = CORE_FIELDS + EXTRA_FIELDS
 
@@ -200,8 +214,35 @@ HITACHI_NOT_RECORDED = ["field_height_um", "landing_energy_kv", "mixing", "line_
 
 _MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep",
                                        "oct", "nov", "dec"], start=1)}
+NO_PROBE_CURRENT_A = 2e-7                                # "200.0 nA" of SmartSEM: see the module header
 _TRUE = {"on", "yes", "true", "ein", "ja"}               # SmartSEM writes them in the language of its user interface
 _FALSE = {"off", "no", "false", "aus", "nein"}
+
+
+def _seconds(text: str | None) -> float | None:
+    """A time of SmartSEM ("23.65 ms", "36.4 Secs", "1.2  Mins") in seconds, or None."""
+    number, unit = split_value(text or "")
+    factor = {"ns": 1e-9, "µs": 1e-6, "us": 1e-6, "ms": 1e-3, "s": 1.0, "sec": 1.0, "secs": 1.0, "min": 60.0, "mins": 60.0,
+              "hr": 3600.0, "hrs": 3600.0, "hour": 3600.0, "hours": 3600.0}.get((unit or "").strip().lower())
+    return float(number) * factor if number is not None and factor else None
+
+
+def scan_facts(values_by_key: dict[str, str], line_count, frame_count, raster) -> tuple[str | None, float | None]:
+    """(averaging that took effect: "line 12", "frame 50", "none" or None; time in us that the beam spent on a pixel in all passes) of a
+    SmartSEM header. See "Conventional choices" in the module header for the evidence."""
+    mode = (values_by_key.get("dp_noise_reduction") or "").strip().lower()
+    kind = next((k for k in ("line", "frame", "pixel") if mode.startswith(k)), None)
+    count = {"line": line_count, "frame": frame_count}.get(kind)
+    applied = "none" if kind == "pixel" else f"{kind} {count}" if kind and count else None
+    if not raster or applied is None:
+        return applied, None
+    cols, rows = raster
+    passes = count if kind == "frame" else 1
+    line, frame = _seconds(values_by_key.get("ap_line_time")), _seconds(values_by_key.get("ap_frame_time"))
+    if line and frame and abs(line * rows * passes / frame - 1) > 0.1:         # the two readings contradict each other
+        return applied, None
+    total = line * passes / cols if line else frame / (cols * rows) if frame else None
+    return applied, total * 1e6 if total else None
 
 
 def _bool(text: str) -> bool | None:
@@ -582,6 +623,28 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
     else:
         out["pixel_size_field_width_nm"] = None
     out["calibration_decision"] = "vendor" if px is not None else "missing"
+    out["averaging_applied"] = out["pixel_time_us"] = out["stage_tilt_stored"] = None
+    if out.get("probe_current_a") == 0:                     # no picture is made without a current: the value was not filled in
+        out["probe_current_a"] = None
+        codes["probe_current_a"] = f"placeholder:{'ap_iprobe' if vendor == 'zeiss' else 'ProbeCurrent'}"
+    if vendor == "hitachi":
+        if codes.get("stage_tilt_deg", "").startswith("unit_unknown"):       # said in the methods text with these words, not taken as degrees
+            number, _unit = split_value(values_by_key["StagePositionT"])
+            out["stage_tilt_stored"] = float(number)
+        if out.get("stage_x_mm") == out.get("stage_y_mm") == 0 and not any((values_by_key.get(f"StagePosition{k}") or "").strip() for k in "ZTR"):
+            for f in ("stage_x_mm", "stage_y_mm"):          # tabletop microscopes without a motor stage write 0 for X and Y and nothing for the rest
+                out[f], codes[f] = None, "placeholder:StagePosition" + f[6].upper()
+    if vendor == "zeiss":
+        if out.get("probe_current_a") is not None and math.isclose(out["probe_current_a"], NO_PROBE_CURRENT_A, rel_tol=1e-9):
+            out["probe_current_a"] = None
+            codes["probe_current_a"] = "placeholder:ap_iprobe"
+        if out.get("accelerating_voltage_kv") == 0:
+            out["accelerating_voltage_kv"] = None           # saved after the high voltage was switched off
+            codes["accelerating_voltage_kv"] = "beam_off:ap_actualkv"
+        if out.get("scan_rotation_deg") and _bool(values_by_key.get("dp_scan_rot") or "") is False:
+            out["scan_rotation_deg"] = None                 # SmartSEM keeps the angle when the rotation is switched off
+            codes["scan_rotation_deg"] = "not_applicable:dp_scan_rot"
+        out["averaging_applied"], out["pixel_time_us"] = scan_facts(values_by_key, out.get("line_averaging"), out.get("frame_averaging"), raster)
     missing = sorted((f, r) for f, r in codes.items())
     return out, missing
 

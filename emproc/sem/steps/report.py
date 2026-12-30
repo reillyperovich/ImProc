@@ -45,7 +45,7 @@ VENDOR_NAME = {"zeiss": "Zeiss SmartSEM", "hitachi": "Hitachi"}
 ACQ_COLUMNS = ["id", "vendor", "source_index", "folder", "file", "instrument", "serial", "serial_raw", "date", "time",
                "accelerating_voltage_kv", "landing_energy_kv", "working_distance_mm", "detector", "detector_b", "mixing",
                "vacuum_mode", "chamber_pressure_pa", "probe_current_a", "dwell_time_ns", "line_averaging",
-               "frame_averaging", "noise_reduction_mode", "magnification", "pixel_size_x_nm", "field_width_um",
+               "frame_averaging", "noise_reduction_mode", "averaging_applied", "pixel_time_us", "magnification", "pixel_size_x_nm", "field_width_um",
                "calibration_check", "calibration_decision", "databar_present", "twin_of", "duplicate_of", "catalog_status",
                "conversion_status"]
 
@@ -127,6 +127,32 @@ def second_signal(rows: list[dict]) -> str:
             + (f"; second signal named in the metadata {cat_values(unknown, 'detector_b')} (mixing not recorded)" if unknown else ""))
 
 
+def scan_text(rows: list[dict]) -> str:
+    """Time per pixel, averaging and noise-reduction mode for the methods text. SmartSEM stores a line and a frame count, of which only that
+    of the mode took effect, and a "dwell time" that is not the time per pixel (see emproc.sem.fields): up to 1.4.2 the text gave all of them."""
+    zeiss = [r for r in rows if r["vendor"] == "zeiss"]
+    others = [r for r in rows if r["vendor"] != "zeiss"]
+    text = f"; dwell time {num_range(others, 'dwell_time_ns', 'ns')}; averaging not recorded; noise-reduction mode not recorded" if others else ""
+    if others and zeiss:
+        text = text.replace("; ", f"; for the {len(others)} of another vendor: ", 1)
+    if not zeiss:
+        return text
+    zeiss = [dict(r, pixel_time_us=r.get("pixel_time_us")) for r in zeiss]        # a catalogue of 1.4.2 or earlier has no such column
+    kinds = {"line": [], "frame": [], "none": [], "": []}
+    for r in zeiss:
+        kind, _sep, n = (r.get("averaging_applied") or "").partition(" ")
+        kinds[kind].append(dict(r, n=n))
+    parts = [f"{kind} averaging of {num_range(kinds[kind], 'n', '').strip()} (mode {cat_values(kinds[kind], 'noise_reduction_mode')})"
+             + (f" for {len(kinds[kind])}" if len(kinds[kind]) < len(zeiss) else "") for kind in ("line", "frame") if kinds[kind]]
+    if kinds["none"]:
+        parts.append(f"no line or frame averaging (mode {cat_values(kinds['none'], 'noise_reduction_mode')})"
+                     + (f" for {len(kinds['none'])}" if len(kinds["none"]) < len(zeiss) else ""))
+    if kinds[""]:
+        parts.append(f"averaging not known (mode {cat_values(kinds[''], 'noise_reduction_mode')})"
+                     + (f" for {len(kinds[''])}" if len(kinds[""]) < len(zeiss) else ""))
+    return f"; beam time per pixel, all passes together, {num_range(zeiss, 'pixel_time_us', 'µs')}; " + "; ".join(parts) + text
+
+
 def cat_values(rows: list[dict], field: str) -> str:
     """Sorted distinct values, or 'not recorded'."""
     vals = sorted({r[field] for r in rows if r[field]})
@@ -168,6 +194,8 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     tilts = [{"tilt": abs(num(r.get("stage_tilt_deg")) or 0.0), "known": bool(r.get("tilt_correction"))} for r in rows      # the direction does not matter
              if r.get("pixel_size_x_nm") and not tilt_correction_text(r)]
     tilted = [t for t in tilts if t["tilt"] >= 1.0]
+    unitless = [{"tilt": abs(num(r.get("stage_tilt_stored")) or 0.0)} for r in rows if r.get("pixel_size_x_nm")]
+    unitless = [t for t in unitless if t["tilt"] >= 1.0]
     gas = [r for r in rows if in_gas(r)]
     n_converted = sum(r["id"] in done["convert"] for r in rows)
     without_bar = " and ".join(what for step, what in (("render", "the rendered valid region"),
@@ -185,10 +213,7 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
          + (f" at a chamber pressure of {num_range(gas, 'chamber_pressure_pa', 'Pa')}"
             + (f" ({len(gas)} of {len(rows)} micrographs)" if len(gas) < len(rows) else "") if gas else "")
          + f"; probe current {num_range(rows, 'probe_current_a', 'nA', 1e9)}"
-         + f"; dwell time {num_range(rows, 'dwell_time_ns', 'ns')}"
-         + f"; line averaging {num_range(rows, 'line_averaging', '')}".rstrip()
-         + f"; frame averaging {num_range(rows, 'frame_averaging', '')}".rstrip()
-         + f"; noise-reduction mode {cat_values(rows, 'noise_reduction_mode')}"
+         + scan_text(rows)
          + f"; magnification {num_range(rows, 'magnification', 'x')}.",
          f"Frames were stored at {', '.join(frames) or 'unknown'} pixels with {pixel_size_text(rows)}."
          + (f" For {n_fw} micrograph{'s' if n_fw != 1 else ''} the header pixel size disagreed with a second value of "
@@ -212,6 +237,9 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
          + (f" The stage was tilted by {num_range(tilted, 'tilt', 'degrees')} for {len(tilted)} micrograph{'s' if len(tilted) != 1 else ''}; one pixel size "
             "is used for X and Y, so that lengths along a surface that was tilted with the stage are up to 1/cos(tilt) times as long as they measure in the image"
             + ("." if all(t["known"] for t in tilted) else ", unless the microscope corrected the tilt.") if tilted else "")
+         + (f" The files state a stage tilt of {num_range(unitless, 'tilt', '').strip()} without a unit (degrees are likely) for {len(unitless)} micrograph{'s' if len(unitless) != 1 else ''}; "
+            "one pixel size is used for X and Y, so that lengths along a surface that was tilted with the stage are longer than they measure in the image, unless the microscope "
+            "corrected the tilt." if unitless else "")
          + (f" {len(corrected)} micrograph{'s were' if len(corrected) != 1 else ' was'} taken with the tilt correction of the microscope"
             + (f" ({num_range(corrected, 'tilt', 'degrees')})" if all(t["tilt"] for t in corrected) else "")
             + "; the pixel size holds in X, and in Y only along a surface that is tilted by this angle." if corrected else ""),
