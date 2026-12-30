@@ -481,7 +481,8 @@ Also in all earlier releases, without a message.
   `environment-lmproc.yml` does. liffile 2026.10.3 and later finds all of them; `pip` installs such a version on Python 3.12. The question is then not asked, and the image counts as done with its earlier names. This concerns archives that were
   made with `second_decoder.enabled: false`; with `true`, the default, these images had failed their verification and are made again. Also in 1.4.1.
 - What the user sees: nothing: the status is `ok` and the exit code 0. The pixels and the scale bar are not changed by this. The names, and the colours and labels that follow from them, can be those of another image. New conversions with either liffile are not concerned.
-- What to do: when all of this is true for your archive, run all steps once with `--force --match '<name of the .lif>'`; this makes its images again, with the names of the present catalogue. Planned: `convert` asks the question with every liffile.
+- What to do: when all of this is true for your archive, run all steps once with `--force --match '<name of the .lif>'`; this makes its images again, with the names of the present catalogue (tried with two made-up files).
+  `--match` takes a regular expression: write a backslash before a bracket or a plus sign of the file name. Planned: `convert` asks the question with every liffile.
 
 #### 330. LmProc `convert`: a very large image can need more memory than the computer has
 
