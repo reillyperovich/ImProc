@@ -150,7 +150,8 @@ def scan_text(rows: list[dict]) -> str:
     if kinds[""]:
         parts.append(f"averaging not known (mode {cat_values(kinds[''], 'noise_reduction_mode')})"
                      + (f" for {len(kinds[''])}" if len(kinds[""]) < len(zeiss) else ""))
-    return f"; beam time per pixel, all passes together, {num_range(zeiss, 'pixel_time_us', 'µs')}; " + "; ".join(parts) + text
+    times = num_range(zeiss, "pixel_time_us", "µs")          # an upper limit: a fly-back is in the line time, and an integration can be unfinished
+    return ("" if times == "not recorded" else f"; time per pixel at most {times} (calculated from the stored line or cycle time)") + "; " + "; ".join(parts) + text
 
 
 def cat_values(rows: list[dict], field: str) -> str:

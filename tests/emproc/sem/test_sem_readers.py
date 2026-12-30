@@ -181,13 +181,13 @@ class TestZeiss(unittest.TestCase):
         from emproc.sem.steps.report import scan_text
         row = dict(vendor="zeiss", dwell_time_ns="100", line_averaging="7", frame_averaging="27", noise_reduction_mode="Line Int. Done",
                    averaging_applied="line 7", pixel_time_us="22.75")
-        self.assertEqual(scan_text([row]), "; beam time per pixel, all passes together, 22.75 µs; line averaging of 7 (mode Line Int. Done)")
+        self.assertEqual(scan_text([row]), "; time per pixel at most 22.75 µs (calculated from the stored line or cycle time); line averaging of 7 (mode Line Int. Done)")
         frame = dict(row, averaging_applied="frame 27", noise_reduction_mode="Frame Avg")
         pixel = dict(row, averaging_applied="none", noise_reduction_mode="Pixel Avg.")
         text = scan_text([row, frame, pixel])
         self.assertIn("line averaging of 7 (mode Line Int. Done) for 1; frame averaging of 27 (mode Frame Avg) for 1; no line or frame averaging (mode Pixel Avg.) for 1", text)
         old = {k: v for k, v in row.items() if k not in ("averaging_applied", "pixel_time_us")}          # a catalogue of an earlier version
-        self.assertEqual(scan_text([old]), "; beam time per pixel, all passes together, not recorded; averaging not known (mode Line Int. Done)")
+        self.assertEqual(scan_text([old]), "; averaging not known (mode Line Int. Done)")
         hitachi = dict(vendor="hitachi", dwell_time_ns="")
         self.assertEqual(scan_text([hitachi]), "; dwell time not recorded; averaging not recorded; noise-reduction mode not recorded")
         self.assertNotIn("100", scan_text([row, frame, pixel, hitachi]))

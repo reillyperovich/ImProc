@@ -422,16 +422,17 @@ equal halves, was named beside `ratio_half_to_pure`; the group near one half giv
 
 ### 287. SEmProc: averaging and time per pixel of Zeiss pictures
 **What changed.** The methods text gave the "dwell time", the line count and the frame count of a SmartSEM header side by side, for example "dwell time 100 ns; line averaging 7; frame averaging 27;
-noise-reduction mode Line Int. Done". Only the count of the mode took effect, here 7 lines, and the dwell time of the header is 50 or 100 ns at every scan speed: the beam spent 22.8 µs on each pixel.
+noise-reduction mode Line Int. Done". Only the count of the mode took effect, here 7 lines, and the dwell time of the header is 50 or 100 ns at every scan speed: the line time allows 22.8 µs for each pixel.
 312 public headers show both ([`emproc/sem/WORKFLOW.md`](emproc/sem/WORKFLOW.md), section 1).
 
-**What you see.** "beam time per pixel, all passes together, 22.75 µs; line averaging of 7 (mode Line Int. Done)". Two new columns in `micrographs.csv` and `acquisition_table.csv`: `averaging_applied` and
+**What you see.** "time per pixel at most 22.75 µs (calculated from the stored line or cycle time); line averaging of 7 (mode Line Int. Done)". Two new columns in `micrographs.csv` and `acquisition_table.csv`: `averaging_applied` and
 `pixel_time_us`. The columns `dwell_time_ns`, `line_averaging` and `frame_averaging` hold the stored values as before.
 
 **What to do.** If you used the methods text of an earlier version for Zeiss pictures, run `catalog` and `report` again and correct the dwell time and the averaging in your text.
 
 ### 288. SEmProc: a probe current of 200 nA is left blank
-**What changed.** SmartSEM writes `I Probe = 200.0 nA` when it has no value: 110 of 312 public headers of 10 instruments hold exactly this number, at 1 to 20 kV and with every aperture. It was taken for a
+**What changed.** The headers of some instruments hold `I Probe = 200.0 nA` in every picture: 110 of 312 public headers, 10 of 25 instruments, at 1 to 20 kV and with every aperture. The data sheets of SUPRA and
+ULTRA name 20 or 100 nA as the largest probe current, so it cannot be a measured value; why it is written is not known. It was taken for a
 measured current, about a thousand times the usual one, and stood in the methods text.
 
 **What you see.** `probe_current_a` is blank for such a picture, with the reason `placeholder:ap_iprobe` in `missing_fields.csv`; the methods text says "not recorded". The stored text stays in
