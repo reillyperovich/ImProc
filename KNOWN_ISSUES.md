@@ -455,23 +455,6 @@ Found by the review before the release of 1.4.0. Also in 1.3.1 and earlier. Two 
 - What to do: do not change or copy anything in an output folder while a run goes on, and save an annotated picture under another name or
   in another folder. When it has happened, run the same steps once more with `--force`, and `--match` for the image.
 
-#### 121. `lmproc.qc avg-build` and `avg-summary` do not notice that a step before them was left out
-
-Found by the review before the release of 1.4.0. Also in 1.3.1 and earlier.
-
-- What happens: the two steps put the pictures and the numbers that are there into one document, and compare neither with the present image.
-  After an image was converted again from another source file, the document shows its earlier picture beside the new numbers when
-  `avg-thumbnails` was left out, and the new picture beside the earlier numbers when the `intensity-` steps were left out.
-- What the user sees: nothing; the status is `ok` and the exit code is 0.
-- What to do: after images were converted again, run the step `analyse` of `lmproc`, and then these steps of `lmproc.qc` in this order:
-  `intensity-metrics`, `intensity-flags`, `intensity-report`; when there are FLIM images `flim-flags all` (1.3.1 and earlier: with
-  `--refit`), `flim-flags reference` with its `--table` when you use it, and `flim-flags sensitivity`; then `consolidate`,
-  `avg-thumbnails`, `avg-build`, `avg-summary`.
-  `intensity-metrics`, `flim-flags` and `avg-thumbnails` find by themselves what they have to make again.
-- One case more was made for a test and is not known from a real file: `avg-thumbnails` compares the bytes of the planes, not their
-  width and height, so an image with the same bytes in another arrangement keeps its earlier picture. Delete the folder
-  `averages/_thumbs/` before the steps then.
-
 #### 122. LmProc: a changed setting under `analysis:` does not make figures again that are there
 
 Also in 1.3.1 and earlier.
@@ -1084,6 +1067,14 @@ given.
 - The centroid and the spread of the phasor of the single pixels (`ph_px_..._recomputed`, `ph_px_sd_G`, `ph_px_sd_S`, `ph_px_cov_GS` in `flim_evidence_per_channel.csv`) are kept in a cache while the fitted response of the instrument is the same. When LAS X had made the phasor maps in the `.lif` again, with another filter for example, the values of the earlier maps stayed. No lifetime, flag or figure uses these values.
 - Corrected: the cache holds the SHA-256 of the `.lif` that was analysed, and the maps are read again when it is another one.
 - Up to 1.4.2: run `python -m lmproc.qc flim-flags all` with `--recompute-pixel-spread` after such work in LAS X.
+
+#### 121. `lmproc.qc avg-build` and `avg-summary` did not notice that a step before them was left out
+
+- After an image was converted again from another source file, the averaged document showed its earlier picture beside the new numbers when `avg-thumbnails` was left out, and the new picture beside the earlier numbers when the `intensity-` steps were left out. The status was `ok` and the exit code 0.
+- Corrected: both steps compare the planes, the channels and the pixel size of each thumbnail, and the planes of each measurement, with the conversion record of the image. When one is of another image, they refuse, and name the images and the steps to run.
+- What this cannot see: an image without a conversion record, a thumbnail of 1.3.1 or earlier, and a step `analyse` of `lmproc` that was left out. For a measurement of 1.4.2 or earlier, only the size of the OME-TIFF is compared.
+- One case more was made for a test and is not known from a real file: an image with the same bytes in another arrangement (width and height) keeps its earlier picture. Delete the folder `averages/_thumbs/` before the steps then.
+- Up to 1.4.2: after images were converted again, run all steps of `lmproc.qc` in their order.
 
 ## Closed in this release
 

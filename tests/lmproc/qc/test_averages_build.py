@@ -20,6 +20,7 @@ Synthetic data only. How to run (repository root)
     python -m unittest discover -s tests/lmproc/qc -t . -p test_averages_build.py -v
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import hashlib
 import glob
 import json
 import os
@@ -435,6 +436,39 @@ class TestAveragedDocuments(unittest.TestCase):
         rc, said, _ = self.one(qc, "mixed")
         self.assertEqual(rc, 0, said)
         self.assertIn("1 image(s) have no scale bar in these documents: T1: its thumbnail was made by 1.4.0 or earlier, which did not compare the pixel size: run avg-thumbnails", said)
+
+    def test_a_step_that_was_left_out_after_a_new_conversion(self):
+        """Known issue 121: the document showed the earlier picture beside the new numbers, or the reverse, with the status ok."""
+        qc, tif = self.copy(), os.path.join(self.root, "S1", "tif", "img_M1.ome.tif")
+        record = os.path.join(self.root, "S1", "meta", "img_M1.conversion.json")
+        os.makedirs(os.path.dirname(record), exist_ok=True)
+        self.addCleanup(os.remove, record)
+
+        def converted(planes):
+            with open(tif, "rb") as fh:
+                sha = hashlib.sha256(fh.read()).hexdigest()
+            with open(record, "w", encoding="utf-8") as fh:
+                json.dump(dict(status="ok", plane_sha256=planes, output_sha256=sha, output_bytes=os.path.getsize(tif)), fh)
+
+        def step(name, *more):
+            rc, out, err = run(name, "--qc", qc, *more)
+            self.assertEqual(rc, 0, out + err)
+        converted(["a", "b"])
+        step("intensity-metrics", "--force")
+        step("avg-thumbnails")
+        self.assertEqual(self.one(qc, "mixed")[0], 0)
+        converted(["a", "c"])                                                 # another source file under the same name
+        for name in ("avg-build", "avg-summary"):
+            rc, out, err = run(name, "--qc", qc, "--root", self.root, "--config", self.cfg)
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn("refused: the document would hold pictures or numbers of an earlier image", err)
+            for left_out in ("avg-thumbnails", "intensity-metrics"):
+                self.assertIn(f"{left_out} has not run since these images were converted again or their tables 01, 03 or 04 changed: M1.", err)
+        step("avg-thumbnails")
+        rc, said, _ = self.one(qc, "mixed")
+        self.assertEqual((rc, "avg-thumbnails has not run" in said, "intensity-metrics has not run" in said), (1, False, True), said)
+        step("intensity-metrics", "--force")
+        self.assertEqual(self.one(qc, "mixed")[0], 0)
 
     def test_a_document_of_an_earlier_version_without_a_date_is_named(self):
         qc = self.copy()

@@ -908,6 +908,9 @@ def main(argv=None) -> int:
     if refusal:
         print(refusal, file=sys.stderr); return 1
     print(note)
+    from lmproc.qc.averages_thumbnails import steps_left_out
+    if why := steps_left_out(a.qc):
+        print(why, file=sys.stderr); return 1
     set_paths(a.qc, a.root)
     n, okv, okr = verify_against_flags(); print(f"self-check against intensity_flags.csv: {okv}/{n} image values and {okr}/{n} reference maxima equal")
     if okv != n or okr != n: sys.exit("self-check failed: the plotted signal is not the quantity the flags were computed from: " + ", ".join(UNEQUAL))

@@ -60,6 +60,7 @@ converted again.
 | 238 | LmProc `catalog` | [File names that are not UTF-8 text](#238-file-names-that-are-not-utf-8-text) | stays 1, but the other images are converted |  | rows in `access_denied.csv` and `excluded_paths.csv` |
 | 241 | LmProc `analyse` | [A new PTU export is noticed](#241-a-new-ptu-export-is-noticed) | unchanged |  | new lifetimes for an image whose export changed; `ptu_export` in `<base>__flim_summary.json` |
 | 239 | `lmproc.qc flim-flags` | [The spread of the phasor follows the maps of LAS X](#239-the-spread-of-the-phasor-follows-the-maps-of-las-x) | unchanged |  | `ph_px_...` columns where LAS X made the maps again |
+| 240 | `lmproc.qc avg-build`, `avg-summary` | [No averaged document from pictures and numbers of two images](#240-no-averaged-document-from-pictures-and-numbers-of-two-images) | 0 → 1 when a step before was left out |  | no document is written then; the earlier one stays |
 
 ### 58. Python 3.12
 
@@ -445,6 +446,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** At the first run after the update: `the per-pixel spread of N acquisition(s) can be that of earlier phasor maps ...: they are read again`, once, because the cache of an earlier version does not say which file it was. When the `.lif` is not there, the cached values stay.
 
 **What to do.** Nothing. Run `analyse` first after work in LAS X, as before.
+
+### 240. No averaged document from pictures and numbers of two images
+
+**What changed.** `avg-build` and `avg-summary` refuse when a thumbnail or a measurement is of an earlier image than the one that is there (known issue 121).
+
+**What you see.** `refused: the document would hold pictures or numbers of an earlier image`, with the names of the images and of the step that was left out, and exit code 1.
+
+**What to do.** Run the steps that the message names, in its order, then this step again.
 
 # From 1.4.1 to 1.4.2
 
