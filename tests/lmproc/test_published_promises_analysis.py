@@ -18,6 +18,7 @@ How to run (repository root, environment-lmproc.yml)
     python -m unittest discover -s tests/lmproc -p test_published_promises_analysis.py -v
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import contextlib
 import os
 import re
 import struct
@@ -33,6 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, REPO)
 sys.path.insert(0, HERE)
+from improc import provenance  # noqa: E402
 from lmproc import analysis as an  # noqa: E402
 from lmproc import flim as F  # noqa: E402
 import lif_files as lif  # noqa: E402
@@ -107,17 +109,25 @@ class Drawn:
 
     def __enter__(self):
         from matplotlib.figure import Figure
-        real, self.figures = Figure.savefig, {}
+        real, self.figures, whole, final = Figure.savefig, {}, provenance.written_whole, {}
+
+        @contextlib.contextmanager
+        def named(path, *a):                       # a figure is written under another name first (known issue 277)
+            with whole(path, *a) as tmp:
+                final[str(tmp)] = str(path)
+                yield tmp
 
         def keep(fig, path, *a, **k):
-            self.figures.setdefault(os.path.splitext(str(path))[0], fig)
+            self.figures.setdefault(os.path.splitext(final.get(str(path), str(path)))[0], fig)
             return real(fig, path, *a, **k)
-        self.patch = mock.patch.object(Figure, "savefig", keep)
-        self.patch.start()
+        self.patches = [mock.patch.object(Figure, "savefig", keep), mock.patch.object(provenance, "written_whole", named)]
+        for p in self.patches:
+            p.start()
         return self
 
     def __exit__(self, *a):
-        self.patch.stop()
+        for p in self.patches:
+            p.stop()
 
     def of(self, ending):
         found, = [fig for stem, fig in self.figures.items() if stem.endswith(ending)]

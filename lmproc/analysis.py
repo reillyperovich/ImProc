@@ -225,15 +225,17 @@ def save_figure(fig, stem: str, title: str, description: str, versions: dict) ->
         else:
             md = {"Author": AUTHOR, "Title": title, "Description": description[:2000], "Software": sw,
                   "Source": ORCID_URL}
-        fig.savefig(p, metadata=md, dpi=FIGURE_DPI, bbox_inches="tight")
-        (_prov.embed_pdf if ext == ".pdf" else _prov.embed_png)(p, "lmproc", "analyse")   # metadata only
+        with _prov.written_whole(p) as tmp:        # a run that is stopped leaves no part of a figure (known issue 277)
+            fig.savefig(tmp, format=ext[1:], metadata=md, dpi=FIGURE_DPI, bbox_inches="tight")
+            (_prov.embed_pdf if ext == ".pdf" else _prov.embed_png)(tmp, "lmproc", "analyse", name=p)   # metadata only
         out.append(p)
     return out
 
 
 def write_csv(df, path: str):
     _aside(path)
-    df.to_csv(path, index=False)
+    with _prov.written_whole(path) as tmp:
+        df.to_csv(tmp, index=False)
     return path
 
 

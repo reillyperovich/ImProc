@@ -453,8 +453,9 @@ def save_png(path, arr, text: dict):
     info = PngInfo()
     for k, v in text.items():
         info.add_itxt(k, v if isinstance(v, str) else json.dumps(v, default=str))
-    Image.fromarray(arr).save(nm.lp(path), pnginfo=info, compress_level=6)
-    _prov.embed_png(nm.lp(path), "lmproc", "render")      # iTXt chunk only; IDAT unchanged
+    with _prov.written_whole(path) as tmp:         # a run that is stopped leaves no part of a picture (known issue 277)
+        Image.fromarray(arr).save(tmp, format="PNG", pnginfo=info, compress_level=6)
+        _prov.embed_png(tmp, "lmproc", "render", name=nm.lp(path))         # iTXt chunk only; IDAT unchanged
 
 
 def made_of(path: str) -> str:

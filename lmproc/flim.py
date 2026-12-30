@@ -1815,7 +1815,7 @@ def _write_csv(path, rows, fields=None):
             for k in r:
                 if k not in fields and not str(k).startswith("_"):
                     fields.append(k)
-    with open(path, "w", newline="", encoding="utf-8") as fh:
+    with _prov.written_whole(path) as tmp, open(tmp, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
         w.writeheader()
         for r in rows:
@@ -1848,7 +1848,7 @@ class _Writer:
 
     def json(self, kind, obj, channel=None, notes=""):
         p = self.path(kind, "json")
-        with open(p, "w", encoding="utf-8") as fh:
+        with _prov.written_whole(p) as tmp, open(tmp, "w", encoding="utf-8") as fh:
             json.dump(_jsonable(obj), fh, indent=1)
         self.rec(p, kind, channel, None, None, notes)
         return p
@@ -1858,11 +1858,12 @@ class _Writer:
         numbers). Author metadata = Reilly Perovich ORCID; no watermark."""
         png, pdf = self.path(kind, "png"), self.path(kind, "pdf")
         title = f"{self.base} {kind}"
-        fig.savefig(png, dpi=self.fc["display"]["dpi"], metadata={"Author": AUTHOR, "Title": title,
-                                                                  "Software": "lmproc.flim"})
-        _prov.embed_png(png, "lmproc", "analyse.flim")       # iTXt chunk only
-        fig.savefig(pdf, metadata=_prov.pdf_metadata({"Author": AUTHOR, "Title": title, "Creator": "lmproc.flim"}))
-        _prov.embed_pdf(pdf, "lmproc", "analyse.flim")       # incremental update, page content untouched
+        with _prov.written_whole(png) as tmp:                # a run that is stopped leaves no part of a figure (known issue 277)
+            fig.savefig(tmp, format="png", dpi=self.fc["display"]["dpi"], metadata={"Author": AUTHOR, "Title": title, "Software": "lmproc.flim"})
+            _prov.embed_png(tmp, "lmproc", "analyse.flim", name=png)         # iTXt chunk only
+        with _prov.written_whole(pdf) as tmp:
+            fig.savefig(tmp, format="pdf", metadata=_prov.pdf_metadata({"Author": AUTHOR, "Title": title, "Creator": "lmproc.flim"}))
+            _prov.embed_pdf(tmp, "lmproc", "analyse.flim", name=pdf)         # incremental update, page content untouched
         import matplotlib.pyplot as plt
         plt.close(fig)
         files = [png, pdf]
@@ -1874,7 +1875,7 @@ class _Writer:
                 "scale_bar_um": scale_bar_um, "n_photons": n_photons, "notes": notes,
                 "parameters": params, "flim_config": self.fc, "software": self.prov["software"]}
         sp = self.path(kind, "json")
-        with open(sp, "w", encoding="utf-8") as fh:
+        with _prov.written_whole(sp) as tmp, open(tmp, "w", encoding="utf-8") as fh:
             json.dump(_jsonable(side), fh, indent=1)
         files.append(sp)
         for f in files:

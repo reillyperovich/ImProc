@@ -877,6 +877,12 @@ given.
 - Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 176.
 - With 1.4.1: use a lifetime only when `valid` is `True` too.
 
+#### 277. LmProc: a run that was stopped while it wrote a picture, a figure or a report table left a part of the file under its name
+
+- `render`, `analyse` and `report` wrote these files straight to their place. A run that was killed, or a full disk, in that moment left a cut picture or table. The next run made it again, and `improc verify` found it, but until then the table of an earlier run could call the picture ok.
+- Corrected: such a file is written beside its place under a name `.<random>.tmp` and takes its own name when it is whole, as the OME-TIFFs and the tables of `catalog` do already.
+- With 1.4.1: after a run that was stopped, run the same steps again before you use the files.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0
