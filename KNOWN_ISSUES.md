@@ -1037,6 +1037,13 @@ given.
 - Corrected: a row `not compared: ... block(s) of the ... are not in the source` stands in the table.
 - With 1.4.2: read the `WARNING`, or `source_second_decoder.warning` of `<name>.verify.json`.
 
+#### 353. LmProc `catalog`: a `.vsi` or `.oif` with the same pixel files and another pixel size was left out without a word
+
+- When two of these files have equal pixel files and different headers, one is converted and the other is a duplicate. `catalog` did not open the duplicate, so nothing said that it states another pixel size, for example after a new calibration. The exit code was 0. The same fault for the other formats is known issue 269.
+- Corrected: such a copy is opened, and a `WARNING` gives both sizes, also in the column `reason` of `catalog_files.csv` and in `duplicates.csv`. Which file is converted has not changed.
+- Shown with two copies of a public Olympus image, one with twice the pixel size.
+- Up to 1.4.2: compare the sizes yourself for the rows with the relation `same-pixels-different-header` in `duplicates.csv`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
@@ -1070,7 +1077,7 @@ because of them. Images can be concerned by 267 (an archive of 1.2.0 or earlier 
 - **268.** vEmProc `session-index`: `nx`, `ny` and `nz` are the size of the box divided by the voxel size, rounded. When the box is no whole number of voxels, a `WARNING` says so now (entry 166).
 - **269.** LmProc `catalog`, in all earlier releases: when two files hold the same pixels and state different pixel sizes, for example because a copy was calibrated again in the program of the microscope, one of them was converted, with its own size, and
   nothing said that the other one states another size. Which one it is rests on `duplicates:` in the configuration, and at last on the length of the path. A `WARNING` gives both sizes now, also in the column `duplicate_check` of `catalog_series.csv` and in
-  `duplicates.csv` (entry 168). Shown with two copies of a public `.lif`. Which one is converted has not changed. Still open: for files that `catalog` does not open, because their pixel files are equal and only the header differs (relation
+  `duplicates.csv` (entry 168). Shown with two copies of a public `.lif`. Which one is converted has not changed. Still open in 1.4.2 and corrected after it (entry 353): for files that `catalog` does not open, because their pixel files are equal and only the header differs (relation
   `same-pixels-different-header` in `duplicates.csv`; `.vsi` and `.oif`), the sizes are not compared.
 
 ## Closed in 1.4.1

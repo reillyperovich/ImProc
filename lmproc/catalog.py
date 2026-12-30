@@ -1281,22 +1281,54 @@ def lif_block_sha256(path: str, image_path: str, k: int, chunk: int = 64 << 20) 
         return h.hexdigest()
 
 
+def _other_sizes(here, there) -> str:
+    """The pixel sizes that differ between two series (rows of the catalogue), in words, or ""."""
+    from .verify import relative_difference
+    other = []
+    for ax in "xyz":
+        a, b = (float(v) if pd.notna(v := r.get(f"physical_size_{ax}_um")) else None for r in (here, there))
+        if (a is None) != (b is None) or a is not None and relative_difference(a, b) > 1e-6:       # 1e-6: the same number, stored with fewer digits
+            other.append(f"{ax.upper()} {'none' if a is None else f'{a:.6g} um'} here, {'none' if b is None else f'{b:.6g} um'} there")
+    return "; ".join(other)
+
+
+WHICH_SIZE = ("The scale bar is that of the converted file: make sure that its size is the right one. If it is not, leave that file out (exclude_files) and run "
+              "--steps catalog,convert, then the other steps")
+
+
+def say_other_sizes_of_copies(files: pd.DataFrame, series: pd.DataFrame, cfg: dict, log=print) -> None:
+    """As say_other_pixel_sizes, for a .vsi or .oif that was left out because its pixel files are those of another one (dedupe.find_pixel_duplicates): its header
+    can state another pixel size (known issue 353). Such a copy is opened for this alone. One that cannot be opened is named in the column `reason`."""
+    for i, r in files[files.duplicate_relation == SAME_PIXELS].iterrows():
+        its = {int(x["series"]): x for _, x in series[series.path == r.canonical_copy].iterrows()} if len(series) else {}
+        if not its:
+            continue                                         # the other file gives no image, which is said elsewhere
+        try:
+            with named_when_slow(r.path, log):
+                rows, _ = probe_file(r, cfg)
+        except Exception as e:                               # recorded, never fatal: nothing of this file is converted
+            stop_if_jvm_gone()
+            files.at[i, "reason"] += f"; whether it states the same pixel size is not known: it cannot be opened ({repr(e)[:150]})"
+            continue
+        for x in rows:
+            k = int(x["series"])
+            other = _other_sizes(x, its[k]) if k in its else ""
+            if other:
+                text = f"same pixels, but another pixel size than {r.canonical_copy} series {k}, which is converted: {other}"
+                files.at[i, "reason"] += f"; series {k}: {text}"
+                log(f"WARNING {r.path} series {k} is not converted: {text}. {WHICH_SIZE}")
+
+
 def say_other_pixel_sizes(s: pd.DataFrame, pairs: list, log=print) -> None:
     """A copy with the same pixels and another pixel size (a file that was calibrated again, for example) is a duplicate all the same: one of the two is
     converted, with its own size. Nothing here can tell which size is right, so both are named, in run.log and in the column duplicate_check (row of the
     copy, also in duplicates.csv). Up to 1.4.1 nothing said so (KNOWN_ISSUES 269). pairs: (index of the skipped series, index of the one that is converted)."""
-    from .verify import relative_difference
     for i, k in pairs:
-        other = []
-        for ax in "xyz":
-            a, b = (float(v) if pd.notna(v := s.at[j, f"physical_size_{ax}_um"]) else None for j in (i, k)) if f"physical_size_{ax}_um" in s else (None, None)
-            if (a is None) != (b is None) or a is not None and relative_difference(a, b) > 1e-6:       # 1e-6: the same number, stored with fewer digits
-                other.append(f"{ax.upper()} {'none' if a is None else f'{a:.6g} um'} here, {'none' if b is None else f'{b:.6g} um'} there")
+        other = _other_sizes(s.loc[i], s.loc[k])
         if other:
-            text = f"same pixels, but another pixel size than {s.at[k, 'path']} series {int(s.at[k, 'series'])}, which is converted: {'; '.join(other)}"
+            text = f"same pixels, but another pixel size than {s.at[k, 'path']} series {int(s.at[k, 'series'])}, which is converted: {other}"
             s.at[i, "duplicate_check"] = text
-            log(f"WARNING {s.at[i, 'path']} series {int(s.at[i, 'series'])} is not converted: {text}. The scale bar is that of the converted file: make sure "
-                "that its size is the right one. If it is not, leave that file out (exclude_files) and run --steps catalog,convert, then the other steps")
+            log(f"WARNING {s.at[i, 'path']} series {int(s.at[i, 'series'])} is not converted: {text}. {WHICH_SIZE}")
 
 
 def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, log=print) -> pd.DataFrame:
@@ -1673,6 +1705,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
         if n % 25 == 0:
             log(f"  probed {n}/{max(n, n_todo)}")
     series = pd.DataFrame(srows)
+    say_other_sizes_of_copies(files, series, cfg, log=log)
     series = lif_series_duplicates(series, files, cfg, log=log)
     series = decoded_series_duplicates(series, files, cfg, log=log)
     files = mark_duplicate_containers(files, series)
