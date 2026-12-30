@@ -7,7 +7,7 @@ Read this first. Last updated 2026-12-23.
 1. vEmProc (`emproc.vem`, emproc 1.5.0.dev0): ten steps (see `WORKFLOW.md`), run as `python -m emproc.vem`; the former
    command `python -m emproc` is kept as a deprecated alias. Readers for MRC, the depth-resampling sidecar,
    the Dragonfly session container and binary STL.
-2. Tests: 346 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the
+2. Tests: 348 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the
    pinned environment: session container and run tables (`test_caifz`, 24), command line and configuration checks
    (`test_cli`, 25), MRC, depth-resampling sidecar, noise and STL readers (`test_readers`, 17), the `session-read` step
    with its hard checks and layout controls (`test_session_read`, 9), the other steps (`test_steps`, 35), the
@@ -19,7 +19,7 @@ Read this first. Last updated 2026-12-23.
    Added after 1.1.0: a `work_dir` inside a source folder is refused (`test_output_folders`, 2); the MRC reader in
    both byte orders and four voxel modes, modes it does not read refused, the cross-check with a second reader
    (against a stand-in; the test with the library `mrcfile` itself is skipped where it is not installed) and
-   `session_read.controls` under `enforce` and `report` (`test_mrc_reader`, 34, one of them skipped without
+   `session_read.controls` under `enforce` and `report` (`test_mrc_reader`, 36, one of them skipped without
    `mrcfile`); findings of the failure-path review (`docs/FAILURE_REVIEW.md`, `test_failure_review`, 8).
    Added for 1.4.1: the second reading of the voxel size in a session, and objects whose two sizes differ
    (`test_dragonfly_voxel_size`, 22); voxel sizes of MRC headers that are zero, negative, missing or contradicted by the

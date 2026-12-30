@@ -20,8 +20,8 @@ Read this first. Last updated 2026-12-26.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 2,191 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,906 for the core package and 285 for `lmproc.qc`.
+5. Tests: 2,194 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,906 for the core package and 288 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -78,7 +78,7 @@ Read this first. Last updated 2026-12-26.
    | `qc/test_flag_criteria` | 2 | for 1.5.0: each of the three criteria of `intensity-flags` met alone, on numbers that can be counted by hand |
    | `qc/test_published_promises_qc` | 5 | since 1.4.1: sentences of the QC documents that had no test of their own |
    | `qc/test_review_and_averages` | 21 | since 1.4.1: blinded sheets and averaged documents of studies with other labels and several expected channels |
-   | `qc/test_tables_and_counts` | 31 | since 1.4.1: words, item ids, copies and empty cells in the input tables, and the counts made from them |
+   | `qc/test_tables_and_counts` | 33 | since 1.4.1: words, item ids, copies and empty cells in the input tables, and the counts made from them |
    | `test_channel_names` | 6 | since 1.4.1: channel names that hold a fluorophore and also a word for transmitted light |
    | `test_colour_camera` | 7 | since 1.4.1: PNGs of colour-camera images of 8 to 16 bits |
    | `test_config_values` | 27 | since 1.4.1: words, types and nested keys of a configuration, the file named in `analysis_config`, and settings that had no effect |
@@ -101,7 +101,7 @@ Read this first. Last updated 2026-12-26.
    | `test_sessions_table` | 74 | since 1.4.1: `sessions.csv` after a spreadsheet program has saved it, and the confirmed names of `.lsm` images whose day is another one now |
    | `test_vsi_pixel_size` | 14 | since 1.4.1: the images, pixel sizes and stack folders that a `.vsi` lists; missing folders |
    | `qc/test_averages_build` | 24 | since 1.4.1: averaged documents: one for each group, with the reference values, ratios and lifetimes of the flags |
-   | `qc/test_marks_copies_and_no_flim` | 30 | since 1.4.1: marked images, copies, and studies without lifetimes, decays or a file of decisions |
+   | `qc/test_marks_copies_and_no_flim` | 31 | since 1.4.1: marked images, copies, and studies without lifetimes, decays or a file of decisions |
    | `qc/test_published_promises_references` | 3 | since 1.4.1: sentences of the QC documents about references and flags that had no test of their own |
    | `test_published_promises_analysis` | 12 | since 1.4.1: sentences of the documents about `render`, `analyse` and FLIM that had no test of their own |
    | `test_published_promises_sources` | 3 | since 1.4.1: sentences of the documents about source files, `convert` and `verify` that had no test of their own |
@@ -132,7 +132,7 @@ Read this first. Last updated 2026-12-26.
    `tests/tools` holds 85: 21 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 15 of the comparison of two Bio-Formats releases and of two lock files, 9 of sentences about the installation, 6 of the
    README, 4 of `tools/run_tests.py`, 5 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
-6. Whole repository at 1.5.0.dev0, each arm in its own pinned environment: `tests/lmproc` 2,191, `tests/emproc` 717
+6. Whole repository at 1.5.0.dev0, each arm in its own pinned environment: `tests/lmproc` 2,194, `tests/emproc` 721
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 230 (1 skipped), `tests/tools` 85; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 
