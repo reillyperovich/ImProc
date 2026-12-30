@@ -254,6 +254,25 @@ class WhatWasNotChecked(Case):
         table = pd.read_csv(self.work / "traced" / "traced_slices_detector_validation.csv").set_index("measure")
         self.assertEqual(table.loc["multi-ROIs of two or three slices, not judged (no rows)", "value"], "two slices")
 
+    def test_traced_does_not_take_thick_pieces_for_annotated_slices(self):
+        """Known issue 384: a label image, or the state of an object before its last edit, of two thick pieces with a wide gap between them."""
+        whole, pieces, single = (np.zeros((36, 40, 48), np.uint8) for _ in range(3))
+        whole[2:34, 5:20, 5:20] = 1
+        pieces[[2, 3, 4, 5, 6, 30, 31, 32, 33], 5:20, 5:20] = 1
+        single[[2, 9, 16, 17, 25, 33], 5:20, 5:20] = 1
+        for name, before, direct in (("pieces", pieces, False), ("single", single, True)):
+            with self.subTest(name):
+                undo = f"undoROI{synth.guid_of('object 1')}CxvVolume_ROI"
+                path = synth.write_objects(self.data / f"{name}.ORSSession", channels=[("image", whole * 100 + 50)],
+                                           rois=[("object 1", whole == 1), (undo, before == 1)], multis=[("labels", before, {1: "a"})])
+                code, text = self.steps("traced", session={"path": str(path), "tag": "t"}, traced=dict(
+                    object_roi_prefixes=["object"], rim_yes=0.5, rim_uncertain=0.2, sparse_below=0.5, filled_from=0.9, round_multiple=5))
+                self.assertEqual(code, 0, text)
+                table = pd.read_csv(self.work / "traced" / "traced_slices_summary.csv").set_index("object")
+                self.assertEqual(table.loc["object 1", "evidence"], "direct (undo buffer)" if direct else "inferred (shape)")
+                self.assertEqual("labels" in table.index, direct)
+                self.assertEqual("in thick pieces and not in single slices" in text, not direct)
+
     def test_truez_and_morpho(self):
         data = synth.write_dataset(self.data)
         config = synth.config_dict(data, self.work)

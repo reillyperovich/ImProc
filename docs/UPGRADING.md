@@ -47,6 +47,9 @@ The numbers of the entries never change.
 | 260 | vEmProc `mrc` | [Two more voxel sizes that may be no sizes are named](#260-vemproc-mrc-two-more-voxel-sizes-that-may-be-no-sizes-are-named) | | | two new texts in `voxel_size_note`, and a `WARNING` |
 | 261 | vEmProc, steps that read a session | [An index that is no text is named](#261-vemproc-an-index-that-is-no-text-is-named) | | | a `WARNING`, and a row in `reader_validation_<tag>.csv` |
 | 262 | vEmProc `session-read` | [The label of every run is compared with a second record](#262-vemproc-session-read-the-label-of-every-run-is-compared-with-a-second-record) | 0 → 1 when the two differ | | one more hard check in `reader_validation_<tag>.csv` |
+| 263 | vEmProc `traced` | [Thick pieces with gaps between them are no annotated slices](#263-vemproc-traced-thick-pieces-with-gaps-between-them-are-no-annotated-slices) | | | such label images leave the tables; such objects get `inferred` calls |
+| 264 | SEmProc `analyse`, `catalog` | [Exact histogram values, and SmartSEM pictures with another ending are named](#264-semproc-exact-histogram-values-and-smartsem-pictures-with-another-ending-are-named) | | | more digits in `<id>__hist.csv` of 64-bit float pictures; a warning |
+| 265 | SEmProc and vEmProc, all steps | [Placeholders in names, and the hash of the settings](#265-semproc-and-vemproc-placeholders-in-names-and-the-hash-of-the-settings) | 1 → 2, before anything starts | | another `settings_sha256` in manifests of SEmProc |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -280,6 +283,32 @@ file confirmed the number of labelled voxels only, so a run with a wrong label n
 label images that have no such lists. When the two differ, the step ends with exit code 1. In 53 label images of 11 public files all 27,357,489 runs agree.
 
 **What to do.** After a failure, compare the SHA-256 of the file with that of the original, and open and save the session in Dragonfly again if they are equal.
+
+### 263. vEmProc `traced`: thick pieces with gaps between them are no annotated slices
+**What changed.** A label image that fills less than `sparse_below` of its slices was called "direct: sparse whole-slice labels", with every slice `traced = yes`. That is right for single slices
+that a person labelled, and wrong for a shape with gaps, such as the two halves of a paired organ. The same rule was used for the state of an object before its last edit. Now the
+slices must stand alone: pieces of at most 2 slices on average.
+
+**What you see.** Such label images are no longer in `traced_slices.csv`; the screen and `traced_slices_detector_validation.csv` name them. An object whose undo buffer is such a
+shape gets the calls of the slice-shape detector (`inferred`). In a public session, one label image with 132 slices in 6 pieces was called annotated by hand.
+
+**What to do.** Run `traced` again, and do not use rows with "direct: sparse whole-slice labels" of earlier runs as ground truth before you have looked at the object.
+
+### 264. SEmProc: exact histogram values, and SmartSEM pictures with another ending are named
+**What changed.** The values in `<id>__hist.csv` of a picture of 64-bit floats have all their digits (10 before, so that different values could look the same). A SmartSEM TIFF
+with an ending such as `.dat` was listed as `other` without a word; a warning in `catalog/errors.csv` names it now.
+
+**What you see.** Longer numbers for such pictures only. Pictures of whole numbers and of 32-bit floats do not change.
+
+**What to do.** Read a copy of a named picture with the ending `.tif`.
+
+### 265. SEmProc and vEmProc: placeholders in names, and the hash of the settings
+**What changed.** A `<placeholder>` that was left as a name in a mapping (`morpho.compare_roi_to_label`, `catalog.on_calibration_mismatch_of`) is refused before anything starts. In the
+manifests of SEmProc, `settings_sha256` holds the default values, as PROVENANCE.md says: a default value that is written out does not change it any more.
+
+**What you see.** Exit code 2 and the name of the key. The first run of SEmProc after the change has another `settings_sha256` than the run before it.
+
+**What to do.** Nothing, or fill in the names.
 
 # From 1.4.2 to the version after it
 

@@ -181,7 +181,7 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
                 f["kind"], f["vendor"] = "zeiss_tiff", "zeiss"
             else:
                 f["kind"] = "tiff_other"
-        elif (ext == "" or ext.startswith(".tif")) and _starts_as_tiff(f["file"]):
+        elif _starts_as_tiff(f["file"]) and (ext == "" or ext.startswith(".tif") or ext not in PICTURE_EXT and zeiss.has_cz_sem(f["file"])):
             f["note"] = "a TIFF by its first bytes, not read: its name does not end in .tif or .tiff"
             errors.add(f["file"], "left out (no OME-TIFF, no picture): the file is a TIFF by its first bytes, but its name does not end in .tif or "
                                   ".tiff. Read a copy with that ending", "warning")

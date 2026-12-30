@@ -224,7 +224,7 @@ class Config:
             if key not in section:
                 continue
             value = section[key]
-            values = value if isinstance(value, list) else list(value.values()) if isinstance(value, dict) else [value]
+            values = value if isinstance(value, list) else [*value, *value.values()] if isinstance(value, dict) else [value]
             if any(is_placeholder(v) for v in values):
                 raise ConfigError(f"{self._where}: '{name}.{key}' still holds a template placeholder ({value!r}); "
                                   "replace it with a real value or delete the key / section")
