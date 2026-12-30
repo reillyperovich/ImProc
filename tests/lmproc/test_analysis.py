@@ -95,6 +95,17 @@ class TestStats(unittest.TestCase):
             self.assertAlmostEqual(s["mean"], float(a.astype(np.float64).mean()), places=3)
             self.assertAlmostEqual(s["sd"], float(a.astype(np.float64).std()), places=3)
 
+    def test_the_highest_value_of_all_planes(self):
+        """The highest value of an image of several planes, wherever the plane that holds it stands; it decides what counts as saturated."""
+        for dtype in (np.uint8, np.int16, np.uint32, np.float32):
+            for order in ((3, 200, 7), (200, 3, 7), (3, 7, 200)):
+                with self.subTest(dtype=dtype, order=order):
+                    h = an.Hist(dtype)
+                    self.assertIsNone(h.highest())
+                    for v in order:
+                        h.add(np.array([[0, v], [1, 2]], dtype))
+                    self.assertEqual(h.highest(), 200)
+
     def test_saturation_value(self):
         self.assertEqual(an.saturation_value(np.uint16, 12)[0], 4095.0)
         self.assertEqual(an.saturation_value(np.uint16, None)[0], 65535.0)
