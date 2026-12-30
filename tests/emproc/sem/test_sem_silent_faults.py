@@ -63,6 +63,16 @@ class Case(unittest.TestCase):
         return code, out + err
 
 
+class ColumnsCutOff(Case):
+    def test_a_stored_height_alone_does_not_confirm_the_columns(self):
+        """Half of the columns are left, and the header holds a field height and no width: it was "ok", and the size in X can be half of the true one."""
+        for frame, want in ((synth.content(), "ok"), (synth.content()[:, ::2], "mismatch")):
+            synth.write_zeiss(self.src / "s.tif", frame=frame, tag=synth.czsem_bytes(drop=("AP_WIDTH",)))
+            self.steps("catalog")
+            row, = read_csv(self.work / "catalog" / "micrographs.csv")
+            self.assertEqual((row["calibration_check"], bool(row["pixel_size_x_nm"])), (want, want == "ok"), row["calibration_basis"])
+
+
 class ImpossibleFieldWidth(Case):
     def test_field_width_of_metres_gives_no_size(self):
         """Up to 1.4.1: pixels of 9.9 mm and a scale bar of 2000 mm, with the ordinary warning."""
