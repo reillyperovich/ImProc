@@ -826,16 +826,20 @@ def projection_of_an_earlier_version(record: dict, projection) -> str:
 def names_of_another_lif_image(record: dict, row: dict) -> bool:
     """True when a .lif holds several images of this name of which liffile finds fewer (lif_entry -1, lmproc.catalog.probe_file), and
     the record has other channel names than the catalogue has now: they were those of the image that liffile keeps. The same when liffile
-    (2026.10.3 and later) now finds all of them (lif_images_of_name), and the record is one of 1.4.0 or earlier, made with a liffile that did not."""
+    (2026.10.3 and later) now finds all of them (lif_images_of_name), and the record is one of 1.4.0 or earlier, made with a liffile that did not.
+    Or the image had no names of its own at all, because its name in the .lif holds a letter beyond Latin-1."""
     def number(column):
         try:
             return float(row.get(column))
         except (TypeError, ValueError):           # no .lif, or a catalogue without this column
             return float("nan")
-    if number("lif_entry") != -1 and not (number("lif_images_of_name") > 1 and version_of_record(record) < (1, 4, 1)):
-        return False
     now = row.get("channels") or "[]"
     now = json.loads(now) if isinstance(now, str) else now
+    # its entry in the file was not found by its name, and now it is (known issue 439)
+    if any("lif-xml-mismatch" in str(c.get("rule")) for c in record.get("channels") or []) and not any("lif-xml-mismatch" in str(c.get("rule")) for c in now):
+        return True
+    if number("lif_entry") != -1 and not (number("lif_images_of_name") > 1 and version_of_record(record) < (1, 4, 1)):
+        return False
     return [c.get("name") or "" for c in record.get("channels") or []] != [c.get("name") or "" for c in now]
 
 
@@ -1510,8 +1514,9 @@ RESUME_PROJECTION = "the projection (proj.npz) is not the file that was written 
 RESUME_CUT_AT_ZERO = "its projection was made by version 1.4.0 or earlier, which showed negative grey values as 0 (known issue 137)"
 RESUME_COLOUR_CHANNELS = "its projection was made by version 1.4.0 or earlier, which laid all colour channels of an image over one another (known issue 171)"
 RESUME_IN_DOUBT = "version 1.4.0 or earlier did not compare its pixels with the second decoder, and they can be wrong (known issues 159, 160, 176 and 196)"
-RESUME_OTHER_NAMES = ("version 1.4.0 or earlier gave it the channel names of another image that has the same name in the .lif "
-                      "(known issue 166)")
+RESUME_OTHER_NAMES = ("an earlier version gave it the channel names of another image that has the same name in the .lif "
+                      "(known issue 166), or none from the file, because it did not find the image there (known issue 439, mostly a letter beyond Latin-1 in its "
+                      "name; in 1.1.0 and earlier also the tiles of a tile scan)")
 RESUME_LATE_DATE = ("version 1.4.0 or earlier gave it a time of acquisition that is 5 hours later than the time in the .lsm, or one where the .lsm has none "
                     "(known issue 164); in a time series the time between two time points, and in a line scan the size in Y, can be wrong, too (known "
                     "issues 152 and 148)")

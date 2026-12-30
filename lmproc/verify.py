@@ -773,7 +773,7 @@ def lif_series_occurrence(src, series: int) -> tuple:
 
 
 def lif_image_for_series(images: list, info: dict, uid: str | None = None, occurrence: int = 0,
-                         n_series: int | None = None, spelling=None) -> tuple:
+                         n_series: int | None = None) -> tuple:
     """(image, how, reason): the liffile image that holds a Bio-Formats series of a .lif.
 
     By its LAS X UniqueID when `uid` is given and exactly one image carries it (how "uuid"); else by the
@@ -785,7 +785,7 @@ def lif_image_for_series(images: list, info: dict, uid: str | None = None, occur
     the tiles (up to 1.2.0 every image took one occurrence, so the second tile was paired with the later
     image: KNOWN_ISSUES 32). `n_series`: the number of series of the file with that name
     (lif_series_occurrence); when given and the tile counts do not add up to it, every image takes one
-    occurrence. `spelling`: a function that gives the path of an image as `info` spells it (naming.as_bioformats_spells).
+    occurrence.
     (None, "none", reason) when neither finds an image."""
     from . import naming as nm
     if isinstance(uid, str) and uid.strip():
@@ -793,13 +793,10 @@ def lif_image_for_series(images: list, info: dict, uid: str | None = None, occur
         if len(by_uid) == 1:
             return by_uid[0], "uuid", ""
     paths = [getattr(im, "path", None) for im in images]
-    if spelling is not None:
-        paths = [spelling(p) for p in paths]
     hit = nm.resolve_image(paths, info.get("name"), occurrence, [lif_tiles(im) for im in images], n_series)
     if hit is not None:
         return images[hit[0]], "name+occurrence", ""
-    key = nm.name_key(info.get("name"))
-    n = sum(1 for p in paths if nm.name_key(p) == key)
+    n = len(nm.images_named(paths, info.get("name")))
     return None, "none", (f"no liffile image with UniqueID {uid!r}, and {n} image(s) with the path "
                           f"{info.get('name')!r}: none belongs to occurrence {int(occurrence) + 1} of that name")
 
@@ -968,9 +965,6 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
         images = list(lf.images)
         paths = [getattr(x, "path", None) for x in images]
         im, how, why = lif_image_for_series(images, info, uid, occurrence, n_series)
-        if im is None:                            # a name that Bio-Formats spells otherwise than the file (known issue 5)
-            paths = [nm.as_bioformats_spells(p) for p in paths]
-            im, how, why = lif_image_for_series(images, info, uid, occurrence, n_series, spelling=nm.as_bioformats_spells)
         rec["match"] = how
         if im is None:
             return done(reason=why)
@@ -983,7 +977,7 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
             return done(reason="a FLIM (TCSPC histogram) image: liffile does not give it as the planes that "
                                "Bio-Formats gives")
         tiles = [lif_tiles(x) for x in images]
-        named = sum(n for p, n in zip(paths, tiles) if nm.name_key(p) == nm.name_key(info.get("name")))
+        named = sum(tiles[i] for i in nm.images_named(paths, info.get("name")))
         if n_series is not None and 0 < named != int(n_series):    # liffile keeps one of two images of the same path
             return done(reason=f"Bio-Formats gives {n_series} image(s) or tile(s) of the name {info.get('name')!r} and liffile "
                                f"{named}, so it is not known which of them belong together")

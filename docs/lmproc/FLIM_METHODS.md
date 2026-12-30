@@ -191,10 +191,14 @@ AICc = AIC + 2k(k + 1)/(n − k − 1) and BIC = k ln n + 2·NLL are reported fo
 `fit.irf_models` × `fit.models` × the satellite options above. A candidate is *valid* if it converged; no τ, σ or τ_IRF
 lies within `fit.bound_rtol` (relative) of a bound (an EMG fit whose τ_IRF runs to its lower bound has collapsed to the
 nested Gaussian model and is reported invalid, `at bound: tauirf_ns`); for two or more components every
-αᵢ/SE(αᵢ) ≥ `fit.min_amplitude_z`; and every ratio τᵢ₊₁/τᵢ ≥ `fit.min_tau_ratio`. Among valid candidates ordered by the
+αᵢ/SE(αᵢ) ≥ `fit.min_amplitude_z`, where a standard error that cannot be calculated does not pass (after 1.4.2, known issue 437); and every ratio τᵢ₊₁/τᵢ ≥ `fit.min_tau_ratio`. Among valid candidates ordered by the
 number of free parameters k, a candidate with more parameters replaces the current choice only if it lowers the
 criterion by at least `fit.delta_criterion_min`; candidates with equal k compete on the criterion alone. The reported
-model uses `fit.criterion` (AIC); the BIC choice is reported alongside (`selected_bic`). Fits with fewer than
+model uses `fit.criterion` (AIC); the BIC choice is reported alongside (`selected_bic`). When a candidate that is not valid
+has a criterion lower than that of the selected one by `fit.delta_criterion_min` or more, the decay holds more than the
+selected model says, and its lifetimes can be far off although χ²_red is near 1: `selection_reason`, the caption and a
+`WARNING` of `run.log` name that candidate, its τ_amp and τ_int, and why it is not valid (after 1.4.2, known issue 438).
+The quality stays as it is. Fits with fewer than
 `fit.min_photons` photons or χ²_red outside `fit.chi2_red_range` are flagged **poor** in the CSV and the figure; they
 are reported, not hidden.
 
@@ -263,6 +267,27 @@ modification time), the parameters, the software versions and the git tree id of
 5. Dead time and pile-up of several photons per pulse are not modelled (LAS X stores photons-per-pulse histograms,
    which can be checked).
 6. The module reads Leica LAS X FLIM data only.
+
+### What the default fit finds in made-up decays
+
+20 decays for each row, made without lmproc: 128 bins, 12.5 ns, Poisson noise, 50,000 photons for one and two lifetimes and 500,000 for three, a small background. They were fitted with the default
+settings. The IRF of the decays is a Gaussian (σ = 0.06 ns), the same with an exponential tail (0.15 ns), or none of the models of the fit: the Gaussian with 5 % of its light in a second peak 0.6 ns later.
+The columns give the fits with the quality `ok`, and of these the error of the lifetimes (median and range) and how often τ ± 1.96 SE holds the true value.
+
+| Lifetimes (ns), share of the photons | IRF | `ok` | right number of lifetimes | error of τ_amp | held | error of τ_int | held |
+|---|---|---|---|---|---|---|---|
+| 2.0 | Gaussian | 19 | 20 | −0.2 % (−1.4 to 0.9) | 18 | the same | 18 |
+| 2.0 | with a tail | 19 | 20 | −0.2 % (−1.6 to 0.9) | 18 | the same | 18 |
+| 2.0 | second peak | 19 | 20 | 1.7 % (−0.1 to 2.7) | 4 | the same | 4 |
+| 0.5 and 2.5, 40 and 60 % | Gaussian | 19 | 20 | −0.8 % (−2.9 to 2.2) | 18 | 0.0 % (−1.7 to 1.8) | 19 |
+| 0.5 and 2.5, 40 and 60 % | with a tail | 19 | 20 | 0.6 % (−6.2 to 5.6) | 19 | 0.6 % (−2.2 to 1.7) | 19 |
+| 0.5 and 2.5, 40 and 60 % | second peak | 19 | 20 | 10.2 % (7.3 to 11.9) | **0** | 2.6 % (0.7 to 4.4) | 14 |
+| 0.2, 1.0 and 3.5, 25, 35 and 40 % | Gaussian | 18 | 20 | −0.5 % (−1.4 to 1.2) | 18 | −0.1 % (−3.2 to 0.7) | 17 |
+| 0.2, 1.0 and 3.5, 25, 35 and 40 % | with a tail | 12 | 20 | 3.3 % (−11.8 to 16.0) | 10 | −0.2 % (−1.6 to 1.5) | 11 |
+| 0.2, 1.0 and 3.5, 25, 35 and 40 % | second peak | 0 | 20 | | | | |
+
+So the lifetimes and their errors are right when the real IRF has the shape that the fit assumes. When it has not, a fit can be `ok` although τ_amp is 10 % off, far outside its standard error: the error counts the
+noise and not the shape of the IRF. τ_int suffers less. Compare images of one instrument and setting with each other, and quote an absolute lifetime only with a measured IRF or a reference dye.
 
 ## 7. Outputs
 

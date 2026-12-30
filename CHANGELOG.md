@@ -59,6 +59,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).
 - SEmProc `catalog`, `report`: micrographs taken with the tilt correction of the microscope are named, because one pixel size does not hold for X and Y then (known issue 372; UPGRADING, entry 252).
+- LmProc: a `.lif` image whose name holds a letter beyond Latin-1 (a typographic apostrophe, a Greek letter) has the channel names, colours, spectral windows and lifetimes that the file states; its channels were grey and without names (known issue 439, UPGRADING entry 310). Tests in `tests/lmproc/test_lif_channels.py`.
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).
@@ -227,6 +228,8 @@ to 64, and from 170.
 - `lmproc.qc consolidate` names the references without recorded laser lines; they were left out, and the text could say `all references` (known issue 434, UPGRADING entry 306). Test in `tests/lmproc/qc/test_rules.py`.
 - LmProc `analyse`: an emission profile is not called comparable any more when the file does not state the excitation, or neither gain nor exposure time (known issue 435, UPGRADING entry 307). Test in `tests/lmproc/test_analysis.py`.
 - `lmproc.qc flim-flags`: the pulse-resolved fit does not fail any more when `fit_window_ns` is set and LAS X stored a fit (known issue 432, UPGRADING entry 308). Test in `tests/lmproc/qc/test_failure_review_flim.py`.
+- FLIM: a fit of two or three lifetimes whose amplitudes have no standard error is not valid any more (known issue 437, UPGRADING entry 309). Test in `tests/lmproc/test_flim.py`.
+- FLIM: a `WARNING` names a decay for which a model that the validity rules refuse fits clearly better than the selected one (known issue 438, UPGRADING entry 309). Tests: `tests/lmproc/test_flim.py`, `tests/lmproc/test_published_promises_analysis.py`.
 
 ## 1.4.2 - unreleased
 

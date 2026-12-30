@@ -48,7 +48,7 @@ class Case(unittest.TestCase):
 
     def link(self, target, path):
         try:
-            os.symlink(target, path, target_is_directory=True)
+            os.symlink(target, path, target_is_directory=not os.path.isfile(target))     # Windows has two kinds of link
         except (OSError, NotImplementedError):
             self.skipTest("this system lets the user make no link")
 

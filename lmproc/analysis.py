@@ -1865,7 +1865,7 @@ def flim_images_of(lif_path: str, name: str, occurrence: int = 0) -> list:
         paths = [im.path for im in images]
         hit = nm.resolve_image(paths, name, occurrence)
         if hit is None:
-            n_same = sum(1 for p in paths if nm.name_key(p) == nm.name_key(name))
+            n_same = len(nm.images_named(paths, name))
             raise nm.NotFound(nm.not_found_reason(name, occurrence, n_same, os.path.basename(lif_path)))
         me = images[hit[0]]
         parents = xml_image_parents(images, getattr(lf, "xml_element", None))
@@ -1938,6 +1938,8 @@ def run_flim_hook(row, out_dir, base, acfg, um_per_px, occurrence=0, log=print, 
                     skipped.append(dict(series=base, kind=r.get("kind", "flim"), channel=r.get("channel", ""),
                                         reason=str(r["skipped"])[:400], flim_image=p))
                 elif isinstance(r, dict):
+                    if r.get("warning"):
+                        log(f"WARNING analyse {base}: {r['warning']} (known issue 438)")
                     idx.append(dict(series=base, file=r.get("file", ""), kind=r.get("kind", "flim"),
                                     channel=r.get("channel", ""), scale_bar_um=r.get("scale_bar_um", ""),
                                     notes=r.get("notes", f"FLIM image {p}")))
