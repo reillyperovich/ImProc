@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 220, 230 to 249 and 300 to 326 and 460 to 465) and, for SEmProc and
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 220, 230 to 249 and 300 to 319, 340 to 346 and 460 to 465) and, for SEmProc and
   vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 209, 250 to 299 and 320 to 339). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169, 210 and 211). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
@@ -790,13 +790,13 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 317 | LmProc `catalog` | [A copy with other channels is named](#317-a-copy-with-other-channels-is-named) |  |  | a new `WARNING`; more text in `reason` of `duplicates.csv` and in `duplicate_check` |
 | 318 | LmProc `analyse` (FLIM) | [Photon exports that cannot be read, and decays without a valid model](#318-photon-exports-that-cannot-be-read-and-decays-without-a-valid-model) |  |  | new `WARNING`s; other words in the figure, the caption and `selection_reason` for a decay without a valid model; an export with one bin more than the laser period is read |
 | 319 | LmProc `catalog`, `report` | [Images filed under the name of another folder are in the table of dates](#319-images-filed-under-the-name-of-another-folder-are-in-the-table-of-dates) |  |  | new rows and the column `filed_under` in `folder_date_issues.csv` |
-| 320 | LmProc `catalog`, `report` | [A converted copy is known by its content](#320-a-converted-copy-is-known-by-its-content) |  |  | `converted_copy` is empty where only the name was equal; a new `WARNING` |
-| 321 | LmProc `analyse` | [The excitation lines of a `.czi` are those of the light](#321-the-excitation-lines-of-a-czi-are-those-of-the-light) |  |  | other excitation lines and values for `.czi`, or none; a new column `vendor_excitation_nm` |
-| 322 | LmProc `analyse` (FLIM) | [Standard errors of decays without background](#322-standard-errors-of-decays-without-background) |  |  | larger `_se` and `_se_sys` where the fitted background is near 0; some models that were refused are valid |
-| 323 | LmProc `analyse` (FLIM) | [The phasor with a fit window](#323-the-phasor-with-a-fit-window) |  |  | with `fit_window_ns` only: other phasors and apparent lifetimes |
-| 324 | LmProc `analyse` | [Empty saturation cells for decimal images](#324-empty-saturation-cells-for-decimal-images) |  |  | `saturated_n` and `saturated_fraction` empty in place of 0, only without a saturation value |
-| 325 | LmProc `catalog` | [The rule of a dye that the table does not know](#325-the-rule-of-a-dye-that-the-table-does-not-know) |  |  | other text in `rule` |
-| 326 | LmProc `get_bioformats` | [No Bio-Formats file inside the clone](#326-no-bio-formats-file-inside-the-clone) | 2 for `--to <folder in the clone>` |  |  |
+| 340 | LmProc `catalog`, `report` | [A converted copy is known by its content](#340-a-converted-copy-is-known-by-its-content) |  |  | `converted_copy` is empty where only the name was equal; a new `WARNING` |
+| 341 | LmProc `analyse` | [The excitation lines of a `.czi` are those of the light](#341-the-excitation-lines-of-a-czi-are-those-of-the-light) |  |  | other excitation lines and values for `.czi`, or none; a new column `vendor_excitation_nm` |
+| 342 | LmProc `analyse` (FLIM) | [Standard errors of decays without background](#342-standard-errors-of-decays-without-background) |  |  | larger `_se` and `_se_sys` where the fitted background is near 0; some models that were refused are valid |
+| 343 | LmProc `analyse` (FLIM) | [The phasor with a fit window](#343-the-phasor-with-a-fit-window) |  |  | with `fit_window_ns` only: other phasors and apparent lifetimes |
+| 344 | LmProc `analyse` | [Empty saturation cells for decimal images](#344-empty-saturation-cells-for-decimal-images) |  |  | `saturated_n` and `saturated_fraction` empty in place of 0, only without a saturation value |
+| 345 | LmProc `catalog` | [The rule of a dye that the table does not know](#345-the-rule-of-a-dye-that-the-table-does-not-know) |  |  | other text in `rule` |
+| 346 | LmProc `get_bioformats` | [No Bio-Formats file inside the clone](#346-no-bio-formats-file-inside-the-clone) | 2 for `--to <folder in the clone>` |  |  |
 | 460 | `lmproc.qc consolidate`, `validate` | [A visual score of an unknown item is refused](#460-a-visual-score-of-an-unknown-item-is-refused) | 0 → 1 for such a score |  | no lost scores |
 | 461 | `lmproc.qc` | [Flags that are older than tables 03 and 04 are refused](#461-flags-that-are-older-than-tables-03-and-04-are-refused) | 0 → 1 when a cell that decides a flag has changed | new: `inputs_of_flags.csv` in `intensity/` and `flim/` | the same flags |
 | 462 | `lmproc.qc avg-build` | [The lifetime baseline of a document is that of the flags](#462-the-lifetime-baseline-of-a-document-is-that-of-the-flags) |  |  | other `baseline` rows where a reference is not assessable |
@@ -1431,7 +1431,7 @@ folder holds a result; before, it ended with 1 and with 0 (known issue 472).
 
 **What to do.** As in entry 211. A script that takes the last column of this table by its place has to take it by its name.
 
-### 320. A converted copy is known by its content
+### 340. A converted copy is known by its content
 
 **What changed.** The column `converted_copy` of `missing_pixel_data.csv` and `catalog_files.csv` named any converted file of the same name (known issue 474). It names a file with the same content now.
 
@@ -1439,7 +1439,7 @@ folder holds a result; before, it ended with 1 and with 0 (known issue 472).
 
 **What to do.** Look for the pixels of these files where they were first saved. Do not rely on this column in tables of 1.4.2 and earlier.
 
-### 321. The excitation lines of a `.czi` are those of the light
+### 341. The excitation lines of a `.czi` are those of the light
 
 **What changed.** For a `.czi`, the excitation in `<base>__spectral_windows` was the best wavelength of the dye. It is that of the laser or the lamp now, as the file states it (known issue 475).
 
@@ -1447,7 +1447,7 @@ folder holds a result; before, it ended with 1 and with 0 (known issue 472).
 
 **What to do.** Figures of an earlier version stay until their image is analysed again: `--steps analyse --force`. Correct excitation wavelengths of `.czi` images that you took from them.
 
-### 322. Standard errors of decays without background
+### 342. Standard errors of decays without background
 
 **What changed.** The standard errors were wrong when the fitted background was near 0 and the decay had a million photons or more (known issue 443). The lifetimes and the other fitted values are the same.
 
@@ -1455,7 +1455,7 @@ folder holds a result; before, it ended with 1 and with 0 (known issue 472).
 
 **What to do.** Run `--steps analyse --force` for images whose lifetimes you quote with an error.
 
-### 323. The phasor with a fit window
+### 343. The phasor with a fit window
 
 **What changed.** With `flim.fit.fit_window_ns`, the phasor of the summed decay and the IRF for the phasors of the pixels are calculated from the whole decay, not from the window (known issue 444). Without this setting nothing changes.
 
@@ -1463,19 +1463,19 @@ folder holds a result; before, it ended with 1 and with 0 (known issue 472).
 
 **What to do.** Run `--steps analyse --force` if you use this setting.
 
-### 324. Empty saturation cells for decimal images
+### 344. Empty saturation cells for decimal images
 
 **What changed.** Without a saturation value, `saturated_n` and `saturated_fraction` in `<base>__intensity_stats.csv` are empty, not 0 (known issue 446). The side file of an intensity figure has one more key, `display_percentile_method`.
 
 **What to do.** Nothing for images of whole numbers. A script that adds up these columns has to expect empty cells.
 
-### 325. The rule of a dye that the table does not know
+### 345. The rule of a dye that the table does not know
 
 **What changed.** For a `.lif` channel with a dye that the table does not know, `rule` is `lif:LUT=red;dye not in the table: <dye>`, not `lif:LUT=red;no-dye` (known issue 447). `no-dye` stays for a channel without a dye.
 
 **What to do.** Nothing. Look at channels with the new rule: their colour comes from the LUT, not from the dye.
 
-### 326. No Bio-Formats file inside the clone
+### 346. No Bio-Formats file inside the clone
 
 **What changed.** `--to` refuses a folder inside the code repository (known issue 449).
 
