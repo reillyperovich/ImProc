@@ -238,10 +238,37 @@ class SecondDecodeLif(unittest.TestCase):
         other = rows.copy()
         other[5, 20] ^= 1
         self.assertEqual(compared(image(other))["status"], "MISMATCH")
-        for its in image(bits=16), image(planes=2), image(cut=4), image(tags=(1, 1, 2)), image(tags=(0, 0, 0)):          # all else stays with liffile
+        for its in image(planes=2), image(cut=4):                             # the block ends before the last pixel (known issue 450)
+            rec = compared(its)
+            self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False))
+            self.assertIn("of this image are not in the file", rec["reason"])
+        for its in image(bits=16), image(tags=(1, 1, 2)), image(tags=(0, 0, 0)):          # all else stays with liffile
             rec = compared(its)
             self.assertEqual(rec["status"], "not compared")
             self.assertIn("liffile cannot decode this image: ValueError: stride=21", rec["reason"])
+
+    def test_an_image_with_too_few_bytes_fails(self):
+        """The block of an image was shorter than its sizes need. Both readers went on into the next image of the file and agreed (known issue 450)."""
+        try:
+            import liffile
+        except ImportError:
+            self.skipTest("liffile is not installed")
+        from tests.lmproc import lif_files
+        r = np.random.default_rng(450)
+        pixels = [r.integers(a, a + 1000, (3, 16, 24)).astype("<u2") for a in (1000, 50000)]
+        with tempfile.TemporaryDirectory() as td:
+            for held in (2304, 2303, 768):
+                a, b = (lif_files.sequential(name, pixels=p) for name, p in zip("AB", pixels))
+                path = os.path.join(td, f"{held}.lif")
+                lif_files.write_lif(path, [(a[0], a[1], a[2][:held]), b])
+                with liffile.LifFile(path) as f:
+                    given = [np.asarray(f.images[0].frame(C=c)) for c in range(3)]                    # as Bio-Formats gives them, too
+                rec = V.second_decode_lif(path, {**info_of(size_c=3), "name": "A", "size_z": 1, "size_t": 1, "size_y": 16, "size_x": 24, "pixel_type": "uint16"},
+                                          [(0, c, 0) for c in range(3)], [sha(p) for p in given])
+                with self.subTest(held):
+                    self.assertEqual(rec["status"], "identical" if held == 2304 else "MISMATCH", rec)
+                    if held < 2304:
+                        self.assertIn(f"{2304 - held:,} bytes of this image are not in the file", rec["reason"])
 
     def test_other_sizes_fail_for_the_same_uniqueid_and_are_not_compared_for_a_name_match(self):
         wrong = self.data[:2]                                    # two Z planes instead of three

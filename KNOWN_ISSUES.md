@@ -1452,6 +1452,14 @@ Also in 1.4.0 and earlier.
 - Corrected: the last column is `out_folder`.
 - Up to 1.4.2: the same changes are in `enriched` of `meta/<image>.conversion.json`.
 
+#### 450. LmProc: the pixels of the next image in a `.lif` image whose block is too short
+
+Also in 1.4.0 and earlier. Found in a made-up file. None of 793 images of 114 public files is such a case.
+
+- A `.lif` holds the pixels of each image in one block. When the block is shorter than the sizes of the image need, Bio-Formats reads on in the next block, and so does the second reader. The rest of the image held pixels of the next image, and the image was `ok` and `identical`.
+- Corrected: `convert` compares the length of the block with the sizes that the file states. Such an image fails with `FAILED_VERIFICATION`, and the reason gives both numbers. The other images of the file are converted.
+- Up to 1.4.2: nothing in the output tells it. Such a file is damaged, or was written by a program that is not LAS X.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
