@@ -410,7 +410,7 @@ class OmeStack:
 # ---------------------------------------------------------------------------
 # exact statistics from integer histograms
 # ---------------------------------------------------------------------------
-COUNT_AT_ONCE = 1 << 24        # values counted at a time: np.bincount copies what it is given to 8 bytes per value
+COUNT_AT_ONCE = 1 << 22        # values counted at a time: np.bincount copies what it is given to 8 bytes per value
 
 
 def count_values(a: np.ndarray, lowest: int = 0) -> np.ndarray:

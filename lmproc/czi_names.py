@@ -90,13 +90,13 @@ def entries(f, directory: int):
 
 
 def holds_jpeg_xr(path: str) -> bool:
-    """Whether a .czi stores its pixels as JPEG XR, by the first blocks in its list: a damaged block of this kind can end Java, and Python with it (known issue 257)."""
+    """Whether a .czi stores a block of its pixels as JPEG XR, by the whole list of its blocks (one file can hold several ways of storing them): a damaged block of this kind can end Java, and Python with it (known issue 257)."""
     if not is_czi(path):
         return False
     try:
         with open(path, "rb") as f:
             directory = struct.unpack_from("<q", f.read(112), 32 + 48 + 4)[0]
-            return any(struct.unpack_from("<i", entry, 18)[0] == JPEG_XR for entry, *_ in itertools.islice(entries(f, directory), 100))
+            return any(struct.unpack_from("<i", entry, 18)[0] == JPEG_XR for entry, *_ in entries(f, directory))
     except (OSError, ValueError, struct.error):
         return False
 
