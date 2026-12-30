@@ -100,6 +100,7 @@ The numbers of the entries never change.
 | 337 | vEmProc `session-read`, `versions` | [The build number of a session has all its digits](#337-vemproc-the-build-number-of-a-session-has-all-its-digits) |  | | nothing |
 | 338 | vEmProc `morpho` | [The warnings count every object and every region](#338-vemproc-the-warnings-count-every-object-and-every-region) |  | | read the new lines |
 | 339 | vEmProc `traced`, `inventory`, `mrc`; shared | [Four small numbers and notes](#339-vemproc-four-small-numbers-and-notes) | one count of `traced`, one line of `inventory_summary.csv`, notes of `mrc` | | nothing |
+| 360 | SEmProc `catalog`, `report` | [File names exchanged after the conversion are named](#360-semproc-file-names-exchanged-after-the-conversion-are-named) | `report` ends with 1 when two micrographs exchanged their names after `convert` | | run all steps after you rename source files |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -775,6 +776,14 @@ Two notes were made complete (known issues 499 and 500). When the volumes that a
 **What you see.** The corrected count and line, and `an image stack by its ending: Z counts the images, its value is no distance` in `voxel_size_note`.
 
 **What to do.** Nothing. Run `traced` again if you quoted that count.
+
+### 360. SEmProc: file names exchanged after the conversion are named
+
+**What changed.** The identifier of a micrograph is made from its content, so it goes with the picture when the file gets another name. When files were renamed after a first run and the steps were repeated without `convert`, `catalog/micrographs.csv` had the new names and `convert/conversion.csv` kept the former ones, without a word (known issue 504). After an exchange, for example because WT.tif and KO.tif had been mixed up, each of the two pictures stood under the name of the other one in that table. The pictures, their pixel sizes and the other tables were right.
+
+**What you see.** `catalog: WARNING: convert/conversion.csv lists 2 micrograph(s) under a former file name ... Run all steps again`, and in `catalog/errors.csv` and `report/summary.md` the former and the present name of each. `report` ends with exit code 1 when the former name now belongs to another micrograph; a plain new name is a warning. A further copy of a file, while the former name still holds it, is neither.
+
+**What to do.** If you ever renamed source files and then repeated only some steps, run all steps again, and check lists that you made from `conversion.csv`.
 
 # From 1.4.2 to the version after it
 

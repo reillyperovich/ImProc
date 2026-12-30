@@ -187,6 +187,37 @@ class LeftOutOrLeftOver(Case):
         self.assertIn("analyse/image_quality.csv has a row of an earlier run for a picture that is not in catalog/micrographs.csv", self.text("report/summary.md"))
         self.assertEqual(self.steps("analyse,report")[0], 0)
 
+    def test_names_exchanged_after_the_conversion(self):
+        """Known issue 504: conversion.csv kept the former names, so that each of the two samples stood at the other's identifier."""
+        for i, name in enumerate(("WT", "KO", "third"), start=1):
+            synth.write_zeiss(self.src / f"{name}.tif", frame=synth.content(seed=i))
+        self.assertEqual(self.steps()[0], 0)
+        (self.src / "WT.tif").rename(self.src / "x")
+        (self.src / "KO.tif").rename(self.src / "WT.tif")
+        (self.src / "x").rename(self.src / "KO.tif")
+        for steps in ("catalog,report", "catalog,render,analyse,report", "report"):
+            with self.subTest(steps=steps):
+                code, text = self.steps(steps)
+                self.assertEqual(code, 1, text)
+                self.assertEqual("catalog: WARNING: convert/conversion.csv lists 2 micrograph(s) under a former file name" in text, "catalog" in steps, text)
+                self.assertEqual(self.text("report/summary.md").count("two samples can be exchanged in that table"), 4)      # of catalog and of report
+        code, text = self.steps()
+        self.assertEqual((code, "former" in text + self.text("report/summary.md")), (0, False), text)
+        names = {r["id"]: r["file"] for r in read_csv(self.work / "catalog" / "micrographs.csv")}
+        self.assertEqual({r["id"]: r["source_file"] for r in read_csv(self.work / "convert" / "conversion.csv")}, names)
+
+    def test_a_new_name_is_a_warning_and_a_further_copy_is_none(self):
+        synth.write_zeiss(self.src / "b" / "a.tif")
+        self.assertEqual(self.steps()[0], 0)
+        (self.src / "a").mkdir()
+        (self.src / "a" / "best.tif").write_bytes((self.src / "b" / "a.tif").read_bytes())      # sorts first, and the former name still holds the picture
+        code, text = self.steps("catalog,report")
+        self.assertEqual((code, "former" in text + self.text("report/summary.md")), (0, False), text)
+        (self.src / "b" / "a.tif").rename(self.src / "b" / "leaf 3.tif")
+        code, text = self.steps("catalog,report")
+        self.assertEqual(code, 0, text)
+        self.assertIn("under its former name", self.text("report/summary.md"))
+
     def test_the_data_bar_that_the_ome_tiff_names(self):
         synth.write_zeiss(self.src / "a.tif", frame=synth.add_smartsem_zone(synth.content(seed=4), 200, 40))
         self.assertEqual(self.steps(databar={"method": "none"})[0], 0)

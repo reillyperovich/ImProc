@@ -45,7 +45,7 @@ from pathlib import Path
 import numpy as np
 
 from emproc.sem import databar, drawn_scale, fields, hitachi, pictures, zeiss
-from emproc.sem.steps._common import Errors, catalogue_settings, read_frame, write_tables
+from emproc.sem.steps._common import Errors, catalogue_settings, former_names, optional_table, read_frame, write_tables
 from emproc.sem.tables import file_sha256, pixel_sha256
 from emproc.outputs import begin, file_key, finish, printable
 
@@ -686,6 +686,13 @@ def run(cfg) -> int:
         errors.add("", f"no micrograph was found among the {len(files)} file(s) of the source folders: a Zeiss TIFF has the tag "
                    "CZ_SEM, a Hitachi image a text file with [SemImageFile] beside it (column kind of files.csv)")
         print(f"catalog: FAILED: {errors.rows[-1]['message']}")
+    if "convert" not in getattr(cfg, "requested_steps", ()):        # it stays as it is, with the names of the conversion (known issue 504)
+        former = former_names(optional_table(cfg, "convert", "conversion.csv"), micro, files)
+        for row in former:
+            errors.add(row["file"], row["message"], "warning", id_=row["id"])     # convert can be the next command; report fails
+        if former:
+            print(f"catalog: WARNING: convert/conversion.csv lists {len(former)} micrograph(s) under a former file name (names in catalog/errors.csv). "
+                  f"Run all steps again: {fields.names_text(former)}")
     write_tables(errors, out_dir, [
         ("files.csv", [{k: f[k] for k in FILE_COLUMNS} for f in sorted(files, key=key)], FILE_COLUMNS),
         ("settings.csv", catalogue_settings(cfg), ["setting", "value"]),

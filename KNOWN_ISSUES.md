@@ -926,6 +926,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **499.** vEmProc `morpho`, up to 1.4.2: the warnings on cut and on small objects left out every class with more objects than `max_objects`, and the one on flat voxels left out regions beside a label image; the stated error for flat voxels was 22 to 28 % instead of 10 to 24 %, and the ratio of stored to decoded volumes of a single label was not given (UPGRADING, entry 338).
 - **500.** vEmProc `session-read` and `morpho`, up to 1.4.2: `z_first` and `z_last` of a region that was cropped in Dragonfly count from its own first slice, and nothing said so; such objects are named now (UPGRADING, entry 338).
 - **501.** vEmProc, up to 1.4.2: `traced` counted outlines that reach both ends of a slice as changed; `inventory` counted links as further files in the line "unique by name+size"; `mrc` had no note for some image stacks with the ending `.mrcs`; and `provenance --explain` did not name `step_status` (UPGRADING, entry 339).
+- **504.** SEmProc, up to 1.4.2: after source files had exchanged their names, a run without `convert` left the former names in `convert/conversion.csv`, so that two samples were exchanged in that table without a word (UPGRADING, entry 360).
 
 ## Fixed for the version after 1.4.2
 

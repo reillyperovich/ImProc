@@ -156,6 +156,26 @@ def other_text_file(c: dict, m: dict) -> bool:
     return bool(c.get("sidecar_sha256") and m.get("sidecar_sha256") and c["sidecar_sha256"] != m["sidecar_sha256"])
 
 
+def former_names(conv: list[dict] | None, micro, files: list[dict]) -> list[dict]:
+    """Rows of an error table for the micrographs that convert/conversion.csv lists under a name that the picture has no more, because files were
+    renamed, moved or exchanged after the conversion and convert was not run again. The identifier goes with the content, so the pictures are right;
+    but two files that had exchanged their names stood under each other's sample in that table (up to 1.4.2 without a word, known issue 504)."""
+    now, owner, out = {}, {f["file"]: f["id"] for f in files if f.get("id")}, []
+    for f in files:
+        now.setdefault(f.get("id"), set()).add(f["file"])
+    by_id = {m["id"]: m for m in micro}
+    for c in conv or []:
+        m, was = by_id.get(c["id"]), c.get("source_file")
+        if not m or not was or c["status"] != "ok" or was in now.get(c["id"], ()):
+            continue
+        taken = owner.get(was)
+        out.append({"severity": "error" if taken else "warning", "id": m["id"], "file": m["file"], "message":
+                    f"convert/conversion.csv lists this micrograph under its former name {was}"
+                    + (f", which is now the name of another one ({taken}): two samples can be exchanged in that table" if taken else "")
+                    + ". Run all steps again"})
+    return out
+
+
 def warn_replaced_sources(cfg, errors, conv: list[dict], micro: dict[str, dict]) -> None:
     """For a step that runs without convert: name the converted images whose source file is another one now, because what the step makes shows
     the former image. A source that cannot be read (a drive that is not connected) is no fault: one line. Since 1.5."""

@@ -38,7 +38,7 @@ from emproc.outputs import unfinished
 from emproc.sem import __version__
 from emproc.sem.config import REPO_ROOT
 from emproc.sem.fields import split_basis, tilt_correction_text
-from emproc.sem.steps._common import need_table, optional_table, other_text_file, same_size
+from emproc.sem.steps._common import former_names, need_table, optional_table, other_text_file, same_size
 from emproc.sem.tables import num, write_csv
 
 VENDOR_NAME = {"zeiss": "Zeiss SmartSEM", "hitachi": "Hitachi"}
@@ -398,7 +398,7 @@ def run(cfg) -> int:
     conv_by = {c["id"]: c for c in conv or []}
     stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"), qual)
     missed = left_out(micro, conv, disp, qual)
-    stale += missed + other_run(micro, conv, disp, qual)
+    stale += missed + other_run(micro, conv, disp, qual) + former_names(conv, micro, files)
     cut = [s for s in ("convert", "render", "analyse") if unfinished(cfg.work_dir / s, s)]     # since 1.5; without catalog there is no report
     said = {s for s, why in getattr(cfg, "failed_steps", []) if why}              # of this run: named below with the error
     tables["report"] = stale + [{"severity": "warning", "id": "", "file": s, "message": f"the last run of the step {s} did not finish: its tables and "
@@ -520,4 +520,4 @@ def run(cfg) -> int:
     print(f"report: {len(micro)} micrographs, {len(groups)} folder paragraph(s)")
     for r in tables["report"]:
         print(f"report: error: {r['file'] or r['id']}: {r['message']}")
-    return 1 if stale else 0
+    return 1 if any(r["severity"] == "error" for r in stale) else 0
