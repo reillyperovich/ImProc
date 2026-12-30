@@ -39,6 +39,7 @@ The numbers of the entries never change.
 | 206 | SEmProc `catalog` | [No date where a Hitachi microscope writes the day first](#206-semproc-no-date-where-a-hitachi-microscope-writes-the-day-first) | | `date` of such pictures; reason `ambiguous:Date` in `missing_fields.csv` | none |
 | 207 | SEmProc `catalog`, `report` | [Beam deceleration of a Hitachi microscope is named](#207-semproc-beam-deceleration-of-a-hitachi-microscope-is-named) | | reasons in `missing_fields.csv` for `landing_energy_kv` | none |
 | 208 | SEmProc `catalog`, `report` | [Tilt compensation of a Hitachi microscope is named](#208-semproc-tilt-compensation-of-a-hitachi-microscope-is-named) | | `tilt_correction` of newer Hitachi models: `false` in the place of blank | none |
+| 209 | vEmProc and SEmProc, `python -m improc verify` | [`improc verify` names steps that did not end well](#209-vemproc-improc-verify-names-steps-that-did-not-end-well) | | 0 → 1 for `python -m improc verify` when a step did not end well | read the messages of the step, and run it again |
 | 250 | vEmProc, steps that read a Dragonfly session | [Objects of one grid with different voxel sizes are named](#250-vemproc-objects-of-one-grid-with-different-voxel-sizes-are-named) | | | a `WARNING`, and a row in the table of checks |
 | 251 | vEmProc `mrc`, `truez` | [8-bit volumes with a minimum below 0 are read as signed](#251-vemproc-8-bit-volumes-with-a-minimum-below-0-are-read-as-signed) | | | `voxel_mode`; the noise of such a volume in `truez` |
 | 252 | SEmProc `catalog`, `report` | [micrographs taken with tilt correction are named](#252-semproc-micrographs-taken-with-tilt-correction-are-named) | | | two more columns in `micrographs.csv`; a `WARNING`; the methods text |
@@ -237,6 +238,14 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 **What you see.** For example `TiltCompensation=45: by its name, the scan in Y was compensated for the tilt of the specimen, as Zeiss microscopes can do. What the number means is not known. Do not rely on the scale in Y before you have checked it`; `tilt_correction` stays blank, with the reason `ambiguous:TiltCompensation`. The public text files of the SU3800, SU8200, SU8600 and TM4000 all say 0: `tilt_correction` is `false` for them, and the methods text no longer adds "unless the microscope corrected the tilt".
 
 **What to do.** For a picture with this warning, compare a known length in Y with the picture before you measure in Y.
+
+### 209. vEmProc: `improc verify` names steps that did not end well
+
+**What changed.** `python -m improc verify` compares files with their manifest. The files of a step that failed match, because the manifest lists what the step left, so the last line was `OK` and the exit code 0 (known issue 429). The command now reads `step_status` (entry 192) and the mark of a step that did not finish.
+
+**What you see.** One line per step, for example `STEP     FAILED       mrc`, and at the end `the files match their manifests, but NOT EVERY STEP ENDED WELL`; exit code 1. A SEmProc run with one micrograph that cannot be read counts, too: its step ended as `FAILED`. Folders of earlier versions and of LmProc have no `step_status` and give the same result as before.
+
+**What to do.** Run the step again after you have removed the cause. A script that takes exit code 1 of `verify` for damaged files should look at the last line: `DIFFERENCES FOUND` stands there only when files differ or are missing.
 
 ### 250. vEmProc: objects of one grid with different voxel sizes are named
 

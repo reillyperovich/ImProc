@@ -39,8 +39,9 @@ Exit code
     Every command: 2 for a value of IMPROC_IDENTICAL_BYTES other than 1, 0 or empty (nothing is done).
     provenance, templates: 0 done; 1 reset not confirmed; 2 wrong command line or a template copy refused
     (nothing written).
-    verify: 0 every listed file of class "data" matches and no listed file is missing; 1 a data file differs
-    or a listed file is missing; 2 wrong command line, no manifest found, or a manifest (current or, for a
+    verify: 0 every listed file of class "data" matches and no listed file is missing; 1 a data file differs,
+    a listed file is missing, or (since 1.5) a step of vEmProc or SEmProc did not end well, as the manifests or its
+    mark say, although the files match; 2 wrong command line, no manifest found, or a manifest (current or, for a
     folder, superseded) that cannot be read or lists no file.
     A file of class "run-record" (a log, a file with a clock time; docs/PROVENANCE.md) that differs is
     printed with its class and does not change the exit code. A folder: a line NOT CHECKED gives the number of
@@ -403,11 +404,56 @@ def as_last_written(folder: Path) -> set:
     return {key for key, said in found.items() if said == {"same"}}
 
 
+_STEP_WORDS = {"FAILED": "the step, or one of the files that it read, ended with an error: outputs can be missing, cut short or of an earlier run",
+               "NOT VERIFIED": "it compared nothing, so its files prove nothing",
+               "NOT RUN": "an earlier step had failed: its files, if there are any, are of an earlier run",
+               "NOT FINISHED": "it was stopped, ended with an error or goes on: its files can be missing, cut short or of an earlier run"}
+
+
+def steps_not_ok(current: list[Path], superseded: list[Path], marks=()) -> list:
+    """[(folder, step, word)] of the steps that did not end well (since 1.5), sorted. The hashes of such a step match: they were taken from what it
+    left. A manifest without "step_status" (LmProc, and every version before 1.5) says nothing about it.
+
+    SEmProc has one manifest for all steps, {step: word}: the newest run that names a step decides. vEmProc has one per step, a word: the
+    current manifest decides, and an earlier one that did not end with ok counts as long as files are there that no newer manifest lists, for
+    example those of another session. marks: (folder, step) of the steps that began and did not finish; such a step may have written no
+    manifest at all."""
+    read = []
+    for m in [*current, *superseded]:
+        doc = pv.manifest_entries(m)[0]
+        created, stamp = _superseded_times(m, doc)
+        # two runs within one second: the time of the file decides, as in earlier_entries
+        read.append((m in current, created or stamp or _EARLIEST, stamp or _EARLIEST, os.stat(pv.long_path(m)).st_mtime_ns, m.as_posix(), m, doc))
+    words, still = {}, None
+    for is_current, *_when, m, doc in sorted(read, key=lambda r: r[:5]):
+        base, status = pv.manifest_base(m), doc.get("step_status")
+        if isinstance(status, dict):
+            words.update({(base, step): word for step, word in status.items()})
+        elif isinstance(status, str):
+            if not is_current and status != "ok":
+                if still is None:                      # read once, and only when it is needed
+                    still = earlier_entries(current, superseded)
+                if not still.get(m):
+                    continue
+                words[base, base.name] = status
+            elif is_current and (status != "ok" or (base, base.name) not in words):
+                words[base, base.name] = status
+        elif not doc.get("stopped"):                   # a later run of an older version made the step again: it says nothing
+            record = doc.get("record")
+            for step in [base.name, *str(record.get("step") if isinstance(record, dict) else "").split(",")]:
+                words.pop((base, step), None)
+    bad = {k: w for k, w in words.items() if w != "ok"}
+    for folder, step in marks:                         # of vEmProc and of SEmProc: said once, with the word of the manifest
+        if (folder, folder.name) not in bad and (folder.parent, step) not in bad:
+            bad[folder, step] = "NOT FINISHED"
+    return sorted((folder, step, str(word)) for (folder, step), word in bad.items())
+
+
 def verify(args) -> int:
     """`python -m improc verify`: 0 all files match (but for run.log, source_hashes.csv and run_config.used.yaml, which a
     later command may change: improc.provenance.RUN_RECORDS_REWRITTEN) and none is missing; 1 a difference; 2 nothing to check
-    (no manifest, or a manifest that lists no file) or an unreadable manifest. One line per file that differs,
-    then a summary. Paths are printed relative to the folder given (or to the manifest's folder), so the output
+    (no manifest, or a manifest that lists no file) or an unreadable manifest. One line per file that differs and per step
+    that did not end well (steps_not_ok; 1 too), then a summary. Paths are printed relative to the folder given (or to the manifest's folder), so the output
     can be shared without the account name.
 
     A folder without --include-superseded: every current manifest is checked in full, and a file that only
@@ -512,11 +558,11 @@ def verify(args) -> int:
     if not counts["files"]:                        # manifests of runs that only moved files: nothing was checked
         print("python -m improc verify: the manifest(s) list no file: nothing to check", file=sys.stderr)
         return 2
-    alone = []
+    alone, marks, every = [], [], manifests
     if os.path.isdir(pv.long_path(str(target))):   # no manifest, nothing to compare with: said, and no difference
         notes: list = []
         every = find_manifests(target, True)[0]
-        alone = pv.files_in_no_manifest(target, every, notes)
+        alone = pv.files_in_no_manifest(target, every, notes, marks)
         for folder in notes:
             print(f"NOTE: a run in {display_path(folder)} was stopped, or goes on. Until the same steps have run again there, to "
                   "their end, files that it made again can be given above as CHANGED or MISSING")
@@ -533,6 +579,11 @@ def verify(args) -> int:
                   + (", ..." if len(alone) > 3 else "") + " (made by a run that was stopped or by a tool that writes no "
                   "manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one; or the "
                   "folder _superseded/ is not there, which holds the manifests of earlier runs)")
+    current = [m for m in every if "_superseded" not in m.relative_to(shown_base).parts] or every
+    steps = steps_not_ok(current, [m for m in every if m not in current], marks)
+    for folder, step, word in steps:
+        where = folder.relative_to(shown_base).as_posix() if folder.is_relative_to(shown_base) else folder.name
+        print(f"  STEP     {word:<12s} {step}  (in {where}/: {_STEP_WORDS.get(word, 'it did not end with ok')}. Read its messages, and run it again)")
     bad = counts["data_bad"] + counts["record_bad"] + counts["missing"]
     print(f"verify: {len(manifests) + len(earlier)} manifest(s), {counts['files']} files; "
           f"{counts['data_bad']} data file(s) changed, "
@@ -540,8 +591,9 @@ def verify(args) -> int:
           f"{counts['missing']} missing; {counts['record_changed']} run-record file(s) changed (not counted)"
           + (f"; {counts['earlier']} file(s) checked against an earlier run's manifest" if counts["earlier"] else "")
           + (f"; {left_out} superseded manifest(s) not checked (--include-superseded)" if left_out else "")
-          + (": DIFFERENCES FOUND" if bad else f": OK for the files checked; {len(alone)} file(s) NOT CHECKED" if alone else ": OK"))
-    return 1 if bad else 0
+          + (f"; {len(steps)} step(s) did not end well" if steps else "")
+          + (": DIFFERENCES FOUND" if bad else ": the files match their manifests, but NOT EVERY STEP ENDED WELL" if steps else f": OK for the files checked; {len(alone)} file(s) NOT CHECKED" if alone else ": OK"))
+    return 1 if bad or steps else 0
 
 
 def main(argv: list[str] | None = None) -> int:

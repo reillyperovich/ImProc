@@ -1117,11 +1117,11 @@ def _add_notes(root, entries: list, setting: dict) -> None:
         mine["waiting"].clear()
 
 
-def _notes_in(folder) -> list:
+def _notes_in(folder, ending=".jsonl") -> list:
     """The names of the files with notes in the folder `_unfinished/` of an output folder."""
     try:
         return sorted(e.name for e in os.scandir(long_path(os.path.join(folder, NOTES_DIR)))
-                      if e.name.endswith(".jsonl") and e.is_file())
+                      if e.name.endswith(ending) and e.is_file())
     except OSError:
         return []
 
@@ -1495,11 +1495,12 @@ def manifests_below(folder, strict: bool = False) -> list[Path]:
     return sorted(found)
 
 
-def files_in_no_manifest(folder, manifests, notes=None) -> list[Path]:
+def files_in_no_manifest(folder, manifests, notes=None, marks=None) -> list[Path]:
     """The files below `folder` that none of these manifests lists: what a run made that was stopped, or what somebody put
     there. Not looked at: manifests, the folders SKIP_DIRS and temporary files, which no manifest lists, and the files that
     Windows and macOS put into a folder to show it. None for a folder inside `_superseded/`. notes: a list that gets the
-    folders in which a run left notes (note_finished)."""
+    folders in which a run left notes (note_finished). marks: a list that gets (folder, step) of each step of vEmProc or SEmProc that
+    began there and did not finish (emproc.outputs.begin; since 1.5)."""
     def key(f):
         return os.path.normcase(os.path.abspath(f))
     listed = {key(os.path.join(manifest_base(m), e["path"])) for m in manifests for e in manifest_entries(m)[1]}
@@ -1515,8 +1516,11 @@ def files_in_no_manifest(folder, manifests, notes=None) -> list[Path]:
                 if e.is_dir(follow_symlinks=False):
                     if e.name not in SKIP_DIRS:
                         todo.append(p)
-                    elif e.name == NOTES_DIR and notes is not None and _notes_in(here):
-                        notes.append(Path(here))
+                    elif e.name == NOTES_DIR:
+                        if notes is not None and _notes_in(here):
+                            notes.append(Path(here))
+                        if marks is not None:
+                            marks += [(Path(here), name[:-len(".txt")]) for name in _notes_in(here, ".txt")]
                 elif not (_skipped((e.name,)) or e.name.lower() in SYSTEM_FILES or key(p) in listed) and e.is_file():
                     out.append(Path(p))
     return sorted(out)

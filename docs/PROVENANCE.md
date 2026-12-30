@@ -126,7 +126,8 @@ run), and finished files of an earlier run that no manifest lists (`from_earlier
 
 * `path` is relative to the folder holding the manifest, with `/` separators. No absolute path is written.
 * `step_status` (since 1.5; vEmProc and SEmProc) says how the steps of the run ended: `ok`, `FAILED`, `NOT VERIFIED` or `NOT RUN`; for
-  vEmProc, whose steps have a manifest each, one word, for SEmProc one per step. The files of a step that `FAILED` match the manifest all the same.
+  vEmProc, whose steps have a manifest each, one word, for SEmProc one per step. The files of a step that `FAILED` match the manifest all the same;
+  `python -m improc verify` therefore names each step that did not end with `ok`, and its exit code is 1.
 * `moved_aside` (since 1.4.0) lists the files that the run moved to a `_superseded/` folder, with their earlier and their
   new place: what it wrote again, and what LmProc `render` and `analyse` and (since 1.5) SEmProc `convert`, `render` and `analyse` did not make again; also what an earlier run
   moved that was stopped before it wrote its manifest, when the very file that the last manifest lists (size and SHA-256)
@@ -339,8 +340,19 @@ Windows and macOS put into a folder (`Thumbs.db`, `desktop.ini`, `.DS_Store`) ar
 NOT CHECKED: 8 file(s) that no manifest below this folder lists: 2030_01_01_Ab_test/meta/a.conversion.json, 2030_01_01_Ab_test/meta/a.original_metadata.json, 2030_01_01_Ab_test/meta/a.proj.npz, ... (made by a run that was stopped or by a tool that writes no manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one; or the folder _superseded/ is not there, which holds the manifests of earlier runs)
 ```
 
-Exit code: **0** every file matches (but for the three below) and none is missing; **1** a file differs or
-a listed file is missing; **2** wrong command line, a path that does not exist, a folder without a manifest
+A step of vEmProc or SEmProc that did not end well has a line of its own (since 1.5), although its files match: their hashes were
+taken from what the step left. The words are those of `step_status`, and `NOT FINISHED` for a step whose mark in `_unfinished/` is still
+there. For SEmProc the newest run that names a step decides. For vEmProc it is the newest manifest of the step, and an earlier one as long
+as files are there that no newer manifest lists. A manifest without `step_status` (LmProc, and versions before 1.5) says nothing about
+steps, and gives the result that it gave before.
+
+```
+  STEP     FAILED       mrc  (in mrc/: the step, or one of the files that it read, ended with an error: outputs can be missing, cut short or of an earlier run. Read its messages, and run it again)
+verify: 10 manifest(s), 32 files; 0 data file(s) changed, 0 missing; 0 run-record file(s) changed (not counted); 1 step(s) did not end well: the files match their manifests, but NOT EVERY STEP ENDED WELL
+```
+
+Exit code: **0** every file matches (but for the three below), none is missing, and no step is named as above; **1** a file differs,
+a listed file is missing, or a step did not end well; **2** wrong command line, a path that does not exist, a folder without a manifest
 or only with manifests that list no file, or a manifest that cannot be read. When the first run in a folder was stopped, there
 is no manifest until the next run, and a line `NOTE` says so (since 1.4.0). Three
 files of class `run-record` are changed by a later command in the same folder: a log (`run.log`), `source_hashes.csv` and

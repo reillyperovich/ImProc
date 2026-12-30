@@ -18,6 +18,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -426,15 +427,48 @@ class EarlierOutputs(Case):
                     self.assertEqual(ids, good, folder)
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-                    self.assertEqual(improc_cli.main(["verify", str(self.work)]), 0, out.getvalue())
+                    # since known issue 429 a run with a failed file is no plain OK; the files match in both cases
+                    self.assertEqual(improc_cli.main(["verify", str(self.work)]), code, out.getvalue())
+                self.assertIn(" 0 data file(s) changed, 0 missing;", out.getvalue())
+                self.assertEqual(out.getvalue().rstrip().endswith(": OK"), case == "replaced", out.getvalue())
         aside = [p.name for p in (self.work / "convert" / "tif" / "_superseded").iterdir()]
         self.assertEqual(len(aside), 2)
         self.assertTrue(any(old["a.tif"] in n for n in aside))
         # a copy that is lost, too, is found missing: nothing shows then that the file still exists
         lost, = [p for p in (self.work / "convert" / "tif" / "_superseded").iterdir() if old["a.tif"] in p.name]
         lost.unlink()
+        out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             self.assertEqual(improc_cli.main(["verify", str(self.work)]), 1)
+        self.assertIn(" 1 missing;", out.getvalue())
+
+
+class VerifyNamesFailedSteps(Case):
+    """Known issue 429. SEmProc has one manifest for all steps, so the last run may not name the step that failed before it."""
+
+    def verify(self):
+        from improc import cli as improc_cli
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = improc_cli.main(["verify", str(self.work)])
+        lines = out.getvalue().splitlines()
+        return code, [line.split()[1:3] for line in lines if line.startswith("  STEP ")], lines[-1]
+
+    def test_until_the_step_ran_again_to_its_end(self):
+        from emproc.sem.steps import render
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps()[0], 0)
+        self.assertEqual(self.verify()[:2], (0, []))
+        with mock.patch.object(render, "run", side_effect=OSError("no drive")):
+            self.assertEqual(self.steps("catalog,render,report")[0], 1)
+        self.assertEqual(self.verify()[:2], (1, [["FAILED", "render"]]))
+        self.assertEqual(self.steps("report")[0], 0)                   # a later run of another step: its own manifest says ok
+        code, steps, last = self.verify()
+        self.assertEqual((code, steps), (1, [["FAILED", "render"]]))
+        self.assertNotRegex(last, r"\bOK\b")
+        self.assertEqual(self.steps("render")[0], 0)
+        code, steps, last = self.verify()
+        self.assertEqual((code, steps), (0, []), last)
 
 
 if __name__ == "__main__":

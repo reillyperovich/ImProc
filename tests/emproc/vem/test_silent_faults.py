@@ -17,7 +17,8 @@ Purpose
     376  the intensity scale of an image was in the manifest of the export only;
     377  `truez` measured the noise of slices with clipped bright pixels without a word;
     383  a run with a wrong label number passed: only the number of labelled voxels was compared;
-    382  an index with bytes that are no text, as in a damaged copy, was read with replaced letters.
+    382  an index with bytes that are no text, as in a damaged copy, was read with replaced letters;
+    429  `python -m improc verify` ended with OK for a folder with a failed step.
 How to run
     python -m unittest tests.emproc.vem.test_silent_faults
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -28,6 +29,7 @@ import os
 import io
 import json
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -45,6 +47,7 @@ for _p in (str(ROOT), str(Path(__file__).resolve().parent)):
 
 import synth  # noqa: E402
 from emproc.vem import caifz, cli  # noqa: E402
+from improc import cli as improc_cli  # noqa: E402
 
 
 class Case(unittest.TestCase):
@@ -511,6 +514,68 @@ class StatusInTheFolder(Case):
         self.assertEqual(json.loads(text)["step_status"], "FAILED")
         self.assertIsNone(re.search("_unfinished", text))
         self.assertTrue((self.work / "inventory" / "_unfinished" / "inventory.txt").is_file())
+
+    def verify(self, *more):
+        """(exit code, the lines of steps that did not end well, the last line) of `python -m improc verify`."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = improc_cli.main(["verify", str(self.work), *more])
+        lines = out.getvalue().splitlines()
+        return code, [line.split()[1:-1] for line in lines if line.startswith("  STEP ")], lines[-1]
+
+    def test_verify_is_no_plain_ok_when_a_step_did_not_end_well(self):
+        """Known issue 429: the hashes of a failed step match, and `improc verify` ended with OK and exit code 0."""
+        synth.write_mrc_with_sidecar(self.data)
+        run = dict(inventory={"roots": [str(self.data)]})
+        self.assertEqual(self.steps("inventory", **run)[0], 0)
+        self.assertEqual(self.verify()[:2], (0, []))
+        with self.refuse("inventory_summary.csv"):
+            self.steps("inventory", **run)
+        for more in ((), ("--include-superseded",)):
+            code, steps, last = self.verify(*more)
+            self.assertEqual((code, len(steps), steps[0][:2]), (1, 1, ["FAILED", "inventory"]))
+            self.assertIn("1 step(s) did not end well", last)
+            self.assertNotRegex(last, r"\bOK\b")
+        self.assertEqual(self.steps("inventory", **run)[0], 0)          # the step again, to its end
+        code, steps, last = self.verify()
+        self.assertEqual((code, steps), (0, []))
+        self.assertTrue(last.endswith(": OK"), last)
+        manifest = self.work / "inventory" / "improc_manifest.json"
+        doc = json.loads(manifest.read_text(encoding="utf-8"))
+        for word, expected in (("NOT VERIFIED", 1), (None, 0)):         # None: a manifest of an earlier version
+            doc["step_status"] = word
+            if word is None:
+                del doc["step_status"]
+            manifest.write_text(json.dumps(doc), encoding="utf-8")
+            code, steps, last = self.verify()
+            self.assertEqual((code, len(steps)), (expected, expected), last)
+
+    def test_verify_names_a_step_that_failed_before_it_wrote_anything(self):
+        """The manifest is then that of the earlier run, which says ok; the mark of the step says that it began again."""
+        synth.write_mrc_with_sidecar(self.data)
+        run = dict(inventory={"roots": [str(self.data)]})
+        self.assertEqual(self.steps("inventory", **run)[0], 0)
+        with mock.patch("emproc.vem.steps.inventory.run", side_effect=OSError("no drive")):
+            self.assertEqual(self.steps("inventory", **run)[0], 1)
+        self.assertEqual(json.loads((self.work / "inventory" / "improc_manifest.json").read_text(encoding="utf-8"))["step_status"], "ok")
+        code, steps, _last = self.verify()
+        self.assertEqual((code, len(steps), steps[0][:3]), (1, 1, ["NOT", "FINISHED", "inventory"]))
+
+    def test_verify_keeps_the_failure_of_another_session(self):
+        """session-read of two sessions in one folder: the later one ended well, and the tables of the first are still there."""
+        for tag in ("a", "b"):
+            synth.write_session(self.data / f"{tag}.ORSSession")
+
+        def read(tag):
+            return self.steps("session-read", session={"path": str(self.data / f"{tag}.ORSSession"), "tag": tag}, session_read={})
+        with self.refuse("reader_validation_a.csv"):
+            self.assertEqual(read("a")[0], 1)
+        shutil.rmtree(self.work / "session_read" / "_unfinished")      # the manifest alone
+        self.assertEqual(read("b")[0], 0)
+        code, steps, _last = self.verify()
+        self.assertEqual((code, len(steps), steps[0][:2]), (1, 1, ["FAILED", "session_read"]))
+        self.assertEqual(read("a")[0], 0)
+        self.assertEqual(self.verify()[:2], (0, []))
 
 
 if __name__ == "__main__":

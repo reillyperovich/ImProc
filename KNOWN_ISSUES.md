@@ -885,6 +885,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **426.** SEmProc `catalog`, up to 1.4.2: for a Hitachi microscope that writes the day before the month, dates of the first twelve days of a month were read with day and month exchanged, also where its other dates showed the order (UPGRADING, entry 206).
 - **427.** SEmProc `catalog` and `report`, up to 1.4.2: beam deceleration of a Hitachi microscope (`DecelerationVoltage`) was not looked at: the methods text gave the accelerating voltage alone, and the reason for the blank landing energy was "not recorded" (UPGRADING, entry 207).
 - **428.** SEmProc `catalog` and `report`, up to 1.4.2: the tilt compensation of newer Hitachi microscopes (`TiltCompensation`) was not looked at, and the reason for the blank `tilt_correction` was "not recorded"; whether the scale in Y holds with it is not known (UPGRADING, entry 208).
+- **429.** `python -m improc verify`, for folders of vEmProc and SEmProc: a folder with a step that had failed ended with `OK` and exit code 0, because the files that such a step leaves match its manifest (UPGRADING, entry 209).
 
 ## Fixed for the version after 1.4.2
 

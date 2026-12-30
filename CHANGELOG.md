@@ -66,6 +66,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc: dates of a Hitachi microscope that writes the day first are left blank, and no longer read with day and month exchanged (known issue 426; UPGRADING, entry 206).
 - SEmProc: a `WARNING` and the methods text name Hitachi pictures taken with beam deceleration (known issue 427; UPGRADING, entry 207).
 - SEmProc: a `WARNING` names Hitachi pictures whose text file holds a tilt compensation (known issue 428; UPGRADING, entry 208).
+- `python -m improc verify` names each step of vEmProc and SEmProc that did not end well, and its exit code is then 1 (known issue 429; UPGRADING, entry 209).
 - vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
 - vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).
