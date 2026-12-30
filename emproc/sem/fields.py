@@ -47,7 +47,8 @@ Purpose
       * Hitachi StagePositionT without a unit is kept in stage_tilt_stored (since 1.5), so that the methods text can name it.
       * Hitachi StagePositionX and Y of 0 with blank Z, T and R (a tabletop microscope without a motor stage), and a probe current of 0 are
         no values: blank (placeholder:<key>, since 1.5).
-      * Hitachi Vacuum blank = high vacuum; a number = variable pressure, chamber_pressure_pa = it.
+      * Hitachi Vacuum blank = high vacuum; a number = variable pressure, chamber_pressure_pa = it. Of a tabletop
+        model (TM...) the word High, or a number below 6 Pa, is given as the setting that it is (since 1.5).
       * Hitachi StagePositionX/Y/Z numbers: TODO nm assumed (undocumented); StagePositionT/R,
         RasterRotation have no unit -> unit_unknown (raw value kept in metadata_long.csv).
       * Hitachi Date is MM/DD/YYYY: 11 of 16 public instruments have a day above 12 in the second place, and for a 12th the authors
@@ -107,6 +108,7 @@ UNNAMED_PIXEL_SIZE_KEY = "_unnamed_03"      # fourth unnamed line of the CZ_SEM 
 UNNAMED_PIXEL_SIZE_AGAIN = "_unnamed_11"    # the same value once more
 PIXEL_SIZE_RANGE_NM = (1e-3, 1e6)           # 1 pm to 1 mm; anything else is no pixel size of an SEM image
 HITACHI_PHOTO_WIDTH_MM = 127.0              # width of the photograph for which Hitachi defines the magnification
+TABLETOP_LEAST_PA = 6.0          # the least pressure that Hitachi names for the low-vacuum modes of the TM models; public TM4000 files hold "1", too
 # InstructName -> the width measured in public files (127.0 mm within 0.06 %; TM3000: one instrument has 163.97 to 164.10 mm)
 HITACHI_PHOTO_WIDTH_OF_MODEL = {"TM3000": 164.0, **dict.fromkeys(
     ("S-3400", "S-3600N", "S-4800", "SU-70", "SU3500", "SU3800", "SU6600", "SU8000", "SU8200", "SU8600", "TM4000"),
@@ -535,6 +537,10 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
         elif not vac.strip():
             out["vacuum_mode"] = "high vacuum"
             codes["chamber_pressure_pa"] = "not_applicable:high_vacuum"
+        elif _tabletop(values_by_key) and (vac.strip().lower() == "high" or 0 < float(split_value(vac)[0] or 0) < TABLETOP_LEAST_PA):
+            # known issue 508: these models have modes and no high vacuum, so the word, or a number that is no pressure of theirs, is given as it is
+            out["vacuum_mode"] = f"setting {vac.strip()} (pressure not recorded)"
+            codes["chamber_pressure_pa"] = "ambiguous:Vacuum"
         elif vac.strip().lower() in ("high", "low"):        # some models write a word and no pressure (since 1.5, known issue 493)
             out["vacuum_mode"] = f"{vac.strip().lower()} vacuum"
             codes["chamber_pressure_pa"] = "not_applicable:high_vacuum" if vac.strip().lower() == "high" else "not_recorded_by_vendor"
@@ -837,6 +843,11 @@ def calibration_lines(rows: list[dict]) -> list[str]:
         out.append(f"the scale that the microscope drew into the picture was compared with the pixel size in {seen} of {len(read)} image(s)"
                    + ("" if seen == len(read) else "; in the others none was measured, so there the picture confirms nothing (column drawn_scale_check)"))
     return out
+
+
+def _tabletop(values_by_key: dict[str, str]) -> bool:
+    """True for a Hitachi tabletop microscope (TM1000, TM3000, TM4000 and others)."""
+    return (values_by_key.get("InstructName") or "").strip().upper().startswith("TM")
 
 
 def tilt_correction_text(row: dict) -> str:

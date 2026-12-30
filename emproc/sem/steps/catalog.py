@@ -54,7 +54,8 @@ SIDECAR_EXT = {".txt"}
 PICTURE_EXT = TIFF_EXT | {".bmp", ".jpg", ".jpeg"}
 ID_DIGITS = 12
 # Least correlation of the grey values of a picture and its copy in another format. 120 public pictures saved as JPEG with quality 50: 0.998 or more;
-# 1163 pairs of different ones: 0.978 or less (pictures of the same place taken one after the other).
+# 1163 pairs of different ones: 0.978 or less. No limit is safe: two recordings of one place, taken one after the other, can reach 0.998, and the JPEG
+# of a faint, noisy picture can fall to 0.92. So the pictures that are taken for copies are named on the screen, too (known issue 508).
 SAME_PICTURE = 0.985
 # Acquisition keys that must be identical for a Hitachi annotated / _raw pair (image-processing
 # keys such as ImgEnhance, EdgeEnhance, NoiseRejection may differ between the two files).
@@ -320,7 +321,8 @@ def _not_the_same_picture(file: str, named: Path) -> str:
     a, b = a - a.mean(), b - b.mean()
     size = float(np.sqrt((a * a).sum() * (b * b).sum()))
     alike = float((a * b).sum()) / size if size else float(not a.any() and not b.any())
-    return "" if alike >= SAME_PICTURE else f"its grey values are not those of {named.name} (correlation {alike:.2f})"
+    return "" if alike >= SAME_PICTURE else (f"its grey values are not those of {named.name} (correlation {alike:.2f}): another picture, or a faint one "
+                                             "stored with much loss")
 
 
 def _make_ids(shas: list[tuple[str, str]]) -> dict[str, str]:
@@ -636,9 +638,9 @@ def run(cfg) -> int:
                 dup_rows.append({"set_id": f"F{set_no:05d}", "kind": "file", "sha256": sha, "id": rid,
                                  "file": c["rec"]["file"], "role": c["rec"]["role"]})
         if rep["vendor"] == "hitachi":
-            p = Path(r["file"])
-            hitachi_info[(r["source_index"], str(p.parent), p.stem)] = {"id": rid, "file": r["file"],
-                                                                        "values": info["values"]}
+            for c in group:                         # each copy in its own folder: the raw file can stand beside a later one (known issue 508)
+                p = Path(c["rec"]["file"])
+                hitachi_info.setdefault((c["rec"]["source_index"], str(p.parent), p.stem), {"id": rid, "file": c["rec"]["file"], "values": info["values"]})
         row.pop("scale_text", None)
         micro.append(row)
     # pixel-identical micrographs stored in different files (reported, not merged)
@@ -671,7 +673,7 @@ def run(cfg) -> int:
         if not stem.endswith("_raw"):
             continue
         ann = hitachi_info.get((si, folder, stem[:-4]))
-        if ann is None:
+        if ann is None or any((t["annotated_id"], t["raw_id"]) == (ann["id"], raw["id"]) for t in twin_rows):      # the pair was copied as a pair
             continue
         diff = [k for k in HITACHI_TWIN_KEYS if ann["values"].get(k) != raw["values"].get(k)]
         status = "paired" if not diff else "keys_differ"
@@ -735,6 +737,10 @@ def run(cfg) -> int:
     nameless = [{"file": r["file"]} for r in errors.rows if r["message"] == NOT_UTF8]
     if nameless:
         print(f"catalog: WARNING: {len(nameless)} file(s) not read, because the name is not UTF-8 text: {fields.names_text(nameless)}")
+    taken = [f for f in files if str(f.get("note") or "").startswith("a copy in another format")]
+    if taken:
+        print(f"catalog: {len(taken)} picture(s) left out as copies in another format of the micrograph of the same name (their grey values rise and fall together, "
+              f"which two recordings of one place can do as well): {fields.names_text(taken)}")
     alone = [f for f in files if f["kind"] == "other" and not f.get("note") and Path(f["file"]).suffix.lower() in PICTURE_EXT]
     if alone:                                         # a Hitachi picture whose text file was lost, or any other picture
         print(f"catalog: {len(alone)} JPEG or BMP file(s) are not named by a Hitachi sidecar, so they are not read (kind other in catalog/files.csv): "

@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 try:
@@ -177,6 +178,40 @@ class WhatTheMethodsTextCounts(Case):
         self.assertEqual(rows, {"low": ("low vacuum", ""), "high": ("high vacuum", "")})
         self.assertIn("vacuum high vacuum, low vacuum;", self.methods())
 
+    def test_the_vacuum_of_a_tabletop_microscope(self):
+        """Known issue 508: these models have no high vacuum, and "1" is no pressure of theirs."""
+        for i, (word, model, expected) in enumerate((("High", "TM3000", ("setting High (pressure not recorded)", "")), ("1", "TM4000", ("setting 1 (pressure not recorded)", "")),
+                                                     ("30", "TM4000", ("variable pressure", "30")), ("High", "S-3600N", ("high vacuum", "")), ("1", "S-3400", ("variable pressure", "1")))):
+            with self.subTest(word=word, model=model):
+                src = self.base / str(i)
+                synth.write_hitachi(src, "a", vacuum=word, overrides={"InstructName": model})
+                self.steps(src=src)                             # the made-up size does not fit the photo width of these models: another matter
+                row, = read_csv(self.work / "catalog" / "micrographs.csv")
+                self.assertEqual((row["vacuum_mode"], row["chamber_pressure_pa"]), expected)
+                self.assertEqual("chamber pressure of" in self.methods(), bool(expected[1]))
+
+    def test_a_tilt_correction_without_a_pixel_size(self):
+        """Known issue 508: the text said that lengths along the surface are longer than they measure, which the correction had put right."""
+        nothing = dict.fromkeys(("AP_IMAGE_PIXEL_SIZE", "AP_PIXEL_SIZE"), "")
+        synth.write_zeiss(self.src / "a.tif", tag=synth.czsem_bytes({"AP_STAGE_AT_T": "54.0 \u00b0", "DP_TILT_CORRECTION": "On", "AP_TILT_ANGLE": "54.0 \u00b0", **nothing}))
+        self.steps()
+        self.assertNotIn("as long as they measure", self.methods())
+        self.assertIn("1 micrograph without a pixel size was taken with the tilt correction of the microscope", self.methods())
+
+    def test_a_copy_of_a_picture_that_could_not_be_read(self):
+        """Known issue 508: the text of folder b sent the reader to a paragraph of folder a that did not exist."""
+        synth.write_zeiss(self.src / "a" / "x.tif")
+        data = bytearray((self.src / "a" / "x.tif").read_bytes())
+        del data[len(data) // 2:]
+        for folder in ("a", "b"):
+            (self.src / folder).mkdir(exist_ok=True)
+            (self.src / folder / "x.tif").write_bytes(data)
+        synth.write_zeiss(self.src / "b" / "good.tif", frame=synth.content(seed=2))
+        code, text = self.steps()
+        self.assertEqual(code, 1, text)
+        self.assertNotIn("described with", self.methods())
+        self.assertEqual(self.methods().count("Not described: 1 micrograph file of this folder that could not be read"), 2, self.methods())
+
     def test_a_rounded_cycle_time_gives_an_upper_limit(self):
         from emproc.sem.fields import scan_facts
         keys = {"dp_noise_reduction": "Pixel Avg.", "ap_frame_time": "1.9 Mins"}
@@ -257,15 +292,51 @@ class LeftOutOrLeftOver(Case):
         noise = np.random.default_rng(1).integers(0, 255, (60, 80), np.uint8)
         frame = np.asarray(Image.fromarray(noise).resize((320, 240), Image.BICUBIC))
         synth.write_hitachi(self.src, "a", frame=frame)
-        Image.fromarray(frame).save(self.src / "a.jpg", quality=60)                        # a copy: no word on the screen
+        Image.fromarray(frame).save(self.src / "a.jpg", quality=60)                        # a copy: named, without a warning
         code, text = self.steps()
-        self.assertEqual((code, "left out" in text), (0, False), text)
+        self.assertEqual((code, "grey values are not" in text or "left out (" in text), (0, False), text)
         for other in (frame[::-1], frame[:200]):
             Image.fromarray(other).save(self.src / "a.jpg", quality=90)
             code, text = self.steps()
             self.assertEqual(code, 0, text)
             self.assertIn("a.jpg", text)
             self.assertIn("left out (no OME-TIFF, no picture): it", self.text("report/summary.md"))
+
+    def test_a_picture_taken_for_a_copy_is_named(self):
+        """Known issue 508: two recordings of one place are as alike as a picture and its JPEG, so the choice is shown."""
+        from PIL import Image
+        frame = synth.content(seed=1)
+        synth.write_hitachi(self.src, "a", frame=frame)
+        Image.fromarray(frame).save(self.src / "a.jpg", quality=90)
+        code, text = self.steps()
+        self.assertEqual(code, 0, text)
+        self.assertRegex(text, r"catalog: 1 picture\(s\) left out as copies in another format .*: a\.jpg")
+
+    def test_a_pair_whose_annotated_file_was_also_copied_to_an_earlier_folder(self):
+        """Known issue 508: only the folder of the first copy was looked at, and the pair was lost."""
+        synth.write_hitachi(self.src / "session", "leaf", raw_twin=True, band=40)
+        (self.src / "best").mkdir()
+        for name in ("leaf.tif", "leaf.txt"):
+            (self.src / "best" / name).write_bytes((self.src / "session" / name).read_bytes())
+        self.assertEqual(self.steps()[0], 0)
+        pair, = read_csv(self.work / "catalog" / "twins.csv")
+        self.assertEqual((pair["status"], Path(pair["annotated_file"]).parent.name, Path(pair["raw_file"]).name), ("paired", "session", "leaf_raw.tif"))
+        for name in ("leaf_raw.tif", "leaf_raw.txt"):                           # the whole pair copied: still one pair
+            (self.src / "best" / name).write_bytes((self.src / "session" / name).read_bytes())
+        self.assertEqual(self.steps()[0], 0)
+        self.assertEqual(len(read_csv(self.work / "catalog" / "twins.csv")), 1)
+
+    def test_a_twin_with_another_outcome_counts(self):
+        """Known issue 508: the verdict of the tool depended on which of the two files has the smaller identifier."""
+        from emproc.sem.tools import calibration_agreement as tool
+        def row(rid, twin, field):
+            return {"id": rid, "sha256": rid, "twin_of": twin, "status": "ok", "field": field}
+        for ids in (("a", "b"), ("b", "a")):
+            rows = [row(ids[0], ids[1], "mismatch"), row(ids[1], ids[0], "ok")]
+            with mock.patch.object(tool, "measure_row", lambda r, _t, _w: {"outcome": r["field"]}):
+                self.assertEqual([r["in_summary"] for r in tool.measure([("c", rows)], 0.005)], [True, True])
+                rows[0]["field"] = "ok"
+                self.assertEqual(sum(r["in_summary"] for r in tool.measure([("c", rows)], 0.005)), 1)
 
     def test_equal_pixels_under_two_samples(self):
         for sample in ("wild type", "mutant"):

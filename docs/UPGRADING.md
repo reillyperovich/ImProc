@@ -104,6 +104,7 @@ The numbers of the entries never change.
 | 361 | SEmProc; vEmProc `mrc`, `truez` | [A refused step leaves the outputs of the run before as they were](#361-semproc-a-refused-step-leaves-the-outputs-of-the-run-before-as-they-were) |  | | nothing |
 | 362 | vEmProc, Dragonfly macro | [An export in parts, and one with thousands of labels, keep the manifest](#362-vemproc-an-export-in-parts-and-one-with-thousands-of-labels-keep-the-manifest) |  | | copy the new macro into Dragonfly |
 | 363 | vEmProc `session-read` | [A region without a grey level of its own does not fail a right session](#363-vemproc-a-region-without-a-grey-level-of-its-own-does-not-fail-a-right-session) | fewer false failures of a layout control | | nothing |
+| 364 | SEmProc | [Pairs, sentences and one side tool](#364-semproc-pairs-sentences-and-one-side-tool) | more rows in `twins.csv`; vacuum of tabletop microscopes in the tables and the methods text | | read the methods text again |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -820,6 +821,21 @@ With several images on one grid the control uses the first in the file; the row 
 **What you see.** Rows `not applicable` with `not decisive` instead of `[FAIL]`, and `1419 voxels, in image 'day 0'` in the note.
 
 **What to do.** If you set `session_read.controls: report` because of such failures, you can remove it.
+
+### 364. SEmProc: pairs, sentences and one side tool
+
+**What changed.** Six smaller faults (known issue 508).
+
+- An annotated file and its `_raw` file were no pair any more when the annotated file had also been copied into a folder that sorts earlier, for example `best`. `twins.csv` was empty and the summary counted no pair. The pair is found now, and named once.
+- Hitachi tabletop microscopes (TM3000, TM4000) have modes and no high vacuum. A file with `Vacuum=High` was described as taken in high vacuum, and `Vacuum=1` as a chamber pressure of 1 Pa, below the range of these models. The table and the text now give the setting as it is: `setting High (pressure not recorded)`. That these entries are names of settings is a likely reading; no document of the maker about them was found.
+- A micrograph with the tilt correction of the microscope and without a pixel size was described as plainly tilted, with the advice that lengths along the surface are longer than they measure. The correction has put that right.
+- A copy of a picture that could not be read was "described with" the folder of that picture, which has no paragraph. The text now counts, for each folder, the micrograph files that could not be read.
+- A picture with the name of a micrograph in another format is taken for its copy when the grey values of both rise and fall together. Two recordings of one place, taken one after the other, can be as alike as that. `catalog` now names the pictures that it left out for this reason.
+- `python -m emproc.sem.tools.calibration_agreement` counted one file of each pair, the one with the smaller identifier. When only the other one contradicted itself, because it had been cropped, the verdict was `AGREE`. A file with another outcome than its twin counts now.
+
+**What you see.** `catalog: 2 picture(s) left out as copies in another format of the micrograph of the same name (...): a.jpg, b.jpg`, and the texts above.
+
+**What to do.** Look at the pictures that `catalog` names there. Read the methods paragraphs of folders with tabletop micrographs again before you use them.
 
 # From 1.4.2 to the version after it
 
