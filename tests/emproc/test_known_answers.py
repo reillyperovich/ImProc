@@ -108,6 +108,17 @@ class TestSliceDistances(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(truez.common_valid_crop(vol, 3), (slice(5 + 3, 24 - 3), slice(6 + 3, 33 - 3)))
 
+    def test_slice_with_another_field_of_view(self):
+        """Last valid pixel in x: 160, 160, 100, 100 and 155. It moves by more than 50 pixels at the slices 2 and 4, counted from 0; not at the third step."""
+        from emproc.vem.steps import truez
+        vol = np.zeros((6, 20, 180), np.uint8)
+        for z, last in enumerate((160, 160, 100, 100, 155, 105)):
+            vol[z, 2:18, 4:last + 1] = 9
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            truez.common_valid_crop(vol, 3)
+        self.assertIn("field of view changes at virtual slices [2, 4]", said.getvalue())
+
 
 class TestTracedSlices(unittest.TestCase):
     """Rectangles. The rim index is (area - mean area of the two neighbours) / pixels of the outline; limits 0.5 and 0.2.
@@ -147,7 +158,7 @@ class TestTracedSlices(unittest.TestCase):
             tmp = Path(tmp).resolve()
             s = synth.write_objects(tmp / "s.ORSSession", channels=[("image", np.full((nz, 20, 24), 90, np.uint8))],
                                     rois=[("object 1", one), (f"undoROI{synth.guid_of('object 1')}CxvVolume_ROI", drawn), ("object 2", one), ("object 3", full), ("object 4", torn)],
-                                    multis=[("training", labels, {1: "a"})])
+                                    multis=[("training", labels, {1: "a"}), *((f"frame {k}", labels[1:2], {1: "a"}) for k in (1, 2))])
             c = tmp / "c.yaml"
             c.write_text(yaml.safe_dump({"work_dir": str(tmp / "w"), "session": {"path": str(s)}, "traced": {
                 "object_roi_prefixes": ["object "], "rim_yes": .5, "rim_uncertain": .2, "sparse_below": .5, "filled_from": .9, "round_multiple": 5}}))
@@ -155,6 +166,7 @@ class TestTracedSlices(unittest.TestCase):
             with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
                 code = cli.main(["--config", str(c), "--steps", "traced"])
             assert code == 0, said.getvalue()
+            cls.said = said.getvalue()
             read = lambda n: pd.read_csv(tmp / "w" / "traced" / f"traced_slices{n}.csv")
             cls.rows, cls.summary, cls.check = read(""), read("_summary").set_index("object"), read("_detector_validation").set_index("measure").value
 
@@ -187,6 +199,11 @@ class TestTracedSlices(unittest.TestCase):
         self.assertEqual((s.labelled_slices["training"], s.median_spacing["training"]), (4, 2))                             # 2, 6, 1
         self.assertAlmostEqual(s.fraction_traced["object 1"], .4)
         self.assertAlmostEqual(s.fraction_traced["object 2"], .2667)
+
+    def test_label_images_of_one_slice(self):
+        self.assertIn("single-slice multi-ROIs placed on the full grid: 2; not placed: 0", self.said)
+        r = self.rows[self.rows.object.str.startswith("frame")]
+        self.assertEqual((r.object.tolist(), r.slice.tolist(), r.labelled_voxels.tolist()), (["frame 1", "frame 2"], [0, 0], [100, 100]))
 
     def test_slices_on_round_numbers(self):
         """Slices with two labelled neighbours, counted from 1: 4 to 16 (objects 1 and 2), 2 to 16 (object 3), 5 and 9 (object 4): 3 + 3 + 3 + 1 of 13 + 13 + 15 + 2."""
