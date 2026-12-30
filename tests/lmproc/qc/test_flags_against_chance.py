@@ -203,5 +203,28 @@ class TestFewReferences(_Case):
                 load_config(p)
 
 
+class TestLeaveOneOut(_Case):
+    """Known issue 392. Whatever the images are, one of n references is the brightest."""
+
+    def test_the_share_follows_from_the_number_of_references(self):
+        for n, spread in ((2, .01), (3, 1), (5, .3)):
+            rng = np.random.default_rng(n)
+            for k in range(n):
+                self.s.add(f"R{k}", rng.poisson(np.stack([100 + DISC * 60 * rng.lognormal(0, spread), 100 + DISC * 60])))
+            self.s.add("T", rng.poisson(np.stack([100 + DISC * 60, 100 + DISC * 60])), "A same date", [f"R{k}" for k in range(n)])
+            self.s.flags()
+            s = self.s.table("reference_leave_one_out_summary").set_index("subset")
+            self.assertAlmostEqual(s.rate_c1["all groups"], 1 / n)
+            self.reset()
+
+    def test_no_document_calls_it_specificity(self):
+        top = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+        for name in ("lmproc/qc/averages_summary.py", "lmproc/qc/intensity_report.py", "lmproc/qc/intensity_flags.py", "docs/lmproc/qc/METHODS.md"):
+            with open(os.path.join(top, name), encoding="utf-8") as fh:
+                text = " ".join(fh.read().split())
+            for word in ("Specificity check", "leave-one-out specificity", "empirical false-positive rate of the rule", "false-flag rate on tissue"):
+                self.assertFalse(word in text, f"{name}: {word}")
+
+
 if __name__ == "__main__":
     unittest.main()

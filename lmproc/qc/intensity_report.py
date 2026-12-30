@@ -542,8 +542,9 @@ expected channel not acquired; no reference; no deconvolved reference; saturated
 
 For every comparison group, each reference image is evaluated against the remaining references of the group with exactly the rules of
 the group (same tier, expected channel, population, units). A group with one reference cannot be tested. The share of reference images
-flagged is an empirical false-positive rate of the rule in that group structure; with one remaining reference the probability that a
-reference exceeds "the control maximum" is one half per criterion by construction, so small groups dominate the false positives.
+flagged is NOT a false-positive rate. Exactly one of n references has the highest mean, so criterion c1 is met by 1 in n of them whatever the images show (0.5,
+0.33, 0.2 for n = 2, 3, 5), and the images tested are those that set the limit. The check shows which reference stands out. The rate of false flags is found with
+images without label that no `control_items` names, entered in table 04 as treated images; for c1 alone 1/(n + 1) is expected (section 5, n_control).
 
 ## 7. Positive controls
 
@@ -625,7 +626,7 @@ Flag changes per alternative:
 
 {md_table(ssum)}
 
-Operating characteristics of each definition (leave-one-out of references = false-positive side; positive controls = sensitivity side):
+Operating characteristics of each definition (leave-one-out of the references, which is no false-positive rate, section 6; positive controls = sensitivity side):
 
 {md_table(oc.drop(columns=['required_family']).set_index('definition').T.reset_index().rename(columns={'index': 'quantity'}))}
 
@@ -641,7 +642,7 @@ Verification against lmproc, maximum absolute deviation per statistic:
    The camera noise does not grow with the exposure, so noise alone gives more counts per second in a shorter exposure. The signal of a reference is therefore divided
    by the shorter of the two exposures: an item is above it only when it is above in counts and in counts per second. Weak labels taken with another exposure can be missed.
 2. **Small reference sets.** Most groups have very few reference images. A control maximum of one or two images is not a statistical limit;
-   the leave-one-out table quantifies how often a reference image itself exceeds the others.
+   an image without label exceeds the maximum of n references with probability 1/(n + 1) (`c1_probability_by_chance`).
 3. **Tier D and other unmatched comparisons.** Ratios formed under different laser power, gain or detection bands are dominated by the
    settings. With heterogeneous reference sets the reference ratio range is wide and the "every other channel" rule rarely passes
    (see the positive controls and `alt_ratio_any`).
@@ -662,7 +663,7 @@ Verification against lmproc, maximum absolute deviation per statistic:
 
 * c1 uses the in-mask mean (image-level signal). Sparse signal in few cells moves the mean little; it is then visible only in c2.
 * c3 requires the ratio to exceed the references for every evaluable other channel (primary). The alternative "any other channel" is
-  delivered per item (`alt_ratio_any`) with its leave-one-out false-positive count and its positive-control count (section 9).
+  delivered per item (`alt_ratio_any`) with its leave-one-out count and its positive-control count (section 9).
 * Absolute evidence without ratio support is "not above control" plus "borderline", following the pre-specified rule
   ("exceeds both and its channel ratio departs from the control ratio").
 * Reference images receive the flag "not assessable" (no expected channel) with their leave-one-out result in separate columns.

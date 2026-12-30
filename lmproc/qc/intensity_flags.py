@@ -8,7 +8,7 @@ Purpose
     Step 2  Derive thresholds from the ASSIGNED reference images only (04_control_assignment.csv,
             column control_items) and only as the control tier permits; flag every catalogue item
             'above control' | 'candidate' | 'not above control' | 'not assessable'; leave-one-out
-            check of the reference images (empirical false-positive rate).
+            check of the reference images against each other (no false-positive rate, known issue 392).
     Step 3  Repeat the flagging under alternative definitions and mark each item stable/borderline.
 Inputs
     <qc>/04_control_assignment.csv, <qc>/03_acquisition_settings_per_channel.csv   (input tables)
@@ -20,7 +20,7 @@ Outputs (in <out>, default <qc>/intensity)
     intensity_flags.csv            exactly one row per catalogue item
     sensitivity.csv                one row per item x alternative definition
     sensitivity_summary.csv        per alternative: n applicable, n changed, transitions
-    operating_characteristics_by_definition.csv   per definition: leave-one-out false positives of the
+    operating_characteristics_by_definition.csv   per definition: leave-one-out flags of the
                                    reference images, positive controls flagged, treated items per class
     reference_leave_one_out.csv    one row per comparison group x reference image
     reference_leave_one_out_summary.csv
@@ -878,7 +878,7 @@ def main(argv=None):
     pd.DataFrame(ss).to_csv(os.path.join(out, "sensitivity_summary.csv"), index=False)
 
     # ---------------- operating characteristics of every definition -------------------------------
-    # false-positive side: leave-one-out of the reference images; sensitivity side: positive controls
+    # leave-one-out of the reference images (no false-positive rate, known issue 392); sensitivity side: positive controls
     oc = []
     for name, o in [("primary", PRIMARY)] + list(ALTS.items()):
         tests = []
