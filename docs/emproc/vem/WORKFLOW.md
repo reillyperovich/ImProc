@@ -69,7 +69,7 @@ are printed (measured values).
   recorded, never silently skipped, and a root, folder or file that cannot be read makes the step fail (exit code 1):
   the inventory is then incomplete. A link to a folder is not followed; since 1.4.1 one that leads out of the roots is listed in
   `inventory_errors.csv` like an unreadable folder: name the folder itself in `inventory.roots`. So is a file whose name is
-  not UTF-8 text.
+  not UTF-8 text. A file that you may not open is found out on Linux and macOS (since 1.5), not on Windows.
 - **`mrc`**: reads the fixed header of every MRC volume listed by `inventory`: dimensions, mode, voxel size, and whether
   the file is complete. Files named `.mrc` are always read. Files named `.map` or `.mrcs` are read when their header
   carries the `MAP ` stamp of MRC2014 (since 1.1.0; earlier versions left them out; since 1.5 the stamp of the program IMOD is enough), and since 1.5 also `.rec`, `.st`, `.ali` and `.preali` files with this stamp or that of the
@@ -149,7 +149,9 @@ runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own
   behaviour of 1.1.0). Since 1.4.1 a layout control fails only when the exchanged order of x and y fits better than the assumed
   one (since 1.5: by more than chance gives). Where the assumed order fits better, but by less than the control asks for,
   the row is `not applicable` with the note "not decisive": a bright region in the middle of a volume lies partly on itself after the exchange, and failed right sessions
-  before. With `session_read.export_titles` set, the
+  before. Since 1.5, where a single region does not decide, up to 100 regions on that grid are judged together as one, in a row that begins with
+  their number (`57 ROIs together: ...`): one of many like cells stands out no more in the wrong order than any other place does. A wrong order of
+  regions that have no grey level of their own is not found by this control. With `session_read.export_titles` set, the
   named objects are also written as TIFF to `<work_dir>/session_read/export_<tag>/`, in the layout used by the
   Dragonfly export macro. Since 1.4.1 every file is read back with two readers (tifffile and Pillow) and compared with
   the decoded object voxel for voxel; a file that differs, or a title that no object has, fails the step. Where Pillow is not
@@ -205,7 +207,8 @@ runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own
   each header. A copy is a file, not a path: a file under two roots, or with a link to it, is one copy (since 1.5). The middle of the
   files is not read, so compare a checksum before you delete one.
   Since 1.4.1 a link to a folder outside the roots, which is not followed, and a session file that cannot be read are listed in
-  `versions_errors.csv`, with a `WARNING`; the exit code does not change. When no session file has `versions.name_contains` in
+  `versions_errors.csv`, with a `WARNING`; the exit code does not change. Since 1.5 files that cannot be opened have a row each, with
+  `UNREADABLE` in the column `magic`, and are never called copies of each other: their content was not compared. When no session file has `versions.name_contains` in
   its name, the step fails (exit code 1).
 - **`mesh`**: measures a binary STL surface exported from Dragonfly (closed or not, enclosed volume, area, bounding box)
   and compares it with the decoded voxels of one label. Agreement confirms voxel count, voxel size and grid origin within

@@ -114,7 +114,7 @@ than about 1 GB is named with it before it is read. The need goes up with the nu
 * **No FLIM image.** When no row of table 04 has `flim` = y, flim-flags writes its tables without rows and says so. The step can also be left
   out: consolidate then writes these tables. Tables that hold the lifetimes of an earlier run are not replaced by empty ones: the step says so and
   ends with exit code 1 (since 1.4.1).
-* **Instrument.** Written for the Leica Stellaris 8 DIVE (HyD NDD 1-3, fixed 1045-nm line and tunable line).
+* **Instrument.** Written for the Leica Stellaris 8 DIVE (HyD NDD 1-3, fixed 1045-nm line and tunable line). A decay belongs to the detector that `analyse` names beside its channel. An image with two lines beside 1045 nm has no assessable lifetime, and an image with another bin width or pulse rate than `flim.tcspc_bin_ns` and `flim.rep_rate_mhz` stops the step.
 
 ## 5. Blinded visual review (review-select, review-sheets)
 

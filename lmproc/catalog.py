@@ -324,6 +324,10 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
                     size = os.path.getsize(p)
                 except OSError:
                     size = -1
+                    if len(os.path.abspath(p)) > LONGEST_PATH and not os.path.islink(p):         # known issue 572
+                        denied.append(dict(path=p, winerror=None, errno=None, error=f"the path has {len(os.path.abspath(p))} characters, and this computer cannot open one of "
+                                           f"more than {LONGEST_PATH}: copy the folder to a place with a shorter path"))
+                        continue
                     # a link to nothing is among the files, also one that led to a folder (of a drive that is not connected). One with
                     # the ending of an image file is unreadable below; .name: the lock files of some editors
                     if os.path.islink(p) and not f.startswith(".") and os.path.splitext(f)[1].lower() not in VENDOR_EXT | TIF_EXT:
@@ -348,6 +352,45 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
 def vsi_pixel_dir(path: str) -> str:
     stem = os.path.splitext(os.path.basename(path))[0]
     return os.path.join(os.path.dirname(path), f"_{stem}_")
+
+
+def file_without_its_first(path: str) -> str:
+    """The .vsi, .oif or .oir that a file of pixels belongs to and that is not there; "" when it is there, or `path` is no such file (known issue 572).
+    Without it nothing can be read: the header stands in it."""
+    folder, name = os.path.split(path)
+    if name.lower().endswith(".ets"):
+        while os.path.dirname(folder) != folder:
+            folder, d = os.path.split(folder)
+            if len(d) > 2 and d.startswith("_") and d.endswith("_"):
+                first = os.path.join(folder, d[1:-1] + ".vsi")
+                return "" if os.path.exists(first) or os.path.exists(first[:-4] + ".VSI") else first
+        return ""
+    m = re.fullmatch(r"(.+)_[0-9]{5}", name)
+    if not m:
+        first = oif_companion_of(path)
+        return "" if not first or os.path.exists(first) else first
+    first = os.path.join(folder, m[1] + ".oir")
+    if os.path.exists(first) or os.path.exists(first[:-4] + ".OIR"):
+        return ""
+    try:
+        with open(path, "rb") as fh:
+            return first if fh.read(16) == b"OLYMPUSRAWFORMAT" else ""
+    except OSError:                                # what cannot be read is named elsewhere
+        return ""
+
+
+def name_files_without_their_first(df: pd.DataFrame, log=print) -> None:
+    """The reason of such files, and one WARNING for each recording."""
+    lost = {}
+    for i, r in df[(df.ext == ".ets") | df["name"].astype(str).str.fullmatch(r".+_[0-9]{5}") | (df.file_class == "sidecar") & (df.ext != ".lifext")].iterrows():
+        first = file_without_its_first(r.path)
+        if first:
+            df.at[i, "file_class"], df.at[i, "reason"] = "sidecar", f"a file of {os.path.basename(first)}, which is not there: nothing was read"
+            lost.setdefault(first, []).append(r.path)
+    if lost:
+        log(f"WARNING: {len(lost)} recording(s) are not converted, because their first file is not there and the files with their pixels cannot be read without it: "
+            + ", ".join(f"{first} ({len(paths)} file(s))" for first, paths in sorted(lost.items())[:10]) + (f" and {len(lost) - 10} more" if len(lost) > 10 else "")
+            + ". Copy it from where it was first saved (catalog_files.csv)")
 
 
 def dir_bytes(d: str) -> int:
@@ -396,6 +439,7 @@ def container_class(stem: str, ext: str, cfg: dict) -> str:
 PIXEL_CLASSES = ("raw", "deconvolved", "cs_projection", "header_only")
 SAME_PIXELS = "same-pixels-different-header"      # duplicate_relation
 SAME_CONTENT = "same-content"
+LONGEST_PATH = 259                                # characters; Windows opens no file with a longer path, unless it was set up for them
 SAME_FILE = "same-file-through-a-link"            # duplicate_relation: no second copy
 
 
@@ -463,6 +507,7 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
             df.at[i, "file_class"], df.at[i, "reason"] = "sidecar", "cellSens pixel file (read via its .vsi)"
         elif r.ext == ".lifext":
             df.at[i, "file_class"], df.at[i, "reason"] = "sidecar", f"LAS X extension file of {stem}.lif"
+    name_files_without_their_first(df, log)
     if (df.reason == OIF_OFF).any():
         log(f"{(df.reason == OIF_OFF).sum()} .oif file(s) were left out: {OIF_OFF} (catalog_files.csv names them)")
     not_read = df[df.reason == NOT_READ].ext.value_counts()
@@ -1724,7 +1769,8 @@ def build_catalog(cfg: dict, log=print) -> dict:
     wd = cfg["work_dir"]
     os.makedirs(wd, exist_ok=True)
     denied, excluded = [], []
-    walked = walk_sources(cfg["sources"], [cfg["output_root"]] + list(cfg.get("exclude_paths") or []),
+    left, outside = dd.as_in_sources(cfg.get("exclude_paths"), cfg["sources"])
+    walked = walk_sources(cfg["sources"], [cfg["output_root"]] + left,
                           exclude_dir_names=cfg.get("exclude_dir_names") or [],
                           exclude_match=cfg.get("exclude_match", "components"),
                           denied=denied, excluded=excluded,
@@ -1740,6 +1786,9 @@ def build_catalog(cfg: dict, log=print) -> dict:
             gone = [p for p in cfg.get(key) or [] if p and not os.path.lexists(p)]
             if gone:
                 log(f"WARNING: {key} names what is not there, so it excludes nothing (misspelt?): " + ", ".join(gone))
+        outside = [p for p in outside if os.path.lexists(p)]
+        if outside:
+            log("WARNING: exclude_paths names folders that lie in none of the sources, so they exclude nothing: " + ", ".join(outside))
     if denied:
         log(f"WARNING: {len(denied)} folder(s) or file(s) could not be read (listed in access_denied.csv):")
         for d in denied:
@@ -1830,6 +1879,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
         if nm.safe(r.stem) in nm.READ_AS_MISSING and r.out_base.startswith(nm.stand_in(r.stem)):
             log(f"  {r.path}: its outputs are named {r.out_base}, because the file name has no letter from A to Z and no digit, "
                 "or is a word that a table gives back as missing (NA, for example)")
+    say_lost_signs(series, log)
     files["converted_copy"] = converted_copies(files, set() if series.empty else set(series[series.action == "convert"].path))
     lost = files[(files.file_class == "header_only") & (files.converted_copy == "")]
     if len(lost):
@@ -1854,6 +1904,23 @@ def build_catalog(cfg: dict, log=print) -> dict:
     # Not counted, because they are documented outcomes of a readable file: a container with no image series
     # (empty LAS X project stub) and a .vsi or .oif header without its folder of pixel files (header_only).
     return dict(files=files, series=series, denied=denied, excluded=excluded, n_unreadable=n_unreadable, n_left_out=left_out)
+
+
+def say_lost_signs(series: pd.DataFrame, log=print) -> None:
+    """A WARNING for the images whose folder or file name holds a sign or letter that says something and that no output name keeps
+    (naming.lost_signs): `-Auxin` and `+Auxin`, `10 µM` and `10 M` (known issue 581). The names stay as they are."""
+    if series.empty:
+        return
+    said = {}
+    for r in series[series.action == "convert"].itertuples():
+        parts = os.path.splitext(str(r.rel))[0].replace("\\", "/").split("/") + ([str(r.name)] if r.ext == ".lif" and isinstance(r.name, str) else [])
+        if lost := sorted({x for p in parts for x in nm.lost_signs(p)}):
+            said.setdefault(r.path, (lost, r.out_folder, r.out_base))
+    if said:
+        log(f"  WARNING: {len(said)} source file(s) have signs or letters in their folder or file name that output names cannot hold, so the output name can say less than "
+            "the source or something else (-Auxin becomes Auxin): "
+            + "; ".join(f"{p} -> {f}/{b} (without {' '.join(x)})" for p, (x, f, b) in list(said.items())[:10]) + (f"; and {len(said) - 10} more" if len(said) > 10 else "")
+            + ". The tables name the source of every image; rename the folders or files if the difference matters")
 
 
 def sources_inside_the_output(cfg: dict, excluded: list, log=print) -> int:

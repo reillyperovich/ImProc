@@ -538,6 +538,14 @@ class TestParentBeforeProjection(JobsCase):
         self.assertIn(note, self.run_convert("five", 5)[1])
         self.assertFalse([x for x in self.run_convert("three", 3)[1] if "were asked for" in x])
 
+    def test_no_more_jobs_on_windows_than_it_can_wait_for(self):
+        """With 32 worker processes not one file was converted: ValueError, need at most 63 handles (known issue 532)."""
+        with mock.patch.object(jobs, "MOST_ON_WINDOWS", 2):
+            for platform, said in (("win32", ["convert: note: 3 jobs are more than Windows can wait for; 2 are started"]), ("linux", [])):
+                with mock.patch.object(cli.sys, "platform", platform), mock.patch.object(jobs, "run_jobs") as run:
+                    logs = self.run_convert("w" + platform, 3)[1]
+                    self.assertEqual(([x for x in logs if "can wait for" in x], run.call_args.args[1]), (said, 2 if said else 3))
+
 
 class TestDigestsForTheManifest(JobsCase):
     def test_parent_takes_the_digests_of_the_workers_and_does_not_read_the_outputs_again(self):

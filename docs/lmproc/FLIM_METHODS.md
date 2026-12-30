@@ -81,7 +81,7 @@ analysis results of LAS X are child images of that element.
 These are reported as LAS X results, never as lmproc fits. Convention checked on every acquisition:
 `FlimMeanDecayTime` is compared with the amplitude-weighted mean Σaᵢτᵢ/Σaᵢ of the stored fit parameters (relative
 difference per channel in `<base>__flim_lasx_fitparams.csv`). The relation `FlimIntensity_i = aᵢτᵢ/Δt` is not
-checked. When LAS X fixed the
+checked. A channel whose fit LAS X never made (no parameter is valid and there is no χ²) holds start values, and gets no mean lifetime (since 1.5; known issue 564). When LAS X fixed the
 lifetimes from the whole-image fit and fitted only amplitudes per pixel, the per-pixel `FlimDecayTime i` maps are
 constant; in `lasx_components` a map whose range (maximum − minimum) is at most 0.1 % of its maximum is titled
 "constant map".
@@ -108,7 +108,9 @@ X; `ptu` = require a PTU export: without a usable one no decay fit and no phasor
 channel is listed in `analysis_skipped.csv` with the reason (up to 1.3.1 the stored decay was fitted in its place);
 `lasx_stored_decay` = always the stored decay. Raw per-pixel source: the sum over the
 pixels (per z-plane) with at least `fit.mask_min_photons_per_pixel` photons (the unmasked total is also reported),
-streamed in row bands within `max_ram_gb`, and all planes of a stack are added. `fit.z_mode` = `per_z` does nothing else than
+streamed in row bands within `max_ram_gb`, and all planes of a stack are added. An export has frames and no Z axis. Its frames are added
+before a pixel is compared with the mask, unless the `.lif` image has as many Z planes as the export has frames, which are then taken for these planes
+(since 1.5; before, each frame was masked by itself, and dim pixels of a repeated scan were missing in the decay: known issue 563). `fit.z_mode` = `per_z` does nothing else than
 `sum_all_z`, and `analyse` says so (known issue 364). Stored-decay source: the whole-image decay per channel, which includes every pixel within the LAS X intensity
 thresholds as stored; no lmproc mask can be applied. `fit.fit_window_ns` restricts the fit to a part of the TCSPC
 window (`null` = all bins). It holds for this fit only: the tail fit has a window of its own, and the phasor always uses all bins.

@@ -90,6 +90,28 @@ def is_under(path: str, prefix: str) -> bool:
     return len(a) >= len(b) and a[: len(b)] == b
 
 
+def as_in_sources(paths, sources) -> tuple:
+    """(the exclude paths written as `sources` writes the same folders, those that lie in no source). The scan compares the text of paths: up to
+    1.4.2 `exclude_paths: \\\\server\\share\\old` excluded nothing beside `sources` with the drive letter of the same share, without a word (known issue 580). An entry
+    stays in the list as it is, and its other form is added."""
+    out, outside = [], []
+    for p in paths or []:
+        if not p:
+            continue
+        real, found = norm_parts(os.path.realpath(p)), False
+        out.append(p)
+        for s in sources:
+            of = norm_parts(os.path.realpath(s))
+            if is_under(p, s) or is_under(s, p):
+                found = True
+            elif real[:len(of)] == of:
+                found = True
+                out.append(os.path.join(s, os.path.relpath(os.path.realpath(p), os.path.realpath(s))))
+        if not found:
+            outside.append(p)
+    return list(dict.fromkeys(out)), outside
+
+
 def last_component(path: str) -> str:
     """Final component of a path, with '\\' and '/' both read as separators (as in
     norm_parts), case kept. '' for a path with no component."""
@@ -481,8 +503,10 @@ def find_pixel_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_csv:
     sizes = {}
     for r in cand.itertuples():
         fs = pixel_only_files(r.path)
-        if fs:
-            sizes[r.path] = sum(os.path.getsize(f) for f in fs)
+        try:
+            sizes.update({r.path: sum(os.path.getsize(f) for f in fs)} if fs else {})
+        except OSError as e:                       # a path that is too long for Windows (known issue 572): the image is refused by the catalogue
+            log(f"  pixel dedupe: {r.path}: a pixel file cannot be opened: {e!r}"[:300])
     ser = pd.Series(sizes, dtype="int64")
     vc = ser.value_counts()
     coll = ser[ser.isin(vc[vc > 1].index)]
