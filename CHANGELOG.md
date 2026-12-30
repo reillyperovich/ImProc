@@ -151,6 +151,7 @@ to 64, and from 170.
 - **LmProc QC: treatments, organisms and sessions that are numbers keep their leading zeros**; `01` and `1` were one group (known issue 284; UPGRADING, entry 181). Tests: `tests/lmproc/qc/test_tables_and_counts.py`.
 - **LmProc `analyse`: Z and time profiles say how many pixels without a number were left out** (known issue 285). Tests: `tests/lmproc/test_negative_values.py`.
 - **LmProc `convert` needs less memory for very large planes** (known issue 330): 0.5 GB in place of 3.1 GB to read and average a colour plane of 36,000 x 17,000 pixels, with the same pixels and projections. Tests: `tests/lmproc/test_large_planes.py`.
+- **LmProc `convert`: `Exp.czi` was converted without the later files of its recording when their names have two spaces before the number**, as `Exp  (1).czi`. It is refused now, with the reason (known issue 351, UPGRADING entry 231).
 
 ## 1.4.2 - unreleased
 

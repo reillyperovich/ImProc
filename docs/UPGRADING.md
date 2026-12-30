@@ -214,6 +214,7 @@ converted again.
 | 184 | LmProc `catalog`, `convert` | [A damaged file of a divided .czi recording is found with any numbers in the names](#184-a-damaged-file-of-a-divided-czi-recording-is-found-with-any-numbers-in-the-names) | 0 → 1 for such files | unchanged | no image of such a recording |
 | 185 | LmProc `convert` | [One worker process converts the files when a .czi holds JPEG XR pixels](#185-one-worker-process-converts-the-files-when-a-czi-holds-jpeg-xr-pixels) | a crash of Java → 1 | unchanged | unchanged |
 | 230 | LmProc QC `review-sheets` | [An image that is not the measured one is an error](#230-an-image-that-is-not-the-measured-one-is-an-error) | 0 → 1 for such an image |  | another `status` in `render_log.csv` |
+| 231 | LmProc `catalog`, `convert` | [A divided .czi with two spaces before the number is refused](#231-a-divided-czi-with-two-spaces-before-the-number-is-refused) | 0 → 1 for such a file |  | such a file has no output; an earlier one is named and stays |
 
 ### 58. Python 3.12
 
@@ -519,6 +520,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `not the image that intensity-metrics measured: min, max, mean ... now, ... in the table` in `render_log.csv`, and exit code 1.
 
 **What to do.** Run the steps again from `intensity-metrics` on, then `review-select` with the same seed and `review-sheets`.
+
+### 231. A divided .czi with two spaces before the number is refused
+
+**What changed.** `Exp.czi` is refused when a later file of its recording is beside it and Bio-Formats does not find it because of the spaces in its name, as `Exp  (1).czi` (known issue 351). Up to 1.4.2 its image was made without the planes of the later files.
+
+**What you see.** `Bio-Formats reads this file without Exp  (1).czi, another part of it, because of its name` in `run.log` and in `catalog_files.csv`, and exit code 1. For an image that is there already: a `WARNING` with its name.
+
+**What to do.** Give the files names with one space before the number and run `catalog` and `convert` again.
 
 # From 1.4.1 to 1.4.2
 

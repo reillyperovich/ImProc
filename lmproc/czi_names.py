@@ -10,7 +10,8 @@ of another file, or of both, and every later check compares with this reading. S
 Of two files with one number, such as "Exp (1).czi" and "Exp(1).czi", Bio-Formats reads the one that the folder lists last.
 
 A later file of a divided recording is opened alone when its name is not that of the first file with a number behind it: "Exp (1) 63x.czi", "Exp  (1).czi", or
-"Exp (63x)(1).czi" beside "Exp (63x).czi". Its image lacks what the first file holds, so it is refused, too (since 1.4.1).
+"Exp (63x)(1).czi" beside "Exp (63x).czi". Its image lacks what the first file holds, so it is refused, too (since 1.4.1). The image of the first file lacks
+"Exp  (1).czi" with two spaces, so it is refused as well (known issue 351).
 
 Usage:   reason = other_recording(path, used)      used: the files that Bio-Formats read, Source.used_files()
 Returns: "" when the image is that of `path`: it was read alone, or with all the parts of its own recording that are there, or with
@@ -261,12 +262,13 @@ def _another_part(path: str, files: tuple) -> bool:
 
 
 def _passed_over(used: list) -> list:
-    """The .czi files in the folder that belong to the used ones by their names and were not read, because another one has their number."""
+    """The .czi files in the folder that belong to the used ones by their names and were not read, because another one has their number, or because there is more
+    than one space before it."""
     first = min(used, key=lambda p: len(os.path.basename(p)))
     folder, name = os.path.split(os.path.abspath(first))
     begin, read = os.path.splitext(name)[0], {os.path.normcase(os.path.basename(p)) for p in used}
-    return [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if n.startswith((begin + "(", begin + " ("))
-            and NUMBER.search(n) and os.path.normcase(n) not in read and is_czi(os.path.join(folder, n))]
+    return [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if NUMBER.search(n)
+            and n[:n.rindex("(")].rstrip() == begin.rstrip() and os.path.normcase(n) not in read and is_czi(os.path.join(folder, n))]
 
 
 def _named(folder: str, stem: str) -> str:
@@ -307,6 +309,22 @@ def _read_without_the_first(path: str) -> str:
             "Give the files of the recording names such as Exp.czi and Exp (1).czi, without other brackets, with nothing after the number and with the ending in small letters")
 
 
+def _read_without_a_later(used: list, files: tuple) -> str:
+    """Why the image made of the used files lacks one more part of the recording that is beside them, or "". files: _asked(used)."""
+    folder, first = os.path.split(os.path.abspath(min(used, key=lambda p: len(os.path.basename(p)))))
+    stem = os.path.splitext(first)[0]
+    if stem.rstrip() not in _names_with_later_files(folder):
+        return ""
+    for p in _passed_over(used):
+        if _another_part(p, files):
+            name = os.path.basename(p)
+            if len(used) > 1 and name.startswith((stem + "(", stem + " (")):
+                return f"without {name}, another part of it, because two files have one number in brackets. {ONE_COPY}"
+            return (f"without {name}, another part of it, because of its name. Give the files of the recording names such as Exp.czi and Exp (1).czi, "
+                    "with one space before the number and the ending in small letters")
+    return ""
+
+
 def parts_not_read(path: str, used: list):
     """The paths of the files beside a .czi that are one more part of its recording, by their names and by what they hold. used: the files of which an
     earlier image was made. Bio-Formats would read most of them with this file now: they were copied there since (known issues 162 and 240)."""
@@ -325,7 +343,11 @@ def other_recording(path: str, used: list) -> str:
     name = os.path.normcase(os.path.abspath(path))
     itself = not used or any(os.path.normcase(os.path.abspath(p)) == name for p in used) or any(_same_file(path, p) for p in used)
     if itself and len(used) < 2:
-        return _read_without_the_first(path)
+        try:
+            why = _read_without_the_first(path) or _read_without_a_later([path], _asked([path]))
+        except (OSError, ValueError):
+            return ""                                            # it cannot be read here: the opening and the later checks say so
+        return why if not why.startswith("without ") else f"Bio-Formats reads this file {why}"
     names = [os.path.basename(p) for p in used if os.path.basename(p) != os.path.basename(path)]
     names = ", ".join(names[:4]) + (" ..." if len(names) > 4 else "")
     as_one = f"because of the names, Bio-Formats reads this file and {names} as one image"
@@ -344,9 +366,8 @@ def other_recording(path: str, used: list) -> str:
                     f"{WHAT_TO_DO}")
         if changed:
             return f"{as_one}, but with an exact copy among them it can put the tiles together wrongly. {ONE_COPY}"
-        for p in _passed_over(used):
-            if _another_part(p, files):
-                return f"{as_one} without {os.path.basename(p)}, another part of it, because two files have one number in brackets. {ONE_COPY}"
+        if why := _read_without_a_later(used, files):
+            return f"{as_one} {why}"
     except (OSError, ValueError) as e:
         return (f"{as_one}, and one of them is damaged or could not be read ({e}). Copy that file again. If they are different recordings: "
                 f"{WHAT_TO_DO}")
@@ -501,8 +522,8 @@ def missing_parts(path: str, others: list | None = None) -> tuple:
         end = stem.rfind(" (") if " (" in stem else stem.rfind("(")
         begin = stem[:end] if stem.endswith(")") and end > 0 and os.path.exists(os.path.join(folder, stem[:end] + ".czi")) else stem
         if short or begin != stem or begin in _names_with_later_files(folder):
-            beside = [n for n in sorted(os.listdir(folder)) if n != name and (os.path.splitext(n)[0] == first and n.lower().endswith(".czi") or n.startswith(
-                      (first + "(", first + " (")) and NUMBER.search(n) and is_czi(os.path.join(folder, n)))]
+            beside = [n for n in sorted(os.listdir(folder)) if n != name and (os.path.splitext(n)[0] == first and n.lower().endswith(".czi") or NUMBER.search(n) and (
+                      n.startswith((first + "(", first + " (")) or n[:n.rindex("(")].rstrip() == first) and is_czi(os.path.join(folder, n)))]
             if others is not None:
                 others += _read_with(heads[0], [os.path.join(folder, n) for n in beside if os.path.splitext(n)[0] == begin or n.startswith((begin + "(", begin + " ("))])
         if short:
