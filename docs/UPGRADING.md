@@ -799,7 +799,7 @@ The comparison of the settings no longer refuses a catalogue when the patterns o
 
 **What to do.** Nothing. If a trial version of 1.5 left such a mark, run the step again.
 
-### 362. vEmProc,: an export in parts, and one with thousands of labels, keep the manifest
+### 362. vEmProc: an export in parts, and one with thousands of labels, keep the manifest
 
 **What changed.** Two faults of `export_manifest.csv`, the table that says what each exported file holds (known issue 506).
 
@@ -814,11 +814,11 @@ The comparison of the settings no longer refuses a catalogue when the patterns o
 
 **What changed.** One layout control compares the grey values inside and outside a region, as read and with x and y exchanged. Since the change of known issue 322 an exchanged order that fits better fails only when it does so by more than chance, and chance was taken as 0.05 standard deviations of the image. That is right for large regions in plain noise only. In made-up right sessions with regions of 91 to 17000 voxels that have no grey level of their own, up to 17 of 20 failed (known issue 507). The limit is now measured: the contrast that the same outline has at all other places of the image plane. Four times its standard deviation counts as chance. None of 180 right sessions failed then.
 
-The control became more careful, too. Regions with x and y exchanged were found in 9 to 10 of 10 trials when they covered 300 pixels and stood out by 0.6 standard deviations or more, and seldom when they covered 50 pixels and stood out by 1. The control on the image itself is as before.
+Where a region alone does not decide, up to 100 regions of the image are judged together as one region, in a row of its own. This is for an image of many like cells: read in the wrong order, one cell stands out no more than any other place does. In made-up sessions of 3 to 57 regions with x and y exchanged, which stood out by 1 to 6 standard deviations of the texture, all 72 were found, and 5 of 12 where the image also had a strong gradient. A wrong order of regions without a grey level of their own cannot be found by this control. The control on the image itself is as before.
 
 With several images on one grid the control uses the first in the file; the row now names it.
 
-**What you see.** Rows `not applicable` with `not decisive` instead of `[FAIL]`, and `1419 voxels, in image 'day 0'` in the note.
+**What you see.** Rows `not applicable` with `not decisive` instead of `[FAIL]`, `1419 voxels, in image 'day 0'` in the note, and perhaps a row `57 ROIs together: grey level inside minus outside, assumed vs swapped`.
 
 **What to do.** If you set `session_read.controls: report` because of such failures, you can remove it.
 

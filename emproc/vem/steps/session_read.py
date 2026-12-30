@@ -109,6 +109,7 @@ CHANCE_SD = 4.0                # standard errors that the value of a wrong order
 ALIKE_CORRELATION = 0.02       # correlations of both orders that are so near say nothing
 CHANCE_CONTRAST = 0.05         # inside minus outside, as a share of the standard deviation of the image; its square for the explained variance
 ALIKE = 0.10                   # relative, for the two controls with labels
+MOST_TOGETHER = 100            # regions that are judged together when one alone does not decide
 CHECK_COLUMNS = ["check", "kind", "value", "expected", "passed", "note"]
 EXPORT_KINDS = {caifz.CLASS_CHANNEL: "channel", caifz.CLASS_ROI: "roi", caifz.CLASS_MULTIROI: "multiroi"}
 
@@ -185,7 +186,7 @@ def chance_contrast(image: np.ndarray, begin: np.ndarray, end: np.ndarray, side:
     k = max(1, -(-max(ny, nx) // side))
     rows, cols = -(-ny // k), -(-nx // k)
 
-    def reduced(plane):
+    def reduced(plane):                                  # sums of k x k pixels
         full = np.zeros((rows * k, cols * k))
         full[:ny, :nx] = plane
         return full.reshape(rows, k, cols, k).sum(axis=(1, 3))
@@ -198,11 +199,20 @@ def chance_contrast(image: np.ndarray, begin: np.ndarray, end: np.ndarray, side:
         for part in (within, ~within):
             if part.any():
                 plane[part] -= plane[part].mean()
-        grey.append(reduced(plane))
+        grey.append(reduced(plane) / k ** 2)                 # their mean: the sum of the products below is then one over pixels
         mask.append(reduced(inside))
     summed = sum(np.fft.irfft2(np.conj(np.fft.rfft2(m)) * np.fft.rfft2(g), s=(rows, cols)) for g, m in zip(grey, mask))
     n_in = sum(m.sum() for m in mask)
     return float(summed.std()) * (1 / n_in + 1 / max(1.0, len(slices) * ny * nx - n_in))
+
+
+def joined(runs: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+    """The runs of several regions as those of one region: sorted, and joined where regions overlap or touch."""
+    begin, end = (np.concatenate([r[i] for r in runs]).astype(np.int64) for i in (0, 1))
+    order = np.argsort(begin, kind="stable")
+    begin, end = begin[order], np.maximum.accumulate(end[order])
+    new = np.flatnonzero(np.r_[True, begin[1:] > end[:-1] + 1])
+    return begin[new], end[np.r_[new[1:] - 1, len(end) - 1]]
 
 
 def load_macro(cfg):
@@ -551,8 +561,24 @@ def run(cfg) -> int:
                   "or it is read wrongly")
 
     # ------------------------------------------------------------------ label layout controls
-    wanted, tried = n_controls, 0
-    for vox, o in sorted(roi_sizes, key=lambda t: -t[0]):
+    wanted, tried, undecided = n_controls, 0, False
+
+    def inside_minus_outside(what, grid, b, e, note):
+        """One control: the contrast of a region in the assumed and in the exchanged order. False when it has no inside or no outside."""
+        nonlocal undecided
+        img = images[grid]
+        both = [contrast(img, b, e, swapped) for swapped in (False, True)]
+        if None in both:
+            return False
+        diffs, spread = [d for d, _spread in both], both[1][1]
+        control(f"{what} grey level inside minus outside, assumed vs swapped", *diffs, "{:+.2f} vs {:+.2f}",
+                "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0, f"{note}, in image '{image_title[grid]}'",
+                chance=max(CHANCE_CONTRAST * spread, CHANCE_SD * chance_contrast(img, b, e)), alike=ALIKE * abs(diffs[0]))
+        undecided = undecided or checks[-1]["kind"] != "control"
+        return True
+
+    by_size = sorted(roi_sizes, key=lambda t: -t[0])
+    for vox, o in by_size:
         if n_controls <= 0:
             break
         nx, ny, nz = o["geom"]["n"]
@@ -560,18 +586,17 @@ def run(cfg) -> int:
         if img is None or nx == ny or caifz.is_undo_buffer(o):
             continue
         b, e = caifz.read_caifz_roi_runs(session, records, o)
-        both = [contrast(img, b, e, swapped) for swapped in (False, True)]
-        if None in both:
+        if not inside_minus_outside(f"ROI '{o['title']}'", (nx, ny, nz), b, e, f"{vox} voxels"):
             check(f"ROI '{o['title']}' grey level inside minus outside, assumed vs swapped", "not applicable", "undefined", "n/a",
                   True, f"{vox} voxels: the ROI is empty or fills its slices, so there is no inside or no outside")
             continue
-        diffs, spread = [d for d, _spread in both], both[1][1]
         n_controls -= 1
         tried += 1
-        control(f"ROI '{o['title']}' grey level inside minus outside, assumed vs swapped", *diffs, "{:+.2f} vs {:+.2f}",
-                "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0,
-                f"{vox} voxels, in image '{image_title[(nx, ny, nz)]}'",
-                chance=max(CHANCE_CONTRAST * spread, CHANCE_SD * chance_contrast(img, b, e)), alike=ALIKE * abs(diffs[0]))
+        grid = (nx, ny, nz)
+    if tried and undecided:       # one of many like cells does not stand out from the others when it is read in the wrong order; all of them together do
+        same = [o for vox, o in by_size if vox and tuple(o["geom"]["n"]) == grid and not caifz.is_undo_buffer(o)][:MOST_TOGETHER]
+        if len(same) > 1:
+            inside_minus_outside(f"{len(same)} ROIs together:", grid, *joined([caifz.read_caifz_roi_runs(session, records, o) for o in same]), "as one region")
     square = "an image with as many columns as rows cannot tell x and y apart"
     if wanted <= 0:
         check("ROIs: grey level inside minus outside, assumed vs swapped", "not applicable", "not made", "n/a", True, "session_read.label_controls is 0")
