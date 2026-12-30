@@ -56,7 +56,7 @@ to 64.
   2026.10.15 (the second decoders of `.czi`, `.oib` and `.oif`), and `oirfile` 2026.12.16, which only a test uses: it compares
   ImProc's own reader of `.oir` with it.
 - **Tests that hold the measurements still**: `tests/lmproc/test_fixed_numbers.py` and `tests/emproc/test_fixed_numbers.py` analyse made
-  recordings with every step and compare 4,095 numbers of the result tables with stored ones. The numbers are those of 1.4.1, too.
+  recordings with every step and compare 4,089 numbers of the result tables with stored ones. The numbers are those of 1.4.1, too.
   How they are renewed when a measurement is changed on purpose: `tests/fixed_numbers.py`.
 - 68 tests of sentences in the public documents that had no test of their own (`test_published_promises_*.py` in `tests/`).
 - `tools/run_tests.py` runs a suite of tests with several test files at a time and fails if one of the tests did not run. The `tests`
@@ -95,6 +95,11 @@ to 64.
   converted, but is not counted as one that was only not compared. The record, `run.log` and the end of the run say which planes to look at:
   Bio-Formats gives pixels for them without an error.
 - `lmproc.qc flim-flags`: the reason why an image has no baseline names groups of references that disagree (known issue 363; UPGRADING, entry 247).
+- **`lmproc.qc intensity-flags`: images without label that were flagged because of how they were recorded.** A shorter exposure than that of the references (known issue 393;
+  UPGRADING, entry 273) and a saturated other channel (known issue 395; entry 275) no longer lift a flag.
+- `lmproc.qc intensity-flags` gives the probability of a flag by chance, 1/(n + 1) for n references, and a study can set the fewest references for "above control"
+  (`intensity.min_references_above_control`; known issue 391; entry 271). The documents no longer call the leave-one-out of the references a specificity (known issue 392; entry 272).
+- LmProc `analyse`: no background-subtracted bleaching ratio without a stated camera offset; for a weak signal it was wrong (known issue 394; entry 274).
 - `improc.provenance.embed_tiff` leaves an OME-TIFF that is cut short as it is (known issue 390). It wrote the record where the missing pixels
   belong, so that the file could be read again, with wrong pixels.
 - The template of LmProc explains every key by a comment, as its document says; five had none of their own.

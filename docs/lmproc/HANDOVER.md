@@ -20,8 +20,8 @@ Read this first. Last updated 2026-12-26.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 1,954 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,697 for the core package and 257 for `lmproc.qc`.
+5. Tests: 1,968 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,698 for the core package and 270 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -103,7 +103,8 @@ Read this first. Last updated 2026-12-26.
    | `test_published_promises_metadata` | 10 | for 1.5.0: sentences of the documents about metadata, dates, channel names, the display range, folders that cannot be read and the network that had no test of their own |
    | `test_published_promises_runs` | 14 | for 1.5.0: every setting of the FLIM analysis shows in an output, two source folders, names, a source that changes while it is read, percentiles, burned-in labels, repeated runs, `METHODS.md` of the report |
    | `qc/test_published_promises_studies` | 9 | for 1.5.0: sentences of the QC documents about two treatments, measurements that failed, item names, repeated runs, the prediction region, the choice of the baseline and copies that had no test of their own |
-   | `test_fixed_numbers` | 4 | for 1.5.0: the 2,826 numbers that all steps, the lifetime fits and the intensity steps of `lmproc.qc` give for made recordings, compared with stored ones (`tests/fixed_numbers.py`) |
+   | `qc/test_flags_against_chance` | 13 | for 1.5.0: images without label: few references, another exposure, a saturated other channel (known issues 391 to 393 and 395) |
+   | `test_fixed_numbers` | 4 | for 1.5.0: the 2,820 numbers that all steps, the lifetime fits and the intensity steps of `lmproc.qc` give for made recordings, compared with stored ones (`tests/fixed_numbers.py`) |
    | `test_errors_that_were_swallowed` | 10 | since 1.4.2: source files, records, tables of hashes, manifests and earlier PNGs that cannot be read or written are named |
    | `qc/test_intensity_metrics_planes` | 6 | since 1.4.2: `intensity-metrics` plane by plane gives the numbers of the whole stack |
    | `test_cut_copies` | 5 | since 1.4.1: a whole file beside a copy of it that was cut short: the whole one is converted, and a cut `.vsi` alone is named |
@@ -118,7 +119,7 @@ Read this first. Last updated 2026-12-26.
    `tests/tools` holds 81: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 14 of the comparison of two Bio-Formats releases and of two lock files, 9 of sentences about the installation, 6 of the
    README, 4 of `tools/run_tests.py`, 3 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
-6. Whole repository at 1.5.0.dev0, each arm in its own pinned environment: `tests/lmproc` 1,954, `tests/emproc` 483
+6. Whole repository at 1.5.0.dev0, each arm in its own pinned environment: `tests/lmproc` 1,968, `tests/emproc` 483
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 226 (1 skipped), `tests/tools` 81; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 
