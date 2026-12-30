@@ -206,6 +206,17 @@ class Pictures(PictureCase):
         code, text = self.steps()
         self.assertEqual((code, self.rows()["a.bmp"]["calibration_check"]), (0, "ok"), text)
 
+    def test_tilt_compensation_of_a_hitachi_microscope_is_named(self):
+        """Known issue 428: TiltCompensation was "not recorded by the vendor", and with it on one pixel size does not hold for X and Y."""
+        for i, (name, value) in enumerate((("a.bmp", "45"), ("b.bmp", "0"), ("c.bmp", None))):
+            text = synth.sidecar_text(name, S4800, drop=("FOV",))
+            self.put(name, synth.content(rows=960, cols=1280, seed=i), text + (f"TiltCompensation={value}\r\n" if value else ""))
+        code, screen = self.steps("catalog")
+        self.assertEqual(code, 0, screen)
+        self.assertEqual({k: r["tilt_correction"] for k, r in self.rows().items()}, {"a.bmp": "true", "b.bmp": "false", "c.bmp": ""})
+        told = [e for e in read_csv(self.work / "catalog" / "errors.csv") if "tilt correction" in e["message"]]
+        self.assertEqual([(Path(e["file"]).name, "the scale in Y is not known" in e["message"]) for e in told], [("a.bmp", True)])
+
     def test_a_slowed_beam_is_named(self):
         """Known issue 427: DecelerationVoltage stands in the text files of most models and was not looked at."""
         for name, volts in (("a.bmp", "1500 Volt"), ("b.bmp", "0 Volt")):

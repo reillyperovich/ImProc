@@ -648,6 +648,11 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
         out["probe_current_a"] = None
         codes["probe_current_a"] = f"placeholder:{'ap_iprobe' if vendor == 'zeiss' else 'ProbeCurrent'}"
     if vendor == "hitachi":
+        tilt = split_value(values_by_key.get("TiltCompensation") or "")[0]              # newer models; 0 in every public file
+        if tilt is not None:                                # what another number means is not known: on, without an angle
+            out["tilt_correction"] = bool(float(tilt))
+            codes.pop("tilt_correction", None)
+            codes["tilt_correction_deg"] = "ambiguous:TiltCompensation" if float(tilt) else "not_applicable:tilt_correction_off"
         slowed, unread = values_by_key.get("DecelerationVoltage") or "", []                # in the text files of most models
         volts = _convert_number(slowed, "DecelerationVoltage", "voltage", "V", "V", unread) if slowed.strip() else None
         if unread:

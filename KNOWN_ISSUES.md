@@ -884,6 +884,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **425.** SEmProc `catalog`, up to 1.4.2: dates with a German or French month name were not read, so that the period in the methods text left these pictures out (UPGRADING, entry 205).
 - **426.** SEmProc `catalog`, up to 1.4.2: for a Hitachi microscope that writes the day before the month, dates of the first twelve days of a month were read with day and month exchanged, also where its other dates showed the order (UPGRADING, entry 206).
 - **427.** SEmProc `catalog` and `report`, up to 1.4.2: beam deceleration of a Hitachi microscope (`DecelerationVoltage`) was not looked at: the methods text gave the accelerating voltage alone, and the reason for the blank landing energy was "not recorded" (UPGRADING, entry 207).
+- **428.** SEmProc `catalog` and `report`, up to 1.4.2: the tilt compensation of newer Hitachi microscopes (`TiltCompensation`) was not looked at, so that a picture taken with it had one pixel size for X and Y without a warning (UPGRADING, entry 208).
 
 ## Fixed for the version after 1.4.2
 
