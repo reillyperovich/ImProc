@@ -109,7 +109,8 @@ are printed (measured values).
   slices are named), and when `truez.margin_px` leaves nothing of the region that is valid in all slices. Bytes that IMOD
   stored as signed are read as value + 128, as IMOD shows them.
   If more than 1 % of the pixels inside the valid region are zero in any slice (zero padding left in the crop), the
-  noise values are biased and the step fails (exit code 1) after writing its tables.
+  noise values are biased and the step fails (exit code 1) after writing its tables. Pixels at 255 are clipped and make the noise
+  value too low: slices with more than 1 % of them are named in a `WARNING`, and `noise_vs_blend.csv` gives the part (since 1.5).
 
 ### Segmentation session
 

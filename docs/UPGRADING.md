@@ -40,6 +40,7 @@ The numbers of the entries never change.
 | 253 | vEmProc `session-read`, `morpho` | [sessions with very many labels, and with regions only](#253-vemproc-sessions-with-very-many-labels-and-with-regions-only) | `morpho.multiroi_title` is optional | | read instead of refused; `morpho` is faster |
 | 254 | vEmProc `export-compare`, `session-read`, `traced`, `truez`, `morpho` | [tables list what was not compared](#254-vemproc-tables-list-what-was-not-compared) | | | rows for what was not checked; a `WARNING` |
 | 255 | vEmProc `session-read` | [an intensity scale of an image is named](#255-vemproc-an-intensity-scale-of-an-image-is-named) | | | a `WARNING` and a row in `reader_validation_*.csv` |
+| 256 | vEmProc `truez` | [clipped slices are named](#256-vemproc-truez-slices-with-clipped-pixels-are-named) | | | column `fraction_at_255`; a `WARNING` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -206,6 +207,14 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 **What you see.** Nothing for images with slope 1 and offset 0, which are nearly all. The voxels, tables and exit codes are the same as before.
 
 **What to do.** Before you use grey values in physical units, compare them with the program that made the image. Slope and offset are in `export_manifest.csv`.
+
+### 256. vEmProc `truez`: slices with clipped pixels are named
+
+**What changed.** Pixels at 255, the largest value, are clipped, and the noise of a slice with many of them comes out too low. The step names slices with more than 1 % of them in a `WARNING` (known issue 377).
+
+**What you see.** `noise_vs_blend.csv` has a last column `fraction_at_255`. The noise values and the exit codes are the same as before.
+
+**What to do.** Do not compare the noise of the named slices with that of others.
 
 # From 1.4.2 to the version after it
 
