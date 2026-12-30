@@ -46,6 +46,7 @@ converted again.
 | 181 | LmProc QC | [Treatments, organisms and sessions that are numbers stay as they are written](#181-treatments-organisms-and-sessions-that-are-numbers-stay-as-they-are-written) | unchanged | names made of such a label keep its leading zeros | other groups when two labels differ only in leading zeros |
 | 182 | LmProc `catalog`, `render`, `analyse` | [Channels named AF488, AF594 and so on have a colour and are in the merges](#182-channels-named-af488-af594-and-so-on-have-a-colour-and-are-in-the-merges) | unchanged | new PNGs `merge_...` and one in colour for such channels | pixel values, sizes and tables unchanged |
 | 183 | LmProc `catalog`, `convert` | [A later file of a divided .CZI recording is refused on Linux, too](#183-a-later-file-of-a-divided-czi-recording-is-refused-on-linux-too) | 0 → 1 for such files | no image of the later files any more | the image of the first file is unchanged |
+| 184 | LmProc `catalog`, `convert` | [A damaged file of a divided .czi recording is found with any numbers in the names](#184-a-damaged-file-of-a-divided-czi-recording-is-found-with-any-numbers-in-the-names) | 0 → 1 for such files | unchanged | no image of such a recording |
 
 ### 58. Python 3.12
 
@@ -329,6 +330,12 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What changed.** `Exp (1).CZI` beside `Exp.CZI` is not converted by itself when both are parts of one recording: it has the class `unreadable` in `catalog_files.csv`, with the reason, as such a file with another name has since 1.4.1 (entry 149). The image of `Exp.CZI` holds the whole recording. Files of different recordings, and files on Windows and macOS, are not concerned (known issue 292).
 
 **What to do.** Give the files the ending `.czi`; then all are read as one recording, without a message. An image of a later file that an earlier version made is named at the end of `convert`; delete it with its pictures.
+
+### 184. A damaged file of a divided .czi recording is found with any numbers in the names
+
+**What changed.** The files of a divided recording are found by any whole number in the last brackets of their names, as Bio-Formats finds them, and not only when there is one with the number 1 or 2. When one of them was cut short, `catalog` gives all files of the recording the class `unreadable`, with the name of the damaged one in the reason; when its end was never filled, the check says `ends in zeros` (entry 156, known issue 295).
+
+**What to do.** Copy the damaged file again and run all steps. Images that an earlier version made of such a recording are black in a part.
 
 # From 1.4.0 to 1.4.1
 

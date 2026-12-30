@@ -313,6 +313,34 @@ class Names(unittest.TestCase):
         os.truncate(other, os.path.getsize(other) - 9000)                                 # another recording: Exp.czi is whole
         self.assertEqual([found(exp)[0], found(other)[0]], ["complete", "incomplete"])
 
+    def test_a_part_with_a_higher_number_that_was_cut_short(self):
+        """Known issue 295: with neither "Exp (1).czi" nor "Exp (2).czi" in the folder, no file that states only its own tile was asked for its neighbours. The
+        part that was cut short was black in the image of all, with the status ok."""
+        names = ("Exp.czi", "Exp (3).czi", "Exp (4).czi"), ("Exp.czi", "Exp (01).czi", "Exp (02).czi"), ("Exp.czi", "Exp(-7).czi", "Exp(12).czi")
+        for group in names:
+            for info in "", "<Image><SizeM>1</SizeM></Image>":
+                for old in False, True:                           # a folder that did not change for a while: its names are kept
+                    files = [self.put(n, [(picture(i, (90, 90)), {"X": 80 * i, "M": i})], info=info, recording=bytes([i + 1]), front=1) for i, n in enumerate(group)]
+                    if old:
+                        os.utime(self.tmp, (next(self.clock),) * 2)
+                    self.assertEqual([complete.check(p)["outcome"] for p in files], ["complete"] * 3, group)
+                    os.truncate(files[-1], os.path.getsize(files[-1]) - 9000)
+                    self.dated(files[-1])
+                    for p in files:
+                        got = complete.check(p)
+                        self.assertEqual(got["outcome"], "incomplete", (group, info, p))
+                        self.assertEqual(f"{group[-1]}, another file of the same recording, is incomplete: " in got["reason"], p != files[-1])
+                    for p in files:
+                        os.remove(p)
+
+    def test_the_folder_is_listed_once(self):
+        """With thousands of files on a network drive, a list for each of them would take long."""
+        files = [self.put(f"img_{k}.czi", [(picture(k), {})]) for k in range(6)]
+        os.utime(self.tmp, (next(self.clock),) * 2)
+        with mock.patch("os.listdir", side_effect=os.listdir) as listed:
+            self.assertEqual({complete.check(p)["outcome"] for p in files}, {"complete"})
+        self.assertLessEqual(listed.call_count, 1)
+
     def test_a_part_between_those_that_are_there(self):
         """Known issue 240. The first file alone holds every tile number and every scene that the metadata state, and the files are read as one image."""
         info = "<Image><SizeC>1</SizeC><SizeS>2</SizeS><SizeM>4</SizeM></Image><Document><CreationDate>1</CreationDate></Document>"
@@ -616,13 +644,13 @@ class Names(unittest.TestCase):
         self.assertEqual([complete.check(p)["outcome"] for p in (whole, other)], ["complete", "incomplete"])
         shutil.copy(whole, os.path.join(self.tmp, "Exp (3).czi"))
         self.assertEqual(complete.check(whole)["outcome"], "complete")
-        # with more words after the brackets each is read alone, also beside the first name
+        # with more words after the brackets each is read alone, also beside the first name, but the file with this name is read with all of them
         for k, n in enumerate(("Leaf.czi", "Leaf (1) 63x.czi", "Leaf (2) 63x.czi")):
             self.put(n, [(picture(k), {})], info=f"<Document><CreationDate>{k}</CreationDate></Document>", recording=bytes([k + 1]))
         cut = os.path.join(self.tmp, "Leaf (2) 63x.czi")
         os.truncate(cut, os.path.getsize(cut) // 2)
         self.assertEqual([complete.check(os.path.join(self.tmp, n))["outcome"] for n in ("Leaf.czi", "Leaf (1) 63x.czi", "Leaf (2) 63x.czi")],
-                         ["complete", "complete", "incomplete"])
+                         ["incomplete", "complete", "incomplete"])
         for name in ("Slide (63x).czi", "Slide (63x)(1).czi"):                       # Bio-Formats would read the second one together with Slide.czi, which is not there
             self.put(name, [(picture(3), {})], info="<Document><CreationDate>3</CreationDate></Document>")
         cut = os.path.join(self.tmp, "Slide (63x).czi")

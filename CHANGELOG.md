@@ -88,6 +88,7 @@ to 64, and from 170.
 - **LmProc `catalog`: a later file of a divided recording is refused also when its name ends with `.CZI`** (known issue 292; UPGRADING, entry 183). Tests: `tests/lmproc/test_czi_names.py`.
 - **LmProc `report` says for how many images the source file was not checked for missing planes** (known issue 293). Tests: `tests/lmproc/test_source_state.py`.
 - **LmProc names a run manifest that cannot be read** (known issue 294): changed tables cannot be found without it. Tests: `tests/lmproc/test_tables.py`.
+- **LmProc: a damaged file of a divided `.czi` recording is found with any numbers in the names** (known issue 295; UPGRADING, entry 184). Tests: `tests/lmproc/test_czi_names.py`.
 
 ### Fixed
 - LmProc `analyse`, FLIM: the phasor of every pixel works with phasorpy 0.8 and later too (known issue 113), so the pip extra `flim` no

@@ -47,6 +47,7 @@ import math
 import os
 import re
 import struct
+import time
 
 TIMES = "AcquisitionDateAndTime", "CreationDate"     # what tells one recording from another, the better one first
 PLACE = b"X", b"Y", b"M"                             # the axes that say where a tile is; M is its number
@@ -258,6 +259,19 @@ def _passed_over(used: list) -> list:
 def _named(folder: str, stem: str) -> str:
     """The path of the .czi with this name in the folder, or "". Its ending can be in capitals, which are other letters on Linux."""
     return next((p for p in (os.path.join(folder, stem + end) for end in (".czi", ".CZI", ".Czi")) if os.path.exists(p)), "")
+
+
+def _names_with_later_files(folder: str) -> frozenset:
+    """The names without the number of all files in the folder that end with a number in brackets: "Exp" for "Exp (3) 63x.czi". Known issue 295: up to 1.4.1
+    only the numbers 1 and 2 were looked for."""
+    changed = os.stat(folder).st_mtime
+    # a folder with thousands of files is listed once, not once for each of them; one that changed in this moment can change again within the same tick of its clock
+    return _later_files_in(folder, changed) if time.time() - changed > 5 else _later_files_in.__wrapped__(folder, changed)
+
+
+@functools.lru_cache(maxsize=32)
+def _later_files_in(folder: str, changed: float) -> frozenset:
+    return frozenset(n[:n.rindex("(")].rstrip() for n in os.listdir(folder) if NUMBER.search(n))
 
 
 def _first_file(path: str) -> str:
@@ -473,7 +487,7 @@ def missing_parts(path: str, others: list | None = None) -> tuple:
         # without " (", when the name ends with ")" ("Exp (1) 63x.czi" is read alone)
         end = stem.rfind(" (") if " (" in stem else stem.rfind("(")
         begin = stem[:end] if stem.endswith(")") and end > 0 and os.path.exists(os.path.join(folder, stem[:end] + ".czi")) else stem
-        if short or begin != stem or any(_named(folder, f"{begin}{gap}({k})") for gap in (" ", "") for k in (1, 2)):
+        if short or begin != stem or begin in _names_with_later_files(folder):
             beside = [n for n in sorted(os.listdir(folder)) if n != name and (os.path.splitext(n)[0] == first and n.lower().endswith(".czi") or n.startswith(
                       (first + "(", first + " (")) and NUMBER.search(n) and is_czi(os.path.join(folder, n)))]
             if others is not None:
