@@ -1175,6 +1175,61 @@ Also in 1.4.0 and earlier.
 - Corrected: `NOT CHECKED` names the link and where it leads, and the exit code is 1. A link to a folder that is looked at anyway is not named.
 - Up to 1.4.2: give the linked folder to the command too.
 
+#### 369. FLIM: pixels without photons pulled the per-pixel phasor to (0, 0)
+
+Also in 1.4.0 and earlier.
+
+- The per-pixel phasor is smoothed with a 3 x 3 median. Pixels without photons went into it with the phasor (0, 0). Beside dark pixels the result was too small, or (0, 0) itself: thin or small structures on a dark background are concerned.
+- Made-up images with one lifetime of 2 ns, true G 0.50: a full image gave 0.50, lines of 2 pixels 0.48, discs with a radius of 2 pixels 0.34, lines of 1 pixel 0.07.
+- Concerned: the row `per-pixel maps` of `<base>__flim_phasor.csv`, the phasor plot with its maps and histograms, and the columns `ph_px_*` of `lmproc.qc flim-flags`. The fits, the phasor of the summed decay and the flags are right. The apparent phase lifetime was within 3 %.
+- Corrected: a pixel without photons is left out of the median, as FLIM_METHODS.md says.
+- Up to 1.4.2: use the row `summed decay` and the fits.
+
+#### 430. FLIM: one pixel without a number removed all per-pixel phasors
+
+- When a phasor map of LAS X held one pixel that is no number, the check of the maps gave no number. No per-pixel phasor was reported, and the note said that the maps were not in the raw frame. Nothing wrong was reported. No file with such a pixel is known.
+- Corrected: such pixels are left out of the check.
+
+#### 431. FLIM: the statistics of the amplitude maps had no threshold and no weights
+
+Also in 1.4.0 and earlier.
+
+- The rows `FlimAmplitude` of `<base>__flim_lasx_mapstats.csv` have the columns `n_photons` and `photon_weighted_mean`, and FLIM_METHODS.md says that pixels with few photons are left out. For the amplitudes all pixels were used with the same weight, and `n_photons` was the number of pixels.
+- Made-up image, half of it bright (amplitude 50) and half dark (amplitude 1): the table gave the mean 25.5 for all 400 pixels. It is 50 for the 200 bright ones.
+- Corrected. The rows of the lifetimes and the maps were right.
+- Up to 1.4.2: do not use these rows.
+
+#### 433. `lmproc.qc avg-build`: the share of bright pixels was not counted at the value that the row names
+
+Also in 1.4.0 and earlier.
+
+- The table of each averaged document has three rows `fraction of mask pixels above background + x` for x = 10, 100 and 1000. The share was taken at the nearest point of the drawn curve, which can lie below x. Then it counted pixels with the value x, too.
+- Seen with made-up images: 0.814 for 0.757 (8 bits, x = 10), and 0.534 for 0.480 (16 bits, x = 100). The figures, the signals, the ratios and the flags are right.
+- Corrected: counted at x.
+- Up to 1.4.2: do not use these three rows.
+
+#### 434. `lmproc.qc consolidate`: references without recorded laser lines were left out without a word
+
+Also in 1.4.0 and earlier.
+
+- `reference_excitation_match` said `all references share the excitation lines` when only one of four references had recorded lines and these were the same. The three others were not named. In the same way it could say that no reference shares them.
+- Corrected: the text says `some references share ...` or `no reference with recorded lines shares ...`, and names the references without a record.
+- Up to 1.4.2: look for references without `excitation` in table 03.
+
+#### 435. LmProc `analyse`: an emission profile was called comparable although the excitation is not recorded
+
+Also in 1.4.0 and earlier.
+
+- `<base>__emission_profile.csv` said `directly_comparable` True and `same detector settings and excitation` when the file states no excitation for any channel. The figure said `Excitation not recorded`. The same happened when neither gain nor exposure time was recorded.
+- Corrected: `directly_comparable` is False, and `comparability_note` says what the file does not state. The values are right.
+- Up to 1.4.2: look at the columns `excitation`, `gain` and `exposure_s` first.
+
+#### 432. `lmproc.qc flim-flags`: with a fit window, the pulse-resolved fit could fail without a reason
+
+- With `flim.fit.fit_window_ns` set, `<base>__flim_fit_ch<k>.csv` can have rows that hold only the stored fit of LAS X. `flim-flags` read them as a part of the decay, and the table said `fit failed`. The image had no lifetime flag.
+- Corrected: these rows are left out.
+- Up to 1.4.2: run `analyse` without `fit_window_ns` for such images.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

@@ -96,6 +96,8 @@ def exclass(r):
     if not isinstance(r.control_items_used, str): return "no reference used"
     f = r.reference_excitation_match_fraction
     if pd.isna(f): return "excitation not recorded"
+    unknown = getattr(r, "references_without_excitation", "")         # known issue 434: up to 1.4.2 they were left out without a word
+    if unknown: return f"{'some references share' if f else 'no reference with recorded lines shares'} the excitation lines; not recorded for {unknown}"
     if f == 1: return "all references share the excitation lines"
     if f == 0: return "no reference shares the excitation lines: intensity and ratio comparison uninformative"
     return "some references share the excitation lines"
@@ -198,6 +200,7 @@ def main(argv=None):
         return float(np.mean([o == me for o in oth])) if (me is not None and oth) else np.nan
     T["excitation_lines_nm"] = T.item_id.map(lambda i: "+".join(str(x) for x in acq_ex.get(i)) if acq_ex.get(i) is not None else "")
     T["reference_excitation_match_fraction"] = T.apply(exfrac, axis=1)
+    T["references_without_excitation"] = [";".join(c for c in s.split(";") if c not in acq_ex.index) if isinstance(s, str) else "" for s in T.control_items_used]
     T["reference_excitation_match"] = T.apply(exclass, axis=1)
     T["evidence_summary_note"] = "descriptive synthesis defined after unblinding; intensity_flag (pre-specified rule), absolute_criteria_met and visual_score are the primary columns"
     T["credit"] = CREDIT

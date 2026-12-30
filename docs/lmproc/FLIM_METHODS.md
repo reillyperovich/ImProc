@@ -51,8 +51,8 @@ analysis results of LAS X are child images of that element.
   value is `f16 / factor` (factor 1e9 for time quantities, i.e. stored in ns, internal SI seconds). Each child is
   compared with the XML statistics (`Minimum`/`Maximum`, SI) of the same `UniqueIdentifier` (`unit_check`, relative
   tolerance `lasx.unit_check_rtol`); `Fast Flim` is checked against `FastFlimImage/Mean`. The result is written to
-  `<base>__flim_lasx_mapstats.csv` and the sidecars. For `FlimAmplitude` of a z-stack the comparison itself is wrong
-  and says `mismatch` ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 254).
+  `<base>__flim_lasx_mapstats.csv` and the sidecars. For a z-stack the smallest and largest value of all its planes
+  are compared (up to 1.4.2 the sum over the planes for `FlimAmplitude`, which gave `mismatch`; [KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 254).
 * **Pixel size.** Scale bars use the OME `PhysicalSizeX` of the converted series (argument `um_per_px`), else the
   acquisition's `RawData/VoxelSizeX`; the source is recorded. The maps of LAS X can have fewer pixels than the series
   (calculated with binning), each then f × f pixels of the image. Many state their own size in the file, others only
@@ -81,7 +81,7 @@ centred on its value ± 1 %. `Fast Flim` is the photon mean arrival time relativ
 Figures per channel: `lasx_meantau` (photon-weighted lifetime map and histogram), `lasx_components` (τᵢ maps with
 brightness = photons; amplitude maps), `lasx_tauhist`, `lasx_fitqc` (χ², IRF shift, IRF background, tail offset),
 `fastflim`. Per acquisition: `lasx_phasorplot`, `lasx_fitparams.csv`, `lasx_mapstats.csv`. Map statistics and
-histograms use pixels with at least `lasx.min_photons_per_pixel` photons (`lasx.hist_bins` bins); the maps themselves
+histograms use pixels with at least `lasx.min_photons_per_pixel` photons (`lasx.hist_bins` bins), weighted by their photons, also those of the amplitude maps (known issue 431); the maps themselves
 are not masked.
 
 When the LAS X images have a Z axis, each figure shows one map of all planes: photons (`Phasor Intensity`, `Intensity`,
@@ -226,7 +226,8 @@ reported lifetimes.
 photons per pixel) must equal the raw (uncalibrated) phasor of the stored whole-image decay within a distance of
 `phasor.frame_check_tol` (frame `raw`). lmproc then applies its own IRF calibration. If the check fails (frame
 `undetermined`), no per-pixel phasor is reported and the reason is recorded. Median filter: phasorpy `phasor_filter_median`, `phasor.median_size` ×
-`phasor.median_size`, `phasor.median_repeat` repetition(s); threshold ≥ `phasor.min_photons_per_pixel` photons after
+`phasor.median_size`, `phasor.median_repeat` repetition(s). A pixel without photons has no phasor and is left out of the median (up to 1.4.2 it counted as (0, 0),
+known issue 369); threshold ≥ `phasor.min_photons_per_pixel` photons after
 filtering (phasorpy `phasor_threshold`). Outputs: photon-weighted 2-D phasor histogram (`phasor.hist_bins` bins) with
 the universal semicircle, the summed-decay phasor (+) and the fitted τᵢ positions (o); τ_φ and τ_m maps with scale
 bars; their photon-weighted histograms; `<base>__flim_phasor.csv`.

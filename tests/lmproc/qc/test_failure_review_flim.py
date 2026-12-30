@@ -126,6 +126,25 @@ class TestL1PerPixelSpreadReasons(unittest.TestCase):
         self.assertAlmostEqual(res[1]["px_S_recomputed"], 0.3)
         self.assertAlmostEqual(res[1]["px_sd_G"], 0.0)
 
+    def test_dark_pixels_beside_thin_lines(self):
+        """Known issue 369: pixels without photons, 0 or no number in the maps, went into the 3 x 3 median and pulled the centroid to (0, 0)."""
+        lit = np.zeros((1, 6, 6), bool)
+        lit[:, :, ::3] = True
+        for dark in (0.0, np.nan):
+            imgs = maps("img")
+            for im, v in zip(imgs, (0.5, 0.3, 100.0)):
+                im._a = np.where(lit, v, 0.0 if v == 100.0 else dark)
+            res = self.spread(imgs, phasor_rows(1))[1]
+            self.assertEqual((res["px_n_pixels_recomputed"], round(res["px_G_recomputed"], 9), round(res["px_S_recomputed"], 9), round(res["px_sd_G"], 9)), (12, 0.5, 0.3, 0.0))
+
+    def test_the_rows_of_the_fit_of_las_x_are_no_decay(self):
+        """Known issue 432: with flim.fit.fit_window_ns, the curve of LAS X has more points than the decay: the fit failed, without a reason."""
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "a__flim_fit_ch1.csv")
+            pd.DataFrame(dict(t_ns=[0.1, 0.2, np.nan], counts=[5, 0, np.nan], lasx_fit=[5.0, 1.0, 0.5])).to_csv(p, index=False)
+            t = lifetime._decay_table(p)
+        self.assertEqual((t["t_ns"].tolist(), t["counts"].tolist()), ([0.1, 0.2], [5, 0]))
+
     def test_every_plane_of_a_stack_is_used(self):
         """KNOWN_ISSUES 182: the maps of a z-stack of one detector have the axes Z, Y, X, and only the first plane was used."""
         w = np.stack([np.full((6, 6), 20.0), np.full((6, 6), 200.0), np.full((6, 6), 200.0)])

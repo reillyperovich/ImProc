@@ -192,6 +192,19 @@ class TestAveragedDocuments(unittest.TestCase):
         rc, out, err = run("avg-summary", "--qc", qc, "--root", self.root, "--config", self.cfg)
         self.assertEqual(rc, 0, out + err)
 
+    def test_the_share_of_bright_pixels_is_counted_at_the_value_that_is_named(self):
+        """Known issue 433: up to 1.4.2 it was taken at the nearest point of the drawn curve, which could be below 10 when the row said 10."""
+        _, table = self.document("dye (+)")
+        t = table[(table.quantity == "fraction of mask pixels above background + x") & (table.statistic == "group mean")].set_index("channel")
+        self.assertEqual(len(t), 3)
+        met = pd.read_csv(os.path.join(self.qc, "intensity", "per_image_channel_metrics.csv"))
+        met = met[(met.item_id == "N0") & (met.channel.astype(str) == str(int(float(self.flags.expected_channel["N0"]))))]
+        with np.load(os.path.join(self.qc, "intensity", "_cache", "N0.npz"), allow_pickle=True) as z:
+            for x in (10, 100, 1000):
+                shares = [z[f"c{r.channel}_{r.population}_n"][z[f"c{r.channel}_{r.population}_v"] > r.background_population + x].sum() / z[f"c{r.channel}_{r.population}_n"].sum()
+                          for r in met.itertuples() if f"c{r.channel}_{r.population}_v" in z]
+                self.assertIn(round(t.value[f"x = {x}"], 9), [round(float(s), 9) for s in shares])
+
     def test_one_document_per_date_and_organism(self):
         for label, column, column_, values, ids in (("two days", "sampling_date", "Sampling date", ("2000-01-01", "2000-01-02"), ("D1", "D2")),
                                                     ("two organisms", "group_organism", "Organism", ("orgA", "orgB"), ("O1", "O2"))):

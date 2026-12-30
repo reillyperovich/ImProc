@@ -581,8 +581,8 @@ def decay_entry(counts, channel=0, **index):
 class TestStoredDecays(unittest.TestCase):
     """The .lif is a stand-in that holds one photon-counting channel and the decay histograms that LAS X stores in the XML."""
 
-    def _run(self, source, folder, search_dirs=(), entries=None):
-        """Run the whole of analyse_lif_flim with this `fit.source`; the records, and the rows of the summary."""
+    def _run(self, source, folder, search_dirs=(), entries=None, maps=()):
+        """Run the whole of analyse_lif_flim with this `fit.source`; the records, and the rows of the summary. maps: (name, array Y X) that LAS X stored."""
         import json
 
         import liffile
@@ -600,16 +600,52 @@ class TestStoredDecays(unittest.TestCase):
             attrs = {"RawData": {"LaserPulseFrequency": FREQ, "Format": "LMSRAW", "VoxelSizeX": 1e-7, "Sequence": {
                 "SequenceItem": {"Detectors": {"Detectors": {"Name": "HyD 1", "Identifier": "1"}}}}}}
 
-        lif = mock.Mock(images=[Acquisition()], xml_element=xml)
+        class Map:
+            def __init__(self, name, a):
+                self.name, self.path, self.uuid, self.dims = name, "scan/FLIM/" + name, name, ("C", "Y", "X")
+                self.a = np.asarray(a, "f4")[None]
+                self.shape, self.dtype, self.nbytes = self.a.shape, self.a.dtype, self.a.nbytes
+                self.xml_element = ET.fromstring("<Element><Data><Image/></Data></Element>")
+
+            def asarray(self, out=None):
+                return self.a.copy()
+
+        of = Acquisition()
+        maps = [Map(*m) for m in maps]
+        own = {id(m.xml_element) for m in maps}
+        lif = mock.Mock(images=[of, *maps], xml_element=xml)
         source_file = os.path.join(folder, "a.lif")
         open(source_file, "wb").close()
         cfg = {"flim": {"fit": {"source": source, "models": [1], "tail_models": [1], "irf_models": ["gaussian"],
                                 "n_workers": 1}, "ptu": {"search_dirs": list(search_dirs)}}}
         with mock.patch.object(F, "_open_lif", return_value=lif), \
-                mock.patch.object(F, "_image_tree", return_value=({}, lambda element: None)):
+                mock.patch.object(F, "_image_tree", return_value=({}, lambda element: of if id(element) in own else None)):
             records = F.analyse_lif_flim(source_file, "scan/FLIM", folder, "a", cfg, 0.1)
         with open(os.path.join(folder, "a__flim_summary.json"), encoding="utf-8") as fh:
             return records, json.load(fh)
+
+    def test_maps_with_dark_pixels(self):
+        """Known issues 369, 430 and 431. Lines one pixel wide with photons of one lifetime. Up to 1.4.2 the dark pixels beside them were (0, 0) in the 3 x 3
+        median, one pixel without a number removed all, and the amplitudes had no threshold and no photons as weights."""
+        import pandas as pd
+        decay = simulate([2.0e-9], [1.0], n=200_000)
+        t = (np.arange(NB) + 0.5) * STEP
+        z = (decay * np.exp(2j * np.pi * FREQ * t)).sum() / decay.sum()
+        lit = np.zeros((16, 16), bool)
+        lit[:, ::4] = True
+        n = np.where(lit, 1000.0, 0.0)
+        n[1, 1] = 2.0                                                        # below the threshold
+        for dark in (0.0, np.nan):
+            maps = [("Phasor Real", np.where(lit, z.real, dark)), ("Phasor Imaginary", np.where(lit, z.imag, dark)), ("Phasor Intensity", n),
+                    ("FlimDecayTime 1 ch1", np.where(lit, 2e-9, 1e-9)), ("FlimAmplitude 1 ch1", np.where(lit, 50.0, 1.0))]
+            with self.subTest(dark=dark), tempfile.TemporaryDirectory() as d:
+                self._run("lasx_stored_decay", d, entries=decay_entry(decay), maps=maps)
+                p = pd.read_csv(os.path.join(d, "a__flim_phasor.csv"))
+                self.assertEqual(p.lasx_frame_frame[0], "raw")
+                self.assertEqual((len(p), p.n_pixels[1], p.n_photons[1]), (2, 64, 64000))
+                np.testing.assert_allclose(p.loc[1, ["G", "S"]].astype(float), p.loc[0, ["G", "S"]].astype(float), atol=5e-3)       # without its background
+                m = pd.read_csv(os.path.join(d, "a__flim_lasx_mapstats.csv")).set_index("map").loc["FlimAmplitude 1"]
+                self.assertEqual((m.n_pixels, m.n_photons, m.photon_weighted_mean), (64, 64000, 50))
 
     def test_the_decay_of_a_region_is_not_taken_for_the_whole_image(self):
         """LAS X stores the decay of each region drawn in it after that of the whole image (known issue 109)."""

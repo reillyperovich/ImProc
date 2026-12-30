@@ -503,7 +503,7 @@ def perpixel_spread(summary_json, phasor_rows):
     each, channel outside the map stack, IRF phasor not finite): never an absent value without a reason. A map that
     cannot be read raises (the caller records it as px_error, which fails the step)."""
     import liffile
-    from scipy.ndimage import median_filter
+    from lmproc.flim import median_filter
     res = {}
     chans = [int(c) for c in phasor_rows["channel"]]
     with liffile.LifFile(summary_json["lif_path"]) as lif:
@@ -529,11 +529,11 @@ def perpixel_spread(summary_json, phasor_rows):
             res[c + 1] = dict(px_note="per-pixel spread not computed: the fitted-IRF phasor (phase, modulation) "
                                       "of this channel is not finite")
             continue
-        g = median_filter(arr["Phasor Real"][c], size=(1, 3, 3), mode="nearest")        # each plane by itself
-        s = median_filter(arr["Phasor Imaginary"][c], size=(1, 3, 3), mode="nearest")
-        z = (g + 1j * s) * np.exp(-1j * row["irf_phase_rad"]) / row["irf_modulation"]
         w_all = arr["Phasor Intensity"][c]
-        m = w_all >= PIXEL_MIN_PHOTONS
+        g, s = (np.where(w_all > 0, arr[nm][c], np.nan) for nm in ("Phasor Real", "Phasor Imaginary"))      # no photons, no phasor (known issue 369)
+        g, s = np.stack([median_filter()(i, a, b, size=3)[1:] for i, a, b in zip(w_all, g, s)], axis=1)      # each plane by itself
+        z = (g + 1j * s) * np.exp(-1j * row["irf_phase_rad"]) / row["irf_modulation"]
+        m = (w_all >= PIXEL_MIN_PHOTONS) & np.isfinite(z)
         if m.sum() < 2:
             res[c + 1] = dict(px_n_pixels_recomputed=int(m.sum()), px_planes=len(w_all))
             continue
@@ -564,6 +564,12 @@ def fit_inputs(t, d, lines, **other) -> str:
                  "BIC_MARGIN": BIC_MARGIN, **other}
     text = json.dumps([[f"{x:.9g}" for x in t], [f"{x:.9g}" for x in d], lines, constants], sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()
+
+def _decay_table(path):
+    """__flim_fit_ch<k>.csv without the rows that hold the fit of LAS X only: its curve can have more points than the decay that `analyse` fitted."""
+    t = pd.read_csv(path)
+    return t[t["counts"].notna()]
+
 
 def fits_of_other_decays(fit_cache, decays):
     """Acquisitions whose cached fit was not made from the present decay (__flim_fit_ch<k>.csv: `analyse` has written another one,
@@ -806,7 +812,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
             # ---- stored decay for the pulse-resolved fit
             dpath = base + f"__flim_fit_ch{k}.csv"
             if os.path.exists(dpath):
-                dd = pd.read_csv(dpath)
+                dd = _decay_table(dpath)
                 decays[(it["item_id"], k)] = (dd["t_ns"].to_numpy(float), dd["counts"].to_numpy(float), fit_lines(ex))
                 r["decay_file"] = os.path.basename(dpath)
             rows.append(r)
@@ -2004,7 +2010,7 @@ def step_qcplot(qc_dir, out_dir):
                 if not len(c) or not os.path.exists(dpath):
                     ax.text(0.5, 0.5, "no pulse-resolved fit", transform=ax.transAxes, ha="center"); continue
                 c = c.iloc[0]
-                dd = pd.read_csv(dpath); t = dd["t_ns"].to_numpy(float); d = dd["counts"].to_numpy(float)
+                dd = _decay_table(dpath); t = dd["t_ns"].to_numpy(float); d = dd["counts"].to_numpy(float)
                 s = st[(st["item_id"] == it["item_id"]) & (st["detector"] == er["detector"])]
                 lines = fit_lines(parse_excitation(s.iloc[0]["excitation"]) if len(s) == 1 else {})
                 # a folder of the step sensitivity can hold the fits with the longest lifetime that it tries

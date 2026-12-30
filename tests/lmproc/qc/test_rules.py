@@ -96,6 +96,9 @@ class TestConsolidateRules(unittest.TestCase):
         self.assertEqual(ex(NS(control_items_used="IT-1", reference_excitation_match_fraction=1.0)), "all references share the excitation lines")
         self.assertTrue(ex(NS(control_items_used="IT-1;IT-2", reference_excitation_match_fraction=0.0)).startswith("no reference shares"))
         self.assertEqual(ex(NS(control_items_used="IT-1;IT-2", reference_excitation_match_fraction=0.5)), "some references share the excitation lines")
+        part = dict(control_items_used="IT-1;IT-2", references_without_excitation="IT-2")            # known issue 434: up to 1.4.2 "all", or "no reference"
+        self.assertEqual(ex(NS(reference_excitation_match_fraction=1.0, **part)), "some references share the excitation lines; not recorded for IT-2")
+        self.assertEqual(ex(NS(reference_excitation_match_fraction=0.0, **part)), "no reference with recorded lines shares the excitation lines; not recorded for IT-2")
 
 
 class TestDuplicateResolution(unittest.TestCase):

@@ -1591,8 +1591,9 @@ def lasx_phasor_frame_check(pint, preal, pimag, dec, frequency_hz, tol) -> dict:
     with (a) the raw (uncalibrated) phasor at bin-centre phases. Returns
     {'frame': 'raw' | 'undetermined', 'dG', 'dS', ...}.
     """
-    w = np.where(np.isfinite(preal) & np.isfinite(pimag), pint, 0.0)
-    G = float((preal * w).sum() / w.sum()); S = float((pimag * w).sum() / w.sum())
+    ok = np.isfinite(preal) & np.isfinite(pimag) & np.isfinite(pint)          # one pixel without a number made both sums NaN (known issue 430)
+    w = np.where(ok, pint, 0.0)
+    G, S = (float((np.where(ok, v, 0.0) * w).sum() / w.sum()) for v in (preal, pimag))
     _, g0, s0 = phasor_of_histogram(dec["counts"], dec["t_center_s"], frequency_hz)
     d = math.hypot(G - g0, S - s0)
     return {"frame": "raw" if d <= tol else "undetermined", "lasx_weighted_G": G, "lasx_weighted_S": S,
@@ -2381,8 +2382,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                             rgb, sbc2, why2 = _barred(rgb, um, b, render_cfg, no_um, y_by_x)
                             _show(axs[1, j], rgb, f"amplitude A{comp}", why2)
                             _cbar(fig, axs[1, j], 0, hi_a, fc["display"]["map_cmap"], "A (LAS X units, binned sum)")
-                            st_a = _map_stats(f"FlimAmplitude {comp}", av, np.ones_like(av), "LAS X amplitude units",
-                                              unit_check(_child_range(ka, c, fc["max_ram_gb"]), ka.uuid, stats, None, "FlimAmplitude", rtol), 0.5)
+                            st_a = _map_stats(f"FlimAmplitude {comp}", av, w, "LAS X amplitude units",
+                                              unit_check(_child_range(ka, c, fc["max_ram_gb"]), ka.uuid, stats, None, "FlimAmplitude", rtol), thr_l)
                             mapstat_rows.append({"channel": c + 1, "detector": det.get("Name"), "child": ka.path, **st_a})
                         else:
                             axs[1, j].axis("off")
@@ -2642,7 +2643,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     from phasorpy.phasor import phasor_threshold
                     Gc, Sc = calibrate(G, S, irfp)
                     mean_ = np.asarray(I, float)
-                    Gf, Sf = np.nan_to_num(Gc), np.nan_to_num(Sc)
+                    lit = np.isfinite(Gc) & np.isfinite(Sc) & (mean_ > 0)    # a pixel without photons has no phasor: NaN, which the filter leaves out (up to 1.4.2: 0)
+                    Gf, Sf = np.where(lit, Gc, np.nan), np.where(lit, Sc, np.nan)
                     mf, Gf, Sf = median_filter()(mean_, Gf, Sf, size=int(fc["phasor"]["median_size"]),
                                                  repeat=int(fc["phasor"]["median_repeat"]))
                     mt, Gt, St = phasor_threshold(mf, Gf, Sf, mean_min=float(fc["phasor"]["min_photons_per_pixel"]))

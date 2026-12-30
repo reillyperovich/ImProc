@@ -364,8 +364,7 @@ python -m lmproc.qc intensity-report  --qc <qc folder> --config <yaml>   # check
 
 Inputs (read-only): `04_control_assignment.csv`, `03_acquisition_settings_per_channel.csv`, `01_sheet_catalogue_reconciliation.csv` (input tables,
 see docs/lmproc/qc/INPUT_SCHEMA.md of ImProc), the lmproc `<image>__intensity_stats.csv` of every item, and the OME-TIFFs. Raw data and existing lmproc
-outputs are never modified; all outputs are new files in `<qc>/intensity`. Memory: every worker holds one whole stack (all planes of
-a channel); with many workers and large stacks the peak is high, so use fewer workers on a smaller machine.
+outputs are never modified; all outputs are new files in `<qc>/intensity`. Memory: every worker reads one plane at a time.
 
 ## 2. Output files
 

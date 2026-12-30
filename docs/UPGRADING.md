@@ -71,6 +71,12 @@ converted again.
 | 300 | LmProc `catalog` | [Files that are found twice are no duplicates of themselves](#300-files-that-are-found-twice-are-no-duplicates-of-themselves) | unchanged |  | fewer rows in `duplicates.csv` and `catalog_files.csv`; `same-file-through-a-link` in `duplicate_relation` |
 | 301 | LmProc | [A second run with the same `work_dir` is refused](#301-a-second-run-with-the-same-work_dir-is-refused) | 2 for the second run |  | none |
 | 302 | `lmproc.tools.check_sources` | [A link that is not followed is named](#302-a-link-that-is-not-followed-is-named) | 0 → 1 when a folder holds such a link |  | none |
+| 303 | LmProc `analyse` (FLIM), `lmproc.qc flim-flags` | [The per-pixel phasor without the dark pixels](#303-the-per-pixel-phasor-without-the-dark-pixels) | unchanged |  | other per-pixel phasors for images with dark pixels; the same fits and flags |
+| 304 | LmProc `analyse` (FLIM) | [The amplitude rows of the LAS X maps are weighted by photons](#304-the-amplitude-rows-of-the-las-x-maps-are-weighted-by-photons) | unchanged |  | other values in the rows `FlimAmplitude` of `<base>__flim_lasx_mapstats.csv` |
+| 305 | `lmproc.qc avg-build` | [The share of bright pixels is counted at 10, 100 and 1000](#305-the-share-of-bright-pixels-is-counted-at-10-100-and-1000) | unchanged |  | other values in three rows of the table of each averaged document |
+| 306 | `lmproc.qc consolidate`, `avg-summary` | [References without recorded laser lines are named](#306-references-without-recorded-laser-lines-are-named) | unchanged |  | other words in `reference_excitation_match`; `mixed` in place of `all` or `none` in `refs_same_excitation` |
+| 307 | LmProc `analyse` | [An emission profile says when it is not known whether its channels can be compared](#307-an-emission-profile-says-when-it-is-not-known-whether-its-channels-can-be-compared) | unchanged |  | `directly_comparable` False in place of True when the file does not state the excitation, or neither gain nor exposure time |
+| 308 | `lmproc.qc flim-flags` | [Images with a fit window get their pulse-resolved fit](#308-images-with-a-fit-window-get-their-pulse-resolved-fit) | unchanged |  | a fit and a flag in place of `fit failed`, only with `flim.fit.fit_window_ns` |
 
 ### 58. Python 3.12
 
@@ -542,6 +548,54 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** `NOT CHECKED <link>: a link to <folder>, which is not followed: name that folder too`, and exit code 1.
 
 **What to do.** Give the folder behind the link as one more argument.
+
+### 303. The per-pixel phasor without the dark pixels
+
+**What changed.** Pixels without photons do not go into the median of the per-pixel phasor any more (known issue 369). One pixel without a number in the phasor maps of LAS X does not remove all of them any more (known issue 430).
+
+**What you see.** G and S of the row `per-pixel maps` in `<base>__flim_phasor.csv` agree with those of the summed decay for thin structures, too. The phasor plot, its maps and histograms change with them. In `lmproc.qc` the columns `ph_px_*` change.
+
+**What to do.** An analysis that is done stays as it is. To make it again, run `--steps analyse,report --force --match-base "<name of the image>"`, then `python -m lmproc.qc flim-flags`. An image without dark pixels gives the same values.
+
+### 304. The amplitude rows of the LAS X maps are weighted by photons
+
+**What changed.** The rows `FlimAmplitude` use the pixels with at least `lasx.min_photons_per_pixel` photons and weight them by their photons, like all other rows (known issue 431).
+
+**What you see.** Fewer pixels, the number of photons in `n_photons`, and mostly larger amplitudes.
+
+**What to do.** An analysis that is done stays as it is. Do not compare these rows between versions: make them again with `--steps analyse,report --force`.
+
+### 305. The share of bright pixels is counted at 10, 100 and 1000
+
+**What changed.** The rows `fraction of mask pixels above background + x` are counted at x (known issue 433).
+
+**What you see.** Other, mostly smaller, shares in these rows for the group and the references.
+
+**What to do.** Run `python -m lmproc.qc avg-build` again for documents whose three rows you use.
+
+### 306. References without recorded laser lines are named
+
+**What changed.** `reference_excitation_match` names the references whose laser lines are not recorded (known issue 434).
+
+**What you see.** `some references share the excitation lines; not recorded for ...` in place of `all references share the excitation lines`. `reference_excitation_match_fraction` is, as before, the share of the references with a record. The flags do not change.
+
+**What to do.** Enter the missing lines in table 03 when you know them, and run `consolidate` again. A program of your own that looks for the whole text needs the new ones.
+
+### 307. An emission profile says when it is not known whether its channels can be compared
+
+**What changed.** What the file does not state is not taken for equal any more (known issue 435).
+
+**What you see.** `not known whether directly comparable: the file does not state the excitation setting` in `comparability_note`, in the notes of the figure and in the figure. The values are the same.
+
+**What to do.** Nothing, or look up the settings in the software of the microscope.
+
+### 308. Images with a fit window get their pulse-resolved fit
+
+**What changed.** Rows of `<base>__flim_fit_ch<k>.csv` that hold no decay are left out (known issue 432).
+
+**What you see.** A fit in place of `fit failed`.
+
+**What to do.** Run `python -m lmproc.qc flim-flags` again when you use `fit_window_ns`. `analyse` need not run again.
 
 # From 1.4.1 to 1.4.2
 
