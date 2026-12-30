@@ -794,6 +794,13 @@ class ConvertRunsTheSecondDecoder(unittest.TestCase):
             json.dump(rec, fh)
         said = [why for why, names in jobs.not_decoded_twice(rows).items() if names[0].endswith("/n_old")]
         self.assertEqual((len(said), '--steps catalog,convert --match "[.]lif$" --force' in said[0], "λ" in said[0]), (1, True, False), said)
+        # damaged data of the source file: a list of its own, and not the sentence "nothing shows that they are wrong"
+        rec["verification"]["second_decoder"] = dict(decoder="oiffile 2026.10.15", status="not compared", planes_unreadable=2, reason="2 of the 12 planes")
+        rec["plane_sha256"] = ["0"] * 12
+        with open(old, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        self.assertFalse([names for names in jobs.not_decoded_twice(rows).values() if names[0].endswith("/n_old")])
+        self.assertEqual([n.split("/")[-1] for n in jobs.damaged_planes(rows)], ["n_old (2 of 12 planes)"])
 
     def test_a_disagreement_ends_the_run_with_exit_code_1(self):
         import yaml

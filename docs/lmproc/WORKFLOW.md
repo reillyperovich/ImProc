@@ -837,7 +837,8 @@ reader does not know (the others are compared, and a difference among them fails
 `.czi`; the raw images of a Zeiss ApoTome (compression number 121); a `.czi` whose directory and blocks contradict each other; an
 `.lsm` of 4 GiB or more whose 32-bit positions cannot be completed without doubt; an installation without the library, which a
 `WARNING` at the end of `convert` names. The reason is in `second_decoder_reason` and in `run.log`, as a `WARNING` when the output
-can be wrong.
+can be wrong. Damaged data always get a `WARNING`, for the image and at the end of `convert`: Bio-Formats can give wrong pixels for
+them without an error.
 
 *Tried on* 644 public files with Bio-Formats 8.0.0 and 9.0.0, which gave the same planes for all of them:
 

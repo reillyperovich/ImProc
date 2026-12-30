@@ -87,6 +87,13 @@ to 64, and from 170.
   longer has the upper limit of 1.4.0. The results are the same as with 0.7, which the environment file keeps.
 - **LmProc: Bio-Formats 8.1.0 to 9.0.0 returns zeros for an `.ims` image of more than one Z plane that is stored in blocks of
   one plane** (known issue 90). ImProc switches the cause off, a cache of its Imaris reader, before it reads a plane.
+- **LmProc `catalog`: a long Olympus `.oir` could be taken for the copy of an incomplete one.** Only the `.oir` itself was compared, not
+  the files in which the recording goes on (`<name>_00001`, ...). Of two recordings with the same first file, of which one lacked a further file or
+  had another one, a single one was converted. The further files now count as a part of the recording, as those of a `.vsi` or an
+  `.oif` do. One that is changed between `catalog` and `convert` is noticed, too.
+- LmProc `convert`: an image with planes whose data are damaged in the source file, as the second decoder of the format reads them, stays
+  converted, but is not counted as one that was only not compared. The record, `run.log` and the end of the run say which planes to look at:
+  Bio-Formats gives pixels for them without an error.
 - **LmProc `convert`: a source file that changes while it is converted gives no image** (known issue 270; UPGRADING, entry 170; class `Unchanged` in `lmproc/source_change.py`). Tests: `tests/lmproc/test_source_changes_while_read.py`.
 - **LmProc: no pictures of an image that is not verified any more** (known issue 271; UPGRADING, entry 171): `render` refuses an image whose OME-TIFF is gone or has another size, and `convert` moves the pictures of an image whose new conversion failed. Tests: `tests/lmproc/test_pictures_of_failed_images.py`.
 - **LmProc `analyse` counts the grey values of large images in parts** (known issue 272; `count_values` in `lmproc/analysis.py`): the same numbers, without a copy of 8 bytes per value. Tests: `tests/lmproc/test_counts_in_parts.py`.

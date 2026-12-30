@@ -739,6 +739,27 @@ class TestSourceChangedBetweenSteps(SourceCase):
         os.utime(p, ns=(t, t))
         self.assertIn("run catalog", sc.changed_since_catalog(p, seen))
         self.assertEqual(sc.stamp(p + ".gone"), "")
+
+    def test_the_further_files_of_a_long_oir_count_too(self):
+        """After 1.4.1: a file `long_00001` that was changed, added or taken away between `catalog` and `convert` was not noticed."""
+        p, part = self.src("long.oir"), self.src("long_00001")
+        for x in (p, part):
+            with open(x, "wb") as fh:
+                fh.write(b"abc")
+        seen, old = sc.stamp(p), sc.stamp(p).split("+")[0]
+        self.assertTrue(seen.startswith(old + "+1:3@"), seen)
+        self.assertEqual(sc.changed_since_catalog(p, seen), "")
+        with open(part, "ab") as fh:
+            fh.write(b"d")
+        self.assertIn("run catalog", sc.changed_since_catalog(p, seen))
+        self.assertEqual(sc.changed_since_catalog(p, old), "")            # the catalogue of 1.4.1 says nothing of them
+        os.remove(part)
+        self.assertIn("run catalog", sc.changed_since_catalog(p, seen))
+        alone = sc.stamp(p)
+        self.assertTrue(alone.endswith("+0:0@0"), alone)
+        with open(part, "wb") as fh:                                      # one that came after `catalog`
+            fh.write(b"abc")
+        self.assertIn("run catalog", sc.changed_since_catalog(p, alone))
         self.assertEqual(sc.changed_since_catalog(p + ".gone", seen), "")
 
     def test_the_pixel_files_of_a_vsi_count(self):

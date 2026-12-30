@@ -946,7 +946,7 @@ given.
 
 - The commit that is written into the OME-XML and the tables had the length that git chooses, 7 or 8 characters, which depends on the number of objects in the clone. The SHA-256 of two such files differ, although the pixels and everything else are equal. An installed package holds no commit and is not concerned.
 - Corrected: always 12 characters.
-- With 1.4.1: compare the column `plane_sha256` of the records, or the pixels, and not the whole files.
+- With 1.4.1: compare `plane_sha256` in the conversion records, or the pixels, and not the whole files.
 
 ## Closed in this release
 

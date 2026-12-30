@@ -958,6 +958,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 f"({why}). Nothing shows that they are wrong, and nothing but Bio-Formats shows that they are right: " + ", ".join(names[:20])
                 + (f" and {len(names) - 20} more" if len(names) > 20 else ""))
         rows_done = [r for _, records in files for r in records]
+        damaged = _jobs.damaged_planes(rows_done)
+        if damaged:
+            log(f"WARNING convert: in the source file of {len(damaged)} image(s) the data of some planes are damaged, as the second decoder reads them. Bio-Formats gives "
+                "pixels for them without an error, and they can be wrong: look at these planes, and do not measure in them. Compare the file with the one that the "
+                "microscope saved. Which planes is in the column second_decoder_reason of conversion_log.csv (step report): " + ", ".join(damaged[:20])
+                + (f" and {len(damaged) - 20} more" if len(damaged) > 20 else ""))
         lines, n_wrong_size = pixel_size_lines(rows_done, size_setting(cfg))
         for line in lines + black_plane_lines(rows_done) + repeated_plane_lines(rows_done) + same_image_lines(rows_done):
             log(line)
