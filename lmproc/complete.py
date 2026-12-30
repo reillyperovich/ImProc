@@ -15,10 +15,10 @@ What is checked
                 some .lif files are filled with zeros up to a multiple of 4096;
          .lsm   the chain of image file directories, and the offset and length of every strip or tile; of a
                 compressed strip (LZW, Deflate) only that it begins inside the file and not with zeros: a file cut
-                inside its last compressed strip is NOT found; and, after 1.4.2, that a file whose pixels are not compressed did
+                inside its last compressed strip is NOT found; and, since 1.4.2, that a file whose pixels are not compressed did
                 not lose some of them: the 48 bytes with which ZEN ends many files begin where the pixels end;
          .czi   the positions of the subblock directory and of the metadata in the file header, the position of every
-                subblock in the directory, and the lengths of those that stand last in the file; after 1.4.2 the positions of
+                subblock in the directory, and the lengths of those that stand last in the file; since 1.4.2 the positions of
                 its attachments, which stand behind the last pixels in most files and are moved when bytes are lost before them; since 1.4.1 also whether
                 the other files of a recording that was divided into several are there (lmproc/czi_names.py, missing_parts), and
                 the same check of each of them: Bio-Formats fills one image from all, so the worst result stands for each file;

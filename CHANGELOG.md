@@ -137,7 +137,6 @@ to 64, and from 170.
 - **`lmproc.qc avg-build` and `avg-summary` refuse when a thumbnail or a measurement is of an earlier image** (known issue 121, UPGRADING entry 240). They wrote a document that mixed the two, with the status `ok`.
 - **LmProc `convert`: a divided `.czi` recording without one of its middle files is refused from its first file too** (known issue 358, UPGRADING entry 242).
 - **LmProc `convert`: stacks of a `.lif` with filled-up rows, which Bio-Formats reads wrongly, are found by the second decoder** (known issue 359, UPGRADING entry 243).
-- **LmProc `convert`: a `.czi` or `.lsm` that lost some bytes among its pixels is refused; it could be taken as whole** (known issue 360, UPGRADING entry 244).
 - **LmProc `render`: names the images whose merged pictures show other channels or colours than before** (known issue 361, UPGRADING entry 245).
 - **LmProc `analyse` says that `analysis.flim.fit.z_mode: per_z` does nothing** (known issue 364, UPGRADING entry 248). `docs/lmproc/WORKFLOW.md` also says that the label with the display range shortens names of more than 48 characters.
 - **LmProc `convert`, `verify`: a compressed tile of a `.czi` or `.vsi` with a lost part is named as damaged** (known issue 365, UPGRADING entry 249).
@@ -146,7 +145,7 @@ to 64, and from 170.
 
 ## 1.4.2 - unreleased
 
-No pixel size, scale bar, measured value or file name differs from 1.4.1. Images are made again only in an archive of 1.2.0 or earlier (known issue 267), and one can be added for a long `.oir` (known issue 265).
+No pixel size, scale bar, measured value or file name differs from 1.4.1. Images are made again only in an archive of 1.2.0 or earlier (known issue 267), and one can be added for a long `.oir` (known issue 265). A `.czi` or `.lsm` that lost bytes among its pixels is refused (known issue 336).
 
 ### Added
 - Zenodo DOI of version 1.4.1, [10.5281/zenodo.25694278](https://doi.org/10.5281/zenodo.25694278), listed under `identifiers` in
@@ -166,6 +165,7 @@ No pixel size, scale bar, measured value or file name differs from 1.4.1. Images
   need them run, and the same job runs in the pull request of a release, without an upload.
 
 ### Fixed
+- LmProc `convert`: a `.czi` or `.lsm` that had lost some bytes in the middle of its pixels could be converted with shifted pixels and the status `ok`. It is refused as incomplete (known issue 336; UPGRADING, entry 210).
 - LmProc `catalog`: a long `.oir` could be taken for the copy of an incomplete one, because the files in which it goes on (`<name>_00001`) were not compared (known issue 265; UPGRADING, entry 169).
 - LmProc `convert`: the first run over an archive of 1.2.0 or earlier took images as done that the next run made again, because their times, projections, names or pixels can be wrong (known issue 267; UPGRADING, entry 167).
 - LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written (known issue 261; UPGRADING, entry 162). One that cannot be read at all still stops a run over a finished output folder.

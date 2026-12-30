@@ -112,7 +112,7 @@ GET_BIOFORMATS = "python -m lmproc.tools.get_bioformats"
 # the first), relative to its prefix, tried in this order; the first that exists is used. Each is a fixed path or a wildcard
 # within one folder name; none is recursive ('**' is never used).
 # Jar: first the place where lmproc.tools.get_bioformats puts the tested release, on every system. Then those of an
-# environment made for ImProc 1.4.0 or earlier: every build of bioconda's `bftools` (noarch, 5.7.1 to 8.0.0) installs
+# environment made for ImProc 1.4.2 or earlier: every build of bioconda's `bftools` (noarch, 5.7.1 to 8.0.0) installs
 # bin/bioformats_package.jar, on Windows too; Library/bin/ and share/bftools*/ are kept from the search of 1.2.0 for a
 # jar placed there by hand. A jar found there is another release than the tested one, and the run says so.
 # JVM: conda-forge's `openjdk` installs the JDK under Library/lib/jvm (Windows) or lib/jvm (Linux, macOS), and its

@@ -504,8 +504,8 @@ that a file does not hold, and every comparison with that reading passes. So `co
 itself, without Java and by reading a few small parts of it:
 
 * `.lif`: the chain of its blocks, and that every memory block with pixel data that the XML text names is there; `.lsm`:
-  every image file directory and the place of every strip; `.czi`: the subblock directory, the metadata and the last 32
-  subblocks; `.nd2`: the index (chunk map) that the last 40 bytes name, and without it the chain of all chunks (an
+  every image file directory and the place of every strip, and since 1.4.2 that the 48 bytes with which many files end begin
+  where the pixels end; `.czi`: the subblock directory, the metadata, the last 32 subblocks and, since 1.4.2, the attachments; `.nd2`: the index (chunk map) that the last 40 bytes name, and without it the chain of all chunks (an
   `.nd2` that is a TIFF file inside is checked like an `.lsm`, since 1.4.1); `.ims`
   (since 1.4.0): the end of all data that the head of an HDF5 file gives; `.oir` (since 1.4.1): the length of the file and
   the place of its index, which its head gives (of a recording in several files, `name_00001` and so on, only for the `.oir`); `.vsi`:
@@ -584,7 +584,7 @@ itself, without Java and by reading a few small parts of it:
   its record is moved to `_superseded/`. A file that you compared with the original and found whole is converted once with
   `convert` (`--match` selects it), and later runs with `refuse` leave its outputs as they are.
 
-The check finds a file that was cut short. It does not find damage in the middle of a file or, in a `.lif` or `.lsm`, an
+The check finds a file that was cut short. It does not find changed bytes in the middle of a file or, in a `.lif` or `.lsm`, an
 unfilled end (a warning only). Two more cases are not found: a `.lsm` with compressed pixel data (LZW or Deflate) that
 is cut inside its last block of pixel data (status `ok`, no warning; a block that begins with 16 zero bytes is refused),
 and an `.nd2` without index that is cut exactly between two chunks, or that has zeros after its last whole chunk which

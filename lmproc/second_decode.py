@@ -325,7 +325,7 @@ def zeros_in(data: bytes, codec: str) -> str:
     Zeros at the end are not counted: they can fill up the data. Not for "lossless JPEG", where a flat area is many zeros, not for PNG, which has checksums, and not for a JPEG whose
     Huffman table 0 of the AC coefficients has the end of a block as its first code, where they can be a flat area too. In the good tiles of public
     files the longest run was 91 (JPEG XR), 17 (Zstandard), 10 (JPEG 2000) and 8 (JPEG). In 1,000 made-up tiles with noise beside black it was 1,320
-    (JPEG XR), 426 (Zstandard), 61 (JPEG 2000) and 0 (LZW, JPEG)."""
+    (JPEG XR), 1,025 (Zstandard), 251 (JPEG 2000) and 0 (LZW, JPEG)."""
     limit = ZEROS.get(codec, MORE_ZEROS)
     if codec in ("lossless JPEG", "PNG") or (codec == "JPEG" and _first_ac_code(data) == 0):
         return ""
