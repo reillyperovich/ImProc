@@ -82,7 +82,7 @@ def hold(places) -> list:
     for folder, name in places:
         path = Path(folder) / NOTES_DIR / f"{name}.lock"
         made = not Path(folder).exists()                 # only then release() takes it away again
-        for attempt in range(20):
+        for attempt in range(100):
             fh = None
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -98,7 +98,7 @@ def hold(places) -> list:
                 if fh:
                     fh.close()
                 # A run that ends at this moment takes the folder away (FileExistsError: between two looks at it; PermissionError: Windows)
-                if isinstance(err, (FileNotFoundError, FileExistsError, PermissionError)) and attempt < 19:
+                if isinstance(err, (FileNotFoundError, FileExistsError, PermissionError)) and attempt < 99:
                     time.sleep(0.01)
                     continue
                 print(f"NOTE: {folder} cannot be locked ({err}): do not start a second run into the same work_dir before this one has ended")
