@@ -355,6 +355,32 @@ class TestConfiguration(unittest.TestCase):
         d = tempfile.mkdtemp(prefix="lmproc_qc_config_")
         self.addCleanup(shutil.rmtree, d, True)
         p = os.path.join(d, "qc.yaml")
+    def test_flags_of_a_table_04_that_was_changed_are_refused(self):
+        """KNOWN_ISSUES 477: a reference marked as not assessable after intensity-flags still set the threshold, beside a table that excluded it."""
+        self.steps("intensity-flags", "intensity-report", *self.LATER)
+        self.cell(schema.T04, "IT-05", "treatment", "construct-B")          # a name decides no flag: consolidate takes the one of now
+        t = self.table(schema.T04)
+        t.assign(expected_channels=pd.to_numeric(t.expected_channels).astype(float), remark="").to_csv(os.path.join(self.qc, schema.T04), index=False)      # 0 and 0.0
+        self.steps("consolidate")
+        self.assertEqual(self.table("treatment_flags.csv").set_index("item_id").treatment["IT-05"], "construct-B")
+        tables = {n: Path(self.qc, n).read_bytes() for n in (schema.T03, schema.T04)}
+        for name, item, column, value, said in ((schema.T04, "IT-03", "assessability", "not assessable: wrong tissue", "IT-03 in table 04, assessability: 'assessable' then, 'not assessable: wrong tissue' now"),
+                                                (schema.T04, "IT-04", "control_items", "IT-01;IT-02", "IT-04 in table 04, control_items: 'IT-01;IT-02;IT-03' then, 'IT-01;IT-02' now"),
+                                                (schema.T03, "IT-04", "exposure_s", 0.7, "IT-04 channel 0 in table 03, exposure_s: "),
+                                                (schema.T04, "IT-05", "item_id", "IT-99", "IT-05 in table 04: gone; IT-99 in table 04: new")):
+            self.cell(name, item, column, value)
+            for step in self.LATER if column == "assessability" else self.LATER[1:2]:
+                txt = self.steps(step, rc=1)
+                self.assertIn("that decide the flags were changed after intensity-flags made them: ", txt)
+                self.assertIn(said, txt)
+            for n, b in tables.items():
+                Path(self.qc, n).write_bytes(b)
+        self.cell(schema.T04, "IT-03", "assessability", "not assessable: wrong tissue")
+        self.steps("intensity-flags", "intensity-report", "consolidate")
+        self.assertEqual(self.flags().control_items_used["IT-04"], "IT-01;IT-02")
+        os.remove(os.path.join(self.qc, "intensity", "inputs_of_flags.csv"))                                     # flags of an earlier version
+        self.assertIn("so it is not known whether tables 03 and 04 were changed after intensity-flags", self.steps("consolidate"))
+
         Path(p).write_text(text, encoding="utf-8")
         return load_config(p)
 

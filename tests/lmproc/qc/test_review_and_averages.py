@@ -286,7 +286,12 @@ class TestRedLabelWithTransmittedLight(Study):
         k[k.item_id == "IT-04"].assign(why="remaining treated", display_channel=1).to_csv(second, index=False)
         t4 = pd.read_csv(p4, dtype=TEXT)
         t4.loc[t4.item_id == "IT-05", "parent_item"] = "IT-04"
+        flags, kept = os.path.join(self.qc, "intensity"), os.path.join(self.base, "flags_before")
+        shutil.copytree(flags, kept)
+        self.addCleanup(lambda: (shutil.rmtree(flags), shutil.move(kept, flags)))
         t4.to_csv(p4, index=False)
+        for step in ("intensity-flags", "intensity-report"):            # the flags of another table 04 are refused
+            self.step(step, "--qc", self.qc, "--config", self.cfg)
         v = pd.read_csv(pv, dtype=TEXT)
         v[v.item_id != "IT-05"].to_csv(pv, index=False)
         _, err = self.step("consolidate", "--qc", self.qc)

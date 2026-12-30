@@ -825,6 +825,8 @@ def main(argv=None):
         fl["loo_n_candidate"] = fl["item_id"].map(g.apply(lambda v: int((v == "candidate").sum())))
     assert len(fl) == len(ca) == fl["item_id"].nunique()
     fl.to_csv(os.path.join(out, "intensity_flags.csv"), index=False)
+    from lmproc.qc.guards import write_inputs_of_flags
+    write_inputs_of_flags(a.qc, "intensity-flags", out)                  # so that a later step sees that table 03 or 04 was changed (known issue 477)
     sens = pd.DataFrame(sens)
     sens.to_csv(os.path.join(out, "sensitivity.csv"), index=False)
     ss = []

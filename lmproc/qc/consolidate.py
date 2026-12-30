@@ -152,6 +152,10 @@ def main(argv=None):
     refusal = tables_of_flim(QC, CA)
     if refusal:
         print(refusal, file=sys.stderr); return 1
+    if not refusal and "flim" in CA and (CA["flim"] == "y").any():
+        from lmproc.qc.guards import flags_of_other_tables
+        refusal, note = flags_of_other_tables(QC, "flim-flags", os.path.join(QC, "flim"))
+        if note: print(note)
     FF = pd.read_csv(os.path.join(QC, "flim", "flim_flags.csv"), comment="#", low_memory=False, dtype=ID_DTYPES)
     FS = pd.read_csv(os.path.join(QC, "flim", "flim_flags_sensitivity.csv"), comment="#", low_memory=False,
                      dtype=ID_DTYPES)

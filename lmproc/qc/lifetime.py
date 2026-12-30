@@ -2212,3 +2212,5 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
+        from lmproc.qc.guards import write_inputs_of_flags
+        write_inputs_of_flags(a.qc_dir, "flim-flags", a.out_dir)          # so that consolidate sees that table 03 or 04 was changed (known issue 477)
