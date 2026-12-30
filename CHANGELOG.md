@@ -89,6 +89,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc: the count of unchanged outlines of `traced`, the line "unique by name+size" of `inventory` and the note of `mrc` for `.mrcs` stacks are corrected; `provenance --explain` names `step_status` (known issue 501; UPGRADING, entry 339).
 - SEmProc: `catalog` and `report` name the micrographs that `convert/conversion.csv` lists under a former file name (known issue 504; UPGRADING, entry 360).
 - SEmProc, vEmProc: a step that is refused at once leaves no mark in its folder, and settings that are only written in another way are the same (known issue 505; UPGRADING, entry 361).
+- vEmProc, Dragonfly macro: `export_manifest.csv` keeps the rows of an export in parts, and is read with thousands of labels (known issue 506; UPGRADING, entry 362).
+- vEmProc `session-read`: the layout control of regions measures what chance gives in the image, and names the image (known issue 507; UPGRADING, entry 363).
 - vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
 - vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).

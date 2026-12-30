@@ -102,6 +102,8 @@ The numbers of the entries never change.
 | 339 | vEmProc `traced`, `inventory`, `mrc`; shared | [Four small numbers and notes](#339-vemproc-four-small-numbers-and-notes) | one count of `traced`, one line of `inventory_summary.csv`, notes of `mrc` | | nothing |
 | 360 | SEmProc `catalog`, `report` | [File names exchanged after the conversion are named](#360-semproc-file-names-exchanged-after-the-conversion-are-named) | `report` ends with 1 when two micrographs exchanged their names after `convert` | | run all steps after you rename source files |
 | 361 | SEmProc; vEmProc `mrc`, `truez` | [A refused step leaves the outputs of the run before as they were](#361-semproc-a-refused-step-leaves-the-outputs-of-the-run-before-as-they-were) |  | | nothing |
+| 362 | vEmProc, Dragonfly macro | [An export in parts, and one with thousands of labels, keep the manifest](#362-vemproc-an-export-in-parts-and-one-with-thousands-of-labels-keep-the-manifest) |  | | copy the new macro into Dragonfly |
+| 363 | vEmProc `session-read` | [A region without a grey level of its own does not fail a right session](#363-vemproc-a-region-without-a-grey-level-of-its-own-does-not-fail-a-right-session) | fewer false failures of a layout control | | nothing |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -795,6 +797,29 @@ The comparison of the settings no longer refuses a catalogue when the patterns o
 **What you see.** After a refusal, `verify` and `report` say the same as before it.
 
 **What to do.** Nothing. If a trial version of 1.5 left such a mark, run the step again.
+
+### 362. vEmProc,: an export in parts, and one with thousands of labels, keep the manifest
+
+**What changed.** Two faults of `export_manifest.csv`, the table that says what each exported file holds (known issue 506).
+
+- An export in parts into one folder, one kind of object or one title at a time, deleted the rows of the parts before. The number of voxels, the names of the labels and a difference in the counts that a part had found were gone, and `export-compare` left those files out. A file of an earlier part now keeps its row when its object is still in the session and has not changed since, with the status `skipped (file exists)`.
+- In a session with some thousand labels the names of all labels make a cell of more than 131072 characters, which Python does not read by default. The macro then took the manifest for missing: a second run wrote every file again with an untrue reason, and when it was stopped, the rows of the files that it had not reached were lost. Such cells are read now.
+
+**What you see.** After the last part, a manifest that lists the files of all parts, and `export finished: ... 1 voxel-count mismatch(es)` also when an earlier part found it.
+
+**What to do.** Copy the new macro into Dragonfly. If you exported in parts before, run the export once without filters into a new folder.
+
+### 363. vEmProc: a region without a grey level of its own does not fail a right session
+
+**What changed.** One layout control compares the grey values inside and outside a region, as read and with x and y exchanged. Since the change of known issue 322 an exchanged order that fits better fails only when it does so by more than chance, and chance was taken as 0.05 standard deviations of the image. That is right for large regions in plain noise only. In made-up right sessions with regions of 91 to 17000 voxels that have no grey level of their own, up to 17 of 20 failed (known issue 507). The limit is now measured: the contrast that the same outline has at all other places of the image plane. Four times its standard deviation counts as chance. None of 180 right sessions failed then.
+
+The control became more careful, too. Regions with x and y exchanged were found in 9 to 10 of 10 trials when they covered 300 pixels and stood out by 0.6 standard deviations or more, and seldom when they covered 50 pixels and stood out by 1. The control on the image itself is as before.
+
+With several images on one grid the control uses the first in the file; the row now names it.
+
+**What you see.** Rows `not applicable` with `not decisive` instead of `[FAIL]`, and `1419 voxels, in image 'day 0'` in the note.
+
+**What to do.** If you set `session_read.controls: report` because of such failures, you can remove it.
 
 # From 1.4.2 to the version after it
 

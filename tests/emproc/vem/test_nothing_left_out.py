@@ -890,9 +890,9 @@ class TracedTruezInventory(Base):
         """Known issue 486: on Linux and macOS source_dir was empty, and src1 and src2 held the whole path with its folders."""
         mk = synth.write_mrc_with_sidecar(self.dir / "data")
         xml = Path(mk["xml"])
-        xml.write_text(xml.read_text(encoding="utf-8").replace("slices/slice_", "D:\\folder of a person\\slices\\slice_"), encoding="utf-8")
+        xml.write_text(xml.read_text(encoding="utf-8").replace("slices/slice_", "recordings\\of a person\\slices\\slice_"), encoding="utf-8")
         code, _text, t = self.truez(mk)
-        self.assertEqual((code, t["z_interpolation_summary"].source_dir[0]), (0, "D:\\folder of a person\\slices"))
+        self.assertEqual((code, t["z_interpolation_summary"].source_dir[0]), (0, "recordings\\of a person\\slices"))
         self.assertRegex(t["noise_vs_blend"].src1[0], r"^slice_00001_z=0\.0000um\.tif$")
         self.assertNotIn("person", t["noise_vs_blend"].to_string())
 

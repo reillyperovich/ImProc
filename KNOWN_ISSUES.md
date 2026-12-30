@@ -928,6 +928,8 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **501.** vEmProc, up to 1.4.2: `traced` counted outlines that reach both ends of a slice as changed; `inventory` counted links as further files in the line "unique by name+size"; `mrc` had no note for some image stacks with the ending `.mrcs`; and `provenance --explain` did not name `step_status` (UPGRADING, entry 339).
 - **504.** SEmProc, up to 1.4.2: after source files had exchanged their names, a run without `convert` left the former names in `convert/conversion.csv`, so that two samples were exchanged in that table without a word (UPGRADING, entry 360).
 - **505.** SEmProc and vEmProc, trials of 1.5: a step that was refused at once marked the whole outputs of the run before as unfinished, and a catalogue was refused although its settings were only written in another way (UPGRADING, entry 361).
+- **506.** vEmProc, Dragonfly macro, up to 1.4.2: an export in parts into one folder deleted the manifest rows of the parts before; in trials of 1.5 a manifest with the names of some thousand labels counted as missing (UPGRADING, entry 362).
+- **507.** vEmProc `session-read`, up to 1.4.2 and in trials of 1.5: a layout control failed right sessions when a region was small or had no grey level of its own, and the table did not say which of several images was used (UPGRADING, entry 363).
 
 ## Fixed for the version after 1.4.2
 
