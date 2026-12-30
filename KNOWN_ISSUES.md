@@ -475,6 +475,43 @@ Also in all earlier releases, without a message.
 - What the user sees: `mismatch` in the column `unit_check` of `<base>__flim_lasx_mapstats.csv` for these maps. The status is `ok`. The maps, the lifetimes and their units are right. An image with one plane is not concerned, nor are the maps of the mean lifetime.
 - What to do: nothing for the map itself. Do not take this `mismatch` for a fault of the file.
 
+#### 295. LmProc: a missing or damaged part of a divided Zeiss `.czi` recording is not always found
+
+- What happens: ZEN divides a long recording into `Exp.czi`, `Exp (1).czi`, `Exp (2).czi` and so on, and Bio-Formats fills what it does not find with black. ImProc looks at each part, but not in these cases: (a) the numbers in the names begin above 2, or are written `(01)`, and a later file is cut short;
+  (b) there are two or more spaces before the bracket, so that Bio-Formats does not find the later files; (c) a file in the middle is missing, and the metadata of the first one do not say how many time points, positions or tiles there are; (d) on Linux, a later file ends with `.CZI` in capitals and is read as an image of its own. Shown with files made for the test. Also in all earlier releases.
+- What the user sees: an image with the status `ok` that is black where a part is missing, or that holds only the planes of one file. In (b) and (c) the later files are refused as incomplete in `run.log`; in (b) a note can say that planes are missing.
+- What to do: write the names as ZEN gives them, with one space and `.czi`, keep all files of a recording together, and compare the size of each copy with the original. When `run.log` refuses one file of a divided recording, do not use the images of its other files.
+
+#### 365. LmProc `convert`, `verify`: a compressed tile that lost a part can be taken as good
+
+- What happens: when a part of a tile that is stored with JPEG or JPEG XR was not copied, zeros can stand in its place, and a decoder can give pixels for them without an error. Bio-Formats and the second decoder use the same library, so both give the same wrong pixels. A public slide in which 600 bytes in the middle of one JPEG XR tile were set to zero passed. Also in all earlier releases.
+- What the user sees: the status `ok` and exit code 0. A part of one tile looks disturbed.
+- What to do: compare the checksum of a copied file with that of the original, and copy again when they differ.
+
+#### 270. LmProc `convert`: a source file that changes while it is converted can give an image with the status `ok`
+
+- What happens: when a source file is replaced, or a copy of it is still running, while `convert` reads it, the pixels of an image can come from two states of the file. Seen in made-up runs only. Also in all earlier releases.
+- What the user sees: the status `ok` and exit code 0. A later run finds that the source file changed and makes the image again.
+- What to do: do not start `convert` while files are being copied into the source folders.
+
+#### 367. LmProc: two runs with one `work_dir` at the same time mix their tables
+
+- What happens: both runs write `catalog_series.csv`, `conversion_log.csv` and the other tables, and the last one wins. A report can then hold the images of the other run only. The OME-TIFFs and pictures are right. Also in all earlier releases.
+- What the user sees: exit code 0 of both runs, and no message.
+- What to do: start one run after the other. When two were mixed, run each configuration again without `--force`; what is converted stays.
+
+#### 284. `lmproc.qc`: treatments that are numbers lose their leading zeros
+
+- What happens: when every treatment in `04_control_assignment.csv` is a number, the column is read as numbers. The treatments `01` and `1` are then counted, averaged and drawn as one, and `007` is written as `7`. The same holds for `organism` and `session_folder`. A column with one name that is not a number is not concerned. Also in all earlier releases.
+- What the user sees: a treatment that is missing or has another name in the tables and figures; no message.
+- What to do: use names with a letter, for example `t01` and `t1`.
+
+#### 369. LmProc `analyse`, FLIM: pixels without photons pull the per-pixel phasor to (0, 0)
+
+- What happens: the per-pixel phasor is smoothed with a 3 x 3 median, and pixels without photons go into it as (0, 0). Beside dark pixels the result is too small, so thin or small structures on a dark background are concerned. In made-up images with one lifetime of 2 ns (true G 0.50), lines 2 pixels wide gave 0.48, discs with a radius of 2 pixels 0.34 and lines 1 pixel wide 0.07. Also in all earlier releases.
+- What the user sees: the row `per-pixel maps` of `<base>__flim_phasor.csv`, the phasor plot with its maps, and the columns `ph_px_*` of `lmproc.qc flim-flags`; no message. The fits, the phasor of the summed decay and the flags are right.
+- What to do: use the row `summed decay` and the fits.
+
 #### 391. `lmproc.qc intensity-flags`: "above control" says little when there are few reference images
 
 - What happens: an image is "above control" when it is brighter than the brightest of its reference images (and has more bright pixels than any of them). An image without any label passes the first test by chance with a probability of 1/(n + 1),
