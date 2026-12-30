@@ -545,6 +545,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 316 | LmProc `convert` (`.lif`) | [A `.lif` image of which the file holds too few bytes is refused](#316-a-lif-image-of-which-the-file-holds-too-few-bytes-is-refused) | 1 instead of 0 for such a file |  | such an image has the status `FAILED_VERIFICATION` and no `.ome.tif` |
 | 317 | LmProc `catalog` | [A copy with other channels is named](#317-a-copy-with-other-channels-is-named) |  |  | a new `WARNING`; more text in `reason` of `duplicates.csv` and in `duplicate_check` |
 | 318 | LmProc `analyse` (FLIM) | [Photon exports that cannot be read, and decays without a valid model](#318-photon-exports-that-cannot-be-read-and-decays-without-a-valid-model) |  |  | new `WARNING`s; other words in the figure, the caption and `selection_reason` for a decay without a valid model; an export with one bin more than the laser period is read |
+| 319 | LmProc `catalog`, `report` | [Images filed under the name of another folder are in the table of dates](#319-images-filed-under-the-name-of-another-folder-are-in-the-table-of-dates) |  |  | new rows and the column `filed_under` in `folder_date_issues.csv` |
 
 ### 58. Python 3.12
 
@@ -1151,7 +1152,15 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 
 **What you see.** `WARNING analyse <image>: the PTU export <file> could not be used (ImportError: ptufile is required ...)`, or `no model of <channel> is valid`. The figure has `[NO VALID MODEL]` in its title. The numbers are the same as before in both cases. They change for an export with one bin more than the laser period: it could not be read before, and now the lifetimes come from its photons in place of the decay that LAS X stored.
 
-**What to do.** Install `ptufile` when you want the lifetimes from the exports, and run `analyse` again: it makes these images again by itself. An image that 1.4.2 or earlier analysed with `ptufile` installed is not made again by itself: when `decay_source` in its `<base>__flim_fits.csv` does not begin with `raw per-pixel histograms` although there is an export, run `--steps analyse --match <part of the name> --force`. Do not use the lifetimes of a decay without a valid model.
+**What to do.** Install `ptufile` when you want the lifetimes from the exports, and run `analyse` again: it makes images that 1.5 analysed without `ptufile` again by itself. An image that 1.4.2 or earlier analysed, with or without `ptufile`, is not made again by itself: when `decay_source` in its `<base>__flim_fits.csv` does not begin with `raw per-pixel histograms` although there is an export, run `--steps analyse --match <part of the name> --force`. Do not use the lifetimes of a decay without a valid model.
+
+### 319. Images filed under the name of another folder are in the table of dates
+
+**What changed.** Images that get the name of another session folder, because that one is named for their day, have a row in `folder_date_issues.csv` (known issue 473; the `WARNING` is in entry 211). The names are the same as before.
+
+**What you see.** Rows with the status `FILED_UNDER_OTHER_FOLDER`: the folder of the image, its day, the number of images, their files, and in the new last column `filed_under` the folder whose name they got.
+
+**What to do.** As in entry 211. A script that takes the last column of this table by its place has to take it by its name.
 
 # From 1.4.1 to 1.4.2
 

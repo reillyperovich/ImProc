@@ -167,7 +167,10 @@ def _is_date(d) -> bool:
 def folder_date_issues(series: pd.DataFrame) -> pd.DataFrame:
     """(a) dated session folders whose date matches none of their DATED images
     (status FOLDER_DATE_MISMATCH); (b) every undated series that would have
-    been converted (status NODATE) - reported, never given an invented date.
+    been converted (status NODATE) - reported, never given an invented date;
+    (c) the images of a dated session folder that are filed under the name of
+    another folder, the only one named for their day (status
+    FILED_UNDER_OTHER_FOLDER, column filed_under; known issue 473).
 
     With ``undated.action: convert`` undated series keep the action "convert", so a
     session folder can hold dated and undated series together. Only the dated ones
@@ -175,7 +178,7 @@ def folder_date_issues(series: pd.DataFrame) -> pd.DataFrame:
     the folder name, and it is listed under (b) instead. A folder whose converted
     series are all undated gives no FOLDER_DATE_MISMATCH row."""
     cols = ["status", "session_folder", "date_in_name", "acquisition_dates", "n_series", "path", "series",
-            "name", "date_source", "action"]
+            "name", "date_source", "action", "filed_under"]
     if series.empty:
         return pd.DataFrame(columns=cols)
     fdi = []
@@ -191,6 +194,11 @@ def folder_date_issues(series: pd.DataFrame) -> pd.DataFrame:
             fdi.append(dict(status="FOLDER_DATE_MISMATCH", session_folder=sess,
                             date_in_name=";".join(map(str, named)),
                             acquisition_dates=";".join(acq), n_series=len(g)))
+    if "name_session_rule" in series:
+        other = conv[conv.name_session_rule.astype(str).str.startswith("folder-named-for-date") & (conv.name_session != conv.session)]
+        for (sess, there, day), g in other.groupby(["session", "name_session", other.acq_local_date.astype(str)]):
+            fdi.append(dict(status="FILED_UNDER_OTHER_FOLDER", session_folder=str(sess), date_in_name=";".join(map(str, nm.dates_in_text(str(sess)))),
+                            acquisition_dates=day, n_series=len(g), path=";".join(sorted(set(g.path))), filed_under=str(there)))
     if "date_status" in series:
         und = series[(series.date_status == "NODATE") & ~series.action.astype(str).str.startswith("skip:")]
         for r in und.itertuples():

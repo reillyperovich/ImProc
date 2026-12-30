@@ -105,6 +105,22 @@ class TestUndated(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="lmproc_undated_")
         self.cfg = base_cfg(self.tmp)
 
+    def test_an_image_that_is_filed_under_the_name_of_another_folder_is_in_the_table_of_dates(self):
+        """Known issue 473: day 4 of a time series gets the name of the experiment of that day, and folder_date_issues.csv had no row for it."""
+        own, other = "2030_11_04_growth", "2030_11_08_drug"
+        rows = [series_row(series=k, acquisition_date=f"2030-11-{d:02d}T20:00:00", path=os.path.join("R", x, n + ".vsi"), rel=os.path.join(x, n + ".vsi"), session=x, stem=n)
+                for k, (x, n, d) in enumerate([(own, "day0", 4), (own, "day4", 8), (own, "day5", 9), (other, "a", 8)])]
+        s = cat.assign_dates_and_names(pd.DataFrame(rows), self.cfg, all_sessions=[own, other])
+        self.assertEqual(list(s.name_session), [own, other, own, other])                 # the rule itself is as before
+        from lmproc.report import folder_date_issues
+        for table in (s, s.astype(str)):                                                 # as catalog has it, and as report reads it
+            f = folder_date_issues(table)
+            f = f[f.status == "FILED_UNDER_OTHER_FOLDER"]
+            self.assertEqual(f[["session_folder", "date_in_name", "acquisition_dates", "n_series", "path", "filed_under"]].values.tolist(),
+                             [[own, "2030-11-04", "2030-11-08", 1, rows[1]["path"], other]])
+        s = cat.assign_dates_and_names(pd.DataFrame([rows[0], rows[2], rows[3]]), self.cfg, all_sessions=[own, other])
+        self.assertNotIn("FILED_UNDER_OTHER_FOLDER", set(folder_date_issues(s).status))
+
     def test_folder_name_none(self):
         self.assertEqual(nm.folder_name(None, "Ab", "x y"), "NODATE_Ab_x_y")
 

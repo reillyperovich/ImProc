@@ -263,7 +263,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    own session, named after the file's stem (`name_session_rule` `own-file`); two such files share an output folder
    only if their stems give the same description. If an image's own session folder is dated with a different date,
    the description comes from the one session folder whose name carries the acquisition date
-   (`name_session_rule` `folder-named-for-date`; since 1.4.2 a `WARNING` names such images and both folders). Rows without
+   (`name_session_rule` `folder-named-for-date`; since 1.4.2 a `WARNING` names such images and both folders, and since 1.5 `folder_date_issues.csv` has a row `FILED_UNDER_OTHER_FOLDER`; known issue 473). Rows without
    `organism_confirmed` carry `status = TODO: organism not confirmed by owner` in `sessions.csv`,
    `sessions_status.csv`, `worked_up_images.csv` (`naming_status`) and `run.log`. Confirmed rows are kept on every
    re-run, also when their folder is absent from the current catalogue (`in_current_catalogue = False`).
@@ -1011,7 +1011,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 | `missing_pixel_data.csv` | `.vsi` and `.oif` headers without pixel data (class `header_only`), and the copy used; unreadable files are in `<work_dir>/catalog_files.csv` |
 | `derived_not_reprocessed.csv` | exported or edited TIFFs and LAS X derived series, with the parent acquisition |
 | `duplicates.csv` | duplicate copies with the canonical copy, the content key and the rule |
-| `folder_date_issues.csv` | folder-name dates matching none of the folder's dated images (`FOLDER_DATE_MISMATCH`) and undated series (`NODATE`) |
+| `folder_date_issues.csv` | folder-name dates matching none of the folder's dated images (`FOLDER_DATE_MISMATCH`), undated series (`NODATE`) and images of a dated folder that are filed under the name of another one, in `filed_under` (`FILED_UNDER_OTHER_FOLDER`, since 1.5) |
 | `sessions_status.csv` | the rows of `sessions.csv`; unconfirmed rows are TODO |
 | `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `access_denied.csv`, `excluded_paths.csv`, `path_too_long.csv` | copies of the tables of `catalog` and `render`; since 1.4.1 the first four only with the rows of images that the present catalogue converts: not of an earlier folder or name, and not of an image whose source file was not there in the last run of `catalog` |
 | `summary.json` | counts (with `second_decode_of_series_converted_ok`: of the series converted ok, how many a second decoder compared and found identical, how many it did not compare, and `source_formats_of_series_converted_ok`: source files per format), bytes, series classes and actions, scale-bar counts, TODO session rows, sources, `versions` (of the run that wrote the report) and `versions_of_conversions` (from the records of the series converted ok: per program each version and its number of series); since 1.4.1 the bytes are those of the series converted ok, and `zlib_levels_of_conversions`, `analysis_of_series_converted_ok` (`ok`, `not_ok`, `made_again`: the next `analyse` draws their figures again, and `none`), `pixel_size_x_of_series_converted_ok` (how many pixel sizes a second reading of the file confirmed, and what became of the others), `display_ranges_of_pngs` (how many PNGs have the percentiles of the image itself, the range of a display group, fixed grey values, or are of a colour camera) and `pngs_without_scale_bar_switched_off` |

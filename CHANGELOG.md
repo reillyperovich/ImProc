@@ -175,6 +175,7 @@ to 64, and from 170.
 - LmProc `render`: the text of a PNG holds the pixel size in Y, too (`PixelSize_y_um`; known issue 298). Tests: `tests/lmproc/test_readback_metadata.py`.
 - **LmProc `catalog` names projections of which it is not certain which deconvolved image was projected** (known issue 299). Tests: `tests/lmproc/test_catalog_rules.py`.
 - **LmProc QC `review-sheets` names an image that is not the one that was measured** (known issue 350; UPGRADING, entry 230). Tests: `tests/lmproc/qc/test_pipeline.py`.
+- LmProc `catalog`, `report`: `folder_date_issues.csv` has a row for the images that are filed under the name of another session folder (known issue 473; UPGRADING, entry 319). Test in `tests/lmproc/test_catalog_rules.py`.
 
 ### Fixed
 - LmProc `analyse`, FLIM: the phasor of every pixel works with phasorpy 0.8 and later too (known issue 113), so the pip extra `flim` no
