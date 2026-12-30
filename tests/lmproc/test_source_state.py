@@ -87,8 +87,7 @@ class SourceCase(cj.JobsCase):
         with mock.patch.object(jobs, "worker_init", reader), reader():
             failed = cli.run_steps(core.ns(jobs=n_jobs, **opts), cfg, wd, ["convert"], core.VERSIONS,
                                    lambda *x, at=None: logs.append(cj.TAG.sub("", " ".join(str(i) for i in x))))
-        # the stand-in reader gives every image the same pixels, which `convert` names (known issue 275; test_repeated_planes.py)
-        return failed["convert"], [x for x in cj.without_sizes(logs) if "hold exactly the same pixels" not in x], root
+        return failed["convert"], cj.without_sizes(logs), root
 
     @staticmethod
     def tif(root, base):

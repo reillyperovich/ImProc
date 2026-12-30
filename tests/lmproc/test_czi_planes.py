@@ -597,7 +597,8 @@ class Planes(unittest.TestCase):
             said = [x for x in lines if "were made by an earlier run without a file of their recording that is there now" in x]
             self.assertTrue(len(said) == 1 and "6 image(s) of .czi files" in said[0] and "is there now, under the name of its first file" in said[0] and all(f"/{name}" in said[0] for name in alone), lines)
             self.assertFalse([x for x in lines if x not in said and "] OK   " not in x and any(f"/{name}" in x for name in alone)
-                              and "Bio-Formats puts 2 files together into one image" not in x])         # the second decoder: of every divided recording
+                              and "Bio-Formats puts 2 files together into one image" not in x           # the second decoder: of every divided recording
+                              and "hold exactly the same pixels" not in x])                             # known issue 275: First and First_1 are one recording
             self.assertIn(f"convert: ok {0 if n else 6}, failed 0, already done {12 if n else 6}", "\n".join(lines))
         with open(os.path.join(cfg["work_dir"], "catalog_files.csv"), encoding="utf-8-sig") as fh:
             why = {row["name"]: row["reason"] for row in csv.DictReader(fh) if row["file_class"] == "unreadable"}

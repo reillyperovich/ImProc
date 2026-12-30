@@ -238,8 +238,10 @@ class JobsCase(unittest.TestCase):
 
 
 def without_sizes(lines) -> list:
-    """The log without its two lines on the pixel size: the sources of these tests have no second reading (test_confirmed_pixel_sizes)."""
-    return [x for x in lines if not x.startswith(("convert: pixel size of the ", "WARNING convert: the pixel size of "))]
+    """The log without its two lines on the pixel size: the sources of these tests have no second reading (test_confirmed_pixel_sizes).
+    Also without the one on images with the same pixels, which the stand-in reader gives to every image (test_repeated_planes)."""
+    return [x for x in lines if not x.startswith(("convert: pixel size of the ", "WARNING convert: the pixel size of "))
+            and "hold exactly the same pixels" not in x]
 
 
 TAG = re.compile(r"^\[file (\d+)/(\d+)\] ")
