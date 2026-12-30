@@ -641,18 +641,20 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
             return pd.concat(fr) if fr else pd.DataFrame()
         eg, er = emis(items), emis(refs)
         def zprof(lst, sg):
-            out = []
+            out = []                                             # an image whose planes are all at or below its background has no profile (known issue 576)
             for i in lst:
                 p = analysis_file(i, "__z_profile.csv")
                 if p and sg[i][1] is not None:
                     d = rd(p); d = d[d.channel.astype(str) == sg[i][1]]
                     if len(d) > 2:
                         v = (d["mean"] - d.background).values.astype(float); zz = d.z_um.values.astype(float)
-                        out.append((i, zz - zz[int(np.argmax(v))], v / max(v.max(), 1e-9)))
+                        if v.max() > 0: out.append((i, zz - zz[int(np.argmax(v))], v / v.max()))
+                        else: dark.append(i)
             return out
+        dark = []
         zg, zr = zprof(items, sig), zprof(refs, rsig)
         nowhere = D.tf.item_id[D.tf.item_id.isin(refs) & D.tf.session_folder.isna()].tolist()      # table 04 does not say where their tables are
-        if len(eg) or zg:
+        if len(eg) or zg or dark:
             page += 1; fig = newpage(title, page); fig.text(0.07, 0.955, "Coarse emission profile and Z profile", fontsize=11, weight="bold")
             ax = fig.add_axes([0.10, 0.58, 0.84, 0.30])
             if len(eg) and eg.band_centre_nm.notna().any():
@@ -665,17 +667,19 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
                     nn = (str(int(s_["count"].min())) if s_["count"].min() == s_["count"].max() else f"{int(s_['count'].min())} to {int(s_['count'].max())}")
                     ax.plot(s_.bc + off, s_["mean"], "_", ms=16, mew=2, color=c, label=f"{lab}: dots = single images, bar = mean (n per band = {nn})")
                     for _, q in s_.iterrows(): rec("emission profile, signal normalised to brightest channel", q.point, f"{lab} mean", float(q["mean"]), int(q["count"])); rec("emission profile, signal normalised to brightest channel", q.point, f"{lab} SD", float(q["std"]) if np.isfinite(q["std"]) else np.nan, int(q["count"]))
-                ax.set_xlabel("detection band centre (nm; one point per acquired channel, bands differ in width; series offset by 3 nm for legibility)"); ax.set_ylabel("in-mask signal, normalised to the\nbrightest channel of each image"); ax.legend(loc="upper left", bbox_to_anchor=(0.0, -0.16), ncol=1, frameon=False); ax.margins(0.06)
+                ax.set_xlabel("detection band centre (nm, rounded to 10 nm; one point per acquired channel, bands differ in width; series offset by 3 nm for legibility)"); ax.set_ylabel("in-mask signal, normalised to the\nbrightest channel of each image"); ax.legend(loc="upper left", bbox_to_anchor=(0.0, -0.16), ncol=1, frameon=False); ax.margins(0.06)
                 ax.set_ylim(bottom=0); ax.set_title("Channel emission profile (raw grey values, not corrected for exposure times; one value per detection band, bands are not joined)", loc="left")
-            else: ax.set_axis_off(); ax.text(0, 0.5, "No detection bands recorded for these images (camera filter sets without band metadata): no emission profile.", fontsize=8)
+            else: ax.set_axis_off(); ax.text(0, 0.5, "No emission profile of these images (no __emission_profile.csv with a detection band; analysis_skipped.csv of the analysis says why).", fontsize=8)
             ax = fig.add_axes([0.10, 0.16, 0.84, 0.30])
             if zg:
                 for i, zz, v in zr: ax.plot(zz, v, color=EVC["ref"], lw=0.7, alpha=0.8)
                 for i, zz, v in zg: ax.plot(zz, v, color=EVC.get(ev[i], "#0072B2") if ev[i] in EV else "#0072B2", lw=0.8, alpha=0.8)
                 ax.set_xlabel("Z relative to the brightest plane (\u00b5m)"); ax.set_ylabel(f"{ename or em} plane mean above background,\nnormalised to its maximum"); ax.margins(0.05)
                 ax.set_title(f"Z profiles of single stacks: this group n = {len(zg)} (coloured), references n = {len(zr)} (grey)", loc="left"); rec("z profile", ename or em, "stacks in group", len(zg), len(zg))
-            else: ax.set_axis_off(); fig.text(0.10, 0.44, "No Z stack in this group: no Z profile.", fontsize=8, va="top")
-            if nowhere: fig.text(0.07, 0.09, "\n".join(_tw.wrap(f"{len(nowhere)} reference(s) are not on this page, because table 04 gives no session_folder for them: {', '.join(nowhere)}.", 150)), fontsize=7, va="top")
+            else: ax.set_axis_off(); fig.text(0.10, 0.44, "No Z stack in this group: no Z profile." if not set(dark) & set(items) else "No Z profile of this group (the reason is below).", fontsize=8, va="top")
+            left = [f"{len(nowhere)} reference(s) are not on this page, because table 04 gives no session_folder for them: {', '.join(nowhere)}."] if nowhere else []
+            if dark: left.append(f"No Z profile of {len(dark)} stack(s), because no plane mean is above the background of the image: {', '.join(dark)}.")
+            if left: fig.text(0.07, 0.09, "\n".join(_tw.wrap(" ".join(left), 150)), fontsize=7, va="top")
             save(pdf, fig); plt.close(fig)
         # ---------------- page 5: FLIM ----------------
         fl = D.pl[D.pl.item_id.isin(items)]
@@ -872,7 +876,8 @@ def all_groups():
     a = pd.concat([t, r], ignore_index=True)
     # The name of the document. Groups of one session folder that would get the same one (names that differ only in signs, in letters
     # that a file name does not keep, after 48 characters or in capital letters; two organisms) each get a CRC-32 of the whole group.
-    n = a.acq_date + "__" + a.ch_family.map(slug) + "__" + a.label.map(slug)
+    # A date that a spreadsheet wrote with / would be a folder (known issue 578); validate names it.
+    n = a.acq_date.astype(str).str.replace(r'[\\/:*?"<>|\s]+', "-", regex=True) + "__" + a.ch_family.map(slug) + "__" + a.label.map(slug)
     same = (a.session_folder.astype(str) + "/" + n).str.lower().duplicated(keep=False)
     crc = ["-%08x" % zlib.crc32("|".join(map(str, q)).encode()) for q in a[["ch_family", "label", "acq_date", "organism", "is_ref"]].itertuples(index=False)]
     a["file"] = [f"{x}{c if s else ''}__analysis_AVG" for x, c, s in zip(n, crc, same)]
@@ -947,7 +952,8 @@ def main(argv=None) -> int:
         print(refusal, file=sys.stderr); return 1
     print(note)
     from lmproc.qc.averages_thumbnails import steps_left_out
-    if why := steps_left_out(a.qc):
+    from lmproc.qc.guards import consolidate_left_out
+    if why := consolidate_left_out(a.qc) or steps_left_out(a.qc):
         print(why, file=sys.stderr); return 1
     set_paths(a.qc, a.root)
     n, okv, okr = verify_against_flags(); print(f"self-check against intensity_flags.csv: {okv}/{n} image values and {okr}/{n} reference maxima equal")

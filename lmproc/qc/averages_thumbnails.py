@@ -197,6 +197,9 @@ def main(argv=None) -> int:
     if refusal:
         print(refusal, file=sys.stderr); return 1
     print(note)
+    from lmproc.qc.guards import consolidate_left_out
+    if why := consolidate_left_out(qc):
+        print(why, file=sys.stderr); return 1
     bad = [x for x in run(qc) if str(x["status"]).startswith("ERROR")]
     if bad:
         print(f"FAILED: {len(bad)} thumbnail(s) not written (_log.csv): "

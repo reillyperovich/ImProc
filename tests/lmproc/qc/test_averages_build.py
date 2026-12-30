@@ -553,6 +553,24 @@ class TestAveragedDocuments(unittest.TestCase):
             if there:
                 os.remove(old)
 
+    def test_a_stack_below_its_background_and_a_date_with_slashes(self):
+        """KNOWN_ISSUES 576: the profile of a stack whose planes are all below the background was divided by 1e-9. 578: 1/1/2000 made a folder."""
+        qc = self.copy()
+        for name in ("treatment_flags.csv", "04_control_assignment.csv"):
+            t = pd.read_csv(os.path.join(qc, name))
+            t.loc[t.item_id == "E1", "acq_date"] = "1/1/2000"
+            t.to_csv(os.path.join(qc, name), index=False)
+        for item, mean in (("E1", [104.0, 105.0, 103.0]), (PLANES[0], [120.0, 150.0, 130.0])):
+            p = os.path.join(self.root, "S1", "analysis", f"img_{item}__z_profile.csv")
+            self.addCleanup(os.remove, p)
+            pd.DataFrame([dict(channel=c, z_um=float(z), mean=m, background=110.0) for c in (0, 1) for z, m in enumerate(mean)]).to_csv(p, index=False)
+        self.addCleanup(lambda: [os.remove(p) for p in glob.glob(os.path.join(self.out, "1-1-2000__*"))])      # of no group of the other tests
+        rc, said, text = self.one(qc, "longer exposure")
+        self.assertEqual(rc, 0, said)
+        self.assertIn("1-1-2000__SpinSR-SD__longer-exposure__analysis_AVG.pdf", said)
+        self.assertIn("No Z profile of 1 stack(s), because no plane mean is above the background of the image: E1.", " ".join(text.split()))
+        self.assertNotIn("No Z stack in this group", text)
+
     def test_numbers_from_1000_on(self):
         self.assertEqual([B.fnum(x) for x in (1234.5, 25000, 316.12, 9.876)], ["1234", "25000", "316.1", "9.88"])
 
