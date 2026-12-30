@@ -650,6 +650,21 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertIn("WARNING convert: the pixel size of 2 image(s) that an earlier version converted", said[0])
         self.assertTrue(said[0].endswith(": 2030-01-01_Xx_other/early, 2030-01-01_Xx_other/no_version"), said[0])
         self.assertNotIn("have another folder or name now", log)
+        # known issue 289: an image whose record cannot be read was in no line at all
+        damaged = os.path.join(folder, "meta", "early.conversion.json")
+        with open(damaged, encoding="utf8") as fh:
+            whole = fh.read()
+        for text in "{", "[]":
+            with open(damaged, "w", encoding="utf8") as fh:
+                fh.write(text)
+            code, log = self.lmproc("convert", second_reading(0.5))
+            self.assertEqual(code, 0, log)
+            said = [x for x in log.splitlines() if "cannot be read, or is damaged" in x]
+            self.assertEqual(len(said), 1, log)
+            self.assertIn("WARNING convert: the conversion record of 1 image(s)", said[0])
+            self.assertTrue(said[0].endswith(": 2030-01-01_Xx_other/early"), said[0])
+        with open(damaged, "w", encoding="utf8") as fh:
+            fh.write(whole)
         other("dated_wrongly", "1.4.0", source=rec["source"])                # the same image, which the catalogue puts elsewhere now
         code, log = self.lmproc("convert", second_reading(0.5))
         self.assertEqual(code, 0, log)

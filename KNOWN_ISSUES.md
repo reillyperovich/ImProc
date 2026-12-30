@@ -954,6 +954,12 @@ given.
 - Corrected: the tables that the chosen steps replace are tried first. When one is held, the run names it and ends with exit code 2 before anything is done. A table that is opened while the run goes on still ends it as before.
 - With 1.4.1: close the tables of `_pipeline/` before a run, and run again after the error.
 
+#### 289. LmProc: an earlier image with a damaged conversion record was named nowhere
+
+- At the end of `convert`, images in the output folders that the catalogue does not hold any more are named when their pixel size was not compared or is wrong, or when they have another name now. An image whose conversion record cannot be read was left out without a word, although nothing shows whether it was checked.
+- Corrected: a line of its own names these images.
+- With 1.4.1: `improc verify <output folder>` names a record that was changed since it was written.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

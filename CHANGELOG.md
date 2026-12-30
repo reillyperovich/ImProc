@@ -82,6 +82,7 @@ to 64, and from 170.
 - **LmProc: channels named `AF488`, `AF594` and so on have the colour of the dye and are in the merges** (known issue 286; UPGRADING, entry 182). Tests: `tests/lmproc/test_channel_names.py`.
 - **LmProc: the commit in the outputs has always 12 characters** (known issue 287). Tests: `tests/lmproc/test_collect_versions.py`.
 - **LmProc: tables that are open in another program are named before the run starts** (known issue 288; exit code 2). Tests: `tests/lmproc/test_tables.py`.
+- **LmProc `convert` names earlier images whose conversion record cannot be read** (known issue 289). Tests: `tests/lmproc/test_confirmed_pixel_sizes.py`.
 
 ### Fixed
 - LmProc `analyse`, FLIM: the phasor of every pixel works with phasorpy 0.8 and later too (known issue 113), so the pip extra `flim` no
