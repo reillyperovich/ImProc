@@ -581,16 +581,6 @@ Also in all earlier releases, without a message.
 - Since the next version, `convert` with one job gives such a file (JPEG XR) to a worker process, so that only this file fails, with one file in the run, too ([docs/UPGRADING.md](docs/UPGRADING.md), entry 185). `catalog` still reads in the one process.
 - With 1.4.1: run the same command once more with `--jobs 2`. Finished images stay done; when the file crashes again, only one worker process ends, `run.log` names the file, the other files are converted, and the exit code is 1. This needs two or more source files in the run: with one alone, also by `--match`, no worker process is started. Then copy the file again from where it was first saved, or leave it out with `exclude_files`.
 
-#### 330. LmProc `convert`: a very large image can need more memory than the computer has
-
-- What happens: a large plane is read in bands of rows, but the height of a band is the least common multiple of `tiff.tile` (512) and of the factor by which the picture is made smaller for its PNG (the longer side divided by `render.max_png_px`,
-  rounded up). When that factor is odd, the band is high. An image of 83,350 x 47,388 pixels has the factor 11 and bands of 5,632 rows. For 8-bit colour that is 1.4 GB for one band, held once in Java and once in Python, and four times that for the
-  averaged picture: more than 7 GB, by calculation and by a measurement with made-up pixels. Also in earlier releases.
-- What the user sees: the system can end the run without a message; the exit code is 137 on Linux. A public `.vsi` of this size was ended so at 7.4 GB. Nothing wrong is written: the image is missing, and so are those that come after it. An unfinished file can be
-  left in `tif/_staging/`, which no step reads: do not use it. With several jobs only one worker process ends, and `run.log` names the file. When the Java heap is smaller than one band, the image gets the status `FAILED_JAVA_HEAP` instead.
-- What to do: use a computer with more memory, or convert this image with a configuration of its own (another `output_root`) in which the factor divides `tiff.tile`, for example 16. For the image above that is `render.max_png_px: 5210`: 83,350 / 5,210,
-  rounded up, is 16, the bands have 512 rows, and the calculated need is 0.6 GB in place of 7.1 GB in Python. The pixels of the OME-TIFF do not depend on this setting; the PNG is smaller. This was calculated and not tried with the image itself. Planned: smaller bands for every factor.
-
 ### vEmProc (volume EM)
 
 #### 187. vEmProc: what a step cannot find out by itself
@@ -1013,6 +1003,12 @@ given.
 - A cellSens projection of a deconvolved image gets the day of the raw image. When several deconvolved images of its name are there and none is certainly the one, the raw image of that name beside the projection was taken, without a word. In a folder that was filled from two others this can be another sample. Seen in 1 of 5,418 images of made-up archives.
 - Corrected: the same day is taken, and a WARNING names the projection, the raw image and the deconvolved images of another day.
 - With 1.4.1: look at the column `raw_parent` of `catalog_series.csv` for projections in folders that hold copies.
+
+#### 330. LmProc `convert`: a very large image could need more memory than the computer has
+
+- A large plane was read in bands of rows, of the least common multiple of `tiff.tile` (512) and of the factor by which the picture is made smaller for its PNG. When that factor is odd, the band was high: 5,632 rows for an image of 83,350 x 47,388 pixels (factor 11). For 8-bit colour that is 1.4 GB, held twice, and four times that for the averaged picture. The system could end the run without a message (exit code 137 on Linux). Nothing wrong was written: the image was missing, and those after it.
+- Corrected: at most 256 MB are read at once (one row of tiles at least), and at most 64 MB are averaged at once. With a made-up colour plane of 36,000 x 17,000 pixels and the factor 11, reading and averaging took 0.5 GB in place of 3.1 GB. Pixels and projections are the same, bit for bit.
+- With 1.4.2: convert this image with a configuration of its own (another `output_root`) in which the factor divides `tiff.tile`, for example 16: `render.max_png_px: 5210` for the image above. An unfinished file can be left in `tif/_staging/`: do not use it.
 
 ## Closed in this release
 

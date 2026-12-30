@@ -118,6 +118,7 @@ to 64, and from 170.
 - **LmProc `render` names colour pictures whose bits per value could not be read in `run.log`, too** (known issue 282). Tests: `tests/lmproc/test_colour_camera.py`.
 - **LmProc QC: treatments, organisms and sessions that are numbers keep their leading zeros**; `01` and `1` were one group (known issue 284; UPGRADING, entry 181). Tests: `tests/lmproc/qc/test_tables_and_counts.py`.
 - **LmProc `analyse`: Z and time profiles say how many pixels without a number were left out** (known issue 285). Tests: `tests/lmproc/test_negative_values.py`.
+- **LmProc `convert` needs less memory for very large planes** (known issue 330): 0.5 GB in place of 3.1 GB to read and average a colour plane of 36,000 x 17,000 pixels, with the same pixels and projections. Tests: `tests/lmproc/test_large_planes.py`.
 
 ## 1.4.2 - unreleased
 

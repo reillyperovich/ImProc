@@ -360,6 +360,16 @@ def enrich_metadata(meta, row, chans: list, enrich: dict, provenance: dict, corr
 # ---------------------------------------------------------------------------
 # projections (for PNG rendering)
 # ---------------------------------------------------------------------------
+READ_BYTES = 256 * 2 ** 20           # rows of a tiled plane that are read at once hold at most this many bytes (one row of tiles at least)
+PROJECTED_BYTES = 64 * 2 ** 20       # rows that Projector has as 32-bit numbers at once (one row of bins at least)
+
+
+def rows_at_once(tile: int, f: int, row_bytes: int) -> int:
+    """How many rows of a tiled plane are read at once: whole tiles, because tiles are written whole, and whole bins of the PNG where that is not too much. Up to
+    1.4.1 it was always both: 5,632 rows for tiles of 512 and bins of 11, which is 1.5 GB for a colour plane of 90,000 columns (known issue 330)."""
+    return min(math.lcm(tile, f), max(1, READ_BYTES // max(1, row_bytes * tile)) * tile)
+
+
 class Projector:
     """Per-channel running max over Z (t=0) and over Z,T, optionally binned.
 
@@ -379,18 +389,39 @@ class Projector:
         self.tmax = np.full(shape, np.nan, np.float32) if self.nt > 1 else None
 
     def add_band(self, band: np.ndarray, y0: int, c: int, t: int):
+        """Rows y0, y0 + 1, ... of a plane, whose bands come from the top to the bottom. Their number is free: rows that do not fill a bin wait
+        for the next band. The values are those of a band of any other height, bit for bit (known issue 330)."""
         f = self.f
-        a = band.astype(np.float32)
+        if y0 == 0:
+            self._waiting = band[:0, : self.nx * f]
         if f > 1:
-            # rows y0..y0+h map to binned rows y0/f..; caller passes bands of
-            # height multiple of f starting at multiples of f
-            h = (a.shape[0] // f) * f
-            w = self.nx * f
-            a = a[:h, :w]
-            a = a.reshape(h // f, f, self.nx, f, *a.shape[2:]).mean(axis=(1, 3))
-            y0 //= f
+            n = len(self._waiting)
+            if (y0 - n) % f:
+                raise ValueError(f"the band begins at row {y0} with {n} row(s) of the band before it: rows are missing between them")
+            band = band[:, : self.nx * f]
+            if n:                                 # the bin that begins in the band before
+                first = band[: f - n]
+                begun = np.concatenate((self._waiting, first))
+                if len(begun) < f:
+                    self._waiting = begun
+                    return
+                self._add(begun, (y0 - n) // f, c, t)
+                band, y0 = band[f - n:], y0 + f - n
+            whole = band.shape[0] // f * f
+            self._waiting = band[whole:].copy()
+            band = band[:whole]
         else:
-            a = a[:, : self.nx]
+            band = band[:, : self.nx]
+        # in parts of whole bins: as 32-bit numbers a band of 8 bits needs four times its size
+        step = f * max(1, PROJECTED_BYTES // max(1, 4 * f * int(np.prod(band.shape[1:]))))
+        for y in range(0, band.shape[0], step):
+            self._add(band[y: y + step], (y0 + y) // f, c, t)
+
+    def _add(self, rows: np.ndarray, y0: int, c: int, t: int):
+        """rows: a whole number of bins, with the columns of whole bins only; y0: the first binned row."""
+        f, a = self.f, rows.astype(np.float32)
+        if f > 1:
+            a = a.reshape(a.shape[0] // f, f, self.nx, f, *a.shape[2:]).mean(axis=(1, 3))
         y1 = min(y0 + a.shape[0], self.ny)
         a = a[: y1 - y0]
         if t == 0:
@@ -1006,9 +1037,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
                               validate=lambda x: bool(service.validateOMEXML(x.decode("utf-8"))))
 
     proj = Projector(info, int(rcfg["max_png_px"]))
-    # Row band height: whole plane if untiled; else a common multiple of the
-    # tile height (tiles are emitted whole) and the PNG binning factor.
-    band = math.lcm(tile, proj.f) if tiled else H
+    # Row band height: whole plane if untiled; else whole tiles (rows_at_once)
+    band = rows_at_once(tile, proj.f, W * spp * dtype.itemsize) if tiled else H
     level = int(tcfg.get("zlib_level", 6))
     import tifffile
     photometric = "rgb" if spp > 1 else "minisblack"

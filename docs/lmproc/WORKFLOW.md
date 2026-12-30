@@ -343,7 +343,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    zlib (Deflate) compression at `tiff.zlib_level` (lossless at every level), `tiff.tile`-px tiles when the longer side
    exceeds `tiff.tile_above`, BigTIFF when the uncompressed series exceeds `tiff.bigtiff_above_gb` GB, the UTF-8 OME-XML
    in the first IFD's ImageDescription. Tiled planes are read in full-width row bands, so memory use stays bounded on
-   large overview scans (but see known issue 330 for the largest ones); band-wise hashing gives the same digest as hashing the whole plane. Nothing is rescaled or
+   large overview scans (at most 256 MB of a tiled plane are read at once); band-wise hashing gives the same digest as hashing the whole plane. Nothing is rescaled or
    cast: dtype, bit depth and every value are preserved.
 3. **Verification.** The file is written to `tif/_staging/` under its final name (Bio-Formats treats a file as
    OME-TIFF only when the UUID FileName in its XML matches). Then (a) tifffile reads every IFD: count, dtype, Y/X size and
