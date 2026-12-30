@@ -190,7 +190,7 @@ class TestUndated(unittest.TestCase):
         """Each tile has its own time since known issue 566; the date of the names is that of the first one."""
         p = os.path.join("R", "S", "m.lif")
         rows = [series_row(series=i, name=name, acquisition_date=when, path=p, rel="S/m.lif", session="S", stem="m", ext=".lif", lif_uuid=uuid)
-                for i, (name, when, uuid) in enumerate((("Scan", "2030-10-16T06:59:58", "u"), ("Scan", "2030-10-16T07:00:02", "u"), ("B", "2030-10-16T07:00:09", "v")))]
+                for i, (name, when, uuid) in enumerate((("Scan", "2030-10-16T07:59:58", "u"), ("Scan", "2030-10-16T08:00:02", "u"), ("B", "2030-10-16T08:00:09", "v")))]
         s = cat.assign_dates_and_names(pd.DataFrame(rows), self.cfg, all_sessions=["S"])
         self.assertEqual(s.acq_local_date.tolist(), [D(2030, 10, 15), D(2030, 10, 15), D(2030, 10, 16)])
 
