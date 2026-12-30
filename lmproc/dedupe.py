@@ -92,7 +92,7 @@ def is_under(path: str, prefix: str) -> bool:
 
 def as_in_sources(paths, sources) -> tuple:
     """(the exclude paths written as `sources` writes the same folders, those that lie in no source). The scan compares the text of paths: up to
-    1.4.2 `exclude_paths: \\\\server\\share\\old` excluded nothing beside `sources: Z:\\` for the same share, without a word (known issue 580). An entry
+    1.4.2 `exclude_paths: \\\\server\\share\\old` excluded nothing beside `sources` with the drive letter of the same share, without a word (known issue 580). An entry
     stays in the list as it is, and its other form is added."""
     out, outside = [], []
     for p in paths or []:

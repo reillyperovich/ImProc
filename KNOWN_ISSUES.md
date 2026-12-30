@@ -1911,7 +1911,7 @@ Also in 1.4.2 and earlier.
 
 Also in 1.4.2 and earlier.
 
-- With `sources` on a mapped drive letter (`Z:\raw`) and `exclude_paths` with the name of the share (`\\server\share\raw\old`), or the other way round, nothing was excluded, and no message said so. The same with a symbolic link.
+- With `sources` on a mapped drive letter and `exclude_paths` with the name of the share (`\\server\share\raw\old`), or the other way round, nothing was excluded, and no message said so. The same with a symbolic link.
 - Corrected: the real folders are compared. A `WARNING` names an entry of `exclude_paths` that lies in none of the sources.
 - **What to do:** look into `excluded_paths.csv`: each folder that you exclude has to be there.
 
