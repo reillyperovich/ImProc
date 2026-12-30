@@ -252,6 +252,27 @@ class TestQuality(unittest.TestCase):
         hf = [quality.stripe(synth.striped(a))["stripe_hf_std"] for a in (0.0, 2.0, 8.0)]
         self.assertTrue(hf[0] < hf[1] < hf[2], hf)
 
+    def test_no_stripes_in_a_constant_picture_or_an_even_slope(self):
+        """Known issue 407: rounding in the fit of the line gave up to 0.27 for a picture of one grey value."""
+        for v in range(1, 255):
+            s = quality.stripe(np.full((64, 128), v, np.uint8))
+            self.assertEqual((s["stripe_index"], s["stripe_hf_std"], s["stripe_peak_period_rows"]), (0.0, 0.0, None), v)
+        slope = np.repeat(np.arange(3000, dtype=np.uint16)[:, None], 40, axis=1) * 21 + 7
+        self.assertEqual(quality.stripe(slope)["stripe_index"], 0.0)
+        one = np.full((4096, 8192), 65535, np.uint16)       # the smallest difference of rows that a large picture can hold is still seen
+        one[2000, 5] = 65534
+        self.assertGreater(quality.stripe(one)["stripe_index"], 0.5)
+
+    def test_what_the_documents_say_about_noise(self):
+        """The numbers that WORKFLOW.md gives, so that the text stays true."""
+        rng = np.random.default_rng(1)
+        def noise(mean, sd):
+            return np.clip(np.rint(rng.normal(mean, sd, (600, 600))), 0, 255).astype(np.uint8)
+        self.assertAlmostEqual(np.mean([quality.stripe(noise(120, 8))["stripe_index"] for _ in range(8)]), 0.8, delta=0.03)
+        self.assertAlmostEqual(quality.sharpness(noise(120, 10))[0] / 100, 20, delta=0.5)
+        for mean, low in ((120, 0), (19, -0.06), (10, -0.21), (4.5, -0.34)):
+            self.assertAlmostEqual(quality.noise_sigma(noise(mean, 10)) / 10 - 1, low, delta=0.03)
+
     def test_histogram_exact(self):
         f = synth.content()
         h = quality.histogram(f)

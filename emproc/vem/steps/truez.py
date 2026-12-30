@@ -41,7 +41,9 @@ Outputs (<work_dir>/truez/)
                                   at 254 or 255; the noise of a slice with many of them is too low)
     noise_regimes.csv             per noise regime: first_slice, last_slice, n, sigma_median,
                                   spearman_rho, p_value, sigma_near_half_blend, n_half,
-                                  sigma_near_pure, n_pure, ratio_half_to_pure; a piece shorter
+                                  sigma_near_pure, n_pure, ratio_half_to_pure, ratio_predicted (since 1.5: the same ratio of the
+                                  predicted factors; compare with this one, not with 0.707, because the two groups
+                                  hold more than exact halves and pure slices: about 0.75); a piece shorter
                                   than 15 slices has the first four only (since 1.5)
 Method notes
     Valid crop: the acquisition field of view can change during a run and the software pads
@@ -79,7 +81,7 @@ DZ_TOLERANCE = 0.01        # largest relative difference between the slice spaci
 ZERO_FRACTION_MAX = 0.01   # largest zero-pixel fraction inside the crop of any slice that counts as "no padding"
 WHITE_FRACTION_MAX = 0.01  # largest fraction of pixels at 254 or 255 inside the crop of a slice that is not named
 REGIME_COLUMNS = ["first_slice", "last_slice", "n", "sigma_median", "spearman_rho", "p_value",
-                  "sigma_near_half_blend", "n_half", "sigma_near_pure", "n_pure"]
+                  "sigma_near_half_blend", "n_half", "sigma_near_pure", "n_pure", "ratio_predicted"]
 
 
 def summarise_xmls(inv: pd.DataFrame, extra=()) -> pd.DataFrame:
@@ -210,6 +212,7 @@ def run(cfg) -> int:
             rows.append(dict(first_slice=a, last_slice=b - 1, n=b - a, sigma_median=round(float(np.median(sigma[a:b])), 2)))
             continue
         rho, p = spearmanr(pred[a:b], sigma[a:b])
+        f = pred[a:b]
         half = sigma[a:b][pred[a:b] < 0.78]     # close to a 50/50 blend
         pure = sigma[a:b][pred[a:b] > 0.95]     # close to a single physical slice
         rows.append(dict(first_slice=a, last_slice=b - 1, n=b - a, sigma_median=round(float(np.median(sigma[a:b])), 2),
@@ -217,9 +220,10 @@ def run(cfg) -> int:
                          sigma_near_half_blend=round(float(np.median(half)), 2) if len(half) else np.nan,
                          n_half=len(half),
                          sigma_near_pure=round(float(np.median(pure)), 2) if len(pure) else np.nan,
-                         n_pure=len(pure)))
+                         n_pure=len(pure),
+                         ratio_predicted=round(float(np.median(f[f < 0.78]) / np.median(f[f > 0.95])), 2) if len(half) and len(pure) else np.nan))
     reg = pd.DataFrame(rows, columns=REGIME_COLUMNS)
-    reg["ratio_half_to_pure"] = (reg.sigma_near_half_blend / reg.sigma_near_pure).round(2)
+    reg.insert(len(REGIME_COLUMNS) - 1, "ratio_half_to_pure", (reg.sigma_near_half_blend / reg.sigma_near_pure).round(2))
     reg.to_csv(out / "noise_regimes.csv", index=False)
     print(reg.to_string(index=False))
     if short:

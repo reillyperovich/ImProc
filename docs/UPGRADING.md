@@ -58,6 +58,9 @@ The numbers of the entries never change.
 | 281 | vEmProc, steps that read a session | [Tables of two saves of one session are named](#281-vemproc-tables-of-two-saves-of-one-session-are-named) | 0 → 1 when the session is saved during the run | | none; a warning |
 | 282 | SEmProc, runs without `report` | [Pictures with the former pixel size are named at once](#282-semproc-pictures-with-the-former-pixel-size-are-named-at-once) | | | none; a warning |
 | 283 | SEmProc `catalog`, `render`, `analyse` | [Very large pictures need much less memory](#283-semproc-very-large-pictures-need-much-less-memory) | 1 → 0 where memory ran out | | none |
+| 284 | SEmProc `analyse` | [No stripes in a constant picture](#284-semproc-analyse-no-stripes-in-a-constant-picture) | | `stripe_index`, `stripe_hf_std`, `stripe_peak_period_rows` of pictures with constant rows | none |
+| 285 | vEmProc `morpho` | [Objects at the border and small objects are named](#285-vemproc-morpho-objects-at-the-border-and-small-objects-are-named) | | new column `touches_border` | none; warnings |
+| 286 | vEmProc `mesh`, `truez` | [More digits, and the ratio that is expected](#286-vemproc-mesh-and-truez-more-digits-and-the-ratio-that-is-expected) | | `stl_area_um2`, `stl_volume_um3`, `voxel_volume_um3`; new column `ratio_predicted` | none |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -386,6 +389,32 @@ a picture took 4 GB and a minute and a half, most of the memory in `convert`, wh
 faster `analyse`. Pictures of 32-bit numbers and of floats need as much memory as before.
 
 **What to do.** Nothing. Run large pictures again that failed.
+
+### 284. SEmProc `analyse`: no stripes in a constant picture
+**What changed.** The stripe index is meant to be 0 when all rows have the same mean. Rounding in the fit of the line left a rest, whose spectrum was then measured: of 254 pictures of one grey
+value (64 x 128 pixels) 230 had an index, up to 0.27, and a period of the stripes.
+
+**What you see.** 0, and no period, for a picture whose row means are constant or lie on a straight line. All other values stay. The documents now also say what the measures do not tell: noise
+without stripes has a stripe index of about 0.8, noise adds to the sharpness, and `noise_sigma` is too low where many pixels are clipped.
+
+**What to do.** Nothing for ordinary pictures. Compare `stripe_index` and the two sharpness values only between pictures of like content and like noise.
+
+### 285. vEmProc `morpho`: objects at the border and small objects are named
+**What changed.** An object that the border of the image cuts had a row like any other, so a mean volume took parts of objects for whole ones. And the documents said that the surface area is too
+large for smooth objects; for small ones it is too small: 22 % for a sphere with a radius of 1 voxel, against 9 % too much for one of 10 voxels or more.
+
+**What you see.** A new column `touches_border` in `morphometrics.csv`, and a `WARNING` with the number of such objects and with that of objects of fewer than 113 voxels. The numbers do not change.
+
+**What to do.** Decide what to do with objects at the border before you average, and say so. Do not compare areas, or shapes made from them, between objects of very different size in voxels: the
+table is in [`emproc/vem/WORKFLOW.md`](emproc/vem/WORKFLOW.md), under "Limits".
+
+### 286. vEmProc `mesh` and `truez`: more digits, and the ratio that is expected
+**What changed.** `mesh` wrote the area of a surface with 3 decimals and volumes with 6, whatever the size: 0.006 um2 for a vesicle of 40 nm that has 0.00565. In `truez` only 0.707, the value for two
+equal halves, was named beside `ratio_half_to_pure`; the group near one half gives about 0.75 when the prediction holds.
+
+**What you see.** Nine digits in `mesh_vs_voxels.csv`, and a column `ratio_predicted` in `noise_regimes.csv`. The verdicts do not change: they always used the full values.
+
+**What to do.** Run `mesh` again when you use the area or volume of a very small object from its table.
 
 # From 1.4.2 to the version after it
 

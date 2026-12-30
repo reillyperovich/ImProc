@@ -426,10 +426,16 @@ fractions of pixels at the dtype maximum and at 0, and since 1.5 at the values w
 254, not 255: `white_level`, `white_fraction`, `black_level`, `black_fraction`); noise sigma = 1.4826 · MAD(r) / 6 with r the
 residual of the kernel [[1,−2,1],[−2,4,−2],[1,−2,1]], over 3 × 3 windows touching no clipped pixel
 (white-noise assumption; scan-correlated noise is underestimated; the value goes in steps of 0.247 grey levels, because the grey
-values are whole numbers, so a noise below about 1.2 can be more than 10 % off); variance of the 4-neighbour
-Laplacian and that divided by the region variance; stripe index = share of the row-mean power
+values are whole numbers, so a noise below about 1.2 can be more than 10 % off; many clipped pixels make it too low, because the
+windows that are left are the quiet ones: 1 % at 0.2 % clipped, 6 % at 3 %, 21 % at 17 %, 34 % at 35 %, measured with white
+noise of 10 grey levels; fine texture is counted as noise); variance of the 4-neighbour
+Laplacian and that divided by the region variance (`sharpness_laplacian_var`, `sharpness_rel`; white noise of standard deviation
+s adds 20 s² to the first, so a noisy blurred picture can have a larger value than a sharp quiet one: compare only pictures of
+like noise); stripe index = share of the row-mean power
 spectrum (linear trend removed, Hann window) at ≥ 0.1 cycles/row, with the standard deviation of
-the row means minus their 9-row running mean and the peak period; drift = slope of the row means
+the row means minus their 9-row running mean and the peak period (the index is a share, not an amount: noise without any
+stripes has about 0.8, because 0.8 of the frequencies are above the limit, and the same stripes give a small index on a picture
+with much content; compare it only between pictures of like content, and read it with `stripe_hf_std`); drift = slope of the row means
 and (bottom 10 % − top 10 %) / mean. Validated on synthetic ground truth only: noise sigma within
 10 % (σ = 2, 5, 12), saturation counts exact, stripe index strictly increasing with stripe
 amplitude. These are descriptive, not calibrated, measures.

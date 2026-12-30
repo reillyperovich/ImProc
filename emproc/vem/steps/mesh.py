@@ -67,6 +67,11 @@ NOT_ANOTHER_UNIT = (1000 ** -0.5, 1000 ** 0.5)    # a surface this many times th
 SLAB = 32                  # slices per piece of the marching-cubes surface (memory)
 
 
+def _digits(value):
+    """Nine digits that count, whatever the size: with three decimals the surface of a 40 nm vesicle, 0.00565 um2, was written as 0.006."""
+    return value if value is None or not np.isfinite(value) else float(f"{value:.9g}")
+
+
 def other_unit(factor: float) -> str:
     """The unit of a surface whose box is `factor` times that of the voxels in mm, for the error text ('' when none fits)."""
     for unit, of_mm in (("micrometres", 1e3), ("nanometres", 1e6), ("metres", 1e-3)):
@@ -193,12 +198,12 @@ def run(cfg) -> int:
         ("stl_encloses_a_volume", usable, f"edges at a gap or at a triangle turned against its neighbour: {unbalanced}"),
         ("stl_euler_characteristic", m["euler"], "V - E + F; 2 per closed component of genus 0"),
         ("stl_unit", "mm", f"mesh extent / box of the voxels of the label in mm = {np.round(unit_ratio, 6).tolist()}"),
-        ("stl_volume_um3", round(vol_stl, 6), "signed tetrahedron sum" + (
+        ("stl_volume_um3", _digits(vol_stl), "signed tetrahedron sum" + (
             "; all triangles face inwards, the sign was dropped" if inward else "" if usable else
             ": not given, the surface is open or has turned triangles")),
-        ("stl_area_um2", round(area_stl, 3), "sum of triangle areas; voxel-side area not computed here"),
+        ("stl_area_um2", _digits(area_stl), "sum of triangle areas; voxel-side area not computed here"),
         ("voxel_count", voxels, f"label '{names[k]}' of '{title}'"),
-        ("voxel_volume_um3", round(vol_vox, 6), f"voxel {np.round(sp_um * 1000, 5).tolist()} nm"),
+        ("voxel_volume_um3", _digits(vol_vox), f"voxel {np.round(sp_um * 1000, 5).tolist()} nm"),
         ("volume_ratio_stl_over_voxels", round(ratio, 6), ""),
         ("stl_bbox_min_um", np.round(m["lo"] * 1e3, 5).tolist(), ""),
         ("grid_origin_um", np.round(origin_um, 5).tolist(), "from the session XML"),

@@ -98,7 +98,8 @@ are printed (measured values).
   of two physical slices, and the weights are stored in a sidecar file. The step reports physical and resampled slice
   spacing, then measures the noise of every resampled slice inside the region that is valid in all slices and tests the
   prediction that blending scales the noise by `sqrt(w^2 + (1-w)^2)` (w = weight of the first slice). Where the
-  prediction holds, noise is slice-dependent and shared between neighbouring slices, which matters for denoising
+  prediction holds (compare `ratio_half_to_pure` of `noise_regimes.csv` with `ratio_predicted` beside it, about 0.75; 0.707 is for exact halves
+  only), noise is slice-dependent and shared between neighbouring slices, which matters for denoising
   (see `DENOISING_EVALUATION.md`). The spacing table lists every sidecar found by `inventory` and the configured
   `truez.interpolation_xml`; identical copies are counted once, so the table is not empty when a sidecar is configured.
   A sidecar names only the physical slices that a virtual slice needs. Since 1.4.1 `physical_dz_nm_*` count a distance only
@@ -167,9 +168,11 @@ runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own
   itself verifies nothing, and with no other file the step is `NOT VERIFIED`.
 - **`morpho`**: voxel count, volume and number of connected components for every label of a chosen label image, for
   chosen regions, and per object where the number of objects is small. A surface area from marching cubes is included
-  and is labelled as such: it overestimates smooth surfaces and need not agree with other software (more so where the
-  voxels are not cubes; the step then prints a `WARNING`). Since 1.4.1 the last five columns of `morphometrics.csv` are
-  the voxel size that the volumes were computed with, the tag and the session file. A label without a stored name is measured with an
+  and is labelled as such: it is about 9 % too large for smooth surfaces and need not agree with other software (more so where the
+  voxels are not cubes; the step then prints a `WARNING`). For small objects it is too small: see the table under "Limits". Areas
+  can be compared only between objects of like size and shape. Since 1.4.1 the last five columns of `morphometrics.csv` are
+  the voxel size that the volumes were computed with, the tag and the session file; since 1.5 `touches_border` stands before them (`True` for an object that reaches the first or last
+  voxel of the image along an axis; it can go on outside, so leave it out of means or say how it was treated). A label without a stored name is measured with an
   empty `class_name`; regions that share a title are all measured, with the beginning of their identifier behind the
   title (up to 1.4.0 both were left out). The step fails
   (exit code 1) when a voxel set or (since 1.4.1) the grid (size, spacing, origin, directions) differs from the ROI in `compare_session`, a title in `class_roi_titles` is not
@@ -257,6 +260,19 @@ module (`emproc/vem/steps/<step>.py`).
   counts of 57 of 57 labels and regions equalled the counts Dragonfly reports. No export of another version was compared.
   Public sessions of 2022.1 to 2024.1 agree with other sources: published volumes, surfaces made by Dragonfly, and the files that their images
   were loaded from ([`SESSION_FORMAT.md`](SESSION_FORMAT.md)).
+- The bias of the marching-cubes surface areas depends on the size of the object in voxels, and does not go away with finer voxels.
+  Spheres at random places, against the exact area (means of up to 600 places; a single sphere with a radius of 1 voxel lies up to 18 points
+  or more from the mean, one of 5 voxels 1 point):
+
+  | Radius (voxels across the slice) | 1 | 1.5 | 2 | 3 | 5 | 10 | 20 | 40 |
+  |---|---|---|---|---|---|---|---|---|
+  | voxels 1 x 1 x 1 | −22 % | −4 % | +1 % | +5 % | +8 % | +9 % | +9 % | +9 % |
+  | voxels 1 x 1 x 2 | −39 % | −12 % | −2 % | +6 % | +10 % | +12 % | +12 % | +12 % |
+  | voxels 1 x 1 x 5 | −48 % | −29 % | −23 % | +2 % | +15 % | +20 % | +21 % | +21 % |
+
+  Boxes along the axes: −71 % for one voxel, −21 % for a side of 3 voxels, −12 % for 5, −6 % for 10, −3 % for 20. So a difference in area,
+  or in a ratio of area to volume, between small and large objects can come from this alone. The step warns of objects with fewer than 113 voxels
+  (a sphere with a radius of 3).
 - Marching-cubes surface areas (Lewiner case table) are biased upwards on smooth surfaces and need not equal
   Dragonfly's: on eight labels of one real session they were 0.03 % below to 2.2 % above Dragonfly's printed values
   (the classic case table reproduces the two largest of these differences), and one label was 18 % above because
