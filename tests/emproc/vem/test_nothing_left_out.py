@@ -106,6 +106,17 @@ class SessionIndex(Base):
         self.assertIn("1 object(s) share title and grid with another one", text)
         self.assertNotIn("WARNING", text)
 
+    def test_objects_are_counted_and_not_references_to_them(self):
+        """Known issue 421: identifiers in <DeleteSet> are of deleted objects, and an object may have no such element at all."""
+        s = self.dir / "s.ORSSession"
+        node = synth.Node
+        deleted = node("DeleteSet", children=[node("GUID", text=synth.guid_of(f"gone {i}") + "CxvChannel") for i in range(3)])
+        short = node("CxvVectorField", {"GUID": "3902195354646693522CxvVectorField"}, children=[deleted])   # 19 digits, as in public files
+        synth.write_nodes(s, [short, synth._roi("roi", labels() == 1)])
+        self.assertEqual(self.step("session_index", str(s))[0], 0)
+        classes = self.table("session_index/session_index_classes.csv").set_index("object_class").distinct_objects.to_dict()
+        self.assertEqual(classes, {"CxvVectorField": 1, "CxvVolume_ROI": 1})
+
     def test_a_box_that_is_no_whole_number_of_voxels_is_named(self):
         """nx, ny and nz are rounded: up to 1.4.1 without a word (KNOWN_ISSUES 268)."""
         s = Path(self.session(rois=[("even", labels() == 1), ("odd", labels() == 2)]))

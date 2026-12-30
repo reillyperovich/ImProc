@@ -58,6 +58,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc `mrc`: a `WARNING` for a voxel size that is the number of voxels (known issue 418; UPGRADING, entry 294).
 - SEmProc: a Zeiss probe current below 1 pA is not given (known issue 419; UPGRADING, entry 295).
 - SEmProc: the drawn scale is looked for in the data bar alone (known issue 420; UPGRADING, entry 296).
+- vEmProc `session-index`: `session_index_classes.csv` counts the objects of the file, and no longer references to them (known issue 421; UPGRADING, entry 297).
 - vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
 - vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).

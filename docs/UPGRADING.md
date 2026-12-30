@@ -71,6 +71,7 @@ The numbers of the entries never change.
 | 294 | vEmProc `mrc` | [A voxel size that is the number of voxels is named](#294-vemproc-mrc-a-voxel-size-that-is-the-number-of-voxels-is-named) | | a new text in `voxel_size_note`, and a `WARNING` | none |
 | 295 | SEmProc `catalog`, `report` | [A Zeiss probe current below 1 pA is not given](#295-semproc-a-zeiss-probe-current-below-1-pa-is-not-given) | | `probe_current_a` of such pictures is empty; methods text | the same |
 | 296 | SEmProc `catalog` | [The drawn scale is looked for in the data bar alone](#296-semproc-the-drawn-scale-is-looked-for-in-the-data-bar-alone) | | the columns `drawn_scale_...` of some Zeiss pictures | none |
+| 297 | vEmProc `session-index` | [The class table counts the objects of the file](#297-vemproc-the-class-table-counts-the-objects-of-the-file) | | `distinct_objects` in `session_index_classes.csv`; rows can be added or go | run the step again |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -512,6 +513,14 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** Of 666 public Zeiss pictures, 520 are compared with their drawn scale, 508 before. All 12 new ones agree with the pixel size; no other result changed.
 
 **What to do.** Nothing. After `--steps catalog` the columns `drawn_scale_px`, `drawn_scale_um` and `drawn_scale_check` are filled for more pictures.
+
+### 297. vEmProc: the class table counts the objects of the file
+
+**What changed.** The table counted identifiers in the elements `GUID`, `ChildGUID` and `ParentGUID` of the index. These are references: many are to objects that were deleted from the session, and many objects of the file have none. Identifiers that are not 32 digits long were not counted at all (known issue 421). Now each object is counted by its own identifier, the attribute `GUID`.
+
+**What you see.** Of 25 public sessions and object files, 16 had a wrong number of images, ROIs or multi-ROIs in this table. One listed 13 images where the file holds 1, another 2 where it holds 43, and several object files had an empty table. The new numbers equal the objects that an XML parser finds. Classes such as `CxvLookupTable` and `CxvArrayDouble` have higher numbers than before, because their objects are seldom referred to.
+
+**What to do.** If you used numbers from `session_index_classes.csv`, run `--steps session-index` again. `session_index_objects.csv` and the tables of `session-read`, `morpho` and the other steps never used these counts and do not change.
 
 # From 1.4.2 to the version after it
 
