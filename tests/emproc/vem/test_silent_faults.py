@@ -1,0 +1,233 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+tests/emproc/vem/test_silent_faults.py -- vEmProc runs that said nothing, or "ok", although something was wrong.
+
+Purpose
+    Each test repeats one fault of 1.4.1 (known issues 305 to 309, 329 and 370) on synthetic files:
+    305  `mrc` and `truez` read the inventory of an earlier run after an `inventory` that did not finish;
+    306  one export file that is open in another program stopped `session-read`: the manifest and the other files stayed those of
+         the run before;
+    307  the box of an object that is no whole number of voxels was rounded without a word;
+    308  `mrc` ended ok when the inventory lists no MRC file;
+    309  nothing in the folder of a step said that the step had failed;
+    329  the TIFFs of an earlier choice of objects, or of an earlier state of the session, stayed beside those of this run;
+    370  an image and the regions on its grid had different voxel sizes, and every step called each of them confirmed.
+How to run
+    python -m unittest tests.emproc.vem.test_silent_faults
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+import contextlib
+import csv
+import os
+import io
+import json
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+import pandas as pd
+import yaml
+
+ROOT = Path(__file__).resolve().parents[3]
+for _p in (str(ROOT), str(Path(__file__).resolve().parent)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import synth  # noqa: E402
+from emproc.vem import caifz, cli  # noqa: E402
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.work, self.data = self.dir / "work", self.dir / "data"
+        self.data.mkdir()
+
+    def steps(self, steps, *more, **sections):
+        """(exit code, everything printed) of one run of the command line."""
+        path = self.dir / "config.yaml"
+        path.write_text(yaml.safe_dump({"work_dir": str(self.work), **sections}), encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = cli.main(["--config", str(path), "--steps", steps, *more])
+        return code, out.getvalue()
+
+    def refuse(self, name):
+        """pandas cannot write the table `name`, as when Excel holds it open."""
+        real = pd.DataFrame.to_csv
+
+        def to_csv(frame, path=None, *args, **kw):
+            if Path(str(path)).name == name:
+                raise PermissionError(13, "Permission denied", str(path))
+            return real(frame, path, *args, **kw)
+        return mock.patch.object(pd.DataFrame, "to_csv", to_csv)
+
+
+class UnfinishedInventory(Case):
+    def test_mrc_does_not_read_the_table_of_an_earlier_run(self):
+        volume = Path(synth.write_mrc_with_sidecar(self.data)["mrc"])
+        both = dict(inventory={"roots": [str(self.data)]}, mrc={})
+        self.assertEqual(self.steps("inventory,mrc", **both)[0], 0)
+        volume.rename(volume.with_name("another.mrc"))
+        with self.refuse("inventory.csv"):
+            code, text = self.steps("inventory,mrc", **both)
+        self.assertEqual(code, 1)
+        self.assertIn("the last run of the step inventory did not finish", text)
+        self.assertIn("the last run of the step inventory did not finish", self.steps("mrc", **both)[1])      # also when run alone
+        self.assertEqual(self.steps("inventory,mrc", **both)[0], 0)
+        self.assertEqual([Path(p).name for p in pd.read_csv(self.work / "mrc" / "mrc_headers.csv").path], ["another.mrc"])
+        self.assertFalse((self.work / "inventory" / "_unfinished").exists())
+
+    def test_an_inventory_with_an_unreadable_folder_has_finished(self):
+        synth.write_mrc_with_sidecar(self.data)
+        code, text = self.steps("inventory,mrc", inventory={"roots": [str(self.data), str(self.dir / "absent")]}, mrc={})
+        self.assertEqual(code, 1)
+        self.assertIn("summary: inventory FAILED, mrc ok", text)
+
+
+class LockedExport(Case):
+    def test_the_other_objects_are_exported_and_the_manifest_is_new(self):
+        a = np.arange(4 * 5 * 6, dtype=np.uint8).reshape(4, 5, 6)
+        session = synth.write_objects(self.data / "s.ORSSession", channels=[("one", a), ("two", a + 1), ("three", a + 2)])
+        sections = dict(session={"path": session, "tag": "t"}, session_read={"export_titles": ["one", "two", "three"]})
+        self.steps("session-read", **sections)
+        folder = self.work / "session_read" / "export_t"
+        with open(folder / "export_manifest.csv", encoding="utf-8", newline="") as fh:
+            names = [r["output_file"] for r in csv.DictReader(fh)]
+        self.assertEqual(len(names), 3)
+        old = {n: (folder / n).stat().st_mtime_ns for n in names}
+        replace = os.replace
+
+        def locked(source, target):                    # what Windows says when the TIFF is open in another program
+            if names[1] in (Path(target).name, Path(source).name):
+                raise PermissionError(13, "Permission denied", str(target))
+            return replace(source, target)
+        with mock.patch.object(os, "replace", locked):
+            code, text = self.steps("session-read", **sections)
+        self.assertEqual(code, 1)
+        self.assertIn("do not use it", text)
+        with open(folder / "export_manifest.csv", encoding="utf-8", newline="") as fh:
+            rows = list(csv.DictReader(fh))
+        self.assertEqual([r["status"] for r in rows], ["exported", "ERROR", "exported"])
+        self.assertIn("PermissionError", rows[1]["error"])
+        self.assertEqual((folder / names[1]).stat().st_mtime_ns, old[names[1]])             # the locked one is as it was, and no part stays
+        self.assertEqual(list(folder.glob("*.part")), [])
+        self.assertNotEqual((folder / names[2]).stat().st_mtime_ns, old[names[2]])          # written again after the locked one
+        self.assertTrue((self.work / "session_read" / "reader_validation_t.csv").is_file())
+
+
+class EarlierExport(Case):
+    def test_what_this_run_did_not_export_is_moved_aside(self):
+        """Known issue 329. The object "one" is taken out of the session, so "two" has another number, and so another file name."""
+        a = np.arange(4 * 5 * 6, dtype=np.uint8).reshape(4, 5, 6)
+        path = self.data / "s.ORSSession"
+        sections = dict(session={"path": str(path), "tag": "t"}, session_read={"export_titles": ["one", "two"], "label_controls": 0})
+        folder = self.work / "session_read" / "export_t"
+        synth.write_objects(path, channels=[("one", a), ("two", a + 1)])
+        self.steps("session-read", **sections)
+        first = sorted(p.name for p in folder.glob("*.tif"))
+        self.assertEqual(len(first), 2)
+        _code, text = self.steps("session-read", **sections)                  # the same again: nothing is moved, nothing is said
+        self.assertFalse((folder / "_superseded").exists())
+        self.assertNotIn("earlier run", text)
+
+        synth.write_objects(path, channels=[("two", a + 1)])
+        _code, text = self.steps("session-read", **{**sections, "session_read": {"export_titles": ["two"], "label_controls": 0}})
+        with open(folder / "export_manifest.csv", encoding="utf-8", newline="") as fh:
+            listed = [r["output_file"] for r in csv.DictReader(fh)]
+        self.assertEqual([p.name for p in folder.glob("*.tif")], listed)
+        self.assertEqual(sorted(p.name.split("__", 1)[1] for p in (folder / "_superseded").iterdir()), sorted(set(first) - set(listed)))
+        self.assertIn("WARNING: ", text)
+        self.assertIn("are of an earlier run", text)
+
+        text = self.steps("session-read", session=sections["session"], session_read={"label_controls": 0})[1]      # no title any more
+        self.assertIn("export_t is of an earlier run", text)
+        self.assertEqual([p.name for p in folder.glob("*.tif")], listed)
+
+
+class RoundedBox(Case):
+    def lines(self, factor):
+        a = np.zeros((4, 5, 6), np.uint8)
+        path = synth.write_objects(self.data / "s.ORSSession", channels=[("image", a)])
+        _i, _r, objs = caifz.load_session(path)
+        box = objs[0]["obj"].find("orientationBox")
+        box.set("direction1Size", repr(float(box.attrib["direction1Size"]) * factor))
+        objs[0]["geom"] = caifz.caifz_object_geometry(objs[0]["obj"])
+        return "\n".join(caifz.voxel_size_lines(objs))
+
+    def test_a_box_of_part_voxels_is_named(self):
+        self.assertRegex(self.lines(5.4 / 5), r"WARNING: the box of 1 object\(s\) is no whole number of voxels.*'image'")
+        self.assertNotIn("whole number", self.lines(1))
+        self.assertNotIn("whole number", self.lines(1 + 1e-6))
+
+
+class UnequalSizes(Case):
+    """Known issue 370, as in a public session: the scale of the regions was corrected, that of the image was not."""
+
+    def session(self, factor):
+        a = np.arange(4 * 5 * 6, dtype=np.uint8).reshape(4, 5, 6)
+        mask = np.zeros((4, 5, 6), bool)
+        mask[1:3, 1:4, 1:4] = True
+        path = self.data / f"{factor}.ORSSession"
+        x, y, z = synth.SPACING_NM
+        image = synth.Node("CxvChannel", {"GUID": synth.guid_of("image") + "CxvChannel", "isRepresentable": "true"},
+                           children=synth._common("CxvChannel", "image") + [
+                               synth.Node("DataType", text="0"), synth.Node("TSize", text="1"), synth.Node("ValueSlope", text="1"),
+                               synth.Node("ValueOffset", text="0"), synth._geometry((6, 5, 4))], records=[[a.tobytes()]])
+        with mock.patch.object(synth, "SPACING_NM", (x, y * factor, z)):
+            nodes = [image, synth._roi("pores", mask), synth._multiroi("labels", mask.astype(np.uint8), {1: "p"}, np.random.default_rng(1))[0]]
+        synth.write_nodes(path, nodes)
+        return {"path": str(path), "tag": "t"}
+
+    def test_every_step_names_them(self):
+        morpho = {"multiroi_title": "labels", "class_roi_titles": [], "object_roi_prefixes": [], "max_objects": 5}
+        for factor, said in ((1.22, True), (1.0, False)):
+            session = self.session(factor)
+            for step, section in (("session-index", {"session_index": {}}), ("session-read", {"session_read": {"label_controls": 0}}), ("morpho", {"morpho": morpho})):
+                with self.subTest(factor=factor, step=step):
+                    code, text = self.steps(step, session=session, **section)
+                    self.assertEqual(code, 0, text)
+                    self.assertEqual("WARNING: objects of 6 x 5 x 4 voxels have 2 different voxel sizes" in text, said, text)
+        table = pd.read_csv(self.work / "session_read" / "reader_validation_t.csv")
+        self.assertFalse(table["check"].str.contains("one voxel size").any())     # of the last run, factor 1
+
+    def test_the_sizes_and_their_titles(self):
+        note, = caifz.unequal_size_notes([("a", (5, 4, 3), (10, 10, 20)), ("b", (5, 4, 3), (10, 12.2, 20)), ("c", (5, 4, 3), (10.0001, 10, 20)),
+                                          ("d", (5, 4, 2), (1, 1, 1))])
+        self.assertIn("10 x 10 x 20: 'a', 'c'; 10 x 12.2 x 20: 'b'.", note)
+
+
+class NoMrcFile(Case):
+    def test_nothing_read_is_not_verified(self):
+        (self.data / "notes.txt").write_text("x", encoding="utf-8")
+        for crosscheck in (False, True):
+            with self.subTest(crosscheck=crosscheck):
+                code, text = self.steps("inventory,mrc", inventory={"roots": [str(self.data)]}, mrc={"crosscheck": crosscheck})
+                self.assertEqual(code, 1, text)
+                self.assertIn("summary: inventory ok, mrc NOT VERIFIED", text)
+
+
+class StatusInTheFolder(Case):
+    def test_the_manifest_says_how_the_step_ended(self):
+        synth.write_mrc_with_sidecar(self.data)
+        ok = dict(inventory={"roots": [str(self.data)]})
+        self.assertEqual(self.steps("inventory", **ok)[0], 0)
+        manifest = self.work / "inventory" / "improc_manifest.json"
+        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["step_status"], "ok")
+        with self.refuse("inventory_summary.csv"):
+            self.assertEqual(self.steps("inventory", **ok)[0], 1)
+        text = manifest.read_text(encoding="utf-8")
+        self.assertEqual(json.loads(text)["step_status"], "FAILED")
+        self.assertIsNone(re.search("_unfinished", text))
+        self.assertTrue((self.work / "inventory" / "_unfinished" / "inventory.txt").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

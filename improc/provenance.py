@@ -1379,7 +1379,7 @@ CLASS_TEXT = {DATA: "must match this manifest; the same bytes in two runs of thi
                           "differ between runs, and may be rewritten by a later command in the same folder"}
 
 
-def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=(), earlier=None, as_noted=None) -> Path:
+def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=(), earlier=None, as_noted=None, step_status=None) -> Path:
     """Write <output_dir>/improc_manifest.json: the record, the run block (run_record() and identical_bytes,
     whether the run asked for identical bytes; `run` given: that) and, for every file, its path relative to
     output_dir (posix separators), size in bytes, SHA-256 of the bytes on disk now, class (output_class) and
@@ -1388,7 +1388,7 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=
     second time: its entry holds that digest. "moved_aside" lists the files that the run moved to `_superseded/`
     (`moved`: (path, new path)), in the order of the moves: such a file is no longer where an earlier manifest lists it.
     "from_earlier_runs" names those of the files that this run did not write (`earlier`: {path: (size, SHA-256)};
-    note_kept). as_noted: {file: (size, SHA-256)} of files that are listed with these values and not as they are now.
+    note_kept). as_noted: {file: (size, SHA-256)} of files that are listed with these values and not as they are now. step_status: how the steps ended ("step_status").
 
     Files outside output_dir are refused (ValueError): an absolute path could carry a user name. A
     previous manifest is moved to <output_dir>/_superseded/<UTC>_<random>__improc_manifest.json
@@ -1418,7 +1418,8 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=
         if any(os.path.commonpath([os.path.normcase(os.path.abspath(p)), base]) != base for p in pair):
             raise ValueError(f"{pair[0]} or the place it was moved to is not inside {output_dir}")
         aside.append(dict(zip(("path", "to"), (Path(os.path.relpath(p, out)).as_posix() for p in pair))))
-    return _put_manifest(out, entries, rec, run if run is not None else run_block(), aside, not_mine)
+    return _put_manifest(out, entries, rec, run if run is not None else run_block(), aside, not_mine,
+                         **({"step_status": step_status} if step_status else {}))
 
 
 def _put_manifest(out, entries: list, rec: dict, run: dict, aside=(), not_mine=(), **more) -> Path:
@@ -1895,7 +1896,7 @@ def _is(path, entry: dict) -> bool:
         return False
 
 
-def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None) -> ManifestRun:
+def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None, status=None) -> ManifestRun:
     """Write one manifest per output root, listing the files the run created or changed there.
 
     roots: folders; before: snapshot_roots(roots) taken when the run started. A root that does not
@@ -1913,11 +1914,15 @@ def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None)
     that this run does not write, or that it notes or moves aside whenever it does. Every other file whose size or time
     changed during the run is listed as it is at the end. Below a root another command can have its output folder, with its own
     manifests (`lmproc.qc avg-build` in every session folder): a file that is listed only there, as one of another step, and has
-    the bytes that are listed, is not listed here too."""
+    the bytes that are listed, is not listed here too.
+
+    status: {root: how the steps ended, a word or {step: word}}, for "step_status" of the manifest (since 1.5): the tables of a step that
+    FAILED can be those of an earlier run, or hold only a part."""
     rec = record(arm, step)
     run = run_block()
     with _lock:
         all_moved, all_absent, all_kept = list(_moved), list(_absent), list(_kept)
+    statuses = {os.path.normcase(os.path.abspath(r)): s for r, s in (status or {}).items()}
     os.environ.pop(ENV_RUN_NOTES, None)           # nothing is finished after this
     _long_setting.clear()
     written, failed, earlier, read, resolved, lists, spellings = [], [], {}, {}, {}, {}, _spellings(roots)
@@ -1983,7 +1988,8 @@ def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None)
                       + ("after this run had finished it" if f in as_noted else "while this run went on")
                       + f"; `improc verify` gives it as {'MISSING' if f in gone else 'CHANGED'}", file=sys.stderr)
             if files or moved or left:
-                written.append(write_manifest(root, files, rec, run, moved, left, {**right, **as_noted}))
+                written.append(write_manifest(root, files, rec, run, moved, left, {**right, **as_noted},
+                                              statuses.get(k)))
                 if left:
                     earlier[written[-1]] = len(left)
             _delete_notes(root, run["run_id"])

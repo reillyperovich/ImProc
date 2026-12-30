@@ -16,7 +16,7 @@ python -m emproc.vem --list-steps
 
 | Guarantee | How it is enforced |
 |---|---|
-| Sources are never modified | Source files are opened read-only; every output is written under `work_dir`, which is refused inside the repository and inside a source folder |
+| Sources are never modified | Source files are opened read-only; every output is written under `work_dir`, which is refused inside the repository and inside a folder of `inventory.roots` or `versions.roots`. The folders of `session.path`, `truez.mrc` and `mesh.stl` are not compared with it |
 | A truncated or half-copied volume is not analysed | `mrc` compares the size promised by the header with the size on disk; a truncated volume or an unreadable header makes `mrc` fail (exit code 1) |
 | A volume is read in its own byte order and voxel mode, or refused | `mrc` takes the byte order from the machine stamp (bytes 212 to 215) and reads big-endian files as big-endian; a volume whose byte order cannot be found, or whose voxel mode is not read (modes read: 0, 1, 2, 6), makes `mrc` fail (exit code 1) with a line naming the reason. Since 1.2.0; 1.1.0 read every header as little-endian |
 | A session is decoded completely or not at all | `session-read` walks every record to the last byte of the file and checks the run table of every label image against the total stored in the file (for a region the file stores none, [SESSION_FORMAT.md](SESSION_FORMAT.md), section 6); any failure is reported and gives a non-zero exit code |
@@ -69,7 +69,8 @@ are printed (measured values).
   not UTF-8 text.
 - **`mrc`**: reads the fixed header of every MRC volume listed by `inventory`: dimensions, mode, voxel size, and whether
   the file is complete. Files named `.mrc` are always read. Files named `.map` or `.mrcs` are read when their header
-  carries the `MAP ` stamp of MRC2014 (since 1.1.0; earlier versions left them out); one without the stamp is another format
+  carries the `MAP ` stamp of MRC2014 (since 1.1.0; earlier versions left them out), and since 1.5 also `.rec`, `.st`, `.ali` and `.preali` files with this stamp or that of the
+  program IMOD; one without a stamp is another format
   that shares the extension, is listed in `mrc_skipped_not_mrc.csv` and is not a failure. Volumes written by the acquisition software hold unsigned 8-bit data under mode 0, have a blank
   map stamp, and carry placeholder minimum, maximum and mean values; statistics must be computed from the voxels.
   Since 1.2.0 the byte order comes from the machine stamp; where the stamp is blank or not recognised the
@@ -80,7 +81,7 @@ are printed (measured values).
   is not in the environment files: where it is not installed the cross-check is recorded as `not run` and does not
   change the exit code. The voxels of 8-bit volumes are compared as bytes, because `mrcfile` reads mode 0 as signed and
   vEmProc as unsigned: the row says that the sign is not checked. Only when the header has the stamp of the program IMOD and
-  its flag for signed bytes are they read as signed (since 1.4.1). A run without `mrc.crosscheck: true` moves the
+  its flag for signed bytes (since 1.4.1), or, without this stamp, gives a minimum from -128 to -1 (since 1.5), are they read as signed. A run without `mrc.crosscheck: true` moves the
   `mrc_crosscheck.csv` of an earlier run to `mrc/_superseded/` (both since 1.4.1). It reads the same header, so it shows that the header was read right, not that the voxel size in
   it is right.
   An MRC header holds its voxel size once: `mrc` lists what the file says and nothing in the file can confirm it. Since
@@ -121,12 +122,12 @@ images were loaded into Dragonfly with the right voxel size.
 
 A region (ROI) on a grid of more than 2^32 voxels (2048 x 2048 from 1025 slices on) can have a second record with the
 runs above that limit. Versions up to 1.4.0 left it out, so voxel count, volume and slice range of such a region were
-too small; 1.4.1 reads both, and names the regions on such grids that have one record. A label image (multi-ROI) on such
-a grid is refused where it stores its run limits a second time, because the layout of these records is not known.
+too small; 1.4.1 reads both, and names the regions on such grids that have one record. A label image (multi-ROI) stores the
+runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own, which are read since 1.5.
 
-- **`session-index`**: reads only the XML index of a session: object classes, titles, grid size and spacing. Sessions in
-  the older `ORSZ` container (written by Dragonfly versions before the `CAIFZ` container) are not read: the step stops
-  with one line that names the format, and `versions` lists which saved sessions use which container.
+- **`session-index`**: reads only the XML index of a session: object classes, titles, grid size and spacing. The
+  older containers `ORSZ` and `ORSD` of Dragonfly 2021 and 2022 are read since 1.5, by all steps; `versions` lists which saved
+  sessions use which container.
   Titled objects without a usable voxel size or box are named in a `WARNING` and are not in the table. Since 1.4.1 the
   regions (`CxvVolume_ROI`) are in the class table, titles are written as Dragonfly shows them, and the column `objects`
   says how many objects have the same title and grid.
@@ -142,6 +143,11 @@ a grid is refused where it stores its run limits a second time, because the layo
   Dragonfly export macro. Since 1.4.1 every file is read back with two readers (tifffile and Pillow) and compared with
   the decoded object voxel for voxel; a file that differs, or a title that no object has, fails the step. Where Pillow is not
   installed or does not know the pixel type, the validation table says that the file was not read with a second reader.
+  TIFFs in this folder that the run did not write again, because another object was chosen or the session was changed, are moved to its
+  `_superseded/` and named in a `WARNING` (since 1.5).
+  Where the session stores a volume for each label of a label image, it is compared with the decoded voxels times the voxel volume
+  (since 1.5). All volumes off by one factor mean another voxel size, and the control fails; single labels that differ are named in a
+  `WARNING`, because they can have been edited after the measurement. `morpho` makes the same comparison for its label image.
 - **`export-compare`**: compares decoded objects with an export made inside Dragonfly by
   `macros/emproc/dragonfly_export_session.py`, object by object and voxel for voxel; where they differ it tests simple
   explanations (flips, intensity scaling) and names the one that fits. Every object that is not identical is printed
@@ -237,8 +243,8 @@ module (`emproc/vem/steps/<step>.py`).
 
 ## 5. Limits
 
-- The session reader handles unsigned 8-bit image channels, axis-aligned objects and single time points, in the
-  `CAIFZ` container only.
+- The session reader handles image channels of 8 or 16 bits (unsigned) and of 32-bit floats, axis-aligned objects and single time points, in the
+  containers `CAIFZ`, `ORSZ` and `ORSD`.
 - Agreement with Dragonfly has been tested on real sessions with one Dragonfly version (2027.1.0.2243, see
   `HANDOVER.md`): every stored object of one session was voxel-identical to Dragonfly's own export, and the voxel
   counts of 57 of 57 labels and regions equalled the counts Dragonfly reports. Other versions are untested.

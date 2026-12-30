@@ -9,8 +9,7 @@ Purpose
       * Zeiss SmartSEM: a TIFF whose first page carries tag 34118 (CZ_SEM). A multi-page TIFF with
         that tag is listed as zeiss_multiframe and skipped with a warning (it is a stack, not a micrograph).
       * Hitachi: a .txt file whose first line is [SemImageFile] and whose ImageName exists in the
-        same folder; that image is the micrograph (TIFF only in this release; BMP/JPEG are listed as
-        failed items so that they are not lost silently).
+        same folder; that image is the micrograph (TIFF, JPEG or BMP; emproc.sem.pictures).
     Then, for every candidate: SHA-256 of the file; identical files form duplicate sets (one
     micrograph row per unique file; the first by source order and path is the representative);
     pixel SHA-256; data-bar detection (emproc.sem.databar); all vendor keys; normalised core
@@ -42,9 +41,10 @@ from pathlib import Path
 
 import numpy as np
 
-from emproc.sem import databar, fields, hitachi, zeiss
+from emproc.sem import databar, drawn_scale, fields, hitachi, pictures, zeiss
 from emproc.sem.steps._common import Errors, read_frame, write_tables
 from emproc.sem.tables import file_sha256, pixel_sha256
+from emproc.outputs import begin, finish, printable
 
 TIFF_EXT = {".tif", ".tiff"}
 SIDECAR_EXT = {".txt"}
@@ -64,6 +64,7 @@ META_COLUMNS = ["id", "vendor", "order", "section", "key", "label", "value", "nu
 MISSING_COLUMNS = ["id", "field", "reason"]
 DATABAR_COLUMNS = ["id", "method", "kind", "present", "first_row", "band_last_row", "rows", "valid_rows", "band_value", "reason"]
 NOTE_COLUMNS = ["id", "file", "note"]
+NOT_UTF8 = "the name is not UTF-8 text, so no table can hold it and the file is not read: rename it"
 SIZE_KEYS = ("PixelSize", "DataSize", "FOV", "Magnification")       # sidecar keys that decide the pixel size
 
 
@@ -90,6 +91,9 @@ def _walk(cfg, errors: Errors) -> list[dict]:
                 p = Path(dirpath) / fn
                 rel = p.relative_to(root).as_posix()
                 if any(fnmatch.fnmatchcase(rel, g) for g in cfg.exclude_globs):
+                    continue
+                if printable(p) != str(p):              # up to 1.4.1 one such name stopped the step, also of a file that is no image
+                    errors.add(printable(p), NOT_UTF8, "error" if p.suffix.lower() in PICTURE_EXT | SIDECAR_EXT else "warning")
                     continue
                 try:
                     size = p.stat().st_size
@@ -135,6 +139,15 @@ def _entries_text(sc: dict) -> str:
     return "\n".join(f"{e['section']}|{e['key']}={e['raw']}" for e in sc["entries"])
 
 
+def _starts_as_tiff(path: str) -> bool:
+    """True for the first four bytes of a TIFF or BigTIFF. A file that cannot be opened is none."""
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(4) in (b"II*\0", b"MM\0*", b"II+\0", b"MM\0+")
+    except OSError:
+        return False
+
+
 def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
     """Set kind/vendor; return candidates [{rec, vendor, sidecar}] in file order."""
     import tifffile
@@ -168,6 +181,10 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
                 f["kind"], f["vendor"] = "zeiss_tiff", "zeiss"
             else:
                 f["kind"] = "tiff_other"
+        elif (ext == "" or ext.startswith(".tif")) and _starts_as_tiff(f["file"]):
+            f["note"] = "a TIFF by its first bytes, not read: its name does not end in .tif or .tiff"
+            errors.add(f["file"], "left out (no OME-TIFF, no picture): the file is a TIFF by its first bytes, but its name does not end in .tif or "
+                                  ".tiff. Read a copy with that ending", "warning")
     sidecars = {}
     named_like = {}                                 # (folder, stem) -> the sidecar with this name, whatever it names
     for f in files:
@@ -192,7 +209,7 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
             if sc["image"] is None:
                 f["kind"], f["note"] = "hitachi_sidecar_orphan", "ImageName not found in the folder"
                 errors.add(f["file"], "sidecar names an image that is not in its folder" if any(
-                    e["key"] == "ImageName" and e["raw"] for e in sc["entries"]) else
+                    e["key"] in ("ImageName", "FileName") and e["raw"] for e in sc["entries"]) else
                     "sidecar without the key ImageName: it cannot be paired with an image, which is skipped", "warning")
                 continue
             sidecars[f["file"]] = sc
@@ -241,9 +258,12 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
     for f in files:                                 # a micrograph whose own sidecar names another file is left out: say so
         own = named_like.get((Path(f["file"]).parent, Path(f["file"]).stem))
         torn = broken.get((Path(f["file"]).parent, Path(f["file"]).stem))
-        if f["kind"] == "tiff_other" and torn:      # errors.csv names the sidecar already
+        left_out = f["kind"] == "tiff_other" or f["kind"] == "other" and Path(f["file"]).suffix.lower() in PICTURE_EXT
+        if left_out and torn:                       # errors.csv names the sidecar already
             f["note"] = f"not read: {torn}, which has its name, could not be read"
-        elif f["kind"] == "tiff_other" and own:
+        elif f["kind"] == "other" and own in sidecars and sidecars[own]["image"].stem == Path(f["file"]).stem:
+            f["note"] = f"a copy in another format: its sidecar names {sidecars[own]['image'].name}"
+        elif left_out and own:
             f["note"] = f"left out: no sidecar names it; {Path(own).name} names another image or none"
             errors.add(f["file"], f"left out (no OME-TIFF, no picture): the sidecar with its name, {Path(own).name}, names "
                                   "another image or none (ImageName), and no other sidecar names this one", "warning")
@@ -311,19 +331,21 @@ def _read_one(cand: dict, cfg, notes: list) -> dict:
     rec, vendor = cand["rec"], cand["vendor"]
     if cand.get("unclear"):
         raise ValueError(cand["unclear"])
-    if Path(rec["file"]).suffix.lower() not in TIFF_EXT:
-        raise ValueError(f"image format {Path(rec['file']).suffix} is not supported (TIFF only)")
-    more = _further_images(rec["file"])
+    what = pictures.kind(rec["file"])
+    if not what:
+        raise ValueError(f"image format {Path(rec['file']).suffix} is not supported (TIFF, JPEG and BMP are)")
+    more = _further_images(rec["file"]) if what == "TIFF" else 0
     if more:
         raise ValueError(f"the file holds {more + 1} images (pages): only single-frame micrographs are converted")
-    frame = read_frame(rec["file"])
+    frame = read_frame(rec["file"], notes)
     if frame.ndim != 2:
         raise ValueError(f"frame shape {frame.shape}: only single-channel 2-D frames are supported")
     if frame.dtype.kind == "f" and not np.isfinite(frame).all():
         raise ValueError("the image holds pixels that are infinite or not a number: it is not converted, rendered or measured")
-    _check_grey_scale(rec["file"], frame, notes)
+    if what == "TIFF":
+        _check_grey_scale(rec["file"], frame, notes)
     rows, cols = frame.shape
-    out = {"rows": rows, "cols": cols, "dtype": str(frame.dtype), "pixel_sha256": pixel_sha256(frame)}
+    out = {"rows": rows, "cols": cols, "dtype": str(frame.dtype), "pixel_sha256": pixel_sha256(frame), "source_format": what}
     if cfg.get("databar", "method") == "auto":
         db = databar.detect(frame)
         db["method"] = databar.METHOD
@@ -331,6 +353,7 @@ def _read_one(cand: dict, cfg, notes: list) -> dict:
         db = {"present": None, "kind": "", "first_row": None, "band_last_row": None, "rows": None, "valid_rows": rows,
               "band_value": None, "reason": "databar.method is none: not run", "method": "none"}
     out["databar"] = db
+    out["drawn_scale"] = drawn_scale.measure(frame, db) if vendor == "hitachi" else None
     meta, frame_note = [], ""
     if vendor == "zeiss":
         z = zeiss.read_zeiss(rec["file"])
@@ -394,6 +417,7 @@ def run(cfg) -> int:
     """Run the catalog step (see module header); 0 = no failed item, 1 otherwise."""
     out_dir = cfg.out_dir("catalog")
     errors = Errors("catalog")
+    begin(out_dir, "catalog")                          # until every table is written: later steps refuse the catalogue
     files = _walk(cfg, errors)
     cands = _classify(files, cfg, errors)
     for c in cands:
@@ -409,6 +433,7 @@ def run(cfg) -> int:
     ids = _make_ids([(sha, g[0]["vendor"]) for sha, g in groups.items()])
     micro, meta_rows, missing_rows, db_rows, note_rows, dup_rows = [], [], [], [], [], []
     hitachi_info: dict[tuple, dict] = {}
+    used_patterns: set = set()
     for set_no, (sha, group) in enumerate(groups.items(), start=1):
         rep = group[0]
         rid = ids[sha]
@@ -422,6 +447,8 @@ def run(cfg) -> int:
                    duplicate_of=";".join(c["rec"]["file"] for c in group[1:]))
         notes: list[str] = []
         try:
+            if rep["sidecar"]:                          # the later steps compare it with this one, as they do with the image
+                row.update(sidecar_file=rep["sidecar_file"], sidecar_sha256=file_sha256(rep["sidecar_file"]))
             info = _read_one(rep, cfg, notes)
         except Exception as err:
             msg = f"{type(err).__name__}: {err}"
@@ -433,12 +460,14 @@ def run(cfg) -> int:
                                            "pixel_size_header_nm", "pixel_size_field_width_nm", "calibration_decision",
                                            "calibration_tolerance", "pixel_size_scaling", "calibration_basis",
                                            "rows", "cols", "dtype", "pixel_sha256", "n_vendor_keys",
-                                           "metadata_parser", "metadata_encoding"]:
+                                           "metadata_parser", "metadata_encoding", "source_format"]:
             row[k] = info.get(k)
         # A pixel size that contradicts the stored field width is not passed on unless the configuration says
         # which of the two values holds. A refusal is an error row: the micrograph is still converted (its
         # pixels are not in doubt) but without calibration, and the run ends with exit code 1.
-        refused = fields.apply_calibration_policy(row, cfg.get("catalog", "on_calibration_mismatch"))
+        policy, pattern = cfg.mismatch_policy(r["relpath"])
+        used_patterns.add(pattern)
+        refused = fields.apply_calibration_policy(row, policy)
         if refused:
             errors.add(r["file"], refused + (f". {info['frame_note']}: the image was cropped or resized after it was saved"
                                             if info["frame_note"] else ""), id_=rid)
@@ -455,6 +484,10 @@ def run(cfg) -> int:
                                   f"({row['pixel_size_x_nm']:g} nm) holds only if the image was "
                        + ("resized, not cropped" if row["calibration_decision"] == "field_width" else
                           "cropped, not resized"), "warning", id_=rid)
+        refused = fields.apply_drawn_scale(row, info["drawn_scale"], policy)
+        if refused:
+            errors.add(r["file"], refused, id_=rid)
+            info["missing"] = sorted(info["missing"] + [("pixel_size_x_nm", "refused:drawn_scale"), ("pixel_size_y_nm", "refused:drawn_scale")])
         # A size that nothing could be compared with is used, but never without a word: a warning per micrograph
         # (errors.csv, summary.md) and a line of the step. So is a micrograph that gets no scale bar.
         unchecked = fields.unchecked_text(row)
@@ -484,6 +517,7 @@ def run(cfg) -> int:
             p = Path(r["file"])
             hitachi_info[(r["source_index"], str(p.parent), p.stem)] = {"id": rid, "file": r["file"],
                                                                         "values": info["values"]}
+        row.pop("scale_text", None)
         micro.append(row)
     # pixel-identical micrographs stored in different files (reported, not merged)
     by_pix: dict[str, list[dict]] = {}
@@ -535,6 +569,7 @@ def run(cfg) -> int:
         ("databar.csv", sorted(db_rows, key=lambda d: d["id"]), DATABAR_COLUMNS),
         ("reader_notes.csv", sorted(note_rows, key=lambda d: (d["id"], d["note"])), NOTE_COLUMNS),
     ])
+    finish(out_dir, "catalog")
     n_ok = sum(1 for m in micro if m["status"] == "ok")
     print(f"catalog: {len(files)} files, {len(cands)} micrograph files, {len(micro)} unique "
           f"({n_ok} read), {len(twin_rows)} twin candidates, "
@@ -547,6 +582,13 @@ def run(cfg) -> int:
         if named:
             print(f"catalog: WARNING: {len(named)} {what} (reasons in catalog/errors.csv): "
                   f"{fields.names_text([{'file': Path(f).name} for f in named])}")
+    unused = [p for p in cfg.get("catalog", "on_calibration_mismatch_of") if p not in used_patterns]
+    if unused:
+        print(f"catalog: WARNING: catalog.on_calibration_mismatch_of names no micrograph with: {', '.join(unused)} (paths as in the column "
+              "relpath of catalog/micrographs.csv; the first pattern that fits counts)")
+    nameless = [{"file": r["file"]} for r in errors.rows if r["message"] == NOT_UTF8]
+    if nameless:
+        print(f"catalog: WARNING: {len(nameless)} file(s) not read, because the name is not UTF-8 text: {fields.names_text(nameless)}")
     other = [f for f in files if f["kind"] == "tiff_other" and not f.get("note")]
     if other:
         print(f"catalog: {len(other)} TIFF file(s) are neither Zeiss SmartSEM files nor named by a Hitachi sidecar, so they are not "

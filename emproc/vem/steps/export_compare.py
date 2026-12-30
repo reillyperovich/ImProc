@@ -17,7 +17,7 @@ What this step can and cannot show
 Purpose
     For every object listed as "exported" in export_manifest.csv:
       1. find the same object in the session (by GUID; else by class + title + grid if unique),
-      2. decode it with emproc.vem.caifz (channel -> uint8 volume; ROI -> 0/1; multi-ROI -> label image),
+      2. decode it with emproc.vem.caifz (channel -> volume; ROI -> 0/1; multi-ROI -> label image),
       3. load the TIFF and compare shape and every voxel.
     If an object differs, simple explanations are tested and named in the `diagnosis` column:
       channel   a flip along z, y or x; Dragonfly having applied ValueSlope / ValueOffset
@@ -114,8 +114,9 @@ def diagnose(kind, exported, reader, entry) -> str:
         slope = float(entry["obj"].findtext("ValueSlope") or 1.0)
         offset = float(entry["obj"].findtext("ValueOffset") or 0.0)
         scaled = reader.astype(np.float64) * slope + offset
-        if np.allclose(exported.astype(np.float64), scaled, atol=0.5):
-            return f"export == reader * ValueSlope ({slope:.6g}) + ValueOffset ({offset:.6g}) within 0.5"
+        whole = exported.dtype.kind in "iub"            # rounding to whole numbers costs up to 0.5, to 32-bit floats next to nothing
+        if np.allclose(exported.astype(np.float64), scaled, rtol=0 if whole else 1e-5, atol=0.5 if whole else 0, equal_nan=True):
+            return f"export == reader * ValueSlope ({slope:.6g}) + ValueOffset ({offset:.6g}) within " + ("0.5" if whole else "1e-5 of the value")
         return "unexplained"
     if np.array_equal(exported != 0, reader != 0):
         return "same foreground, different label numbers"
@@ -217,7 +218,10 @@ def run(cfg) -> int:
         tif = tif.reshape(reader.shape)                 # a single-slice TIFF is read back as 2-D
         if r.kind == "roi":
             tif = (tif != 0).astype(np.uint8)
-        ndiff = int(np.count_nonzero(tif != reader))
+        differ = tif != reader
+        if differ.any() and tif.dtype.kind == reader.dtype.kind == "f":
+            differ &= ~(np.isnan(tif) & np.isnan(reader))       # "no value" in both is no difference
+        ndiff = int(np.count_nonzero(differ))
         row.update(voxels_different=ndiff, identical=ndiff == 0)
         row["diagnosis"] = "identical" if ndiff == 0 else diagnose(r.kind, tif, reader, entry)
         row["result"] = "identical" if ndiff == 0 else "different"

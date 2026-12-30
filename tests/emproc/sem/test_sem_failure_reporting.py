@@ -23,6 +23,7 @@ How to run
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import logging
+import os
 import struct
 import tempfile
 import unittest
@@ -36,7 +37,7 @@ except ImportError:  # run as a script from this folder
 
 from emproc.sem import synthetic as synth  # noqa: E402  (in the package since 1.2.0; was tests/emproc/sem/synth.py)
 
-from emproc.sem import hitachi, png, zeiss  # noqa: E402
+from emproc.sem import hitachi, ometiff, png, zeiss  # noqa: E402
 from emproc.sem.tables import read_csv  # noqa: E402
 
 
@@ -102,12 +103,34 @@ class TestPictureCutShort(unittest.TestCase):
         with mock.patch.object(png, "write_png", side_effect=write):
             code, out, err = H.run_cli(["--config", str(cfg), "--steps", "catalog,convert,render"])
         self.assertEqual((code, len(made)), (1, 4), out + err)
-        self.assertEqual(sorted((base / "work" / "render" / "png").iterdir()), sorted(made[2:]))
-        self.assertEqual([r["status"] for r in read_csv(base / "work" / "render" / "display_ranges.csv")].count("failed"), 1)
+        rows = read_csv(base / "work" / "render" / "display_ranges.csv")
+        self.assertEqual([r["status"] for r in rows].count("failed"), 1)
+        good, = [r["id"] for r in rows if r["status"] == "ok"]
+        folder = base / "work" / "render" / "png"
+        self.assertEqual(sorted(p.name for p in folder.iterdir() if p.is_file()), [f"{good}__frame.png", f"{good}__valid.png"])
 
-    def test_one_that_cannot_be_removed_does_not_stop_the_others(self):
-        """The picture of an earlier run is open in another program: Windows refuses to write and to remove it. One that this run did not begin to
-        write, because it is write-protected, is as it was: it stays, and it is not called cut short."""
+    def test_a_run_that_is_killed_leaves_the_earlier_picture_whole(self):
+        """Up to 1.4.1 the PNG was written in its place: a killed run left a part of it under the name that the old table calls ok."""
+        base = Path(tempfile.mkdtemp(prefix="semproc_killed_"))
+        synth.write_zeiss(base / "source" / "a.tif")
+        cfg = H.write_config(base / "pipeline.yaml", [base / "source"], base / "work")
+        self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog,convert,render"])[0], 0)
+        files = [p for p in (base / "work").rglob("*") if p.suffix in (".png", ".tif")]
+        before = {p: p.read_bytes() for p in files}
+        self.assertEqual(len(files), 3)
+
+        def killed(path, *_a, **_k):
+            Path(path).write_bytes(b"a part")
+            raise KeyboardInterrupt
+
+        for module, name, step in ((png, "write_png", "render"), (ometiff, "write", "convert")):
+            with self.subTest(step=step), mock.patch.object(module, name, side_effect=killed):
+                with self.assertRaises(KeyboardInterrupt):
+                    H.run_cli(["--config", str(cfg), "--steps", step])
+                self.assertEqual({p: p.read_bytes() for p in files}, before)
+
+    def test_one_that_is_open_elsewhere_does_not_stop_the_others(self):
+        """The picture of an earlier run is open in another program: Windows refuses to replace and to move it. It is as it was, and named."""
         base = Path(tempfile.mkdtemp(prefix="semproc_open_"))
         synth.write_zeiss(base / "source" / "a.tif")
         synth.write_zeiss(base / "source" / "b.tif", synth.content(seed=5))
@@ -115,37 +138,23 @@ class TestPictureCutShort(unittest.TestCase):
         code, out, err = H.run_cli(["--config", str(cfg), "--steps", "catalog,convert,render"])
         self.assertEqual(code, 0, out + err)
         kept = sorted((base / "work" / "render" / "png").iterdir())
-        locked, whole, remove = kept[0], png.write_png, Path.unlink
-        before, begun = locked.read_bytes(), []
+        locked, before, replace = kept[0], kept[0].read_bytes(), os.replace
 
-        def write(path, img):
-            if Path(path) == locked:
-                if begun:
-                    locked.write_bytes(b"cut short")
-                raise PermissionError(13, "open in another program", str(path))
-            whole(path, img)
+        def refused(a, b, **kw):
+            if Path(a) == locked or Path(b) == locked:
+                raise PermissionError(13, "open in another program", str(b))
+            replace(a, b, **kw)
 
-        def unlink(path, missing_ok=False):
-            if path == locked:
-                raise PermissionError(13, "open in another program", str(path))
-            remove(path, missing_ok=missing_ok)
-
-        with mock.patch.object(png, "write_png", side_effect=write):
-            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "render"])[0], 1)
-        self.assertEqual(locked.read_bytes(), before)
-        self.assertNotIn("could not be removed", (base / "work" / "render" / "errors.csv").read_text(encoding="utf8"))
-        beside = locked.name.replace("__frame", "__valid")              # it was written again before the other one failed
-        self.assertEqual([r["severity"] for r in read_csv(base / "work" / "render" / "errors.csv") if f"{beside} of an earlier run was removed" in r["message"]],
-                         ["warning"])
-        begun.append(True)
-        with mock.patch.object(png, "write_png", side_effect=write), mock.patch.object(Path, "unlink", unlink):
+        with mock.patch.object(os, "replace", refused):
             code, out, err = H.run_cli(["--config", str(cfg), "--steps", "render"])
         self.assertEqual(code, 1, out + err)
         self.assertNotIn("Traceback", out + err)
+        self.assertEqual(locked.read_bytes(), before)
         rows = read_csv(base / "work" / "render" / "display_ranges.csv")
         self.assertEqual(sorted(r["status"] for r in rows), ["failed", "ok"])
         said = [r["message"] for r in read_csv(base / "work" / "render" / "errors.csv")]
-        self.assertTrue([m for m in said if m.startswith(f"{locked.name} could not be removed (PermissionError)")], said)
+        self.assertTrue([m for m in said if m.startswith(f"{locked.name} is of an earlier run and could not be moved")], said)
+        self.assertEqual([p for p in locked.parent.iterdir() if p.suffix == ".tmp"], [])
 
 
 class TestCatalogueNotWritten(unittest.TestCase):
@@ -184,7 +193,7 @@ class TestCatalogueNotWritten(unittest.TestCase):
                 self.assertEqual(code, 1, out + err)
                 self.assertIn("PermissionError", err)
                 self.assertIn("catalog did not finish", out)
-                self.assertIn("Do not run a later step alone before that", out)
+                self.assertIn("A later step that is run alone stops until then", out)
                 self.assertIn("summary: catalog FAILED, convert NOT RUN, render NOT RUN, analyse NOT RUN, report NOT RUN", out)
                 self.assertEqual(self.outputs(work), before)
         code, out, err = H.run_cli(["--config", str(cfg), "--steps", "all"])               # the table is closed again

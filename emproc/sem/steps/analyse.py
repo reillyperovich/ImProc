@@ -21,7 +21,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 from emproc.sem import quality
-from emproc.sem.steps._common import Errors, catalogue_row, need_table, read_converted, write_tables
+from emproc.sem.steps._common import Errors, catalogue_row, need_table, read_converted, set_aside_earlier, warn_replaced_sources, write_tables
 from emproc.sem.tables import write_csv
 
 COLUMNS = ["id", "rows_analysed", "cols", "dtype", "min", "max", "mean", "std", "saturated_count",
@@ -38,6 +38,7 @@ def run(cfg) -> int:
     hist_dir = out_dir / "analysis"
     hist_dir.mkdir(exist_ok=True)
     errors = Errors("analyse")
+    warn_replaced_sources(cfg, errors, conv, micro)
     rows = []
     for c in conv:
         if c["status"] != "ok":
@@ -59,6 +60,8 @@ def run(cfg) -> int:
             row["message"] = msg[:300]
             errors.add(c["out_file"], msg, id_=rid)
         rows.append(row)
+    set_aside_earlier(errors, hist_dir, "*__hist.csv", {f"{r['id']}__hist.csv" for r in rows if r["status"] == "ok"}, "histograms",
+                      "image_quality.csv")
     write_tables(errors, out_dir, [("image_quality.csv", sorted(rows, key=lambda d: d["id"]), COLUMNS)])
     print(f"analyse: {sum(r['status'] == 'ok' for r in rows)} of {len(rows)} analysed")
     return 1 if errors.failed else 0

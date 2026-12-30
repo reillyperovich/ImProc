@@ -394,6 +394,27 @@ class CrossCheck(unittest.TestCase):
                 self.assertEqual((vol[0, 0, :2].tolist(), vol.shape, vol.dtype), ([68, 133], SHAPE, np.uint8))
                 self.assertTrue(np.array_equal(vol[1:], (mrc.open_mrc(path)[1:].astype(int) + 128)))
 
+    def test_a_minimum_below_zero_shows_signed_bytes(self):
+        """Known issue 371. The library mrcfile writes signed bytes under mode 0, without the stamp of IMOD, and the statistics of the voxels."""
+        signed = "8-bit, signed (the header gives a minimum below 0)"
+        for i, (order, stats, imod, first) in enumerate((
+                ("<", (-105, 94, 5.4), None, -60), (">", (-105, 94, 5.4), None, -60),
+                ("<", (0, 255, 99.5), None, 196), ("<", (0, 0, 0), None, 196),                      # unsigned, or never filled in
+                ("<", (0, -1, -2), None, 196), ("<", (-1, -2, -3), None, 196),                       # "not known" in MRC2014
+                ("<", (-105, 255, 9), None, 196), ("<", (-1e9, 1e9, 0), None, 196), ("<", (-0.5, 94, 5), None, 196), ("<", (float("nan"),) * 3, None, 196),
+                ("<", (-105, 94, 5.4), 0, 196))):                                                    # IMOD says that they are unsigned
+            with self.subTest(order=order, stats=stats, imod=imod):
+                raw = bytearray(mrc_bytes(0, order))
+                raw[1024:1026] = b"\xc4\x05"
+                struct.pack_into(order + "3f", raw, 76, *stats)
+                if imod is not None:
+                    struct.pack_into(order + "2i", raw, 152, 1146047817, imod)
+                path = self.dir / f"minimum_{i}.mrc"
+                path.write_bytes(raw)
+                self.assertEqual(mrc.open_mrc(path)[0, 0, :2].tolist(), [first, 5])
+                self.assertEqual(mrc.read_mrc_header(path)["voxel_mode"] == signed, first < 0)
+                self.assertEqual(mrc.open_mrc_uint8(path)[0, 0, 0], 68 if first < 0 else 196)
+
     def test_a_volume_whose_last_slices_were_never_copied_is_named(self):
         whole = mrc_bytes(1, ">")
         one = int(np.prod(SHAPE[1:])) * 2                                           # bytes of one slice

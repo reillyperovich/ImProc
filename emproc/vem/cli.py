@@ -33,8 +33,8 @@ Behaviour
       missing section or key is reported at once and not after a long run.
     * Every step writes only into <work_dir>/<step name with underscores>/.
     * If a step fails (it returns 1 or raises), the failure is reported and the remaining steps
-      still run; the exit code is then 1. A session file that is not a CAIFZ container (for
-      example an older ORSZ container) is reported in one line, not with a traceback.
+      still run; the exit code is then 1. A session file that is no container of
+      Dragonfly, or one without its index, is reported in one line, not with a traceback.
     * A checking step that had nothing to check (export-compare without an export manifest)
       is reported as NOT VERIFIED, never as ok, and also makes the exit code 1.
     * After each step the elapsed time and the peak memory of the process so far are printed
@@ -59,7 +59,8 @@ import traceback
 from emproc import __version__
 from emproc.vem.config import STEP_KEYS, ConfigError, load_config
 from emproc.vem.caifz import UnsupportedSessionFormat
-from emproc.vem.steps import NOT_VERIFIED, STEP_ORDER, cli_name, load_step
+from emproc.vem.steps import NOT_VERIFIED, UnfinishedInventory, STEP_ORDER, cli_name, load_step
+from emproc.outputs import begin, finish
 from improc import provenance as _prov   # disclosed provenance manifest (docs/PROVENANCE.md)
 
 
@@ -192,9 +193,12 @@ def main(argv: list[str] | None = None) -> int:
             continue
         print(f"\n=== step {shown} ===")
         t0 = time.time()
+        mark = name + cfg.table_suffix if STEP_KEYS[name]["session"] else name
         try:
+            begin(cfg.work_dir / name, mark)     # stays when the step ends with an error or is stopped (since 1.5)
             code = load_step(name).run(cfg)
-        except UnsupportedSessionFormat as err:  # a known limitation: one line, no traceback
+            finish(cfg.work_dir / name, mark)
+        except (UnsupportedSessionFormat, UnfinishedInventory) as err:  # a known limitation: one line, no traceback
             print(f"error: {err}")
             code = 1
         except Exception:                        # report, then go on with the remaining steps
@@ -206,7 +210,8 @@ def main(argv: list[str] | None = None) -> int:
               + (f"{peak:.2f} GiB" if peak is not None else "NOT MEASURED"))
         results.append((shown, status))
     print("\nsummary: " + ", ".join(f"{n} {r}" for n, r in results))
-    manifests = _prov.write_run_manifests(prov_roots, prov_before, "vem", ",".join(cli_name(n) for n, _p in todo))
+    manifests = _prov.write_run_manifests(prov_roots, prov_before, "vem", ",".join(cli_name(n) for n, _p in todo),
+                                          status={cfg.work_dir / n: r for (n, _p), (_s, r) in zip(todo, results)})
     if manifests.failed:                         # since 1.2.0: a run without its manifest is not a complete run
         print(f"FAILED: {len(manifests.failed)} run manifest(s) not written (reason above); exit code 1")
         return 1

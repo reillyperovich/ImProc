@@ -32,12 +32,12 @@ source-relative path with `/`).
 |---|---|
 | `zeiss_tiff` | TIFF whose first page carries tag 34118 (CZ_SEM), one page |
 | `zeiss_multiframe` | same, more than one page: listed and skipped with a warning |
-| `hitachi_sidecar` | `.txt` whose first non-empty line is `[SemImageFile]` and whose `ImageName` exists in the same folder |
-| `hitachi_image` | the image named by such a sidecar (TIFF in this release; BMP/JPEG are failed items) |
+| `hitachi_sidecar` | `.txt` whose first non-empty line is `[SemImageFile]` and whose `ImageName` (or `FileName`) exists in the same folder |
+| `hitachi_image` | the image named by such a sidecar (`ImageName`, or `FileName` in the files of the S-3600N): TIFF, and JPEG and BMP since 1.5 |
 | `hitachi_sidecar_orphan` | sidecar whose image is absent (warning) |
 | `text_unreadable` | `.txt` that cannot be opened, so it may be a sidecar that was not recognised (warning in `errors.csv`) |
 | `zeiss_tag_unreadable` | TIFF whose tag 34118 tifffile could not read and dropped (for example a value beyond the end of a truncated file); the tifffile message is in `note` (warning in `errors.csv`) |
-| `tiff_other`, `tiff_unreadable`, `other` | everything else (`tiff_unreadable`, and a `tiff_other` whose own sidecar names another image: warning in `errors.csv`) |
+| `tiff_other`, `tiff_unreadable`, `other` | everything else (`tiff_unreadable`, and a TIFF, JPEG or BMP whose own sidecar names another image: warning in `errors.csv`) |
 
 **Which sidecar belongs to an image (Hitachi).** The sidecar that names the image in `ImageName`. When several do,
 the one that also has the name of the image is used, and the others are errors (exit code 1); until 1.4.0 the
@@ -99,15 +99,15 @@ identical; image-processing keys (ImgEnhance, EdgeEnhance, NoiseRejection, …) 
 source_index, relpath, folder, n_vendor_keys, metadata_parser, metadata_encoding,
 pixel_size_source_key, calibration_check, calibration_rel_diff, pixel_size_header_nm,
 pixel_size_field_width_nm, calibration_decision, status, message, calibration_tolerance,
-pixel_size_scaling, calibration_basis`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
-`calibration_basis` since 1.4.1).
+pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scale_um, drawn_scale_check, sidecar_file, sidecar_sha256`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
+`calibration_basis` since 1.4.1, `source_format` (TIFF, JPEG or BMP) and the last five since 1.5).
 
 | field | Zeiss key (unit as stored) | Hitachi key (documented unit) |
 |---|---|---|
 | instrument / serial (+ `serial_raw` verbatim) | `sv_serial_number`: serial = `NN-NN` or ten digits at the end, instrument = the text before it (since 1.4.1); any other value is split at the LAST `-`; no `-` → instrument blank (format_unknown), serial = whole value | `InstructName` / `SerialNumber` |
 | software_version | `sv_version` | `SemVersion` |
 | date / time | `ap_date` (`DD Mon YYYY`) / `ap_time` | `Date` (MM/DD/YYYY, TODO confirm) / `Time` |
-| pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster: the pixel size of the stored image is then that value × 1024 / columns (e.g. 5.825 nm on a 512-column frame = 11.65 nm), and `pixel_size_scaling` reads `ap_pixel_size x 1024 / <columns>`. The columns are those of the raster that the header names (`dp_image_store`), not of the frame, so a cropped copy is noticed (since 1.4.1). Since 1.2.0; 1.1.0 used the value as stored, so the cross-check reported `mismatch` on any frame not 1024 wide (`KNOWN_ISSUES.md` 12) | `PixelSize` (nm), never scaled |
+| pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster: the pixel size of the stored image is then that value × 1024 / columns (e.g. 5.825 nm on a 512-column frame = 11.65 nm), and `pixel_size_scaling` reads `ap_pixel_size x 1024 / <columns>`. The columns are those of the raster that the header names (`dp_image_store`), not of the frame, so a cropped copy is noticed (since 1.4.1). Since 1.2.0; 1.1.0 used the value as stored, so the cross-check reported `mismatch` on any frame not 1024 wide (`KNOWN_ISSUES.md` 12). Since 1.5 the fourth unnamed value (`_unnamed_03`, metres for 1024 columns) replaces an `ap_image_pixel_size` that is the same with too few digits, and is the size of a header without names (`not_checked`) | `PixelSize` (nm), never scaled |
 | field_width_um / height | `ap_width` / `ap_height` | `FOV` (unit in the value) / not recorded |
 | magnification | `ap_mag` (`X`, `K X`) | `Magnification` |
 | accelerating_voltage_kv | `ap_actualkv` | `AcceleratingVoltage` (`NNN Volt`) |
@@ -140,7 +140,8 @@ it is, since 1.4.1:
   width of the photograph for which Hitachi defines the magnification. In 641 public files of nine models this holds
   within 0.06 %, and the bar in the picture agrees in 617 of the 620 pictures in which it was read. The pixel size is
   compared with it, never taken from it. For the models on which the rule was measured (S-3400, S-3600N, S-4800, SU-70,
-  SU3500, SU3800, SU6600, SU8000, SU8200, SU8600, TM3000, TM4000) a width that is more than 5 % away contradicts the
+  SU3500, SU3800, SU6600, SU8000, SU8200, SU8600, TM3000, TM4000) a width that is more than 5 % away (or more than
+  `catalog.calibration_tolerance`, when that is larger) contradicts the
   magnification: the micrograph reads `mismatch` and gets no bar. Between 0.5 % and 5 %, and for any other model, it reads
   `not_checked`: other instruments of the model TM3000 have 162 and 170 mm.
 
@@ -155,9 +156,13 @@ exit code stays 0. The tolerance is the setting `catalog.calibration_tolerance` 
 = 0.5 %, the value of 1.1.0); the value used is written to the column `calibration_tolerance` of every row and
 to `report/run_info.json`; what 0.5 % rests on is said below. Both candidate values are kept in
 every row: `pixel_size_header_nm` (the header key, scaled as above for `ap_pixel_size`) and
-`pixel_size_field_width_nm` (field width / columns). No micrograph is checked
-against its data bar: `databar.py` finds the bar but does not read its length or label, and reading the
-label needs text recognition, which is not a dependency (TODO).
+`pixel_size_field_width_nm` (field width, or the second value in its place, / columns). The label of the data
+bar is not read: that needs text recognition, which is not a dependency (TODO).
+
+**The scale in a Hitachi picture** (since 1.5, `emproc/sem/drawn_scale.py`). Its pixels times the pixel size must be near 1, 2, 3, 4 or 5 times a
+power of ten (within 1 %, or 4 pixels if that is more). If not, `calibration_check` reads `scale_mismatch`, and the size is refused
+(`refused_drawn_scale`, exit code 1) unless `pixel_size` was chosen for the file. **It can contradict, not confirm:** a wrong factor of 2, 2.5, 5 or 10 passes, so
+`drawn_scale_check = agrees` never turns `not_checked` into `ok`.
 
 **A mismatch is never resolved silently** (since 1.1.0; key `catalog.on_calibration_mismatch`). The two
 values contradict each other and the file cannot say which holds, so the configuration must:
@@ -174,19 +179,20 @@ is listed in `catalog/errors.csv`, and `pixel_size_x_nm` appears in `missing_fie
 `refused:calibration_mismatch`. A micrograph whose two values agree is not affected by the key, and reads
 `calibration_decision = vendor`. The report counts each decision and names it in the methods paragraph.
 Choose `field_width` or `pixel_size` only after checking one micrograph of the session against its data
-bar or a calibration specimen; the choice applies to every mismatching micrograph of the run. `field_width` is
+bar or a calibration specimen; the choice applies to every mismatching micrograph of the run, or, with `catalog.on_calibration_mismatch_of` (since 1.5), to single files. `field_width` is
 refused where the stored height contradicts the stored width, and a warning names each micrograph whose frame is not
 the raster of its header: there `pixel_size` is right for a cropped and wrong for a resized picture, `field_width` the
 other way round (both since 1.4.1). `field_width` is also refused where the file holds no field width that can be read and only the magnification
-contradicts the pixel size: no size is taken from the magnification.
+contradicts the pixel size: no size is taken from the magnification. The same holds for a field width that gives pixels outside 1 pm to 1 mm.
 
 **Steps that are run apart** (since 1.4.1). `render` stops for a micrograph whose OME-TIFF holds another pixel size than
 `micrographs.csv` (catalog was run again, convert was not), and `report` ends with exit code 1 when the table, the
-OME-TIFF and the scale bar do not hold one size. `convert` and `render` name the files of an earlier run that they
-did not write again; those are not deleted. One that a step began to write again and could not finish does not stay, and `errors.csv` names it. After a `catalog` of a version before 1.4.1, the steps `convert`, `render`, `analyse`
+OME-TIFF and the scale bar do not hold one size. `convert`, `render` and `analyse` move the files of an earlier run that they
+did not make again to `_superseded/` and name them in `errors.csv` (since 1.5; nothing is deleted). An OME-TIFF or a PNG gets its name when it is whole, and the OME-TIFF when both readers have found it right. After a `catalog` of a version before 1.4.1, the steps `convert`, `render`, `analyse`
 and `report` stop with exit code 1: run all steps again, so that every pixel size is checked. When `catalog` itself cannot finish, for example because
 one of its tables is open in Excel, no later step of that run starts (`NOT RUN` in the last line, exit code 1), because it could take the pixel sizes of an
-earlier run: close the table and run the same steps again, with `catalog`. A later step that is run alone takes the catalogue as it is.
+earlier run: close the table and run the same steps again, with `catalog`. A later step that is run alone stops, too, until `catalog` has finished:
+`catalog/_unfinished/` holds a mark for that time. `render` and `analyse` without `convert` name in a `WARNING` each source file that is not the one that was converted.
 
 **What the scaling and the tolerance rest on, and how to measure them.** The scaling of `ap_pixel_size` and of the fourth
 unnamed value by 1024 / columns rests on 398 public SmartSEM headers of 41 named instruments, with frames of 512 to 3072
@@ -442,7 +448,9 @@ read from `.git` when available, timestamp; since 1.2.0 also `calibration_tolera
 | no silent failure | per-item status in every table; exit 1 on any failed item; exit 2 on any refused configuration | yes |
 | deterministic | sorted rows, fixed formatting, no timestamps outside run_info.json, improc_manifest.json and, by default, the record embedded in OME-TIFFs and PNGs | yes (two runs with `--identical-bytes`, identical bytes) |
 
-Limits: no calibration-specimen check; multi-frame SmartSEM TIFFs are only listed; a Hitachi TIFF with more than one
-image is a failed item (since 1.4.1; a page marked as a smaller copy does not count); Hitachi BMP/JPEG images
-are failed items in this release; RGB or multi-sample frames are failed items; image-quality measures are
+Limits: no calibration-specimen check; the pixel size holds across the beam: on a surface parallel to a tilted stage, lengths up the slope are
+too short by the cosine of the angle, unless the tilt correction of the microscope was on (the methods text names such micrographs, since 1.4.2); multi-frame SmartSEM TIFFs are only listed; a Hitachi TIFF with more than one
+image is a failed item (since 1.4.1; a page marked as a smaller copy does not count); the grey
+values of a JPEG are those that the file holds, close to but not equal to those of the detector (reader note), and damage inside a JPEG that
+is not cut short cannot be seen; a colour picture is a failed item unless red, green and blue are equal in every pixel (since 1.5); image-quality measures are
 validated on synthetic data only; data-bar thresholds are fixed and tested on synthetic frames only.

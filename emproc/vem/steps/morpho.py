@@ -36,13 +36,17 @@ Comparison table (morphometrics_comparison.csv)
     made      * decoded voxels of the multi-ROI vs the XML attribute TotalLabelSize (Dragonfly's
                 own count)
               * number of multi-ROIs carrying stored per-label measurements (LabelScalars slots)
+              * where the session stores the volume of each label of the measured multi-ROI (since 1.5): each
+                against the decoded voxels times the voxel volume
               * if morpho.compare_session is given: each label named in
                 morpho.compare_roi_to_label vs the ROI of that title stored in the other
                 session (another file, another encoding): voxel-for-voxel identity
     NOT made  measurement tables exported from Dragonfly and mesh files are not read here (for
               a mesh see the step `mesh`); nothing is recomputed from stored derived ROIs.
     failures  the step returns 1 (FAILED), after both tables are written, when a row has
-              agree == False: a voxel set differs from the ROI in compare_session, a title in
+              agree == False: a voxel set differs from the ROI in compare_session, all stored label
+              volumes differ by one factor (single labels that differ read CHANGED, with a WARNING:
+              they can have been edited after the measurement), a title in
               morpho.class_roi_titles is not found exactly once in the session (that class is
               not measured; its row names the count), or decoded voxels differ from
               TotalLabelSize (the reader already refuses that case with a ValueError, so the step
@@ -173,7 +177,8 @@ def run(cfg) -> int:
     spacing_um = tuple(float(v) / 1000.0 for v in o["geom"]["spacing_nm"][::-1])        # (z, y, x) in micrometres
     print(f"multi-ROI {o['title']!r}: grid {nx}x{ny}x{nz}, spacing (x,y,z) nm {[round(v, 5) for v in o['geom']['spacing_nm']]}")
     print("\n".join(caifz.voxel_size_lines([q for q in objs if q["cls"] in (caifz.CLASS_MULTIROI, caifz.CLASS_ROI)
-                                            and not caifz.is_undo_buffer(q)]) + caifz.large_grid_lines(objs)))
+                                            and not caifz.is_undo_buffer(q)]) + caifz.large_grid_lines(objs)
+                    + [f"WARNING: {note}" for note in caifz.unequal_sizes(objs)]))
     if max(spacing_um) > UNEQUAL_VOXELS * min(spacing_um):
         print("WARNING: the voxels are not cubes, and the areas of curved or tilted surfaces are then too large: for spheres by "
               "about 11 % at 10 x 10 x 16 nm and 22 to 28 % at 10 x 10 x 50 and 4 x 7 x 31 nm (cubic voxels: about 8 %)")
@@ -182,6 +187,16 @@ def run(cfg) -> int:
     total_xml = int(o["obj"].attrib["TotalLabelSize"])
     comp.append(dict(quantity=f"labelled voxels of multi-ROI '{o['title']}'", this_code=int((e - b + 1).sum()), dragonfly=total_xml,
                      dragonfly_source=f"XML attribute TotalLabelSize ({tag} session)", agree=int((e - b + 1).sum()) == total_xml, note=""))
+    stored = caifz.stored_label_volumes(session, records, o)
+    if stored is not None:                            # an independent measurement of the same labels (since 1.5)
+        verdict, equal, n, factor = caifz.compare_label_volumes(stored, np.bincount(lab.astype(np.int64), weights=e - b + 1), o["geom"]["spacing_nm"])
+        comp.append(dict(quantity=f"labels of multi-ROI '{o['title']}' with the volume that the session stores", this_code=equal, dragonfly=n,
+                         dragonfly_source=f"LabelScalars, volume ({tag} session)", agree={"equal": True, "scaled": False}.get(verdict, "CHANGED"),
+                         note={"equal": "", "scaled": f"the stored volumes are {factor:.6g} times these: the voxel size was another one when "
+                                                      "they were measured, or it is read wrongly"}.get(
+                             verdict, "the labels were changed after they had been measured, or they are read wrongly")))
+        if verdict != "equal":
+            print(f"WARNING: {comp[-1]['quantity']}: {equal} of {n}; {comp[-1]['note']}")
     volume = caifz.runs_to_volume(b, e, lab, (nz, ny, nx))
     # Every label that is in the image, also one without a stored name (up to 1.4.0 such a label was in no table).
     found = {int(v) for v in np.unique(lab)}
@@ -236,7 +251,8 @@ def run(cfg) -> int:
                             if m["obj"].find("LabelScalars") is not None else "0")) > 0 for m in multis)
     comp.append(dict(quantity="multi-ROIs with stored per-label measurements (LabelScalars slots > 0)", this_code="n/a",
                      dragonfly=f"{with_scalars} of {len(multis)}", dragonfly_source=f"XML of the {tag} session",
-                     agree="n/a", note="0 means the session stores no Dragonfly measurement values to compare with"))
+                     agree="n/a", note="0 means the session stores no Dragonfly measurement values to compare with; of the others only the volumes "
+                                       "are compared, and only for the multi-ROI that is measured here"))
     other = cfg.get("morpho", "compare_session", "")
     if other and Path(other).is_file():
         _oidx, orec, oobjs = caifz.load_session(other)

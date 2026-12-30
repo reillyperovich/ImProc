@@ -5,8 +5,8 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and from 170). These changes
-  are not released yet.
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185 and 230) and, for SEmProc and
+  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and from 250 on). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
@@ -15,6 +15,161 @@ tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What 
 - From 1.1.0: read all parts, [From 1.1.0 to 1.2.0](#from-110-to-120) (entries 1 to 16) first.
 
 The numbers of the entries never change.
+
+# From 1.4.2 to the next version: electron microscopy
+
+| # | Arm | Change | Exit code | Output names | Result |
+|---|---|---|---|---|---|
+| 190 | SEmProc `catalog` | [The difference of the pixel size check is the real one, and an impossible field width is refused](#190-semproc-the-difference-of-the-pixel-size-check-is-the-real-one-and-an-impossible-field-width-is-refused) | 0 → 1 with `field_width` for a picture with such a field width | | `calibration_rel_diff` and `pixel_size_field_width_nm` of Hitachi pictures without a field of view |
+| 191 | SEmProc `convert`, `render`, `analyse`, `report` | [Steps that are run alone say when their tables or source files do not fit](#191-semproc-steps-that-are-run-alone-say-when-their-tables-or-source-files-do-not-fit) | 0 → 1 after an unfinished `catalog`, or with a table that was cut short | | a `WARNING` for a source file that was replaced |
+| 192 | vEmProc | [A failed step is named in its folder, and later steps do not use its tables](#192-vemproc-a-failed-step-is-named-in-its-folder-and-later-steps-do-not-use-its-tables) | 0 → 1 for `mrc` without an MRC file | | `ERROR` rows in `export_manifest.csv`; `step_status` in the manifest |
+| 193 | SEmProc `convert`, `render`, `analyse` | [Files of an earlier run are moved aside, and no file is begun under its own name](#193-semproc-files-of-an-earlier-run-are-moved-aside-and-no-file-is-begun-under-its-own-name) | | what a run does not make again goes to `_superseded/` | |
+| 194 | SEmProc `catalog`, `convert` | [Hitachi pictures in JPEG, BMP and grey colour TIFF are read, and three kinds of files that stopped or were left out](#194-semproc-more-hitachi-pictures-are-read) | 1 → 0 for a folder with such pictures; a file name that is not UTF-8: the others are read, 1 | | more micrographs; new column `source_format` |
+| 195 | SEmProc `catalog` | [The scale in a Hitachi picture can contradict the pixel size, and the choice of the pixel size can be made per file](#195-semproc-the-scale-in-a-hitachi-picture-can-contradict-the-pixel-size) | 0 → 1 for a picture whose scale contradicts its text file | | no scale bar for such a picture; three new columns; new setting `catalog.on_calibration_mismatch_of` |
+| 196 | SEmProc `convert`, `render`, `analyse` | [A text file that was changed is a source file that was changed](#196-semproc-a-text-file-that-was-changed-is-a-source-file-that-was-changed) | 0 → 1 for `convert` alone after such a change | | new `conversion_id` for Hitachi pictures; two new columns |
+| 197 | SEmProc `catalog`, `render` | [Pixel sizes from the unnamed values of a SmartSEM header, and scale bars of upright and wide pictures](#197-semproc-pixel-sizes-from-the-unnamed-values-of-a-smartsem-header-and-scale-bars-of-upright-and-wide-pictures) | 1 → 0 for some pictures | | a pixel size and a scale bar where there was none; another thickness or label size of the bar on upright and on wide, low pictures |
+| 198 | vEmProc `mrc`, `session-read` | [More files and a second pixel size in `mrc`; controls that only chance decides](#198-vemproc-more-files-and-a-second-pixel-size-in-mrc-controls-that-only-chance-decides) | 1 → 0 for some sessions; 0 → 1 where a file of IMOD is incomplete | | more rows, one new column |
+| 199 | vEmProc, steps that read a Dragonfly session | [Images of 16 bits and floats, and large label images](#199-vemproc-images-of-16-bits-and-floats-and-large-label-images) | 1 → 0 for sessions that could not be read in full | | three new columns in `export_manifest.csv` |
+| 200 | Dragonfly export macro; SEmProc `report` | [Whole files from the export macro](#200-whole-files-from-the-export-macro) | | | |
+| 201 | vEmProc, steps that read a Dragonfly session | [Sessions of Dragonfly 2021 and 2022](#201-vemproc-sessions-of-dragonfly-2021-and-2022) | 1 → 0 for these sessions | | |
+| 202 | vEmProc `session-read` | [TIFFs of an earlier export are moved aside](#202-vemproc-session-read-tiffs-of-an-earlier-export-are-moved-aside) | 0 → 1 when one of them cannot be moved | what a run does not export again goes to `_superseded/` | |
+| 203 | vEmProc `session-read`, `morpho` | [Stored volumes of the labels are compared](#203-vemproc-stored-volumes-of-the-labels-are-compared) | 0 → 1 when they all differ by one factor | | new rows |
+| 250 | vEmProc, steps that read a Dragonfly session | [Objects of one grid with different voxel sizes are named](#250-vemproc-objects-of-one-grid-with-different-voxel-sizes-are-named) | | | a `WARNING`, and a row in the table of checks |
+| 251 | vEmProc `mrc`, `truez` | [8-bit volumes with a minimum below 0 are read as signed](#251-vemproc-8-bit-volumes-with-a-minimum-below-0-are-read-as-signed) | | | `voxel_mode`; the noise of such a volume in `truez` |
+
+### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
+
+**What changed.** Where a Hitachi sidecar stores no field of view, the pixel size is confirmed by the magnification. `calibration_rel_diff` read 0 for every such picture; it now holds the difference between the two, and `pixel_size_field_width_nm` the size that the magnification implies (known issue 301).
+With `catalog.on_calibration_mismatch: field_width`, a field of view that gives pixels outside 1 pm to 1 mm is refused (known issue 300).
+
+**What you see.** Small numbers in place of 0, for example 0.0004. No pixel size, scale bar or `calibration_check` changes. A picture with an impossible field width has no scale bar, and the exit code is 1.
+
+**What to do.** Nothing for the numbers. If you used `field_width` before, look in `catalog/micrographs.csv` for `calibration_decision` = `field_width` with a `pixel_size_x_nm` above 1000000, and do not use the scale bars of these pictures.
+
+### 191. SEmProc: steps that are run alone say when their tables or source files do not fit
+
+**What changed.** `catalog` leaves a mark in `catalog/_unfinished/` until its last table is written. While the mark is there, the later steps stop (known issue 302). `convert` compares the number of vendor keys in `metadata_long.csv` with the one in `micrographs.csv` (known issue 303). `render` and `analyse` without `convert` read each source file again and compare its SHA-256 (known issue 304).
+
+**What you see.** `the last run of the step catalog did not finish`, or a `WARNING` that names the source files that are not the ones that were converted. The exit code stays 0 for the `WARNING`, because the pictures are right for the former file. Source files that cannot be read, for example on a drive that is not connected, are named in one line.
+
+**What to do.** Run all steps again.
+
+### 192. vEmProc: a failed step is named in its folder, and later steps do not use its tables
+
+**What changed.** A step leaves a mark in `<work_dir>/<step>/_unfinished/` when it ends with an error or is stopped; `mrc` and `truez` stop while the inventory has one (known issue 305). `session-read` goes on when one export file cannot be written, and gives that object the status `ERROR` (306). A box that is no whole number of voxels is named (307). `mrc` ends `NOT VERIFIED`, exit code 1, when the inventory lists no MRC file (308). `improc_manifest.json` of both arms holds `step_status` (309).
+
+**What you see.** `the last run of the step inventory did not finish`; a `WARNING` that names the objects; `ERROR` in `export_manifest.csv`.
+
+**What to do.** Close the table or the TIFF that is open in another program, and run the step again. If a former `session-read` with `export_titles` ended with a `PermissionError`, delete its `export_<tag>/` and run it again: that folder can hold TIFFs of two voxel sizes.
+
+### 193. SEmProc: files of an earlier run are moved aside, and no file is begun under its own name
+
+**What changed.** An OME-TIFF, a PNG or a histogram that the run did not make again (its micrograph failed, was removed, or is not in the sources any more) is moved to the folder `_superseded/` beside it. Up to 1.4.2 it stayed, with a `WARNING` for the OME-TIFFs and PNGs only (known issue 206). An OME-TIFF and a PNG are written under a temporary name; the OME-TIFF takes its own when both readers have found it right. So a run that is stopped leaves the whole file of the run before, not a part of a new one.
+
+**What you see.** `... are of an earlier run and were not made again: they are now in convert/tif/_superseded/`, and one row in the `errors.csv` of the step with all names. A file that is open in another program stays and is an error, exit code 1. `python -m improc verify` takes the moved OME-TIFF as moved, not as missing, as long as the same bytes lie in `_superseded/`.
+
+**What to do.** Nothing. If you run several sets of sources one after the other into one `work_dir`, give each its own: the files of the former set are moved aside now.
+
+### 194. SEmProc: more Hitachi pictures are read
+
+**What changed.**
+
+- JPEG and BMP pictures with their text file are read, with Pillow, and so are TIFF, JPEG and BMP pictures that are stored in colour when red, green and blue are equal in every pixel (known issue 310). One coloured pixel refuses the picture. In 77 public pictures of this kind (68 JPEG, 9 BMP) every pixel was grey, and the pixel size agreed with the magnification. A second decoder gives the same pixels for the BMP pictures, and for the JPEG pictures grey values that differ by 1 at most.
+- The text files of the S-3600N name their picture with `FileName`; it is used where `ImageName` is missing.
+- `PixelSize=16,60` is read as 16.60 when the picture is of a model whose field width is known and the magnification gives the same size within 5 % (known issue 312). `pixel_size_source_key` says `PixelSize (decimal comma)`. The check with the tolerance of the settings follows as for every size, so a size that is more than 0.5 % off is used with the warning `NOT CHECKED`.
+- A file whose name is not UTF-8 text (Linux) is an error if it is a picture or a text file, else a warning, and the others are read (known issue 311).
+
+**What you see.** More rows in `micrographs.csv`, the new last column `source_format` (`TIFF`, `JPEG` or `BMP`), and a note in `reader_notes.csv` for each JPEG: it is stored with loss, so its grey values are close to those of the detector and not equal to them. The OME-TIFF holds exactly what the JPEG holds, and its description says that the source is a JPEG. Pictures that 1.4.2 read are converted and drawn as before.
+
+**What to do.** Run all steps again for folders with such pictures. Measure grey values (`analyse`) in the TIFF where there is one. Rename a file that is named as not UTF-8.
+
+### 195. SEmProc: the scale in a Hitachi picture can contradict the pixel size
+
+**What changed.** Most Hitachi microscopes draw a scale into the picture: eleven strokes, or a black bar (TM3000). Its length is 1, 2, 3, 4 or 5 times a power of ten. `catalog` measures its pixels and multiplies them with the pixel size. When the product is more than 1 % (or 4 pixels, if that is more) away from every such length, the pixel size of the text file does not belong to this picture, and it is refused: no pixel size, no scale bar, exit code 1 (known issue 313). Of 227 public pictures, 219 have a scale that is found; 218 agree within 0.55 %, and one is 2.2 % off, which its label confirms.
+
+**What this check does not show.** An agreement is no proof. A factor between two such lengths (2, 2.5, 5, 10 and others) is not seen, and the label is not read. So an agreement never makes a size `ok`: a size that nothing else confirms stays `not_checked`, and its warning only adds what was seen. Pictures without such a scale, those of the S-3600N, and all Zeiss pictures are not measured.
+
+**What you see.** The new last columns `drawn_scale_px`, `drawn_scale_um` and `drawn_scale_check` (`agrees`, `contradicts` or empty) in `micrographs.csv`; `calibration_check` = `scale_mismatch` and `calibration_decision` = `refused_drawn_scale` for a refused picture. Pixel sizes and scale bars of the others do not change.
+
+**What to do.** Read the label in the picture that is named, and look for its original. If the pixel size holds all the same (eleven equal lines of the specimen can look like a scale), say so for this file: `on_calibration_mismatch_of: {"folder/picture.tif": pixel_size}` in the section `catalog`. This setting is new, takes paths as in the column `relpath` or patterns, and gives single files the same choices as `on_calibration_mismatch` gives all files of a run: SmartSEM's own crops beside whole pictures, for example. `field_width` does not help against the scale in the picture.
+
+### 196. SEmProc: a text file that was changed is a source file that was changed
+
+**What changed.** `catalog` writes the name and the SHA-256 of the text file of a Hitachi picture to `micrographs.csv` (new last columns `sidecar_file` and `sidecar_sha256`). `convert` compares the SHA-256 of the image and of the text file before it writes, where 1.4.2 compared only the pixels. `render` and `analyse` without `convert` compare both, too. The `conversion_id` of a Hitachi picture holds the SHA-256 of both files, and the description in the OME-TIFF names both.
+
+**What you see.** `h.txt changed since catalog: ...` for a picture whose text file was corrected after `catalog`. Another `conversion_id` than in the OME-TIFFs of earlier versions, which change with each version anyway.
+
+**What to do.** Run all steps again after a text file was changed.
+
+### 197. SEmProc: pixel sizes from the unnamed values of a SmartSEM header, and scale bars of upright and wide pictures
+
+**What changed.** A SmartSEM header starts with values without names. The fourth is the pixel size in metres for 1,024 columns, with seven digits. It is used in two cases. (1) The header states `ap_image_pixel_size` with so few digits that it contradicts the stored field width (`0.9 nm` for 0.918 nm): the fourth value is taken if it rounds to the one written and agrees with the field width and height. `calibration_check` is `ok`, and `calibration_basis` says which value was used. (2) The header has no names at all: the size is taken with `calibration_check` = `not_checked`. In both cases `pixel_size_source_key` is `_unnamed_03`.
+
+The thickness of the scale bar is 1.2 % of the shorter side of the picture; it was 1.2 % of the rows. The label of a picture more than twice as wide as high is larger. Pictures that are wider than high, and not more than twice, look as before.
+
+**What to do.** Where a picture gets `not_checked`, compare the scale bar with the one in the picture.
+
+### 198. vEmProc: more files and a second pixel size in `mrc`, controls that only chance decides
+
+**What changed.** `mrc` reads `.rec`, `.st`, `.ali` and `.preali` files that have the stamp of an MRC file or of IMOD. Others with these endings are listed in `mrc_skipped_not_mrc.csv`. The new last column `second_pixel_size_nm` of `mrc_headers.csv` holds the pixel size from an extended header of the type FEI1 or FEI2. Where it differs from the voxel size by more than 1 %, `voxel_size_note` says so and a `WARNING` names the file. The exit code and the voxel size stay.
+
+`session-read`: a layout control fails when the exchanged order of x and y fits better by more than chance: a neighbour correlation that is higher by more than 0.02 and is above four standard errors of plain noise; for regions and labels, a value that is larger by more than a tenth and is above 5 % of the standard deviation of the image. Up to 1.4.2 any larger value was a failure.
+
+**What to do.** Read the `WARNING` lines of `mrc`, and compare a volume that is named with the settings of the microscope. A session that failed by chance passes now; the rows `not decisive` of the validation table give both numbers.
+
+### 199. vEmProc: images of 16 bits and floats, and large label images
+
+**What changed.** Images with unsigned 16-bit or 32-bit float voxels are read; up to 1.4.2 only 8-bit images were. The voxels are given and exported as they are stored. Dragonfly keeps a slope and an offset beside them (`ValueSlope`, `ValueOffset`); they are not applied, and `export_manifest.csv` holds them with the type in the new columns `dragonfly_data_type`, `value_slope` and `value_offset`.
+
+A label image (multi-ROI) with labelled voxels from number 2^31 on (2048 x 2048 from slice 513 on) is read. Up to 1.4.2 the step stopped or left it out with an error. The number of voxels must equal the number that Dragonfly stored, as before. Label images below this limit are read as before.
+
+**What to do.** Run `session-read`, `morpho`, `mesh` and `traced` again for sessions that ended with exit code 1 for one of these reasons. For grey values in the unit of the original image, compute value x slope + offset; whether Dragonfly's own export does so is compared by `export-compare`.
+
+### 200. Whole files from the export macro
+
+**What changed.** `macros/emproc/dragonfly_export_session.py` writes each TIFF and its table as `<name>.part` first and renames the file when it is whole. Up to 1.4.2 a file that was cut short stayed under its final name, and the next run left it as it was. The new way was tested outside Dragonfly, with stand-ins for its objects.
+
+SEmProc: `summary.md` names a step whose last run did not finish.
+
+**What to do.** Use the new copy of the macro. Delete a `.part` file that stays after Dragonfly was closed in the middle of an export.
+
+### 201. vEmProc: sessions of Dragonfly 2021 and 2022
+
+**What changed.** Files that begin with `ORSZ` or `ORSD` are read by every step. Up to 1.4.2 they were refused with one line. Their index gives the place of each part of the file, and `session-read` checks that the places and the parts belong together, beside all other checks. The format is described in `docs/emproc/vem/SESSION_FORMAT.md`. It was worked out from public files. For one scan that is public both as an `ORSD` session and as the `CAIFZ` session that a later Dragonfly made of it, all 15 common objects are identical.
+
+**What to do.** Run `session-read` on such a file first and read its checks.
+
+### 202. vEmProc `session-read`: TIFFs of an earlier export are moved aside
+
+**What changed.** A run with `export_titles` moves the TIFFs in `export_<tag>/` that it did not write to `_superseded/` in that folder (known issue 329). Nothing is deleted. A run without `export_titles` leaves the folder as it is and says that it is of an earlier run.
+
+**What you see.** `WARNING: 2 TIFF(s) in ... are of an earlier run and were not made again`. A TIFF that is open in another program cannot be moved: `FAILED`, exit code 1.
+
+**What to do.** In a folder of an earlier version, use only the TIFFs that `export_manifest.csv` lists with the status `exported`.
+
+### 203. vEmProc: stored volumes of the labels are compared
+
+**What changed.** Some sessions store a volume for each label of a label image, measured in Dragonfly. `session-read` (all label images) and `morpho` (the one it measures) compare it with the number of decoded voxels times the voxel volume. In a public session all 9,297 labels were equal.
+
+**What you see.** A row `volumes of its labels as the session stores them` in `reader_validation_<tag>.csv`, and one in `morphometrics_comparison.csv`. When all volumes differ by one factor, the row fails, exit code 1: the voxel size was another one when the labels were measured, or it is read wrongly. When single labels differ, a `WARNING` gives their number.
+
+**What to do.** After a failure, find out which voxel size is right before you use any length, area or volume of the session. If the scale of the image was corrected after the measurement, measure again in Dragonfly, or set `session_read.controls: report`.
+
+### 250. vEmProc: objects of one grid with different voxel sizes are named
+
+**What changed.** `session-index`, `session-read`, `morpho` and `mesh` name the images, regions and label images that have the same number of columns, rows and slices but voxel sizes that differ by more than 0.1 % (known issue 370). The table of checks of `session-read` has a row for each such grid.
+
+**What you see.** `WARNING: objects of 543 x 518 x 59 voxels have 2 different voxel sizes`, with the sizes and titles. No number and no exit code changes.
+
+**What to do.** If the objects show the same volume, find out which size is right. All lengths, areas and volumes follow the size of the object that was measured; correct the wrong one in Dragonfly, save the session and run the steps again. Two different images that happen to have the same number of voxels need nothing.
+
+### 251. vEmProc: 8-bit volumes with a minimum below 0 are read as signed
+
+**What changed.** An MRC volume of mode 0 without the stamp of IMOD is read as signed when its header gives a minimum from -128 to -1 and a mean and a maximum that fit to it (known issue 371). The library `mrcfile` writes such files.
+
+**What you see.** `voxel_mode` in `mrc_headers.csv` reads `8-bit, signed (the header gives a minimum below 0)`. The noise and grey values that `truez` measures in such a volume change.
+
+**What to do.** Run `truez` again if its volume is one of these. Volumes from FIB-SEM programs, which hold unsigned bytes, are read as before.
 
 # From 1.4.2 to the version after it
 

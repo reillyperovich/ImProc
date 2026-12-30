@@ -90,6 +90,23 @@ class TestDatabar(unittest.TestCase):
                 # an opaque dark band is the zero-transparency limit of the overlay rule, tried first
                 self.assertIn(r["kind"], ("translucent_overlay", "opaque_band"))
 
+    def test_float_picture_from_0_to_1(self):
+        """Known issue 253: no bar was found, or one from its lower edge on, because all values between 0 and 1 counted as 0."""
+        for name, f in (("panel", synth.add_smartsem_zone(synth.content(seed=1), 200, 40)),
+                        ("band", synth.add_hitachi_band(synth.content(seed=2), 30))):
+            whole = databar.detect(f)
+            for what, g, value in (("0 to 1", f.astype(np.float32) / 255, lambda v: v / 255),
+                                   ("shifted", f.astype(np.float64) * 0.01 - 0.7, lambda v: v * 0.01 - 0.7),
+                                   ("whole numbers in float", f.astype(np.float32), lambda v: v)):
+                with self.subTest(name=name, what=what):
+                    r = databar.detect(g)
+                    keys = ("present", "kind", "first_row", "band_last_row", "rows", "valid_rows")
+                    self.assertEqual([r[k] for k in keys], [whole[k] for k in keys], r["reason"])
+                    if whole["band_value"] is not None:
+                        self.assertAlmostEqual(r["band_value"], value(whole["band_value"]), 4)
+        self.assertFalse(databar.detect(synth.content(seed=3).astype(np.float32) / 255)["present"])
+        self.assertFalse(databar.detect(np.full((256, 320), 0.5, np.float32))["present"])
+
     def test_smartsem_zone_with_clipped_content_directly_above(self):
         # regression (0.1.0 missed these): near-white content clipped to the panel value, or black
         # content clipped to the frame-line value, directly above the zone; 2 image rows below it
@@ -289,6 +306,21 @@ class TestPngAndScaleBar(unittest.TestCase):
         self.assertEqual(facts3["downsample"], 4)
         self.assertEqual(img3.shape, (64, 80))
         self.assertEqual(facts3["display_pixel_size_nm"], 50.0)
+
+    def test_bar_of_a_very_upright_and_of_a_wide_low_picture(self):
+        """Known issue 317: the bar was 25 rows thick and 20 pixels long; the label of 2048 x 590 pixels was 7 rows high."""
+        def drawn(rows, cols):                             # (rows of the bar, columns of the bar, rows of the label)
+            img, facts = png.render_valid(np.full((rows, cols), 100, np.uint8), None, None, 10.0, 2048)
+            self.assertTrue(facts["drawn"], facts["reason"])
+            ys, xs = np.nonzero(img == 255)
+            whole = [y for y in np.unique(ys) if (img[y] == 255).sum() == facts["bar_px"] and np.ptp(xs[ys == y]) + 1 == facts["bar_px"]]
+            thick = next(n for n in range(1, len(whole) + 1) if whole[-1] - n not in whole)
+            return thick, facts["bar_px"], int(whole[-1] - thick - ys.min() + 1)
+        thick, long, _label = drawn(2048, 80)
+        self.assertLess(thick, long)
+        self.assertEqual(thick, 2)
+        self.assertGreaterEqual(drawn(590, 2048)[2], 14)
+        self.assertEqual(drawn(700, 1280)[0], 8)           # an ordinary picture: as before
 
     def test_render_valid_keeps_stored_grey_levels(self):
         # 8- and 16-bit regions keep their values and bit depth: no display stretch (since 1.2.0)

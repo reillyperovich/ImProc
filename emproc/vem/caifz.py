@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
 """
-emproc.vem.caifz -- open-source reader for the Dragonfly session container (.ORSSession / .ORSObject).
+emproc.vem.caifz -- open-source reader for the Dragonfly session containers (.ORSSession / .ORSObject).
 
 Purpose
     Read a Dragonfly session without Dragonfly:
@@ -11,7 +11,7 @@ Purpose
       * read_caifz_record()        decode one record to bytes
       * caifz_record_slots(), caifz_objects(), caifz_object_geometry()
                                    which record belongs to which XML element / object
-      * read_caifz_channel()       image channel -> (z, y, x) uint8
+      * read_caifz_channel()       image channel -> (z, y, x) uint8, uint16 or float32
       * read_caifz_roi_runs()      ROI -> run table (begin, end)
       * read_caifz_multiroi_runs() multi-ROI -> run table (begin, end, label)
       * read_caifz_label_names()   multi-ROI class names
@@ -35,6 +35,11 @@ File layout
     bytes 20-..  XML index (object tree, titles, geometry), NUL-padded to the stored length
     then         binary records, back to back, to the last byte of the file
 
+    Older containers (Dragonfly 2021 and 2022, read since 1.5): "ORSZ" or "ORSD", then a little-endian uint64 with the byte at
+    which the XML index begins, the records, and the index up to the end of the file. The index gives the first byte of each
+    record (record_slots_by_offset). An ORSZ record is as below, with one whole frame in each segment; an ORSD record is
+    <u64 LE length> and the bytes themselves. Everything after that is the same for all three.
+
 Records
     record   = <u64 LE total_raw_len> followed by SEGMENTS until the frames inside them have
                produced total_raw_len bytes. total_raw_len == 0 means the record has no segment.
@@ -47,7 +52,7 @@ Records
     VERIFIED by index_caifz_records(): walking a file this way consumes it exactly to the last
     byte, yields as many records as the sum of all _dataRecordCount attributes in the XML, and
     every frame ends exactly at a segment end.
-    The RecordOffset / DataOffset values in the XML were all 2**64-1 (unset) in the files seen,
+    The RecordOffset / DataOffset values in the XML of CAIFZ files were all 2**64-1 (unset) in the files seen,
     so records can only be located by walking them in order.
     Two other readings were tried and are WRONG; they are recorded so nobody repeats them:
     "record = raw_len + compressed_len + one frame" and "each length-prefixed piece is a whole
@@ -99,8 +104,11 @@ CLASS_MULTIROI = "CxvLabeledMultiROI"
 
 
 # --------------------------------------------------------------------------- header and XML index
+OLDER_CONTAINERS = {b"ORSZ": "ORSZ", b"ORSD": "ORSD"}        # Dragonfly 2021 to 2022, read since 1.5; module header
+
+
 class UnsupportedSessionFormat(ValueError):
-    """The file is not a CAIFZ session container (for example an older ORSZ container)."""
+    """The file is no container of Dragonfly that is read here, or its index cannot be found."""
 
 
 def describe_magic(head: bytes) -> str:
@@ -111,20 +119,29 @@ def describe_magic(head: bytes) -> str:
 def read_caifz_index(path: str | os.PathLike) -> dict:
     """Read the header and XML object index of a session container (layout: module header).
 
-    Returns dict(version, xml_length, file_bytes, xml) with xml as str.
-    Raises UnsupportedSessionFormat (a ValueError) if the file does not start with the CAIFZ magic.
+    Returns dict(version, xml_length, file_bytes, xml, records) with xml as str; records: the first byte of the records and the
+    one after the last. version is the number in a CAIFZ header, else the name of the older container.
+    Raises UnsupportedSessionFormat (a ValueError) if the file starts with none of the known marks.
     """
     with open(path, "rb") as fh:
         head = fh.read(20)
+        older = OLDER_CONTAINERS.get(head[:4])
+        if older:
+            size, start = os.path.getsize(path), struct.unpack("<Q", head[4:12].ljust(8, b"\0"))[0]
+            fh.seek(min(start, size))
+            xml = fh.read() if start >= 12 else b""
+            if not xml.lstrip().startswith(b"<"):
+                raise UnsupportedSessionFormat(f"{path}: the header of this {older} container says that its index begins at byte {start}, and there is none "
+                                 f"(the file has {size} bytes): it is incomplete or damaged")
+            return dict(version=older, xml_length=len(xml), file_bytes=size, xml=xml.decode("utf-8", errors="replace"), records=(12, start))
         if head[:5] != b"CAIFZ":
-            kind = ("an ORSZ container (the session format of Dragonfly versions before CAIFZ), which vEmProc does "
-                    "not read" if head[:4] == b"ORSZ" else "not a Dragonfly session container that vEmProc can read")
-            raise UnsupportedSessionFormat(f"not a CAIFZ container: {path} starts with '{describe_magic(head[:5])}'; "
-                                           f"this is {kind}. See docs/emproc/vem/SESSION_FORMAT.md.")
+            raise UnsupportedSessionFormat(f"not a CAIFZ container: {path} starts with '{describe_magic(head[:5])}'; this is not a Dragonfly "
+                                           "session container that vEmProc can read (CAIFZ, ORSZ, ORSD). See docs/emproc/vem/SESSION_FORMAT.md.")
         xml_len = struct.unpack("<Q", head[12:20])[0]
         xml = fh.read(xml_len).decode("utf-8", errors="replace")
-    return dict(version=head[8:12].decode("ascii", errors="replace"), xml_length=xml_len,
-                file_bytes=os.path.getsize(path), xml=xml)
+    size = os.path.getsize(path)
+    return dict(version=head[8:12].decode("ascii", errors="replace"), xml_length=xml_len, file_bytes=size, xml=xml,
+                records=(20 + xml_len, size))
 
 
 def parse_caifz_xml(xml: str) -> ET.Element:
@@ -232,14 +249,16 @@ def index_caifz_records(path: str | os.PathLike) -> list[dict]:
         comp_bytes  compressed bytes (segment payloads only)
         segs        [(data_offset, seg_len), ...]
         frames      [(first_seg, stop_seg, content_size), ...]  (indices into segs)
+        stored      True where the bytes are not compressed (ORSD); a record is then one segment and one "frame"
+        older       True in an ORSZ or ORSD container
     Raises ValueError (or EOFError when the file ends inside a segment header) if the layout
     described in the module header is violated anywhere, or if the walk does not end exactly at
     the end of the file. A truncated file is therefore detected here.
     Runtime: scales with the number of records and segments; nothing is decompressed.
     """
     idx = read_caifz_index(path)
-    file_bytes = idx["file_bytes"]
-    pos = 20 + idx["xml_length"]
+    pos, file_bytes = idx["records"]                         # file_bytes: where the records end
+    stored = idx["version"] == "ORSD"
     records: list[dict] = []
     with open(path, "rb", buffering=1 << 20) as fh:
         while pos < file_bytes:
@@ -248,6 +267,13 @@ def index_caifz_records(path: str | os.PathLike) -> list[dict]:
             if len(head) < 8:
                 raise ValueError(f"file ends inside a record header at byte {pos}")
             total = struct.unpack("<Q", head)[0]
+            if stored:
+                if pos + 8 + total > file_bytes:
+                    raise ValueError(f"record {len(records)} at byte {pos}: {total} bytes, more than the file holds")
+                records.append(dict(offset=pos, raw_len=total, end=pos + 8 + total, comp_bytes=total, stored=True, older=True,
+                                    segs=[(pos + 8, total)] if total else [], frames=[(0, 1, total)] if total else []))
+                pos += 8 + total
+                continue
             cur = _SegmentCursor(fh, pos + 8, file_bytes)
             got, frames = 0, []
             while got < total:
@@ -260,11 +286,33 @@ def index_caifz_records(path: str | os.PathLike) -> list[dict]:
             if got != total:
                 raise ValueError(f"record {len(records)} at byte {pos}: frames give {got} bytes, header says {total}")
             records.append(dict(offset=pos, raw_len=total, end=cur.pos,
-                                comp_bytes=sum(n for _o, n in cur.segs), segs=cur.segs, frames=frames))
+                                comp_bytes=sum(n for _o, n in cur.segs), segs=cur.segs, frames=frames,
+                                older=idx["version"] in OLDER_CONTAINERS.values()))
             pos = cur.pos
     if pos != file_bytes:
-        raise ValueError(f"record walk ended at byte {pos}, file has {file_bytes}")
+        raise ValueError(f"record walk ended at byte {pos}, the records end at {file_bytes}")
     return records
+
+
+def _frames(path: str | os.PathLike, rec: dict):
+    """The decoded frames of one record, in order."""
+    if not rec["frames"]:
+        return
+    if not rec.get("stored"):
+        import zstandard
+        dctx = zstandard.ZstdDecompressor()
+    with open(path, "rb") as fh:
+        for first_seg, stop_seg, content in rec["frames"]:
+            parts = []
+            for off, n in rec["segs"][first_seg:stop_seg]:
+                fh.seek(off)
+                parts.append(fh.read(n))
+            data = parts[0] if len(parts) == 1 else b"".join(parts)
+            if not rec.get("stored"):
+                data = dctx.decompress(data)
+            if len(data) != content:
+                raise ValueError(f"frame decoded to {len(data)} bytes, declared {content}")
+            yield data
 
 
 def read_caifz_record(path: str | os.PathLike, rec: dict) -> bytes:
@@ -273,24 +321,9 @@ def read_caifz_record(path: str | os.PathLike, rec: dict) -> bytes:
     Each frame is decompressed in one call from its exact compressed extent, so the cost is
     linear in the record size. (Feeding a large frame to a streaming decompressor object and
     asking for the unused tail is far slower and must not be used.) Requires the `zstandard`
-    package, imported here so that code which never decodes records does not depend on it.
+    package, imported in _frames so that code which never decodes records does not depend on it.
     """
-    import zstandard
-
-    if rec["raw_len"] == 0:
-        return b""
-    dctx = zstandard.ZstdDecompressor()
-    outs = []
-    with open(path, "rb") as fh:
-        for first_seg, stop_seg, content in rec["frames"]:
-            parts = []
-            for off, n in rec["segs"][first_seg:stop_seg]:
-                fh.seek(off)
-                parts.append(fh.read(n))
-            data = dctx.decompress(parts[0] if len(parts) == 1 else b"".join(parts))
-            if len(data) != content:
-                raise ValueError(f"frame decoded to {len(data)} bytes, declared {content}")
-            outs.append(data)
+    outs = list(_frames(path, rec))
     out = outs[0] if len(outs) == 1 else b"".join(outs)
     if len(out) != rec["raw_len"]:
         raise ValueError(f"record decoded to {len(out)} bytes, declared {rec['raw_len']}")
@@ -325,8 +358,42 @@ def caifz_record_slots(root: ET.Element) -> list[tuple[ET.Element, ET.Element, i
     return slots
 
 
+# Elements and attributes in which an older container names the first byte of a record, and the number k of that record in its owner.
+OFFSET_NAMES = {"RecordOffset": 0, "DataOffset": 0, "RecordOffsetLL": 1,
+                **{"RecordOffset" + s: k for k, s in enumerate(("P", "L", "R", "N", "PR", "C", "FS"))}}
+
+
+def record_slots_by_offset(root: ET.Element, records: list[dict]) -> list[tuple[ET.Element, ET.Element, int]]:
+    """The same as caifz_record_slots for an ORSZ or ORSD container, whose XML gives the place of each record. Raises ValueError unless
+    every record is named exactly once and every named place is the first byte of a record."""
+    number = {r["offset"]: i for i, r in enumerate(records)}
+    slots: list = [None] * len(records)
+
+    def put(obj, owner, name, text):
+        place = int(text)
+        if place == CAIFZ_NO_OFFSET:
+            return
+        i = number.get(place)
+        if i is None or slots[i] is not None:
+            raise ValueError(f"the XML names byte {place} ({owner.tag}/{name}), where " + ("no record begins" if i is None else
+                             f"a record begins that belongs to {slots[i][1].tag} already"))
+        slots[i] = (obj, owner, OFFSET_NAMES[name])
+
+    for obj in root:
+        for el in obj.iter():
+            if el.tag in OFFSET_NAMES:
+                continue
+            for name, value in [(c.tag, c.text or "") for c in el] + list(el.attrib.items()):
+                if name in OFFSET_NAMES and value.strip():
+                    put(obj, el, name, value)
+    if None in slots:
+        raise ValueError(f"{sum(s is None for s in slots)} of {len(records)} records are named nowhere in the XML")
+    return slots
+
+
 VOXEL_SIZE_TOLERANCE = 1e-6          # largest relative difference between the two voxel sizes of one object
 VOXEL_SIZE_RANGE_NM = (1e-2, 1e5)    # 0.01 nm to 0.1 mm; a size outside is named in a warning (an image without a scale)
+BOX_TOLERANCE = 0.01                 # of a voxel: a box further from a whole number of voxels is named
 
 
 def _second_voxel_size(obj: ET.Element) -> tuple[np.ndarray, float] | None:
@@ -341,7 +408,8 @@ def _second_voxel_size(obj: ET.Element) -> tuple[np.ndarray, float] | None:
 def caifz_object_geometry(obj: ET.Element) -> dict | None:
     """Voxel grid of an object from its <orientationBox>: n = (nx, ny, nz), spacing in nm, origin in nm.
 
-    The XML stores spacing and total size in metres; n is size / spacing rounded to an integer. size_check says whether
+    The XML stores spacing and total size in metres; n is size / spacing rounded to an integer. rounded: the box is no whole
+    number of voxels, so n is a guess (since 1.5). size_check says whether
     a second value of the file confirms the spacing (ok, not_checked), z_is_slice whether the third grid axis is z, so that
     a z position is a slice number.
     Returns None if the object has no orientationBox. Raises ValueError, with the title of the object, for a voxel size
@@ -376,6 +444,7 @@ def caifz_object_geometry(obj: ET.Element) -> dict | None:
     origin = box.find("origin")
     return dict(size_check="not_checked" if second is None else "ok", z_is_slice=z_is_slice, axes=axes,
                 n=tuple(int(round(s / d)) for s, d in zip(size, spacing)),
+                rounded=max(abs(s / d - round(s / d)) for s, d in zip(size, spacing)) > BOX_TOLERANCE,
                 spacing_nm=tuple(d * 1e9 for d in spacing),
                 origin_nm=tuple(float(origin.attrib[a]) * 1e9 for a in "xyz") if origin is not None else None)
 
@@ -414,32 +483,44 @@ def _geometry_or_reason(obj: ET.Element):
 def caifz_objects(root: ET.Element, records: list[dict]) -> list[dict]:
     """Group the records by the top-level XML object that owns them.
 
-    Returns one dict per top-level object that has at least one record:
+    Returns one dict per top-level object that has at least one record (and, in an older container, per image, region and
+    label image without any):
         obj    the XML element          cls   its tag, e.g. "CxvChannel"
         guid   32 hex digits            title text of <title> (may be None)
         geom   caifz_object_geometry(obj) or None; where that raises, a stand-in that raises the same when it is used
                (geometry_error(entry) gives the reason)
+        older  True in an ORSZ or ORSD container
         rec    {(slot, k): record_number}; slot is "(self)" for the object's own record,
                otherwise the tag of the child element that owns the record
-               ("Entry:<Key>" for <Entry Key="..."> elements).
+               ("Entry:<Key>" for <Entry Key="..."> elements, "LabelScalars/<tag>" for those in LabelScalars).
     Raises ValueError if the number of records differs from the number the XML declares.
     """
     slots = caifz_record_slots(root)
+    older = not slots and bool(records)
+    if older:
+        slots = record_slots_by_offset(root, records)
     if len(slots) != len(records):
         raise ValueError(f"{len(records)} records in the file but the XML declares {len(slots)}")
     table: dict[int, dict] = {}
+    # LabelScalars (measures of the labels) and InternalScalars (names, colours) both have elements ScalarValues_<n>.
+    measures = {id(el) for obj in root for el in obj.iterfind("LabelScalars/*")}
     for i, (obj, el, k) in enumerate(slots):
         entry = table.get(id(obj))
         if entry is None:
-            entry = table[id(obj)] = dict(obj=obj, cls=obj.tag, guid=obj.attrib.get("GUID", "")[:32],
+            entry = table[id(obj)] = dict(older=older, obj=obj, cls=obj.tag, guid=obj.attrib.get("GUID", "")[:32],
                                           title=obj.findtext("title"), geom=_geometry_or_reason(obj), rec={})
         if el is obj:
             slot = "(self)"
         elif el.tag == "Entry" and "Key" in el.attrib:
             slot = "Entry:" + el.attrib["Key"]
         else:
-            slot = el.tag
+            slot = ("LabelScalars/" if id(el) in measures else "") + el.tag
         entry["rec"][(slot, k)] = i
+    if older:                                         # an object of which the file holds no data is named all the same
+        for obj in root:
+            if obj.tag in (CLASS_CHANNEL, CLASS_ROI, CLASS_MULTIROI) and id(obj) not in table:
+                table[id(obj)] = dict(older=True, obj=obj, cls=obj.tag, guid=obj.attrib.get("GUID", "")[:32], title=obj.findtext("title"),
+                                      geom=_geometry_or_reason(obj), rec={})
     return list(table.values())
 
 
@@ -469,10 +550,42 @@ def voxel_size_lines(objects: list[dict]) -> list[str]:
     if odd:
         out.append(f"WARNING: the voxel size of {len(odd)} object(s) is not between 0.01 nm and 0.1 mm; check that the "
                    f"image was loaded with its scale: {names(odd)}")
+    parts = [o for o in objects if o["geom"]["rounded"]]
+    if parts:                                     # up to 1.4.1 the number was rounded without a word (known issue 307)
+        out.append(f"WARNING: the box of {len(parts)} object(s) is no whole number of voxels, so their number of columns, rows or slices was "
+                   f"rounded, and the voxel size or the box in the file is wrong: {names(parts)}")
     if bad:
         out.append(f"WARNING: {len(bad)} object(s) have no voxel grid that can be used: " + "; ".join(bad[:10])
                    + (f"; and {len(bad) - 10} more" if len(bad) > 10 else ""))
     return out
+
+
+SAME_SIZE = 1e-3                     # voxel sizes that differ by less, as a fraction, are taken for one
+
+
+def unequal_size_notes(grids) -> list[str]:
+    """One sentence per grid (columns, rows, slices) whose objects do not all have one voxel size (known issue 370). grids: (title, n, spacing
+    in nm) of each object. In Dragonfly the scale of an image can be corrected without the regions that were drawn on it, or the reverse: each
+    object then agrees with itself, and the volumes follow the size of the object that is measured."""
+    of_grid: dict[tuple, list] = {}
+    for title, n, spacing in grids:
+        sizes = of_grid.setdefault(tuple(int(v) for v in n), [])
+        for size, titles in sizes:
+            if np.allclose(size, spacing, rtol=SAME_SIZE, atol=0):
+                titles.append(title)
+                break
+        else:
+            sizes.append((tuple(float(v) for v in spacing), [title]))
+    return [f"objects of {n[0]} x {n[1]} x {n[2]} voxels have {len(sizes)} different voxel sizes (x, y, z in nm): "
+            + "; ".join(f"{' x '.join(f'{v:.6g}' for v in size)}: " + ", ".join(repr(t) for t in titles[:5])
+                        + (f" and {len(titles) - 5} more" if len(titles) > 5 else "") for size, titles in sizes)
+            + ". If they show the same volume, only one size can be right" for n, sizes in of_grid.items() if len(sizes) > 1]
+
+
+def unequal_sizes(objects: list[dict]) -> list[str]:
+    """unequal_size_notes() of the images, regions and label images of a session, without the undo buffers."""
+    return unequal_size_notes((o["title"], o["geom"]["n"], o["geom"]["spacing_nm"]) for o in objects
+                              if o["cls"] in (CLASS_CHANNEL, CLASS_ROI, CLASS_MULTIROI) and not geometry_error(o) and o["geom"] and not is_undo_buffer(o))
 
 
 def beyond_32_bits(geom: dict) -> bool:
@@ -496,25 +609,34 @@ def is_undo_buffer(entry: dict) -> bool:
     return (entry["title"] or "").startswith(UNDO_TITLE_PREFIX)
 
 
+# <DataType> of a CxvChannel -> how its voxels are stored. 0: by the record length and the images; 2 and 6 (since 1.5): by public files.
+# 6 was compared with the source of the image: a slice of "40C filtered (20% input).ORSObject" is, bit for bit, one of 40C_filtered.mrc (32-bit
+# float; doi 10.5281/zenodo.16927937), though the object has a ValueSlope of 0.078. 2: the record holds two bytes per voxel in all 56 images seen,
+# titles of the same session say "16bit", and only the unsigned reading gives a smooth image and lies in the display window that the file stores
+# (doi 10.5281/zenodo.11658230 and 13382997).
+CHANNEL_DTYPES = {"0": "<u1", "2": "<u2", "6": "<f4"}
+
+
 def read_caifz_channel(path: str | os.PathLike, records: list[dict], entry: dict) -> np.ndarray:
     """Decode the voxel buffer of a CxvChannel to a (z, y, x) array.
 
-    Only <DataType>0</DataType> has been met and checked (unsigned 8-bit, one byte per voxel);
+    <DataType> 0 (unsigned 8-bit), 2 (unsigned 16-bit) and 6 (32-bit float) are read, see CHANNEL_DTYPES;
     any other value raises NotImplementedError because its meaning is UNKNOWN.
-    The stored bytes are returned unchanged: <ValueSlope>/<ValueOffset> are NOT applied
+    The stored values are returned unchanged: <ValueSlope>/<ValueOffset> are NOT applied
     (whether Dragonfly applies them on export is NOT VERIFIED).
-    Raises ValueError if the record length differs from nx*ny*nz.
+    Raises ValueError if the record length is not that of nx*ny*nz voxels.
     """
     obj = entry["obj"]
-    if obj.findtext("DataType") != "0":
+    if obj.findtext("DataType") not in CHANNEL_DTYPES:
         raise NotImplementedError(f"CxvChannel DataType {obj.findtext('DataType')!r}: layout unknown")
+    dtype = np.dtype(CHANNEL_DTYPES[obj.findtext("DataType")])
     if obj.findtext("TSize") not in (None, "1"):
         raise NotImplementedError("time series channels (TSize > 1) are not handled")
     nx, ny, nz = entry["geom"]["n"]
     rec = records[entry["rec"][("(self)", 0)]]
-    if rec["raw_len"] != nx * ny * nz:
-        raise ValueError(f"channel record holds {rec['raw_len']} bytes, grid needs {nx * ny * nz}")
-    return np.frombuffer(read_caifz_record(path, rec), dtype=np.uint8).reshape(nz, ny, nx)
+    if rec["raw_len"] != nx * ny * nz * dtype.itemsize:
+        raise ValueError(f"channel record holds {rec['raw_len']} bytes, grid needs {nx * ny * nz * dtype.itemsize}")
+    return np.frombuffer(read_caifz_record(path, rec), dtype=dtype).reshape(nz, ny, nx)
 
 
 def read_caifz_roi_runs(path: str | os.PathLike, records: list[dict], entry: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -539,6 +661,10 @@ def read_caifz_roi_runs(path: str | os.PathLike, records: list[dict], entry: dic
     """
     nx, ny, nz = entry["geom"]["n"]
     own = sorted(k for slot, k in entry["rec"] if slot == "(self)")
+    if not own and entry.get("older") and not any(entry["obj"].find(n) is not None for n in ("RecordOffset", "RecordOffsetLL")):
+        # An older container writes nothing for an empty region (the state before its first edit, for example). No data can be
+        # overlooked by this: record_slots_by_offset has made sure that every record of the file has its owner.
+        return np.zeros(0, np.int64), np.zeros(0, np.int64)
     if own != ([0] if entry["obj"].find("RecordOffsetLL") is None else [0, 1]):
         raise ValueError(f"ROI {entry['title']!r} has {len(own)} record(s) of its own: layout unknown")
     parts = []
@@ -573,6 +699,24 @@ def _u32(path, records, entry, slot, k=0) -> np.ndarray:
     return np.frombuffer(read_caifz_record(path, records[entry["rec"][(slot, k)]]), dtype="<u4").astype(np.int64)
 
 
+def _long_runs(path, records, entry, begin: np.ndarray, end: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Run limits of the live nodes with those of the records LLBeginInt and LLEndInt put in (see read_caifz_multiroi_runs)."""
+    far = begin >= 2 ** 31
+    if not np.array_equal(far, end >= 2 ** 31) or not np.array_equal(begin[far], end[far]):
+        raise ValueError("multi-ROI runs beyond voxel 2^31 do not name one place in LLBeginInt and LLEndInt")
+    if not far.any():
+        return begin, end
+    if any((s, 0) not in entry["rec"] for s in ("LLBeginInt", "LLEndInt")):
+        raise ValueError("multi-ROI runs beyond voxel 2^31 name places in LLBeginInt and LLEndInt, which hold no record")
+    long_begin, long_end = (np.frombuffer(read_caifz_record(path, records[entry["rec"][(s, 0)]]), dtype="<u8") for s in ("LLBeginInt", "LLEndInt"))
+    place = 2 ** 32 - begin[far]
+    if long_begin.size != long_end.size or place.max() >= long_begin.size or max(long_begin.max(), long_end.max()) >= 2 ** 63:
+        raise ValueError("multi-ROI runs beyond voxel 2^31 name places that LLBeginInt and LLEndInt do not have")
+    begin, end = begin.copy(), end.copy()
+    begin[far], end[far] = long_begin[place].astype(np.int64), long_end[place].astype(np.int64)
+    return begin, end
+
+
 def read_caifz_multiroi_runs(path: str | os.PathLike, records: list[dict],
                              entry: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Decode a CxvLabeledMultiROI to its runs: (begin, end, label), sorted by begin.
@@ -587,18 +731,17 @@ def read_caifz_multiroi_runs(path: str | os.PathLike, records: list[dict],
     nodes are those reachable through left/right from <LabelData><TreeData Root="...">.
     Node 0 is a header and is never live; parent[0] is NOT the root (that reading was tried and
     reaches almost nothing). The meaning of TreeData 5 and 6 is UNKNOWN in detail; neither is
-    used. On a grid of more than 2**32 voxels Dragonfly writes the run limits a second time (LLBeginInt, LLEndInt);
-    their layout is not known, so such a multi-ROI is refused (since 1.4.1; 1.4.0 stopped at a check or, where every
-    voxel lies above the limit, could have named wrong slices).
+    used.
+    A run that reaches voxel 2**31 or beyond lies in two more records, LLBeginInt and LLEndInt (uint64 each, since 1.5): BeginInt and
+    EndInt of its node then hold, as a negative signed 32-bit number, minus the place of the run in these records; place 0 is
+    never used. Refused in 1.4.1, where 1.4.0 stopped at a check or, on a grid of more than 2**32 voxels, could name wrong slices.
+    VERIFIED on three label images of a public session (doi 10.5281/zenodo.13382997), see docs/emproc/vem/SESSION_FORMAT.md, section 7.
     Checked on every call (ValueError otherwise):
         parent[Root] == 0; nodes reached == IntervalCount; begin-sorted live nodes follow the
         `next` chain; live runs do not overlap; no live label is 0; inside the grid; and the
         run lengths sum to the object's TotalLabelSize attribute (Dragonfly's own voxel count).
     """
     obj = entry["obj"]
-    if beyond_32_bits(entry["geom"]) and obj.find("LabelData/LLBeginInt") is not None and int(obj.attrib["TotalLabelSize"]):
-        raise ValueError(f"multi-ROI {entry['title']!r} lies on a grid of more than 2^32 voxels: its run limits are in LLBeginInt "
-                         "and LLEndInt, and the layout of these records is not known")
     tree = obj.find("LabelData/TreeData")
     root_id, n_intervals = int(tree.attrib["Root"]), int(tree.attrib["IntervalCount"])
     total = int(obj.attrib["TotalLabelSize"])
@@ -626,8 +769,13 @@ def read_caifz_multiroi_runs(path: str | os.PathLike, records: list[dict],
     if int(np.count_nonzero(live)) != reached or reached != n_intervals:
         raise ValueError(f"multi-ROI tree reaches {np.count_nonzero(live)} nodes, XML IntervalCount is {n_intervals}")
     nodes = np.nonzero(live)[0]
-    nodes = nodes[np.argsort(begin[nodes], kind="stable")]
-    b, e, lab = begin[nodes], end[nodes], label[nodes]
+    if obj.find("LabelData/LLBeginInt") is not None:
+        begin, end = _long_runs(path, records, entry, begin[nodes], end[nodes])
+    else:
+        begin, end = begin[nodes], end[nodes]
+    order = np.argsort(begin, kind="stable")
+    nodes, b, e = nodes[order], begin[order], end[order]
+    lab = label[nodes]
     nx, ny, nz = entry["geom"]["n"]
     if (np.any(e < b) or np.any(b[1:] <= e[:-1]) or e[-1] >= nx * ny * nz or np.any(lab == 0)
             or not np.array_equal(nxt[nodes][:-1], nodes[1:])):
@@ -640,39 +788,97 @@ def read_caifz_multiroi_runs(path: str | os.PathLike, records: list[dict],
 def read_caifz_label_names(path: str | os.PathLike, records: list[dict], entry: dict) -> dict[int, str]:
     """Class names of a CxvLabeledMultiROI: {label number: name}.
 
-    Read from the scalar slot "ScalarValues_2": one Zstandard frame per label, each
-    <u64 LE label number><UTF-16 BIG-endian text, NUL terminated>.
+    Read from the scalar slot "ScalarValues_2" of InternalScalars: one Zstandard frame per label, each
+    <u64 LE label number><UTF-16 BIG-endian text, NUL terminated>. In the older containers these entries follow one another
+    (an ORSZ file has the number and the text in two frames). Dragonfly 2021 wrote "InternalScalarValues_2": the texts alone,
+    from label 0 on, "" for a label without a name.
     ASSUMED (not named in the XML): slot 2 is the name slot. Evidence: it is the only
     string-typed slot (type code 9 in DataTypesScalarValues) and its content equals the class
     list stored by the Segmentation Wizard. Returns {} if the slot is absent.
     Raises ValueError when a frame decodes to another length than declared, is shorter than its
     8-byte label number, or repeats a label number (a later name would silently replace an earlier one).
     """
-    import zstandard
-
-    key = ("ScalarValues_2", 0)
-    if key not in entry["rec"]:
+    key = next((k for k in (("ScalarValues_2", 0), ("InternalScalarValues_2", 0)) if k in entry["rec"]), None)
+    if key is None:
         return {}
     rec = records[entry["rec"][key]]
     names: dict[int, str] = {}
-    dctx = zstandard.ZstdDecompressor()
-    with open(path, "rb") as fh:
-        for first_seg, stop_seg, content in rec["frames"]:
-            parts = []
-            for off, n in rec["segs"][first_seg:stop_seg]:
-                fh.seek(off)
-                parts.append(fh.read(n))
-            data = dctx.decompress(b"".join(parts))
-            if len(data) != content:
-                raise ValueError(f"label-name frame decoded to {len(data)} bytes, declared {content}")
-            if len(data) < 8:
-                raise ValueError(f"label-name frame of {len(data)} bytes is shorter than its 8-byte label number")
-            number = int.from_bytes(data[:8], "little")
-            if number in names:
-                raise ValueError(f"label number {number} occurs twice in the label-name slot "
-                                 f"({names[number]!r} and {data[8:].decode('utf-16-be', 'replace').rstrip(chr(0))!r})")
-            names[number] = data[8:].decode("utf-16-be").rstrip("\x00")
+    if key[0] == "InternalScalarValues_2":
+        texts = read_caifz_record(path, rec).decode("utf-16-be").split("\x00")
+        size = int(entry["obj"].findtext("InternalScalarValues_2/size") or 0)
+        if texts.pop() or len(texts) != size:
+            raise ValueError(f"the slot with the names of the labels holds {len(texts)} texts, the XML says {size}")
+        return {number: text for number, text in enumerate(texts) if text}
+    for data in (_name_entries(read_caifz_record(path, rec)) if rec.get("older") else _frames(path, rec)):
+        if len(data) < 8:
+            raise ValueError(f"label-name frame of {len(data)} bytes is shorter than its 8-byte label number")
+        number = int.from_bytes(data[:8], "little")
+        if number in names:
+            raise ValueError(f"label number {number} occurs twice in the label-name slot "
+                             f"({names[number]!r} and {data[8:].decode('utf-16-be', 'replace').rstrip(chr(0))!r})")
+        names[number] = data[8:].decode("utf-16-be").rstrip("\x00")
     return names
+
+
+def _name_entries(data: bytes):
+    """The entries <u64 label number><UTF-16 text, NUL> that follow one another in the name record of an older container."""
+    at = 0
+    while at < len(data):
+        stop = at + 8
+        while data[stop:stop + 2] not in (b"\0\0", b""):
+            stop += 2
+        if stop >= len(data):
+            raise ValueError(f"the names of the labels end in the middle of an entry, at byte {at} of {len(data)}")
+        yield data[at:stop + 2]
+        at = stop + 2
+
+
+def stored_label_volumes(path: str | os.PathLike, records: list[dict], entry: dict) -> np.ndarray | None:
+    """The volumes of the labels of a CxvLabeledMultiROI that the session stores in LabelScalars (measured by Dragonfly or a plugin of it), in m3 (position = label number,
+    0 unused), or None when there is no measure "volume" in cubic metres, without a slope or an offset.
+    VERIFIED on 9,297 labels of doi 10.5281/zenodo.13490759 (two label images): each equals the number of its voxels times the voxel volume."""
+    stored = entry["obj"].find("LabelScalars")
+    names = [] if stored is None else [e.attrib.get("Value", "").strip().lower() for e in stored.iterfind("DescriptionScalarValues/Entry")]
+    if names.count("volume") != 1:
+        return None
+    k = names.index("volume")
+    unit = stored.find(f"ScalarValuesDimensionUnit_{k}")
+
+    def doubles(tag):
+        slot = entry["rec"].get((f"LabelScalars/{tag}", 0))
+        return None if slot is None else np.frombuffer(read_caifz_record(path, records[slot]), "<f8")
+    if unit is None or unit.findtext("registrationKey") != "CANONICAL_DIMENSION_METER_VOLUME" or unit.attrib.get("dimensionConversionFactor") != "1":
+        return None
+    for tag, nothing in (("SlopeScalarValues", 1.0), ("OffsetScalarValues", 0.0)):
+        numbers = doubles(tag)
+        if numbers is None or len(numbers) <= k or numbers[k] != nothing:
+            return None
+    return doubles(f"ScalarValues_{k}")
+
+
+def compare_label_volumes(stored: np.ndarray, voxels: np.ndarray, spacing_nm) -> tuple[str, int, int, float]:
+    """Compare the volumes that the session stores with those of the decoded voxels. voxels: their number per label, from 0 on.
+    Returns (verdict, equal labels, labels, factor); the factor is the median of stored / decoded. Verdicts:
+        "equal"    every label has its stored volume, within 1e-6;
+        "scaled"   nine labels in ten, of at least two sizes, differ by one and the same factor: the image had another voxel size when
+                   it was measured, or the voxel size is read wrongly;
+        "changed"  anything else: the labels were changed after they had been measured, or they are read wrongly."""
+    n = max(len(stored), len(voxels))
+    a, m = np.zeros(n), np.zeros(n)
+    a[:len(stored)], m[:len(voxels)] = stored, voxels
+    m *= float(np.prod(spacing_nm)) * 1e-27
+    a, m = a[1:], m[1:]
+    used = (a != 0) | (m != 0)
+    a, m = a[used], m[used]
+    equal = int(np.count_nonzero(np.abs(a - m) <= 1e-6 * m))
+    both = (a > 0) & (m > 0)
+    ratio = a[both] / m[both]
+    factor = float(np.median(ratio)) if ratio.size else float("nan")
+    if equal == a.size:
+        return "equal", equal, int(a.size), factor
+    alike = np.abs(ratio - factor) <= 1e-6 * factor
+    scaled = abs(factor - 1) > 1e-6 and np.count_nonzero(alike) >= 0.9 * a.size and np.unique(m[both][alike]).size > 1
+    return "scaled" if scaled else "changed", equal, int(a.size), factor
 
 
 def runs_to_volume(begin: np.ndarray, end: np.ndarray, label, shape_zyx: tuple[int, int, int]) -> np.ndarray:

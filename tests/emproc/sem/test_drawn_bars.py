@@ -143,12 +143,13 @@ CASES = {
     "z_0.05_nm": zeiss(1024, 768, 0.05), "z_40_um": zeiss(1024, 768, 40000.0), "z_1025_columns": zeiss(1025, 769, 7.443),
     "h_1280": hitachi(1280, 960, 15000), "h_2560": hitachi(2560, 1920, 90000), "h_640": hitachi(640, 480, 2500),
     "h_5120": hitachi(5120, 3840, 300), "h_1280_upright": hitachi(960, 1280, 20000),
-    # the scale of the microscope is part of the image: first column and distance of its eleven strokes (fractions of the columns)
-    "h_1280_legend": hitachi(1280, 960, 1200, legend=dict()), "h_1280_legend_tall": hitachi(1280, 960, 9000, legend=dict(places=(0.585, 0.0395), tall=True)),
-    "h_2560_legend": hitachi(2560, 1920, 25, legend=dict(places=(0.624, 0.0355))), "h_2560_legend_bright": hitachi(2560, 1920, 400, legend=dict(places=(0.5822, 0.0394)), bright=True),
-    "h_1280_legend_16_bit": hitachi(1280, 960, 1500, legend=dict(), dtype=np.uint16), "h_640_legend": hitachi(640, 480, 700, legend=dict()),
+    # the scale of the microscope is part of the image: first column and distance of its eleven strokes (fractions of the columns).
+    # The magnifications make the strokes 40, 5, 2000, 100, 30, 50, 20 and 1000 um long: catalog refuses a size that gives no round length
+    "h_1280_legend": hitachi(1280, 960, 1000, legend=dict()), "h_1280_legend_tall": hitachi(1280, 960, 10033, legend=dict(places=(0.585, 0.0395), tall=True)),
+    "h_2560_legend": hitachi(2560, 1920, 22.5425, legend=dict(places=(0.624, 0.0355))), "h_2560_legend_bright": hitachi(2560, 1920, 500.38, legend=dict(places=(0.5822, 0.0394)), bright=True),
+    "h_1280_legend_16_bit": hitachi(1280, 960, 1333.5, legend=dict(), dtype=np.uint16), "h_640_legend": hitachi(640, 480, 800.1, legend=dict()),
     # the picture was a JPEG once, as some microscopes write it: its white is not even any more
-    "h_1280_legend_jpeg": hitachi(1280, 960, 1800, legend=dict(), jpeg=90), "h_2560_legend_jpeg": hitachi(2560, 1920, 60, legend=dict(places=(0.585, 0.0395), tall=True), jpeg=90),
+    "h_1280_legend_jpeg": hitachi(1280, 960, 2000.25, legend=dict(), jpeg=90), "h_2560_legend_jpeg": hitachi(2560, 1920, 50.165, legend=dict(places=(0.585, 0.0395), tall=True), jpeg=90),
     "z_1024_eleven_lines": zeiss(1024, 768, 7.1, lines=True),                  # Zeiss draws no such scale: lines of the specimen
 }
 

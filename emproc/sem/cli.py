@@ -41,6 +41,7 @@ import sys
 import time
 import traceback
 
+from emproc.outputs import begin, finish
 from emproc.sem import __version__
 from emproc.sem.config import ConfigError, load_config
 from emproc.sem.steps import STEP_ORDER, StepInputError, load_step
@@ -120,7 +121,11 @@ def main(argv: list[str] | None = None) -> int:
         t0 = time.time()
         old_tables, ended_with = False, ""
         try:
+            if name != "catalog":                  # catalog writes its own mark, after its inputs are checked
+                begin(cfg.work_dir / name, name)   # stays when the step is stopped by an error (since 1.5)
             code = load_step(name).run(cfg)
+            if name != "catalog":
+                finish(cfg.work_dir / name, name)
         except StepInputError as err:              # a table is missing or of an earlier version: one sentence
             print(f"error: {err}", file=sys.stderr)
             code, ended_with = 1, str(err)
@@ -136,12 +141,13 @@ def main(argv: list[str] | None = None) -> int:
         if old_tables:                             # a new picture with the scale bar of the earlier run (up to 1.4.0)
             print("catalog did not finish (reason above): its tables in catalog/ can be missing, cut short or those of an earlier run. No later "
                   "step runs without them, because it could take the pixel sizes of an earlier run. If a table is open in another program, for "
-                  "example Excel, close it there; then run the same steps again, with catalog. Do not run a later step alone "
-                  "before that: it takes these tables as they are.")
+                  "example Excel, close it there; then run the same steps again, with catalog. A later step that is run alone "
+                  "stops until then.")
             results += [(s, "NOT RUN") for s in steps if s != name]
             break
     print("\nsummary: " + ", ".join(f"{n} {r}" for n, r in results))
-    manifests = _prov.write_run_manifests(prov_roots, prov_before, "sem", ",".join(steps))
+    manifests = _prov.write_run_manifests(prov_roots, prov_before, "sem", ",".join(steps),
+                                          status={cfg.work_dir: dict(results)})
     if manifests.failed:                           # since 1.2.0: a run without its manifest is not a complete run
         print(f"FAILED: {len(manifests.failed)} run manifest(s) not written (reason above); exit code 1")
         return 1

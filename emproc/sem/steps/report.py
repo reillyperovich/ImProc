@@ -34,6 +34,7 @@ import platform
 import sys
 from pathlib import Path
 
+from emproc.outputs import unfinished
 from emproc.sem import __version__
 from emproc.sem.config import REPO_ROOT
 from emproc.sem.fields import split_basis
@@ -47,6 +48,7 @@ ACQ_COLUMNS = ["id", "vendor", "source_index", "folder", "file", "instrument", "
                "frame_averaging", "noise_reduction_mode", "magnification", "pixel_size_x_nm", "field_width_um",
                "calibration_check", "calibration_decision", "databar_present", "twin_of", "duplicate_of", "catalog_status",
                "conversion_status"]
+
 
 
 def _g(v: float) -> str:
@@ -153,12 +155,16 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     when += dates_missing(rows)
     frames = sorted({f"{r['cols']} x {r['rows']}" for r in rows if r["rows"]})
     n_bar = sum(1 for r in rows if r["databar_present"] == "true")
-    n_fw, n_acc, n_ref, n_side = (sum(1 for r in rows if r.get("calibration_decision") == d) for d in
-                                  ("field_width", "pixel_size_accepted", "refused_mismatch", "refused_sidecars"))
+    n_fw, n_acc, n_ref, n_side, n_scale = (sum(1 for r in rows if r.get("calibration_decision") == d) for d in
+                                  ("field_width", "pixel_size_accepted", "refused_mismatch", "refused_sidecars",
+                                   "refused_drawn_scale"))
+    n_acc_scale = sum(1 for r in rows if r.get("calibration_decision") == "pixel_size_accepted" and r.get("calibration_check") == "scale_mismatch")
+    n_acc -= n_acc_scale
     n_unc = sum(1 for r in rows if r.get("pixel_size_x_nm") and r.get("calibration_check") == "not_checked")
     n_ion = sum(1 for r in rows if split_basis(r)[1])           # also one whose size was refused
     decel = [r for r in rows if r["landing_energy_kv"]]
-    tilted = [r for r in rows if abs(num(r.get("stage_tilt_deg")) or 0.0) >= 1.0 and r.get("pixel_size_x_nm")]
+    tilts = [{"tilt": abs(num(r.get("stage_tilt_deg")) or 0.0)} for r in rows if r.get("pixel_size_x_nm")]      # the direction does not matter
+    tilted = [t for t in tilts if t["tilt"] >= 1.0]
     gas = [r for r in rows if in_gas(r)]
     n_converted = sum(r["id"] in done["convert"] for r in rows)
     without_bar = " and ".join(what for step, what in (("render", "the rendered valid region"),
@@ -192,11 +198,15 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
             if n_ref else "")
          + (f" For {n_side} micrograph{'s' if n_side != 1 else ''} the sidecars of copies of the image stated different sizes; no "
             "pixel size was used and no scale bar drawn." if n_side else "")
+         + (f" For {n_scale} micrograph{'s' if n_scale != 1 else ''} the scale that the microscope had drawn into the picture contradicted the "
+            "pixel size; none was used and no scale bar drawn." if n_scale else "")
+         + (f" For {n_acc_scale} micrograph{'s' if n_acc_scale != 1 else ''} the scale drawn by the microscope contradicted the pixel size, which was used as stated in the "
+            "configuration." if n_acc_scale else "")
          + (f" For {n_unc} micrograph{'s' if n_unc != 1 else ''} nothing in the files confirmed the pixel size, "
             "which was used all the same." if n_unc else "")
          + (f" {n_ion} micrograph{'s were' if n_ion != 1 else ' was'} recorded with the ion beam according to the header, and it is not "
             "known whether the pixel size of the header holds for such an image." if n_ion else "")
-         + (f" The stage was tilted by {num_range(tilted, 'stage_tilt_deg', 'degrees')} for {len(tilted)} micrograph{'s' if len(tilted) != 1 else ''}; one pixel size "
+         + (f" The stage was tilted by {num_range(tilted, 'tilt', 'degrees')} for {len(tilted)} micrograph{'s' if len(tilted) != 1 else ''}; one pixel size "
             "is used for X and Y, so that lengths along a surface that was tilted with the stage are up to 1/cos(tilt) times as long as they measure in the image, unless "
             "the microscope corrected the tilt." if tilted else ""),
          (f"A burned-in information bar was detected in {n_bar} micrograph{'s' if n_bar != 1 else ''}"
@@ -263,7 +273,11 @@ def run(cfg) -> int:
     disp = optional_table(cfg, "render", "display_ranges.csv")
     qual = optional_table(cfg, "analyse", "image_quality.csv")
     conv_by = {c["id"]: c for c in conv or []}
-    tables["report"] = stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"))
+    stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"))
+    cut = [s for s in ("convert", "render", "analyse") if unfinished(cfg.work_dir / s, s)]     # since 1.5; without catalog there is no report
+    said = {s for s, why in getattr(cfg, "failed_steps", []) if why}              # of this run: named below with the error
+    tables["report"] = stale + [{"severity": "warning", "id": "", "file": s, "message": f"the last run of the step {s} did not finish: its tables and "
+                          "files can be missing, cut short or of an earlier run. Run it again"} for s in cut if s not in said]
     out_dir = cfg.out_dir("report")
 
     acq = []
@@ -299,11 +313,14 @@ def run(cfg) -> int:
          f"{count(micro, lambda r: r.get('calibration_decision') == 'refused_sidecars')} |",
          f"| of these, pixel size taken from the field width | {count(micro, lambda r: r.get('calibration_decision') == 'field_width')} |",
          f"| of these, header pixel size accepted by configuration | {count(micro, lambda r: r.get('calibration_decision') == 'pixel_size_accepted')} |",
+         "| the scale that the microscope drew into the picture contradicts the pixel size (no pixel size used, no scale bar) | "
+         f"{count(micro, lambda r: r.get('calibration_decision') == 'refused_drawn_scale')} |",
          f"| micrographs that failed in catalog | {count(micro, lambda r: r['status'] != 'ok')} |", ""]
     for step, rows, what in (("convert", conv, "converted and verified"), ("render", disp, "rendered"),
                              ("analyse", qual, "analysed")):
         L.append(f"- {step}: " + ("not run" if rows is None else
-                                  f"{count(rows, lambda r: r['status'] == 'ok')} of {len(rows)} {what}"))
+                                  f"{count(rows, lambda r: r['status'] == 'ok')} of {len(rows)} {what}")
+                 + (" (the last run did not finish, so this can be of an earlier one)" if step in cut else ""))
     L += ["", "## Conversion log", ""]
     if conv is None:
         L.append("convert was not run.")
@@ -368,6 +385,6 @@ def run(cfg) -> int:
             "on_calibration_mismatch": cfg.get("catalog", "on_calibration_mismatch")}
     (out_dir / "run_info.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"report: {len(micro)} micrographs, {len(groups)} folder paragraph(s)")
-    for r in stale:
+    for r in tables["report"]:
         print(f"report: error: {r['file'] or r['id']}: {r['message']}")
     return 1 if stale else 0

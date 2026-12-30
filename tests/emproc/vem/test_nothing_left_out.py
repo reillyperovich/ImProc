@@ -30,6 +30,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
@@ -362,6 +363,49 @@ class SessionRead(Base):
     def checks(self) -> pd.DataFrame:
         return self.table("session_read/reader_validation_t.csv")
 
+    def test_images_of_16_bit_and_float_are_read_and_exported(self):
+        """Known issue 323: only 8-bit images were read, and a session with another one failed."""
+        region = np.zeros((6, 60, 90), bool)
+        region[1:5, 8:25, 50:80] = True
+        img = image_of(region).astype(np.float64)
+        wide = np.round(img * 257).astype("<u2")                              # above 32767: a signed reading would show it
+        real = (img * 0.37 - 40.5).astype("<f4")
+        holes = real.copy()
+        holes[0, 0, 0] = np.nan                                               # a voxel without a value is kept, and is no failure
+        self.assertGreater(wide.max(), 32767)
+        s = self.session(channels=[("wide", wide), ("real", real), ("holes", holes)], rois=[("r", region)])
+        code, text = self.step("session_read", s, export_titles=["wide", "real", "holes"])
+        self.assertEqual(code, 0, text)
+        folder = self.work / "session_read" / "export_t"
+        for row in pd.read_csv(folder / "export_manifest.csv").itertuples():
+            want = dict(wide=wide, real=real, holes=holes)[row.title]
+            got = tifffile.imread(folder / row.output_file)
+            self.assertEqual((got.dtype, got.shape, got.tobytes()), (want.dtype, want.shape, want.tobytes()), row.title)
+            self.assertEqual((row.dragonfly_data_type, row.value_slope, row.value_offset), (2 if row.title == "wide" else 6, 1, 0))
+
+    def test_a_float_export_is_compared_value_by_value(self):
+        """A voxel without a value (NaN) in both is no difference, and small float values are not equal "within 0.5"."""
+        from emproc.vem.steps import export_compare
+        stored = (np.random.default_rng(5).random((3, 4, 5)) / 100).astype("<f4")
+        entry = dict(obj=ET.fromstring("<CxvChannel><ValueSlope>0.5</ValueSlope><ValueOffset>0</ValueOffset></CxvChannel>"))
+        self.assertIn("ValueSlope (0.5)", export_compare.diagnose("channel", stored * np.float32(0.5), stored, entry))
+        self.assertEqual(export_compare.diagnose("channel", stored + np.float32(0.01), stored, entry), "unexplained")
+        whole = np.arange(60, dtype="<u2").reshape(3, 4, 5)
+        self.assertIn("within 0.5", export_compare.diagnose("channel", np.round(whole * 0.5).astype("<u2"), whole, entry))
+
+        region = np.zeros((6, 60, 90), bool)
+        region[1:5, 8:25, 50:80] = True
+        image = image_of(region).astype("<f4")
+        image[0, 0, 0] = np.nan
+        s = self.session(channels=[("holes", image)], rois=[("r", region)])
+        self.assertEqual(self.step("session_read", s, export_titles=["holes"])[0], 0)
+        folder = self.work / "session_read" / "export_t"
+        synth.as_dragonfly(folder)
+        cfg = Config({"session": {"path": s, "tag": "t"}, "work_dir": str(self.work), "export_compare": {"export_dir": str(folder)}})
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = load_step("export_compare").run(cfg)
+        self.assertEqual(code, 0, out.getvalue())
+
     def test_a_control_that_cannot_be_made_is_named(self):
         square = np.zeros((10, 48, 48), bool)
         square[2:6, 5:15, 8:40] = True
@@ -372,6 +416,50 @@ class SessionRead(Base):
                 self.assertEqual(code, 0)                                    # nothing is wrong, and that is said to be untested
                 self.assertGreaterEqual((self.checks().kind == "not applicable").sum(), 2)
                 self.assertIn("WARNING: no layout control could be made on this session", text)
+
+    @staticmethod
+    def stored_exchanged(a):
+        """The same bytes as from a file in which y runs fastest: the shape is kept, the order is wrong."""
+        return np.ascontiguousarray(a.transpose(0, 2, 1)).reshape(a.shape)
+
+    def test_what_only_chance_decides_fails_nothing(self):
+        """Known issue 187: up to 1.4.1 a right session failed when the swapped order was better by the last digit: with an image nearly
+        as high as wide, with a region without contrast, or with plain noise. The seeds are such that it is better in every case."""
+        rng, seen = np.random.default_rng(3), {"channel": 0, "ROI": 0, "multi-ROI": 0}
+        nz, ny, nx = shape = (6, 60, 90)
+        region = np.zeros(shape, bool)
+        region[1:5, 8:25, 50:80] = True
+        noise = [np.clip(rng.normal(120, 20, shape), 1, 255).astype(np.uint8) for _ in range(8)]
+        waves = [np.clip(120 + 50 * np.sin((np.arange(91) + p) / 9.0) + rng.normal(0, 4, (6, 90, 91)), 1, 255).astype(np.uint8) for p in range(4)]
+        for i, img in enumerate(noise + waves):
+            with self.subTest(i=i, shape=img.shape):
+                mask = region if img.shape == shape else np.zeros(img.shape, bool)
+                s = self.session(channels=[("img", img)], rois=[("r", mask)] if mask.any() else [],
+                                 multis=[("seg", mask.astype("u1") + 1, {1: "out", 2: "in"})])
+                code, text = self.step("session_read", s)
+                self.assertEqual(code, 0, text)
+                for c in self.checks().itertuples():
+                    if "by more than chance" in str(c.note):
+                        self.assertEqual((c.kind, c.passed), ("not applicable", True))
+                        seen[c.check.split(" ")[0]] += 1
+        self.assertTrue(all(seen.values()), seen)                             # each control was in this place at least once
+
+    def test_a_wrong_order_is_still_found_in_a_noisy_image(self):
+        """The limits of chance must hide no exchanged order: a faint region in strong noise, and an image 90 x 100 pixels."""
+        z, y, x = np.ogrid[:12, :90, :100]
+        for name, contrast, sd, scale in (("faint", 14, 40, 6.0), ("nearly square", 40, 10, 6.0), ("clear", 60, 10, 6.0)):
+            with self.subTest(name):
+                region = np.zeros((12, 90, 100), bool)
+                region[2:10, 10:35, 20:70] = True
+                noise = np.random.default_rng(8).normal(0, sd, region.shape)
+                noise[:, 1:] = (noise[:, 1:] + noise[:, :-1]) / 1.4
+                noise[..., 1:] = (noise[..., 1:] + noise[..., :-1]) / 1.4          # neighbours are alike, as in every real image
+                img = np.clip(120 + contrast * region + noise, 1, 255).astype(np.uint8)
+                self.assertEqual(self.step("session_read", self.session(channels=[("img", img)], rois=[("r", region)]))[0], 0)
+                code, text = self.step("session_read", self.session(channels=[("img", self.stored_exchanged(img))], rois=[("r", region)]))
+                self.assertEqual(code, 1, text)
+                failed = [c.check.split(" ")[0] for c in self.checks().itertuples() if not c.passed]
+                self.assertIn("channel", failed, text)
 
     def test_a_bright_region_in_the_middle_decides_nothing_and_fails_nothing(self):
         """A region in the middle of the volume lies partly on itself when x and y are exchanged: up to 1.4.0 right sessions failed."""

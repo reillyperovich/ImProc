@@ -29,6 +29,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -261,6 +262,24 @@ class MacroStandInTests(unittest.TestCase):
         self.assertEqual(rows[self.scene["undo_title"]]["status"], "skipped (not representable)")
         self.assertEqual(rows["class_b ROI"]["status"], "skipped (file exists)")      # safe to re-run
         self.assertEqual(rows["image 1"]["status"], "exported")
+
+    def test_a_file_that_was_cut_short_is_not_left_for_the_next_run(self):
+        """Up to 1.4.1 the part of the file stayed under the final name, and the next run left it as it was: "skipped (file exists)"."""
+        real = tifffile.imwrite
+
+        def full(path, array, **options):
+            Path(path).write_bytes(b"II*\0 a part of a file")
+            raise OSError(28, "No space left on device")
+        with mock.patch.object(tifffile, "imwrite", full):
+            _mod, rows = self._run()
+        self.assertEqual(rows["image 1"]["status"], "ERROR")
+        self.assertIn("No space left", rows["image 1"]["error"])
+        self.assertEqual(sorted(p.suffix for p in self.out.iterdir()), [".csv", ".txt"])
+        self.assertIs(tifffile.imwrite, real)
+        _mod, rows = self._run()
+        self.assertEqual(rows["image 1"]["status"], "exported")
+        np.testing.assert_array_equal(tifffile.imread(self.out / rows["image 1"]["output_file"]), self.scene["image"])
+        self.assertEqual({p.suffix for p in self.out.iterdir()}, {".csv", ".txt", ".tif"})
 
     def test_error_is_recorded_not_fatal(self):
         bad = _ROI("bad shape", "CxvVolume_ROI", np.zeros((2, 3, 4), np.uint8))
