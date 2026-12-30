@@ -232,10 +232,10 @@ _FALSE = {"off", "no", "false", "aus", "nein", "non"}
 
 
 def _seconds(text: str | None) -> float | None:
-    """A time of SmartSEM ("23.65 ms", "36.4 Secs", "1.2  Mins") in seconds, or None."""
+    """A time of SmartSEM ("23.65 ms", "36.4 Secs", "1.2  Mins", German "19.7 Sek.") in seconds, or None."""
     number, unit = split_value(text or "")
-    factor = {"ns": 1e-9, "µs": 1e-6, "us": 1e-6, "ms": 1e-3, "s": 1.0, "sec": 1.0, "secs": 1.0, "min": 60.0, "mins": 60.0,
-              "hr": 3600.0, "hrs": 3600.0, "hour": 3600.0, "hours": 3600.0}.get((unit or "").strip().lower())
+    factor = {"ns": 1e-9, "µs": 1e-6, "us": 1e-6, "ms": 1e-3, "s": 1.0, "sec": 1.0, "secs": 1.0, "sek": 1.0, "min": 60.0, "mins": 60.0,
+              "hr": 3600.0, "hrs": 3600.0, "hour": 3600.0, "hours": 3600.0}.get((unit or "").strip().rstrip(".").lower())
     return float(number) * factor if number is not None and factor else None
 
 
@@ -255,6 +255,8 @@ def scan_facts(values_by_key: dict[str, str], line_count, frame_count, raster) -
     line, frame = _seconds(values_by_key.get("ap_line_time")), _seconds(values_by_key.get("ap_frame_time"))
     if line and frame and abs(line * rows * passes / frame - 1) > 0.1:         # the two readings contradict each other
         return applied, None
+    if any(values_by_key.get(k) and not t for k, t in (("ap_line_time", line), ("ap_frame_time", frame))):
+        return applied, None                                                    # a time in an unknown unit: the check was not made
     total = line * passes / cols if line else frame / (cols * rows) if frame else None
     return applied, total * 1e6 if total else None
 
