@@ -7,7 +7,7 @@ tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What 
 
 - From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 210, 220, 230 to 249 and 300 to 312) and, for SEmProc and
   vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 209, 250 to 299 and 320 to 339). These changes are not released yet.
-- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
+- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169 and 210). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167), and the image of a damaged `.czi` or `.lsm` is set aside (entry 210).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
@@ -29,21 +29,21 @@ The numbers of the entries never change.
 | 196 | SEmProc `convert`, `render`, `analyse` | [A text file that was changed is a source file that was changed](#196-semproc-a-text-file-that-was-changed-is-a-source-file-that-was-changed) | 0 → 1 for `convert` alone after such a change | | new `conversion_id` for Hitachi pictures; two new columns |
 | 197 | SEmProc `catalog`, `render` | [Pixel sizes from the unnamed values of a SmartSEM header, and scale bars of upright and wide pictures](#197-semproc-pixel-sizes-from-the-unnamed-values-of-a-smartsem-header-and-scale-bars-of-upright-and-wide-pictures) | 1 → 0 for some pictures | | a pixel size and a scale bar where there was none; another thickness or label size of the bar on upright and on wide, low pictures |
 | 198 | vEmProc `mrc`, `session-read` | [More files and a second pixel size in `mrc`; controls that only chance decides](#198-vemproc-more-files-and-a-second-pixel-size-in-mrc-controls-that-only-chance-decides) | 1 → 0 for some sessions; 0 → 1 where a file of IMOD is incomplete | | more rows, one new column |
-| 199 | vEmProc, steps that read a Dragonfly session | [Images of 16 bits and floats, and large label images](#199-vemproc-images-of-16-bits-and-floats-and-large-label-images) | 1 → 0 for sessions that could not be read in full | | three new columns in `export_manifest.csv` |
+| 199 | vEmProc, steps that read a Dragonfly session | [Images of 16 bits and floats, and large label images](#199-vemproc-images-of-16-bits-and-floats-and-large-label-images) | 1 → 0 for sessions that could not be read in full | | three columns of `export_manifest.csv` that were empty are filled |
 | 200 | Dragonfly export macro; SEmProc `report` | [Whole files from the export macro](#200-whole-files-from-the-export-macro) | | | |
 | 201 | vEmProc, steps that read a Dragonfly session | [Sessions of Dragonfly 2021 and 2022](#201-vemproc-sessions-of-dragonfly-2021-and-2022) | 1 → 0 for these sessions | | |
 | 202 | vEmProc `session-read` | [TIFFs of an earlier export are moved aside](#202-vemproc-session-read-tiffs-of-an-earlier-export-are-moved-aside) | 0 → 1 when one of them cannot be moved | what a run does not export again goes to `_superseded/` | |
 | 203 | vEmProc `session-read`, `morpho` | [Stored volumes of the labels are compared](#203-vemproc-stored-volumes-of-the-labels-are-compared) | 0 → 1 when they all differ by one factor | | new rows |
-| 204 | SEmProc `catalog`, `report` | [The model of the microscope is taken from its second entry](#204-semproc-the-model-of-the-microscope-is-taken-from-its-second-entry) | | `instrument` of some Zeiss pictures | run `catalog` and `report` again if the methods text says "instrument model not recorded" |
-| 205 | SEmProc `catalog`, `report` | [Dates of German and French microscopes are read](#205-semproc-dates-of-german-and-french-microscopes-are-read) | | `date` of some Zeiss pictures | run `catalog` and `report` again if the methods text says "date not read" |
-| 206 | SEmProc `catalog` | [No date where a Hitachi microscope writes the day first](#206-semproc-no-date-where-a-hitachi-microscope-writes-the-day-first) | | `date` of such pictures; reason `ambiguous:Date` in `missing_fields.csv` | none |
-| 207 | SEmProc `catalog`, `report` | [Beam deceleration of a Hitachi microscope is named](#207-semproc-beam-deceleration-of-a-hitachi-microscope-is-named) | | reasons in `missing_fields.csv` for `landing_energy_kv` | none |
-| 208 | SEmProc `catalog`, `report` | [Tilt compensation of a Hitachi microscope is named](#208-semproc-tilt-compensation-of-a-hitachi-microscope-is-named) | | `tilt_correction` of newer Hitachi models: `false` in the place of blank | none |
+| 204 | SEmProc `catalog`, `report` | [The model of the microscope is taken from its second entry](#204-semproc-the-model-of-the-microscope-is-taken-from-its-second-entry) | | | `instrument` of some Zeiss pictures; run `catalog` and `report` again if the methods text says "instrument model not recorded" |
+| 205 | SEmProc `catalog`, `report` | [Dates of German and French microscopes are read](#205-semproc-dates-of-german-and-french-microscopes-are-read) | | | `date` of some Zeiss pictures; run `catalog` and `report` again if the methods text says "date not read" |
+| 206 | SEmProc `catalog` | [No date where a Hitachi microscope writes the day first](#206-semproc-no-date-where-a-hitachi-microscope-writes-the-day-first) | | | `date` of such pictures; reason `ambiguous:Date` in `missing_fields.csv` |
+| 207 | SEmProc `catalog`, `report` | [Beam deceleration of a Hitachi microscope is named](#207-semproc-beam-deceleration-of-a-hitachi-microscope-is-named) | | | reasons in `missing_fields.csv` for `landing_energy_kv` |
+| 208 | SEmProc `catalog`, `report` | [Tilt compensation of a Hitachi microscope is named](#208-semproc-tilt-compensation-of-a-hitachi-microscope-is-named) | | | `tilt_correction` of newer Hitachi models: `false` in the place of blank |
 | 209 | vEmProc and SEmProc, `python -m improc verify` | [`improc verify` names steps that did not end well](#209-vemproc-improc-verify-names-steps-that-did-not-end-well) | 0 → 1 for `python -m improc verify` when a step did not end well | | a line for each such step |
 | 250 | vEmProc, steps that read a Dragonfly session | [Objects of one grid with different voxel sizes are named](#250-vemproc-objects-of-one-grid-with-different-voxel-sizes-are-named) | | | a `WARNING`, and a row in the table of checks |
 | 251 | vEmProc `mrc`, `truez` | [8-bit volumes with a minimum below 0 are read as signed](#251-vemproc-8-bit-volumes-with-a-minimum-below-0-are-read-as-signed) | | | `voxel_mode`; the noise of such a volume in `truez` |
 | 252 | SEmProc `catalog`, `report` | [micrographs taken with tilt correction are named](#252-semproc-micrographs-taken-with-tilt-correction-are-named) | | | two more columns in `micrographs.csv`; a `WARNING`; the methods text |
-| 253 | vEmProc `session-read`, `morpho` | [sessions with very many labels, and with regions only](#253-vemproc-sessions-with-very-many-labels-and-with-regions-only) | `morpho.multiroi_title` is optional | | read instead of refused; `morpho` is faster |
+| 253 | vEmProc `session-read`, `morpho` | [sessions with very many labels, and with regions only](#253-vemproc-sessions-with-very-many-labels-and-with-regions-only) | 1 → 0 for sessions with such labels; 2 → 0 without `morpho.multiroi_title` | | read instead of refused; `morpho.multiroi_title` is optional; `morpho` is faster |
 | 254 | vEmProc `export-compare`, `session-read`, `traced`, `truez`, `morpho` | [tables list what was not compared](#254-vemproc-tables-list-what-was-not-compared) | | | rows for what was not checked; a `WARNING` |
 | 255 | vEmProc `session-read` | [an intensity scale of an image is named](#255-vemproc-an-intensity-scale-of-an-image-is-named) | | | a `WARNING` and a row in `reader_validation_*.csv` |
 | 256 | vEmProc `truez` | [clipped slices are named](#256-vemproc-truez-slices-with-clipped-pixels-are-named) | | | column `fraction_at_254_255`; a `WARNING` |
@@ -64,22 +64,22 @@ The numbers of the entries never change.
 | 281 | vEmProc, steps that read a session | [Tables of two saves of one session are named](#281-vemproc-tables-of-two-saves-of-one-session-are-named) | 0 → 1 when the session is saved during the run | | none; a warning |
 | 282 | SEmProc, runs without `report` | [Pictures with the former pixel size are named at once](#282-semproc-pictures-with-the-former-pixel-size-are-named-at-once) | | | none; a warning |
 | 283 | SEmProc `catalog`, `render`, `analyse` | [Very large pictures need much less memory](#283-semproc-very-large-pictures-need-much-less-memory) | 1 → 0 where memory ran out | | none |
-| 284 | SEmProc `analyse` | [No stripes in a constant picture](#284-semproc-analyse-no-stripes-in-a-constant-picture) | | `stripe_index`, `stripe_hf_std`, `stripe_peak_period_rows` of pictures with constant rows | none |
-| 285 | vEmProc `morpho` | [Objects at the border and small objects are named](#285-vemproc-morpho-objects-at-the-border-and-small-objects-are-named) | | new column `touches_border` | none; warnings |
-| 286 | vEmProc `mesh`, `truez` | [More digits, and the ratio that is expected](#286-vemproc-mesh-and-truez-more-digits-and-the-ratio-that-is-expected) | | `stl_area_um2`, `stl_volume_um3`, `voxel_volume_um3`; new column `ratio_predicted` | none |
-| 287 | SEmProc `catalog`, `report` | [Averaging and time per pixel of Zeiss pictures](#287-semproc-averaging-and-time-per-pixel-of-zeiss-pictures) | | methods text; new columns `averaging_applied`, `pixel_time_us` | none |
-| 288 | SEmProc `catalog`, `report` | [A probe current of 200 nA is left blank](#288-semproc-a-probe-current-of-200-na-is-left-blank) | | `probe_current_a` | none |
-| 289 | SEmProc `catalog`, `report` | [0 kV and a scan rotation that is off are left blank](#289-semproc-0-kv-and-a-scan-rotation-that-is-off-are-left-blank) | | `accelerating_voltage_kv`, `scan_rotation_deg`, `stage_x_mm`, `stage_y_mm`, `probe_current_a` of such pictures | none |
-| 290 | SEmProc `report` | [A Hitachi stage tilt is named](#290-semproc-a-hitachi-stage-tilt-is-named) | | methods text; new column `stage_tilt_stored` | none |
-| 291 | SEmProc `catalog`, `report` | [The landing energy with tandem deceleration](#291-semproc-the-landing-energy-with-tandem-deceleration) | | `landing_energy_kv` of Zeiss pictures with tandem deceleration | none |
-| 292 | SEmProc `catalog`, `convert` | [Colours in the data bar do not refuse a picture](#292-semproc-colours-in-the-data-bar-do-not-refuse-a-picture) | 1 → 0 for a folder with such a picture | a picture that was missing; a note in `reader_notes.csv` | the same |
-| 293 | SEmProc `catalog` | [A hole of zeros in a picture file is named](#293-semproc-a-hole-of-zeros-in-a-picture-file-is-named) | | a `WARNING` in `errors.csv` | none |
-| 294 | vEmProc `mrc` | [A voxel size that is the number of voxels is named](#294-vemproc-mrc-a-voxel-size-that-is-the-number-of-voxels-is-named) | | a new text in `voxel_size_note`, and a `WARNING` | none |
-| 295 | SEmProc `catalog`, `report` | [A Zeiss probe current below 1 pA is not given](#295-semproc-a-zeiss-probe-current-below-1-pa-is-not-given) | | `probe_current_a` of such pictures is empty; methods text | the same |
-| 296 | SEmProc `catalog` | [The drawn scale is looked for in the data bar alone](#296-semproc-the-drawn-scale-is-looked-for-in-the-data-bar-alone) | | the columns `drawn_scale_...` of some Zeiss pictures | none |
-| 297 | vEmProc `session-index` | [The class table counts the objects of the file](#297-vemproc-the-class-table-counts-the-objects-of-the-file) | | `distinct_objects` in `session_index_classes.csv`; rows can be added or go | run the step again |
-| 298 | vEmProc `session-index`, `session-read` | [A file with nothing that can be read is named](#298-vemproc-a-file-with-nothing-that-can-be-read-is-named) | | one more row in `reader_validation_<tag>.csv` for such a file | none |
-| 299 | SEmProc `catalog` | [The true reason for text files of another form](#299-semproc-the-true-reason-for-text-files-of-another-form) | | `note` in `files.csv`, messages in `errors.csv` for such files | none |
+| 284 | SEmProc `analyse` | [No stripes in a constant picture](#284-semproc-analyse-no-stripes-in-a-constant-picture) | | | `stripe_index`, `stripe_hf_std`, `stripe_peak_period_rows` of pictures with constant rows |
+| 285 | vEmProc `morpho` | [Objects at the border and small objects are named](#285-vemproc-morpho-objects-at-the-border-and-small-objects-are-named) | | | new column `touches_border`; warnings |
+| 286 | vEmProc `mesh`, `truez` | [More digits, and the ratio that is expected](#286-vemproc-mesh-and-truez-more-digits-and-the-ratio-that-is-expected) | | | `stl_area_um2`, `stl_volume_um3`, `voxel_volume_um3`; new column `ratio_predicted` |
+| 287 | SEmProc `catalog`, `report` | [Averaging and time per pixel of Zeiss pictures](#287-semproc-averaging-and-time-per-pixel-of-zeiss-pictures) | | | methods text; new columns `averaging_applied`, `pixel_time_us` |
+| 288 | SEmProc `catalog`, `report` | [A probe current of 200 nA is left blank](#288-semproc-a-probe-current-of-200-na-is-left-blank) | | | `probe_current_a` |
+| 289 | SEmProc `catalog`, `report` | [0 kV and a scan rotation that is off are left blank](#289-semproc-0-kv-and-a-scan-rotation-that-is-off-are-left-blank) | | | `accelerating_voltage_kv`, `scan_rotation_deg`, `stage_x_mm`, `stage_y_mm`, `probe_current_a` of such pictures |
+| 290 | SEmProc `report` | [A Hitachi stage tilt is named](#290-semproc-a-hitachi-stage-tilt-is-named) | | | methods text; new column `stage_tilt_stored` |
+| 291 | SEmProc `catalog`, `report` | [The landing energy with tandem deceleration](#291-semproc-the-landing-energy-with-tandem-deceleration) | | | `landing_energy_kv` of Zeiss pictures with tandem deceleration |
+| 292 | SEmProc `catalog`, `convert` | [Colours in the data bar do not refuse a picture](#292-semproc-colours-in-the-data-bar-do-not-refuse-a-picture) | 1 → 0 for a folder with such a picture | | a picture that was missing; a note in `reader_notes.csv` |
+| 293 | SEmProc `catalog` | [A hole of zeros in a picture file is named](#293-semproc-a-hole-of-zeros-in-a-picture-file-is-named) | | | a `WARNING` in `errors.csv` |
+| 294 | vEmProc `mrc` | [A voxel size that is the number of voxels is named](#294-vemproc-mrc-a-voxel-size-that-is-the-number-of-voxels-is-named) | | | a new text in `voxel_size_note`, and a `WARNING` |
+| 295 | SEmProc `catalog`, `report` | [A Zeiss probe current below 1 pA is not given](#295-semproc-a-zeiss-probe-current-below-1-pa-is-not-given) | | | `probe_current_a` of such pictures is empty; methods text |
+| 296 | SEmProc `catalog` | [The drawn scale is looked for in the data bar alone](#296-semproc-the-drawn-scale-is-looked-for-in-the-data-bar-alone) | | | the columns `drawn_scale_...` of some Zeiss pictures |
+| 297 | vEmProc `session-index` | [The class table counts the objects of the file](#297-vemproc-the-class-table-counts-the-objects-of-the-file) | | | `distinct_objects` in `session_index_classes.csv`; rows can be added or go; run the step again |
+| 298 | vEmProc `session-index`, `session-read` | [A file with nothing that can be read is named](#298-vemproc-a-file-with-nothing-that-can-be-read-is-named) | | | one more row in `reader_validation_<tag>.csv` for such a file |
+| 299 | SEmProc `catalog` | [The true reason for text files of another form](#299-semproc-the-true-reason-for-text-files-of-another-form) | | | `note` in `files.csv`, messages in `errors.csv` for such files |
 | 320 | SEmProc `render`, `analyse`, `report` | [Micrographs that were not converted are named](#320-semproc-micrographs-that-were-not-converted-are-named) | 0 → 1 when the catalogue holds a micrograph that `convert` has not seen | | rows in `errors.csv` and `summary.md` |
 | 321 | SEmProc `catalog` | [Text files of equal copies that say different things are named](#321-semproc-text-files-of-equal-copies-that-say-different-things-are-named) |  | | a `WARNING`, and a row in `errors.csv` and `summary.md` |
 | 322 | SEmProc `render`, `analyse`, `report` | [A report that would describe another run is an error](#322-semproc-a-report-that-would-describe-another-run-is-an-error) | 0 → 1 for `report` in these cases | | `convert/conversion.csv` has the column `sidecar_sha256`; rows in `errors.csv` and `summary.md` |
@@ -136,7 +136,7 @@ With `catalog.on_calibration_mismatch: field_width`, a field of view that gives 
 - `PixelSize=16,60` is read as 16.60 when the picture is of a model whose field width is known and the magnification gives the same size within 5 % (known issue 312). `pixel_size_source_key` says `PixelSize (decimal comma)`. The check with the tolerance of the settings follows as for every size, so a size that is more than 0.5 % off is used with the warning `NOT CHECKED`.
 - A file whose name is not UTF-8 text (Linux) is an error if it is a picture or a text file, else a warning, and the others are read (known issue 311).
 
-**What you see.** More rows in `micrographs.csv`, the new last column `source_format` (`TIFF`, `JPEG` or `BMP`), and a note in `reader_notes.csv` for each JPEG: it is stored with loss, so its grey values are close to those of the detector and not equal to them. The OME-TIFF holds exactly what the JPEG holds, and its description says that the source is a JPEG. Pictures that 1.4.2 read are converted and drawn as before.
+**What you see.** More rows in `micrographs.csv`, the new column `source_format` (`TIFF`, `JPEG` or `BMP`), and a note in `reader_notes.csv` for each JPEG: it is stored with loss, so its grey values are close to those of the detector and not equal to them. The OME-TIFF holds exactly what the JPEG holds, and its description says that the source is a JPEG. Pictures that 1.4.2 read are converted and drawn as before.
 
 **What to do.** Run all steps again for folders with such pictures. Measure grey values (`analyse`) in the TIFF where there is one. Rename a file that is named as not UTF-8.
 
@@ -146,13 +146,13 @@ With `catalog.on_calibration_mismatch: field_width`, a field of view that gives 
 
 **What this check does not show.** An agreement is no proof. A factor between two such lengths (2, 2.5, 5, 10 and others) is not seen, and the label is not read. So an agreement never makes a size `ok`: a size that nothing else confirms stays `not_checked`, and its warning only adds what was seen. Pictures without such a scale, and those of the S-3600N, are not measured. Zeiss pictures: entry 259.
 
-**What you see.** The new last columns `drawn_scale_px`, `drawn_scale_um` and `drawn_scale_check` (`agrees`, `contradicts` or empty) in `micrographs.csv`; `calibration_check` = `scale_mismatch` and `calibration_decision` = `refused_drawn_scale` for a refused picture. Pixel sizes and scale bars of the others do not change.
+**What you see.** The new columns `drawn_scale_px`, `drawn_scale_um` and `drawn_scale_check` (`agrees`, `contradicts` or empty) in `micrographs.csv`; `calibration_check` = `scale_mismatch` and `calibration_decision` = `refused_drawn_scale` for a refused picture. Pixel sizes and scale bars of the others do not change.
 
 **What to do.** Read the label in the picture that is named, and look for its original. If the pixel size holds all the same (eleven equal lines of the specimen can look like a scale), say so for this file: `on_calibration_mismatch_of: {"folder/picture.tif": pixel_size}` in the section `catalog`. This setting is new, takes paths as in the column `relpath` or patterns, and gives single files the same choices as `on_calibration_mismatch` gives all files of a run: SmartSEM's own crops beside whole pictures, for example. `field_width` does not help against the scale in the picture.
 
 ### 196. SEmProc: a text file that was changed is a source file that was changed
 
-**What changed.** `catalog` writes the name and the SHA-256 of the text file of a Hitachi picture to `micrographs.csv` (new last columns `sidecar_file` and `sidecar_sha256`). `convert` compares the SHA-256 of the image and of the text file before it writes, where 1.4.2 compared only the pixels. `render` and `analyse` without `convert` compare both, too. The `conversion_id` of a Hitachi picture holds the SHA-256 of both files, and the description in the OME-TIFF names both.
+**What changed.** `catalog` writes the name and the SHA-256 of the text file of a Hitachi picture to `micrographs.csv` (new columns `sidecar_file` and `sidecar_sha256`). `convert` compares the SHA-256 of the image and of the text file before it writes, where 1.4.2 compared only the pixels. `render` and `analyse` without `convert` compare both, too. The `conversion_id` of a Hitachi picture holds the SHA-256 of both files, and the description in the OME-TIFF names both.
 
 **What you see.** `h.txt changed since catalog: ...` for a picture whose text file was corrected after `catalog`. Another `conversion_id` than in the OME-TIFFs of earlier versions, which change with each version anyway.
 
@@ -176,7 +176,7 @@ The thickness of the scale bar is 1.2 % of the shorter side of the picture; it w
 
 ### 199. vEmProc: images of 16 bits and floats, and large label images
 
-**What changed.** Images with unsigned 16-bit or 32-bit float voxels are read; up to 1.4.2 only 8-bit images were. The voxels are given and exported as they are stored. Dragonfly keeps a slope and an offset beside them (`ValueSlope`, `ValueOffset`); they are not applied, and `export_manifest.csv` holds them with the type in the new columns `dragonfly_data_type`, `value_slope` and `value_offset`.
+**What changed.** Images with unsigned 16-bit or 32-bit float voxels are read; up to 1.4.2 only 8-bit images were. The voxels are given and exported as they are stored. Dragonfly keeps a slope and an offset beside them (`ValueSlope`, `ValueOffset`); they are not applied, and `export_manifest.csv` holds them with the type in the columns `dragonfly_data_type`, `value_slope` and `value_offset`, which were empty.
 
 A label image (multi-ROI) with labelled voxels from number 2^31 on (2048 x 2048 from slice 513 on) is read. Up to 1.4.2 the step stopped or left it out with an error. The number of voxels must equal the number that Dragonfly stored, as before. Label images below this limit are read as before.
 
@@ -278,7 +278,7 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 
 ### 252. SEmProc: micrographs taken with tilt correction are named
 
-**What changed.** `micrographs.csv` has the columns `tilt_correction` and `tilt_correction_deg` at its end (Zeiss). When the correction was on and changes the scale in Y by more than 0.5 %, `catalog` prints a `WARNING`, `errors.csv` has a warning for the micrograph, and the methods text says so (known issue 372). The exit code stays 0. Pixel sizes, pictures and scale bars do not change; a scale bar lies along X, where the size holds.
+**What changed.** `micrographs.csv` has the new columns `tilt_correction` and `tilt_correction_deg` (Zeiss). When the correction was on and changes the scale in Y by more than 0.5 %, `catalog` prints a `WARNING`, `errors.csv` has a warning for the micrograph, and the methods text says so (known issue 372). The exit code stays 0. Pixel sizes, pictures and scale bars do not change; a scale bar lies along X, where the size holds.
 
 **What you see.** The methods text no longer adds "unless the microscope corrected the tilt" when the headers say that it did not. Headers written with a German user interface no longer leave `mixing` empty.
 
@@ -489,7 +489,7 @@ large for smooth objects; for small ones in cubic voxels it is too small: 22 % f
 table is in [`emproc/vem/WORKFLOW.md`](emproc/vem/WORKFLOW.md), under "Limits".
 
 ### 286. vEmProc `mesh` and `truez`: more digits, and the ratio that is expected
-**What changed.** `mesh` wrote the area of a surface with 3 decimals and volumes with 6, whatever the size: 0.006 um2 for a vesicle of 40 nm that has 0.00565. In `truez` only 0.707, the value for two
+**What changed.** `mesh` wrote the area of a surface with 3 decimals and volumes with 6, whatever the size: 0.006 um2 for a vesicle of 42 nm that has 0.00554. In `truez` only 0.707, the value for two
 equal halves, was named beside `ratio_half_to_pure`; the group near one half gives about 0.75 when the prediction holds.
 
 **What you see.** Nine digits in `mesh_vs_voxels.csv`, and a column `ratio_predicted` in `noise_regimes.csv`. The verdicts do not change: they always used the full values.
@@ -715,8 +715,8 @@ headers only; in 273 public headers without one the two values are equal, and no
 
 Both environments change, LmProc reads vendor files with a newer Bio-Formats, and `convert` decodes the Zeiss and Olympus formats a
 second time (entry 63). **Make new environments, and in the LmProc
-environment run `python -m lmproc.tools.get_bioformats` once** (entries 58 and 59). No setting was added, removed or renamed, so a
-configuration file of 1.4.2 is accepted as it is. An archive of an earlier version is continued: what is done and unchanged is not
+environment run `python -m lmproc.tools.get_bioformats` once** (entries 58 and 59). No setting of LmProc was added, removed or renamed; SEmProc has a new
+optional one (entry 195). A configuration file of 1.4.2 is accepted as it is, except for values that have no meaning (entries 177 and 265). An archive of an earlier version is continued: what is done and unchanged is not
 converted again.
 
 **Pictures of an existing archive change where a channel is named after an Alexa Fluor dye in its short form (AF405, AF488, AF555, AF647 and so on):** such a channel was
@@ -729,7 +729,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 58 | all | [Python 3.12](#58-python-312) | | | none; the environments have to be made again |
 | 59 | LmProc | [Bio-Formats 9.0.0, by a command of its own](#59-bio-formats-900-by-a-command-of-its-own) | 2 without it, nothing is run | | a `WARNING` for a run with another Bio-Formats |
 | 60 | LmProc `convert`, `verify` | [Imaris `.ims`: more files, more checks](#60-imaris-ims-more-files-more-checks) | 1 → 0 for files that Bio-Formats 8.0.0 could not read; 0 → 1 for planes of zeros that no second reader confirmed, for a wrong smaller level, and for a file whose image is not stored in blocks; with another Bio-Formats than 9.0.0, 8.0.0 too: 0 → 1 for a series that was not compared, 0 → 2 with `python -m lmproc verify` | | files with LZ4 are converted |
-| 61 | LmProc `catalog`, `convert` | [What Bio-Formats 9.0.0 reads differently](#61-what-bio-formats-900-reads-differently) | 1 → 0 for some `.nd2` and `.czi` | | corrected exposure times (`.czi`) and plane times (`.oir`), more metadata; in `analyse` `exposure_s` of `spectral_windows.csv` (`.czi`) and `time_s` of `t_profile.csv` (`.oir`, `.vsi`) |
+| 61 | LmProc `catalog`, `convert` | [What Bio-Formats 9.0.0 reads differently](#61-what-bio-formats-900-reads-differently) | 1 → 0 for some `.nd2` and `.czi` | | more metadata; plane times of `.vsi`, and with them `time_s` of `t_profile.csv` in `analyse`. Exposure times (`.czi`) and plane times (`.oir`) are those that 1.4.1 writes (entry 110) |
 | 62 | all | [Other versions of the packages](#62-other-versions-of-the-packages) | | | none in the images and tables; `versions` in the records names them |
 | 63 | LmProc `convert` | [Second decoders for Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif` and `.oir`](#63-second-decoders-for-zeiss-czi-and-lsm-and-olympus-oib-oif-and-oir) | 0 → 1 for a series with a wrong, missing or empty plane | the image of such a series is in `tif/_failed/` | a failed series where the image was wrong |
 | 64 | LmProc `convert`, `catalog`, `check_sources` | [Further files of a long Olympus `.oir`, and `.lsm` of 4 GiB or more: refused when cut short](#64-further-files-of-a-long-olympus-oir-and-lsm-of-4-gib-or-more-refused-when-cut-short) | 0 → 1 for such a file | no output of such a file | `REFUSED_INCOMPLETE_SOURCE` where the tables said `ok` |
@@ -769,6 +769,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 246 | LmProc `convert`, `verify` | [The planes of a cellSens `.vsi` are decoded a second time](#246-the-planes-of-a-cellsens-vsi-are-decoded-a-second-time) | 1 for a `.vsi` whose planes differ |  | `second_decoder` of a `.vsi`: `identical` in place of `not compared` |
 | 248 | LmProc `analyse` | [A setting that does nothing is named: `z_mode: per_z`](#248-a-setting-that-does-nothing-is-named-z_mode-per_z) | unchanged |  | one more line in `run.log` |
 | 249 | LmProc `convert`, `verify` | [A compressed tile with a lost part is named](#249-a-compressed-tile-with-a-lost-part-is-named) | unchanged |  | `not compared` in place of `identical` for such an image, with the reason |
+| 220 | `improc verify` | [What a check of a folder cannot see is said](#220-what-a-check-of-a-folder-cannot-see-is-said) | unchanged |  | new lines `NOTE` and `NOT CHECKED` in the output of `verify` |
 | 300 | LmProc `catalog` | [Files that are found twice are no duplicates of themselves](#300-files-that-are-found-twice-are-no-duplicates-of-themselves) | unchanged |  | fewer rows in `duplicates.csv` and `catalog_files.csv`; `same-file-through-a-link` in `duplicate_relation` |
 | 301 | LmProc | [A second run with the same `work_dir` is refused](#301-a-second-run-with-the-same-work_dir-is-refused) | 2 for the second run |  | none |
 | 302 | `lmproc.tools.check_sources` | [A link that is not followed is named](#302-a-link-that-is-not-followed-is-named) | 0 → 1 when a folder holds such a link |  | none |
@@ -853,7 +854,7 @@ install `bftools` into an environment of its own.
 
 **What you see.**
 - `ok` for files that were `unreadable` before. Of 24 public `.ims` files, the full image of 18 was converted before, and that of 23 is
-  now. In one of these the two smaller resolution levels are refused for their pixel size (known issue 64), as before.
+  now. In one of these the two smaller resolution levels get the pixel size of the full image from Bio-Formats (known issue 64); `convert` corrects it (entry 96).
 - In `verification.second_decoder` of `meta/<base>.conversion.json`: `bioformats_imaris_cache` (`switched off by ImProc`),
   `ims_resolution_level`, and for a series that fails for its planes of zeros `zero_planes_not_confirmed` with the reason. Such a
   series has the status `FAILED_VERIFICATION`, its file is in `tif/_failed/`, and the exit code is 1.
@@ -906,7 +907,7 @@ order of entry 56 (known issue 121). **For a time series from an
 `.oir`** the unit is right, but `DeltaT` and `time_s` can be too small: in one of the two time series that were tried they were half
 of the true time. Known issue 105 says where the interval is that was set. To have both right, convert these images again (`--steps
 catalog,convert --force --match "<regex>"`), then run `analyse` again. That corrects the unit of an exposure time, not a number that
-Bio-Formats takes from the settings instead of the recorded one (known issue 93, which stays open; 104 says where the recorded times
+Bio-Formats takes from the settings instead of the recorded one (known issue 93, corrected in 1.4.1; 104 says where the recorded times
 are). A program of yours that reads numbered entries from
 `meta/<base>.original_metadata.json` of a `.vsi` or an `.oir` needs a look too. Images that failed before because of known issues 25
 and 26 are converted by the next run, without `--force`. **A `.vsi` slide that an earlier version converted counts as done and keeps a black strip at its right
@@ -975,7 +976,7 @@ public `.oir` files whose heads were read, all agree with their head but one, wh
 ### 170. A source file that changes while it is converted
 
 **What changed.** `convert` looks at each source file again after the last reading of every image. When the file is not the one of which the SHA-256 goes into the record (replaced, cut, still being copied, or gone), the image that is being read and the
-images after it are not converted. Up to 1.4.1 such an image could hold pixels of two states of the file, with the status `ok` (known issue 270). A file that has only another time, with the same content, is converted as before; it is read once more for that.
+images after it are not converted. Up to 1.4.2 such an image could hold pixels of two states of the file, with the status `ok` (known issue 270). A file that has only another time, with the same content, is converted as before; it is read once more for that.
 
 **What you see.** `FAIL`, with `the source file ... changed while it was converted`, the status `FAILED_NOT_CONVERTED` and exit code 1. Images of the file that were finished before the change stay. So does an earlier output that was good, when it was made again with `--force`.
 
@@ -983,8 +984,8 @@ images after it are not converted. Up to 1.4.1 such an image could hold pixels o
 
 ### 171. No pictures beside a conversion that is not verified
 
-**What changed.** `render` makes no picture of an image whose OME-TIFF is gone or has another number of bytes than the verified file; up to 1.4.1 it drew the image from the stored projection (known issue 271). When a conversion fails and the image has no verified output any more, `convert` itself moves the pictures, figures, tables
-and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this waited for the next `render` and `analyse`. An image whose earlier output stays in use, for example because its source file is cut now, keeps its pictures.
+**What changed.** `render` makes no picture of an image whose OME-TIFF is gone or has another number of bytes than the verified file; up to 1.4.2 it drew the image from the stored projection (known issue 271). When a conversion fails and the image has no verified output any more, `convert` itself moves the pictures, figures, tables
+and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.2 this waited for the next `render` and `analyse`. An image whose earlier output stays in use, for example because its source file is cut now, keeps its pictures.
 
 **What you see.** `render ERROR ... OUTPUT_MISSING: the OME-TIFF ... is not there. Run --steps convert, then this step again`, and exit code 1. After a failed conversion, a line of `run.log` with the number of files moved. Nothing is deleted.
 
@@ -1248,8 +1249,7 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 
 **What changed.** `python -m improc verify <folder>` names the step folders of vEmProc that it found a manifest in, and the steps that the same
 runs were asked for and that are not there. A step folder that is gone takes its manifest with it, so `verify` cannot call it missing. It also names links to
-folders, which it does not follow. `tools/compare_bioformats.py` ends with exit code 2, as its documentation says, when a file or folder is not there, and when neither
-folder holds a result; before, it ended with 1 and with 0 (known issue 472).
+folders, which it does not follow (known issue 472).
 
 **What you see.** A line `NOTE: vEmProc writes one manifest into each step folder. Checked here: ...`, and `NOT CHECKED: N link(s) to folders`. The exit code of
 `verify` is as before.
@@ -1260,7 +1260,8 @@ folder holds a result; before, it ended with 1 and with 0 (known issue 472).
 
 **What changed.** A file in a source that lies in another source is listed once, and a link to a file is not called a copy (known issue 366).
 
-**What you see.** Fewer rows in `catalog_files.csv` and `duplicates.csv` when sources lie inside each other. The names of the images stay.
+**What you see.** Fewer rows in `catalog_files.csv` and `duplicates.csv` when sources lie inside each other. A file is converted once; 1.4.1 made an image
+of its own from each link, and from a file once more for each source that holds it. The names of the images stay. An image that is not made any more stays in its folder, and a `WARNING` of `convert` names it.
 
 **What to do.** When you made a list of files to delete from `duplicates.csv` of an earlier version, make it again.
 
@@ -1427,7 +1428,6 @@ Only in an archive of 1.2.0 or earlier, images can be made again one run earlier
 | 168 | LmProc `catalog` | [Copies with another pixel size are named](#168-lmproc-catalog-copies-with-another-pixel-size-are-named) | | | a new `WARNING`, and its text in `duplicate_check` |
 | 169 | LmProc `catalog`, `convert` | [Long `.oir` recordings are compared with all their files](#169-long-oir-recordings-are-compared-with-all-their-files) | | one more image, with names of its own, for a recording that was held for a copy | the whole recording is converted |
 | 210 | LmProc `convert`, `check_sources` | [A `.czi` or `.lsm` that lost bytes among its pixels is refused](#210-a-czi-or-lsm-that-lost-bytes-among-its-pixels-is-refused) | 0 → 1 for such a file | | no image is made of it, and one that an earlier version made is set aside |
-| 220 | `improc verify`; `tools/compare_bioformats.py` | [What a check of a folder cannot see is said](#220-what-a-check-of-a-folder-cannot-see-is-said) | tool: 1 → 2 for a file that is not there, 0 → 2 for two folders without a result |  | new lines `NOTE` and `NOT CHECKED` in the output of `verify` |
 
 ### 160. `lmproc.qc intensity-metrics`: one plane at a time in memory
 
@@ -1620,7 +1620,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
   2,560 x 2,560 of its own. When the file does not tell how much the image is enlarged, it has no pixel size in X and Y and no scale bar.
 - The photos of the label and of the whole slide, which a slide scanner stores in the `.czi`, have no pixel size any more. Bio-Formats gives them the
   pixel size of the scan, and their own is much larger: 15 to 268 times in the 67 public files that state it (known issue 127).
-- With Bio-Formats 9.0.0, which ImProc does not install (`LMPROC_BF_JAR` names a jar of your own), the scenes of some files got another size than the file states (known issue 126).
+- With Bio-Formats 9.0.0, which 1.4.1 and 1.4.2 do not install (`LMPROC_BF_JAR` names a jar of your own), the scenes of some files got another size than the file states (known issue 126).
   Every scene has the stated size now, with every release of Bio-Formats from 8.0.0 to 9.0.0.
 
 **What you see.** `verification.pixel_size_check` in `meta/<base>.conversion.json` and `pixel_size_check` in `conversion_log.csv` are `ok` for the images of a `.czi` that
