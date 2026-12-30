@@ -94,6 +94,8 @@ to 64.
 - LmProc `convert`: an image with planes whose data are damaged in the source file, as the second decoder of the format reads them, stays
   converted, but is not counted as one that was only not compared. The record, `run.log` and the end of the run say which planes to look at:
   Bio-Formats gives pixels for them without an error.
+- **`lmproc.qc flim-flags`: two groups of references that the permutation test could not tell apart, whatever their values, are not pooled any more** (known issue 338;
+  UPGRADING, entry 270). With the default limit this concerns three references and three. `tools/pooling_rule_power.py` shows what the test finds for 3 to 8 references.
 - `improc.provenance.embed_tiff` leaves an OME-TIFF that is cut short as it is (known issue 390). It wrote the record where the missing pixels
   belong, so that the file could be read again, with wrong pixels.
 - The template of LmProc explains every key by a comment, as its document says; five had none of their own.
