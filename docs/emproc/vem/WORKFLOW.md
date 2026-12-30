@@ -143,6 +143,8 @@ runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own
   Dragonfly export macro. Since 1.4.1 every file is read back with two readers (tifffile and Pillow) and compared with
   the decoded object voxel for voxel; a file that differs, or a title that no object has, fails the step. Where Pillow is not
   installed or does not know the pixel type, the validation table says that the file was not read with a second reader.
+  TIFFs in this folder that the run did not write again, because another object was chosen or the session was changed, are moved to its
+  `_superseded/` and named in a `WARNING` (since 1.5).
 - **`export-compare`**: compares decoded objects with an export made inside Dragonfly by
   `macros/emproc/dragonfly_export_session.py`, object by object and voxel for voxel; where they differ it tests simple
   explanations (flips, intensity scaling) and names the one that fits. Every object that is not identical is printed

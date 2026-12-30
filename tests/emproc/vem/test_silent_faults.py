@@ -4,13 +4,14 @@
 tests/emproc/vem/test_silent_faults.py -- vEmProc runs that said nothing, or "ok", although something was wrong.
 
 Purpose
-    Each test repeats one fault of 1.4.1 (known issues 305 to 309) on synthetic files:
+    Each test repeats one fault of 1.4.1 (known issues 305 to 309, and 329) on synthetic files:
     305  `mrc` and `truez` read the inventory of an earlier run after an `inventory` that did not finish;
     306  one export file that is open in another program stopped `session-read`: the manifest and the other files stayed those of
          the run before;
     307  the box of an object that is no whole number of voxels was rounded without a word;
     308  `mrc` ended ok when the inventory lists no MRC file;
-    309  nothing in the folder of a step said that the step had failed.
+    309  nothing in the folder of a step said that the step had failed;
+    329  the TIFFs of an earlier choice of objects, or of an earlier state of the session, stayed beside those of this run.
 How to run
     python -m unittest tests.emproc.vem.test_silent_faults
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -104,7 +105,7 @@ class LockedExport(Case):
         replace = os.replace
 
         def locked(source, target):                    # what Windows says when the TIFF is open in another program
-            if Path(target).name == names[1]:
+            if names[1] in (Path(target).name, Path(source).name):
                 raise PermissionError(13, "Permission denied", str(target))
             return replace(source, target)
         with mock.patch.object(os, "replace", locked):
@@ -119,6 +120,35 @@ class LockedExport(Case):
         self.assertEqual(list(folder.glob("*.part")), [])
         self.assertNotEqual((folder / names[2]).stat().st_mtime_ns, old[names[2]])          # written again after the locked one
         self.assertTrue((self.work / "session_read" / "reader_validation_t.csv").is_file())
+
+
+class EarlierExport(Case):
+    def test_what_this_run_did_not_export_is_moved_aside(self):
+        """Known issue 329. The object "one" is taken out of the session, so "two" has another number, and so another file name."""
+        a = np.arange(4 * 5 * 6, dtype=np.uint8).reshape(4, 5, 6)
+        path = self.data / "s.ORSSession"
+        sections = dict(session={"path": str(path), "tag": "t"}, session_read={"export_titles": ["one", "two"], "label_controls": 0})
+        folder = self.work / "session_read" / "export_t"
+        synth.write_objects(path, channels=[("one", a), ("two", a + 1)])
+        self.steps("session-read", **sections)
+        first = sorted(p.name for p in folder.glob("*.tif"))
+        self.assertEqual(len(first), 2)
+        _code, text = self.steps("session-read", **sections)                  # the same again: nothing is moved, nothing is said
+        self.assertFalse((folder / "_superseded").exists())
+        self.assertNotIn("earlier run", text)
+
+        synth.write_objects(path, channels=[("two", a + 1)])
+        _code, text = self.steps("session-read", **{**sections, "session_read": {"export_titles": ["two"], "label_controls": 0}})
+        with open(folder / "export_manifest.csv", encoding="utf-8", newline="") as fh:
+            listed = [r["output_file"] for r in csv.DictReader(fh)]
+        self.assertEqual([p.name for p in folder.glob("*.tif")], listed)
+        self.assertEqual(sorted(p.name.split("__", 1)[1] for p in (folder / "_superseded").iterdir()), sorted(set(first) - set(listed)))
+        self.assertIn("WARNING: ", text)
+        self.assertIn("are of an earlier run", text)
+
+        text = self.steps("session-read", session=sections["session"], session_read={"label_controls": 0})[1]      # no title any more
+        self.assertIn("export_t is of an earlier run", text)
+        self.assertEqual([p.name for p in folder.glob("*.tif")], listed)
 
 
 class RoundedBox(Case):

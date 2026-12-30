@@ -831,6 +831,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **326.** The export macro for Dragonfly, in all earlier releases: when Dragonfly was closed or the disk was full while a TIFF was written, a part of the file stayed, and the next run of the macro left it as it was. `export-compare` found it (since 1.4.1). The file gets its name only when it is whole now (UPGRADING, entry 200).
 - **327.** vEmProc: sessions and objects that Dragonfly 2021 and 2022 saved in the older containers `ORSZ` and `ORSD` were refused with one line. All steps read them now, with the same checks (UPGRADING, entry 201).
 - **328.** vEmProc `morpho`, `mesh` and `session-read`: the names of the labels are stored in an element that has the same name as one of the measures of the labels. The one that comes last in the file was taken. In all public files that is the right one; in a file with another order the names could have been lost, or the step could have stopped. The names are looked for in their own element now.
+- **329.** vEmProc `session-read` with `export_titles`, in all earlier releases: when other titles were chosen, or objects were added to or taken out of the session, the TIFFs of the run before stayed in `export_<tag>/` beside the new ones. The manifest did not list them any more, but nothing said so, and the same object could lie there twice, under two numbers. They are moved to `_superseded/` now and named in a `WARNING` (UPGRADING, entry 202).
 
 ## Fixed for the version after 1.4.2
 

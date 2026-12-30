@@ -68,7 +68,8 @@ Outputs (<work_dir>/session_read/)
                                   nx, ny, nz, spacing_x/y/z_nm, representable, label, name, runs,
                                   voxels, z_first, z_last (0-based slices)
     reader_validation_<tag>.csv   check, kind, value, expected, passed, note
-    export_<tag>/                 only with export_titles: one TIFF per object + export_manifest.csv
+    export_<tag>/                 only with export_titles: one TIFF per object + export_manifest.csv;
+                                  TIFFs of an earlier run go to its _superseded/ (since 1.5)
 How to run
     python -m emproc.vem --config <yaml> --steps session-read
     python -m emproc.vem --config <yaml> --steps session-read --session <other.ORSSession> --tag other
@@ -88,6 +89,7 @@ import numpy as np
 import pandas as pd
 
 from emproc import readback
+from emproc.outputs import move_aside
 from emproc.vem import caifz
 from improc import provenance as _prov   # embedding outcome of exported TIFFs (docs/PROVENANCE.md)
 
@@ -168,13 +170,33 @@ def readback_error(path, arr: np.ndarray) -> str:
     return ""
 
 
+def set_aside_earlier(exp: Path, written: set) -> list[str]:
+    """Move the TIFFs of the export folder that this run did not write to its _superseded/ (known issue 329): they are of another choice of
+    objects or of an earlier state of the session, and their voxel size may be another one. Returns those that could not be moved."""
+    moved, held = [], []
+    for p in sorted(exp.glob("*.tif")):
+        if p.name in written:
+            continue
+        try:
+            move_aside(p)
+            moved.append(p.name)
+        except OSError as err:                       # open in another program
+            held.append(p.name)
+            print(f"FAILED: {p} is of an earlier run and could not be moved away ({type(err).__name__}): do not use it")
+    if moved:
+        print(f"WARNING: {len(moved)} TIFF(s) in {exp} are of an earlier run and were not made again: they are now in its folder _superseded/: "
+              + ", ".join(moved[:10]) + (f" and {len(moved) - 10} more" if len(moved) > 10 else ""))
+    return held
+
+
 def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[list, list, list]:
     """Write the chosen objects as TIFF + manifest in the layout of the Dragonfly export macro, and read every file back with
     two readers (since 1.4.1). Returns (titles that no object has, what was wrong with a file, files read back with tifffile only)."""
     mod = load_macro(cfg)
     exp = Path(export_dir)
     exp.mkdir(parents=True, exist_ok=True)
-    man, damaged, once = [], [], []
+    man, damaged, once, written = [], [], [], set()
+
     def export(i, o, row):
         """One object: its row of the manifest is filled in, its file written and read back."""
         nx, ny, nz = o["geom"]["n"]
@@ -199,6 +221,7 @@ def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[lis
                    nonzero_voxels_in_array=int(np.count_nonzero(arr)))
         row["file_bytes"] = mod.write_tiff(str(exp / name), arr, sp, dict(kind=kind, title=o["title"], guid=o["guid"]),
                                            kind != "channel")
+        written.add(name)
         # The export layout keeps a JSON ImageDescription (that of the export macro), which cannot carry the ImProc
         # record safely: embed_tiff leaves the file unchanged and logs the skip, which the run manifest shows in its
         # `embedded` field (docs/PROVENANCE.md). The file is covered by the manifest.
@@ -224,7 +247,9 @@ def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[lis
             why = f"{type(err).__name__}: {err}"        # and the other files stayed those of the run before (known issue 306)
             row.update(status="ERROR", error=why)
             damaged.append(f"{row['output_file'] or o['title']}: {why}")
-            print(f"FAILED: {row['kind']} '{o['title']}': not exported: {why}. A file of this object in {exp} is of an earlier run: do not use it")
+            print(f"FAILED: {row['kind']} '{o['title']}': not exported: {why}")
+    held = set_aside_earlier(exp, written)
+    damaged.extend(f"{name}: of an earlier run, and could not be moved away" for name in held)
     with open(exp / mod.MANIFEST_NAME, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=mod.MANIFEST_COLUMNS)
         w.writeheader()
@@ -454,6 +479,9 @@ def run(cfg) -> int:
 
     # ------------------------------------------------------------------ optional local export
     titles = cfg.get("session_read", "export_titles", [])
+    if not titles and any((out_dir / f"export_{tag}").glob("*.tif")):
+        print(f"WARNING: the folder export_{tag} is of an earlier run: this one exports nothing (session_read.export_titles is not set), and it was "
+              "not checked whether the TIFFs still belong to the session")
     if titles:
         missing, damaged, once = export_objects(cfg, session, records, objs, out_dir / f"export_{tag}", titles)
         n = len(set(titles))                       # a mistyped title was printed only up to 1.4.0, and the step ended ok
