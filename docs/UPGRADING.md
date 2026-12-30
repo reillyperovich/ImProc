@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 168). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
+- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
@@ -16,9 +16,9 @@ The numbers of the entries never change.
 
 # From 1.4.1 to 1.4.2
 
-Less memory for `lmproc.qc intensity-metrics`, and messages where there were none or where they were wrong. No image, pixel size, scale bar, measured value
+Less memory for `lmproc.qc intensity-metrics`, and messages where there were none or where they were wrong. No image that 1.4.1 converted rightly, no pixel size, scale bar, measured value
 or file name changes, no setting was added, removed or renamed, and the environment is the one of 1.4.1. Outputs of 1.4.1 are taken as done.
-Only in an archive of 1.2.0 or earlier, images can be made again one run earlier than with 1.4.1 (entry 167).
+Only in an archive of 1.2.0 or earlier, images can be made again one run earlier than with 1.4.1 (entry 167), and a long `.oir` that was held for a copy of an incomplete one is converted now (entry 169).
 
 | # | Arm | Change | Exit code | Output names | Result |
 |---|---|---|---|---|---|
@@ -31,6 +31,7 @@ Only in an archive of 1.2.0 or earlier, images can be made again one run earlier
 | 166 | vEmProc `session-index` | [A box that is no whole number of voxels is named](#166-vemproc-session-index-a-box-that-is-no-whole-number-of-voxels-is-named) | | | a new `WARNING` |
 | 167 | LmProc `convert` | [An archive of 1.2.0 or earlier: all questions in the first run](#167-lmproc-convert-an-archive-of-120-or-earlier-all-questions-in-the-first-run) | 0 → 1 in the first run when such an image cannot be converted again | | images that 1.4.1 made again in the second run are made again in the first |
 | 168 | LmProc `catalog` | [Copies with another pixel size are named](#168-lmproc-catalog-copies-with-another-pixel-size-are-named) | | | a new `WARNING`, and its text in `duplicate_check` |
+| 169 | LmProc `catalog`, `convert` | [Long `.oir` recordings are compared with all their files](#169-long-oir-recordings-are-compared-with-all-their-files) | | one more image, with names of its own, for a recording that was held for a copy | the whole recording is converted |
 
 ### 160. `lmproc.qc intensity-metrics`: one plane at a time in memory
 
@@ -71,7 +72,7 @@ Known issue 263. Only for programs that read these texts:
 
 ### 164. SEmProc: `errors.csv` first, and steps that failed in `summary.md`
 
-Known issues 264 and 265.
+Known issue 264.
 
 - `errors.csv` is the first table that a step writes. When another table cannot be written, because it is open in another program, the step ends with `FAILED` as before, and `errors.csv` is the one of this run.
 - `errors.csv` names every earlier file that must not be used, not only the first ten. The screen shows ten.
@@ -107,6 +108,14 @@ Known issue 269. Two files with the same pixels count as copies, also when they 
   `catalog_series.csv` and in `duplicates.csv`.
 - What to do: find out which size is right. When it is that of the file that was not converted, add the other file to `exclude_files` and run `--steps catalog,convert`, then the other steps. For `.vsi` and `.oif` files with the relation
   `same-pixels-different-header` in `duplicates.csv` the sizes are not compared: look at them yourself if one of the files was calibrated again.
+
+### 169. Long `.oir` recordings are compared with all their files
+
+Known issue 265. An `.oir` that goes on in files `<name>_00001`, `<name>_00002` and so on counts as a copy of another one only when all these files are equal, too.
+
+- What you see: a recording that `duplicates.csv` held for a copy, although its further files are not the same, is converted. `WARNING: 2 .oir recordings begin with the same file, but the files in which they go on ... are not the same` names both.
+  `convert` asks for `catalog` when one of these files changed since `catalog`.
+- What to do: copy the incomplete recording again, or add it to `exclude_files`, then run all steps. Do not use the image of the incomplete one: planes can be missing in it.
 
 # From 1.4.0 to 1.4.1
 

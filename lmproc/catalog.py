@@ -431,6 +431,7 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
         df.at[j, "duplicate_relation"] = "same-content"
         df.at[j, "canonical_copy"], df.at[j, "content_sha256"] = r.canonical, r.content_sha256
         df.at[by_path[r.canonical], "content_sha256"] = r.content_sha256
+    oir_that_go_on_otherwise(df, log)
     # --- (a2) same PIXELS, different header (.vsi re-saved, .oif text edited) --
     pdup = dd.find_pixel_duplicates(df, set(PIXEL_CLASSES) - {"header_only"}, dc, cache_csv, log=log,
                                     unhashed=unhashed)
@@ -500,6 +501,32 @@ def duplicates_csv(files: pd.DataFrame) -> pd.DataFrame:
             "session", "session_container", "rel_in_session", "reason", "converted_copy"]
     d = files[(files.file_class == "duplicate") | (files.duplicate_relation.fillna("") != "")]
     return d[[c for c in keep if c in d]].sort_values(["duplicate_relation", "path"])
+
+
+def oir_that_go_on_otherwise(df: pd.DataFrame, log=print) -> None:
+    """Long .oir recordings with the same first file whose further files (<name>_00001 ...) are not the same: a copy that lacks some of them, mostly. They are
+    no copies of each other (find_content_duplicates), so each is converted; nothing in the first file says how many belong to it, so the user is told."""
+    oir = df[(df.ext == ".oir") & df.file_class.isin(PIXEL_CLASSES)]
+    for _, same_size in oir.groupby("bytes"):
+        if len(same_size) < 2 or not (same_size.payload_bytes > same_size.bytes).any():
+            continue
+        first = {}                                                           # SHA-256 of the .oir itself -> rows
+        for i, r in same_size.iterrows():
+            try:
+                first.setdefault(dd.file_sha256(r.path), []).append(i)
+            except OSError as e:
+                log(f"WARNING {r.path}: whether another .oir begins as this one could not be checked: {e!r}"[:400])
+        for rows in first.values():
+            if len(rows) < 2:
+                continue
+            with_parts = [f"{df.at[i, 'path']} ({len(complete.oir_parts(df.at[i, 'path']))} further file(s), {int(df.at[i, 'payload_bytes']):,} bytes in all)"
+                          for i in sorted(rows, key=lambda i: -df.at[i, "payload_bytes"])]
+            log(f"WARNING: {len(rows)} .oir recordings begin with the same file, but the files in which they go on (<name>_00001 and so on) are not the same, so each "
+                "is converted: " + "; ".join(with_parts) + ". One that lacks a file, or has one that was cut short, can give an image with missing planes: "
+                "copy it again, or leave it out (exclude_files)")
+            for i in rows:
+                text = "another .oir begins with the same file and goes on in other files: one of them can be incomplete"
+                df.at[i, "reason"] = "; ".join(filter(None, [df.at[i, "reason"], text]))
 
 
 def why_not_opened(path: str, error: Exception, log) -> str:

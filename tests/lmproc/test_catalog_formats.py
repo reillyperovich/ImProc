@@ -32,8 +32,10 @@ Covered
 None of these tests needs Java.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import contextlib
 import datetime as dt
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -330,7 +332,16 @@ class TestDedupeE(unittest.TestCase):
         cut = recording("c", parts=(b"P" * 30,))                              # its path is as short as that of `whole`
         changed = recording("dd", parts=(b"P" * 30, b"R" * 10))                # as large as `whole`, one part differs
         exchanged = recording("ee", parts=(b"Q" * 10, b"P" * 30))              # the same parts in another order
-        f = self.classify().set_index("path")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            f = self.classify().set_index("path")
+        warned = [x for x in out.getvalue().splitlines() if "begin with the same file" in x]
+        self.assertEqual(len(warned), 1, out.getvalue())
+        self.assertIn("WARNING: 4 .oir recordings", warned[0])                 # the copy of `whole` is not among them
+        self.assertIn(f"{whole} (2 further file(s), 90 bytes in all)", warned[0])
+        self.assertIn(f"{cut} (1 further file(s), 80 bytes in all)", warned[0])
+        self.assertNotIn(renamed, warned[0])
+        self.assertIn("can be incomplete", f.loc[cut, "reason"])
         self.assertEqual([f.loc[p, "file_class"] for p in (whole, renamed, cut, changed, exchanged)], ["raw", "duplicate", "raw", "raw", "raw"])
         self.assertEqual(f.loc[renamed, "canonical_copy"], whole)
         self.assertEqual([int(f.loc[p, "payload_bytes"]) for p in (whole, cut)], [90, 80])
