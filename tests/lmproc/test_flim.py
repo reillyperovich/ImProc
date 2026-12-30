@@ -588,7 +588,7 @@ class TestStoredDecays(unittest.TestCase):
             """One raw FLIM acquisition with what analyse_lif_flim reads of it, and nothing else."""
             def __init__(self):             # no .lif behind it
                 pass
-            path, name, xml_element, tcspc_resolution = "scan/FLIM", "FLIM", xml, STEP
+            path, name, xml_element, tcspc_resolution, sizes = "scan/FLIM", "FLIM", xml, STEP, {"Y": 16, "X": 16, "H": NB}
             attrs = {"RawData": {"LaserPulseFrequency": FREQ, "Format": "LMSRAW", "VoxelSizeX": 1e-7, "Sequence": {
                 "SequenceItem": {"Detectors": {"Detectors": {"Name": "HyD 1", "Identifier": "1"}}}}}}
 

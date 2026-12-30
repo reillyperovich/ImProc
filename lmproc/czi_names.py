@@ -137,9 +137,14 @@ def read_heads(file, blocks=True) -> dict:
 def phases(head: dict, points: int) -> int:
     """The number of phases (axis H, for example of structured illumination or an Airyscan) of a file, from read_heads. Bio-Formats counts them as time points,
     up to the largest H of all files of the recording. points: the number of time points in Bio-Formats. The other files are not read: the metadata of each
-    state all phases. So can those of a calculated image, which has one: the stated number counts only when it makes that number of time points."""
+    state all phases. So can those of a calculated image, which has one: the stated number counts only when it makes that number of time points.
+    Bio-Formats 8.0.0 counts from phase 0, 9.0.0 from the lowest phase that there is: a file with phase 2 alone has three phases, or one."""
     h, t = (int(head["sizes"].get(axis, 1)) for axis in "HT")
-    return max(1 + max((dict(plane).get(b"H", 0) for plane in head["tiles"]), default=0), h if h * t == points else 1)
+    of_blocks, in_time = ([dict(plane).get(axis, 0) for plane in head["tiles"]] or [0] for axis in (b"H", b"T"))
+    from_0, from_lowest, times = 1 + max(of_blocks), 1 + max(of_blocks) - min(of_blocks), 1 + max(in_time) - min(in_time)
+    if from_lowest * times == points != from_0 * times:
+        return from_lowest
+    return max(from_0, h if h * t == points else 1)
 
 
 def phases_and_times(path: str, points: int) -> tuple:

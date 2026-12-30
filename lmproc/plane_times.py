@@ -18,6 +18,8 @@ Bio-Formats (8.0.0) gives another number than the time that passed:
 Here an image with one time point gets no time between time points. A time series gets the mean one, or none when the time points are not at equal
 intervals. A plane of an .oif or .oib without a time of its own gets the number of the plane in seconds from Bio-Formats: that is left out, too.
 An .oir has no time between time points in Bio-Formats, and gets none here.
+Bio-Formats 9.0.0 takes for an .oir the time between two time points that was set, when one was set: right as long as the microscope kept it. The time of
+each frame in the file is taken here all the same, so the results do not depend on the release.
 
 The day and the time of an .lsm (OME: Image.AcquisitionDate) are 5 hours later in Bio-Formats (8.0.0) than in the file, which counts the days from
 1899-12-30 (lmproc.lsm_pixel_size, START): the zero of its conversion (loci.common.DateTools.MICROSOFT_EPOCH) is 5 hours off. They are replaced by the
@@ -25,7 +27,8 @@ time in the file when they differ by exactly that, so that a version of Bio-Form
 fraction of a second, which makes 14.99999 of 15; here the time is rounded. Of a number that is no date, Bio-Formats makes one: that is left out. The file
 does not say which clock it means; lmproc.catalog takes it as the clock of the microscope's computer.
 
-An exposure time of a .czi is 1000 times too long in Bio-Formats 8.0.0, which gives a number in milliseconds as seconds. It is also taken from the
+An exposure time of a .czi is 1000 times too long in Bio-Formats 8.0.0, which gives a number in milliseconds as seconds (9.0.0 has the right unit
+for a time from the settings of the experiment, and not for one from the metadata of a tile). It is also taken from the
 settings of the experiment, which list the tracks that were switched off too, so that a channel can get the time of another one. The file records a time
 for each channel of the image (Information/Image/Dimensions/Channels/Channel/ExposureTime, in nanoseconds): that is taken here in place of the
 one that Bio-Formats gives. A channel for which the file records none, or whose planes have different times in Bio-Formats, gets none, and one
