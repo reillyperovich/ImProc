@@ -262,7 +262,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    share an output folder. A file directly in a source folder (no session folder) is its
    own session, named after the file's stem (`name_session_rule` `own-file`); two such files share an output folder
    only if their stems give the same description. If an image's own session folder is dated with a different date,
-   the description comes from the one session folder whose name carries the acquisition date. Rows without
+   the description comes from the one session folder whose name carries the acquisition date
+   (`name_session_rule` `folder-named-for-date`; since 1.4.2 a `WARNING` names such images and both folders). Rows without
    `organism_confirmed` carry `status = TODO: organism not confirmed by owner` in `sessions.csv`,
    `sessions_status.csv`, `worked_up_images.csv` (`naming_status`) and `run.log`. Confirmed rows are kept on every
    re-run, also when their folder is absent from the current catalogue (`in_current_catalogue = False`).
@@ -558,7 +559,7 @@ itself, without Java and by reading a few small parts of it:
 * A structure that the check does not know is *not checked*, never refused. So are `.oib` and every other format. The second
   decode of an `.oib`, `.oif` or `.oir` names planes and rows that the file does not hold.
 * A file whose data end with 4096 or more zero bytes *ends in zeros*. That is the unfilled end of a copy that stopped,
-  or just black pixels; nothing in the file tells the two apart. An `.nd2` that has no index although every chunk is
+  or just black pixels; nothing in the file tells the two apart. In an `.lsm` it can also be the small preview picture at the end of the file, whose empty colours are zeros: four whole public files (Zenodo 7151866) are named for this reason alone. An `.nd2` that has no index although every chunk is
   whole is *not closed*: the recording program did not finish it, and the file does not say how many images it should
   have. Both are converted and their series get the status `ok`, with exit code 0. **Look at the last planes of these
   series, or compare the file with the original.** (Of a `.czi` that ZEN divided into several files, the damage is in the file that the `WARNING` names, and its planes or tiles can lie anywhere in the image.) They are named by a `WARNING` line, by a line `convert: LOOK AT ...`

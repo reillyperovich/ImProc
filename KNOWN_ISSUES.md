@@ -598,8 +598,75 @@ Also in all earlier releases, without a message.
 - What happens: `quality` asks for at least `min_photons` photons, counted with the background, and for a reduced chi-square near 1. A flat background, fitted well, has both. In made-up decays without any signal and 1,000 counts of background per bin, the best fit was `ok` in 18 of 20, and 4 of these were selected as the result.
   The 14 others have `valid` False; the 4 have not. Seen with 1.4.1; earlier releases were not tried.
 - What the user sees: in the table of the fits `quality` "ok" and a lifetime, often at the end of the allowed range (0.01 or 50 ns).
-- What to do: use a fit only when `quality` is "ok" and `valid` is True, and look at the decay as well, because these two are not enough: a lifetime needs a peak that stands out of the background. Do not use lifetimes that sit at a bound.
+- What to do: use a fit only when `quality` is "ok", `valid` is True, the lifetime does not sit at a bound, and `headline_lifetime_ns_se_sys` is below a fifth of `headline_lifetime_ns`. An empty error counts as not usable. In a second trial with made-up decays, 50 of 136 fits of background alone passed the first three conditions; none of them passed the fourth (the smallest error was 66 % of the lifetime), and all of 1,575 good fits did (one lifetime, 10,000 or more photons of signal).
+  Look at the decay as well: a lifetime needs a peak that stands out of the background. The error of the lifetime is the better guide; see 398.
 - After 1.4.2: a lifetime at the end of its allowed range has the quality `poor` (entry 276), which was a part of these cases. The rest stays.
+
+#### 397. `lmproc.qc flim-flags`: the 5 % holds for one comparison, and for references of the same day
+
+- What happens: a phasor counts as shifted when it lies outside the 95 % region of its references, so 5 % of the unlabelled values do by chance. An image that is compared in more than one combination of detector and excitation is flagged when one of them is outside: 10 % with two, 14 % with three, 18 % with four (independent comparisons, five references).
+  And when all references come from one other day, the difference between the days is not in their spread. In made-up data in which days differ as much as the images of one day, 8 % of the unlabelled values were outside with three references, 16 % with five and 26 % with ten:
+  more references of the same other day make it worse. Also in all earlier releases that have this step.
+- What the user sees: `flim_flag` and `shift_beyond_baseline_dispersion` in `flim_flags.csv`; the number of combinations is in `n_combinations_tested`, the day in `baseline_date_relation` ("other date(s) only"). Exit code 0.
+- What to do: with more than one combination, take `phasor_p` as evidence only below 0.05 divided by `n_combinations_tested`. Record at least three references on the day of the images, better five; where that is not possible, some on each of several days instead of many on one. The phasors, lifetimes and p values are right as they stand.
+
+#### 398. LmProc: a decay with little signal over its background can have a wrong lifetime of quality `ok`
+
+- What happens: `min_photons` counts the photons of the background, too, so a weak signal on a strong background passes, as a decay without any signal does (396). In made-up decays of one lifetime of 3 ns, fitted with one lifetime, 2,000 photons on 20,000 of background were `ok` in 18 of 30, 4 of these wrong by more than 20 %;
+  on 200,000 of background in 27 of 30, 24 of these wrong by more than 20 %. `valid` was True for 6 of these 24. Without any signal 58 of 60 were `ok`, and 10 of these valid. With 30,000 photons of signal or more, on up to 200,000 of background, every lifetime that was `ok` was within 20 %.
+  Seen with 1.4.1; earlier releases were not tried.
+- What the user sees: `quality` "ok" beside a wrong lifetime in the table of the fits. Its error is large: `headline_lifetime_ns_se_sys` was 100 % of the lifetime or more in 45 of the 58 decays without signal, and empty in the others.
+- What to do: divide `headline_lifetime_ns_se_sys` by `headline_lifetime_ns`, and do not use a lifetime whose error is above 20 % of it, or empty. In these decays that removed all 58 without signal and 27 of the 31 wrong ones, and 9 of 347 right ones, all of weak signals. This is a better guide than `valid`. The lifetimes and their errors are calculated rightly.
+
+#### 399. `lmproc.qc avg-build`: the "95 %" interval of a mean is too narrow for few images
+
+- What happens: the interval comes from drawing the images again at random (bootstrap). With few images that shows too little of the spread. In made-up groups (log-normal, standard deviation of the logarithm 0.5) the interval held the true mean in 72 % of the groups of 3 images, 79 % with 5, 88 % with 10 and 92 % with 20, instead of 95 %.
+  The interval of the ratio of two medians held it in 92 % or more. Also in all earlier releases that have this step.
+- What the user sees: the rows "group mean 95% bootstrap CI low" and "... high", and those of the references, in the table of each averaged document (`n_images` stands beside them).
+- What to do: do not quote this interval for fewer than 20 images. Show the single values with their median and range, which are in the same table, or calculate a t interval of the logarithms. The means and medians are right.
+
+#### 473. LmProc `catalog`: an image can be filed under the name of another session folder
+
+- What happens: when a session folder has a date in its name and an image in it was recorded on another day, the image gets the name of the one folder that is named for that day. This is meant for images that lie in the wrong folder. It also happens to the later days of a time course, to images recorded after midnight, and to folders whose dates have the month first:
+  `2020_11_04_growth/day4.oir`, recorded on 8 November, is filed in `2020_11_08_Xx_treatment` when a folder `2020_11_08_treatment` exists. Also in 1.4.1. Pixels, sizes and dates are right.
+- What the user sees: another experiment in the name of the output folder, of the pictures and in the tables. Since 1.4.2 a `WARNING` of `catalog` names the images and both folders; 1.4.1 and earlier say nothing. The column `name_session_rule` of `catalog_series.csv` begins with `folder-named-for-date`, and `source_relpath` in `worked_up_images.csv` has the true folder.
+- What to do: read the `WARNING`, or look for `folder-named-for-date` in `catalog_series.csv`. Where the image belongs to its own folder, take the date out of the name of that folder, or put the images of each day into a folder with that date, and run all steps again.
+
+#### 474. LmProc `catalog`: a lost image can be listed with a converted copy that is none
+
+- What happens: `converted_copy` in `missing_pixel_data.csv` names a converted file with the same file name, in whatever folder it lies. Programs that number their files, such as `Image_01.vsi`, give the same name to different recordings. Also in 1.4.1.
+- What the user sees: a file without its pixels, or one that cannot be read, with the name of an unrelated file in `converted_copy`.
+- What to do: do not take a file for safe because of this column. Compare folder, date and size of the two files.
+
+#### 475. LmProc `analyse`: the excitation of a widefield `.czi` can be that of the dye, not of the light that was used
+
+- What happens: ZEN writes the best wavelength of the dye into the field that LmProc reads, and the light source into another one. In a public file the figure and `spectral_windows.csv` say 353 and 650 nm; the light was 385 nm (370 to 400) and 625 nm (615 to 648). In 11 of 23 public files with both fields the value lies outside the band of the light. Also in 1.4.1.
+- What the user sees: these wavelengths under the title "excitation lines ... recorded at acquisition".
+- What to do: for widefield images take the excitation from the light source or filter set that ZEN shows.
+
+#### 476. `lmproc.qc consolidate`: a visual score for an unknown `item_id` is dropped
+
+- What happens: the scores are joined to `04_control_assignment.csv` by `item_id`. A score whose `item_id` is not there disappears. This happens when a spreadsheet saves `001` as `1`. In a made-up study the summary said "0 of 3 treated images show a clear, structured signal", where all three had this score. Also in all earlier releases.
+- What the user sees: `not reviewed` in `visual_score`, no message, and 0 errors in `validate`.
+- What to do: compare the number of scored images in `treatment_flags.csv` with that in your table of scores, and use names with a letter.
+
+#### 477. `lmproc.qc`: after a change in `04_control_assignment.csv` the later steps use the old flags without a word
+
+- What happens: `consolidate` and the `avg-` steps take the assignment of today and the flags and thresholds of the last `intensity-flags`. When a reference was marked as not assessable in between, it still sets the threshold. In a made-up study 0 images were flagged in place of 3. Also in all earlier releases.
+- What the user sees: no message. The documents name only `validate` for this case.
+- What to do: after each change of this table run `validate`, `intensity-flags`, `intensity-report`, `flim-flags` if you use it, `consolidate` and the `avg-` steps, in this order.
+
+#### 478. `lmproc.qc flim-flags`: a lifetime inside the published range can be called "not toward fluorophore"
+
+- What happens: with a published value for the dye itself, the test looks at three points only: the value and the two ends of its range. When the references scatter little and the range is wide, a lifetime between these points fails. For a range of 2.3 to 3.0 ns, made-up decays of 2.40, 2.65, 2.75 and 2.85 ns were called "lifetime shifted, not toward fluorophore"; 2.30, 2.52 and 3.00 ns were called consistent. Also in 1.4.1.
+- What the user sees: this flag beside a lifetime that lies between `tau_low_ns` and `tau_high_ns`.
+- What to do: compare each image with this flag with the published range yourself.
+
+#### 479. `lmproc.qc avg-build`: the lifetime baseline of the document can hold references that were left out
+
+- What happens: references that `04_control_assignment.csv` marks as not assessable are left out by `flim-flags`, but not by `avg-build`. In a made-up study the document had 9 references with a mean of 2.37 ns; the flags rest on 4 with 1.01 ns. Also in all earlier releases. The flags are right.
+- What the user sees: `baseline mean`, `baseline median` and `baseline SD` in the averaged document and its `.csv`, with a larger number of images than in `flim_baseline_groups.csv`.
+- What to do: quote the baseline from `flim_baseline_groups.csv`.
 
 #### 339. LmProc `catalog`: a Leica `.lif` with certain letters in its settings cannot be opened
 
@@ -657,6 +724,18 @@ Also in all earlier releases, without a message.
 - `mesh` compares volumes. A surface that was smoothed or thinned out in Dragonfly loses volume, and can then differ by more than 5 % from the voxels: `does not agree`, exit code 1. In a public example 10 rounds of smoothing took 10.5 %, and a
   step of 2 voxels took 52 %. Compare a surface that was not smoothed.
 - A `work_dir` that is the folder of the session file is accepted. The step folders then stand beside the session. No source file is changed. To avoid it, choose another `work_dir`.
+
+#### 484. Export macro for Dragonfly: a second run into the same folder keeps old TIFFs and loses the check of the first run
+
+- What happens: files that exist are not written again. When the voxel size was corrected in Dragonfly after the first export, the TIFFs keep the former size, `export_manifest.csv` gets the new one, and `export-compare`, which reads the manifest, says `IDENTICAL`. The numbers of voxels and the mismatches that the first run found are not in the new manifest either, and the last line says 0 mismatches. Also in all earlier releases. Shown with a made-up session; the macro was not run in Dragonfly for this.
+- What the user sees: `skipped (file exists)` in the column `status`.
+- What to do: export into a new, empty folder each time.
+
+#### 485. vEmProc `traced`: labels on exactly one slice, or on every second slice, are not listed
+
+- What happens: the step looks for slices that were labelled by hand by the gaps between them. A label image with one labelled slice has no gap, and one with every second slice has too few. Both are left out. Also in all earlier releases.
+- What the user sees: neither a row nor a message, exit code 0.
+- What to do: compare the label images of `session-read` with those in `traced_slices.csv`, and look at the missing ones in Dragonfly.
 
 ### SEmProc (2D SEM)
 
