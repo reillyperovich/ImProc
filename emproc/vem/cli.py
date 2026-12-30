@@ -60,7 +60,7 @@ from emproc import __version__
 from emproc.vem.config import STEP_KEYS, ConfigError, load_config
 from emproc.vem.caifz import UnsupportedSessionFormat
 from emproc.vem.steps import NOT_VERIFIED, UnfinishedInventory, STEP_ORDER, cli_name, load_step
-from emproc.outputs import InUse, begin, finish, hold, release
+from emproc.outputs import InUse, begin, finish, hold, release, unfinished
 from improc import provenance as _prov   # disclosed provenance manifest (docs/PROVENANCE.md)
 
 
@@ -224,6 +224,7 @@ def run_steps(args, cfg, steps: list[str], todo: list) -> int:
         print(f"\n=== step {shown} ===")
         t0 = time.time()
         mark = mark_of(cfg, name)
+        marked = unfinished(cfg.work_dir / name, mark)
         try:
             begin(cfg.work_dir / name, mark)     # stays when the step ends with an error or is stopped (since 1.5)
             code = load_step(name).run(cfg)
@@ -231,6 +232,8 @@ def run_steps(args, cfg, steps: list[str], todo: list) -> int:
         except (UnsupportedSessionFormat, UnfinishedInventory) as err:  # a known limitation: one line, no traceback
             print(f"error: {err}")
             code = 1
+            if isinstance(err, UnfinishedInventory) and not marked:      # refused before anything was written (known issue 505)
+                finish(cfg.work_dir / name, mark)
         except Exception:                        # report, then go on with the remaining steps
             traceback.print_exc()
             code = 1

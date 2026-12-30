@@ -737,6 +737,14 @@ Also in all earlier releases, without a message.
 - `render`: when the number of columns cannot be divided by `downsample`, `bar_fraction` relates the bar to the reduced picture, whose last column stands for fewer pixels, and `field_width_display_um` to the source columns. The two differ by less than one reduced column (0.24994 and 0.25006 in a trial).
   The bar and its label are not affected.
 
+#### 509. SEmProc: three cases that the files do not settle
+
+- A level edge of the specimen above a clipped black background can be taken for an information bar. In made-up pictures with an edge inclined by 0.2 degrees or less, 205 of 768 rows were left out of the picture and of the measures, and the methods text names a bar. No sign of it in 603 public
+  pictures. The converted OME-TIFF and the picture of the whole frame hold all rows. Until fixed: look at `catalog/databar.csv` for pictures that you know to have no bar, and set `databar.method: none` for a folder of such pictures.
+- Text files of Hitachi and Zeiss that are not UTF-8 or UTF-16 are read as Western European (cp1252). Text in a Chinese or Russian code page, such as a sample name, then becomes other letters, in the tables and in the OME-TIFF. Numbers are not affected. The column `metadata_encoding`
+  says `cp1252`. No public file with this was found.
+- Windows and macOS: when `ImageName` in the text file and the name on the disk differ only in capital letters (`A.tif`, `A.TIF`), the picture is left out, and the `WARNING` gives `exclude_globs` as the reason (simulated on Linux, not run on Windows). Until fixed: give both the same letters.
+
 ### All arms
 
 #### 15. Lock files and environment files
@@ -989,6 +997,10 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **500.** vEmProc `session-read` and `morpho`, up to 1.4.2: `z_first` and `z_last` of a region that was cropped in Dragonfly count from its own first slice, and nothing said so; such objects are named now (UPGRADING, entry 338).
 - **501.** vEmProc, up to 1.4.2: `traced` counted outlines that reach both ends of a slice as changed; `inventory` counted links as further files in the line "unique by name+size"; `mrc` had no note for some image stacks with the ending `.mrcs`; and `provenance --explain` did not name `step_status` (UPGRADING, entry 339).
 - **504.** SEmProc, up to 1.4.2: after source files had exchanged their names, a run without `convert` left the former names in `convert/conversion.csv`, so that two samples were exchanged in that table without a word (UPGRADING, entry 360).
+- **505.** SEmProc and vEmProc, trials of 1.5: a step that was refused at once marked the whole outputs of the run before as unfinished, and a catalogue was refused although its settings were only written in another way (UPGRADING, entry 361).
+- **506.** vEmProc, Dragonfly macro, up to 1.4.2: an export in parts into one folder deleted the manifest rows of the parts before; in trials of 1.5 a manifest with the names of some thousand labels counted as missing (UPGRADING, entry 362).
+- **507.** vEmProc `session-read`, up to 1.4.2 and in trials of 1.5: a layout control failed right sessions when a region was small or had no grey level of its own, and the table did not say which of several images was used (UPGRADING, entry 363).
+- **508.** SEmProc, up to 1.4.2 and in part trials of 1.5: a pair was lost when one of its files had been copied to an earlier folder; `Vacuum=High` of a tabletop microscope was given as high vacuum and `Vacuum=1` as 1 Pa; two sentences of the methods text were wrong for pictures without a size and for copies of unreadable files; pictures taken for copies were not named; and `calibration_agreement` could pass over a mismatch (UPGRADING, entry 364).
 
 ## Fixed for the version after 1.4.2
 

@@ -74,11 +74,20 @@ def other_settings(cfg, rows: list[dict] | None) -> str:
     if was.get("catalogue_form") != now["catalogue_form"]:
         return ("the catalogue was written by another version of SEmProc, which checked the pixel sizes in another way. Nothing is made from it: run all "
                 "steps again (--steps all), with the source files in their place")
-    changed = [k for k in now if was.get(k) != now[k]]
+    changed = [k for k in now if was.get(k) != now[k] and _alike(k, was.get(k)) != _alike(k, now[k])]
     if not changed:
         return ""
     return ("the catalogue was made with other settings than this run has, and they take effect in the step catalog only: "
             + "; ".join(f"{k} was {was.get(k, 'not written down')}, is {now[k]}" for k in changed) + ". Nothing is made from it: run all steps again (--steps all)")
+
+
+def _alike(key: str, value: str | None):
+    """A setting in a form in which two ways to write the same thing are equal: the order of the patterns of exclude_globs, and for a source folder
+    a link to it and, on Windows, capital letters (known issue 505). Another place of the same files is not found out here: catalog must read them."""
+    if value is None or key not in ("sources", "exclude_globs"):
+        return value
+    values = json.loads(value)
+    return sorted(set(values)) if key == "exclude_globs" else [os.path.normcase(os.path.realpath(s)) for s in values]
 
 
 def catalogue_row(micro: dict[str, dict], rid: str) -> dict:

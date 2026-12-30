@@ -195,7 +195,7 @@ def write_tiff(path, array, spacing_xyz, extra_metadata, compress):
 def set_former_names_aside(out_dir, rows, log):
     """Move the TIFFs of an earlier run that hold an object of this run under another name to _superseded/, and return their number. The name holds
     the place of the object in the list and its title, and both change when an object is loaded, removed or renamed: the former file, perhaps with a
-    former voxel size, stayed beside the new one up to 1.4.2 (known issue 497). Files of objects that this run did not export are named and left."""
+    former voxel size, stayed beside the new one up to 1.4.2 (known issue 497). Files without a row are named and left."""
     now = {r["output_file"] for r in rows if r["output_file"]}
     here = {(r["kind"], str(r["guid"])[:8]) for r in rows if r["status"] in ("exported", "skipped (file exists)")}
     moved, others = [], []
@@ -216,7 +216,7 @@ def set_former_names_aside(out_dir, rows, log):
     if moved:
         log(f"{len(moved)} file(s) of an earlier run hold objects of this run under another name; they are now in _superseded/: {', '.join(moved)}")
     if others:
-        log(f"WARNING: {len(others)} TIFF(s) in the folder are not of this run and in no row of {MANIFEST_NAME}; look what they are before you use them: {', '.join(others)}")
+        log(f"WARNING: {len(others)} TIFF(s) in the folder are in no row of {MANIFEST_NAME}: no object of the session is now as they hold it. Look what they are before you use them: {', '.join(others)}")
     return len(moved)
 
 
@@ -232,11 +232,14 @@ def write_manifest(path, rows):
 
 def read_manifest(path):
     """{(kind, guid): row} of the run before in the same folder, {} if there is none or it cannot be read."""
-    try:
+    limit = csv.field_size_limit(2 ** 31 - 1)    # a cell holds the names of all labels, with some thousand labels more than the 131072 characters
+    try:                                         # that Python reads: the manifest then counted as missing (known issue 506)
         with open(path, newline="", encoding="utf-8") as fh:
             return {(r["kind"], r["guid"]): r for r in csv.DictReader(fh)}
     except (OSError, KeyError, ValueError, csv.Error):
         return {}
+    finally:
+        csv.field_size_limit(limit)
 
 
 SAME_GRID = ("title", "output_file", "nx", "ny", "nz", "nt", "spacing_x", "spacing_y", "spacing_z")
@@ -277,6 +280,25 @@ def still_valid(before, row, path, obj):
     return (before["label_count"] == str(obj.getLabelCount())
             and json.loads(before["label_names"]) == {str(n): obj.getLabelName(n) for n in numbers}
             and json.loads(before["label_sizes_dragonfly"]) == {str(n): int(obj.getLabelSize(n)) for n in numbers})
+
+
+def take_over(before, row):
+    """Fill the row of a file that is left as it is with the counts and names of the run that wrote it."""
+    row.update({k: v for k, v in before.items() if k in row and row[k] == "" and k != "error"})
+    row["counts_match"] = {"True": True, "False": False}.get(row["counts_match"], "")
+    row["status"] = "skipped (file exists)"
+
+
+def keep_other_part(before, row, out_dir, obj):
+    """For an object that the settings of this run leave out: when an earlier run exported it into the same folder and it has not changed since,
+    its row stays in the manifest, and this returns True. Up to 1.4.2 an export in parts deleted the rows of the parts before (known issue 506)."""
+    name = (before or {}).get("output_file")
+    path = os.path.join(out_dir, name or "")
+    if not name or not os.path.isfile(path) or not still_valid(before, dict(row, output_file=name), path, obj):
+        return False
+    row["output_file"] = name
+    take_over(before, row)
+    return True
 
 
 # ---------------------------------------------------------------------------- 3. Dragonfly object model (run inside version 2027.1.0.2243 only)
@@ -390,26 +412,27 @@ def run():
     os.makedirs(out_dir, exist_ok=True)
     log = Log(os.path.join(out_dir, LOG_NAME))
     log(f"export started; output folder {out_dir}; numpy {np.__version__}; tifffile {tifffile.__version__}")
-    jobs = []
-    if EXPORT_CHANNELS:
-        jobs.append(("channel", ors.Channel, export_channel))
-    if EXPORT_ROIS:
-        jobs.append(("roi", ors.ROI, export_roi))
-    if EXPORT_MULTIROIS:
-        jobs.append(("multiroi", ors.MultiROI, export_multiroi))
+    jobs = [(EXPORT_CHANNELS, "channel", ors.Channel, export_channel), (EXPORT_ROIS, "roi", ors.ROI, export_roi),
+            (EXPORT_MULTIROIS, "multiroi", ors.MultiROI, export_multiroi)]
     manifest = os.path.join(out_dir, MANIFEST_NAME)
     earlier = read_manifest(manifest)            # of the run before: its counts are kept for the files that are left as they are
     rows = []
-    for kind, cls, exporter in jobs:
+    for wanted, kind, cls, exporter in jobs:
+        if not wanted and not any(k == kind for k, _guid in earlier):
+            continue
         objects = list(cls.getAllInstances())
-        log(f"{kind}: {len(objects)} object(s) found")
+        if wanted:
+            log(f"{kind}: {len(objects)} object(s) found")
         for index, obj in enumerate(objects):
             row = dict.fromkeys(MANIFEST_COLUMNS, "")
             row.update(kind=kind, index=index)
             started = time.time()
             try:
                 row.update(_common_fields(obj))
-                if not row["is_representable"] and not INCLUDE_NON_REPRESENTABLE:
+                if not wanted:                                             # only what an earlier part of the export wrote
+                    if not keep_other_part(earlier.get((kind, str(row["guid"]))), row, out_dir, obj):
+                        continue
+                elif not row["is_representable"] and not INCLUDE_NON_REPRESENTABLE:
                     row["status"] = "skipped (not representable)"
                 elif SKIP_TITLE_PREFIXES and (row["title"] or "").startswith(tuple(SKIP_TITLE_PREFIXES)):
                     row["status"] = "skipped (title prefix)"
@@ -425,15 +448,17 @@ def run():
                     row["output_file"] = name
                     before = earlier.get((kind, str(row["guid"])))
                     if SKIP_EXISTING and os.path.exists(path) and still_valid(before, row, path, obj):
-                        row.update({k: v for k, v in before.items() if k in row and row[k] == "" and k != "error"})
-                        row["counts_match"] = {"True": True, "False": False}.get(row["counts_match"], "")
-                        row["status"] = "skipped (file exists)"
+                        take_over(before, row)
                     else:
                         if SKIP_EXISTING and os.path.exists(path):
                             log(f"   {name}: written again, because the manifest does not say that the file holds the object as it is now")
                         exporter(obj, row, path, log)
                         row["status"] = "exported"
+                if row["status"].startswith("skipped (title "):
+                    keep_other_part(earlier.get((kind, str(row["guid"]))), row, out_dir, obj)
             except Exception as err:
+                if not wanted:
+                    continue
                 row["status"] = "ERROR"
                 row["error"] = f"{type(err).__name__}: {err}"
                 log(f"ERROR on {kind} #{index} ({row.get('title')!r}); traceback follows\n" + traceback.format_exc())

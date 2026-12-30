@@ -21,6 +21,7 @@ How to run (repository root)
     python -m unittest discover -s tests/emproc/vem -v
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import csv
 import contextlib
 import importlib.util
 import io
@@ -321,10 +322,43 @@ class MacroStandInTests(unittest.TestCase):
         self.assertEqual([p.name.partition("__")[2] for p in (self.out / "_superseded").iterdir()], [former])
         log = (self.out / mod.LOG_NAME).read_text(encoding="utf-8")
         self.assertIn(f"1 file(s) of an earlier run hold objects of this run under another name; they are now in _superseded/: {former}", log)
-        self.assertIn(f"WARNING: 1 TIFF(s) in the folder are not of this run and in no row of export_manifest.csv; look what they are before you use them: {stray.name}", log)
+        self.assertIn(f"WARNING: 1 TIFF(s) in the folder are in no row of export_manifest.csv: no object of the session is now as they hold it. Look what they are before you use them: {stray.name}", log)
         _mod, three = self._run(TITLE_MUST_CONTAIN="class_b")                          # an export in parts: nothing of the rest is moved
         self.assertEqual(len(list((self.out / "_superseded").iterdir())), 1)
         self.assertEqual(three["class_b ROI"]["status"], "skipped (file exists)")
+
+    def test_an_export_in_parts_keeps_the_rows_of_the_parts_before(self):
+        """Known issue 506: each part deleted the counts, the label names and a mismatch that the parts before had found."""
+        by_title = {o.title: o for o in install_stand_in(self.scene)}
+        labelled = by_title["labels 1"]
+        labelled.getTotalVoxelCount = lambda: 1                                          # a mismatch
+        _mod, one = self._run(EXPORT_CHANNELS=False, EXPORT_ROIS=False)
+        self.assertEqual(str(one["labels 1"]["counts_match"]), "False")
+        for part in (dict(TITLE_MUST_CONTAIN="class_b"), dict(EXPORT_MULTIROIS=False, EXPORT_ROIS=False), dict(SKIP_TITLE_PREFIXES=("labels",))):
+            with self.subTest(**part):
+                mod, _rows = self._run(**part)
+                man = pd.read_csv(self.out / mod.MANIFEST_NAME, dtype=str).fillna("").set_index("title").loc["labels 1"]
+                self.assertEqual((man.status, man.counts_match, man.output_file), ("skipped (file exists)", "False", one["labels 1"]["output_file"]))
+                self.assertEqual(man.label_names, one["labels 1"]["label_names"])
+        log = (self.out / mod.LOG_NAME).read_text(encoding="utf-8")
+        self.assertNotIn("are in no row", log)
+        self.assertIn("1 voxel-count mismatch(es)", log.splitlines()[-1])
+        labelled.spacing = (7e-9, 7e-9, 9e-9)                                            # changed since: the file is of no object any more
+        mod, _rows = self._run(TITLE_MUST_CONTAIN="class_b")
+        man = pd.read_csv(self.out / mod.MANIFEST_NAME, dtype=str).fillna("").set_index("title").loc["labels 1"]
+        self.assertEqual((man.status, man.output_file), ("skipped (title filter)", ""))
+        self.assertIn(one["labels 1"]["output_file"], (self.out / mod.LOG_NAME).read_text(encoding="utf-8").split("are in no row")[1])
+
+    def test_the_manifest_of_a_label_image_with_thousands_of_labels_is_read(self):
+        """Known issue 506: Python reads cells of up to 131072 characters only, so the manifest counted as missing."""
+        labelled = {o.title: o for o in install_stand_in(self.scene)}["labels 1"]
+        real = labelled.getLabelName
+        labelled.getLabelName = lambda n: f"{real(n)} " + "x" * 150000
+        self._run()
+        limit = csv.field_size_limit()
+        _mod, two = self._run()
+        self.assertEqual({r["status"] for r in two.values() if r["output_file"]}, {"skipped (file exists)"})
+        self.assertEqual(csv.field_size_limit(), limit)
 
     def test_a_second_run_that_is_stopped_keeps_the_rows_of_the_first(self):
         """Known issue 484."""

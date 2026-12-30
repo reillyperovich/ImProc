@@ -38,7 +38,8 @@ Checks (written to reader_validation_<tag>.csv; kind = "hard", "control" or "not
              than the swapped one, or correlation at least 0.2 higher). They need nx != ny.
              A control fails when the swapped layout fits better. It decides nothing, and is written as not
              applicable, when the assumed one fits better but not clearly (since 1.4.1), and when the swapped one is
-             better by no more than chance: image nearly as high as wide, region without contrast, plain noise (since 1.5).
+             better by no more than chance: image nearly as high as wide, region without contrast, plain noise (since 1.5);
+             for a region, chance is measured: its contrast at all other places of the plane.
              What a failed control does is set by session_read.controls:
                enforce (default since 1.2.0)  the step returns 1 after the tables are written;
                report                          the control is written and counted, and the return
@@ -104,7 +105,7 @@ OBJECT_COLUMNS = ["cls", "title", "guid", "nx", "ny", "nz", "spacing_x_nm", "spa
                   "representable", "label", "name", "runs", "voxels", "z_first", "z_last"]
 # When a layout control decides nothing (see `control` in run). A wrong order is far beyond these limits: a neighbour correlation of 0.5 to 1
 # against about 0, a region of several tenths of the standard deviation against about 0.
-CHANCE_SD = 4.0                # standard errors (1 / sqrt(pixels)) that the correlation of plain noise stays within
+CHANCE_SD = 4.0                # standard errors that the value of a wrong order stays within: of a correlation 1 / sqrt(pixels), of a region chance_contrast()
 ALIKE_CORRELATION = 0.02       # correlations of both orders that are so near say nothing
 CHANCE_CONTRAST = 0.05         # inside minus outside, as a share of the standard deviation of the image; its square for the explained variance
 ALIKE = 0.10                   # relative, for the two controls with labels
@@ -168,6 +169,40 @@ def contrast(image: np.ndarray, begin: np.ndarray, end: np.ndarray, swapped: boo
     if not n_in or not n_out:                            # no difference, and no failure (since 1.4.1)
         return None
     return inside / n_in - (total - inside) / n_out, float(image[z0 + slices[len(slices) // 2]].std())
+
+
+def chance_contrast(image: np.ndarray, begin: np.ndarray, end: np.ndarray, side: int = 256, most: int = 32) -> float:
+    """The contrast that the outline of a region, laid out with x and y exchanged, has by chance in this image: the standard deviation of its
+    contrast over all places in the plane to which it can be shifted. The texture of the image and the size of the region enter by themselves. The
+    grey levels inside and outside are first set to one mean, so that a region that does stand out does not count as chance. Known
+    issue 507: up to 1.4.2 no such limit, then a fixed share of the standard deviation, which small regions pass by luck.
+    Calculated on at most `most` slices, reduced to at most `side` columns; fewer slices give a larger value, never a smaller one."""
+    nz, ny, nx = image.shape
+    box, (z0, x0, y0) = caifz.runs_in_box(begin, end, (ny, nx, nz))
+    box = box.transpose(0, 2, 1)
+    slices = [z for z in range(len(box)) if box[z].any()]
+    slices = slices[::max(1, -(-len(slices) // most))]
+    k = max(1, -(-max(ny, nx) // side))
+    rows, cols = -(-ny // k), -(-nx // k)
+
+    def reduced(plane):
+        full = np.zeros((rows * k, cols * k))
+        full[:ny, :nx] = plane
+        return full.reshape(rows, k, cols, k).sum(axis=(1, 3))
+    grey, mask = [], []
+    for z in slices:
+        inside = np.zeros((ny, nx))
+        inside[y0:y0 + box.shape[1], x0:x0 + box.shape[2]] = box[z]
+        plane = image[z0 + z].astype(np.float64)
+        within = inside > 0
+        for part in (within, ~within):
+            if part.any():
+                plane[part] -= plane[part].mean()
+        grey.append(reduced(plane))
+        mask.append(reduced(inside))
+    summed = sum(np.fft.irfft2(np.conj(np.fft.rfft2(m)) * np.fft.rfft2(g), s=(rows, cols)) for g, m in zip(grey, mask))
+    n_in = sum(m.sum() for m in mask)
+    return float(summed.std()) * (1 / n_in + 1 / max(1.0, len(slices) * ny * nx - n_in))
 
 
 def load_macro(cfg):
@@ -415,6 +450,7 @@ def run(cfg) -> int:
     # ------------------------------------------------------------------ channels
     channels = [o for o in objs if o["cls"] == caifz.CLASS_CHANNEL]
     images: dict[tuple, np.ndarray] = {}              # grid -> decoded image, kept for the label controls
+    image_title: dict[tuple, str] = {}                # the first image of each grid is used, and the rows name it
     for o in channels:
         nx, ny, nz = o["geom"]["n"]
         base = dict(cls=o["cls"], title=o["title"], guid=o["guid"], nx=nx, ny=ny, nz=nz,
@@ -445,7 +481,7 @@ def run(cfg) -> int:
             control(f"channel '{o['title']}' y-neighbour correlation vs swapped layout", cy, c_slow, "{:.3f} vs {:.3f}",
                     "assumed >= swapped + 0.2", cy >= c_slow + 0.2, note, chance=CHANCE_SD / np.sqrt(s.size), alike=ALIKE_CORRELATION)
         if nz > 1 and (nx, ny, nz) not in images:
-            images[(nx, ny, nz)] = img
+            images[(nx, ny, nz)], image_title[(nx, ny, nz)] = img, o["title"]
 
     # ------------------------------------------------------------------ ROIs and multi-ROIs
     t0 = time.time()
@@ -533,8 +569,9 @@ def run(cfg) -> int:
         n_controls -= 1
         tried += 1
         control(f"ROI '{o['title']}' grey level inside minus outside, assumed vs swapped", *diffs, "{:+.2f} vs {:+.2f}",
-                "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0, f"{vox} voxels",
-                chance=CHANCE_CONTRAST * spread, alike=ALIKE * abs(diffs[0]))
+                "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0,
+                f"{vox} voxels, in image '{image_title[(nx, ny, nz)]}'",
+                chance=max(CHANCE_CONTRAST * spread, CHANCE_SD * chance_contrast(img, b, e)), alike=ALIKE * abs(diffs[0]))
     square = "an image with as many columns as rows cannot tell x and y apart"
     if wanted <= 0:
         check("ROIs: grey level inside minus outside, assumed vs swapped", "not applicable", "not made", "n/a", True, "session_read.label_controls is 0")

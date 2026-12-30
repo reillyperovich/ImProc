@@ -89,6 +89,7 @@ class UnfinishedInventory(Case):
         self.assertEqual(code, 1)
         self.assertIn("the last run of the step inventory did not finish", text)
         self.assertIn("the last run of the step inventory did not finish", self.steps("mrc", **both)[1])      # also when run alone
+        self.assertFalse((self.work / "mrc" / "_unfinished").exists())       # it was refused before it wrote anything (known issue 505)
         self.assertEqual(self.steps("inventory,mrc", **both)[0], 0)
         self.assertEqual([Path(p).name for p in pd.read_csv(self.work / "mrc" / "mrc_headers.csv").path], ["another.mrc"])
         self.assertFalse((self.work / "inventory" / "_unfinished").exists())

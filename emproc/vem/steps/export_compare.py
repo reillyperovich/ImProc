@@ -167,7 +167,7 @@ def run(cfg) -> int:
         return NOT_VERIFIED
     import tifffile
 
-    man = pd.read_csv(manifest, dtype=str).fillna("")
+    man = pd.read_csv(manifest, dtype=str, keep_default_na=False)      # a title can be "NA"
     # "skipped (file exists)": the macro was run again into the same folder and left the file of its first run as it was. Up to
     # 1.4.0 these files were passed over, and the step ended ok with the objects of the last run only.
     exported = man[man.status.isin(["exported", "skipped (file exists)"])]

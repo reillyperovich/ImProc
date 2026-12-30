@@ -101,6 +101,10 @@ The numbers of the entries never change.
 | 338 | vEmProc `morpho` | [The warnings count every object and every region](#338-vemproc-the-warnings-count-every-object-and-every-region) |  | | read the new lines |
 | 339 | vEmProc `traced`, `inventory`, `mrc`; shared | [Four small numbers and notes](#339-vemproc-four-small-numbers-and-notes) | one count of `traced`, one line of `inventory_summary.csv`, notes of `mrc` | | nothing |
 | 360 | SEmProc `catalog`, `report` | [File names exchanged after the conversion are named](#360-semproc-file-names-exchanged-after-the-conversion-are-named) | `report` ends with 1 when two micrographs exchanged their names after `convert` | | run all steps after you rename source files |
+| 361 | SEmProc; vEmProc `mrc`, `truez` | [A refused step leaves the outputs of the run before as they were](#361-semproc-a-refused-step-leaves-the-outputs-of-the-run-before-as-they-were) |  | | nothing |
+| 362 | vEmProc, Dragonfly macro | [An export in parts, and one with thousands of labels, keep the manifest](#362-vemproc-an-export-in-parts-and-one-with-thousands-of-labels-keep-the-manifest) |  | | copy the new macro into Dragonfly |
+| 363 | vEmProc `session-read` | [A region without a grey level of its own does not fail a right session](#363-vemproc-a-region-without-a-grey-level-of-its-own-does-not-fail-a-right-session) | fewer false failures of a layout control | | nothing |
+| 364 | SEmProc | [Pairs, sentences and one side tool](#364-semproc-pairs-sentences-and-one-side-tool) | more rows in `twins.csv`; vacuum of tabletop microscopes in the tables and the methods text | | read the methods text again |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -621,7 +625,7 @@ headers only; in 273 public headers without one the two values are equal, and no
 
 **What you see.** `render: ERROR: 1 micrograph(s) of the catalogue are not converted, so this step left them out`, and `1 of 2 rendered`. `report` names in the same way the micrographs that a step has not seen that was run earlier; a step that was never run is not looked at.
 
-**What to do.** Run `convert` and the steps after it, or all steps. To see whether an earlier output folder lacks something, compare the number of rows with status `ok` in `catalog/micrographs.csv` with the first lines of `report/summary.md`, or run `--steps report`.
+**What to do.** Run `convert` and the steps after it, or all steps. To see whether an earlier output folder lacks something, compare the number of rows with status `ok` in `catalog/micrographs.csv` with the first lines of `report/summary.md`, or run all steps (since the change of entry 333, `report` alone refuses a catalogue of an earlier version).
 
 ### 321. SEmProc: text files of equal copies that say different things are named
 
@@ -784,6 +788,54 @@ Two notes were made complete (known issues 499 and 500). When the volumes that a
 **What you see.** `catalog: WARNING: convert/conversion.csv lists 2 micrograph(s) under a former file name ... Run all steps again`, and in `catalog/errors.csv` and `report/summary.md` the former and the present name of each. `report` ends with exit code 1 when the former name now belongs to another micrograph; a plain new name is a warning. A further copy of a file, while the former name still holds it, is neither.
 
 **What to do.** If you ever renamed source files and then repeated only some steps, run all steps again, and check lists that you made from `conversion.csv`.
+
+### 361. SEmProc;: a refused step leaves the outputs of the run before as they were
+
+**What changed.** A step that is refused before it does anything, because the catalogue was made with other settings (entry 333) or because `inventory` had not finished (known issue 305), left a mark in its folder that its last run did not finish. The outputs of the run before were whole and unchanged, but `python -m improc verify` ended with 1 for them, and `report` called them perhaps cut short (known issue 505). The mark is taken away again. One that was there before stays.
+
+The comparison of the settings no longer refuses a catalogue when the patterns of `exclude_globs` stand in another order, when a source folder is reached through a link, or, on Windows, when its path is written with other capital letters (simulated, not run on Windows). A source folder that was moved is still refused.
+
+**What you see.** After a refusal, `verify` and `report` say the same as before it.
+
+**What to do.** Nothing. If a trial version of 1.5 left such a mark, run the step again.
+
+### 362. vEmProc,: an export in parts, and one with thousands of labels, keep the manifest
+
+**What changed.** Two faults of `export_manifest.csv`, the table that says what each exported file holds (known issue 506).
+
+- An export in parts into one folder, one kind of object or one title at a time, deleted the rows of the parts before. The number of voxels, the names of the labels and a difference in the counts that a part had found were gone, and `export-compare` left those files out. A file of an earlier part now keeps its row when its object is still in the session and has not changed since, with the status `skipped (file exists)`.
+- In a session with some thousand labels the names of all labels make a cell of more than 131072 characters, which Python does not read by default. The macro then took the manifest for missing: a second run wrote every file again with an untrue reason, and when it was stopped, the rows of the files that it had not reached were lost. Such cells are read now.
+
+**What you see.** After the last part, a manifest that lists the files of all parts, and `export finished: ... 1 voxel-count mismatch(es)` also when an earlier part found it.
+
+**What to do.** Copy the new macro into Dragonfly. If you exported in parts before, run the export once without filters into a new folder.
+
+### 363. vEmProc: a region without a grey level of its own does not fail a right session
+
+**What changed.** One layout control compares the grey values inside and outside a region, as read and with x and y exchanged. Since the change of known issue 322 an exchanged order that fits better fails only when it does so by more than chance, and chance was taken as 0.05 standard deviations of the image. That is right for large regions in plain noise only. In made-up right sessions with regions of 91 to 17000 voxels that have no grey level of their own, up to 17 of 20 failed (known issue 507). The limit is now measured: the contrast that the same outline has at all other places of the image plane. Four times its standard deviation counts as chance. None of 180 right sessions failed then.
+
+The control became more careful, too. Regions with x and y exchanged were found in 9 to 10 of 10 trials when they covered 300 pixels and stood out by 0.6 standard deviations or more, and seldom when they covered 50 pixels and stood out by 1. The control on the image itself is as before.
+
+With several images on one grid the control uses the first in the file; the row now names it.
+
+**What you see.** Rows `not applicable` with `not decisive` instead of `[FAIL]`, and `1419 voxels, in image 'day 0'` in the note.
+
+**What to do.** If you set `session_read.controls: report` because of such failures, you can remove it.
+
+### 364. SEmProc: pairs, sentences and one side tool
+
+**What changed.** Six smaller faults (known issue 508).
+
+- An annotated file and its `_raw` file were no pair any more when the annotated file had also been copied into a folder that sorts earlier, for example `best`. `twins.csv` was empty and the summary counted no pair. The pair is found now, and named once.
+- Hitachi tabletop microscopes (TM3000, TM4000) have modes and no high vacuum. A file with `Vacuum=High` was described as taken in high vacuum, and `Vacuum=1` as a chamber pressure of 1 Pa, below the range of these models. The table and the text now give the setting as it is: `setting High (pressure not recorded)`. That these entries are names of settings is a likely reading; no document of the maker about them was found.
+- A micrograph with the tilt correction of the microscope and without a pixel size was described as plainly tilted, with the advice that lengths along the surface are longer than they measure. The correction has put that right.
+- A copy of a picture that could not be read was "described with" the folder of that picture, which has no paragraph. The text now counts, for each folder, the micrograph files that could not be read.
+- A picture with the name of a micrograph in another format is taken for its copy when the grey values of both rise and fall together. Two recordings of one place, taken one after the other, can be as alike as that. `catalog` now names the pictures that it left out for this reason.
+- `python -m emproc.sem.tools.calibration_agreement` counted one file of each pair, the one with the smaller identifier. When only the other one contradicted itself, because it had been cropped, the verdict was `AGREE`. A file with another outcome than its twin counts now.
+
+**What you see.** `catalog: 2 picture(s) left out as copies in another format of the micrograph of the same name (...): a.jpg, b.jpg`, and the texts above.
+
+**What to do.** Look at the pictures that `catalog` names there. Read the methods paragraphs of folders with tabletop micrographs again before you use them.
 
 # From 1.4.2 to the version after it
 

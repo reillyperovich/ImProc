@@ -44,7 +44,7 @@ Outputs (in --out; an earlier output of the same name is moved to _superseded/<U
                                         alone.
     Family = the column vendor of micrographs.csv (zeiss: SmartSEM TIFF; hitachi: SU-series sidecar). The model in
     the column instrument is kept in the table only. A micrograph that occurs again (same SHA-256 in another
-    catalogue, or the second file of a paired Hitachi twin, which has the same acquisition keys) is listed but
+    catalogue, or the second file of a paired Hitachi twin with the same outcome) is listed but
     counted once in the summary.
 Exit code 0 = every micrograph compared is within --tolerance; 1 = at least one is not (MISMATCH), or no micrograph
     was compared (NOT VERIFIED: nothing was measured); 2 = wrong command line, a catalogue that cannot be read,
@@ -166,13 +166,15 @@ def measure(catalogues: list[tuple[str, list[dict]]], tolerance: float) -> list[
     out, seen_sha = [], set()
     for n, (label, rows) in enumerate(catalogues, start=1):
         ids = {r.get("id") for r in rows}
-        for i, row in enumerate(rows, start=2):                          # line 1 is the header
-            res = {"catalogue": n, **measure_row(row, tolerance, f"{label}, line {i}")}
+        measured = [measure_row(row, tolerance, f"{label}, line {i}") for i, row in enumerate(rows, start=2)]      # line 1 is the header
+        outcome_of = {row.get("id"): res["outcome"] for row, res in zip(rows, measured)}
+        for row, res in zip(rows, measured):
+            res = {"catalogue": n, **res}
             sha, twin = (row.get("sha256") or "").strip(), (row.get("twin_of") or "").strip()
             because = ""
             if sha and sha in seen_sha:
                 because = "same file as an earlier row"
-            elif twin and twin in ids and twin < (row.get("id") or ""):
+            elif twin and twin in ids and twin < (row.get("id") or "") and outcome_of.get(twin) == res["outcome"]:      # a cropped twin counts (known issue 508)
                 because = f"paired twin of {twin}"
             if sha:
                 seen_sha.add(sha)
@@ -329,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
         print(summary_line(s))
     counted = [r for r in results if r["in_summary"]]
     print(f"counted once: {len(results) - len(counted)} of {len(results)} rows (same file or paired twin)")
-    # The verdict counts each micrograph once, as the summary does (a copy or a paired twin has the same values).
+    # The verdict counts each micrograph once, as the summary does (a copy has the same values; a paired twin is left out only with the same outcome).
     compared = [r for r in counted if r["outcome"] in ("ok", "mismatch")]
     n_bad = sum(1 for r in compared if r["outcome"] == "mismatch")
     if not compared:
