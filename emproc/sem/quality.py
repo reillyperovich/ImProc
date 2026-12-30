@@ -114,6 +114,11 @@ def dtype_max(dtype) -> int | None:
     return int(np.iinfo(dt).max) if dt.kind in "ui" else None
 
 
+def _span(dtype) -> int:
+    """Largest difference of two values of an integer dtype."""
+    return int(np.iinfo(dtype).max) - int(np.iinfo(dtype).min)
+
+
 def clipping_levels(region: np.ndarray) -> tuple[int | None, int | None]:
     """(black_level, white_level) of the module header: the grey values at which an image of whole numbers is clipped, or None."""
     if region.dtype.kind not in "ui":
@@ -174,7 +179,7 @@ def _noise_sigma_whole(region: np.ndarray) -> float | None:
     """noise_sigma for 8 and 16 bits: the residuals are whole numbers, so their counts give the same medians with little memory."""
     mx = dtype_max(region.dtype)
     black, white = clipping_levels(region)
-    most = 16 * max(mx, 1)                                  # no residual is larger
+    most = 8 * _span(region.dtype)                          # no residual is larger: the weights of each sign add up to 8
     c = np.zeros(2 * most + 1, np.int64)
     for r0 in range(0, region.shape[0] - 2, BAND_ROWS):
         a = region[r0:r0 + BAND_ROWS + 2]                   # two rows of the next band: the windows are 3 rows high
@@ -202,7 +207,7 @@ def sharpness(region: np.ndarray) -> tuple[float | None, float | None]:
     if region.shape[0] < 3 or region.shape[1] < 3:
         return None, None
     if _small_whole(region):
-        most = 4 * max(dtype_max(region.dtype), 1) * 2
+        most = 4 * _span(region.dtype)                      # no Laplacian is larger
         c = np.zeros(2 * most + 1, np.int64)
         for r0 in range(0, region.shape[0] - 2, BAND_ROWS):
             a = region[r0:r0 + BAND_ROWS + 2].astype(np.int32)

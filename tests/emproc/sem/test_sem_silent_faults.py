@@ -257,6 +257,17 @@ class NamedInTheTexts(Case):
                 blocks = f[:1295, :1099].reshape(185, 7, 157, 7).mean((1, 3))
                 np.testing.assert_allclose(png.block_reduce(a, 7)[:185, :157], blocks, rtol=1e-13)
 
+    def test_pictures_with_both_ends_of_the_range(self):
+        """The largest differences that a type can hold: the counts of `sharpness` and `noise_sigma` must have room for them."""
+        for dtype in (np.uint8, np.int8, np.uint16, np.int16):
+            low, high = np.iinfo(dtype).min, np.iinfo(dtype).max
+            for a in (np.indices((40, 40)).sum(0) % 2, (np.arange(1600).reshape(40, 40) % 7 == 0)):
+                a = np.where(a, high, low).astype(dtype)
+                f = a.astype(np.float64)
+                lap = f[:-2, 1:-1] + f[2:, 1:-1] + f[1:-1, :-2] + f[1:-1, 2:] - 4 * f[1:-1, 1:-1]
+                self.assertAlmostEqual(quality.sharpness(a)[0] / lap.var(), 1, places=12)
+                quality.measures(a)
+
     def test_the_histogram_of_a_float64_picture_is_exact(self):
         """Known issue 385."""
         a = 1 + np.random.default_rng(0).integers(0, 50, (synth.ROWS, synth.COLS)) * 2.0 ** -40
