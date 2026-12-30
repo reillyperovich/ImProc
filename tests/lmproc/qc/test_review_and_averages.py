@@ -357,16 +357,29 @@ class TestSecondRound(Study):
         k.to_csv(os.path.join(vr, "review_key_UNBLINDED.csv"), index=False)
         pd.DataFrame(dict(code=k.code, visual_score=[scores.get(i, "N") for i in k.item_id])).to_csv(os.path.join(vr, "visual_scores_blind.csv"), index=False)
 
+    def key_code(self, item):
+        return self.key().code[item]
+
     def test_few_scores_and_nothing_left(self):
         self.assertEqual(self.select()[0], 0)
         self.score({"IT-04": "S"})
         rc, out, err = self.select(2)
         self.assertEqual(rc, 0, err)
-        self.assertIn("round 2: 1 blind repeat(s) of images scored S, not 5", out)
-        self.assertIn("round 2: 0 blind repeat(s) of images scored A, not 5", out)
+        self.assertIn("round 2: 1 blind repeat(s) of treated images scored S, not 5", out)
+        self.assertIn("round 2: 0 blind repeat(s) of treated images scored A, not 5", out)
+        self.assertIn("round 2: 0 reference(s) are mixed in, not 20 (review.round2_n_references): round 1 had the others", out)
+        self.assertNotIn("no reference is mixed into round 2", err)     # only a repeat: nothing new is scored
         k = self.key("review_key_round2_UNBLINDED.csv")
         self.assertEqual(list(k.index), ["IT-04"])
         self.step("review-sheets", "--round", "2", "--work", self.work)
+        vr = os.path.join(self.qc, "visual_review")                    # known issue 481: IT-05 is left, and every reference was in round 1
+        for n in ("review_key_UNBLINDED.csv", "visual_scores_blind.csv"):
+            t, left = pd.read_csv(os.path.join(vr, n), dtype=TEXT), self.key_code("IT-05")
+            t[t.code != left].to_csv(os.path.join(vr, n), index=False)
+        rc, out, err = self.select(2)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("WARNING: no reference is mixed into round 2, because round 1 had all of them", err)
+        self.assertEqual(self.select()[0], 0)
         self.score({})                                               # no S, no A, and round 1 had every image
         shutil.rmtree(self.review)
         rc, out, err = self.select(2)
