@@ -484,7 +484,12 @@ class Pipeline(unittest.TestCase):
                 rows = {r["id"]: r for r in read_csv(table)}
                 self.assertEqual({i: r["status"] for i, r in rows.items()}, {ids[gone]: "failed", ids[stays]: "ok"})
                 self.assertEqual(rows[ids[stays]], before[ids[stays]])
-                self.assertEqual([e["id"] for e in read_csv(base / "work" / "analyse" / "errors.csv")], [ids[gone]])
+                errors = read_csv(base / "work" / "analyse" / "errors.csv")
+                self.assertEqual([e["id"] for e in errors if e["severity"] == "error"], [ids[gone]])
+                # its histogram of the run before is not one of this run: moved aside and named (known issue 206)
+                aside = [e["message"] for e in errors if e["severity"] == "warning"]
+                self.assertEqual((len(errors), len(aside)), (2, 1))
+                self.assertIn(ids[gone] + "__hist.csv", aside[0])
 
     def test_image_that_no_sidecar_names_is_left_out_with_a_warning(self):
         # As in a public TM3000 series: the sidecar b.txt was made by copying c.txt and still names c.tif.

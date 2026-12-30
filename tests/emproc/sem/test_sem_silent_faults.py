@@ -161,5 +161,49 @@ class ReplacedSource(Case):
         self.assertIn("1 source file(s) could not be read", text)
 
 
+class EarlierOutputs(Case):
+    """Known issue 206: outputs of an earlier run stayed under good names after the micrograph had been replaced or could not be read."""
+
+    def names(self):
+        out = {}
+        for folder in ("convert/tif", "render/png", "analyse/analysis"):
+            out[folder] = {p.name.split("__")[0].split(".")[0] for p in (self.work / folder).iterdir() if p.is_file()}
+        return out
+
+    def test_they_are_moved_aside_and_the_archive_verifies(self):
+        from improc import cli as improc_cli
+        import contextlib
+        import io
+        synth.write_zeiss(self.src / "a.tif")
+        synth.write_zeiss(self.src / "b.tif", frame=synth.content(seed=3))
+        self.assertEqual(self.steps()[0], 0)
+        old = {r["relpath"]: r["id"] for r in read_csv(self.work / "catalog" / "micrographs.csv")}
+        for case in ("replaced", "cut short"):
+            with self.subTest(case=case):
+                if case == "replaced":
+                    synth.write_zeiss(self.src / "a.tif", frame=synth.content(seed=8))
+                else:
+                    whole = (self.src / "a.tif").read_bytes()
+                    (self.src / "a.tif").write_bytes(whole[:len(whole) // 2])
+                code, text = self.steps()
+                self.assertEqual(code, 0 if case == "replaced" else 1, text)
+                self.assertIn("they are now in render/png/_superseded/", text)
+                good = {r["id"] for r in read_csv(self.work / "convert" / "conversion.csv") if r["status"] == "ok"}
+                self.assertNotIn(old["a.tif"], good)
+                for folder, ids in self.names().items():
+                    self.assertEqual(ids, good, folder)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    self.assertEqual(improc_cli.main(["verify", str(self.work)]), 0, out.getvalue())
+        aside = [p.name for p in (self.work / "convert" / "tif" / "_superseded").iterdir()]
+        self.assertEqual(len(aside), 2)
+        self.assertTrue(any(old["a.tif"] in n for n in aside))
+        # a copy that is lost, too, is found missing: nothing shows then that the file still exists
+        lost, = [p for p in (self.work / "convert" / "tif" / "_superseded").iterdir() if old["a.tif"] in p.name]
+        lost.unlink()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            self.assertEqual(improc_cli.main(["verify", str(self.work)]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

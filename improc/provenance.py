@@ -669,18 +669,19 @@ def _itxt_keyword(payload: bytes) -> bytes:
     return payload.split(b"\0", 1)[0]
 
 
-def embed_png(path, arm: str | None = None, step: str | None = None, rec: dict | None = None) -> str:
+def embed_png(path, arm: str | None = None, step: str | None = None, rec: dict | None = None, name=None) -> str:
     """Add the record to a PNG as an uncompressed iTXt chunk (keyword "improc-provenance") placed
     before IEND. IHDR, PLTE, IDAT and every other chunk are copied unchanged, so the decoded image
     is identical by construction. Atomic replace. Returns the status that was logged
-    ("embedded", "disabled" or "skipped")."""
+    ("embedded", "disabled" or "skipped"). name: the name that the file takes afterwards, for the manifest."""
+    name = name or path
     if not embedding_enabled():
-        return _note(path, "png", "disabled")
+        return _note(name, "png", "disabled")
     try:
         data = Path(path).read_bytes()
         chunks = list(_png_chunks(data))
         if any(t == b"iTXt" and _itxt_keyword(p) == PNG_KEYWORD.encode("latin-1") for t, p, _a, _b in chunks):
-            return _note(path, "png", "skipped", "record already present")
+            return _note(name, "png", "skipped", "record already present")
         text = record_json(_resolve(rec, arm, step)).encode("utf-8")
         # keyword NUL, compression flag 0, method 0, empty language tag NUL, empty translation NUL, text
         payload = PNG_KEYWORD.encode("latin-1") + b"\0" + b"\0\0" + b"\0" + b"\0" + text
@@ -688,9 +689,9 @@ def embed_png(path, arm: str | None = None, step: str | None = None, rec: dict |
                  + struct.pack(">I", zlib.crc32(b"iTXt" + payload) & 0xFFFFFFFF))
         iend_start = chunks[-1][2]
         _atomic_write(path, data[:iend_start] + chunk + data[iend_start:])
-        return _note(path, "png", "embedded", "iTXt")
+        return _note(name, "png", "embedded", "iTXt")
     except Exception as err:                         # never stop a run; the manifest still covers the file
-        return _note(path, "png", "skipped", _reason(err))
+        return _note(name, "png", "skipped", _reason(err))
 
 
 def read_png(path) -> dict | None:

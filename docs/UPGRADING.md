@@ -22,6 +22,7 @@ The numbers of the entries never change.
 | 190 | SEmProc `catalog` | [The difference of the pixel size check is the real one, and an impossible field width is refused](#190-semproc-the-difference-of-the-pixel-size-check-is-the-real-one-and-an-impossible-field-width-is-refused) | 0 → 1 with `field_width` for a picture with such a field width | | `calibration_rel_diff` and `pixel_size_field_width_nm` of Hitachi pictures without a field of view |
 | 191 | SEmProc `convert`, `render`, `analyse`, `report` | [Steps that are run alone say when their tables or source files do not fit](#191-semproc-steps-that-are-run-alone-say-when-their-tables-or-source-files-do-not-fit) | 0 → 1 after an unfinished `catalog`, or with a table that was cut short | | a `WARNING` for a source file that was replaced |
 | 192 | vEmProc | [A failed step is named in its folder, and later steps do not use its tables](#192-vemproc-a-failed-step-is-named-in-its-folder-and-later-steps-do-not-use-its-tables) | 0 → 1 for `mrc` without an MRC file | | `ERROR` rows in `export_manifest.csv`; `step_status` in the manifest |
+| 193 | SEmProc `convert`, `render`, `analyse` | [Files of an earlier run are moved aside, and no file is begun under its own name](#193-semproc-files-of-an-earlier-run-are-moved-aside-and-no-file-is-begun-under-its-own-name) | | what a run does not make again goes to `_superseded/` | |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -47,6 +48,14 @@ With `catalog.on_calibration_mismatch: field_width`, a field of view that gives 
 **What you see.** `the last run of the step inventory did not finish`; a `WARNING` that names the objects; `ERROR` in `export_manifest.csv`.
 
 **What to do.** Close the table or the TIFF that is open in another program, and run the step again. If a former `session-read` with `export_titles` ended with a `PermissionError`, delete its `export_<tag>/` and run it again: that folder can hold TIFFs of two voxel sizes.
+
+### 193. SEmProc: files of an earlier run are moved aside, and no file is begun under its own name
+
+**What changed.** An OME-TIFF, a PNG or a histogram that the run did not make again (its micrograph failed, was removed, or is not in the sources any more) is moved to the folder `_superseded/` beside it. Up to 1.4.1 it stayed, with a `WARNING` for the OME-TIFFs and PNGs only (known issue 206). An OME-TIFF and a PNG are written under a temporary name; the OME-TIFF takes its own when both readers have found it right. So a run that is stopped leaves the whole file of the run before, not a part of a new one.
+
+**What you see.** `... are of an earlier run and were not made again: they are now in convert/tif/_superseded/`, and one row in the `errors.csv` of the step with all names. A file that is open in another program stays and is an error, exit code 1. `python -m improc verify` takes the moved OME-TIFF as moved, not as missing, as long as the same bytes lie in `_superseded/`.
+
+**What to do.** Nothing. If you run several sets of sources one after the other into one `work_dir`, give each its own: the files of the former set are moved aside now.
 
 # From 1.4.1 to the version after it
 

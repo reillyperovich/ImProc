@@ -24,7 +24,7 @@ import numpy as np
 from emproc.sem.fields import names_text, old_catalogue_text
 from emproc.sem.steps import StepInputError
 from emproc.sem.tables import file_sha256, read_csv, write_csv
-from emproc.outputs import unfinished
+from emproc.outputs import move_aside, unfinished
 
 ERROR_COLUMNS = ["step", "file", "id", "severity", "message"]
 
@@ -87,44 +87,29 @@ def read_converted(cfg, row: dict) -> np.ndarray:
     return read_frame(path)
 
 
-def warn_earlier_files(errors, folder: Path, pattern: str, written: set, what: str, table: str) -> None:
-    """Name the files of `folder` that this run did not write (nothing is deleted): they are of an earlier run, whose
-    source file was changed, moved or refused since, and their pixel size may be a wrong one. Since 1.4.1."""
-    old = [{"file": p.name} for p in sorted(folder.glob(pattern)) if p.name not in written]
-    if old:
-        text = (f"{len(old)} {what} in {folder.parent.name}/{folder.name} are of an earlier run and were not made again. "
-                f"Their pixel size was not checked: do not use them. They have no row with status ok in {table}: "
-                f"{names_text(old)}")
-        errors.add(folder, text, "warning")
-        print(f"{folder.parent.name}: WARNING: {text}")
-
-
-def stamp(path: Path) -> tuple | None:
-    """What shows whether a file was written since: None when it is not there."""
-    try:
-        s = path.stat()
-    except OSError:
-        return None
-    return s.st_mtime_ns, s.st_size, s.st_ino
-
-
-def remove_begun(errors, begun: dict, source: str, rid: str) -> bool:
-    """Removes the files that this run began to write, cut short (full disk) or not verified: they do not stay under their names. begun: {path:
-    its stamp() before}. A file that was never opened, because an earlier run's is write-protected or open in another program, stays. False: one could not
-    be removed."""
-    gone = True
-    for path, before in begun.items():
-        if stamp(path) == before:
+def set_aside_earlier(errors, folder: Path, pattern: str, written: set, what: str, table: str) -> None:
+    """Move the files of `folder` that this run did not write to _superseded/ (nothing is deleted): they are of an earlier run, whose source
+    file was changed, moved or refused since, and their pixel size may be a wrong one. Up to 1.4.1 they stayed under their names with a
+    WARNING (known issue 206). One that is open in another program stays, and is an error."""
+    moved, held = [], []
+    for p in sorted(folder.glob(pattern)):
+        if p.name in written:
             continue
         try:
-            path.unlink(missing_ok=True)
-            if before is not None:
-                errors.add(source, f"{path.name} of an earlier run was removed: this run had begun to write it again and could not finish this image. "
-                                   "Run this step again", "warning", id_=rid)
-        except OSError as why:                  # open in another program (Windows), or the folder allows no change
-            errors.add(source, f"{path.name} could not be removed ({type(why).__name__}): do not use it", id_=rid)
-            gone = False
-    return gone
+            move_aside(p)
+            moved.append({"file": p.name})
+        except OSError as err:
+            held.append({"file": p.name})
+            errors.add(p, f"{p.name} is of an earlier run and could not be moved to _superseded/ ({type(err).__name__}): do not use it")
+    where = f"{folder.parent.name}/{folder.name}"
+    for some, text, severity in ((moved, f"{len(moved)} {what} in {where} are of an earlier run and were not made again: they are now in "
+                                         f"{where}/_superseded/. Their pixel size was not checked", "warning"),
+                                 (held, f"{len(held)} {what} in {where} are of an earlier run and could not be moved away: do not use them", "")):
+        if some:
+            text += f". They have no row with status ok in {table}: "
+            if severity:
+                errors.add(folder, text + names_text(some, len(some)), severity)
+            print(f"{folder.parent.name}: WARNING: {text}{names_text(some)}")
 
 
 def warn_replaced_sources(cfg, errors, conv: list[dict], micro: dict[str, dict]) -> None:

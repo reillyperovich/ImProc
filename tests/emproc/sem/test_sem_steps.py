@@ -303,7 +303,7 @@ class TestReadOnlyAndFailures(unittest.TestCase):
 
             def one_pixel_other(path, dtype):
                 planes = [np.array(p) for p in real(path, dtype)]
-                if bad in Path(path).name:
+                if f"SEM micrograph {bad};".encode() in ometiff.readback.second_description(path):     # its name is a temporary one
                     planes[0][3, 4] ^= 1
                 return planes
             with mock.patch.object(ometiff.readback, "second_planes", one_pixel_other):
@@ -316,6 +316,7 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             self.assertNotEqual(row["pixel_sha256_readback_2"], row["pixel_sha256_source"])
             self.assertIn("pixel SHA-256 of the read-back with Pillow differs from the source", row["message"])
             self.assertEqual([e["id"] for e in read_csv(w / "convert" / "errors.csv") if e["severity"] == "error"], [bad])
+            self.assertEqual([p.stem for p in (w / "convert" / "tif").glob("*")], [i + ".ome" for i in conv if i != bad])   # no wrong file
 
     def test_a_hitachi_tiff_with_several_images_fails(self):
         """Only its first page was converted, with status ok and no message."""

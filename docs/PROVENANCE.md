@@ -128,7 +128,7 @@ run), and finished files of an earlier run that no manifest lists (`from_earlier
 * `step_status` (since 1.5; vEmProc and SEmProc) says how the steps of the run ended: `ok`, `FAILED`, `NOT VERIFIED` or `NOT RUN`; for
   vEmProc, whose steps have a manifest each, one word, for SEmProc one per step. The files of a step that `FAILED` match the manifest all the same.
 * `moved_aside` (since 1.4.0) lists the files that the run moved to a `_superseded/` folder, with their earlier and their
-  new place: what it wrote again, and what LmProc `render` and `analyse` did not make again; also what an earlier run
+  new place: what it wrote again, and what LmProc `render` and `analyse` and (since 1.5) SEmProc `convert`, `render` and `analyse` did not make again; also what an earlier run
   moved that was stopped before it wrote its manifest, when the very file that the last manifest lists (size and SHA-256)
   lies in that folder. A run that only moved files writes a manifest without files.
 * `stopped` (since 1.4.0) is `true` in the manifest of a run that was stopped (Ctrl+C, a power cut, a process that is ended

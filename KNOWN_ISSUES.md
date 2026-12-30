@@ -641,12 +641,6 @@ Also in all earlier releases, without a message.
   one micrograph per session against its data bar before choosing either.
 - In one public Hitachi file (SU3800) the bar in the picture and the pixel size of the sidecar differ by 2.3 %. Which one is right cannot be told from the file, and ImProc does not see the difference.
 
-#### 206. SEmProc: the outputs of an earlier run stay when the micrograph fails later
-
-- What happens: when a micrograph cannot be read any more, or another file has its name, its earlier OME-TIFF, PNGs and histogram stay under their names.
-- What the user sees: a `WARNING` that names the OME-TIFF and the PNGs, not the histogram `analyse/analysis/<id>__hist.csv`. The exit code is 1 when the micrograph cannot be read any more, and 0 when another file has its name.
-- What to do: do not use the files that it names, or start with an empty `work_dir`.
-
 #### 239. SEmProc: white text on black below a picture that is black there, too, is not recognized as an information bar
 
 - What happens: the step `catalog` finds an information bar by its edge. White text on a black band has none when the picture above it is also black, as with a reduced raster (1 of 159 public Zeiss pictures). The rows with the text then count as image in `min`, `max`, the mean and the histogram, and ImProc's scale bar can lie on the text. The bar and its length are right.
@@ -804,6 +798,7 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 
 What a user of 1.4.1 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given.
 
+- **206.** SEmProc, in all earlier releases: when a micrograph could not be read any more, or another file had its name, its earlier OME-TIFF, PNGs and histogram stayed under their names; a `WARNING` named them, but not the histogram. They are moved to `_superseded/` now and named in `errors.csv` (UPGRADING, entry 193).
 - **300.** SEmProc, 1.1.0 to 1.4.1: with `catalog.on_calibration_mismatch: field_width` a stored field of view of any length was taken. `FOV=12.7 m`, where the micro sign was lost, gave pixels of 9.9 mm and a scale bar of 2000 mm, with the ordinary warning. A width that gives pixels outside 1 pm to 1 mm is now refused (UPGRADING, entry 190). The default setting refused such a picture already.
 - **301.** SEmProc 1.4.1: `calibration_rel_diff` was 0 for every Hitachi picture whose pixel size the magnification confirmed, because the size was compared with itself. The column now holds the real difference (UPGRADING, entry 190). No pixel size and no verdict changes.
 - **302.** SEmProc, in all earlier releases: after a `catalog` that did not finish, `convert`, `render`, `analyse` or `report` run alone took its tables as they were, also when they were cut short or of an earlier run. They now stop (UPGRADING, entry 191).
