@@ -17,6 +17,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import contextlib
 import csv
+import os
 import io
 import json
 import re
@@ -100,14 +101,13 @@ class LockedExport(Case):
             names = [r["output_file"] for r in csv.DictReader(fh)]
         self.assertEqual(len(names), 3)
         old = {n: (folder / n).stat().st_mtime_ns for n in names}
-        import tifffile
-        write = tifffile.imwrite
+        replace = os.replace
 
-        def imwrite(path, *args, **kw):
-            if Path(str(path)).name == names[1]:
-                raise PermissionError(13, "Permission denied", str(path))
-            return write(path, *args, **kw)
-        with mock.patch.object(tifffile, "imwrite", imwrite):
+        def locked(source, target):                    # what Windows says when the TIFF is open in another program
+            if Path(target).name == names[1]:
+                raise PermissionError(13, "Permission denied", str(target))
+            return replace(source, target)
+        with mock.patch.object(os, "replace", locked):
             code, text = self.steps("session-read", **sections)
         self.assertEqual(code, 1)
         self.assertIn("do not use it", text)
@@ -115,6 +115,8 @@ class LockedExport(Case):
             rows = list(csv.DictReader(fh))
         self.assertEqual([r["status"] for r in rows], ["exported", "ERROR", "exported"])
         self.assertIn("PermissionError", rows[1]["error"])
+        self.assertEqual((folder / names[1]).stat().st_mtime_ns, old[names[1]])             # the locked one is as it was, and no part stays
+        self.assertEqual(list(folder.glob("*.part")), [])
         self.assertNotEqual((folder / names[2]).stat().st_mtime_ns, old[names[2]])          # written again after the locked one
         self.assertTrue((self.work / "session_read" / "reader_validation_t.csv").is_file())
 

@@ -621,7 +621,6 @@ Also in all earlier releases, without a message.
 - `mesh` compares volumes. A surface that was smoothed or thinned out in Dragonfly loses volume, and can then differ by more than 5 % from the voxels: `does not agree`, exit code 1. In a public example 10 rounds of smoothing took 10.5 %, and a
   step of 2 voxels took 52 %. Compare a surface that was not smoothed.
 - A `work_dir` that is the folder of the session file is accepted. The step folders then stand beside the session. No source file is changed. To avoid it, choose another `work_dir`.
-- The Dragonfly export macro writes each TIFF directly under its final name. When Dragonfly is stopped while it writes, a part of a file stays, and a second run of the macro leaves it as it is (`skipped (file exists)`). Since 1.4.1 `export-compare` finds such a file (`different`). Then delete that file and export again.
 
 ### SEmProc (2D SEM)
 
@@ -634,12 +633,12 @@ Also in all earlier releases, without a message.
 - Changed in 1.4.1: a file without a field width is compared with another value of its header (Zeiss: `ap_pixel_size` or the fourth unnamed value; Hitachi: `Magnification` and `DataSize`), and with the raster that the header
   names. The scaling to the stored raster rests on 398 public SmartSEM headers of 41 instruments: field width / value is 1023.6 to 1024.4 columns.
 - Still open: a size that has no second value is used as stored, and a `WARNING` names the image (5 of 816 public micrographs; for one of them the size was scaled from 5.825 to 11.65 nm by the rule above). An image that was cropped and then
-  enlarged to its first size, a montage that keeps the header of one frame, an image cropped by less than 0.5 % of its width, and another picture under the same name cannot be found from the file. The bar in the picture is found, but its label is
-  not read, because that needs text recognition (not a dependency).
+  enlarged to its first size, a montage that keeps the header of one frame, an image cropped by less than 0.5 % of its width, and another picture under the same name cannot be found from the file. Since 1.5 the scale that a Hitachi microscope
+  drew into the picture is measured, and a length that is not round contradicts the size (known issue 313). Its label is not read, because that needs text recognition (not a dependency), so a round length confirms nothing.
 - All values in a file come from one calibration of the microscope, so none of them shows that the calibration is right.
-- Until fixed: for the micrographs that a `WARNING` names, compare the scale bar with the one in the picture before you measure. The settings `field_width` and `pixel_size` apply to every mismatching micrograph of a run (`field_width` gives no size where the file stores no field width and only the magnification contradicts the pixel size); check
+- Until fixed: for the micrographs that a `WARNING` names, compare the scale bar with the one in the picture before you measure. The settings `field_width` and `pixel_size` apply to every mismatching micrograph of a run; since 1.5 `on_calibration_mismatch_of` chooses for single files (`field_width` gives no size where the file stores no field width and only the magnification contradicts the pixel size); check
   one micrograph per session against its data bar before choosing either.
-- In one public Hitachi file (SU3800) the bar in the picture and the pixel size of the sidecar differ by 2.3 %. Which one is right cannot be told from the file, and ImProc does not see the difference.
+- In one public Hitachi file (SU3800) the bar in the picture and the pixel size of the sidecar differ by 2.3 %. Which one is right cannot be told from the file.
 
 #### 239. SEmProc: white text on black below a picture that is black there, too, is not recognized as an information bar
 
@@ -818,6 +817,8 @@ What a user of 1.4.1 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **322.** vEmProc `session-read`: a right session failed when the exchanged order of x and y fitted the picture better by chance only: an image nearly as high as wide, a region without contrast, or plain noise. Such a control says `not decisive` now (UPGRADING, entry 198). The limits are far below what a wrong order gives, and tests hold that a wrong order is still found in a noisy image.
 - **323.** vEmProc `session-read`: only 8-bit images were read. A session with an image of 16 bits or 32-bit floats, the most common kinds in public sessions, ended with exit code 1 and `layout unknown` for the image; its regions and labels were read. Both types are read and exported now, unchanged; `export_manifest.csv` names the type and the stored slope and offset, which are not applied. `export-compare` takes a voxel without a value (NaN) in both for equal, and no longer explains a float export "within 0.5" (UPGRADING, entry 199).
 - **324.** vEmProc, every step that reads label images: one with voxels from 2^31 on (2048 x 2048 from slice 513 on) could not be read. On grids up to 2^32 voxels the step stopped with an unclear error, on larger ones it was refused (entry 173). The layout was read off a public session and is described in `docs/emproc/vem/SESSION_FORMAT.md`, section 7 (UPGRADING, entry 199).
+- **325.** SEmProc `report`, in all earlier releases: when `convert`, `render` or `analyse` was stopped by an error, such as a full disk, `summary.md` of the same run said "Errors and warnings: none" and could give the counts of an earlier run. It names the step now. Exit code 1 and `FAILED` on the screen were right.
+- **326.** The export macro for Dragonfly, in all earlier releases: when Dragonfly was closed or the disk was full while a TIFF was written, a part of the file stayed, and the next run of the macro left it as it was. `export-compare` found it (since 1.4.1). The file gets its name only when it is whole now (UPGRADING, entry 200).
 
 ## Fixed for the version after 1.4.1
 

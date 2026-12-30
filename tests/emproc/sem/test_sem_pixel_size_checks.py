@@ -111,7 +111,8 @@ class HitachiWithoutFieldWidth(unittest.TestCase):
         self.assertEqual((v["calibration_check"], v["calibration_basis"]), ("mismatch", "PixelSize x DataSize"))
 
     def test_magnification_that_does_not_fit_leaves_it_unchecked(self):
-        for text, part in (("5000", "is 0.5 times 127 mm / Magnification"), ("", "no Magnification"), ("0", "no Magnification")):
+        for text, part in (("5000", "is 0.5 times 127 mm / Magnification"), ("", "no Magnification"), ("0", "no Magnification"),
+                           ("x20000", "the Magnification 'x20000' cannot be read"), ("20000 mm", "the Magnification '20000 mm' cannot be read")):
             with self.subTest(magnification=text):
                 v, _m = hitachi_fields(1280, 960, Magnification=text)
                 self.assertEqual((v["calibration_check"], v["pixel_size_x_nm"]), ("not_checked", 9.921875))
@@ -154,7 +155,7 @@ class HitachiWithoutFieldWidth(unittest.TestCase):
                 self.assertEqual((v["pixel_size_x_nm"], v["pixel_size_y_nm"], v["calibration_decision"]), (size, size, decision))
                 self.assertEqual(text is None, policy == "pixel_size")
                 if text:
-                    self.assertIn("The file stores no field width, and no pixel size is taken from the magnification", text)
+                    self.assertIn("The file stores no field width that can be read, and no pixel size is taken from the magnification", text)
         # A cropped or resized frame: both values are stored in the header, and field_width takes the second one.
         v, _m = hitachi_fields(640, 480)
         self.assertIsNone(fields.apply_calibration_policy(v, "field_width"))

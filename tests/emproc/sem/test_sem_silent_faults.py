@@ -10,6 +10,7 @@ Purpose
     302  after a `catalog` that did not finish, a later step run alone took the tables as they were;
     303  `convert` with a metadata_long.csv that was cut short wrote OME-TIFFs without a part of the vendor keys, status ok;
     304  `render` or `analyse` alone, after a source file was replaced, showed the former picture without a word;
+    325  the report of a run in which `render` or `analyse` was stopped by an error said "Errors and warnings: none";
     314  a text file (Hitachi) or a header (Zeiss) that changed after `catalog` was not noticed by `convert`.
 How to run
     python -m unittest tests.emproc.sem.test_sem_silent_faults        (synthetic files only)
@@ -122,6 +123,27 @@ class UnfinishedCatalogue(Case):
             self.assertEqual(self.steps("catalog")[0], 1)
         manifest = self.work / "improc_manifest.json"
         self.assertNotIn("unfinished", manifest.read_text(encoding="utf-8") if manifest.is_file() else "")
+
+
+class StoppedStep(Case):
+    def test_the_report_names_a_step_that_did_not_finish(self):
+        synth.write_hitachi(self.src, "a_1")
+        self.assertEqual(self.steps()[0], 0)
+        summary = self.work / "report" / "summary.md"
+        self.assertIn("## Errors and warnings\n\nnone", summary.read_text(encoding="utf-8"))
+        from emproc.sem.steps import render
+        with mock.patch.object(render, "write_csv", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(self.steps("catalog,convert,render,report")[0], 1)
+        for steps in (None, "report"):                                      # the same run, and the report alone after it
+            if steps:
+                self.steps(steps)
+            text = summary.read_text(encoding="utf-8")
+            self.assertIn("the last run of the step render did not finish", text)
+            self.assertIn("- render: 1 of 1 rendered (the last run did not finish, so this can be of an earlier one)", text)
+            self.assertNotIn("the last run of the step convert", text)
+        self.assertEqual(self.steps("render,report")[0], 0)
+        self.assertIn("## Errors and warnings\n\nnone", summary.read_text(encoding="utf-8"))
+        self.assertFalse((self.work / "render" / "_unfinished").exists())
 
 
 class CutMetadata(Case):

@@ -29,6 +29,7 @@ The numbers of the entries never change.
 | 197 | SEmProc `catalog`, `render` | [Pixel sizes from the unnamed values of a SmartSEM header, and scale bars of upright and wide pictures](#197-semproc-pixel-sizes-from-the-unnamed-values-of-a-smartsem-header-and-scale-bars-of-upright-and-wide-pictures) | 1 → 0 for some pictures | | a pixel size and a scale bar where there was none; another thickness or label size of the bar on upright and on wide, low pictures |
 | 198 | vEmProc `mrc`, `session-read` | [More files and a second pixel size in `mrc`; controls that only chance decides](#198-vemproc-more-files-and-a-second-pixel-size-in-mrc-controls-that-only-chance-decides) | 1 → 0 for some sessions; 0 → 1 where a file of IMOD is incomplete | | more rows, one new column |
 | 199 | vEmProc, steps that read a Dragonfly session | [Images of 16 bits and floats, and large label images](#199-vemproc-images-of-16-bits-and-floats-and-large-label-images) | 1 → 0 for sessions that could not be read in full | | three new columns in `export_manifest.csv` |
+| 200 | Dragonfly export macro; SEmProc `report` | [Whole files from the export macro](#200-whole-files-from-the-export-macro) | | | |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -117,6 +118,14 @@ The thickness of the scale bar is 1.2 % of the shorter side of the picture; it w
 A label image (multi-ROI) with labelled voxels from number 2^31 on (2048 x 2048 from slice 513 on) is read. Up to 1.4.1 the step stopped or left it out with an error. The number of voxels must equal the number that Dragonfly stored, as before. Label images below this limit are read as before.
 
 **What to do.** Run `session-read`, `morpho`, `mesh` and `traced` again for sessions that ended with exit code 1 for one of these reasons. For grey values in the unit of the original image, compute value x slope + offset; whether Dragonfly's own export does so is compared by `export-compare`.
+
+### 200. Whole files from the export macro
+
+**What changed.** `macros/emproc/dragonfly_export_session.py` writes each TIFF and its table as `<name>.part` first and renames the file when it is whole. Up to 1.4.1 a file that was cut short stayed under its final name, and the next run left it as it was. The new way was tested outside Dragonfly, with stand-ins for its objects.
+
+SEmProc: `summary.md` names a step whose last run did not finish.
+
+**What to do.** Use the new copy of the macro. Delete a `.part` file that stays after Dragonfly was closed in the middle of an export.
 
 # From 1.4.1 to the version after it
 

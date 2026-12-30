@@ -35,6 +35,7 @@ import platform
 import sys
 from pathlib import Path
 
+from emproc.outputs import unfinished
 from emproc.sem import __version__
 from emproc.sem.config import REPO_ROOT
 from emproc.sem.fields import split_basis
@@ -282,7 +283,10 @@ def run(cfg) -> int:
     disp = optional_table(cfg, "render", "display_ranges.csv")
     qual = optional_table(cfg, "analyse", "image_quality.csv")
     conv_by = {c["id"]: c for c in conv or []}
-    tables["report"] = stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"))
+    stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"))
+    cut = [s for s in ("convert", "render", "analyse") if unfinished(cfg.work_dir / s, s)]     # since 1.5; without catalog there is no report
+    tables["report"] = stale + [{"severity": "warning", "id": "", "file": s, "message": f"the last run of the step {s} did not finish: its tables and "
+                          "files can be missing, cut short or of an earlier run. Run it again"} for s in cut]
     out_dir = cfg.out_dir("report")
 
     acq = []
@@ -324,7 +328,8 @@ def run(cfg) -> int:
     for step, rows, what in (("convert", conv, "converted and verified"), ("render", disp, "rendered"),
                              ("analyse", qual, "analysed")):
         L.append(f"- {step}: " + ("not run" if rows is None else
-                                  f"{count(rows, lambda r: r['status'] == 'ok')} of {len(rows)} {what}"))
+                                  f"{count(rows, lambda r: r['status'] == 'ok')} of {len(rows)} {what}")
+                 + (" (the last run did not finish, so this can be of an earlier one)" if step in cut else ""))
     L += ["", "## Conversion log", ""]
     if conv is None:
         L.append("convert was not run.")
@@ -375,6 +380,6 @@ def run(cfg) -> int:
             "on_calibration_mismatch": cfg.get("catalog", "on_calibration_mismatch")}
     (out_dir / "run_info.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"report: {len(micro)} micrographs, {len(groups)} folder paragraph(s)")
-    for r in stale:
+    for r in tables["report"]:
         print(f"report: error: {r['file'] or r['id']}: {r['message']}")
     return 1 if stale else 0
