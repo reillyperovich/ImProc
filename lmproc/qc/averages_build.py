@@ -126,6 +126,28 @@ def instruments(g):
     v = sorted(set(g.instrument.dropna().astype(str))) if "instrument" in g else []
     return f"    Instrument: {'; '.join(v)}" if v else ""
 
+def emission_points(*tables):
+    """The channels of the emission page with the point at which each is drawn (`bc`, nm) and its name (`point`). Centres are rounded to 10 nm, so
+    that a band of 524 nm and one of 525 nm in two images are one point. Where an image has two channels in one such step (two laser lines with
+    one band, bands that overlap), every channel of that step has a point of its own, by its name and band: up to 1.4.2 they were averaged, and
+    counted as if they were images (known issue 482)."""
+    t = [d.dropna(subset=["band_centre_nm"]).assign(bc=lambda q: q.band_centre_nm.round(-1)) if len(d) else d for d in tables]
+    a = pd.concat([d for d in t if len(d)])
+    twice = set(a[a.duplicated(["item_id", "bc"], keep=False)].bc)
+    own = lambda q: f"band centre {q.band_centre_nm:g} nm, channel {q['name']}"
+    names = sorted({(q.bc, q.band_centre_nm, own(q)) for _, q in a[a.bc.isin(twice)].iterrows()})
+    at = {}
+    for bc in twice:                                                  # side by side around the step, 8 nm for all of them
+        here = [n for b_, _, n in names if b_ == bc]
+        at.update({n: bc + 8 * (k / max(len(here) - 1, 1) - 0.5) for k, n in enumerate(here)})
+    out = []
+    for d in t:
+        if len(d):
+            point = [own(q) if q.bc in twice else f"band centre {q.bc:.0f} nm" for _, q in d.iterrows()]
+            d = d.assign(point=point, bc=[at.get(p, v) for p, v in zip(point, d.bc)]).sort_values(["bc", "point"], kind="stable")
+        out.append(d)
+    return out
+
 def poor_fits(items=None):
     """'k of n decay fits ...' counted from the FLIM table (one fit per acquisition and detector), of `items` or of all; "" when
     there is no fit or the table does not hold the reduced chi-square."""
@@ -272,7 +294,10 @@ def boot_ratio(a, r):
 def thumb(item):
     p = os.path.join(QC, "averages", "_thumbs", item + ".npz")
     if not os.path.exists(p): return None
-    with np.load(p, allow_pickle=True) as f: z = dict(f)           # closed here: an open one keeps Windows from moving the folder
+    try:
+        with np.load(p, allow_pickle=True) as f: z = dict(f)       # closed here: an open one keeps Windows from moving the folder
+    except Exception as e:                                         # named: up to 1.4.2 avg-summary ended in a Python error (known issue 483)
+        raise ValueError(f"the picture {p} cannot be read ({type(e).__name__}): delete it and run avg-thumbnails again") from e
     fl = np.array([str(c) in MERGE for c in z["classes"]], bool)  # one of 1.4.0 or earlier can hold a transmitted-light channel
     if not fl.any(): return None
     return {**z, "chs": z["chs"][fl], "classes": z["classes"][fl], "ch_keys": z["ch_keys"][fl]}
@@ -487,7 +512,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
             res_.append(f"  - Reference group: {len(gv_)} images with a measured signal" + (f"; median {ename or em} in-mask signal {fnum(np.median(gv_))} {unit_txt} (range {span(gv_)}){set_note}." if len(gv_) else "."))
         else:
             n_ev = sum(1 for v in ev.values() if v in EV); n_s = int(g.visual_score.astype(str).eq("S").sum())
-            res_.append(f"  - {n_ev} of {len(items)} images carry evidence of signal above the reference autofluorescence ({n_s} with a clear structured signal by blinded visual score).")
+            res_.append(f"  - {n_ev} of {len(items)} images carry evidence of signal {'above the reference autofluorescence' if refs else 'by the blinded visual score alone, because no reference image could be used'} ({n_s} with a clear structured signal by blinded visual score).")
             if len(gv_) and len(rv_):
                 res_.append(f"  - Median {ename or em} in-mask signal: {fnum(np.median(gv_))} {unit_txt} (range {span(gv_)}) in this group against {fnum(np.median(rv_))} (range {span(rv_)}) in the references (ratio {np.median(gv_) / np.median(rv_):.3g}; "
                             + ("single planes and stacks are pooled, so the ratio is descriptive only" if absolute_ok and pooled_kinds else "matched settings" if absolute_ok else f"{differ}, so the ratio is descriptive only") + f"; the mean signal of {int((gv_ > rv_.max()).sum())} of {len(gv_)} images lies above the highest reference mean; the flag also requires the bright-pixel fraction criterion).")
@@ -629,14 +654,15 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
             page += 1; fig = newpage(title, page); fig.text(0.07, 0.955, "Coarse emission profile and Z profile", fontsize=11, weight="bold")
             ax = fig.add_axes([0.10, 0.58, 0.84, 0.30])
             if len(eg) and eg.band_centre_nm.notna().any():
+                er, eg = emission_points(er, eg)
                 for d, c, lab in ((er, "#444444", "references"), (eg, "#0072B2", "this group")):
                     if not len(d): continue
-                    s_ = d.dropna(subset=["band_centre_nm"]).assign(bc=lambda q: q.band_centre_nm.round(-1)).groupby("bc").normalised_mean.agg(["mean", "std", "count"]).reset_index()
-                    off = 3 if lab == "this group" else -3; dd = d.dropna(subset=["band_centre_nm"]).assign(bc=lambda q: q.band_centre_nm.round(-1))
+                    s_ = d.groupby("point", sort=False).agg(bc=("bc", "first"), mean=("normalised_mean", "mean"), std=("normalised_mean", "std"), count=("normalised_mean", "count")).reset_index()
+                    off = 3 if lab == "this group" else -3; dd = d
                     ax.plot(dd.bc + off + RNG.uniform(-1.2, 1.2, len(dd)), dd.normalised_mean, "o", ms=2.8, color=c, alpha=0.45, mec="none")   # one dot per image and band
                     nn = (str(int(s_["count"].min())) if s_["count"].min() == s_["count"].max() else f"{int(s_['count'].min())} to {int(s_['count'].max())}")
                     ax.plot(s_.bc + off, s_["mean"], "_", ms=16, mew=2, color=c, label=f"{lab}: dots = single images, bar = mean (n per band = {nn})")
-                    for _, q in s_.iterrows(): rec("emission profile, signal normalised to brightest channel", f"band centre {q.bc:.0f} nm", f"{lab} mean", float(q["mean"]), int(q["count"])); rec("emission profile, signal normalised to brightest channel", f"band centre {q.bc:.0f} nm", f"{lab} SD", float(q["std"]) if np.isfinite(q["std"]) else np.nan, int(q["count"]))
+                    for _, q in s_.iterrows(): rec("emission profile, signal normalised to brightest channel", q.point, f"{lab} mean", float(q["mean"]), int(q["count"])); rec("emission profile, signal normalised to brightest channel", q.point, f"{lab} SD", float(q["std"]) if np.isfinite(q["std"]) else np.nan, int(q["count"]))
                 ax.set_xlabel("detection band centre (nm; one point per acquired channel, bands differ in width; series offset by 3 nm for legibility)"); ax.set_ylabel("in-mask signal, normalised to the\nbrightest channel of each image"); ax.legend(loc="upper left", bbox_to_anchor=(0.0, -0.16), ncol=1, frameon=False); ax.margins(0.06)
                 ax.set_ylim(bottom=0); ax.set_title("Channel emission profile (raw grey values, not corrected for exposure times; one value per detection band, bands are not joined)", loc="left")
             else: ax.set_axis_off(); ax.text(0, 0.5, "No detection bands recorded for these images (camera filter sets without band metadata): no emission profile.", fontsize=8)
@@ -654,6 +680,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
         if len(fl):
             page += 1; fig = newpage(title, page); fig.text(0.07, 0.955, "Fluorescence lifetime (whole-image decays, pulse-resolved re-fit)", fontsize=11, weight="bold")
             base_ = D.pl[D.pl.is_baseline_reference.map(b)] if not is_ref else D.pl.iloc[0:0]
+            if "assessability" in base_: base_ = base_[base_.assessability == "assessable"]       # those that flim-flags takes: one that table 04 excludes is no baseline (known issue 479)
             # Baseline = untreated/unstained acquisitions of the SAME date and SAME excitation configuration (the grouping used for
             # the FLIM flags).  Only when no such acquisition exists are other baselines shown, and the page says so.
             conf_ = lambda d: d.acq_date.astype(str) + "|" + d.excitation_config.astype(str).where(d.acq_date.notna() & d.excitation_config.notna() & (d.excitation_config != "unknown"), d.item_id)      # a date or an excitation that is not recorded is like no other
@@ -806,6 +833,7 @@ def not_as_compared(ifl, items, sig, rsig, units_cps, two_ways):
 
 LEFT = []                # documents of an earlier run whose name now belongs to several groups
 LEFT_CODED = []          # documents of an earlier run with a code in the name, which the group does not have any more
+LEFT_OTHER = []          # documents in the folders of these sessions that are of no group of these tables, and of none of the other lists
 LEFT_SKIPPED = []        # documents of an earlier run of groups that have no assessable image now
 LEFT_UNDATED = []        # documents of 1.4.0 or earlier of images without a date (nan__...); they are called date-not-recorded__... now
 UNEQUAL = []             # items of which verify_against_flags() found another value than the flag was computed from
@@ -874,6 +902,13 @@ def run_all(log_path=None):
         if NO_BAR: row["no_scale_bar"] = "; ".join(f"{i}: {why}" for i, why in NO_BAR.items())
         NO_BAR.update(before)
         pd.DataFrame(log).assign(credit=CREDIT).to_csv(log_path, index=False)
+    # a treatment, date or organism that was corrected gives the document another name, and the one of the old name stays (known issue 480)
+    ours = {os.path.normcase(os.path.join(str(s_), "analysis_AVG", f"{f}.pdf")) for s_, f in zip(groups.session_folder, groups.get("file", ()))}
+    told = {os.path.normcase(p) for p in LEFT + LEFT_CODED + LEFT_UNDATED + LEFT_SKIPPED}
+    for session in sorted({str(s_) for s_ in D.tf.session_folder.dropna()}) if D is not None else ():
+        for p in sorted(glob.glob(os.path.join(glob.escape(os.path.join(ROOT, session)), "analysis_AVG", "*__analysis_AVG.pdf"))):
+            p = os.path.relpath(p, ROOT)
+            if os.path.normcase(p) not in ours | told: LEFT_OTHER.append(p)
     return pd.DataFrame(log)
 
 def configure(cfg: dict) -> None:
@@ -915,7 +950,7 @@ def main(argv=None) -> int:
     n, okv, okr = verify_against_flags(); print(f"self-check against intensity_flags.csv: {okv}/{n} image values and {okr}/{n} reference maxima equal")
     if okv != n or okr != n: sys.exit("self-check failed: the plotted signal is not the quantity the flags were computed from: " + ", ".join(UNEQUAL))
     if D is not None: print("the documents name the acquisition families (averages.family_names): " + "; ".join(f"{f} = {FAM_NAME.get(f, f)}" for f in sorted(D.ind.ch_family.dropna().astype(str).unique())))
-    LEFT.clear(); LEFT_CODED.clear(); LEFT_UNDATED.clear(); LEFT_SKIPPED.clear(); NO_BAR.clear()
+    LEFT.clear(); LEFT_CODED.clear(); LEFT_UNDATED.clear(); LEFT_SKIPPED.clear(); LEFT_OTHER.clear(); NO_BAR.clear()
     if a.group:
         for q in [q for q in all_groups().itertuples(index=False) if (str(q[0]), str(q[1]), str(q[2]), bool(q[3])) == (*a.group, a.reference)] or [(*a.group, a.reference)]:      # one document per sampling date and organism
             LAYOUT_ISSUES.clear(); print(build(*q), "| layout issues:", LAYOUT_ISSUES)
@@ -925,6 +960,8 @@ def main(argv=None) -> int:
                          "treatment whose own name ends like that. Look at the title on their first page, and delete those of the earlier run and the .csv beside each: " + "; ".join(dict.fromkeys(LEFT_CODED)))
     if LEFT_UNDATED: print("NOTE: documents of 1.4.0 or earlier whose name begins with nan__ (now date-not-recorded__). Their numbers and scale bars can be wrong ones. Delete them, and the .csv beside each: " + "; ".join(dict.fromkeys(LEFT_UNDATED)))
     if LEFT_SKIPPED: print("NOTE: documents of an earlier run of groups without an assessable image now. Delete them, and the .csv beside each: " + "; ".join(dict.fromkeys(LEFT_SKIPPED)))
+    if LEFT_OTHER: print("NOTE: documents that are of no group of these tables: of an earlier run, before a treatment, date, organism or family was corrected, or of another study with the same --root. "
+                         "Delete those of the earlier run, and the .csv beside each: " + "; ".join(LEFT_OTHER))
     say_no_bar()
     if L is not None:
         print(len(L), "groups |", L.status.str.slice(0, 12).value_counts().to_dict(), "| groups with layout issues:", int((L.get("layout_issues", pd.Series(dtype=float)).fillna(0) > 0).sum()))
