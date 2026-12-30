@@ -58,8 +58,11 @@ def run(cfg) -> int:
     xml = idx["xml"]
     if caifz.damaged_index(session, idx):
         print(f"WARNING: {caifz.damaged_index(session, idx)}")
-    print(f"format version {idx['version']}; XML index {idx['xml_length'] / 2**20:.1f} MiB; "
-          f"file {idx['file_bytes'] / 2**30:.2f} GiB; objects with data records: {xml.count('<RecordOffset')}")
+    # The number of data records is declared in the newer container only (session-read counts them in every file). Up to 1.4.2 a
+    # number of XML elements was printed here as "objects with data records", 0 for some files that hold an image (known issue 421).
+    declared = re.findall(r'_dataRecordCount="(\d+)"', xml)
+    print(f"format version {idx['version']}; XML index {idx['xml_length'] / 2**20:.1f} MiB; file {idx['file_bytes'] / 2**30:.2f} GiB"
+          + (f"; data records: {sum(map(int, declared))}" if declared else ""))
 
     # The attribute GUID is the object's own identifier. The elements <GUID>, <ChildGUID> and <ParentGUID> refer to others, also to
     # deleted ones: up to 1.4.2 these were counted (known issue 421). Not every identifier has 32 digits.

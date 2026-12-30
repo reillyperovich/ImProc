@@ -99,6 +99,7 @@ class SessionIndex(Base):
                          multis=[("seg", lab, {1: "cell", 2: "n"})])
         code, text = self.step("session_index", s)
         self.assertEqual(code, 0)
+        self.assertIn(f"; data records: {len(caifz.load_session(s)[1])}\n", text)       # a number of XML elements up to 1.4.2 (421)
         classes = self.table("session_index/session_index_classes.csv").set_index("object_class").distinct_objects.to_dict()
         self.assertEqual(classes, {"CxvVolume_ROI": 4, "CxvLabeledMultiROI": 1})
         obj = self.table("session_index/session_index_objects.csv").set_index("title").objects.to_dict()
