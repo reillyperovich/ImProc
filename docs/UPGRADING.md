@@ -106,7 +106,7 @@ Known issue 269. Two files with the same pixels count as copies, also when they 
 
 - What you see: `WARNING <file> series N is not converted: same pixels, but another pixel size than <other file> series M, which is converted: X 0.17 um here, 0.76 um there`. The same text stands in `duplicate_check` of
   `catalog_series.csv` and in `duplicates.csv`.
-- What to do: find out which size is right. When it is that of the file that was not converted, add the other file to `exclude_files` and run `--steps catalog,convert`, then the other steps. For `.vsi` and `.oif` files with the relation
+- What to do: find out which size is right. When it is that of the file that was not converted, add the other file to `exclude_files` and run `--steps catalog,convert`, then the other steps. The images made of the file that is excluded now stay in the output folder: do not use them. For `.vsi` and `.oif` files with the relation
   `same-pixels-different-header` in `duplicates.csv` the sizes are not compared: look at them yourself if one of the files was calibrated again.
 
 ### 169. Long `.oir` recordings are compared with all their files
@@ -115,7 +115,8 @@ Known issue 265. An `.oir` that goes on in files `<name>_00001`, `<name>_00002` 
 
 - What you see: a recording that `duplicates.csv` held for a copy, although its further files are not the same, is converted. `WARNING: 2 .oir recordings begin with the same file, but the files in which they go on ... are not the same` names both.
   `convert` asks for `catalog` when one of these files changed since `catalog`.
-- What to do: copy the incomplete recording again, or add it to `exclude_files`, then run all steps. Do not use the image of the incomplete one: planes can be missing in it.
+- What to do: copy the incomplete recording again, or add it to `exclude_files`, then run all steps. Do not use the image of the incomplete one: it has black rows, black planes or fewer planes, and its status is `ok`. The images made of a file before it came into
+  `exclude_files` stay in the output folder.
 
 # From 1.4.0 to 1.4.1
 

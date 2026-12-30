@@ -505,7 +505,7 @@ def duplicates_csv(files: pd.DataFrame) -> pd.DataFrame:
 
 def oir_that_go_on_otherwise(df: pd.DataFrame, log=print) -> None:
     """Long .oir recordings with the same first file whose further files (<name>_00001 ...) are not the same: a copy that lacks some of them, mostly. They are
-    no copies of each other (find_content_duplicates), so each is converted; nothing in the first file says how many belong to it, so the user is told."""
+    no copies of each other by content (find_content_duplicates; equal decoded planes, step a2, can still make one a duplicate); nothing in the first file says how many belong to it, so the user is told."""
     oir = df[(df.ext == ".oir") & df.file_class.isin(PIXEL_CLASSES)]
     for _, same_size in oir.groupby("bytes"):
         if len(same_size) < 2 or not (same_size.payload_bytes > same_size.bytes).any():
@@ -521,8 +521,8 @@ def oir_that_go_on_otherwise(df: pd.DataFrame, log=print) -> None:
                 continue
             with_parts = [f"{df.at[i, 'path']} ({len(complete.oir_parts(df.at[i, 'path']))} further file(s), {int(df.at[i, 'payload_bytes']):,} bytes in all)"
                           for i in sorted(rows, key=lambda i: -df.at[i, "payload_bytes"])]
-            log(f"WARNING: {len(rows)} .oir recordings begin with the same file, but the files in which they go on (<name>_00001 and so on) are not the same, so each "
-                "is converted: " + "; ".join(with_parts) + ". One that lacks a file, or has one that was cut short, can give an image with missing planes: "
+            log(f"WARNING: {len(rows)} .oir recordings begin with the same file, but the files in which they go on (<name>_00001 and so on) are not the same, so none "
+                "counts as a copy of another: " + "; ".join(with_parts) + ". One that lacks a file, or has one that was cut short, gives an image with black rows, black planes or fewer planes, without an error: "
                 "copy it again, or leave it out (exclude_files)")
             for i in rows:
                 text = "another .oir begins with the same file and goes on in other files: one of them can be incomplete"
