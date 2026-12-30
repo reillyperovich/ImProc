@@ -1403,7 +1403,7 @@ def other_settings(record: dict, cfg: dict, acfg: dict, row: dict | None = None)
     made = listed_outputs(record) or []
     unused = tuple(start for start, used in ((".analysis.flim.", any("__flim_" in f for f in made)),
                                              (".render.", any(f.endswith("_intensity.png") for f in made))) if not used)
-    return [k[1:] for k in was if k in now and None not in (was[k], now[k]) and was[k] != now[k]
+    return [k[1:] for k in was if k in now and was[k] != now[k]
             and k[1:] not in NOT_IN_A_FIGURE and not k.startswith(unused)]
 
 

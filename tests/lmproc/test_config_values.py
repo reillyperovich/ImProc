@@ -331,6 +331,14 @@ class TestFiguresOfOtherSettings(Case):
         now["flim"] = {}
         self.assertEqual(an.other_settings(rec, cfg, now, row), [])
         self.assertEqual(an.other_settings({}, cfg, now, row), [])
+        # known issue 568: a setting changed from or to null was not named
+        with open(os.path.join(folder, "a__flim_summary.json"), "w", encoding="utf8") as fh:
+            json.dump({"flim_config": {**flim.DEFAULTS, "fit": {**flim.DEFAULTS["fit"], "fit_window_ns": [1, 8]}}}, fh)
+        self.assertEqual(an.other_settings(rec, cfg, now, row), ["analysis.flim.fit.fit_window_ns"])
+        with open(os.path.join(folder, "a__flim_summary.json"), "w", encoding="utf8") as fh:
+            json.dump({"flim_config": flim.DEFAULTS}, fh)
+        now["flim"] = {"fit": {"fit_window_ns": [1, 8]}}
+        self.assertEqual(an.other_settings(rec, cfg, now, row), ["analysis.flim.fit.fit_window_ns"])
 
 
 if __name__ == "__main__":

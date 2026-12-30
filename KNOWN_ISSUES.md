@@ -1699,6 +1699,14 @@ The search for the time of the laser pulse started at the largest difference of 
 
 Up to 1.4.2: do not use a fit called `poor`; add up more pixels or set the laser to a lower rate for such lifetimes.
 
+#### 568. LmProc `analyse`: a setting that was changed from or to `null` was not named
+
+Also in 1.4.1 and earlier.
+
+`analyse` keeps the figures and tables that were made with other settings and names these settings in a `WARNING` (known issue 122). When the old or the new value was `null` (`analysis.flim.fit.fit_window_ns`, `tail_end_ns`, `render.scale_bar.font_path`), there was no `WARNING`: after a fit window was taken out again, the table kept the lifetimes of the window. Now it is named like every other one.
+
+Up to 1.4.2: run `--steps analyse --force` after such a change.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
