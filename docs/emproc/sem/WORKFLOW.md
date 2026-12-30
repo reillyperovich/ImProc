@@ -117,7 +117,7 @@ pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scal
 | landing_energy_kv | `ap_landing_energy`, only if `dp_stage_bias_high` (beam deceleration) is On, or (since 1.5) `dp_tandem_deceleration`, a second switch of newer microscopes, | blank: not recorded (TODO), or since 1.5 `not_applicable` where `DecelerationVoltage` is 0 and `ambiguous` where it is another number |
 | working_distance_mm | `ap_wd` | `WorkingDistance` (`NNN um`) |
 | detector / detector_b / mixing | `dp_detector_channel` / `dp_implied_detector` / `dp_mixing` | `SignalName` / `SubSignalName` / not recorded |
-| vacuum_mode / chamber_pressure_pa | `dp_vac_mode` / `ap_chamber_pressure` | `Vacuum` blank = `high vacuum`; number (Pa) = `variable pressure`; since 1.5 `High` and `Low` = `high vacuum` and `low vacuum`, without a pressure; of a tabletop model (`InstructName` begins with `TM`) `High`, or a number below 6, is given as `setting <value> (pressure not recorded)` |
+| vacuum_mode / chamber_pressure_pa | `dp_vac_mode` / `ap_chamber_pressure` | `Vacuum` blank = `high vacuum`; number (Pa) = `variable pressure`; since 1.5 `High` and `Low` = `high vacuum` and `low vacuum`, without a pressure; of a tabletop model (`InstructName` begins with `TM`) `High`, or a number below 6 (0, too), is given as `setting <value> (pressure not recorded)`, and a blank entry gives no mode |
 | probe_current_a | `ap_iprobe`; since 1.5 blank (`placeholder:ap_iprobe`) for `200.0 nA` and for less than 1 pA, which are no measured values (see below) | `ProbeCurrent` (unit in the value) |
 | dwell_time_ns | `dp_dwell_time` as stored: 50 or 100 ns whatever the scan speed, NOT the time per pixel (see below) | `DwellTime` (unit in the value; number only = unit_unknown) |
 | line / frame averaging, noise_reduction_mode | `ap_line_average_count`, `ap_frame_average_count`, `dp_noise_reduction` | not recorded (TODO: ScanSpeed, TotalFrameNumber) |
@@ -212,7 +212,8 @@ contradicts the pixel size: no size is taken from the magnification. The same ho
 `micrographs.csv` (catalog was run again, convert was not), and `report` ends with exit code 1 when the table, the
 OME-TIFF and the scale bar do not hold one size. `convert`, `render` and `analyse` move the files of an earlier run that they
 did not make again to `_superseded/` and name them in `errors.csv` (since 1.5; nothing is deleted). An OME-TIFF or a PNG gets its name when it is whole, and the OME-TIFF when both readers have found it right. After a `catalog` of a version before 1.5, or with other values of `sources`, `exclude_globs`, `catalog` or `databar` than the run has (`catalog/settings.csv`), the steps `convert`, `render`, `analyse`
-and `report` stop with exit code 1: run all steps again, so that every pixel size is checked. When `catalog` itself cannot finish, for example because
+and `report` stop with exit code 1: run all steps again, so that every pixel size is checked. Patterns of `exclude_globs` in another order, or a source folder that is
+reached through a link to the same folder, are the same settings; a folder that was moved, or a link that leads to another folder now, is not. When `catalog` itself cannot finish, for example because
 one of its tables is open in Excel, no later step of that run starts (`NOT RUN` in the last line, exit code 1), because it could take the pixel sizes of an
 earlier run: close the table and run the same steps again, with `catalog`. A later step that is run alone stops, too, until `catalog` has finished:
 `catalog/_unfinished/` holds a mark for that time. `render` and `analyse` without `convert` name in a `WARNING` each source file that is not the one that was converted.
