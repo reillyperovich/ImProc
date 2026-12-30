@@ -34,6 +34,9 @@ sem catalog/micrographs,hitachi/hv_0002.tif,pixel_size_header_nm,12.5
 sem catalog/micrographs,hitachi/hv_0002.tif,pixel_size_field_width_nm,12.5
 sem catalog/micrographs,hitachi/hv_0002.tif,status,ok
 sem catalog/micrographs,hitachi/hv_0002.tif,calibration_tolerance,0.005
+sem catalog/micrographs,hitachi/hv_0002.tif,tilt_correction,
+sem catalog/micrographs,hitachi/hv_0002.tif,tilt_correction_deg,
+sem catalog/micrographs,hitachi/hv_0002.tif,stage_tilt_stored,0
 sem catalog/micrographs,hitachi/hv_0002_raw.tif,rows,256
 sem catalog/micrographs,hitachi/hv_0002_raw.tif,cols,320
 sem catalog/micrographs,hitachi/hv_0002_raw.tif,pixel_size_x_nm,12.5
@@ -66,6 +69,9 @@ sem catalog/micrographs,hitachi/hv_0002_raw.tif,pixel_size_header_nm,12.5
 sem catalog/micrographs,hitachi/hv_0002_raw.tif,pixel_size_field_width_nm,12.5
 sem catalog/micrographs,hitachi/hv_0002_raw.tif,status,ok
 sem catalog/micrographs,hitachi/hv_0002_raw.tif,calibration_tolerance,0.005
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,tilt_correction,
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,tilt_correction_deg,
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,stage_tilt_stored,0
 sem catalog/micrographs,hitachi/vp_0001.tif,rows,256
 sem catalog/micrographs,hitachi/vp_0001.tif,cols,320
 sem catalog/micrographs,hitachi/vp_0001.tif,pixel_size_x_nm,12.5
@@ -98,6 +104,9 @@ sem catalog/micrographs,hitachi/vp_0001.tif,pixel_size_header_nm,12.5
 sem catalog/micrographs,hitachi/vp_0001.tif,pixel_size_field_width_nm,12.5
 sem catalog/micrographs,hitachi/vp_0001.tif,status,ok
 sem catalog/micrographs,hitachi/vp_0001.tif,calibration_tolerance,0.005
+sem catalog/micrographs,hitachi/vp_0001.tif,tilt_correction,
+sem catalog/micrographs,hitachi/vp_0001.tif,tilt_correction_deg,
+sem catalog/micrographs,hitachi/vp_0001.tif,stage_tilt_stored,0
 sem catalog/micrographs,hitachi/vp_0001_raw.tif,rows,256
 sem catalog/micrographs,hitachi/vp_0001_raw.tif,cols,320
 sem catalog/micrographs,hitachi/vp_0001_raw.tif,pixel_size_x_nm,12.5
@@ -130,6 +139,9 @@ sem catalog/micrographs,hitachi/vp_0001_raw.tif,pixel_size_header_nm,12.5
 sem catalog/micrographs,hitachi/vp_0001_raw.tif,pixel_size_field_width_nm,12.5
 sem catalog/micrographs,hitachi/vp_0001_raw.tif,status,ok
 sem catalog/micrographs,hitachi/vp_0001_raw.tif,calibration_tolerance,0.005
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,tilt_correction,
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,tilt_correction_deg,
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,stage_tilt_stored,0
 sem catalog/micrographs,zeiss/plain.tif,rows,256
 sem catalog/micrographs,zeiss/plain.tif,cols,320
 sem catalog/micrographs,zeiss/plain.tif,pixel_size_x_nm,12.5
@@ -162,6 +174,9 @@ sem catalog/micrographs,zeiss/plain.tif,pixel_size_header_nm,12.5
 sem catalog/micrographs,zeiss/plain.tif,pixel_size_field_width_nm,12.5
 sem catalog/micrographs,zeiss/plain.tif,status,ok
 sem catalog/micrographs,zeiss/plain.tif,calibration_tolerance,0.005
+sem catalog/micrographs,zeiss/plain.tif,tilt_correction,false
+sem catalog/micrographs,zeiss/plain.tif,tilt_correction_deg,36
+sem catalog/micrographs,zeiss/plain.tif,stage_tilt_stored,
 sem catalog/micrographs,zeiss/zone.tif,rows,256
 sem catalog/micrographs,zeiss/zone.tif,cols,320
 sem catalog/micrographs,zeiss/zone.tif,pixel_size_x_nm,12.5
@@ -194,6 +209,9 @@ sem catalog/micrographs,zeiss/zone.tif,pixel_size_header_nm,12.5
 sem catalog/micrographs,zeiss/zone.tif,pixel_size_field_width_nm,12.5
 sem catalog/micrographs,zeiss/zone.tif,status,ok
 sem catalog/micrographs,zeiss/zone.tif,calibration_tolerance,0.005
+sem catalog/micrographs,zeiss/zone.tif,tilt_correction,false
+sem catalog/micrographs,zeiss/zone.tif,tilt_correction_deg,36
+sem catalog/micrographs,zeiss/zone.tif,stage_tilt_stored,
 sem catalog/databar,,rows,6
 sem catalog/databar,hitachi/vp_0001_raw.tif,present,false
 sem catalog/databar,hitachi/vp_0001_raw.tif,first_row,
@@ -219,18 +237,18 @@ sem catalog/databar,hitachi/hv_0002_raw.tif,band_last_row,
 sem catalog/databar,hitachi/hv_0002_raw.tif,rows,0
 sem catalog/databar,hitachi/hv_0002_raw.tif,valid_rows,256
 sem catalog/databar,hitachi/hv_0002_raw.tif,band_value,
-sem catalog/databar,zeiss/zone.tif,present,true
-sem catalog/databar,zeiss/zone.tif,first_row,200
-sem catalog/databar,zeiss/zone.tif,band_last_row,239
-sem catalog/databar,zeiss/zone.tif,rows,56
-sem catalog/databar,zeiss/zone.tif,valid_rows,200
-sem catalog/databar,zeiss/zone.tif,band_value,243
 sem catalog/databar,zeiss/plain.tif,present,false
 sem catalog/databar,zeiss/plain.tif,first_row,
 sem catalog/databar,zeiss/plain.tif,band_last_row,
 sem catalog/databar,zeiss/plain.tif,rows,0
 sem catalog/databar,zeiss/plain.tif,valid_rows,256
 sem catalog/databar,zeiss/plain.tif,band_value,
+sem catalog/databar,zeiss/zone.tif,present,true
+sem catalog/databar,zeiss/zone.tif,first_row,200
+sem catalog/databar,zeiss/zone.tif,band_last_row,239
+sem catalog/databar,zeiss/zone.tif,rows,56
+sem catalog/databar,zeiss/zone.tif,valid_rows,200
+sem catalog/databar,zeiss/zone.tif,band_value,243
 sem analyse/image_quality,,rows,6
 sem analyse/image_quality,hitachi/vp_0001_raw.tif,rows_analysed,256
 sem analyse/image_quality,hitachi/vp_0001_raw.tif,cols,320
@@ -251,6 +269,10 @@ sem analyse/image_quality,hitachi/vp_0001_raw.tif,stripe_peak_period_rows,3.1219
 sem analyse/image_quality,hitachi/vp_0001_raw.tif,drift_slope_per_row,-0.01034577666
 sem analyse/image_quality,hitachi/vp_0001_raw.tif,drift_top_bottom_rel,-0.01321318252
 sem analyse/image_quality,hitachi/vp_0001_raw.tif,status,ok
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,white_count,0
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,white_fraction,0
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,black_count,0
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,black_fraction,0
 sem analyse/image_quality,hitachi/hv_0002.tif,rows_analysed,256
 sem analyse/image_quality,hitachi/hv_0002.tif,cols,320
 sem analyse/image_quality,hitachi/hv_0002.tif,min,16
@@ -270,6 +292,10 @@ sem analyse/image_quality,hitachi/hv_0002.tif,stripe_peak_period_rows,2.28571428
 sem analyse/image_quality,hitachi/hv_0002.tif,drift_slope_per_row,-0.009596200682
 sem analyse/image_quality,hitachi/hv_0002.tif,drift_top_bottom_rel,-0.01043394056
 sem analyse/image_quality,hitachi/hv_0002.tif,status,ok
+sem analyse/image_quality,hitachi/hv_0002.tif,white_count,0
+sem analyse/image_quality,hitachi/hv_0002.tif,white_fraction,0
+sem analyse/image_quality,hitachi/hv_0002.tif,black_count,0
+sem analyse/image_quality,hitachi/hv_0002.tif,black_fraction,0
 sem analyse/image_quality,hitachi/vp_0001.tif,rows_analysed,226
 sem analyse/image_quality,hitachi/vp_0001.tif,cols,320
 sem analyse/image_quality,hitachi/vp_0001.tif,min,19
@@ -289,6 +315,10 @@ sem analyse/image_quality,hitachi/vp_0001.tif,stripe_peak_period_rows,3.09589041
 sem analyse/image_quality,hitachi/vp_0001.tif,drift_slope_per_row,-0.01737430315
 sem analyse/image_quality,hitachi/vp_0001.tif,drift_top_bottom_rel,-0.03149000655
 sem analyse/image_quality,hitachi/vp_0001.tif,status,ok
+sem analyse/image_quality,hitachi/vp_0001.tif,white_count,0
+sem analyse/image_quality,hitachi/vp_0001.tif,white_fraction,0
+sem analyse/image_quality,hitachi/vp_0001.tif,black_count,0
+sem analyse/image_quality,hitachi/vp_0001.tif,black_fraction,0
 sem analyse/image_quality,hitachi/hv_0002_raw.tif,rows_analysed,256
 sem analyse/image_quality,hitachi/hv_0002_raw.tif,cols,320
 sem analyse/image_quality,hitachi/hv_0002_raw.tif,min,13
@@ -308,25 +338,10 @@ sem analyse/image_quality,hitachi/hv_0002_raw.tif,stripe_peak_period_rows,2.2857
 sem analyse/image_quality,hitachi/hv_0002_raw.tif,drift_slope_per_row,-0.009596200682
 sem analyse/image_quality,hitachi/hv_0002_raw.tif,drift_top_bottom_rel,-0.01090121604
 sem analyse/image_quality,hitachi/hv_0002_raw.tif,status,ok
-sem analyse/image_quality,zeiss/zone.tif,rows_analysed,200
-sem analyse/image_quality,zeiss/zone.tif,cols,320
-sem analyse/image_quality,zeiss/zone.tif,min,18
-sem analyse/image_quality,zeiss/zone.tif,max,116
-sem analyse/image_quality,zeiss/zone.tif,mean,70.00157812
-sem analyse/image_quality,zeiss/zone.tif,std,15.1467637
-sem analyse/image_quality,zeiss/zone.tif,saturated_count,0
-sem analyse/image_quality,zeiss/zone.tif,saturated_fraction,0
-sem analyse/image_quality,zeiss/zone.tif,zero_count,0
-sem analyse/image_quality,zeiss/zone.tif,zero_fraction,0
-sem analyse/image_quality,zeiss/zone.tif,noise_sigma,5.930408874
-sem analyse/image_quality,zeiss/zone.tif,sharpness_laplacian_var,721.6883385
-sem analyse/image_quality,zeiss/zone.tif,sharpness_rel,3.145647016
-sem analyse/image_quality,zeiss/zone.tif,stripe_index,0.3645817527
-sem analyse/image_quality,zeiss/zone.tif,stripe_hf_std,0.3105322782
-sem analyse/image_quality,zeiss/zone.tif,stripe_peak_period_rows,4.255319149
-sem analyse/image_quality,zeiss/zone.tif,drift_slope_per_row,-0.02240812036
-sem analyse/image_quality,zeiss/zone.tif,drift_top_bottom_rel,-0.04015311262
-sem analyse/image_quality,zeiss/zone.tif,status,ok
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,white_count,0
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,white_fraction,0
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,black_count,0
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,black_fraction,0
 sem analyse/image_quality,zeiss/plain.tif,rows_analysed,256
 sem analyse/image_quality,zeiss/plain.tif,cols,320
 sem analyse/image_quality,zeiss/plain.tif,min,18
@@ -346,6 +361,33 @@ sem analyse/image_quality,zeiss/plain.tif,stripe_peak_period_rows,3.12195122
 sem analyse/image_quality,zeiss/plain.tif,drift_slope_per_row,-0.01034577666
 sem analyse/image_quality,zeiss/plain.tif,drift_top_bottom_rel,-0.01264680638
 sem analyse/image_quality,zeiss/plain.tif,status,ok
+sem analyse/image_quality,zeiss/plain.tif,white_count,0
+sem analyse/image_quality,zeiss/plain.tif,white_fraction,0
+sem analyse/image_quality,zeiss/plain.tif,black_count,0
+sem analyse/image_quality,zeiss/plain.tif,black_fraction,0
+sem analyse/image_quality,zeiss/zone.tif,rows_analysed,200
+sem analyse/image_quality,zeiss/zone.tif,cols,320
+sem analyse/image_quality,zeiss/zone.tif,min,18
+sem analyse/image_quality,zeiss/zone.tif,max,116
+sem analyse/image_quality,zeiss/zone.tif,mean,70.00157812
+sem analyse/image_quality,zeiss/zone.tif,std,15.1467637
+sem analyse/image_quality,zeiss/zone.tif,saturated_count,0
+sem analyse/image_quality,zeiss/zone.tif,saturated_fraction,0
+sem analyse/image_quality,zeiss/zone.tif,zero_count,0
+sem analyse/image_quality,zeiss/zone.tif,zero_fraction,0
+sem analyse/image_quality,zeiss/zone.tif,noise_sigma,5.930408874
+sem analyse/image_quality,zeiss/zone.tif,sharpness_laplacian_var,721.6883385
+sem analyse/image_quality,zeiss/zone.tif,sharpness_rel,3.145647016
+sem analyse/image_quality,zeiss/zone.tif,stripe_index,0.3645817527
+sem analyse/image_quality,zeiss/zone.tif,stripe_hf_std,0.3105322782
+sem analyse/image_quality,zeiss/zone.tif,stripe_peak_period_rows,4.255319149
+sem analyse/image_quality,zeiss/zone.tif,drift_slope_per_row,-0.02240812036
+sem analyse/image_quality,zeiss/zone.tif,drift_top_bottom_rel,-0.04015311262
+sem analyse/image_quality,zeiss/zone.tif,status,ok
+sem analyse/image_quality,zeiss/zone.tif,white_count,0
+sem analyse/image_quality,zeiss/zone.tif,white_fraction,0
+sem analyse/image_quality,zeiss/zone.tif,black_count,0
+sem analyse/image_quality,zeiss/zone.tif,black_fraction,0
 sem histogram,,rows,6
 sem histogram,hitachi/hv_0002.tif,values,81920
 sem histogram,hitachi/hv_0002.tif,sum,5733412
@@ -421,127 +463,168 @@ vem truez/noise_regimes,0,n_half,16
 vem truez/noise_regimes,0,sigma_near_pure,12.13
 vem truez/noise_regimes,0,n_pure,8
 vem truez/noise_regimes,0,ratio_half_to_pure,0.72
+vem truez/noise_regimes,0,ratio_predicted,0.72
 vem truez/noise_vs_blend,,rows,40
 vem truez/noise_vs_blend,0,w,1.0
 vem truez/noise_vs_blend,0,predicted_factor,1.0
 vem truez/noise_vs_blend,0,sigma,12.1844042381797
+vem truez/noise_vs_blend,0,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,1,w,0.2
 vem truez/noise_vs_blend,1,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,1,sigma,9.953590739377775
+vem truez/noise_vs_blend,1,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,2,w,0.4
 vem truez/noise_vs_blend,2,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,2,sigma,8.897142269021126
+vem truez/noise_vs_blend,2,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,3,w,0.6
 vem truez/noise_vs_blend,3,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,3,sigma,8.923666809536337
+vem truez/noise_vs_blend,3,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,4,w,0.8
 vem truez/noise_vs_blend,4,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,4,sigma,10.156992068866726
+vem truez/noise_vs_blend,4,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,5,w,1.0
 vem truez/noise_vs_blend,5,predicted_factor,1.0
 vem truez/noise_vs_blend,5,sigma,11.62010461750467
+vem truez/noise_vs_blend,5,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,6,w,0.2
 vem truez/noise_vs_blend,6,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,6,sigma,9.928715504336303
+vem truez/noise_vs_blend,6,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,7,w,0.4
 vem truez/noise_vs_blend,7,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,7,sigma,8.863746272978943
+vem truez/noise_vs_blend,7,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,8,w,0.6
 vem truez/noise_vs_blend,8,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,8,sigma,8.74720283489123
+vem truez/noise_vs_blend,8,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,9,w,0.8
 vem truez/noise_vs_blend,9,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,9,sigma,9.690268873331428
+vem truez/noise_vs_blend,9,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,10,w,1.0
 vem truez/noise_vs_blend,10,predicted_factor,1.0
 vem truez/noise_vs_blend,10,sigma,12.132317414662358
+vem truez/noise_vs_blend,10,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,11,w,0.2
 vem truez/noise_vs_blend,11,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,11,sigma,10.330844480525018
+vem truez/noise_vs_blend,11,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,12,w,0.4
 vem truez/noise_vs_blend,12,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,12,sigma,8.564416847903596
+vem truez/noise_vs_blend,12,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,13,w,0.6
 vem truez/noise_vs_blend,13,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,13,sigma,8.814682850856654
+vem truez/noise_vs_blend,13,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,14,w,0.8
 vem truez/noise_vs_blend,14,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,14,sigma,9.934899911902617
+vem truez/noise_vs_blend,14,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,15,w,1.0
 vem truez/noise_vs_blend,15,predicted_factor,1.0
 vem truez/noise_vs_blend,15,sigma,12.012612970403383
+vem truez/noise_vs_blend,15,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,16,w,0.2
 vem truez/noise_vs_blend,16,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,16,sigma,9.99743201144683
+vem truez/noise_vs_blend,16,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,17,w,0.4
 vem truez/noise_vs_blend,17,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,17,sigma,8.638218876211546
+vem truez/noise_vs_blend,17,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,18,w,0.6
 vem truez/noise_vs_blend,18,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,18,sigma,8.550949146402074
+vem truez/noise_vs_blend,18,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,19,w,0.8
 vem truez/noise_vs_blend,19,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,19,sigma,10.205230838252147
+vem truez/noise_vs_blend,19,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,20,w,1.0
 vem truez/noise_vs_blend,20,predicted_factor,1.0
 vem truez/noise_vs_blend,20,sigma,12.226871414327439
+vem truez/noise_vs_blend,20,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,21,w,0.2
 vem truez/noise_vs_blend,21,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,21,sigma,9.796367035392272
+vem truez/noise_vs_blend,21,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,22,w,0.4
 vem truez/noise_vs_blend,22,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,22,sigma,8.521813042900044
+vem truez/noise_vs_blend,22,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,23,w,0.6
 vem truez/noise_vs_blend,23,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,23,sigma,8.741431241653547
+vem truez/noise_vs_blend,23,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,24,w,0.8
 vem truez/noise_vs_blend,24,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,24,sigma,9.847766810948956
+vem truez/noise_vs_blend,24,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,25,w,1.0
 vem truez/noise_vs_blend,25,predicted_factor,1.0
 vem truez/noise_vs_blend,25,sigma,12.183992399771467
+vem truez/noise_vs_blend,25,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,26,w,0.2
 vem truez/noise_vs_blend,26,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,26,sigma,9.833199247158142
+vem truez/noise_vs_blend,26,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,27,w,0.4
 vem truez/noise_vs_blend,27,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,27,sigma,8.825952779620392
+vem truez/noise_vs_blend,27,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,28,w,0.6
 vem truez/noise_vs_blend,28,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,28,sigma,8.86058526680768
+vem truez/noise_vs_blend,28,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,29,w,0.8
 vem truez/noise_vs_blend,29,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,29,sigma,9.836497858105616
+vem truez/noise_vs_blend,29,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,30,w,1.0
 vem truez/noise_vs_blend,30,predicted_factor,1.0
 vem truez/noise_vs_blend,30,sigma,11.939086151647855
+vem truez/noise_vs_blend,30,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,31,w,0.2
 vem truez/noise_vs_blend,31,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,31,sigma,9.525349061082084
+vem truez/noise_vs_blend,31,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,32,w,0.4
 vem truez/noise_vs_blend,32,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,32,sigma,8.592590693892545
+vem truez/noise_vs_blend,32,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,33,w,0.6
 vem truez/noise_vs_blend,33,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,33,sigma,8.727687354679205
+vem truez/noise_vs_blend,33,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,34,w,0.8
 vem truez/noise_vs_blend,34,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,34,sigma,9.64986381698606
+vem truez/noise_vs_blend,34,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,35,w,1.0
 vem truez/noise_vs_blend,35,predicted_factor,1.0
 vem truez/noise_vs_blend,35,sigma,12.127231893464936
+vem truez/noise_vs_blend,35,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,36,w,0.2
 vem truez/noise_vs_blend,36,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,36,sigma,9.915659641243014
+vem truez/noise_vs_blend,36,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,37,w,0.4
 vem truez/noise_vs_blend,37,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,37,sigma,8.657734356423573
+vem truez/noise_vs_blend,37,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,38,w,0.6
 vem truez/noise_vs_blend,38,predicted_factor,0.7211102550927979
 vem truez/noise_vs_blend,38,sigma,8.694153753860808
+vem truez/noise_vs_blend,38,fraction_at_254_255,0.0
 vem truez/noise_vs_blend,39,w,0.8
 vem truez/noise_vs_blend,39,predicted_factor,0.8246211251235323
 vem truez/noise_vs_blend,39,sigma,10.020520336238354
+vem truez/noise_vs_blend,39,fraction_at_254_255,0.0
 vem session_index/session_index_objects,,rows,10
 vem session_index/session_index_objects,image 1,spacing_x_nm,5.0
 vem session_index/session_index_objects,image 1,spacing_y_nm,5.0
@@ -779,6 +862,7 @@ vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,n_objects,1
 vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,z_first,0
 vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,z_last,35
 vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,connectivity,26
+vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,touches_border,True
 vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,voxel_x_nm,5.0
 vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,voxel_y_nm,5.0
 vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,voxel_z_nm,6.0
@@ -790,6 +874,7 @@ vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,n_objects,1
 vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,z_first,4
 vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,z_last,24
 vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,connectivity,26
+vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,touches_border,True
 vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,voxel_x_nm,5.0
 vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,voxel_y_nm,5.0
 vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,voxel_z_nm,6.0
@@ -801,6 +886,7 @@ vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,n_objects,2
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,z_first,2
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,z_last,25
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,connectivity,26
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,touches_border,False
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,voxel_x_nm,5.0
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,voxel_y_nm,5.0
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,voxel_z_nm,6.0
@@ -812,6 +898,7 @@ vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,n_objects,1
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,z_first,2
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,z_last,7
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,connectivity,26
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,touches_border,False
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,voxel_x_nm,5.0
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,voxel_y_nm,5.0
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,voxel_z_nm,6.0
@@ -823,6 +910,7 @@ vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,n_objects,1
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,z_first,20
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,z_last,25
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,connectivity,26
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,touches_border,False
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,voxel_x_nm,5.0
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,voxel_y_nm,5.0
 vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,voxel_z_nm,6.0
@@ -834,6 +922,7 @@ vem morpho/morphometrics,class ROI | class_b ROI | class total,n_objects,1
 vem morpho/morphometrics,class ROI | class_b ROI | class total,z_first,4
 vem morpho/morphometrics,class ROI | class_b ROI | class total,z_last,24
 vem morpho/morphometrics,class ROI | class_b ROI | class total,connectivity,26
+vem morpho/morphometrics,class ROI | class_b ROI | class total,touches_border,True
 vem morpho/morphometrics,class ROI | class_b ROI | class total,voxel_x_nm,5.0
 vem morpho/morphometrics,class ROI | class_b ROI | class total,voxel_y_nm,5.0
 vem morpho/morphometrics,class ROI | class_b ROI | class total,voxel_z_nm,6.0
@@ -845,6 +934,7 @@ vem morpho/morphometrics,class ROI | class_c ROI | class total,n_objects,2
 vem morpho/morphometrics,class ROI | class_c ROI | class total,z_first,2
 vem morpho/morphometrics,class ROI | class_c ROI | class total,z_last,25
 vem morpho/morphometrics,class ROI | class_c ROI | class total,connectivity,26
+vem morpho/morphometrics,class ROI | class_c ROI | class total,touches_border,False
 vem morpho/morphometrics,class ROI | class_c ROI | class total,voxel_x_nm,5.0
 vem morpho/morphometrics,class ROI | class_c ROI | class total,voxel_y_nm,5.0
 vem morpho/morphometrics,class ROI | class_c ROI | class total,voxel_z_nm,6.0
@@ -856,6 +946,7 @@ vem morpho/morphometrics,class ROI | class_c ROI | 1,n_objects,1
 vem morpho/morphometrics,class ROI | class_c ROI | 1,z_first,2
 vem morpho/morphometrics,class ROI | class_c ROI | 1,z_last,7
 vem morpho/morphometrics,class ROI | class_c ROI | 1,connectivity,26
+vem morpho/morphometrics,class ROI | class_c ROI | 1,touches_border,False
 vem morpho/morphometrics,class ROI | class_c ROI | 1,voxel_x_nm,5.0
 vem morpho/morphometrics,class ROI | class_c ROI | 1,voxel_y_nm,5.0
 vem morpho/morphometrics,class ROI | class_c ROI | 1,voxel_z_nm,6.0
@@ -867,6 +958,7 @@ vem morpho/morphometrics,class ROI | class_c ROI | 2,n_objects,1
 vem morpho/morphometrics,class ROI | class_c ROI | 2,z_first,20
 vem morpho/morphometrics,class ROI | class_c ROI | 2,z_last,25
 vem morpho/morphometrics,class ROI | class_c ROI | 2,connectivity,26
+vem morpho/morphometrics,class ROI | class_c ROI | 2,touches_border,False
 vem morpho/morphometrics,class ROI | class_c ROI | 2,voxel_x_nm,5.0
 vem morpho/morphometrics,class ROI | class_c ROI | 2,voxel_y_nm,5.0
 vem morpho/morphometrics,class ROI | class_c ROI | 2,voxel_z_nm,6.0
@@ -878,6 +970,7 @@ vem morpho/morphometrics,object ROI | object 1 | class total,n_objects,1
 vem morpho/morphometrics,object ROI | object 1 | class total,z_first,4
 vem morpho/morphometrics,object ROI | object 1 | class total,z_last,24
 vem morpho/morphometrics,object ROI | object 1 | class total,connectivity,26
+vem morpho/morphometrics,object ROI | object 1 | class total,touches_border,True
 vem morpho/morphometrics,object ROI | object 1 | class total,voxel_x_nm,5.0
 vem morpho/morphometrics,object ROI | object 1 | class total,voxel_y_nm,5.0
 vem morpho/morphometrics,object ROI | object 1 | class total,voxel_z_nm,6.0
@@ -889,6 +982,7 @@ vem morpho/morphometrics,object ROI | object 2 | class total,n_objects,1
 vem morpho/morphometrics,object ROI | object 2 | class total,z_first,4
 vem morpho/morphometrics,object ROI | object 2 | class total,z_last,28
 vem morpho/morphometrics,object ROI | object 2 | class total,connectivity,26
+vem morpho/morphometrics,object ROI | object 2 | class total,touches_border,True
 vem morpho/morphometrics,object ROI | object 2 | class total,voxel_x_nm,5.0
 vem morpho/morphometrics,object ROI | object 2 | class total,voxel_y_nm,5.0
 vem morpho/morphometrics,object ROI | object 2 | class total,voxel_z_nm,6.0
@@ -898,6 +992,9 @@ vem morpho/morphometrics_comparison,labelled voxels of multi-ROI 'labels 1',agre
 vem morpho/morphometrics_comparison,multi-ROIs with stored per-label measurements (LabelScalars slots > 0),this_code,n/a
 vem morpho/morphometrics_comparison,multi-ROIs with stored per-label measurements (LabelScalars slots > 0),dragonfly,0 of 4
 vem morpho/morphometrics_comparison,multi-ROIs with stored per-label measurements (LabelScalars slots > 0),agree,n/a
+vem morpho/morphometrics_comparison,labels that compare_roi_to_label does not name,this_code,1
+vem morpho/morphometrics_comparison,labels that compare_roi_to_label does not name,dragonfly,
+vem morpho/morphometrics_comparison,labels that compare_roi_to_label does not name,agree,n/a
 vem morpho/morphometrics_comparison,voxel set of label 'class_b' vs ROI 'class_b ROI',this_code,4753
 vem morpho/morphometrics_comparison,voxel set of label 'class_b' vs ROI 'class_b ROI',dragonfly,4753
 vem morpho/morphometrics_comparison,voxel set of label 'class_b' vs ROI 'class_b ROI',agree,True
@@ -1250,16 +1347,19 @@ vem traced/traced_slices_detector_validation,RIM_YES,value,0.5
 vem traced/traced_slices_detector_validation,RIM_UNCERTAIN,value,0.2
 vem traced/traced_slices_detector_validation,single-slice multi-ROIs not placed on the full grid (no rows),value,0
 vem traced/traced_slices_detector_validation,single-slice multi-ROIs not placed: titles and reasons,value,
+vem traced/traced_slices_detector_validation,"multi-ROIs of two or three slices, not judged (no rows)",value,
+vem traced/traced_slices_detector_validation,"multi-ROIs with gaps along z but in thick pieces, not judged (no rows)",value,
+vem traced/traced_slices_detector_validation,"ROIs whose undo buffer has gaps along z but thick pieces, not used as evidence",value,
 vem traced/traced_slices_detector_validation,object_roi_prefixes that match no named ROI,value,
 vem mesh/mesh_vs_voxels,stl_triangles,value,24
 vem mesh/mesh_vs_voxels,stl_closed_surface,value,True
 vem mesh/mesh_vs_voxels,stl_encloses_a_volume,value,True
 vem mesh/mesh_vs_voxels,stl_euler_characteristic,value,4
 vem mesh/mesh_vs_voxels,stl_unit,value,mm
-vem mesh/mesh_vs_voxels,stl_volume_um3,value,0.009594
-vem mesh/mesh_vs_voxels,stl_area_um2,value,0.337
+vem mesh/mesh_vs_voxels,stl_volume_um3,value,0.00959385015
+vem mesh/mesh_vs_voxels,stl_area_um2,value,0.337046
 vem mesh/mesh_vs_voxels,voxel_count,value,63959
-vem mesh/mesh_vs_voxels,voxel_volume_um3,value,0.009594
+vem mesh/mesh_vs_voxels,voxel_volume_um3,value,0.00959385
 vem mesh/mesh_vs_voxels,volume_ratio_stl_over_voxels,value,1.0
 vem mesh/mesh_vs_voxels,stl_bbox_min_um,value,"[-0.0025, -0.0025, 0.1]"
 vem mesh/mesh_vs_voxels,grid_origin_um,value,"[-0.0025, -0.0025, 0.1]"
