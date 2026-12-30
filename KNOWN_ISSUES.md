@@ -475,6 +475,17 @@ Also in all earlier releases, without a message.
 - What the user sees: `mismatch` in the column `unit_check` of `<base>__flim_lasx_mapstats.csv` for these maps. The status is `ok`. The maps, the lifetimes and their units are right. An image with one plane is not concerned, nor are the maps of the mean lifetime.
 - What to do: nothing for the map itself. Do not take this `mismatch` for a fault of the file.
 
+#### 338. `lmproc.qc flim-flags`: three references are always found to agree with three others
+
+- What happens: before `flim-flags` puts two groups of references together (two days, or two laser settings of one day), a permutation test compares them, and they are put together when it finds no difference
+  (p of 0.05 or more). With three references in each group the test cannot find any: there are 20 ways to divide six values, and the smallest possible p is 0.1. So such groups are always put together, however far apart they are.
+  In a made-up study with references of 1.0 ns and of 3.0 ns, the baseline of all six was so wide that a treated image outside each group was called "not distinguishable from autofluorescence". Also in all earlier releases.
+  With `flim.alpha` below 0.05 the same holds for further small groups. Three references against four or more can be told apart, but only when the difference is large: "agree" means that no difference was found, not that there is none.
+- What the user sees: in `flim_baseline_pooling_tests.csv` a row with `n_a` and `n_b` of 3 and the conclusion "agree (both p >= 0.05): pooling allowed"; in `flim_shift_vs_baseline.csv` "(configurations agree)" or "(dates agree)" under
+  `baseline_match`. No message, exit code 0. Images whose own day and laser setting have three references or more are not concerned.
+- What to do: look for such rows, and compare `tau_mean_a_ns` with `tau_mean_b_ns` and the phasor means beside them. Where they differ by more than the references of one group do, do not use the flags of the images that were compared with
+  the pooled baseline. Record more references: four or more in each group, and better one group of its own for each day and laser setting. The images, the lifetimes and the other tables are right.
+
 #### 337. LmProc `convert`: a stack of a `.lif` whose rows are filled up can have wrong pixels
 
 - What happens: LAS X can fill the rows of a picture up to a multiple of 4 bytes, when the width does not fit (colour or 8 bits: a width that 4 does not divide; 16 bits: an odd width). When such an image has more than one plane (Z, time or several grey channels), Bio-Formats 8.0.0 can read from the wrong place.
