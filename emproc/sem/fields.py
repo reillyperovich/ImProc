@@ -75,7 +75,7 @@ from __future__ import annotations
 import math
 import re
 
-from emproc.sem import units
+from emproc.sem import drawn_scale, units
 from emproc.sem.zeiss import split_value
 
 CALIBRATION_TOLERANCE = 0.005
@@ -112,7 +112,7 @@ EXTRA_FIELDS = [
     "metadata_encoding", "pixel_size_source_key", "calibration_check", "calibration_rel_diff",
     "pixel_size_header_nm", "pixel_size_field_width_nm", "calibration_decision",
     "status", "message", "calibration_tolerance", "pixel_size_scaling",
-    "calibration_basis", "source_format",
+    "calibration_basis", "source_format", "drawn_scale_px", "drawn_scale_um", "drawn_scale_check",
 ]
 MICROGRAPH_COLUMNS = CORE_FIELDS + EXTRA_FIELDS
 
@@ -586,6 +586,31 @@ def apply_calibration_policy(values: dict, policy: str) -> str | None:
             + (f" (but {split_basis(values)[1]})" if split_basis(values)[1] else ""))
 
 
+def apply_drawn_scale(values: dict, scale: tuple[int, str] | None, policy: str) -> str | None:
+    """Compare the size that is passed on with the scale that the microscope drew into the picture (emproc.sem.drawn_scale; since 1.5).
+    Changes `values`; returns the message of a refusal, else None. A contradiction refuses the size: up to 1.4.1 such a picture had the status ok
+    and a wrong bar. With the policy pixel_size the size stays, with a warning. An agreement changes nothing: it is told in unchecked_text."""
+    px = values.get("pixel_size_x_nm")
+    size = px or values.get("pixel_size_header_nm")
+    if scale is None or not size:
+        return None
+    pixels, kind = scale
+    length, _near, _off, agrees = drawn_scale.check(pixels, size)
+    values.update(drawn_scale_px=pixels, drawn_scale_um=length, drawn_scale_check="agrees" if agrees else "contradicts",
+                  scale_text=drawn_scale.text(pixels, kind, size))
+    if agrees or not px:
+        return None
+    values["calibration_check"] = "scale_mismatch"
+    if policy == "pixel_size":
+        values["calibration_decision"] = "pixel_size_accepted"
+        return None
+    values["pixel_size_x_nm"] = values["pixel_size_y_nm"] = None
+    values["calibration_decision"] = "refused_drawn_scale"
+    return (f"{values['scale_text']}. So the pixel size of the file does not belong to this picture (enlarged, made smaller, or another picture "
+            "under the same name), or lines of the specimen were taken for the scale: treated as uncalibrated (no physical pixel size, no scale "
+            "bar). Read the label in the picture; if the pixel size holds, say so for this file with catalog.on_calibration_mismatch_of")
+
+
 def unchecked_text(values: dict) -> str:
     """The warning of a micrograph whose pixel size nothing in the file could check, or that has none; '' for a
     checked one. A refused mismatch has its own error text (apply_calibration_policy)."""
@@ -594,6 +619,9 @@ def unchecked_text(values: dict) -> str:
         return ""
     if px is None:
         return f"no usable pixel size ({values.get('calibration_basis')}): no physical pixel size and no scale bar"
+    if values.get("calibration_check") == "scale_mismatch":
+        return (f"pixel size {px:g} nm CONTRADICTED by the picture: {values['scale_text']}. It is used all the same, as chosen with "
+                "catalog.on_calibration_mismatch: pixel_size")
     if str(values.get("calibration_decision")) in CHOSEN_DECISIONS:
         return (f"the header states {values['pixel_size_header_nm']:g} nm, and the field width implies "
                 f"{values['pixel_size_field_width_nm']:g} nm: {px:g} nm is used, as chosen with catalog.on_calibration_mismatch"
@@ -601,7 +629,9 @@ def unchecked_text(values: dict) -> str:
     if values.get("calibration_check") != "not_checked":
         return ""
     return (f"pixel size {px:g} nm NOT CHECKED: {values.get('calibration_basis') or 'no second value in the file'}. It is "
-            "used all the same; compare the scale bar with the data bar of the picture before measuring")
+            "used all the same; compare the scale bar with the data bar of the picture before measuring"
+            + (f". Seen in the picture: {values['scale_text']}; that does not exclude a factor of 2, 2.5, 5 or 10"
+               if values.get("scale_text") else ""))
 
 
 def names_text(rows: list[dict], most: int = 10) -> str:

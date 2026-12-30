@@ -84,6 +84,7 @@ Inputs
 Outputs
     detect(frame) -> dict(present, kind, first_row, band_last_row, rows, valid_rows, band_value, reason)
     tick_bar(region) -> (first_row, first_col) of the legend, which reaches to the lower right corner; None without one
+    eleven_strokes(region) -> the same and the columns from the first stroke to the last (used by emproc.sem.drawn_scale)
 Parameters
     the constants below (method "row_stats_v2")
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -343,6 +344,12 @@ def detect(frame: np.ndarray) -> dict:
 def tick_bar(region: np.ndarray) -> tuple[int, int] | None:
     """(first row, first column) of the legend with eleven tick marks that a microscope drew into the image (see module
     header), or None. The legend reaches from there to the lower right corner."""
+    found = eleven_strokes(region)
+    return found and found[:2]
+
+
+def eleven_strokes(region: np.ndarray) -> tuple[int, int, int] | None:
+    """tick_bar with a third number: the columns from the first stroke to the last."""
     h, w = region.shape
     band = max(4, h // TICK_ROWS)
     start = int(h * (1 - TICK_SEARCH))
@@ -354,12 +361,12 @@ def tick_bar(region: np.ndarray) -> tuple[int, int] | None:
     for margin in TICK_MARGIN:
         found = _eleven_strokes(region[start:] >= hi - margin * (hi - lo), band)
         if found is not None:
-            return max(0, start + found[0] - band), found[1]
+            return max(0, start + found[0] - band), found[1], found[2]
     return None
 
 
-def _eleven_strokes(white: np.ndarray, band: int) -> tuple[int, int] | None:
-    """(row, column) of the first of the eleven strokes in the mask of white pixels of the lowest rows, or None."""
+def _eleven_strokes(white: np.ndarray, band: int) -> tuple[int, int, int] | None:
+    """(row, column) of the first of the eleven strokes, and the columns to the last one, in the mask of white pixels of the lowest rows, or None."""
     h, w = white.shape
     off = max(1, w // TICK_OFF)
     best = None
@@ -392,5 +399,5 @@ def _eleven_strokes(white: np.ndarray, band: int) -> tuple[int, int] | None:
                 if above is None or sum(above[max(0, int(q) - off):int(q) + off + 1].any() for q in np.rint(at[j])) >= TICK_MIN:
                     continue                                           # the lines go on upwards: a pattern of the specimen
                 if all(places) and c[a[j]:b[j]].mean() < 0.5 and (best is None or score > best[0]):
-                    best = score, y, int(a[j])
+                    best = score, y, int(a[j]), int(b[j] - a[j])
     return best and best[1:]

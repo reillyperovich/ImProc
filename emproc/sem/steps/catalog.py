@@ -41,7 +41,7 @@ from pathlib import Path
 
 import numpy as np
 
-from emproc.sem import databar, fields, hitachi, pictures, zeiss
+from emproc.sem import databar, drawn_scale, fields, hitachi, pictures, zeiss
 from emproc.sem.steps._common import Errors, read_frame
 from emproc.sem.tables import file_sha256, pixel_sha256, write_csv
 from emproc.outputs import begin, finish, printable
@@ -340,6 +340,7 @@ def _read_one(cand: dict, cfg, notes: list) -> dict:
         db = {"present": None, "kind": "", "first_row": None, "band_last_row": None, "rows": None, "valid_rows": rows,
               "band_value": None, "reason": "databar.method is none: not run", "method": "none"}
     out["databar"] = db
+    out["drawn_scale"] = drawn_scale.measure(frame, db) if vendor == "hitachi" else None
     meta, frame_note = [], ""
     if vendor == "zeiss":
         z = zeiss.read_zeiss(rec["file"])
@@ -419,6 +420,7 @@ def run(cfg) -> int:
     ids = _make_ids([(sha, g[0]["vendor"]) for sha, g in groups.items()])
     micro, meta_rows, missing_rows, db_rows, note_rows, dup_rows = [], [], [], [], [], []
     hitachi_info: dict[tuple, dict] = {}
+    used_patterns: set = set()
     for set_no, (sha, group) in enumerate(groups.items(), start=1):
         rep = group[0]
         rid = ids[sha]
@@ -448,7 +450,9 @@ def run(cfg) -> int:
         # A pixel size that contradicts the stored field width is not passed on unless the configuration says
         # which of the two values holds. A refusal is an error row: the micrograph is still converted (its
         # pixels are not in doubt) but without calibration, and the run ends with exit code 1.
-        refused = fields.apply_calibration_policy(row, cfg.get("catalog", "on_calibration_mismatch"))
+        policy, pattern = cfg.mismatch_policy(r["relpath"])
+        used_patterns.add(pattern)
+        refused = fields.apply_calibration_policy(row, policy)
         if refused:
             errors.add(r["file"], refused + (f". {info['frame_note']}: the image was cropped or resized after it was saved"
                                             if info["frame_note"] else ""), id_=rid)
@@ -465,6 +469,10 @@ def run(cfg) -> int:
                                   f"({row['pixel_size_x_nm']:g} nm) holds only if the image was "
                        + ("resized, not cropped" if row["calibration_decision"] == "field_width" else
                           "cropped, not resized"), "warning", id_=rid)
+        refused = fields.apply_drawn_scale(row, info["drawn_scale"], policy)
+        if refused:
+            errors.add(r["file"], refused, id_=rid)
+            info["missing"] = sorted(info["missing"] + [("pixel_size_x_nm", "refused:drawn_scale"), ("pixel_size_y_nm", "refused:drawn_scale")])
         # A size that nothing could be compared with is used, but never without a word: a warning per micrograph
         # (errors.csv, summary.md) and a line of the step. So is a micrograph that gets no scale bar.
         unchecked = fields.unchecked_text(row)
@@ -494,6 +502,7 @@ def run(cfg) -> int:
             p = Path(r["file"])
             hitachi_info[(r["source_index"], str(p.parent), p.stem)] = {"id": rid, "file": r["file"],
                                                                         "values": info["values"]}
+        row.pop("scale_text", None)
         micro.append(row)
     # pixel-identical micrographs stored in different files (reported, not merged)
     by_pix: dict[str, list[dict]] = {}
@@ -557,6 +566,10 @@ def run(cfg) -> int:
         if named:
             print(f"catalog: WARNING: {len(named)} {what} (reasons in catalog/errors.csv): "
                   f"{fields.names_text([{'file': Path(f).name} for f in named])}")
+    unused = [p for p in cfg.get("catalog", "on_calibration_mismatch_of") if p not in used_patterns]
+    if unused:
+        print(f"catalog: WARNING: catalog.on_calibration_mismatch_of names no micrograph with: {', '.join(unused)} (paths as in the column "
+              "relpath of catalog/micrographs.csv; the first pattern that fits counts)")
     nameless = [{"file": r["file"]} for r in errors.rows if r["message"] == NOT_UTF8]
     if nameless:
         print(f"catalog: WARNING: {len(nameless)} file(s) not read, because the name is not UTF-8 text: {fields.names_text(nameless)}")

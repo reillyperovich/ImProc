@@ -812,6 +812,7 @@ What a user of 1.4.1 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **310.** SEmProc, in all earlier releases: a Hitachi micrograph that was saved as JPEG or BMP, or as a colour TIFF that holds only grey, was a `failed` item, and one whose text file names it with `FileName` (S-3600N) was left out. They are read now (UPGRADING, entry 194). A JPEG or BMP whose text file names another picture was left out without a word; `errors.csv` names it.
 - **311.** SEmProc on Linux, in all earlier releases: one file name that is not UTF-8 text, also of a file that is no picture, stopped `catalog` with `UnicodeEncodeError`. The file is named now and the others are read (UPGRADING, entry 194).
 - **312.** SEmProc, in all earlier releases: `PixelSize=16,60`, as a computer with a decimal comma writes it, gave no pixel size and no scale bar, with a warning. It is read where the magnification fits (UPGRADING, entry 194).
+- **313.** SEmProc, in all earlier releases: a Hitachi picture that was enlarged or made smaller to the size in its text file, or replaced by another one under its name, had the status `ok` and a wrong scale bar, because the text file agrees with itself. One of 227 public pictures has a bar that is 2.2 % wrong by it. The scale that the microscope drew into the picture is measured now, and a pixel size that contradicts it is refused (UPGRADING, entry 195). What this check cannot see is said there.
 
 ## Fixed for the version after 1.4.1
 

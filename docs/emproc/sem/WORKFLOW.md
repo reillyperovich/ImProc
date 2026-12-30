@@ -99,8 +99,8 @@ identical; image-processing keys (ImgEnhance, EdgeEnhance, NoiseRejection, …) 
 source_index, relpath, folder, n_vendor_keys, metadata_parser, metadata_encoding,
 pixel_size_source_key, calibration_check, calibration_rel_diff, pixel_size_header_nm,
 pixel_size_field_width_nm, calibration_decision, status, message, calibration_tolerance,
-pixel_size_scaling, calibration_basis, source_format`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
-`calibration_basis` since 1.4.1, `source_format` (TIFF, JPEG or BMP) since 1.5).
+pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scale_um, drawn_scale_check`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
+`calibration_basis` since 1.4.1, `source_format` (TIFF, JPEG or BMP) and the last three since 1.5).
 
 | field | Zeiss key (unit as stored) | Hitachi key (documented unit) |
 |---|---|---|
@@ -156,9 +156,13 @@ exit code stays 0. The tolerance is the setting `catalog.calibration_tolerance` 
 = 0.5 %, the value of 1.1.0); the value used is written to the column `calibration_tolerance` of every row and
 to `report/run_info.json`; what 0.5 % rests on is said below. Both candidate values are kept in
 every row: `pixel_size_header_nm` (the header key, scaled as above for `ap_pixel_size`) and
-`pixel_size_field_width_nm` (field width, or the second value in its place, / columns). No micrograph is checked
-against its data bar: `databar.py` finds the bar but does not read its length or label, and reading the
-label needs text recognition, which is not a dependency (TODO).
+`pixel_size_field_width_nm` (field width, or the second value in its place, / columns). The label of the data
+bar is not read: that needs text recognition, which is not a dependency (TODO).
+
+**The scale in a Hitachi picture** (since 1.5, `emproc/sem/drawn_scale.py`). Its pixels times the pixel size must be near 1, 2, 3, 4 or 5 times a
+power of ten (within 1 %, or 4 pixels if that is more). If not, `calibration_check` reads `scale_mismatch`, and the size is refused
+(`refused_drawn_scale`, exit code 1) unless `pixel_size` was chosen for the file. **It can contradict, not confirm:** a wrong factor of 2, 2.5, 5 or 10 passes, so
+`drawn_scale_check = agrees` never turns `not_checked` into `ok`.
 
 **A mismatch is never resolved silently** (since 1.1.0; key `catalog.on_calibration_mismatch`). The two
 values contradict each other and the file cannot say which holds, so the configuration must:
@@ -175,7 +179,7 @@ is listed in `catalog/errors.csv`, and `pixel_size_x_nm` appears in `missing_fie
 `refused:calibration_mismatch`. A micrograph whose two values agree is not affected by the key, and reads
 `calibration_decision = vendor`. The report counts each decision and names it in the methods paragraph.
 Choose `field_width` or `pixel_size` only after checking one micrograph of the session against its data
-bar or a calibration specimen; the choice applies to every mismatching micrograph of the run. `field_width` is
+bar or a calibration specimen; the choice applies to every mismatching micrograph of the run, or, with `catalog.on_calibration_mismatch_of` (since 1.5), to single files. `field_width` is
 refused where the stored height contradicts the stored width, and a warning names each micrograph whose frame is not
 the raster of its header: there `pixel_size` is right for a cropped and wrong for a resized picture, `field_width` the
 other way round (both since 1.4.1). `field_width` is also refused where the file stores no field width and only the magnification

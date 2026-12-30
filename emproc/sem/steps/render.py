@@ -96,6 +96,8 @@ def run(cfg) -> int:
             elif m.get("calibration_decision") == "refused_mismatch":
                 facts["reason"] = ("the pixel size and a second value of the file disagree: no scale bar drawn "
                                    "(see catalog.on_calibration_mismatch)")
+            elif m.get("calibration_decision") == "refused_drawn_scale":
+                facts["reason"] = "the scale that the microscope drew into the picture contradicts the pixel size: no scale bar drawn"
             pv, pf = png_dir / f"{rid}__valid.png", png_dir / f"{rid}__frame.png"
             write_whole(pv, img)
             note = ""

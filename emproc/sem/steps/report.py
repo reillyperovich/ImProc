@@ -153,8 +153,11 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     when += dates_missing(rows)
     frames = sorted({f"{r['cols']} x {r['rows']}" for r in rows if r["rows"]})
     n_bar = sum(1 for r in rows if r["databar_present"] == "true")
-    n_fw, n_acc, n_ref, n_side = (sum(1 for r in rows if r.get("calibration_decision") == d) for d in
-                                  ("field_width", "pixel_size_accepted", "refused_mismatch", "refused_sidecars"))
+    n_fw, n_acc, n_ref, n_side, n_scale = (sum(1 for r in rows if r.get("calibration_decision") == d) for d in
+                                  ("field_width", "pixel_size_accepted", "refused_mismatch", "refused_sidecars",
+                                   "refused_drawn_scale"))
+    n_acc_scale = sum(1 for r in rows if r.get("calibration_decision") == "pixel_size_accepted" and r.get("calibration_check") == "scale_mismatch")
+    n_acc -= n_acc_scale
     n_unc = sum(1 for r in rows if r.get("pixel_size_x_nm") and r.get("calibration_check") == "not_checked")
     n_ion = sum(1 for r in rows if split_basis(r)[1])           # also one whose size was refused
     decel = [r for r in rows if r["landing_energy_kv"]]
@@ -191,6 +194,10 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
             if n_ref else "")
          + (f" For {n_side} micrograph{'s' if n_side != 1 else ''} the sidecars of copies of the image stated different sizes; no "
             "pixel size was used and no scale bar drawn." if n_side else "")
+         + (f" For {n_scale} micrograph{'s' if n_scale != 1 else ''} the scale that the microscope had drawn into the picture contradicted the "
+            "pixel size; none was used and no scale bar drawn." if n_scale else "")
+         + (f" For {n_acc_scale} micrograph{'s' if n_acc_scale != 1 else ''} the scale drawn by the microscope contradicted the pixel size, which was used as stated in the "
+            "configuration." if n_acc_scale else "")
          + (f" For {n_unc} micrograph{'s' if n_unc != 1 else ''} nothing in the files confirmed the pixel size, "
             "which was used all the same." if n_unc else "")
          + (f" {n_ion} micrograph{'s were' if n_ion != 1 else ' was'} recorded with the ion beam according to the header, and it is not "
@@ -295,6 +302,8 @@ def run(cfg) -> int:
          f"{count(micro, lambda r: r.get('calibration_decision') == 'refused_sidecars')} |",
          f"| of these, pixel size taken from the field width | {count(micro, lambda r: r.get('calibration_decision') == 'field_width')} |",
          f"| of these, header pixel size accepted by configuration | {count(micro, lambda r: r.get('calibration_decision') == 'pixel_size_accepted')} |",
+         "| the scale that the microscope drew into the picture contradicts the pixel size (no pixel size used, no scale bar) | "
+         f"{count(micro, lambda r: r.get('calibration_decision') == 'refused_drawn_scale')} |",
          f"| micrographs that failed in catalog | {count(micro, lambda r: r['status'] != 'ok')} |", ""]
     for step, rows, what in (("convert", conv, "converted and verified"), ("render", disp, "rendered"),
                              ("analyse", qual, "analysed")):
