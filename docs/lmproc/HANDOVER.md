@@ -131,7 +131,7 @@ Read this first. Last updated 2026-12-26.
    `paper/`, 15 of the comparison of two Bio-Formats releases and of two lock files, 9 of sentences about the installation, 6 of the
    README, 4 of `tools/run_tests.py`, 3 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
 6. Whole repository at 1.5.0.dev0, each arm in its own pinned environment: `tests/lmproc` 2,145, `tests/emproc` 687
-   (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 230 (1 skipped), `tests/tools` 83; and the wheel
+   (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 230 (1 skipped), `tests/tools` 85; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 
 ## Validation on real data
