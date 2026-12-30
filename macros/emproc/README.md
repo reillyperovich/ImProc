@@ -81,9 +81,9 @@ step `export-compare` of the vEmProc command line (`python -m emproc.vem`).
    a temporary channel and deleted it again; not saving guarantees the session file is unchanged.
 7. It is safe to run the macro again into the same folder, so an interrupted export can be resumed: a file is left
    as it is (`SKIP_EXISTING = True`) when the manifest of the run before has the same object with the same grid,
-   voxel size, number of voxels and label names, and its counts are kept in the manifest. Any other file is written again. Up to 1.4.2 every existing file
+   voxel size, label names and number of voxels of every label, and, for an image, when the file holds the same values. Its counts are kept in the manifest. Any other file is written again. Up to 1.4.2 every existing file
    was left, also with a voxel size that was corrected in Dragonfly afterwards, and the counts of the first run were lost.
-   After painting or erasing, export into a new folder: a change that keeps the number of labelled voxels is not seen.
+   After painting or erasing, export into a new folder: a change that keeps the number of voxels of every label, such as an object that was moved, is not seen.
 
 If the console refuses the line in step 4, Dragonfly may offer another way to execute a Python
 file (for example a script-runner plugin). That route is untested as well.
