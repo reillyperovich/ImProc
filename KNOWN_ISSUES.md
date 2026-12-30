@@ -864,6 +864,12 @@ given.
 - Also corrected: two raw FLIM images of one series whose names differ in capitals only (`FLIM`, `Flim`) got file names that are one name on Windows and macOS, where the second replaced the first. The second one gets `_2`.
 - With 1.4.1: do not take this `mismatch` for a fault of the file.
 
+#### 275. LmProc: one recording in two files was converted twice without a word when the name or the time of the image differs
+
+- `catalog` finds copies of a file by their content, also under another file name. When a program wrote the same pixels into another file with another image name, time or identifier, both were converted. A count of images then counts one recording twice.
+- Corrected: `convert` compares the SHA-256 values of the planes of all images of the run, and a `WARNING` at its end names those with exactly the same pixels. Both stay converted, because only a person can say which file is the recording. An image that is empty or has one row is left out.
+- With 1.4.1: equal lists `plane_sha256` in two `<name>.conversion.json` files show it.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

@@ -859,7 +859,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "convert" in steps:
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
-        from .convert import (CATALOGUE_OUTPUTS, black_plane_lines, repeated_plane_lines, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
+        from .convert import (CATALOGUE_OUTPUTS, black_plane_lines, repeated_plane_lines, same_image_lines, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
                               lif_other_names_shown, note_compared_sizes, other_times_in_file, path_key, pixel_size_lines, record_path,
                               second_decode_counts, second_reader_missing)
         from .dedupe import check_hash_table, hash_rows as read_hash_rows, keep_hash_row
@@ -959,7 +959,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 + (f" and {len(names) - 20} more" if len(names) > 20 else ""))
         rows_done = [r for _, records in files for r in records]
         lines, n_wrong_size = pixel_size_lines(rows_done, size_setting(cfg))
-        for line in lines + black_plane_lines(rows_done) + repeated_plane_lines(rows_done):
+        for line in lines + black_plane_lines(rows_done) + repeated_plane_lines(rows_done) + same_image_lines(rows_done):
             log(line)
         note_compared_sizes([r for p, r in compared.items() if p not in edited], versions["lmproc"])
         if edited:

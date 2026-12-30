@@ -100,6 +100,26 @@ class TestRepeatedPlanes(unittest.TestCase):
             self.assertEqual((t["i00"], t["i02"]), (again, ""))
             self.assertTrue(t["i01"].startswith("2 of the 4 planes hold nothing but zeros") and t["i01"].endswith(". " + again))
 
+    def test_two_images_with_the_same_planes_are_named(self):
+        """Known issue 275: one recording in two files, with another name or time of the image, was converted twice without a word."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = core.template_cfg(tmp)
+            rows = []
+            for k, (pictures, size) in enumerate([("abcd", {}), ("abcd", {}), ("abdc", {}), ("0000", {}), ("0000", {}), ("abcd", dict(rows=1)), ("abcd", dict(rows=1)),
+                                                  ("abcd", dict(zct=[[k, 0, 0] for k in range(4)])), ("a", {}), ("a", {})]):
+                r = core.two_channel_row(cfg["output_root"], f"i{k}")
+                rec = record(pictures, **size)
+                rec["series_info"].update(size_z=4 if "zct" in size else 1)
+                core.write_record(r, **rec, output_bytes=1)
+                rows.append(r)
+            line, = convert.same_image_lines(rows)
+            folder = rows[0]["out_folder"]
+            self.assertIn(f"2 group(s) of images hold exactly the same pixels, although their files are no copies of each other (another name, time or identifier of "
+                          f"the image in the file): {folder}/i0 = {folder}/i1; {folder}/i8 = {folder}/i9. Count", line)
+            self.assertEqual(convert.same_image_lines(rows[1:8]), [])
+            core.write_record(rows[1], **{**record("abcd"), "status": "FAILED_VERIFICATION"})
+            self.assertNotIn("i0", convert.same_image_lines(rows)[0])
+
 
 if __name__ == "__main__":
     unittest.main()

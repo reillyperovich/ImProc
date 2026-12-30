@@ -1671,6 +1671,26 @@ def repeated_plane_lines(rows: list) -> list:
             "depth. Which ones is in the column source_check_note of conversion_log.csv (step report)"] if again else []
 
 
+def same_image_lines(rows: list) -> list:
+    """The line of run.log that names the images of this run that hold the very same planes, or none (known issue 275). Those with the status "ok" only.
+
+    `catalog` finds copies of a file, also under another name. A program can write the same recording into a new file with another name of the
+    image, another time or another identifier; both are then converted, and a person who counts images counts one recording twice. The SHA-256
+    of every plane shows it. Left out, as in verify.repeated_planes, are images of one row, whose few pixels can be equal by chance, and images
+    whose planes are all equal, as an empty one is."""
+    of = {}
+    for r in rows:
+        status, rec = recorded_conversion(r)
+        info, planes = rec.get("series_info") or {}, rec.get("plane_sha256") or []
+        if status == "ok" and int(info.get("size_y") or 0) > 1 and planes and (len(set(planes)) > 1 or not only_zeros(rec)):
+            key = (tuple(planes), *(info.get(k) for k in ("pixel_type", "size_x", "size_y", "size_z", "size_c", "size_t", "rgb_channel_count")))
+            of.setdefault(key, []).append(f"{r['out_folder']}/{r['out_base']}")
+    again = [" = ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "") for names in of.values() if len(names) > 1]
+    return [f"WARNING convert: {len(again)} group(s) of images hold exactly the same pixels, although their files are no copies of each other (another name, time or "
+            "identifier of the image in the file): " + "; ".join(again[:10]) + (f"; and {len(again) - 10} more" if len(again) > 10 else "")
+            + ". Count each recording once. To convert one of them only, name the file of the other in 'exclude_files'"] if again else []
+
+
 def black_plane_lines(rows: list) -> list:
     """The line of run.log that names the images of which some planes hold nothing but zeros (verify.planes_of_zeros), or none. Those with the
     status "ok" only; the records of earlier versions say it, too."""
