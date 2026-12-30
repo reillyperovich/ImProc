@@ -53,6 +53,8 @@ import xml.etree.ElementTree as ET
 
 TIMES = "AcquisitionDateAndTime", "CreationDate"     # what tells one recording from another, the better one first
 PLACE = b"X", b"Y", b"M"                             # the axes that say where a tile is; M is its number
+CHANNELS = "Metadata/Information/Image/Dimensions/Channels/Channel"
+TRACKS = "Metadata/Experiment/ExperimentBlocks/AcquisitionBlock/MultiTrackSetup/TrackSetup"
 JPEG_XR = 4                                          # how the pixels of a block are stored: its number in the list of the blocks
 AXES = {b"B": "acquisition", b"V": "view", b"H": "phase", b"I": "illumination", b"R": "rotation"}
 NUMBER = re.compile(r"\([+-]?\d+\)[^()]*$")             # the whole number in the last brackets of a name
@@ -70,34 +72,53 @@ def metadata_xml(f, at: int, size: int) -> str:
     return f.read(max(0, n)).decode("utf-8", "replace")
 
 
-def channel_elements(path: str) -> list:
-    """The elements <Channel> of the image in the metadata of a .czi, in the order of the channels. ValueError when the file is not whole or its metadata cannot be read."""
+def metadata_root(path: str):
+    """The metadata of a .czi. ValueError when the file is not whole or its metadata cannot be read."""
     with open(path, "rb") as f:
         head = f.read(112)
         if not head.startswith(b"ZISRAWFILE") or len(head) < 112:
             raise ValueError("not a whole .czi file")
         xml = metadata_xml(f, struct.unpack_from("<q", head, 92)[0], os.path.getsize(path))
     try:
-        return ET.fromstring(xml.strip("\0 \r\n")).findall("Metadata/Information/Image/Dimensions/Channels/Channel")
+        return ET.fromstring(xml.strip("\0 \r\n"))
     except ET.ParseError as e:
         raise ValueError(f"the metadata are no XML: {e}") from e
+
+
+def channel_elements(path: str) -> list:
+    """The elements <Channel> of the image in the metadata of a .czi, in the order of the channels. ValueError as metadata_root."""
+    return metadata_root(path).findall(CHANNELS)
 
 
 def light_of_channels(path: str) -> list:
     """For each channel of a .czi: ([wavelengths of the light in nm], where the file states them), or ([], ""). ZEN writes the best wavelength of the dye into
     ExcitationWavelength, which Bio-Formats passes on: 353 nm where a laser of 405 nm or a lamp of 385 nm was used (known issue 475). The light is in the settings of the light
-    sources (lasers) and, for lamps with several colours, in IlluminationWavelength."""
+    sources (lasers) and, for lamps with several colours, in IlluminationWavelength. Older versions of ZEN state the lasers only with the track, in the settings
+    of the experiment (known issue 475). They are taken when one track names the channel and one of its lasers has the ExcitationWavelength of the channel."""
     def number(text):
         try:
             x = round(float(text), 2)                            # 488.00000000000006
         except (TypeError, ValueError):
             return None
         return x if 0 < x < 1e5 else None
+
+    def metres(text):                                            # 5.1400000000000008e-007; also a share of the light, 0.04
+        try:
+            x = float(text)
+        except (TypeError, ValueError):
+            return None
+        return x if 0 < x <= 1 else None
     out = []
-    for c in channel_elements(path):
+    root = metadata_root(path)
+    for c in root.findall(CHANNELS):
         lasers = sorted({x for e in c.iterfind("LightSourcesSettings/LightSourceSettings/Wavelength") if (x := number(e.text))})
         peak, ranges = number(c.findtext("IlluminationWavelength/SinglePeak")), (c.findtext("IlluminationWavelength/Ranges") or "").strip()
         out.append((lasers, "czi LightSourceSettings") if lasers else ([peak], "czi IlluminationWavelength" + (f" ({ranges} nm)" if ranges else "")) if peak else ([], ""))
+        if not out[-1][0] and (given := number(c.findtext("ExcitationWavelength"))):
+            tracks = [t for t in root.iterfind(TRACKS) if c.get("Name") and c.get("Name") in [d.findtext("ImageChannelName") for d in t.iterfind("Detectors/Detector")]]
+            on = sorted({round(x * 1e9, 2) for a in tracks[0].iterfind("Attenuators/Attenuator") if metres(a.findtext("Transmission")) and (x := metres(a.findtext("Wavelength")))}) if len(tracks) == 1 else []
+            if any(abs(x - given) < 1 for x in on):
+                out[-1] = on, "czi TrackSetup"
     return out
 
 

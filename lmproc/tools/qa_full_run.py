@@ -170,6 +170,13 @@ def rows_by_series(table, series: pd.DataFrame, analysis_dir_of) -> pd.DataFrame
     return out
 
 
+def channels_without_a_model(summary: dict, fitted: set) -> dict:
+    """{number of the channel: the reason} for the channels with a decay of which no reconvolution model is valid (known issue 596). fitted: the numbers of
+    those that have one."""
+    return {int(k) + 1: str(c["fit_selection"]) for k, c in (summary.get("channels") or {}).items()
+            if isinstance(c, dict) and c.get("fit_selection") and int(k) + 1 not in fitted}
+
+
 def not_fitted_reason(summary: dict) -> str:
     """Why an analysed FLIM acquisition has no own fit: what lmproc.flim wrote for its channels (own_fit_skipped; e.g.
     fit.source is ptu and there is no .ptu file; or skipped, for a channel that was not analysed at all), each reason
@@ -346,13 +353,17 @@ def main(argv=None):
                                  n_candidates=len(g), n_candidates_sub_bin=n_sub, fits_csv=f, out_folder=folder))
     # FLIM acquisitions analysed (one __flim_summary.json each) without own fits: give the reason
     fitted = {(r["out_folder"], r["series"]) for r in rows}
+    with_model = {(r["out_folder"], r["series"], int(r["channel"])) for r in rows if r["fit_type"] == "reconvolution"}
     for sj, folder in AI[AI.kind == "summary"][["file", "out_folder"]].itertuples(index=False):
         if not (isinstance(sj, str) and sj.endswith("__flim_summary.json") and os.path.exists(sj)):
             continue
         base = os.path.basename(sj).split("__flim")[0]
-        if (folder, base) in fitted:
-            continue
         d = json.load(open(sj, encoding="utf8"))
+        if (folder, base) in fitted:                      # a channel of its own can be without a valid model
+            for ch, why in channels_without_a_model(d, {c for f, b, c in with_model if (f, b) == (folder, base)}).items():
+                rows.append(dict(series=base, flim_image=d.get("image_path", ""), channel=ch, fit_type="none", quality="NOT FITTED", resolution_flag="",
+                                 out_folder=folder, not_fitted_reason=why))
+            continue
         rows.append(dict(series=base, flim_image=d.get("image_path", ""), channel="", fit_type="none",
                          quality="NOT FITTED",
                          resolution_flag="", out_folder=folder,
@@ -444,7 +455,8 @@ def main(argv=None):
                 scale_bar_missing_csv_rows=len(SBM),
                 flim_acquisitions_analysed=len(set(zip(FS.out_folder, FS.series))),
                 flim_acquisitions_fitted=len(fitted),
-                flim_acquisitions_not_fitted=FS[FS.fit_type == "none"][["out_folder", "series", "flim_image"]].to_dict("records"),
+                flim_acquisitions_not_fitted=FS[(FS.fit_type == "none") & (FS.channel == "")][["out_folder", "series", "flim_image"]].to_dict("records"),
+                flim_channels_not_fitted=FS[(FS.fit_type == "none") & (FS.channel != "")][["out_folder", "series", "flim_image", "channel"]].to_dict("records"),
                 flim_fit_rows=int((FS.fit_type != "none").sum()), flim_poor=int((FS.poor == True).sum()),  # noqa: E712
                 flim_selected_sub_bin=int((FS.get("sub_bin") == True).sum()),  # noqa: E712
                 flim_chi2_red_range=(

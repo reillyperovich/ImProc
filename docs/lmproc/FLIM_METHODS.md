@@ -219,8 +219,8 @@ while carrying few photons, so τ_amp follows it while τ_int does not). Otherwi
 ## 4. Phasor (section C)
 
 g + is = Σ_k (y_k − b) e^{iωt_k} / Σ_k (y_k − b), ω = 2πf, harmonic `phasor.harmonic` (1), computed by phasorpy
-`phasor_from_signal(axis=H, sample_phase=ωt_k)` at the bin-centre phases (no assumption that the bins span exactly one
-period). b is the fitted background of the selected fit when `phasor.subtract_background_summed` is true (summed decay
+`phasor_from_signal(axis=H, sample_phase=ωt_k)` at the bin-centre phases. The calibration below is exact only when the bins
+fill the laser period; the size of the error is in known issue 597. b is the fitted background of the selected fit when `phasor.subtract_background_summed` is true (summed decay
 only; per-pixel phasors are not background-subtracted).
 
 **Calibration without a reference dye** (`phasor.calibration`). For an IRF-convolved periodic decay the phasor is the

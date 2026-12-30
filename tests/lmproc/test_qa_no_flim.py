@@ -158,6 +158,20 @@ class TwoFolders(unittest.TestCase):
         return json.loads(text), pd.read_csv(os.path.join(rep, "qa_series_status.csv")).set_index("out_folder")
 
 
+class TestChannelWithoutAModel(TwoFolders):
+    def test_a_channel_without_a_valid_model_has_a_row(self):
+        """A tail fit, or another channel, hid that no model of a channel was valid (known issue 596)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, rep = self.make(tmp)                       # channel 1 of s1 has a tail fit and no reconvolution
+            with open(os.path.join(tmp, "out", "s1", "analysis", self.base + "__flim_summary.json"), "w", encoding="utf8") as fh:
+                json.dump({"image_path": "FLIM s1", "channels": {"0": {"fit_selection": "no model passed"}, "1": {"own_fit_skipped": "no decay"}}}, fh)
+            s, _ = self.qa(cfg, rep)
+            t = pd.read_csv(os.path.join(rep, "flim_fit_summary.csv")).query("out_folder == 's1'")
+            self.assertEqual(t[["fit_type", "channel"]].values.tolist(), [["tail", 1], ["none", 1]])
+            self.assertEqual(t.not_fitted_reason.tolist()[1], "no model passed")
+            self.assertEqual((s["flim_acquisitions_fitted"], len(s["flim_acquisitions_not_fitted"]), [x["channel"] for x in s["flim_channels_not_fitted"]]), (1, 1, [1]))
+
+
 class TestSameNameInTwoFolders(TwoFolders):
     def test_the_series_of_the_other_folder_is_not_counted(self):
         for columns in (("out_folder",), ()):

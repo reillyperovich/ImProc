@@ -20,14 +20,14 @@ def oir_text(*channels, lines=(405, 488, 561), off=()):
             + "".join(f"<mainLaser laserDataId='{c[3]}'><transmissivity>{0.0 if c[0] in off else 1.9}</transmissivity></mainLaser>" for c in channels) + "</imageProperties>")
 
 
-def source(path, lasers, channels):
+def source(path, lasers, channels, settings=()):
     """A stand-in for lmproc.bf.Source with real OME metadata. lasers: [(name, nm)]; channels: the attributes and the content of each one."""
     from loci.common.services import ServiceFactory
     from loci.formats.services import OMEXMLService
     xml = OME.format("".join(f"<Laser ID='LightSource:0:{k}'" + (f" Model='{m}'" if m else "") + (f" Wavelength='{w}'" if w else "") + "/>" for k, (m, w) in enumerate(lasers)),
                      "".join(f"<Channel ID='Channel:0:{k}' SamplesPerPixel='1' {a}>{x}</Channel>" for k, (a, x) in enumerate(channels)), len(channels))
     meta = ServiceFactory().getInstance(OMEXMLService).createOMEXMLMetadata(xml)
-    return types.SimpleNamespace(path=path, series_count=1, meta=meta)
+    return types.SimpleNamespace(path=path, series_count=1, meta=meta, global_metadata=lambda: dict(settings))
 
 
 class TestLight(unittest.TestCase):
@@ -101,7 +101,52 @@ class TestLight(unittest.TestCase):
         self.assertEqual(got, [633.0, 405.0, None, 561.0, None])
         self.assertEqual(changes["Instrument[0].Laser[1].Wavelength(corrected)"], "633 nm -> 405 nm: the name of the laser states it (Diode 405-30)")
         self.assertEqual(len(changes), 3)
+        for lasers in ([("Titanium:Sapphire", 780)], [("", 543), ("", 488), ("", 405)]):        # no other laser whose wavelength it could be
+            src = source("a.lsm", lasers, [("", "")])
+            self.assertEqual(ls.correct_light(src), {}, lasers)
         self.assertEqual([ls.line_in_the_name(x) for x in ("Argon/2", "Diode 405/488", "", "InTune 2000", "Chameleon")], [None] * 5)
+
+    def test_a_laser_that_was_off_is_no_light_of_an_oif(self):
+        """The file states 488 nm with a channel, and only the laser of 635 nm was on (known issue 593)."""
+        def listed(**on):
+            return {f"[Laser {k} Parameters] {key}": v for k, (w, e) in enumerate(on.items()) for key, v in (("LaserWavelength", w[1:]), ("Laser Enable", e))}
+        channels = [("ExcitationWavelength='488'", "<LightSourceSettings ID='LightSource:0:0'/>"), ("ExcitationWavelength='635'", "")]
+        for settings, want in ((listed(L488="0", L635="1"), [None, 635.0]), (listed(L488="1", L635="1"), [488.0, 635.0]), (listed(L488="0", L635="0"), [488.0, 635.0]),
+                               (listed(L488="", L635="1"), [488.0, 635.0]), ({}, [488.0, 635.0])):                      # not stated of every laser: nothing is known
+            with self.subTest(settings=settings):
+                src = source("a.oif", [("", 635)], channels, settings)
+                changes = ls.correct_light(src)
+                self.assertEqual([w for w, _ in self.waves(src)], want)
+                kept = src.meta.getRoot().getImage(0).getPixels().getChannel(0).getLightSourceSettings() is not None
+                self.assertEqual(kept, want[0] is None)
+                if want[0] is None:
+                    self.assertEqual(changes, {0: {"Channel[0].ExcitationWavelength(removed)": "488 nm: by the file no laser of this wavelength was on, but 635 nm"}})
+
+    def test_an_older_czi_states_the_laser_with_its_track(self):
+        """Not with the channel; a track that names the channel, and a laser of its ExcitationWavelength, are both asked for (known issue 475)."""
+        import xml.etree.ElementTree as ET
+        from lmproc import czi_names
+        track = ("<TrackSetup><Attenuators><Attenuator><Wavelength>5.1400000000000008e-007</Wavelength><Transmission>{0}</Transmission></Attenuator></Attenuators>"
+                 "<BleachSetup><Attenuators><Attenuator><Wavelength>5.61e-007</Wavelength><Transmission>1</Transmission></Attenuator></Attenuators></BleachSetup>"
+                 "<Detectors><Detector><ImageChannelName>ChS1</ImageChannelName></Detector></Detectors></TrackSetup>")
+        text = ("<ImageDocument><Metadata><Information><Image><Dimensions><Channels><Channel Name='ChS1'><ExcitationWavelength>{0}</ExcitationWavelength></Channel></Channels></Dimensions>"
+                "</Image></Information><Experiment><ExperimentBlocks><AcquisitionBlock><MultiTrackSetup>{1}</MultiTrackSetup></AcquisitionBlock></ExperimentBlocks></Experiment></Metadata></ImageDocument>")
+        for given, tracks, want in ((514.00000000000011, track.format(0.04), [514.0]), (353, track.format(0.04), []), (514, track.format(0), []), (514, track.format(0.04) * 2, []), (514, "", [])):
+            with self.subTest(given=given, want=want), mock.patch.object(czi_names, "metadata_root", return_value=ET.fromstring(text.format(given, tracks))):
+                self.assertEqual(czi_names.light_of_channels("a.czi")[0][0], want)
+
+    def test_every_laser_of_an_oir_channel_that_was_on(self):
+        """Only the last laser that a channel names was read."""
+        text = oir_text(("CH1", 430, 470, "LD405_1"), ("CH2", 570, 620, "LD561_1"))
+        for off, want in ((0.0, [405.0]), (1.9, [405.0, 640.0])):
+            both = text.replace("<laserDataId>LD405_1</laserDataId>", "<laserDataId>LD405_1</laserDataId><other><laserDataId>LD640_1</laserDataId></other>").replace(
+                "<lasers>", f"<mainLaser laserDataId='LD640_1'><transmissivity>{off}</transmissivity></mainLaser><lasers><laser><wavelength>640</wavelength></laser>")
+            with self.subTest(want=want), mock.patch.object(ls, "settings", return_value=both):
+                self.assertEqual(ls.oir_light("a.oir", 2)[0], [(want, ls.FROM), ([561.0], ls.FROM)])
+                src = source("a.oir", [], [("ExcitationWavelength='430' EmissionWavelength='470'", ""), ("ExcitationWavelength='570' EmissionWavelength='620'", "")])
+                changes = ls.correct_light(src)[0]
+                self.assertEqual(self.waves(src)[0][0], want[0] if len(want) == 1 else None)
+                self.assertEqual("several lasers, 405, 640 nm" in str(changes), len(want) == 2)
 
     def test_a_channel_of_an_oib_refers_to_no_laser_of_another_wavelength(self):
         src = source("a.oib", [("", 405), ("", 473)], [(f"ExcitationWavelength='{x}'", f"<LightSourceSettings ID='LightSource:0:{k}' Wavelength='{x}'/>") for k, x in enumerate((405, 543))])

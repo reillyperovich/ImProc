@@ -428,6 +428,12 @@ class TestSpectral(unittest.TestCase):
             w = spx.lif_windows("fake.lif", "img", 0, [dict(index=0, name="Trans PMT", role="TL"), dict(index=1, name="HyD S 2", role="FL")], self.acfg)
         self.assertEqual([(c["band_begin_nm"], c["band_confidence"]) for c in w["channels"]], [(None, "not_applicable"), (None, "missing")])
         self.assertIn("a wavelength scan of 29 steps", [m for m in w["missing"] if m["field"] == "detection_band"][0]["reason"])
+        self.assertTrue(w["lasers"])
+        lif.images[0].dims, lif.images[0].sizes = ("\u039b", "Y", "X"), {"\u039b": 29, "Y": 4, "X": 4}          # the excitation was scanned: known issue 594
+        with mock.patch.object(liffile, "LifFile", lambda p: lif):
+            w = spx.lif_windows("fake.lif", "img", 0, [dict(index=0, name="Trans PMT", role="TL"), dict(index=1, name="HyD S 2", role="FL")], self.acfg)
+        self.assertEqual((w["lasers"], w["channels"][1]["excitation"], w["channels"][1]["band_confidence"]), ([], "[]", "master_setting_only"))
+        self.assertEqual([m["reason"][:32] for m in w["missing"] if m["field"] == "excitation"], ["an excitation scan of 29 steps: "])
 
     def test_lif_bands(self):
         import liffile
@@ -827,7 +833,7 @@ class ColoursOfTheSpectralWindows(unittest.TestCase):
                              [(405.0, 0, "czi LightSourceSettings"), (405.0, 1, "czi LightSourceSettings"), (640.0, 1, "czi LightSourceSettings"),
                               (385.0, 2, "czi IlluminationWavelength (370-400 nm)"), (488.0, 4, "czi LightSourceSettings")])
             self.assertEqual({m["channel"]: m["reason"] for m in win["missing"] if m["field"] == "excitation"},
-                             {3: "the source file does not state the light; its ExcitationWavelength (493 nm) can be the best wavelength of the dye and is not shown as the light",
+                             {3: "LmProc finds no light source of the channel in the source file; its ExcitationWavelength (493 nm) can be the best wavelength of the dye and is not shown as the light",
                               5: "no OME ExcitationWavelength"})
             for bad, why in ((dict(path=os.path.join(tmp, "gone.czi")), "cannot be read"), (dict(path=path), "names 6 channel(s) and the image has 1")):
                 win = spx.detection_windows(bad, st, chans[:1], {})

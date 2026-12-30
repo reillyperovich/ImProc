@@ -145,6 +145,9 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
         # known issue 565: the settings hold one window, the last one
         moves = (f"a wavelength scan of {im.sizes['\u03bb']} steps: the detection window is another one at each step, and the setting holds one of them only"
                  if "\u03bb" in getattr(im, "dims", ()) else "")
+        # known issue 594: of an excitation scan they hold the laser of one step
+        swept = (f"an excitation scan of {im.sizes['\u039b']} steps: the laser is another one at each step, and the setting holds one of them only"
+                 if "\u039b" in getattr(im, "dims", ()) else "")
         main, seqs = _hw(xe)
         multi = len(seqs) > 1
         # most files of LAS X 3 and older write no sequence beside a channel: then it is that of its detector (KNOWN_ISSUES 102)
@@ -202,7 +205,7 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
                 if band is not None:
                     conf = "master_setting_only"
                     bsrc = "master " + bsrc + f" (sequence {s} definition has no Spectro block)"
-            lz = _lasers_of(defn, thr)
+            lz = [] if swept else _lasers_of(defn, thr)
             if s is not None:
                 lasers_all[s] = lz
             dye = p.get("DyeName") or (det.get("DyeName") if det is not None else "") or ch.get("dye") or ""
@@ -227,7 +230,9 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
                 missing.append(dict(channel=k, field="detection_band", reason=why))
             else:
                 rec.update(band_begin_nm=band[0], band_end_nm=band[1], band_source=bsrc, band_confidence=conf)
-            if s is None:
+            if swept and ch.get("role") != "TL":
+                missing.append(dict(channel=k, field="excitation", reason=swept))
+            elif s is None:
                 missing.append(dict(channel=k, field="excitation",
                                     reason=f"the file does not show in which sequence it was scanned: {order['reason']}"))
             elif not lz and defn is not None and ch.get("role") != "TL":
@@ -365,7 +370,7 @@ def ome_windows(st, chans: list, light=None, no_light: str = "") -> dict:
                                         else "no OME EmissionWavelength") + NOT_FROM_FILE))
             lasers += [dict(wavelength_nm=x, intensity_percent=None, sequence=k, laser=stated) for x in nm_]
             if not nm_ and oc.get("excitation_nm"):              # known issue 475
-                missing.append(dict(channel=k, field="excitation", reason=f"{no_light or 'the source file does not state the light'}; its ExcitationWavelength "
+                missing.append(dict(channel=k, field="excitation", reason=f"{no_light or 'LmProc finds no light source of the channel in the source file'}; its ExcitationWavelength "
                                     f"({oc['excitation_nm']:g} nm) can be the best wavelength of the dye and is not shown as the light"))
             elif not nm_:
                 missing.append(dict(channel=k, field="excitation", reason="no OME ExcitationWavelength"))

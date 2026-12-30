@@ -1580,7 +1580,7 @@ Also in 1.4.0 and earlier.
 
 - ZEN writes the best wavelength of the dye into the field `ExcitationWavelength`, and the light into other fields. LmProc drew the first one as an excitation line "recorded at acquisition": 353 nm where a laser of 405 nm or a lamp of 385 nm was used. In 158 public `.czi` files, 283 channels state both; in 148 of them the two differ by more than 2 nm, for confocal and for widefield images.
 - What the user sees: a wrong line in the figure `<base>__spectral_windows`, and wrong values in the columns `excitation` and `wavelength_nm` of its `.csv`. Pictures, intensities and the OME-TIFF are not concerned; the OME-TIFF has the value that Bio-Formats gives, which is that of the dye.
-- Corrected: the lines are those of the light that the file states for each channel. When it states none, no line is drawn and `spectral_missing.csv` says why. The value of the dye is in the new column `vendor_excitation_nm`.
+- Corrected: the lines are those of the light that the file states for each channel. Older versions of ZEN state the laser only with the track; it is taken when one track names the channel and has a laser of its `ExcitationWavelength`. When LmProc finds none, no line is drawn and `spectral_missing.csv` says why. The value of the dye is in the new column `vendor_excitation_nm`.
 - **What to do:** do not take an excitation wavelength of a `.czi` from a figure of 1.4.2 or earlier, nor from the OME-TIFF. Run `--steps analyse --force`, or look at the light source in ZEN.
 
 #### 443. LmProc `analyse`, FLIM: standard errors too small, or none, when the background is near 0
@@ -1719,8 +1719,8 @@ For an `.oir`, Bio-Formats (8.0.0 and 9.0.0) can give the first edge of the dete
 
 Also in 1.4.1 and earlier.
 
-- `.lsm`: Bio-Formats (8.0.0 and 9.0.0) gives the wavelengths of the light that was used to the lasers of the microscope in turn. A laser named `Diode 405-30` had 633 nm, and `HeNe633` 405 nm. Now a laser has the wavelength that its name states, and none when the name states no single line (`Argon/2`).
-- `.oib` and `.oif`: a channel could refer to a laser of another wavelength (excited at 635 nm, laser of 488 nm). The wavelength of the channel is right; the reference is left out now.
+- `.lsm`: Bio-Formats (8.0.0 and 9.0.0) gives the wavelengths of the light that was used to the lasers of the microscope in turn. A laser named `Diode 405-30` had 633 nm, and `HeNe633` 405 nm. Now a laser has the wavelength that its name states, and none when the name states no single line (`Argon/2`) and the wavelength can be that of another laser. It stays when the file has one laser only, or lasers without any name.
+- `.oib` and `.oif`: a channel could refer to a laser of another wavelength (excited at 635 nm, laser of 488 nm). The reference is left out now. The wavelength of the channel is right when its laser was on (known issue 593).
 
 The tables and figures of LmProc did not use these values. **Up to 1.4.2:** do not take a laser of these formats from `<Laser>` in the OME-XML.
 
@@ -1870,6 +1870,30 @@ Also in 1.4.2 and earlier.
 Also in 1.4.1 and earlier. Windows waits for 63 things at once, and each worker process needs two of them. With `--jobs 32` or more, and as many source files, `convert` ended with `ValueError: need at most 63 handles`.
 
 Now at most 31 are started on Windows, and `run.log` says so. **Up to 1.4.2:** use `--jobs 31` or less on Windows.
+
+#### 593. LmProc: the excitation line of an `.oif` or `.oib` channel can be a laser that was off
+
+Also in 1.4.1 and earlier. The file states a wavelength with each channel, and in a list which lasers were on. In a public `.oif` the channel states 488 nm, and only the laser of 635 nm was on. The table, the figure `<base>__spectral_windows` and the OME-XML had 488 nm.
+
+Now such a wavelength is taken out, and `metadata_corrections.csv` names the lasers that were on. When the file does not say of every laser whether it was on, nothing is changed. **Up to 1.4.2:** compare the excitation of these formats with the laser settings in the microscope software.
+
+#### 594. LmProc `analyse`: one laser line for all steps of an excitation scan of a `.lif`
+
+Also in 1.4.1 and earlier. In an excitation scan (axis Λ) the laser is another one at each step, and the settings hold one of them. The table and the figure showed it as the line of the whole scan. Now they show none, and `spectral_missing.csv` says why. Shown with a public file whose axis was changed; no public excitation scan with a wrong line is known.
+
+#### 595. LmProc `analyse`, FLIM: a PTU export in which a detector has no photon
+
+Also in 1.4.1 and earlier. `ptufile` leaves out the channels before the first and after the last one with photons. The next detector took the place of a dark one: its lifetime stood in figures under the wrong detector, and the analysis ended with an `IndexError`.
+
+Now an export with another number of channels than the acquisition has detectors is not used, and a `WARNING` says so. With `fit.source: auto` the decay that LAS X stored is fitted. Shown with made-up files. **Up to 1.4.2:** do not use the FLIM figures of an acquisition whose analysis ended with this error.
+
+#### 596. `lmproc.tools.qa_full_run`: a channel without a valid model could be missing in the table
+
+Also in 1.4.1 and earlier. When the tail fit of a channel worked, or another channel was fitted, `flim_fit_summary.csv` did not say that no reconvolution model of the channel was valid. Now each such channel has a row `NOT FITTED` with the reason, and `qa_summary.json` lists them under `flim_channels_not_fitted`.
+
+#### 597. LmProc `analyse`, FLIM: the apparent lifetimes of the phasor are not exact when the bins do not fill the laser period
+
+Not corrected; also in 1.4.1 and earlier. The phasor is divided by that of the instrument response, which is exact only over a whole period. Calculated without noise for 80 MHz and 128 bins of 97 ps, where 0.9 of a bin is missing: 4.0 ns gives 4.03 ns by phase (+0.8 %), and 8.0 ns gives 8.44 ns (+5.5 %). With a pulse late in the window it is more: 4.14 and 9.08 ns. This concerns `tau_phase_ns`, `tau_modulation_ns` and the phasor plots and maps. The fitted lifetimes are not concerned: use these.
 
 ## Closed in this release
 
