@@ -156,6 +156,7 @@ class SurveyStepTests(StepTestCase):
         self.assertGreater(row.spearman_rho, 0.9)
         self.assertEqual((int(row.n_half), int(row.n_pure)), (16, 8))
         self.assertAlmostEqual(row.ratio_half_to_pure, np.sqrt(0.4 ** 2 + 0.6 ** 2), delta=0.03)
+        self.assertAlmostEqual(row.ratio_half_to_pure, row.ratio_predicted, delta=0.03)      # since 1.5 the table holds what is expected
 
     def test_truez_summarises_the_configured_sidecar_without_inventory(self):
         """The configured sidecar is summarised even when inventory did not see its folder, so the summary
@@ -318,6 +319,57 @@ class MorphoTests(StepTestCase):
         self.assertEqual(sorted(r["voxels"] for r in rows[1:]), [1, 2])
         self.assertEqual(len(morpho.measure(mask, (1.0, 1.0, 1.0), 1, dict())), 1)   # above the cap: class total only
 
+    def test_objects_at_the_border_are_marked(self):
+        """Known issue 409: an object that the border of the image cuts had a row like any other."""
+        volume = np.zeros((20, 30, 40), dtype=bool)
+        whole, others = (slice(5, 9), slice(5, 9), slice(5, 9)), []
+        for axis, n in enumerate(volume.shape):
+            for edge in (slice(0, 3), slice(n - 3, n)):
+                others.append(tuple(edge if a == axis else slice(12, 15) for a in range(3)))
+        for box in [whole] + others:
+            v = volume.copy()
+            v[box] = True
+            for lead in (0, 1):                             # the mask can be a part of the grid
+                part = v[tuple(slice(max(s.start - lead, 0), None) for s in box)]
+                corner = [max(s.start - lead, 0) for s in box]
+                row = morpho.measure(part, (1.0, 1.0, 1.0), 10, {}, first_slice=corner[0], place=(corner, v.shape))[0]
+                self.assertEqual(row["touches_border"], box != whole, box)
+        v = volume.copy()
+        v[whole] = v[others[3]] = True
+        rows = morpho.measure(v, (1.0, 1.0, 1.0), 10, {}, place=((0, 0, 0), v.shape))
+        self.assertEqual([(r["object_id"], r["touches_border"]) for r in rows], [("class total", True), (1, False), (2, True)])
+        self.assertNotIn("touches_border", morpho.measure(v, (1.0, 1.0, 1.0), 10, {})[0])
+
+    def test_the_table_and_the_screen_name_cut_and_small_objects(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            load_step("morpho").run(Config(self.cfg_dict))
+        t = pd.read_csv(Path(self.cfg_dict["work_dir"]) / "morpho" / "morphometrics.csv")
+        c = t[(t.source == "multi-ROI: labels 1") & (t.class_name == "class_c") & (t.object_id != "class total")]
+        n = self.scene["class_c"].shape
+        want = []
+        for z0, z1 in zip(c.z_first.astype(int), c.z_last.astype(int)):
+            z, y, x = np.nonzero(self.scene["class_c"][z0:z1 + 1])
+            want.append(bool(z0 == 0 or z1 == n[0] - 1 or y.min() == 0 or y.max() == n[1] - 1 or x.min() == 0 or x.max() == n[2] - 1))
+        self.assertEqual(c.touches_border.astype(bool).tolist(), want)
+        single = t[(t.object_id != "class total") | (t.n_objects == 1)]
+        cut, small = int((single.touches_border == True).sum()), int((single.voxels < 113).sum())     # noqa: E712
+        self.assertEqual("touch the border of the image" in out.getvalue(), cut > 0)
+        self.assertEqual("have fewer than 113 voxels" in out.getvalue(), small > 0)
+        self.assertGreater(cut, 0)
+
+    def test_areas_of_small_spheres(self):
+        """Known issue 410: the areas of small objects are too small, not too large. The numbers of WORKFLOW.md."""
+        rng = np.random.default_rng(1)
+        for r, bias, d in ((1, -0.22, 0.03), (1.5, -0.04, 0.02), (2, 0.01, 0.01), (3, 0.05, 0.01), (5, 0.08, 0.01), (10, 0.09, 0.01)):
+            got = []
+            for _ in range(300 if r < 5 else 20):
+                g = np.ogrid[(slice(-int(r) - 2, int(r) + 3),) * 3]
+                got.append(morpho.surface_area_um2(sum((a - c) ** 2 for a, c in zip(g, rng.random(3))) <= r * r, (1.0, 1.0, 1.0)))
+            self.assertAlmostEqual(np.mean(got) / (4 * np.pi * r * r) - 1, bias, delta=d, msg=r)
+        for k, bias in ((1, -0.71), (5, -0.12), (20, -0.03)):
+            self.assertAlmostEqual(morpho.surface_area_um2(np.ones((k,) * 3, bool), (1.0, 1.0, 1.0)) / (6 * k * k) - 1, bias, delta=0.01)
+
     def test_marching_cubes_area_bias_and_slab_invariance(self):
         r = 20
         z, y, x = np.mgrid[-24:25, -24:25, -24:25]
@@ -449,6 +501,10 @@ class MeshTests(StepTestCase):
         self.assertEqual(int(t["stl_euler_characteristic"]), 4)                 # two closed boxes
         self.assertEqual(t["stl_unit"], "mm")
         self.assertAlmostEqual(float(t["stl_volume_um3"]), box_um3, delta=1e-6)
+        from emproc.vem.steps.mesh import _digits
+        for v in (0.005651234567, 3.469e-5, 12345.678912):  # known issue 408: with 3 decimals the first was 0.006
+            self.assertAlmostEqual(_digits(v) / v, 1, delta=1e-8)
+        self.assertEqual((_digits(None), str(_digits(float("nan")))), (None, "nan"))
         self.assertAlmostEqual(float(t["stl_area_um2"]), self.dataset["stl"]["area"] * 1e6, delta=1e-3)
         self.assertEqual(int(t["voxel_count"]), n_a)
         voxel_um3 = n_a * 0.005 * 0.005 * 0.006

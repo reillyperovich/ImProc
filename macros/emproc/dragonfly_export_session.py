@@ -171,26 +171,34 @@ def write_tiff(path, array, spacing_xyz, extra_metadata, compress):
                    description=description, metadata=None)
     if sx > 0 and sy > 0:
         options.update(resolution=(0.01 / sx, 0.01 / sy), resolutionunit="CENTIMETER")
-    if compress:
+    # Under another name until it is whole: a file cut short by a full disk, or because Dragonfly was closed, would be left
+    # as it is by the next run (SKIP_EXISTING).
+    part = path + ".part"
+    try:
         try:
-            tifffile.imwrite(path, array, compression="zlib", **options)
-            return os.path.getsize(path)
+            tifffile.imwrite(part, array, **(dict(options, compression="zlib") if compress else options))
         except Exception:                       # compression codec unavailable: fall back to uncompressed
-            pass
-    tifffile.imwrite(path, array, **options)
+            if not compress:
+                raise
+            tifffile.imwrite(part, array, **options)
+        os.replace(part, path)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
     return os.path.getsize(path)
 
 
 def write_manifest(path, rows):
     """Write the manifest CSV (rewritten after every object so that a crash loses nothing)."""
-    with open(path, "w", newline="", encoding="utf-8") as fh:
+    with open(path + ".part", "w", newline="", encoding="utf-8") as fh:       # the former one stays whole until the new one is
         writer = csv.DictWriter(fh, fieldnames=MANIFEST_COLUMNS, extrasaction="ignore")
         writer.writeheader()
         for row in rows:
             writer.writerow(row)
+    os.replace(path + ".part", path)
 
 
-# ---------------------------------------------------------------------------- 3. Dragonfly object model (NEVER RUN)
+# ---------------------------------------------------------------------------- 3. Dragonfly object model (run inside version 2027.1.0.2243 only)
 def _load_object_model():
     """Return Dragonfly's `ors` module (ORSModel.ors). Only available inside Dragonfly."""
     try:

@@ -49,7 +49,7 @@ inventory:
     - "<data folder 2>"
 
 # Step `mrc`: header and completeness of every .mrc file listed by `inventory`, and of every .mrcs and .map
-# file whose header has the MRC2014 stamp.
+# file whose header has the MRC2014 stamp (.rec, .st, .ali and .preali: this stamp or that of IMOD).
 # A volume whose voxel mode is not read (modes read: 0, 1, 2, 6) makes the step fail (exit code 1).
 mrc: {}
   # Optional keys (replace `{}` by a mapping to use them):
@@ -109,7 +109,8 @@ export_compare:
 # ---------------------------------------------------------------------------------------------
 # Step `morpho`: voxel counts, volumes, marching-cubes areas and object counts.
 morpho:
-  # Exact title of the multi-ROI to measure; it must exist exactly once in the session.
+  # Exact title of the multi-ROI to measure; it must exist exactly once in the session. Leave the
+  # key out for a session that holds regions (ROIs) only (since 1.5).
   multiroi_title: "<title of the multi-ROI to analyse>"
   # Exact titles of ROIs measured as whole classes (use [] for none). Each title must exist
   # exactly once in the session, or the step fails.

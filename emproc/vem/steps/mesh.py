@@ -67,14 +67,9 @@ NOT_ANOTHER_UNIT = (1000 ** -0.5, 1000 ** 0.5)    # a surface this many times th
 SLAB = 32                  # slices per piece of the marching-cubes surface (memory)
 
 
-def voxel_box(begin, end, grid) -> tuple[np.ndarray, np.ndarray]:
-    """The smallest and the largest x, y and z that inclusive runs of linear indices reach (a run can go on in the next row or
-    slice)."""
-    nx, ny, _nz = (int(v) for v in grid)
-    row0, row1 = begin // nx, end // nx
-    x0, x1 = np.where(row1 > row0, 0, begin % nx), np.where(row1 > row0, nx - 1, end % nx)
-    y0, y1 = np.where(row1 // ny > row0 // ny, 0, row0 % ny), np.where(row1 // ny > row0 // ny, ny - 1, row1 % ny)
-    return (np.array([x0.min(), y0.min(), (row0 // ny).min()], float), np.array([x1.max(), y1.max(), (row1 // ny).max()], float))
+def _digits(value):
+    """Nine digits that count, whatever the size: with three decimals the surface of a 40 nm vesicle, 0.00565 um2, was written as 0.006."""
+    return value if value is None or not np.isfinite(value) else float(f"{value:.9g}")
 
 
 def other_unit(factor: float) -> str:
@@ -130,7 +125,7 @@ def run(cfg) -> int:
         raise ValueError(f"{len(hits)} multi-ROIs of the session are titled {title!r}: rename them in Dragonfly, "
                          "the file does not say which one the surface was made from")
     mr = hits[0]
-    print("\n".join(caifz.voxel_size_lines([mr])))
+    print("\n".join(caifz.voxel_size_lines([mr]) + [f"WARNING: {note}" for note in caifz.unequal_sizes(objs)]))
     begin, end, label = caifz.read_caifz_multiroi_runs(session, recs, mr)
     names = caifz.read_caifz_label_names(session, recs, mr)
     ks = [i for i, nm in names.items() if nm == label_name]
@@ -154,7 +149,7 @@ def run(cfg) -> int:
     # ---- mesh side ----------------------------------------------------------------------------
     m = measure_stl(cfg.require("mesh", "stl"), axes)
     extent = m["hi_axes"] - m["lo_axes"]
-    first, last = voxel_box(begin, end, mr["geom"]["n"])
+    first, last = caifz.voxel_box(begin, end, mr["geom"]["n"])
     label_um = (last - first + 1) * sp_um                  # the box of the voxels of the label
     unit_ratio = extent / (label_um * 1e-3)                # about 1 on every axis if the file is in millimetres
     factor = float(np.prod(unit_ratio)) ** (1 / 3)
@@ -203,12 +198,12 @@ def run(cfg) -> int:
         ("stl_encloses_a_volume", usable, f"edges at a gap or at a triangle turned against its neighbour: {unbalanced}"),
         ("stl_euler_characteristic", m["euler"], "V - E + F; 2 per closed component of genus 0"),
         ("stl_unit", "mm", f"mesh extent / box of the voxels of the label in mm = {np.round(unit_ratio, 6).tolist()}"),
-        ("stl_volume_um3", round(vol_stl, 6), "signed tetrahedron sum" + (
+        ("stl_volume_um3", _digits(vol_stl), "signed tetrahedron sum" + (
             "; all triangles face inwards, the sign was dropped" if inward else "" if usable else
             ": not given, the surface is open or has turned triangles")),
-        ("stl_area_um2", round(area_stl, 3), "sum of triangle areas; voxel-side area not computed here"),
+        ("stl_area_um2", _digits(area_stl), "sum of triangle areas; voxel-side area not computed here"),
         ("voxel_count", voxels, f"label '{names[k]}' of '{title}'"),
-        ("voxel_volume_um3", round(vol_vox, 6), f"voxel {np.round(sp_um * 1000, 5).tolist()} nm"),
+        ("voxel_volume_um3", _digits(vol_vox), f"voxel {np.round(sp_um * 1000, 5).tolist()} nm"),
         ("volume_ratio_stl_over_voxels", round(ratio, 6), ""),
         ("stl_bbox_min_um", np.round(m["lo"] * 1e3, 5).tolist(), ""),
         ("grid_origin_um", np.round(origin_um, 5).tolist(), "from the session XML"),

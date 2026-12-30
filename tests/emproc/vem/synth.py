@@ -145,6 +145,39 @@ class Node:
         return out + self.records
 
 
+def container_bytes(root: Node, container: str = "CAIFZ", version: str = "1619", seg_size: int = 4096) -> bytes:
+    """The whole file. container: CAIFZ (index first, records in segments, found by counting), ORSZ (index last, whole Zstandard
+    frames) or ORSD (index last, records not compressed); in the last two the index gives the first byte of each record."""
+    begin = '<?xml version="1.0" encoding="UTF-8"?>\n'
+    if container == "CAIFZ":
+        xml = (begin + root.to_xml()).encode("utf-8") + b"\0" * 64        # NUL-padded to the stored length
+        body = b"".join(encode_record(frames, seg_size) for frames in root.records_in_file_order())
+        return b"CAIFZ\0\0\0" + version.encode("ascii") + struct.pack("<Q", len(xml)) + xml + body
+    body, tree = b"", ("P", "L", "R", "N", "PR", "C", "FS")
+
+    def place(node: Node) -> Node:
+        nonlocal body
+        children = [place(c) for c in node.children if c.tag != "RecordOffset"]           # _common writes "not set"
+        attrib = dict(node.attrib)
+        for k, frames in enumerate(node.records):
+            name = "RecordOffset" + tree[k] if node.tag == "TreeData" else "RecordOffsetLL" if k else "DataOffset" \
+                if node.tag == "CxvChannel" else "RecordOffset"
+            if node.tag == "UserInfo":
+                attrib[name] = 12 + len(body)
+            else:
+                children.append(Node(name, text=str(12 + len(body))))
+            if container == "ORSD":
+                raw = b"".join(frames)
+                body += struct.pack("<Q", len(raw)) + raw
+            else:
+                if node.tag == "ScalarValues_2":                                          # number and text in two frames
+                    frames = [part for f in frames for part in (f[:8], f[8:])]
+                body += encode_record(frames, 2 ** 62)                                    # a segment is a whole frame
+        return Node(node.tag, attrib, node.text, children)
+    xml = (begin + place(root).to_xml()).encode("utf-8")
+    return container.encode("ascii") + struct.pack("<Q", 12 + len(body)) + body + xml
+
+
 def _u32(values) -> bytes:
     """Values as little-endian uint32 bytes."""
     return np.asarray(values, dtype="<u4").tobytes()
@@ -206,6 +239,29 @@ def build_run_tree(begin, end, label, rng, n_free: int = 9) -> dict:
                 free_stack=free, begin=b, end=e, label=lab, root=root, n_live=n_live, n_free=len(free))
 
 
+def label_lists(tree: dict, n_labels: int) -> tuple[np.ndarray, np.ndarray]:
+    """The lists of runs of each label (LabelIntervalsStart, LabelIntervals): node and place of the next one, at odd places in mixed order."""
+    pool = tree["n_live"] + tree["n_free"] + 1
+    nodes = np.sort(_live_nodes(tree))
+    place = 2 * np.random.default_rng(3).permutation(np.arange(0, pool - 1))[:len(nodes)] + 1
+    starts, cells = np.zeros(max(n_labels, int(tree["label"].max())) + 1, np.int64), np.zeros(2 * pool, np.int64)
+    cells[place] = nodes
+    for k in np.unique(tree["label"][nodes]):
+        own = place[tree["label"][nodes] == k]
+        starts[k] = own[0]
+        cells[own[:-1] + 1] = own[1:]
+    return starts, cells
+
+
+def _live_nodes(tree: dict) -> np.ndarray:
+    """Nodes in the order of the runs, from the first one along `next`."""
+    out, node = [], int(np.setdiff1d(np.setdiff1d(np.arange(1, len(tree["next"])), tree["free_stack"]), tree["next"])[0])
+    while node:
+        out.append(node)
+        node = int(tree["next"][node])
+    return np.array(out)
+
+
 def _multiroi(title, vol, names, rng, origin_nm=ORIGIN_NM, total_delta: int = 0, extra=()) -> tuple[Node, dict]:
     """XML element + records of a multi-ROI built from a dense label volume (z, y, x)."""
     nz, ny, nx = vol.shape
@@ -215,9 +271,12 @@ def _multiroi(title, vol, names, rng, origin_nm=ORIGIN_NM, total_delta: int = 0,
         tree_records = [[_u32(tree[k])] for k in ("parent", "left", "right", "next", "prev")]
         tree_records += [[tree["colour"].tobytes()], [_u32(tree["free_stack"])]]
         run_records = {k: [[_u32(tree[k])]] for k in ("label", "begin", "end")}
+        if label.max() < 10 ** 6:                   # LabelIntervalsStart has one entry for each number up to the largest label
+            starts, cells = label_lists(tree, max(names, default=0))
+            run_records.update(starts=[[_u32(starts)]], cells=[[_u32(cells)]])
     else:                                           # empty object: zero-length records
         tree_records = [[] for _ in range(7)]
-        run_records = {k: [[]] for k in ("label", "begin", "end")}
+        run_records = {k: [[]] for k in ("label", "begin", "end", "starts", "cells")}
     # name slot: ONE record made of one frame per label, <u64 LE number><UTF-16 BE text, NUL>
     name_frames = [struct.pack("<Q", k) + (v + "\x00").encode("utf-16-be") for k, v in sorted(names.items())]
     label_data = Node("LabelData", children=[
@@ -225,6 +284,7 @@ def _multiroi(title, vol, names, rng, origin_nm=ORIGIN_NM, total_delta: int = 0,
         Node("Labels", records=run_records["label"]),
         Node("BeginInt", records=run_records["begin"]),
         Node("EndInt", records=run_records["end"]),
+        *([Node("LabelIntervalsStart", records=run_records["starts"]), Node("LabelIntervals", records=run_records["cells"])] if "cells" in run_records else []),
     ])
     scalars = Node("InternalScalars", children=[Node("ScalarValues_2", records=[name_frames] if name_frames else [])])
     node = Node("CxvLabeledMultiROI",
@@ -293,7 +353,8 @@ def encode_record(frames: list[bytes], seg_size: int) -> bytes:
     return out
 
 
-def write_session(path, corrupt: str | None = None, version: str = "1619", seg_size: int = 4096) -> dict:
+def write_session(path, corrupt: str | None = None, version: str = "1619", seg_size: int = 4096,
+                  container: str = "CAIFZ") -> dict:
     """Write the synthetic session container and return its known content.
 
     corrupt   None            a valid file
@@ -304,6 +365,7 @@ def write_session(path, corrupt: str | None = None, version: str = "1619", seg_s
               "total"         TotalLabelSize of the multi-ROI "labels 1" is one voxel too large
               "image_layout"  the image record holds the image with x and y swapped: every hard
                               check still passes, the layout controls must fail
+    container CAIFZ, or one of the older ones ORSZ and ORSD (container_bytes)
     Returned dict: the scene (synthetic_scene) plus `trees` (node pools per multi-ROI title),
     `n_records` and `path`.
     """
@@ -350,11 +412,8 @@ def write_session(path, corrupt: str | None = None, version: str = "1619", seg_s
             _roi("object 2", scene["object2"])]
     root = Node("XVision_Objects", {"Version": "synthetic", "SaveDate": "none"},
                 children=[channel, array_node] + rois + multi_nodes)
-    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n' + root.to_xml()).encode("utf-8")
-    xml += b"\x00" * 64                             # the index is NUL-padded to the stored length
     records = root.records_in_file_order()
-    body = b"".join(encode_record(frames, seg_size) for frames in records)
-    data = b"CAIFZ\x00\x00\x00" + version.encode("ascii") + struct.pack("<Q", len(xml)) + xml + body
+    data = container_bytes(root, container, version, seg_size)
     if corrupt == "truncate":
         data = data[:-37]
     Path(path).write_bytes(data)
@@ -467,15 +526,15 @@ def write_stl_octahedron(path, a: float, centre=(0.0, 0.0, 0.0)) -> dict:
 def write_objects(path, channels=(), rois=(), multis=()) -> str:
     """A session file with the given objects, on the voxel size of the synthetic session; several may share a title.
 
-    channels: (title, uint8 array z, y, x); rois: (title, mask); multis: (title, label image, {number: name})."""
+    channels: (title, uint8, uint16 or float32 array z, y, x); rois: (title, mask); multis: (title, label image, {number: name})."""
     rng = np.random.default_rng(1)
     kids = []
     for title, a in channels:
         nz, ny, nx = a.shape
         kids.append(Node("CxvChannel", {"GUID": guid_of(title) + "CxvChannel", "isRepresentable": "true"},
                          children=_common("CxvChannel", title) + [
-                             Node("DataType", text="0"), Node("TSize", text="1"), Node("ValueSlope", text="1"),
-                             Node("ValueOffset", text="0"), _geometry((nx, ny, nz))],
+                             Node("DataType", text={"u": "0", "H": "2", "f": "6"}.get(a.dtype.char, "0")), Node("TSize", text="1"),
+                             Node("ValueSlope", text="1"), Node("ValueOffset", text="0"), _geometry((nx, ny, nz))],
                          records=[[np.ascontiguousarray(a).tobytes()]]))
     for title, mask in rois:
         kids.append(_roi(title, mask))
@@ -487,10 +546,13 @@ def write_objects(path, channels=(), rois=(), multis=()) -> str:
         if kid.attrib["GUID"] in seen:
             kid.attrib["GUID"] = kid.children[0].text = f"{i:08X}" + kid.attrib["GUID"][8:]
         seen.add(kid.attrib["GUID"])
+    return write_nodes(path, kids)
+
+
+def write_nodes(path, kids) -> str:
+    """A session file that holds these top-level nodes and their records."""
     root = Node("XVision_Objects", {"Version": "synthetic", "SaveDate": "none"}, children=kids)
-    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n' + root.to_xml()).encode() + b"\0" * 64
-    body = b"".join(encode_record(frames, 4096) for frames in root.records_in_file_order())
-    Path(path).write_bytes(b"CAIFZ\0\0\0" + b"1619" + struct.pack("<Q", len(xml)) + xml + body)
+    Path(path).write_bytes(container_bytes(root))
     return str(path)
 
 

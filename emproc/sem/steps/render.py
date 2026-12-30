@@ -33,8 +33,8 @@ import numpy as np
 
 from emproc.sem import databar, png
 from improc import provenance as _prov   # provenance record in the PNGs (docs/PROVENANCE.md)
-from emproc.sem.steps._common import (Errors, catalogue_row, need_table, read_converted, rel_to, remove_begun, same_size, stamp,
-                                       warn_earlier_files, write_tables)
+from emproc.sem.steps._common import (Errors, catalogue_row, need_table, read_converted, rel_to, same_size, set_aside_earlier,
+                                       warn_replaced_sources, write_tables)
 from emproc.sem.tables import num
 
 PERCENTILES = (0.1, 99.9)
@@ -45,6 +45,14 @@ BAR_COLUMNS = ["id", "pixel_size_nm", "downsample", "display_pixel_size_nm", "fi
                "in_range", "drawn", "place", "reason", "calibration_check"]
 
 
+def write_whole(path, img) -> None:
+    """A PNG with the provenance record (one iTXt chunk; run keys unless --identical-bytes), written beside its place first: a run that is
+    stopped leaves none that is cut short."""
+    with _prov.written_whole(path) as tmp:
+        png.write_png(tmp, img)
+        _prov.embed_png(tmp, "sem", "render", name=path)
+
+
 def run(cfg) -> int:
     """Run the render step (see module header)."""
     conv = need_table(cfg, "convert", "conversion.csv")
@@ -53,6 +61,7 @@ def run(cfg) -> int:
     png_dir = out_dir / "png"
     png_dir.mkdir(exist_ok=True)
     errors = Errors("render")
+    warn_replaced_sources(cfg, errors, conv, micro)
     disp, bars = [], []
     fr = tuple(cfg.get("render", "scale_bar_fraction"))
     series = tuple(cfg.get("render", "series"))
@@ -61,7 +70,6 @@ def run(cfg) -> int:
             continue
         rid = c["id"]
         row = {"id": rid, "status": "failed", "message": ""}
-        written = {}
         try:
             m = catalogue_row(micro, rid)
             frame = read_converted(cfg, c)
@@ -88,15 +96,13 @@ def run(cfg) -> int:
             elif m.get("calibration_decision") == "refused_mismatch":
                 facts["reason"] = ("the pixel size and a second value of the file disagree: no scale bar drawn "
                                    "(see catalog.on_calibration_mismatch)")
+            elif m.get("calibration_decision") == "refused_drawn_scale":
+                facts["reason"] = "the scale that the microscope drew into the picture contradicts the pixel size: no scale bar drawn"
             pv, pf = png_dir / f"{rid}__valid.png", png_dir / f"{rid}__frame.png"
-            written[pv] = stamp(pv)
-            png.write_png(pv, img)
-            _prov.embed_png(pv, "sem", "render")     # one iTXt chunk (run keys unless --identical-bytes)
+            write_whole(pv, img)
             note = ""
             if frame.dtype in (np.uint8, np.uint16):
-                written[pf] = stamp(pf)
-                png.write_png(pf, frame)
-                _prov.embed_png(pf, "sem", "render")
+                write_whole(pf, frame)
                 pf_rel = rel_to(pf, cfg.work_dir)
             else:
                 pf_rel, note = "", f"frame dtype {frame.dtype} has no lossless greyscale PNG form: frame PNG not written"
@@ -110,10 +116,9 @@ def run(cfg) -> int:
             msg = f"{type(err).__name__}: {err}"
             row["message"] = msg[:300]
             errors.add(c["out_file"], msg, id_=rid)
-            remove_begun(errors, written, c["out_file"], rid)
         disp.append(row)
     done = {r["id"] for r in disp if r["status"] == "ok"}
-    warn_earlier_files(errors, png_dir, "*.png", {f"{i}__{k}.png" for i in done for k in ("valid", "frame")},
+    set_aside_earlier(errors, png_dir, "*.png", {f"{i}__{k}.png" for i in done for k in ("valid", "frame")},
                        "pictures", "display_ranges.csv")
     write_tables(errors, out_dir, [("display_ranges.csv", sorted(disp, key=lambda d: d["id"]), DISPLAY_COLUMNS),
                                    ("scale_bars.csv", sorted(bars, key=lambda d: d["id"]), BAR_COLUMNS)])

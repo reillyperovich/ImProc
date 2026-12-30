@@ -78,6 +78,10 @@ class VoxelSizeOfTheHeader(unittest.TestCase):
         "one_axis": ({"n": (6, 5, 4), "m": (6, 50, 4), "cell": (184.5, 50.0, 123.0)}, (3.075, 0.1, 3.075),
                      "exactly 0.1 nm (1 Angstrom) on Y only"),      # as in a public tomogram (doi 10.5281/zenodo.11099398)
         "stack": ({"m": (6, 5, 1), "cell": (300.0, 250.0, 50.0)}, (5.0, 5.0, 5.0), "image stack"),
+        "one_voxel": ({"m": (1, 1, 1), "cell": (50.0, 50.0, 50.0)}, (5.0, 5.0, 5.0), "the grid sampling is 1 on every axis"),      # known issue 381
+        "one_voxel_one_image": ({"n": (6, 5, 1), "m": (1, 1, 1), "cell": (50.0, 50.0, 50.0)}, (5.0, 5.0, 5.0), ""),
+        "x_not_y": ({"cell": (300.0, 125.0, 400.0)}, (5.0, 2.5, 10.0), "X and Y differ"),
+        "x_not_y_rounding": ({"cell": (300.0, 250.1, 400.0)}, (5.0, 5.002, 10.0), ""),
         "stack_by_group": ({"ispg": 0}, (5.0, 5.0, 10.0), "calls the file an image stack (space group 0)"),
         "group_0_without_stamp": ({"ispg": 0, "stamp": bytes(4)}, (5.0, 5.0, 10.0), ""),       # the field was not filled in
         "group_0_cubic": ({"ispg": 0, "cell": (300.0, 250.0, 200.0), "angles": (0.0, 0.0, 0.0)}, (5.0, 5.0, 5.0), ""),

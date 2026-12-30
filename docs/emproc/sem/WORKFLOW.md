@@ -26,18 +26,19 @@ the column `out_sha256` of `convert/conversion.csv` (tested); pixels and every o
 Reads the source tree (sorted walk; `exclude_globs` matched with `fnmatch` against the
 source-relative path with `/`).
 
-**Recognition by signature only** (never by file name):
+**Recognition by signature** (never by the words of a file name). The ending says which files are opened: `.tif` and `.tiff` as TIFF, `.txt` as a sidecar, and the
+files that a sidecar names. A SmartSEM picture with another ending or none is not read, and a warning in `errors.csv` names it (since 1.5):
 
 | kind | signature |
 |---|---|
 | `zeiss_tiff` | TIFF whose first page carries tag 34118 (CZ_SEM), one page |
 | `zeiss_multiframe` | same, more than one page: listed and skipped with a warning |
-| `hitachi_sidecar` | `.txt` whose first non-empty line is `[SemImageFile]` and whose `ImageName` exists in the same folder |
-| `hitachi_image` | the image named by such a sidecar (TIFF in this release; BMP/JPEG are failed items) |
+| `hitachi_sidecar` | `.txt` whose first non-empty line is `[SemImageFile]` and whose `ImageName` (or `FileName`) exists in the same folder |
+| `hitachi_image` | the image named by such a sidecar (`ImageName`, or `FileName` in the files of the S-3600N): TIFF, and JPEG and BMP since 1.5 |
 | `hitachi_sidecar_orphan` | sidecar whose image is absent (warning) |
 | `text_unreadable` | `.txt` that cannot be opened, so it may be a sidecar that was not recognised (warning in `errors.csv`) |
 | `zeiss_tag_unreadable` | TIFF whose tag 34118 tifffile could not read and dropped (for example a value beyond the end of a truncated file); the tifffile message is in `note` (warning in `errors.csv`) |
-| `tiff_other`, `tiff_unreadable`, `other` | everything else (`tiff_unreadable`, and a `tiff_other` whose own sidecar names another image: warning in `errors.csv`) |
+| `tiff_other`, `tiff_unreadable`, `other` | everything else (`tiff_unreadable`, and a TIFF, JPEG or BMP whose own sidecar names another image: warning in `errors.csv`) |
 
 **Which sidecar belongs to an image (Hitachi).** The sidecar that names the image in `ImageName`. When several do,
 the one that also has the name of the image is used, and the others are errors (exit code 1); until 1.4.0 the
@@ -67,7 +68,8 @@ with a line in `reader_notes.csv`: the grey values are kept, the colours are not
 
 **Duplicates.** SHA-256 of every candidate file. Byte-identical files form one set (`kind file` in
 `duplicates.csv`); the first by (source index, path) is the representative and the only row in
-`micrographs.csv`, whose `duplicate_of` lists the other copies (`;`-separated paths). Different
+`micrographs.csv`, whose `duplicate_of` lists the other copies (`;`-separated paths). A link to a file is no copy: its role is `same_file`, and
+`duplicate_of` does not name it; a file that two sources hold is listed once (both since 1.5). Different
 files with identical pixels (pixel SHA-256) are listed as `kind pixels` sets but not merged.
 
 **Pixel SHA-256** = SHA-256 of `"<dtype>|<rows>x<cols>|"` followed by the C-order little-endian
@@ -99,37 +101,55 @@ identical; image-processing keys (ImgEnhance, EdgeEnhance, NoiseRejection, …) 
 source_index, relpath, folder, n_vendor_keys, metadata_parser, metadata_encoding,
 pixel_size_source_key, calibration_check, calibration_rel_diff, pixel_size_header_nm,
 pixel_size_field_width_nm, calibration_decision, status, message, calibration_tolerance,
-pixel_size_scaling, calibration_basis`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
-`calibration_basis` since 1.4.1).
+pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scale_um, drawn_scale_check, sidecar_file, sidecar_sha256, tilt_correction, tilt_correction_deg, averaging_applied, pixel_time_us, stage_tilt_stored`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
+`calibration_basis` since 1.4.1, `source_format` (TIFF, JPEG or BMP) and the last ten since 1.5).
 
 | field | Zeiss key (unit as stored) | Hitachi key (documented unit) |
 |---|---|---|
 | instrument / serial (+ `serial_raw` verbatim) | `sv_serial_number`: serial = `NN-NN` or ten digits at the end, instrument = the text before it (since 1.4.1); any other value is split at the LAST `-`; no `-` → instrument blank (format_unknown), serial = whole value | `InstructName` / `SerialNumber` |
 | software_version | `sv_version` | `SemVersion` |
 | date / time | `ap_date` (`DD Mon YYYY`) / `ap_time` | `Date` (MM/DD/YYYY, TODO confirm) / `Time` |
-| pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster: the pixel size of the stored image is then that value × 1024 / columns (e.g. 5.825 nm on a 512-column frame = 11.65 nm), and `pixel_size_scaling` reads `ap_pixel_size x 1024 / <columns>`. The columns are those of the raster that the header names (`dp_image_store`), not of the frame, so a cropped copy is noticed (since 1.4.1). Since 1.2.0; 1.1.0 used the value as stored, so the cross-check reported `mismatch` on any frame not 1024 wide (`KNOWN_ISSUES.md` 12) | `PixelSize` (nm), never scaled |
+| pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster: the pixel size of the stored image is then that value × 1024 / columns (e.g. 5.825 nm on a 512-column frame = 11.65 nm), and `pixel_size_scaling` reads `ap_pixel_size x 1024 / <columns>`. The columns are those of the raster that the header names (`dp_image_store`), not of the frame, so a cropped copy is noticed (since 1.4.1). Since 1.2.0; 1.1.0 used the value as stored, so the cross-check reported `mismatch` on any frame not 1024 wide (`KNOWN_ISSUES.md` 12). Since 1.5 the fourth unnamed value (`_unnamed_03`, metres for 1024 columns) replaces an `ap_image_pixel_size` that is the same with too few digits, and is the size of a header without names (`not_checked`) | `PixelSize` (nm), never scaled |
 | field_width_um / height | `ap_width` / `ap_height` | `FOV` (unit in the value) / not recorded |
 | magnification | `ap_mag` (`X`, `K X`) | `Magnification` |
-| accelerating_voltage_kv | `ap_actualkv` | `AcceleratingVoltage` (`NNN Volt`) |
+| accelerating_voltage_kv | `ap_actualkv`; since 1.5 blank (`beam_off:ap_actualkv`) for 0 kV: the picture was saved after the high voltage had been switched off | `AcceleratingVoltage` (`NNN Volt`) |
 | landing_energy_kv | `ap_landing_energy`, only if `dp_stage_bias_high` (beam deceleration) is On | not recorded (TODO) |
 | working_distance_mm | `ap_wd` | `WorkingDistance` (`NNN um`) |
 | detector / detector_b / mixing | `dp_detector_channel` / `dp_implied_detector` / `dp_mixing` | `SignalName` / `SubSignalName` / not recorded |
 | vacuum_mode / chamber_pressure_pa | `dp_vac_mode` / `ap_chamber_pressure` | `Vacuum` blank = `high vacuum`; number (Pa) = `variable pressure` |
-| probe_current_a | `ap_iprobe` | `ProbeCurrent` (unit in the value) |
-| dwell_time_ns | `dp_dwell_time` | `DwellTime` (unit in the value; number only = unit_unknown) |
+| probe_current_a | `ap_iprobe`; since 1.5 blank (`placeholder:ap_iprobe`) for `200.0 nA`, which is no measured value (see below) | `ProbeCurrent` (unit in the value) |
+| dwell_time_ns | `dp_dwell_time` as stored: 50 or 100 ns whatever the scan speed, NOT the time per pixel (see below) | `DwellTime` (unit in the value; number only = unit_unknown) |
 | line / frame averaging, noise_reduction_mode | `ap_line_average_count`, `ap_frame_average_count`, `dp_noise_reduction` | not recorded (TODO: ScanSpeed, TotalFrameNumber) |
-| scan_rotation_deg | `ap_scanrotation` | `RasterRotation` (no unit: unit_unknown) |
-| stage_x/y/z_mm | `ap_stage_at_x/y/z` | `StagePositionX/Y/Z` (TODO: nm assumed) |
-| stage_tilt / rotation_deg | `ap_stage_at_t` / `ap_stage_at_r` | `StagePositionT` / `R` (no unit: unit_unknown) |
+| averaging_applied (since 1.5) | `line N`, `frame N` or `none`, from `dp_noise_reduction` and the count that belongs to it | not recorded |
+| pixel_time_us (since 1.5) | an upper limit: `ap_line_time` / columns of the raster, × N for a frame mode; without a line time `ap_frame_time` / pixels; blank where the two differ by more than 10 % | not recorded |
+| scan_rotation_deg | `ap_scanrotation`; since 1.5 blank (`not_applicable:dp_scan_rot`) for an angle that is stored while the rotation is off | `RasterRotation` (no unit: unit_unknown) |
+| stage_x/y/z_mm | `ap_stage_at_x/y/z` | `StagePositionX/Y/Z` (TODO: nm assumed; X and Y of 0 with the others blank are no position, since 1.5) |
+| stage_tilt / rotation_deg | `ap_stage_at_t` / `ap_stage_at_r` | `StagePositionT` / `R` (no unit: unit_unknown; since 1.5 the number of `StagePositionT` stands in `stage_tilt_stored`) |
+| tilt_correction / tilt_correction_deg (since 1.5) | `dp_tilt_correction` (`On`, `Off`; German `Ein`, `Aus`) / `ap_tilt_angle`, which is filled in when the correction is off, too | not recorded |
 | cryo_stage_fitted / set_c / actual_c | `dp_cryo_stage_fitted`; `ap_cryo_stage_set_t` / `_actual_t` only if fitted | not recorded |
 | user_text / sample_id / operator_text | `sv_user_text` / `sv_sample_id` / `sv_operator` | `Comment` / `SampleName` / `UserName` |
+
+Three SmartSEM values do not mean what their names say. This was found in 312 public headers of 25 instruments (SmartSEM of 2008 to 2024), not in the
+documentation of Zeiss; the largest probe current is from its data sheets:
+
+- `ap_line_average_count` and `ap_frame_average_count` are both always filled in, but only the one of the mode in `dp_noise_reduction` took effect.
+  The header calls `ap_frame_time` the cycle time, the time of one complete cycle with the selected noise reduction and speed.
+  In the line modes and in pixel averaging the frame time is rows × line time whatever the frame count is (1 to 100); in the frame modes it is N times that (4 pictures with N above 1). `Frame Int. Busy` means that the picture was saved before
+  all frames were taken; how many were is not known, so `averaging_applied` and `pixel_time_us` are blank then. The methods text names every picture saved with `Busy`.
+- `dp_dwell_time` is 50 or 100 ns at every scan speed from 1 to 12. In these headers one pass takes about 100 ns × 2^(speed − 1) for each pixel, whichever
+  of the two is stored. The line time gives an upper limit of the time per pixel (it contains the fly-back, 52 µs or more for each line, and waiting for the mains
+  where `dp_mains_sync` is on, which made it up to 53 % longer): 0.45, 0.9,
+  1.65, 3.3, 6.5, 12.9 and 25.7 µs for one pass at the speeds 3 to 9.
+- `ap_iprobe` is exactly `200.0 nA` in 110 of the 312 headers, in every picture of 10 of the 25 instruments, at 1 to 20 kV and with apertures of 20 to 120 µm. Instruments of one model (Supra 40) have `240 pA` and
+  `200.0 nA` for the same voltage and aperture, without and with its high-current mode. The data sheets of SUPRA and ULTRA name 20 or 100 nA as the largest
+  probe current, the manual of SmartSEM 6 40 or 100 nA. Why the value is written is not known.
 
 Rules: a unit is converted only if it is in the tables of `emproc/sem/units.py` (exact decimal
 arithmetic; micro may be `u`, U+00B5 or U+03BC). Anything else leaves the field blank and adds
 `unit_unknown:<key>`; an unreadable value adds `format_unknown:<key>`; absent or empty keys list
-the field name. `missing_fields.csv` gives every blank field with its reason (`absent`, `empty`,
-`unit_unknown:…`, `format_unknown:…`, `not_recorded_by_vendor`, `not_applicable:…`); the
-`missing_fields` column leaves out the last two. **The pixel size is never derived from the
+the field name. `missing_fields.csv` gives every blank field of a micrograph that was read with its reason (`absent`, `empty`,
+`unit_unknown:…`, `format_unknown:…`, `out_of_range`, `placeholder:…`, `beam_off:…`, `raster_unknown:…`, `refused:…`, `not_recorded_by_vendor`, `not_applicable:…`); the
+`missing_fields` column leaves out the last two. The fields of a micrograph with the status `failed` are all blank, and `message` gives the reason. **The pixel size is never derived from the
 magnification.** Calibration cross-check: pixel size × columns (rows) against the stored field
 width (height); `calibration_check = mismatch` above the tolerance, `ok` at or below it, `not_checked` when the
 file holds no second value. The column `calibration_basis` names the second value. Where no field width is stored
@@ -140,7 +160,8 @@ it is, since 1.4.1:
   width of the photograph for which Hitachi defines the magnification. In 641 public files of nine models this holds
   within 0.06 %, and the bar in the picture agrees in 617 of the 620 pictures in which it was read. The pixel size is
   compared with it, never taken from it. For the models on which the rule was measured (S-3400, S-3600N, S-4800, SU-70,
-  SU3500, SU3800, SU6600, SU8000, SU8200, SU8600, TM3000, TM4000) a width that is more than 5 % away contradicts the
+  SU3500, SU3800, SU6600, SU8000, SU8200, SU8600, TM3000, TM4000) a width that is more than 5 % away (or more than
+  `catalog.calibration_tolerance`, when that is larger) contradicts the
   magnification: the micrograph reads `mismatch` and gets no bar. Between 0.5 % and 5 %, and for any other model, it reads
   `not_checked`: other instruments of the model TM3000 have 162 and 170 mm.
 
@@ -155,9 +176,14 @@ exit code stays 0. The tolerance is the setting `catalog.calibration_tolerance` 
 = 0.5 %, the value of 1.1.0); the value used is written to the column `calibration_tolerance` of every row and
 to `report/run_info.json`; what 0.5 % rests on is said below. Both candidate values are kept in
 every row: `pixel_size_header_nm` (the header key, scaled as above for `ap_pixel_size`) and
-`pixel_size_field_width_nm` (field width / columns). No micrograph is checked
-against its data bar: `databar.py` finds the bar but does not read its length or label, and reading the
-label needs text recognition, which is not a dependency (TODO).
+`pixel_size_field_width_nm` (field width, or the second value in its place, / columns). The label of the data
+bar is not read: that needs text recognition, which is not a dependency (TODO).
+
+**The scale in the picture** (since 1.5, `emproc/sem/drawn_scale.py`; Hitachi, and Zeiss pictures with an information bar). Its pixels times the pixel size must be near 1, 2, 3, 4 or 5 times a
+power of ten (within 1 %, or 4 pixels if that is more; Zeiss: 1.5 pixels for each 1,024 columns). If not, `calibration_check` reads `scale_mismatch`, and the size is refused
+(`refused_drawn_scale`, exit code 1) unless `pixel_size` was chosen for the file. **It can contradict, not confirm:** a wrong factor of 2, 2.5, 5 or 10 passes, so
+`drawn_scale_check = agrees` never turns `not_checked` into `ok`. An empty `drawn_scale_check` means that no scale was measured, and then the picture
+confirms nothing: a picture that was enlarged can have lost its scale, or the blurred one is not recognised. `catalog` and `report/summary.md` say in how many pictures it was compared.
 
 **A mismatch is never resolved silently** (since 1.1.0; key `catalog.on_calibration_mismatch`). The two
 values contradict each other and the file cannot say which holds, so the configuration must:
@@ -174,19 +200,20 @@ is listed in `catalog/errors.csv`, and `pixel_size_x_nm` appears in `missing_fie
 `refused:calibration_mismatch`. A micrograph whose two values agree is not affected by the key, and reads
 `calibration_decision = vendor`. The report counts each decision and names it in the methods paragraph.
 Choose `field_width` or `pixel_size` only after checking one micrograph of the session against its data
-bar or a calibration specimen; the choice applies to every mismatching micrograph of the run. `field_width` is
+bar or a calibration specimen; the choice applies to every mismatching micrograph of the run, or, with `catalog.on_calibration_mismatch_of` (since 1.5), to single files. `field_width` is
 refused where the stored height contradicts the stored width, and a warning names each micrograph whose frame is not
 the raster of its header: there `pixel_size` is right for a cropped and wrong for a resized picture, `field_width` the
 other way round (both since 1.4.1). `field_width` is also refused where the file holds no field width that can be read and only the magnification
-contradicts the pixel size: no size is taken from the magnification.
+contradicts the pixel size: no size is taken from the magnification. The same holds for a field width that gives pixels outside 1 pm to 1 mm.
 
 **Steps that are run apart** (since 1.4.1). `render` stops for a micrograph whose OME-TIFF holds another pixel size than
 `micrographs.csv` (catalog was run again, convert was not), and `report` ends with exit code 1 when the table, the
-OME-TIFF and the scale bar do not hold one size. `convert` and `render` name the files of an earlier run that they
-did not write again; those are not deleted. One that a step began to write again and could not finish does not stay, and `errors.csv` names it. After a `catalog` of a version before 1.4.1, the steps `convert`, `render`, `analyse`
+OME-TIFF and the scale bar do not hold one size. `convert`, `render` and `analyse` move the files of an earlier run that they
+did not make again to `_superseded/` and name them in `errors.csv` (since 1.5; nothing is deleted). An OME-TIFF or a PNG gets its name when it is whole, and the OME-TIFF when both readers have found it right. After a `catalog` of a version before 1.4.1, the steps `convert`, `render`, `analyse`
 and `report` stop with exit code 1: run all steps again, so that every pixel size is checked. When `catalog` itself cannot finish, for example because
 one of its tables is open in Excel, no later step of that run starts (`NOT RUN` in the last line, exit code 1), because it could take the pixel sizes of an
-earlier run: close the table and run the same steps again, with `catalog`. A later step that is run alone takes the catalogue as it is.
+earlier run: close the table and run the same steps again, with `catalog`. A later step that is run alone stops, too, until `catalog` has finished:
+`catalog/_unfinished/` holds a mark for that time. `render` and `analyse` without `convert` name in a `WARNING` each source file that is not the one that was converted.
 
 **What the scaling and the tolerance rest on, and how to measure them.** The scaling of `ap_pixel_size` and of the fourth
 unnamed value by 1024 / columns rests on 398 public SmartSEM headers of 41 named instruments, with frames of 512 to 3072
@@ -412,12 +439,20 @@ text chunk is the ImProc record, one `iTXt` chunk added after writing, since 1.2
 ## 4. analyse
 
 On the valid rows (`emproc/sem/quality.py`): exact histogram (`analysis/<id>__hist.csv`); counts and
-fractions of pixels at the dtype maximum and at 0; noise sigma = 1.4826 · MAD(r) / 6 with r the
+fractions of pixels at the dtype maximum and at 0, and since 1.5 at the values where the picture is clipped (many microscopes clip white at
+254, not 255: `white_level`, `white_fraction`, `black_level`, `black_fraction`); noise sigma = 1.4826 · MAD(r) / 6 with r the
 residual of the kernel [[1,−2,1],[−2,4,−2],[1,−2,1]], over 3 × 3 windows touching no clipped pixel
-(white-noise assumption; scan-correlated noise is underestimated); variance of the 4-neighbour
-Laplacian and that divided by the region variance; stripe index = share of the row-mean power
+(white-noise assumption; scan-correlated noise is underestimated; the value goes in steps of 0.247 grey levels, because the grey
+values are whole numbers, so a noise below about 1.2 can be more than 10 % off; many clipped pixels make it too low, because the
+windows that are left are the quiet ones: 1 % at 0.2 % clipped, 6 % at 3 %, 21 % at 17 %, 34 % at 35 %, measured with white
+noise of 10 grey levels; fine texture is counted as noise); variance of the 4-neighbour
+Laplacian and that divided by the region variance (`sharpness_laplacian_var`, `sharpness_rel`; white noise of standard deviation
+s adds 20 s² to the first, so a noisy blurred picture can have a larger value than a sharp quiet one: compare only pictures of
+like noise); stripe index = share of the row-mean power
 spectrum (linear trend removed, Hann window) at ≥ 0.1 cycles/row, with the standard deviation of
-the row means minus their 9-row running mean and the peak period; drift = slope of the row means
+the row means minus their 9-row running mean and the peak period (the index is a share, not an amount: noise without any
+stripes has about 0.8, because 0.8 of the frequencies are above the limit, and the same stripes give a small index on a picture
+with much content; compare it only between pictures of like content, and read it with `stripe_hf_std`); drift = slope of the row means
 and (bottom 10 % − top 10 %) / mean. Validated on synthetic ground truth only: noise sigma within
 10 % (σ = 2, 5, 12), saturation counts exact, stripe index strictly increasing with stripe
 amplitude. These are descriptive, not calibrated, measures.
@@ -426,7 +461,7 @@ amplitude. These are descriptive, not calibrated, measures.
 
 `summary.md` (counts per step, conversion log, every error and warning, since 1.4.2 also each step of the run that ended with `FAILED`), `acquisition_table.csv`,
 `METHODS_sem.md` (one generated paragraph per source folder: instrument, kV, landing energy if
-used, WD, detector, vacuum/pressure, probe current, dwell, averaging, noise-reduction mode,
+used, WD, detector, vacuum/pressure, probe current, an upper limit of the time per pixel and the averaging that took effect (since 1.5; before, the stored dwell time and both counts), noise-reduction mode,
 magnification, frame size and pixel size as ranges, data bars, conversion; "not recorded" where the
 metadata hold no value; since 1.4.2 also a stage tilt of 1 degree or more, and a paragraph for a folder that holds only copies; "not used" where the values in the file contradict each other) and `run_info.json` (versions, configuration SHA-256, steps, code commit
 read from `.git` when available, timestamp; since 1.2.0 also `calibration_tolerance` and
@@ -442,7 +477,10 @@ read from `.git` when available, timestamp; since 1.2.0 also `calibration_tolera
 | no silent failure | per-item status in every table; exit 1 on any failed item; exit 2 on any refused configuration | yes |
 | deterministic | sorted rows, fixed formatting, no timestamps outside run_info.json, improc_manifest.json and, by default, the record embedded in OME-TIFFs and PNGs | yes (two runs with `--identical-bytes`, identical bytes) |
 
-Limits: no calibration-specimen check; multi-frame SmartSEM TIFFs are only listed; a Hitachi TIFF with more than one
-image is a failed item (since 1.4.1; a page marked as a smaller copy does not count); Hitachi BMP/JPEG images
-are failed items in this release; RGB or multi-sample frames are failed items; image-quality measures are
+Limits: no calibration-specimen check; the pixel size holds across the beam: on a surface parallel to a tilted stage, lengths up the slope are
+too short by the cosine of the angle, unless the tilt correction of the microscope was on (the methods text names such micrographs, since 1.4.2). With the correction on, lengths
+in Y are right along a surface tilted by its angle, and too long by 1/cosine across the beam: a `WARNING` and `errors.csv` name such micrographs (since 1.5); multi-frame SmartSEM TIFFs are only listed; a Hitachi TIFF with more than one
+image is a failed item (since 1.4.1; a page marked as a smaller copy does not count); the grey
+values of a JPEG are those that the file holds, close to but not equal to those of the detector (reader note), and damage inside a JPEG that
+is not cut short cannot be seen; a colour picture is a failed item unless red, green and blue are equal in every pixel (since 1.5); image-quality measures are
 validated on synthetic data only; data-bar thresholds are fixed and tested on synthetic frames only.

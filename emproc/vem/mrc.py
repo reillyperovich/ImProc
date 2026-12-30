@@ -23,16 +23,18 @@ Format notes (MRC2014; MRC as written by the Fibics Atlas acquisition software)
       names the stamp and the reason. How the order was found is returned as byte_order_source.
     * Voxel modes read (VOXEL_MODES): 0 = 8-bit, 1 = signed 16-bit, 2 = 32-bit float,
       6 = unsigned 16-bit. Mode 0 is "signed 8-bit" in the MRC2014 standard, but the acquisition
-      software writes UNSIGNED 8-bit data under mode 0, so mode 0 is read as uint8. Only a header with the stamp
-      of the program IMOD and its flag "bytes are signed" says that they are signed: read as int8 (since 1.4.1).
+      software writes UNSIGNED 8-bit data under mode 0, so mode 0 is read as uint8. Two things in a header say that
+      the bytes are signed, and they are then read as int8: the stamp of the program IMOD with its flag "bytes are signed" (since
+      1.4.1), and, without that stamp, a minimum from -128 to -1 with a mean and a maximum that fit to it, when no voxel of
+      three slices lies outside that range (since 1.5).
       Modes 3, 4, 12 and 101 of the standard are recognised (their size is known, so the
       completeness test still works) but their voxels are not read; any other mode is unknown.
       Both are refused by open_mrc() with a message naming the mode (mode_supported = False).
     * The MAP stamp at bytes 208-211 may be blank; it is reported, not required.
     * The voxel size is stored as cell size in Angstrom divided by the grid sampling. The header holds it once, so it is
-      not confirmed (extended headers of some microscopes hold another value, which is not read); voxel_size_note names
-      what can be seen to be wrong with it.
-    * dmin / dmax / dmean in such files can be placeholders, so they are not returned;
+      not confirmed; voxel_size_note names what can be seen to be wrong with it. An extended header of the type FEI1 or FEI2
+      holds the pixel size of the first image once more: it is compared, never used in place of the other (since 1.5).
+    * dmin / dmax / dmean in such files can be placeholders, so they are not returned (a negative dmin is used, see mode 0);
       compute statistics from the voxels instead.
 
 Not a command-line script; import it:  from emproc.vem.mrc import read_mrc_header
@@ -61,7 +63,13 @@ OTHER_MRC2014_MODES = {3: (4, "complex signed 16-bit"), 4: (8, "complex 32-bit f
                        12: (2, "16-bit float"), 101: (None, "4-bit, two voxels per byte")}
 MODES_READ_TEXT = ", ".join(f"{m} ({d})" for m, (_c, d) in VOXEL_MODES.items())
 
+IMOD_STAMP = 1146047817             # bytes 152-155 of a header that IMOD wrote
+SECOND_SIZE_TOLERANCE = 0.01        # relative; two readings of one pixel size differ by rounding only
+TILT_SERIES = (".st", ".ali", ".preali")
 SIGNED_BYTES = "8-bit, signed (IMOD flag)"
+SIGNED_BY_MINIMUM = "8-bit, signed (the header gives a minimum below 0)"
+SIGNED = (SIGNED_BYTES, SIGNED_BY_MINIMUM)
+UNFIT_MINIMUM = "8-bit, read as unsigned (the header gives a minimum below 0, but nothing shows that its statistics are those of the voxels)"
 
 _ORDER_NAME = {"<": "little", ">": "big"}
 
@@ -95,10 +103,34 @@ def _fields(h: bytes, order: str) -> dict:
     angles = struct.unpack(order + "3f", h[52:64])              # cell angles in degrees
     ispg, nsymbt = struct.unpack(order + "2i", h[88:96])        # space group (0: image stack), extended-header bytes
     stamp, flags = struct.unpack(order + "2i", h[152:160])      # IMOD: its stamp, and flag 1 when bytes are signed
-    signed = mode == 0 and stamp == 1146047817 and bool(flags & 1)
+    low, high, mean = struct.unpack(order + "3f", h[76:88])     # of the voxels, or placeholders
+    signed = ""
+    if mode == 0 and stamp == IMOD_STAMP:
+        signed = SIGNED_BYTES if flags & 1 else ""
+    elif mode == 0 and -128 <= low < 0 and low <= mean <= high <= 127 and low == int(low) and high == int(high):
+        signed = SIGNED_BY_MINIMUM                              # unsigned bytes have no value below 0 (known issue 371)
     mrc2014 = h[208:211] == b"MAP"                              # without the stamp the space group is not filled in reliably
-    return dict(nx=nx, ny=ny, nz=nz, mode=mode, signed_bytes=signed, m=(mx, my, mz), cell=(cx, cy, cz), axes=axes, nsymbt=nsymbt,
+    return dict(nx=nx, ny=ny, nz=nz, mode=mode, signed_bytes=signed, statistics=(low, high, mean), m=(mx, my, mz), cell=(cx, cy, cz), axes=axes, nsymbt=nsymbt,
                 angles=angles, ispg=ispg, mrc2014=mrc2014)
+
+
+def _statistics_fit(path: str | os.PathLike, f: dict, offset: int, size: int) -> bool:
+    """Do the voxels support a header (fields f of _fields) that gives a minimum below 0 for 8-bit voxels? The statistics can be left
+    over from another volume or be placeholders, so the first, the middle and the last slice are read as signed bytes: a value below the
+    stated minimum or above the stated maximum refuses them. A range of -128 to 127 excludes nothing; with a mean of exactly 0 it is
+    the range of the type and not a measurement, and it is refused as well."""
+    low, high, mean = f["statistics"]
+    if (low, high, mean) == (-128, 127, 0):
+        return False
+    one = f["nx"] * f["ny"]
+    for z in sorted({0, f["nz"] // 2, f["nz"] - 1}):
+        start = offset + z * one
+        n = min(one, size - start)                              # a volume that is not whole yet: what is there
+        if n > 0:
+            plane = np.memmap(path, dtype="i1", mode="r", offset=start, shape=(n,))
+            if plane.min() < low or plane.max() > high:
+                return False
+    return True
 
 
 def voxel_size_note(f: dict) -> str:
@@ -125,6 +157,12 @@ def voxel_size_note(f: dict) -> str:
     elif all(ok) and n[2] > 1 and f["ispg"] == 0 and f["mrc2014"] and not math.isclose(f["cell"][2] / f["m"][2], f["cell"][0] / f["m"][0], rel_tol=1e-3):
         notes.append("the header calls the file an image stack (space group 0) and Z differs from X: the Z value may be no "
                      "distance between the slices")
+    one_voxel = f["m"] == (1, 1, 1) and n[2] > 1
+    if one_voxel and all(ok) and not notes:                 # tilt series of SerialEM named .mrc look like this (known issue 381)
+        notes.append("the grid sampling is 1 on every axis, so the header does not say if the sections are slices of a volume or images of a "
+                     "series: for images the Z value is no distance")
+    if ok[0] and ok[1] and not one and not math.isclose(f["cell"][0] / f["m"][0], f["cell"][1] / f["m"][1], rel_tol=1e-3):
+        notes.append("X and Y differ, which is rare in images: check them against the settings of the microscope or the program that wrote the file")
     if any(a != 0 and not abs(a - 90) < 0.01 for a in f["angles"]):
         notes.append("the axes of the cell are not at right angles: volumes and lengths across the axes do not follow from the "
                      "voxel size alone")
@@ -132,6 +170,31 @@ def voxel_size_note(f: dict) -> str:
         run = [f"voxel_{'xyz'[a - 1]}_nm" for a in f["axes"]]
         notes.append(f"axes stored in another order: columns (nx) have {run[0]}, rows (ny) {run[1]}, sections (nz) {run[2]}")
     return "; ".join(notes)
+
+
+def second_pixel_size(h: bytes, ext: bytes, order: str) -> tuple[float, float] | None:
+    """(x, y) in nm from the record of the first image in an extended header of the type FEI1 or FEI2, or None. The record holds the pixel size in
+    metres, as two 64-bit numbers from byte 156 on. It confirms or contradicts the size of the header; it never replaces it, because it can be the
+    wrong one itself (a volume that was binned or cropped later can keep the records of the first images)."""
+    if h[104:108] not in (b"FEI1", b"FEI2") or len(ext) < 172:
+        return None
+    x, y = (v * 1e9 for v in struct.unpack(order + "2d", ext[156:172]))
+    return (x, y) if all(math.isfinite(v) and v > 0 for v in (x, y)) else None
+
+
+def second_size_note(size: tuple, second: tuple[float, float] | None) -> str:
+    """'' or the words for a second pixel size that is not the one of the header (compared where the header has one)."""
+    if second is None or all(not s > 0 or abs(s / t - 1) <= SECOND_SIZE_TOLERANCE for s, t in zip(size, second)):
+        return ""
+    return (f"the extended header of the microscope holds another pixel size (X {second[0]:.5g} nm, Y {second[1]:.5g} nm): the two contradict each "
+            "other, and the file does not say which one holds")
+
+
+def has_imod_stamp(path: str | os.PathLike) -> bool:
+    """True when the file carries the stamp of the program IMOD, in either byte order."""
+    with open(path, "rb") as fh:
+        fh.seek(152)
+        return fh.read(4) in (struct.pack("<i", IMOD_STAMP), struct.pack(">i", IMOD_STAMP))
 
 
 def _implausible(f: dict, file_bytes: int) -> str:
@@ -198,17 +261,23 @@ def read_mrc_header(path: str | os.PathLike) -> dict:
     Raises ValueError for a file shorter than the header or one whose byte order cannot be found.
     """
     with open(path, "rb") as fh:
-        h = fh.read(1024)
+        h, ext = fh.read(1024), fh.read(172)
     if len(h) < 1024:
         raise ValueError(f"file is shorter than the 1024-byte MRC header: {len(h)} bytes")
     actual = os.path.getsize(path)
     order, source = byte_order_of(h, actual)
     f = _fields(h, order)
+    if f["signed_bytes"] == SIGNED_BY_MINIMUM and not _statistics_fit(path, f, 1024 + f["nsymbt"], actual):
+        f["signed_bytes"] = UNFIT_MINIMUM
     data = _data_bytes(f["mode"], f["nx"], f["ny"], f["nz"])
     expected = 1024 + f["nsymbt"] + data if data is not None else None
     # A cell or sampling of zero, below zero or not a number is no size (0.0 or a negative one was listed up to 1.4.0).
     vox_nm = tuple(round(c / m / 10.0, 5) if m > 0 and c > 0 and math.isfinite(c) else float("nan")
                    for c, m in zip(f["cell"], f["m"]))
+    second = second_pixel_size(h, ext if f["nsymbt"] >= 172 else b"", order)
+    notes = [voxel_size_note(f), second_size_note(vox_nm[:2], second)]
+    if os.path.splitext(path)[1].lower() in TILT_SERIES and f["nz"] > 1 and "image stack" not in notes[0]:
+        notes.append("a tilt series by its ending: Z counts the images, its value is no distance")
     return dict(nx=f["nx"], ny=f["ny"], nz=f["nz"], mode=f["mode"],
                 voxel_x_nm=vox_nm[0], voxel_y_nm=vox_nm[1], voxel_z_nm=vox_nm[2],
                 ext_header_bytes=f["nsymbt"], has_map_stamp=(h[208:212] == b"MAP "),
@@ -216,8 +285,9 @@ def read_mrc_header(path: str | os.PathLike) -> dict:
                 complete=(actual == expected) if expected is not None else None,
                 byte_order=_ORDER_NAME[order], byte_order_source=source, machine_stamp=h[212:216].hex(" "),
                 mode_supported=f["mode"] in VOXEL_MODES,
-                voxel_mode=SIGNED_BYTES if f["signed_bytes"] else mode_description(f["mode"]),
-                voxel_size_note=voxel_size_note(f))
+                voxel_mode=f["signed_bytes"] or mode_description(f["mode"]),
+                voxel_size_note="; ".join(n for n in notes if n),
+                second_pixel_size_nm=round(second[0], 5) if second else None)
 
 
 def voxel_dtype(hd: dict) -> np.dtype:
@@ -225,7 +295,7 @@ def voxel_dtype(hd: dict) -> np.dtype:
     if hd["mode"] not in VOXEL_MODES:
         raise ValueError(f"MRC voxel mode {hd['mode']} ({mode_description(hd['mode'])}) is not read; "
                          f"modes read: {MODES_READ_TEXT}")
-    if hd["voxel_mode"] == SIGNED_BYTES:              # up to 1.4.0 read as unsigned: -60 as 196
+    if hd["voxel_mode"] in SIGNED:                    # up to 1.4.0 read as unsigned: -60 as 196
         return np.dtype("i1")
     return np.dtype(("<" if hd["byte_order"] == "little" else ">") + VOXEL_MODES[hd["mode"]][0])
 
@@ -260,7 +330,7 @@ def open_mrc_uint8(path: str | os.PathLike):
     hd = read_mrc_header(path)
     if hd["mode"] != 0:
         raise ValueError(f"expected 8-bit MRC (mode 0), got mode {hd['mode']} ({mode_description(hd['mode'])})")
-    return _Unsigned(open_mrc(path)) if hd["voxel_mode"] == SIGNED_BYTES else open_mrc(path)
+    return _Unsigned(open_mrc(path)) if hd["voxel_mode"] in SIGNED else open_mrc(path)
 
 
 def zero_slices_at_end(path: str | os.PathLike) -> int:
@@ -354,7 +424,7 @@ def crosscheck_mrc(path: str | os.PathLike, reader) -> list[dict]:
         else:
             same = mine == other
         said = note if not rows else ""
-        if field == "voxel_sha256" and hd["mode"] == 0 and hd["voxel_mode"] != SIGNED_BYTES:
+        if field == "voxel_sha256" and hd["mode"] == 0 and hd["voxel_mode"] not in SIGNED:
             said = SIGN_NOTE
         rows.append(dict(path=path, field=field, improc=mine, second_reader=other,
                          result="agree" if same else "DIFFER", note=said))

@@ -71,6 +71,8 @@ ZEISS_ENTRIES = [
     ("AP_STAGE_AT_Y", "Stage at Y", "-6.500 mm"),
     ("AP_STAGE_AT_Z", "Stage at Z", "20.000 mm"),
     ("AP_STAGE_AT_T", "Stage at T", " 54.0 \u00b0"),
+    ("DP_TILT_CORRECTION", "Tilt Corrn.", "Off"),
+    ("AP_TILT_ANGLE", "Tilt Angle", " 36.0 \u00b0"),        # real headers hold an angle when the correction is off, too
     ("AP_STAGE_AT_R", "Stage at R", "-10.5 \u00b0"),
     ("AP_CRYO_STAGE_SET_T", "Cryo stage set T", "  0.0 \u00b0C"),
     ("AP_CRYO_STAGE_ACTUAL_T", "Cryo stage actual T", "  0.0 \u00b0C"),

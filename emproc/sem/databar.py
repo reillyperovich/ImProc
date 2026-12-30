@@ -80,10 +80,11 @@ Algorithm (all thresholds fixed here, documented in docs/emproc/sem/WORKFLOW.md,
         are a pattern of the specimen;
       * the most strokes win, then the longer distance.
 Inputs
-    2-D numpy array (one frame, any integer dtype)
+    2-D numpy array (one frame, any integer dtype; a float picture whose values are not all whole is counted in FLOAT_LEVELS steps, since 1.5)
 Outputs
     detect(frame) -> dict(present, kind, first_row, band_last_row, rows, valid_rows, band_value, reason)
     tick_bar(region) -> (first_row, first_col) of the legend, which reaches to the lower right corner; None without one
+    eleven_strokes(region) -> the same and the columns from the first stroke to the last (used by emproc.sem.drawn_scale)
 Parameters
     the constants below (method "row_stats_v2")
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -93,6 +94,7 @@ from __future__ import annotations
 import numpy as np
 
 METHOD = "row_stats_v2"
+FLOAT_LEVELS = 65535                # steps in which the grey values of a float picture that are no whole numbers are counted
 SEARCH_FRACTION = 0.40
 MIN_FRACTION, MIN_ROWS = 0.02, 8
 # framed_panel
@@ -102,6 +104,7 @@ PANEL_EDGE_UNIFORM = 0.90
 PANEL_CONTRAST = 0.50
 BELOW_MAX_FRACTION = 0.10
 # translucent_overlay
+BAND_ROWS = 512                # rows that are taken at a time, for the memory only
 OVERLAY_WINDOW = 6
 OVERLAY_RATIO_MAX = 0.75
 OVERLAY_MIN_LEVEL = 0.015
@@ -222,8 +225,9 @@ def _translucent_overlay(frame, top, lo, hi, grey_range, min_rows, notes):
     """Rule 2 (see module header); None if no edge qualifies."""
     H, W = frame.shape
     w = OVERLAY_WINDOW
-    f = frame.astype(np.float64)
-    med = np.median(f, axis=1)
+    # Only medians and percentiles are taken of f, and they are the same for whole numbers: no copy with 8 bytes for each pixel (since 1.5).
+    f = frame if frame.dtype.kind in "ui" else frame.astype(np.float64)
+    med = np.concatenate([np.median(f[r:r + BAND_ROWS], axis=1) for r in range(0, H, BAND_ROWS)])
     cols = np.array_split(np.arange(W), OVERLAY_BLOCKS)
     text_level = hi - OVERLAY_TEXT_MARGIN * grey_range
 
@@ -322,6 +326,14 @@ def detect(frame: np.ndarray) -> dict:
     """Detect the data bar of one frame (see module header). Never modifies `frame`."""
     if frame.ndim != 2:
         raise ValueError("data-bar detection needs a single 2-D frame")
+    if frame.dtype.kind == "f" and np.isfinite(frame).all() and not np.array_equal(frame, np.rint(frame)):
+        # The rules count whole grey values. A float picture scaled to 0..1 had two of them, 0 and 1, up to 1.4.1 (known issue 253).
+        low, high = float(frame.min()), float(frame.max())
+        found = detect(np.rint((frame.astype(np.float64) - low) / ((high - low) or 1.0) * FLOAT_LEVELS).astype(np.int64))
+        if found["band_value"] is not None:                 # a grey value of the picture, not of the scale used here
+            found["band_value"] = low + found["band_value"] / FLOAT_LEVELS * (high - low)
+        found["reason"] += f"; float picture, grey values {low:g} to {high:g} taken as 0 to {FLOAT_LEVELS}"
+        return found
     H, W = frame.shape
     lo, hi = int(frame.min()), int(frame.max())
     grey_range = max(hi - lo, 1)
@@ -343,6 +355,12 @@ def detect(frame: np.ndarray) -> dict:
 def tick_bar(region: np.ndarray) -> tuple[int, int] | None:
     """(first row, first column) of the legend with eleven tick marks that a microscope drew into the image (see module
     header), or None. The legend reaches from there to the lower right corner."""
+    found = eleven_strokes(region)
+    return found and found[:2]
+
+
+def eleven_strokes(region: np.ndarray) -> tuple[int, int, int] | None:
+    """tick_bar with a third number: the columns from the first stroke to the last."""
     h, w = region.shape
     band = max(4, h // TICK_ROWS)
     start = int(h * (1 - TICK_SEARCH))
@@ -354,12 +372,12 @@ def tick_bar(region: np.ndarray) -> tuple[int, int] | None:
     for margin in TICK_MARGIN:
         found = _eleven_strokes(region[start:] >= hi - margin * (hi - lo), band)
         if found is not None:
-            return max(0, start + found[0] - band), found[1]
+            return max(0, start + found[0] - band), found[1], found[2]
     return None
 
 
-def _eleven_strokes(white: np.ndarray, band: int) -> tuple[int, int] | None:
-    """(row, column) of the first of the eleven strokes in the mask of white pixels of the lowest rows, or None."""
+def _eleven_strokes(white: np.ndarray, band: int) -> tuple[int, int, int] | None:
+    """(row, column) of the first of the eleven strokes, and the columns to the last one, in the mask of white pixels of the lowest rows, or None."""
     h, w = white.shape
     off = max(1, w // TICK_OFF)
     best = None
@@ -392,5 +410,5 @@ def _eleven_strokes(white: np.ndarray, band: int) -> tuple[int, int] | None:
                 if above is None or sum(above[max(0, int(q) - off):int(q) + off + 1].any() for q in np.rint(at[j])) >= TICK_MIN:
                     continue                                           # the lines go on upwards: a pattern of the specimen
                 if all(places) and c[a[j]:b[j]].mean() < 0.5 and (best is None or score > best[0]):
-                    best = score, y, int(a[j])
+                    best = score, y, int(a[j]), int(b[j] - a[j])
     return best and best[1:]

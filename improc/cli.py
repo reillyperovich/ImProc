@@ -321,7 +321,8 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
     aside: LmProc `render` and `analyse` do that with what they do not make again, and a table of hashes that was changed is
     not made again when no file needs a hash. So is mrc_crosscheck.csv of the vEmProc step `mrc`, which is not made without
     `crosscheck: true`, and earlier_images.csv of LmProc when no image has an earlier name any more. A run that was stopped writes no manifest,
-    so what it moved and did not write again is still found missing. The OME-TIFF and its record are always looked for.
+    so what it moved and did not write again is still found missing. The OME-TIFF of LmProc and its record are always looked for; an OME-TIFF of SEmProc (convert/tif/, since
+    1.5) is left out only when a newer manifest says that its run moved it aside, and the same bytes lie in `_superseded/`.
     In every other case the entry is returned, so a file that is lost is still found missing.
 
     Raises UnreadableManifest for a manifest that cannot be read, is not a manifest or lists no file."""
@@ -365,6 +366,9 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
             name, name_of_1_3_0 = name[:-len(_FAILED)], True
         else:
             session, kind = os.path.split(folder)
+            if rel.startswith("convert/tif/") and name.endswith(_GOOD) and _path_key(
+                    base, f"convert/meta/{name[:-len(_GOOD)]}.conversion.json") not in listed:       # of SEmProc: LmProc lists such a record
+                return key in gone and moved_aside(base, entry, copies) is not None
             return bool(session or rel in _NOT_MADE_AGAIN) and kind not in ("tif", "meta", _FAILED_DIR) and key in gone
         stem = os.path.join(folder, name)                                   # <folder>/tif/<base>
         record = os.path.join(os.path.dirname(folder), "meta", name)       # <folder>/meta/<base>

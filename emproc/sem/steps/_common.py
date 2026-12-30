@@ -21,17 +21,23 @@ from pathlib import Path
 
 import numpy as np
 
+from emproc.sem import pictures
 from emproc.sem.fields import names_text, old_catalogue_text
 from emproc.sem.steps import StepInputError
 from emproc.sem.tables import file_sha256, read_csv, write_csv
+from emproc.outputs import move_aside, unfinished
 
 ERROR_COLUMNS = ["step", "file", "id", "severity", "message"]
 
 
 def need_table(cfg, step: str, name: str) -> list[dict]:
     """Rows of <work_dir>/<step>/<name>; StepInputError naming the step to run first, also for a catalogue of a version before
-    1.4.1 (since 1.4.1): that version used pixel sizes that nothing confirmed, without a word."""
+    1.4.1 (since 1.4.1): that version used pixel sizes that nothing confirmed, without a word; and for one whose last run did not finish
+    (since 1.5)."""
     p = cfg.step_dir(step) / name
+    if step == "catalog" and unfinished(p.parent, "catalog"):
+        raise StepInputError("the last run of the step catalog did not finish: its tables can be missing, cut short or those of an earlier "
+                             "run, so nothing is made from them. Run all steps again (--steps all)")
     if not p.is_file():
         raise StepInputError(f"{p} not found: run the '{step}' step first")
     rows = read_csv(p)
@@ -63,12 +69,9 @@ def same_size(a_nm: float | None, b_nm: float | None) -> bool:
     return math.isclose(a_nm, b_nm, rel_tol=1e-8)
 
 
-def read_frame(path: str | os.PathLike) -> np.ndarray:
-    """Pixels of the first page of a TIFF, opened read-only."""
-    import tifffile
-
-    with tifffile.TiffFile(path) as tif:
-        return tif.pages.first.asarray()
+def read_frame(path: str | os.PathLike, notes: list | None = None) -> np.ndarray:
+    """Grey values of a TIFF (first page), JPEG or BMP, opened read-only (emproc.sem.pictures)."""
+    return pictures.read(path, notes)
 
 
 def read_converted(cfg, row: dict) -> np.ndarray:
@@ -82,43 +85,63 @@ def read_converted(cfg, row: dict) -> np.ndarray:
     return read_frame(path)
 
 
-def warn_earlier_files(errors, folder: Path, pattern: str, written: set, what: str, table: str) -> None:
-    """Name the files of `folder` that this run did not write (nothing is deleted): they are of an earlier run, whose
-    source file was changed, moved or refused since, and their pixel size may be a wrong one. Since 1.4.1."""
-    old = [{"file": p.name} for p in sorted(folder.glob(pattern)) if p.name not in written]
-    if old:
-        text = (f"{len(old)} {what} in {folder.parent.name}/{folder.name} are of an earlier run and were not made again. "
-                f"Their pixel size was not checked: do not use them. They have no row with status ok in {table}: ")
-        errors.add(folder, text + names_text(old, len(old)), "warning")        # the table names all (up to 1.4.1 ten of them), the screen ten
-        print(f"{folder.parent.name}: WARNING: {text}{names_text(old)}")
-
-
-def stamp(path: Path) -> tuple | None:
-    """What shows whether a file was written since: None when it is not there."""
-    try:
-        s = path.stat()
-    except OSError:
-        return None
-    return s.st_mtime_ns, s.st_size, s.st_ino
-
-
-def remove_begun(errors, begun: dict, source: str, rid: str) -> bool:
-    """Removes the files that this run began to write, cut short (full disk) or not verified: they do not stay under their names. begun: {path:
-    its stamp() before}. A file that was never opened, because an earlier run's is write-protected or open in another program, stays. False: one could not
-    be removed."""
-    gone = True
-    for path, before in begun.items():
-        if stamp(path) == before:
+def set_aside_earlier(errors, folder: Path, pattern: str, written: set, what: str, table: str) -> None:
+    """Move the files of `folder` that this run did not write to _superseded/ (nothing is deleted): they are of an earlier run, whose source
+    file was changed, moved or refused since, and their pixel size may be a wrong one. Up to 1.4.1 they stayed under their names with a
+    WARNING (known issue 206). One that is open in another program stays, and is an error."""
+    moved, held = [], []
+    for p in sorted(folder.glob(pattern)):
+        if p.name in written:
             continue
         try:
-            path.unlink(missing_ok=True)
-            if before is not None:
-                errors.add(source, f"{path.name} of an earlier run was removed: this run had begun to write it again and could not finish this image. "
-                                   "Run this step again", "warning", id_=rid)
-        except OSError as why:                  # open in another program (Windows), or the folder allows no change
-            errors.add(source, f"{path.name} could not be removed ({type(why).__name__}): do not use it", id_=rid)
-            gone = False
-    return gone
+            move_aside(p)
+            moved.append({"file": p.name})
+        except OSError as err:
+            held.append({"file": p.name})
+            errors.add(p, f"{p.name} is of an earlier run and could not be moved to _superseded/ ({type(err).__name__}): do not use it")
+    where = f"{folder.parent.name}/{folder.name}"
+    for some, text, severity in ((moved, f"{len(moved)} {what} in {where} are of an earlier run and were not made again: they are now in "
+                                         f"{where}/_superseded/. Their pixel size was not checked", "warning"),
+                                 (held, f"{len(held)} {what} in {where} are of an earlier run and could not be moved away: do not use them", "")):
+        if some:
+            text += f". They have no row with status ok in {table}: "
+            if severity:
+                errors.add(folder, text + names_text(some, len(some)), severity)
+            print(f"{folder.parent.name}: WARNING: {text}{names_text(some)}")
+
+
+def changed_sources(m: dict) -> list[str]:
+    """Names of the files of one micrograph (the image, and the text file of a Hitachi image) that are not the ones that catalog read.
+    OSError when one cannot be read. A catalogue of 1.4.1 has no SHA-256 of the text file: only the image is compared."""
+    pairs = [(m["file"], m["sha256"]), (m.get("sidecar_file"), m.get("sidecar_sha256"))]
+    return [os.path.basename(f) for f, sha in pairs if f and sha and file_sha256(f) != sha]
+
+
+def warn_replaced_sources(cfg, errors, conv: list[dict], micro: dict[str, dict]) -> None:
+    """For a step that runs without convert: name the converted images whose source file is another one now, because what the step makes shows
+    the former image. A source that cannot be read (a drive that is not connected) is no fault: one line. Since 1.5."""
+    if "convert" in getattr(cfg, "requested_steps", ()):
+        return                                              # convert has compared them in this run
+    replaced, unread = [], []
+    for c in conv:
+        m = micro.get(c["id"])
+        if c["status"] != "ok" or not m:
+            continue
+        try:
+            same = not changed_sources(m)
+        except OSError:
+            unread.append(m)
+            continue
+        if not same:
+            replaced.append(m)
+            errors.add(m["file"], "the source file (or its text file) is not the one that was converted: this step used the former one. Run all steps again",
+                       "warning", id_=m["id"])
+    if replaced:
+        print(f"{errors.step}: WARNING: {len(replaced)} source file(s) are not the ones that were converted; this step used the former images. "
+              f"Run all steps again (names in {errors.step}/errors.csv): {names_text(replaced)}")
+    if unread:
+        print(f"{errors.step}: {len(unread)} source file(s) could not be read, so it was not checked whether they are still the ones that were "
+              f"converted: {names_text(unread)}")
 
 
 def write_tables(errors, out_dir: Path, tables: list) -> None:

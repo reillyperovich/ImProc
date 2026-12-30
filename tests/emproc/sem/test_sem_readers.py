@@ -112,6 +112,89 @@ class TestZeiss(unittest.TestCase):
         vals = {e["key"]: e["raw"] for e in r["entries"]}
         return fields.normalise("zeiss", vals, synth.ROWS, synth.COLS)
 
+    def test_averaging_that_took_effect_and_time_per_pixel(self):
+        """Known issue 411. Numbers of public headers: mode, line time, frame time, line count, frame count."""
+        for mode, line, frame, n_line, n_frame, raster, applied, us in (
+                ("Line Int. Done", "46.59 ms", "72.0 Secs", 7, 27, (2048, 1536), "line 7", 22.75),       # not 27 frames, not 100 ns
+                ("Line Avg", "13.82 ms", "10.6 Secs", 30, 30, (1024, 768), "line 30", 13.5),
+                ("Pixel Avg.", "26.49 ms", "20.4 Secs", 3, 13, (1024, 768), "none", 25.87),
+                ("Frame Avg", "0.87 ms", "1.1  Mins", 8, 50, (2048, 1536), "frame 50", 21.24),
+                ("Line Avg", None, "56.3 Secs", 11, 11, (1024, 768), "line 11", 71.6),                   # older headers have no line time
+                ("Frame Int. Busy", None, "49.0 Secs", 63, 222, (1024, 768), None, None),                  # saved before all frames were taken
+                ("Frame Int. Done", None, "49.0 Secs", 63, 222, (1024, 768), "frame 222", 62.3),
+                ("Frame Int. Done", "82.75 ms", "33.1 Secs", 1, 1, (1024, 768), "frame 1", None),        # the two times contradict each other
+                ("Line Avg", "13.82 ms", "10.6 Secs", 30, 30, None, "line 30", None),
+                ("Linienmittel", "13.82 ms", "10.6 Secs", 30, 30, (1024, 768), None, None),              # an unknown word: nothing is guessed
+                (None, None, None, None, None, (1024, 768), None, None)):
+            values = {k: v for k, v in (("dp_noise_reduction", mode), ("ap_line_time", line), ("ap_frame_time", frame)) if v}
+            got = fields.scan_facts(values, n_line, n_frame, raster)
+            self.assertEqual(got[0], applied, mode)
+            if us is None:
+                self.assertIsNone(got[1], mode)
+            else:
+                self.assertAlmostEqual(got[1], us, delta=us * 0.002)
+
+    def test_a_probe_current_of_200_na_is_none(self):
+        """Known issue 412."""
+        _p, r = self._read()
+        vals = {e["key"]: e["raw"] for e in r["entries"]}
+        for raw, want, reason in (("200.0 nA", None, "placeholder:ap_iprobe"), ("200 pA", 2e-10, None), ("48.6 nA", 4.86e-8, None), ("199.9 nA", 1.999e-7, None)):
+            v, missing = fields.normalise("zeiss", dict(vals, ap_iprobe=raw), synth.ROWS, synth.COLS)
+            self.assertEqual(dict(missing).get("probe_current_a"), reason, raw)
+            if want is None:
+                self.assertIsNone(v["probe_current_a"])
+            else:
+                self.assertAlmostEqual(v["probe_current_a"] / want, 1, places=12)
+
+    def test_values_of_a_state_that_was_not_that_of_the_picture(self):
+        """Known issue 413: 0 kV of a picture that was saved with the beam off, and the angle of a scan rotation that is off."""
+        _p, r = self._read()
+        vals = {e["key"]: e["raw"] for e in r["entries"]}
+        def one(**kw):
+            v, missing = fields.normalise("zeiss", dict(vals, **kw), synth.ROWS, synth.COLS)
+            return v["accelerating_voltage_kv"], v["scan_rotation_deg"], {k: m for k, m in missing if k in ("accelerating_voltage_kv", "scan_rotation_deg")}
+        self.assertEqual(one(ap_actualkv="0.000 kV", ap_scanrotation="0.0 °", dp_scan_rot="Off"), (None, 0.0, {"accelerating_voltage_kv": "beam_off:ap_actualkv"}))
+        for off in ("Off", "Aus"):
+            self.assertEqual(one(ap_scanrotation="100.4 °", dp_scan_rot=off)[1:], (None, {"scan_rotation_deg": "not_applicable:dp_scan_rot"}))
+        for on in ("On", "Ein", "Marche", ""):              # an unknown word: the stored value stays
+            self.assertEqual(one(ap_scanrotation="100.4 °", dp_scan_rot=on)[1:], (100.4, {}))
+
+    def test_hitachi_tilt_without_a_unit_and_values_that_were_not_filled_in(self):
+        """Known issues 413 and 414."""
+        from emproc.sem.steps.report import methods_paragraph
+        def one(**kw):
+            values = {k: v for k, v in synth.HITACHI_KEYS if k not in ("StagePositionX", "StagePositionY", "StagePositionZ", "StagePositionR", "StagePositionT")}
+            return fields.normalise("hitachi", dict(values, **kw), synth.ROWS, synth.COLS)
+        v, missing = one(StagePositionX="38046000", StagePositionY="0", StagePositionZ="10000000", StagePositionR="0", StagePositionT="45")
+        self.assertEqual((v["stage_tilt_deg"], v["stage_tilt_stored"], v["stage_x_mm"], v["stage_y_mm"]), (None, 45.0, 38.046, 0.0))
+        v, missing = one(StagePositionX="0", StagePositionY="0", StagePositionZ="", StagePositionR="", StagePositionT="", ProbeCurrent="0 pA")
+        self.assertEqual((v["stage_x_mm"], v["stage_y_mm"], v["stage_tilt_stored"], v["probe_current_a"]), (None,) * 4)
+        self.assertEqual([dict(missing)[k] for k in ("stage_x_mm", "stage_y_mm", "probe_current_a")],
+                         ["placeholder:StagePositionX", "placeholder:StagePositionY", "placeholder:ProbeCurrent"])
+        row = dict({c: "" for c in fields.MICROGRAPH_COLUMNS}, id="a", vendor="hitachi", rows="960", cols="1280", pixel_size_x_nm="4.5", stage_tilt_stored="-45")
+        done = {s: set() for s in ("convert", "render", "analyse")}
+        text = methods_paragraph([row, dict(row, stage_tilt_stored="8"), dict(row, stage_tilt_stored="0")], done)
+        self.assertIn("The files state a stage tilt of 8\u201345 without a unit (degrees are likely) for 2 micrographs", text)
+        self.assertNotIn("stage tilt", methods_paragraph([dict(row, stage_tilt_stored="0")], done))
+        self.assertNotIn("stage tilt", methods_paragraph([{k: x for k, x in row.items() if k != "stage_tilt_stored"}], done))
+
+    def test_the_methods_text_names_only_the_averaging_that_took_effect(self):
+        from emproc.sem.steps.report import scan_text
+        row = dict(vendor="zeiss", dwell_time_ns="100", line_averaging="7", frame_averaging="27", noise_reduction_mode="Line Int. Done",
+                   averaging_applied="line 7", pixel_time_us="22.75")
+        self.assertEqual(scan_text([row]), "; time per pixel at most 22.75 µs (calculated from the stored line or cycle time); line averaging of 7 (mode Line Int. Done)")
+        frame = dict(row, averaging_applied="frame 27", noise_reduction_mode="Frame Avg")
+        pixel = dict(row, averaging_applied="none", noise_reduction_mode="Pixel Avg.")
+        text = scan_text([row, frame, pixel])
+        self.assertIn("line averaging of 7 (mode Line Int. Done) for 1; frame averaging of 27 (mode Frame Avg) for 1; no line or frame averaging (mode Pixel Avg.) for 1", text)
+        busy = dict(row, noise_reduction_mode="Line Int. Busy")
+        self.assertTrue(scan_text([row, busy]).endswith("; 1 saved before the integration was complete (mode Line Int. Busy)"))
+        old = {k: v for k, v in row.items() if k not in ("averaging_applied", "pixel_time_us")}          # a catalogue of an earlier version
+        self.assertEqual(scan_text([old]), "; averaging not known (mode Line Int. Done)")
+        hitachi = dict(vendor="hitachi", dwell_time_ns="")
+        self.assertEqual(scan_text([hitachi]), "; dwell time not recorded; averaging not recorded; noise-reduction mode not recorded")
+        self.assertNotIn("100", scan_text([row, frame, pixel, hitachi]))
+
     def test_normalised_values(self):
         v, missing = self._norm()
         self.assertEqual(v["pixel_size_x_nm"], 12.5)
