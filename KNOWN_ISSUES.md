@@ -890,6 +890,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **464.** SEmProc, up to 1.4.2: after a change of `databar.method` or of a Hitachi text file, `report` without the steps before it described the present catalogue, and not what the pictures, measured values and OME-TIFFs hold, without a message (UPGRADING, entry 322).
 - **465.** SEmProc `catalog`, up to 1.4.2: of byte-identical Hitachi pictures whose text files name another sample, voltage or date, the first was used and the others were not mentioned (UPGRADING, entry 321).
 - **466.** SEmProc, up to 1.4.2: a TIFF whose picture is stored as JPEG, with loss, is converted without a note; the methods text says nothing of it (UPGRADING, entry 323).
+- **467.** SEmProc `catalog`, up to 1.4.2: files that were left out (a TIFF that cannot be opened, a SmartSEM file with several images) stood in the tables only; a JPEG or BMP without its text file, and a SmartSEM TIFF with the ending `.jpg` or `.bmp`, were named nowhere (UPGRADING, entry 325).
 - **468.** SEmProc, up to 1.4.2: a TIFF that is marked as turned or mirrored (tag `Orientation`) is converted without the mark and without a message, so it can look mirrored against what a viewer shows (UPGRADING, entry 324).
 
 ## Fixed for the version after 1.4.2

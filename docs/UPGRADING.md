@@ -85,6 +85,7 @@ The numbers of the entries never change.
 | 322 | SEmProc `render`, `analyse`, `report` | [A report that would describe another run is an error](#322-semproc-a-report-that-would-describe-another-run-is-an-error) | 0 → 1 for `report` in these cases | | `convert/conversion.csv` has the column `sidecar_sha256`; rows in `errors.csv` and `summary.md` |
 | 323 | SEmProc `catalog`, `convert`, `report` | [Pictures that were stored as JPEG are named in the results](#323-semproc-pictures-that-were-stored-as-jpeg-are-named-in-the-results) |  | | `source_format` can be `TIFF with JPEG`; a sentence in the methods text and a row in `summary.md` |
 | 324 | SEmProc `catalog` | [A TIFF marked as turned or mirrored is named](#324-semproc-a-tiff-marked-as-turned-or-mirrored-is-named) |  | | a `WARNING`, and a row in `errors.csv` and `summary.md` |
+| 325 | SEmProc `catalog` | [Pictures that are left out or damaged are named on the screen](#325-semproc-pictures-that-are-left-out-or-damaged-are-named-on-the-screen) |  | | lines on the screen; a row in `errors.csv` for a SmartSEM TIFF named `.jpg` or `.bmp` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -638,6 +639,14 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** `WARNING: 1 TIFF(s) marked as turned or mirrored: a viewer shows them in another position than the converted files`.
 
 **What to do.** Use the file as the microscope wrote it. Where that is lost, find out which position is right before you say anything about left and right.
+
+### 325. SEmProc: pictures that are left out or damaged are named on the screen
+
+**What changed.** Some files were left out, or were read although they are damaged, and only a table said so (known issue 467): a TIFF that cannot be opened, a SmartSEM file with several images, and a picture with a hole of zeros. A JPEG or BMP whose Hitachi text file is missing had the kind `other` and was named nowhere, and so was a SmartSEM TIFF with the ending `.jpg`, `.jpeg` or `.bmp`, although entry 264 says that such files are named.
+
+**What you see.** For example `WARNING: 1 TIFF(s) left out, because they could not be opened (reasons in catalog/errors.csv): ...`, and `2 JPEG or BMP file(s) are not named by a Hitachi sidecar, so they are not read`. The exit code is the same as before.
+
+**What to do.** Copy the text file of a Hitachi picture together with the picture. Give a SmartSEM TIFF its ending back.
 
 # From 1.4.2 to the version after it
 

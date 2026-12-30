@@ -396,10 +396,10 @@ def run(cfg) -> int:
          f"{count(micro, lambda r: r['status'] == 'ok' and r['pixel_size_x_nm'] and r['calibration_check'] == 'not_checked')} |",
          f"| pixel size and field width disagree (> {tolerance_text(micro)}) | {count(micro, lambda r: r['calibration_check'] == 'mismatch')} |",
          f"| of these, treated as uncalibrated (no scale bar) | {count(micro, lambda r: r.get('calibration_decision') == 'refused_mismatch')} |",
-         "| sidecars of identical copies state different pixel sizes (no pixel size used, no scale bar) | "
-         f"{count(micro, lambda r: r.get('calibration_decision') == 'refused_sidecars')} |",
          f"| of these, pixel size taken from the field width | {count(micro, lambda r: r.get('calibration_decision') == 'field_width')} |",
          f"| of these, header pixel size accepted by configuration | {count(micro, lambda r: r.get('calibration_decision') == 'pixel_size_accepted')} |",
+         "| sidecars of identical copies state different pixel sizes (no pixel size used, no scale bar) | "
+         f"{count(micro, lambda r: r.get('calibration_decision') == 'refused_sidecars')} |",
          "| the scale that the microscope drew into the picture was compared with the pixel size | "
          f"{count(micro, lambda r: r['status'] == 'ok' and r.get('drawn_scale_check'))} |",
          "| the scale that the microscope drew into the picture contradicts the pixel size (no pixel size used, no scale bar) | "
