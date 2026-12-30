@@ -100,6 +100,7 @@ SHOWN = {
     "fit.min_amplitude_z": (TWO, {"fit.models": [2]}, 1e6, "fits.csv", "valid"),
     "fit.min_tau_ratio": (TWO, {"fit.models": [2]}, 100, "fits.csv", "valid"),
     "fit.bound_rtol": (TWO, {}, 0.99, "fits.csv", "at_bound"),
+    "fit.max_relative_se": (TWO, {}, 1e-6, "fits.csv", "quality"),
     "fit.min_photons": (TWO, {}, 10 ** 9, "fits.csv", "quality"),
     "fit.chi2_red_range": (TWO, {}, [0.0, 1e9], "fits.csv", "quality"),
     "fit.sub_bin_factor": (TWO, {}, 100, "fits.csv", "resolution_flag"),

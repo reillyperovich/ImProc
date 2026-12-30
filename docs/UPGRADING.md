@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, 247 and 271 to 275). These changes
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, 247 and 271 to 276). These changes
   are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
@@ -20,8 +20,8 @@ The numbers of the entries never change.
 
 Both environments change, LmProc reads vendor files with a newer Bio-Formats, and `convert` decodes the Zeiss and Olympus formats a
 second time (entry 63). **Make new environments, and in the LmProc
-environment run `python -m lmproc.tools.get_bioformats` once** (entries 58 and 59). One setting was added
-(entry 271), none was removed or renamed, so a configuration file of 1.4.2 is accepted as it is. An archive of an earlier version is continued: what is done and unchanged is not
+environment run `python -m lmproc.tools.get_bioformats` once** (entries 58 and 59). Two settings were added
+(entries 271 and 276), none was removed or renamed, so a configuration file of 1.4.2 is accepted as it is. An archive of an earlier version is continued: what is done and unchanged is not
 converted again.
 
 | # | Arm | Change | Exit code | Output names | Result |
@@ -39,6 +39,7 @@ converted again.
 | 273 | `lmproc.qc intensity-flags` | [Images and references with different exposure times](#273-images-and-references-with-different-exposure-times) | | | flags, `c1` to `c3`, thresholds and folds of images whose exposure differs from that of a reference |
 | 274 | LmProc `analyse` | [The background-subtracted bleaching ratio needs a stated camera offset](#274-the-background-subtracted-bleaching-ratio-needs-a-stated-camera-offset) | | | `bleach_ratio_last_first_bg_subtracted` is empty unless the background is a constant; the legend of the figure |
 | 275 | `lmproc.qc intensity-flags` | [A saturated other channel of the image](#275-a-saturated-other-channel-of-the-image) | | | flags and `c3_ratio_above_ctrl` of such images |
+| 276 | LmProc `analyse` | [A lifetime with a large error is not `ok`](#276-a-lifetime-with-a-large-error-is-not-ok) | | | `quality` `poor` instead of `ok` in the table of the fits and in the figure |
 
 ### 58. Python 3.12
 
@@ -278,6 +279,15 @@ more of the pixels of that channel are saturated in the image, and the flag is a
 **What you see.** "candidate" or "not assessable" where "above control" or "candidate" was; `reason` and `notes` name the channel.
 
 **What to do.** Run `intensity-flags` and the steps after it again. Record such images again without saturation.
+
+### 276. A lifetime with a large error is not `ok`
+
+**What changed.** `quality` asked for enough photons, a reduced chi-square near 1 and a fit that converged. A decay with little or no signal on a background has all three, because the photons of the background count, too (known issues 396 and 398).
+Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked as well: above 20 % of the lifetime, or not known, the fit is `poor`. The new setting is `analysis.flim.fit.max_relative_se`: another share, or `null` for the rule of 1.4.2.
+
+**What you see.** `poor: error of the lifetime 1.9 of 2.6 ns > 20 %` where `ok` was. No lifetime, error, chi-square or choice of a model changes.
+
+**What to do.** Nothing for lifetimes that stay `ok`. For the others look at the decay: is there a peak above the background? More signal or less background helps; another limit does not.
 
 # From 1.4.1 to 1.4.2
 
