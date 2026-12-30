@@ -358,7 +358,8 @@ def word_problems(tabs: dict, steps) -> list:
         df = tabs.get(name)
         if df is None or "item_id" not in df.columns or not _read_by(name, "item_id", steps):
             continue
-        bad = [f"{'(empty)' if i != i else i} (row {n})" for n, i in enumerate(df["item_id"], start=2) if i != i or (str(i) not in items and str(i).strip().lower() not in near)]
+        bad = [f"{'(empty)' if i != i else i} (row {n})" for n, (i, empty) in enumerate(zip(df["item_id"], df.isna().all(axis=1)), start=2)
+               if not empty and (i != i) or i == i and (str(i) not in items and str(i).strip().lower() not in near)]
         if bad:
             out.append((name, f"column item_id, {len(bad)} score(s) of an item that is not in {T04}, so the score would be lost: {_examples(bad)}. "
                               "Correct the id (a spreadsheet can save 001 as 1), or delete the row when the item was taken out of the study"))

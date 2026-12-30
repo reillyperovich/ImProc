@@ -222,7 +222,7 @@ class TestCachesOfAnEarlierAnalyse(unittest.TestCase):
         self.base = os.path.join(self.d, "analysis", "img_F-01")
 
     def decay(self, photons):
-        pd.DataFrame({"t_ns": np.arange(100) * 0.125, "counts": np.full(100, photons / 100)}).to_csv(self.base + "__flim_fit_ch1.csv", index=False)
+        pd.DataFrame({"t_ns": np.arange(100) * 0.097, "counts": np.full(100, photons / 100)}).to_csv(self.base + "__flim_fit_ch1.csv", index=False)
 
     def fit_all_decays(self, decays):
         """In place of the fits, which take most of a minute: the row of the archive with the photons of the decay."""
@@ -381,7 +381,7 @@ class TestCachesOfAnEarlierAnalyse(unittest.TestCase):
         self.assertEqual(self.evidence()[0], (True, False))
         self.settings_03(EXCITATION_BOTH.replace(": 20.0", ": 35.0").replace('"pct"', ' "pct"'))  # the same, written otherwise
         self.assertEqual(self.evidence()[0], (False, False))
-        for flim in (dict(rep_rate_mhz=40.0), dict(tcspc_bin_ns=0.125), dict(tau_max_ns=4.0), dict(delta_half_range_ns=0.5),
+        for flim in (dict(rep_rate_mhz=40.0), dict(tcspc_bin_ns=0.0975), dict(tau_max_ns=4.0), dict(delta_half_range_ns=0.5),
                      dict(delta_seed_ns={920: 7.0})):
             self.cfg = qc_synth.write_config(self.d, flim=flim)
             self.assertEqual(self.evidence()[0], (True, False), flim)

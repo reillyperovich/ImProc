@@ -74,6 +74,7 @@ except ModuleNotFoundError as e:         # the core without the extra `qc`: the 
         raise
     stats = None
 from lmproc import __version__
+from lmproc.qc.schema import marked_not_assessable
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 
 CREDIT = "Reilly Perovich, ORCID 0009-0002-2767-9060 (https://orcid.org/0009-0002-2767-9060)"
@@ -447,13 +448,14 @@ def parse_excitation(js):
     'unknown' (as the validator says: treated as not recorded). Such a channel has no recorded line, so its pulses
     are not attributed to any laser line (step_evidence marks them not assessable)."""
     try:
-        recs = json.loads(js)
+        recs = [r for r in json.loads(js) if r.get("pct") is None or float(r["pct"]) != 0]       # a laser at 0 % was off
         fixed = [r for r in recs if abs(float(r["nm"]) - 1045.0) < 0.5]
         tun = [r for r in recs if abs(float(r["nm"]) - 1045.0) >= 0.5]
         if not (fixed or tun):
             raise ValueError("no excitation line in the record")
         if len({round(float(r["nm"]), 1) for r in tun}) > 1:       # up to 1.4.2 only the first was kept (known issue 578)
-            return dict(fixed_nm=None, fixed_pct=np.nan, tunable_nm=None, tunable_pct=np.nan, lines="unknown", config="unknown",
+            return dict(fixed_nm=None, fixed_pct=np.nan, tunable_nm=None, tunable_pct=np.nan, lines="unknown",
+                        config="+".join(f"{float(r['nm']):g}" + ("" if r.get("pct") is None else f"@{float(r['pct']):.1f}%") for r in fixed + tun),      # compared with the same lines only
                         several=" and ".join(f"{float(r['nm']):g} nm" for r in tun))
         pct = lambda r: float(r["pct"]) if r.get("pct") is not None else np.nan     # power not recorded: NaN
         d = dict(fixed_nm=1045 if fixed else None, fixed_pct=pct(fixed[0]) if fixed else np.nan,
@@ -674,18 +676,19 @@ def channel_of_detectors(summary, *tables) -> dict:
     """{detector: FLIM channel} for HyD NDD 1 to 3. The number of a FLIM channel counts the detectors that were in use: with NDD 1 switched off,
     channel 1 is NDD 2. `analyse` writes the name of the detector beside each channel (__flim_summary.json, __flim_fits.csv, __flim_phasor.csv).
     Up to 1.4.2 channel k was taken for NDD k (known issue 574); so it is where no name is recorded. A detector that the file does not have
-    gets a number that no channel has."""
+    gets a number that no channel has, also not one of another detector (HyD NDD 4, HyD S 1)."""
     dets, named = [f"HyD NDD {k}" for k in (1, 2, 3)], {}
+    known = lambda d: isinstance(d, str) and d.strip() != ""
     for c, d in ((summary or {}).get("channels") or {}).items():
-        if isinstance(d, dict) and d.get("detector") in dets:
+        if isinstance(d, dict) and known(d.get("detector")):
             named[int(c) + 1] = d["detector"]
     for t in tables:
         if t is not None and {"channel", "detector"} <= set(t.columns):
-            named.update({int(c): d for c, d in zip(t["channel"], t["detector"]) if d in dets})
+            named.update({int(c): d for c, d in zip(t["channel"], t["detector"]) if known(d)})
     if not named:
         return {d: k for k, d in enumerate(dets, 1)}
     of = {d: c for c, d in sorted(named.items(), reverse=True)}
-    free = iter(k for k in range(1, 10) if k not in named)
+    free = iter(range(max(named) + 1, max(named) + 4))
     return {d: of[d] if d in of else next(free) for d in dets}
 
 
@@ -735,7 +738,11 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
             sources[it["item_id"]] = base + "__analysis.json"
             px_jobs.append((it["item_id"], summ, phas[phas["what"].str.startswith("summed")]))
         if why := other_time_axis(summ):
-            other_axis.append(f"{it['item_id']} ({why})")
+            if marked_not_assessable(it["assessability"]):          # its values enter no flag and no limit
+                log(f"[evidence] WARNING: {it['item_id']} has another pulse rate or bin width than the configuration ({why}): its photon numbers and pulse fits are wrong. "
+                    "Table 04 marks it as not assessable, so no flag uses them")
+            else:
+                other_axis.append(f"{it['item_id']} ({why})")
         of_detector = channel_of_detectors(summ, fits, phas)
         for det, k in of_detector.items():
             r = dict(item_id=it["item_id"], session_folder=it["session_folder"], image_name=it["image_name"],
@@ -858,6 +865,9 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
             dpath = base + f"__flim_fit_ch{k}.csv"
             if os.path.exists(dpath):
                 dd = _decay_table(dpath)
+                step = np.median(np.diff(dd["t_ns"].to_numpy(float))) if len(dd) > 1 else np.nan
+                if step > 0 and abs(step / BIN_NS - 1) > 0.01 and not other_time_axis(summ) and not marked_not_assessable(it["assessability"]):
+                    other_axis.append(f"{it['item_id']} (bins of {step:.5g} ns in {os.path.basename(dpath)}, flim.tcspc_bin_ns is {BIN_NS:.5g})")
                 decays[(it["item_id"], k)] = (dd["t_ns"].to_numpy(float), dd["counts"].to_numpy(float), fit_lines(ex))
                 r["decay_file"] = os.path.basename(dpath)
             rows.append(r)
@@ -1900,7 +1910,7 @@ def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
         consistency = read_csv(real_path)
         ref_source = str(consistency["reference_table"].dropna().iloc[0]) if "reference_table" in consistency.columns and consistency["reference_table"].notna().any() else "flim_fluorophore_consistency.csv (existing)"
     groups = os.path.join(out_dir, "flim_baseline_groups.csv")
-    used = {i for m in read_csv(groups)["members"].dropna() for i in str(m).split(";")} if os.path.exists(groups) else None
+    used = {i for m in read_csv(groups, dtype={"members": str})["members"].dropna() for i in str(m).split(";")} if os.path.exists(groups) else None
     copies = copied_references(ca, flim)
     counted = copies & set(ev.loc[ev["is_baseline_reference"].map(_b), "item_id"])        # tables of 1.4.0 or earlier, or marked as a copy since
     if counted:
