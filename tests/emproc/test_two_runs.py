@@ -91,9 +91,15 @@ class TwoRuns(unittest.TestCase):
                 self.assertEqual(outputs.hold([(self.dir / "work", "run")]), [])
         self.assertIn("cannot be locked", out.getvalue())
 
+    def test_an_empty_folder_of_the_person_stays(self):
+        mine, new = self.dir / "mine", self.dir / "new"
+        mine.mkdir()
+        outputs.release(outputs.hold([(mine, "run"), (new, "run")]))
+        self.assertEqual((mine.is_dir(), list(mine.iterdir()), new.exists()), (True, [], False))
+
     def test_never_two_at_once(self):
         """Six processes that take and release the same place as fast as they can: a file that both would write shows it."""
-        code = ("import sys, os; from emproc import outputs\nwon = 0\nfor _ in range(400):\n try: h = outputs.hold([(sys.argv[1], 'run')])\n except outputs.InUse: continue\n"
+        code = ("import sys, os; from emproc import outputs\nwon = 0\nfor _ in range(400):\n try: h = outputs.hold([(sys.argv[1], 'run')])\n except outputs.InUse: continue\n if not h: sys.exit(3)\n"
                 " os.close(os.open(sys.argv[2], os.O_CREAT | os.O_EXCL)); os.unlink(sys.argv[2]); won += len(h); outputs.release(h)\nprint(won)")
         ps = [subprocess.Popen([sys.executable, "-c", code, str(self.dir / "work"), str(self.dir / "alone")], cwd=ROOT, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, text=True) for _ in range(6)]

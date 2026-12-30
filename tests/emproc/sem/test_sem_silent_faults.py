@@ -22,6 +22,7 @@ import io
 import json
 import os
 import tempfile
+import tracemalloc
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -35,7 +36,7 @@ except ImportError:  # run as a script from this folder
     import _helpers as H  # type: ignore
 
 from improc import provenance  # noqa: E402
-from emproc.sem import fields, hitachi, synthetic as synth  # noqa: E402
+from emproc.sem import databar, fields, hitachi, png, quality, synthetic as synth  # noqa: E402
 from emproc.sem.steps import _common  # noqa: E402
 from emproc.sem.tables import read_csv  # noqa: E402
 
@@ -224,6 +225,37 @@ class NamedInTheTexts(Case):
         self.assertEqual(code, 0, text)
         self.assertIn("do not fit the catalogue", text)
         self.assertIn("the scale bar was drawn with 10", text)
+
+    def test_large_pictures_need_little_memory_and_give_the_same_numbers(self):
+        """Known issue 406: `analyse` needed 42 bytes for each pixel, 34 GB for the largest picture that a SmartSEM can store."""
+        rng = np.random.default_rng(3)
+        for dtype, scale in ((np.uint8, 1), (np.uint16, 200), (np.int16, 100)):
+            a = np.clip(rng.normal(110, 40, (1300, 1100)), 5, 250) * scale          # more rows than one band, clipped at both ends
+            a = np.rint(a).astype(dtype)
+            f = a.astype(np.float64)
+            with self.subTest(str(dtype)):
+                tracemalloc.start()
+                m = quality.measures(a)
+                img, _facts = png.render_valid(a, float(a.min()), float(a.max()), 5.0, 4096)
+                bar = databar.detect(a)
+                peak = tracemalloc.get_traced_memory()[1]
+                tracemalloc.stop()
+                if dtype == np.uint8:                                              # 16 bits need counts of 16 MB, much for a picture as small as this
+                    self.assertLess(peak, 14 * a.size)
+                self.assertFalse(bar["present"])
+                self.assertEqual(img.shape, a.shape)
+                black, white = quality.clipping_levels(a)
+                self.assertEqual((black, white), (int(a.min()), int(a.max())))
+                r = (f[:-2, :-2] - 2 * f[:-2, 1:-1] + f[:-2, 2:] - 2 * f[1:-1, :-2] + 4 * f[1:-1, 1:-1] - 2 * f[1:-1, 2:]
+                     + f[2:, :-2] - 2 * f[2:, 1:-1] + f[2:, 2:])
+                clip = np.lib.stride_tricks.sliding_window_view((a <= black) | (a >= white) | (a == 0), (3, 3)).any((2, 3))
+                r = r[~clip]
+                self.assertEqual(m["noise_sigma"], quality.MAD_TO_SIGMA * np.median(np.abs(r - np.median(r))) / 6)
+                lap = f[:-2, 1:-1] + f[2:, 1:-1] + f[1:-1, :-2] + f[1:-1, 2:] - 4 * f[1:-1, 1:-1]
+                for name, value in (("mean", f.mean()), ("std", f.std()), ("sharpness_laplacian_var", lap.var()), ("sharpness_rel", lap.var() / f.var())):
+                    self.assertAlmostEqual(m[name] / value, 1, places=12, msg=name)
+                blocks = f[:1295, :1099].reshape(185, 7, 157, 7).mean((1, 3))
+                np.testing.assert_allclose(png.block_reduce(a, 7)[:185, :157], blocks, rtol=1e-13)
 
     def test_the_histogram_of_a_float64_picture_is_exact(self):
         """Known issue 385."""

@@ -121,6 +121,9 @@ def block_reduce(a: np.ndarray, k: int) -> np.ndarray:
     """Mean over k x k blocks; the last partial row/column blocks average the pixels they have."""
     if k <= 1:
         return a.astype(np.float64)
+    band = max(1, 512 // k) * k                             # whole blocks; for the memory only, each block is computed by itself (since 1.5)
+    if a.shape[0] > band:
+        return np.concatenate([block_reduce(a[r:r + band], k) for r in range(0, a.shape[0], band)])
     r = np.add.reduceat(a.astype(np.float64), np.arange(0, a.shape[0], k), axis=0)
     r = np.add.reduceat(r, np.arange(0, a.shape[1], k), axis=1)
     nr = np.diff(np.append(np.arange(0, a.shape[0], k), a.shape[0]))
@@ -158,7 +161,7 @@ def render_valid(region: np.ndarray, lo: float | None, hi: float | None, px_nm: 
     """
     k = max(1, math.ceil(max(region.shape) / max_px))
     if region.dtype in STORED_DTYPES:
-        img, mapping = to_stored(block_reduce(region, k), region.dtype), MAPPING_STORED
+        img, mapping = region.copy() if k == 1 else to_stored(block_reduce(region, k), region.dtype), MAPPING_STORED
     else:
         if lo is None or hi is None:
             raise ValueError(f"a {region.dtype} region needs display limits lo and hi")

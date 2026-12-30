@@ -81,6 +81,7 @@ def hold(places) -> list:
     held = []
     for folder, name in places:
         path = Path(folder) / NOTES_DIR / f"{name}.lock"
+        made = not Path(folder).exists()                 # only then release() takes it away again
         for attempt in range(20):
             fh = None
             try:
@@ -93,27 +94,28 @@ def hold(places) -> list:
                 release(held)
                 raise InUse(f"another run is writing to {folder} at this moment: wait until it has ended, or give another work_dir. Two runs at once "
                             "would mix their tables and pictures. Nothing was started") from None
-            except FileNotFoundError:                    # the run that ended just now took the folder away: once more
-                continue
             except OSError as err:
                 if fh:
                     fh.close()
-                if isinstance(err, PermissionError) and attempt < 19:        # Windows: the folder is being deleted at this moment
+                # A run that ends at this moment takes the folder away (FileExistsError: between two looks at it; PermissionError: Windows)
+                if isinstance(err, (FileNotFoundError, FileExistsError, PermissionError)) and attempt < 19:
                     time.sleep(0.01)
                     continue
                 print(f"NOTE: {folder} cannot be locked ({err}): do not start a second run into the same work_dir before this one has ended")
                 break
             if same:
-                held.append((path, fh))
+                held.append((path, fh, made))
                 break
             fh.close()                                   # the run that held it has deleted it: once more
+        else:
+            print(f"NOTE: {folder} could not be locked: do not start a second run into the same work_dir before this one has ended")
     return held
 
 
 def release(held: list) -> None:
-    """End hold(): delete the lock files and the folders that then hold nothing."""
+    """End hold(): delete the lock files, and the folders that hold() made if they hold nothing."""
     while held:
-        path, fh = held.pop()
+        path, fh, made = held.pop()
         if os.name == "nt":                              # an open file cannot be deleted there
             fh.close()
         with contextlib.suppress(OSError):
@@ -121,7 +123,8 @@ def release(held: list) -> None:
         fh.close()
         with contextlib.suppress(OSError):               # not empty
             path.parent.rmdir()
-            path.parent.parent.rmdir()
+            if made:
+                path.parent.parent.rmdir()
 
 
 def move_aside(path) -> str:

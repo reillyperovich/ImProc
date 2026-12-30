@@ -104,6 +104,7 @@ PANEL_EDGE_UNIFORM = 0.90
 PANEL_CONTRAST = 0.50
 BELOW_MAX_FRACTION = 0.10
 # translucent_overlay
+BAND_ROWS = 512                # rows that are taken at a time, for the memory only
 OVERLAY_WINDOW = 6
 OVERLAY_RATIO_MAX = 0.75
 OVERLAY_MIN_LEVEL = 0.015
@@ -224,8 +225,9 @@ def _translucent_overlay(frame, top, lo, hi, grey_range, min_rows, notes):
     """Rule 2 (see module header); None if no edge qualifies."""
     H, W = frame.shape
     w = OVERLAY_WINDOW
-    f = frame.astype(np.float64)
-    med = np.median(f, axis=1)
+    # Only medians and percentiles are taken of f, and they are the same for whole numbers: no copy with 8 bytes for each pixel (since 1.5).
+    f = frame if frame.dtype.kind in "ui" else frame.astype(np.float64)
+    med = np.concatenate([np.median(f[r:r + BAND_ROWS], axis=1) for r in range(0, H, BAND_ROWS)])
     cols = np.array_split(np.arange(W), OVERLAY_BLOCKS)
     text_level = hi - OVERLAY_TEXT_MARGIN * grey_range
 
