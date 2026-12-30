@@ -67,7 +67,7 @@ python -m improc check-update
 | Sources are read-only | Source folders are only read. Everything is written under the output folders you configure. |
 | Sizes come from the data | Pixel and voxel sizes are read from each file's metadata, never assumed (SEmProc never infers pixel size from magnification). |
 | Exit codes | `0` everything requested succeeded and was verified; `1` at least one item (series, step or micrograph) failed or could not be verified, the rest still ran (except after a `catalog` that could not finish), or a run manifest could not be written; `2` command line or configuration refused, nothing started. Exceptions known in this release: [KNOWN_ISSUES.md](KNOWN_ISSUES.md). |
-| Run manifest | Every run, `lmproc.qc` steps included, writes `improc_manifest.json` into each output folder: every file it created or changed, with its SHA-256 and its class (`data` or `run-record`). Check a folder later, or after copying it, with `python -m improc verify <folder>` (exit code `0` all data files as written, `1` a file differs or is missing, `2` no readable manifest, or one that lists no file). See [docs/PROVENANCE.md](docs/PROVENANCE.md). |
+| Run manifest | Every run, `lmproc.qc` steps included, writes `improc_manifest.json` into each output folder: every file it created or changed, with its SHA-256 and its class (`data` or `run-record`). Check a folder later, or after copying it, with `python -m improc verify <folder>` (exit code `0` all data files as written, `1` a file differs or is missing, or a step of vEmProc or SEmProc did not end well, `2` no readable manifest, or one that lists no file). See [docs/PROVENANCE.md](docs/PROVENANCE.md). |
 | Same input, same bytes, on request | By default the record embedded in every PNG, OME-TIFF and PDF names its run (run identifier, start time), so a file found on its own says which run wrote it. Add `--identical-bytes` to the command line, or set `IMPROC_IDENTICAL_BYTES=1` (worker processes inherit it), and two runs of one version on the same source with the same settings write the same bytes into every file of class `data`, whatever the thread count; the run identifier and start time then stay in the manifest only. Every command line takes the option; a value of the variable other than `1`, `0` or empty is refused with exit code `2`. Run logs, conversion times and other run records differ by design and are named in the manifest. See [docs/PROVENANCE.md](docs/PROVENANCE.md), "Two runs, the same bytes". |
 | Tests need no microscope data | The tests generate synthetic inputs and run offline. |
 | Short paths on Windows | With Windows long paths disabled (the default), keep the conda installation and the clone on a short path such as `C:\ImProc`; `conda env create` fails when extracted package paths exceed 260 characters. |
@@ -153,7 +153,7 @@ python -m emproc.vem --config <your pipeline.yaml> --steps all
 - Dragonfly export macro (runs inside Dragonfly only): [macros/emproc/README.md](macros/emproc/README.md).
 - Exit code 1 also when a check compared nothing (`export-compare` without an export, or with objects the macro
   failed to export, prints `NOT VERIFIED`) and when no step ran.
-- Memory: a session whose label images have about 0.66 billion voxels needed about 14.3 GiB; 16 GB of RAM is the
+- Memory: a session whose label images have about 0.66 billion voxels needed about 14.3 GiB up to 1.4.2, and needs less since 1.5; 16 GB of RAM is the
   practical minimum.
 
 ## SEmProc: 2D SEM micrographs (`python -m emproc.sem`)
@@ -168,7 +168,7 @@ python -m emproc.sem --config <your pipeline.yaml> --steps catalog,convert
 ```
 
 - Steps always run in the order catalog -> convert -> render -> analyse -> report.
-- Results: `<work_dir>/{catalog,convert,render,analyse,report}/`; per-step `errors.csv`; `report/summary.md` and
+- Results: `<work_dir>/{catalog,convert,render,analyse,report}/`; an `errors.csv` for each step but `report`; `report/summary.md` and
   `report/METHODS_sem.md`. Details in [docs/emproc/sem/WORKFLOW.md](docs/emproc/sem/WORKFLOW.md).
 
 ## Before every pull request
