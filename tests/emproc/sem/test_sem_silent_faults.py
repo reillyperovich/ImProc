@@ -189,6 +189,27 @@ class NamedInTheTexts(Case):
         self.assertIn("The stage was tilted by 45\u201354 degrees for 2 micrographs", text)
 
 
+    def test_a_picture_with_tilt_correction_is_named(self):
+        """Known issue 372. The angle is in the header when the correction is off, too."""
+        for name, state, angle in (("on", "On", "36.0"), ("german", "Ein", "-36.0"), ("small", "On", "2.0"), ("off", "Off", "70.0"), ("aus", "Aus", "36.0")):
+            tag = synth.czsem_bytes({"AP_STAGE_AT_T": "54.0 \u00b0", "DP_TILT_CORRECTION": state, "AP_TILT_ANGLE": f"{angle} \u00b0"})
+            synth.write_zeiss(self.src / f"{name}.tif", frame=synth.content(seed=len(name)), tag=tag)
+        code, console = self.steps()
+        self.assertEqual(code, 0, console)
+        said = {Path(r["file"]).stem: r["message"] for r in read_csv(self.work / "catalog" / "errors.csv") if "tilt correction" in r["message"]}
+        self.assertEqual(set(said), {"on", "german"})
+        for message in said.values():
+            self.assertIn("(36 degrees)", message)
+            self.assertIn("are 0.809 times what the pixel size gives", message)          # cos(36 degrees)
+        self.assertRegex(console, r"WARNING: 2 image\(s\) taken with tilt correction")
+        rows = {Path(r["file"]).stem: r for r in read_csv(self.work / "catalog" / "micrographs.csv")}
+        self.assertEqual({n: r["tilt_correction"] for n, r in rows.items()}, {"on": "true", "german": "true", "small": "true", "off": "false", "aus": "false"})
+        text = (self.work / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
+        self.assertIn("2 micrographs were taken with the tilt correction of the microscope (36 degrees); the pixel size holds in X", text)
+        self.assertIn("The stage was tilted by 54 degrees for 3 micrographs", text)
+        self.assertNotIn("unless the microscope corrected", text)
+
+
 class ReplacedSource(Case):
     def test_a_step_run_alone_names_a_source_that_was_replaced(self):
         synth.write_zeiss(self.src / "a.tif")

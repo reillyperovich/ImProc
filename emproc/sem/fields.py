@@ -117,7 +117,7 @@ EXTRA_FIELDS = [
     "pixel_size_header_nm", "pixel_size_field_width_nm", "calibration_decision",
     "status", "message", "calibration_tolerance", "pixel_size_scaling",
     "calibration_basis", "source_format", "drawn_scale_px", "drawn_scale_um", "drawn_scale_check",
-    "sidecar_file", "sidecar_sha256",
+    "sidecar_file", "sidecar_sha256", "tilt_correction", "tilt_correction_deg",
 ]
 MICROGRAPH_COLUMNS = CORE_FIELDS + EXTRA_FIELDS
 
@@ -129,7 +129,7 @@ METADATA_FIELDS = [
     "probe_current_a", "dwell_time_ns", "line_averaging", "frame_averaging", "noise_reduction_mode",
     "scan_rotation_deg", "stage_x_mm", "stage_y_mm", "stage_z_mm", "stage_tilt_deg", "stage_rotation_deg",
     "cryo_stage_fitted", "cryo_stage_set_c", "cryo_stage_actual_c", "user_text", "sample_id",
-    "operator_text",
+    "operator_text", "tilt_correction", "tilt_correction_deg",
 ]
 
 # field -> (key or keys tried in order, kind, quantity, target unit). kind: number | text | bool | count
@@ -163,6 +163,8 @@ ZEISS_MAP: dict[str, tuple] = {
     "user_text": ("sv_user_text", "text"),
     "sample_id": ("sv_sample_id", "text"),
     "operator_text": ("sv_operator", "text"),
+    "tilt_correction": ("dp_tilt_correction", "bool"),
+    "tilt_correction_deg": ("ap_tilt_angle", "number", "angle", "deg"),        # filled in too when the correction is off
 }
 ZEISS_SERIAL = re.compile(r"(.*\S)\s*-\s*(\d\d-\d\d|\d{10})")      # the two forms of the serial number in SmartSEM files
 ZEISS_SPECIAL = {"instrument": "sv_serial_number", "serial": "sv_serial_number", "date": "ap_date",
@@ -193,12 +195,13 @@ HITACHI_MAP: dict[str, tuple] = {
     "operator_text": ("UserName", "text"),
 }
 HITACHI_NOT_RECORDED = ["field_height_um", "landing_energy_kv", "mixing", "line_averaging", "frame_averaging",
-                        "noise_reduction_mode", "cryo_stage_fitted", "cryo_stage_set_c", "cryo_stage_actual_c"]
+                        "noise_reduction_mode", "cryo_stage_fitted", "cryo_stage_set_c", "cryo_stage_actual_c",
+                        "tilt_correction", "tilt_correction_deg"]
 
 _MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep",
                                        "oct", "nov", "dec"], start=1)}
-_TRUE = {"on", "yes", "true"}
-_FALSE = {"off", "no", "false"}
+_TRUE = {"on", "yes", "true", "ein", "ja"}               # SmartSEM writes them in the language of its user interface
+_FALSE = {"off", "no", "false", "aus", "nein"}
 
 
 def _bool(text: str) -> bool | None:
@@ -715,6 +718,23 @@ def calibration_lines(rows: list[dict]) -> list[str]:
         if group:
             out.append(f"WARNING: {what.format(n=len(group))} (reasons in catalog/errors.csv): {names_text(group)}")
     return out
+
+
+def tilt_correction_text(row: dict) -> str:
+    """'' or what a micrograph taken with the tilt correction of the microscope needs to be told (known issue 372). The correction scans Y in
+    steps that are smaller by the cosine of its angle, so that a surface tilted by that angle is shown without foreshortening. The one pixel
+    size of the header then holds in X, and in Y along such a surface only. A factor within the calibration tolerance is not named."""
+    if row.get("tilt_correction") not in (True, "true") or not row.get("pixel_size_x_nm"):
+        return ""
+    start = "taken with the tilt correction of the microscope on"
+    angle = row.get("tilt_correction_deg")
+    if angle in (None, ""):
+        return f"{start}, and the header gives no angle: the pixel size holds in X; the scale in Y is not known"
+    factor = math.cos(math.radians(float(angle)))
+    if 1 - factor <= CALIBRATION_TOLERANCE:
+        return ""
+    return (f"{start} ({abs(float(angle)):g} degrees): the pixel size holds in X, and in Y only along a surface that is tilted by this angle "
+            f"against the plane across the beam. Lengths in Y across the beam are {factor:.4g} times what the pixel size gives")
 
 
 def old_catalogue_text(rows: list[dict]) -> str:

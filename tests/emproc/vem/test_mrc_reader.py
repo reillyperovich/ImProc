@@ -415,6 +415,24 @@ class CrossCheck(unittest.TestCase):
                 self.assertEqual(mrc.read_mrc_header(path)["voxel_mode"] == signed, first < 0)
                 self.assertEqual(mrc.open_mrc_uint8(path)[0, 0, 0], 68 if first < 0 else 196)
 
+    def test_statistics_that_are_not_those_of_the_voxels_do_not_make_them_signed(self):
+        """Left-over or placeholder statistics below 0 in the header of unsigned voxels, in the first, the middle or the last slice."""
+        one = int(np.prod(SHAPE[1:]))
+        files = {}
+        for name, stats, where in (("leftover", (-90, 120, 3), 0), ("middle", (-90, 120, 3), SHAPE[0] // 2), ("last", (-90, 120, 3), SHAPE[0] - 1),
+                                   ("ones", (-1, -1, -1), 0), ("zeros", (-1, 0, 0), 0), ("type", (-128, 127, 0), 0)):
+            raw = bytearray(mrc_bytes(0, "<"))
+            raw[1024:] = bytes(len(raw) - 1024)
+            raw[1024 + where * one] = 130                                           # -126 as a signed byte
+            struct.pack_into("<3f", raw, 76, *stats)
+            files[f"{name}.mrc"] = bytes(raw)
+        code, console, table = run_mrc_step(self.dir, files)
+        self.assertEqual(code, 0)
+        self.assertEqual(set(table.voxel_mode), {mrc.UNFIT_MINIMUM})
+        self.assertEqual(console.count("If the program that wrote it writes signed bytes"), len(files))
+        for path in table.path:
+            self.assertEqual(int(mrc.open_mrc(path)[:].max()), 130, path)
+
     def test_a_volume_whose_last_slices_were_never_copied_is_named(self):
         whole = mrc_bytes(1, ">")
         one = int(np.prod(SHAPE[1:])) * 2                                           # bytes of one slice
