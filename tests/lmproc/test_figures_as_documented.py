@@ -262,7 +262,7 @@ class Phases(Base):
                         why = [x["reason"] for x in json.load(fh)["skipped"] if x["kind"] == "t_profile"]
                     self.assertEqual(len(why), int(bool(words)))
                     if words:
-                        self.assertIn(f"are along {words} of the .czi, which are no time course (known issue 185 or 242", said)
+                        self.assertIn(f"are along {words} of the .czi, which are no time course (known issue 185, 242 or 357", said)
                         self.assertIn(f"no time profile, because the time points (T) of its OME-TIFF are {words} of the .czi", said)
                         self.assertIn(f"are {words} of the .czi", why[0])
 

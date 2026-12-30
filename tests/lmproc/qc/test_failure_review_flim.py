@@ -126,6 +126,25 @@ class TestL1PerPixelSpreadReasons(unittest.TestCase):
         self.assertAlmostEqual(res[1]["px_S_recomputed"], 0.3)
         self.assertAlmostEqual(res[1]["px_sd_G"], 0.0)
 
+    def test_dark_pixels_beside_thin_lines(self):
+        """Known issue 369: pixels without photons, 0 or no number in the maps, went into the 3 x 3 median and pulled the centroid to (0, 0)."""
+        lit = np.zeros((1, 6, 6), bool)
+        lit[:, :, ::3] = True
+        for dark in (0.0, np.nan):
+            imgs = maps("img")
+            for im, v in zip(imgs, (0.5, 0.3, 100.0)):
+                im._a = np.where(lit, v, 0.0 if v == 100.0 else dark)
+            res = self.spread(imgs, phasor_rows(1))[1]
+            self.assertEqual((res["px_n_pixels_recomputed"], round(res["px_G_recomputed"], 9), round(res["px_S_recomputed"], 9), round(res["px_sd_G"], 9)), (12, 0.5, 0.3, 0.0))
+
+    def test_the_rows_of_the_fit_of_las_x_are_no_decay(self):
+        """Known issue 432: with flim.fit.fit_window_ns, the curve of LAS X has more points than the decay: the fit failed, without a reason."""
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "a__flim_fit_ch1.csv")
+            pd.DataFrame(dict(t_ns=[0.1, 0.2, np.nan], counts=[5, 0, np.nan], lasx_fit=[5.0, 1.0, 0.5])).to_csv(p, index=False)
+            t = lifetime._decay_table(p)
+        self.assertEqual((t["t_ns"].tolist(), t["counts"].tolist()), ([0.1, 0.2], [5, 0]))
+
     def test_every_plane_of_a_stack_is_used(self):
         """KNOWN_ISSUES 182: the maps of a z-stack of one detector have the axes Z, Y, X, and only the first plane was used."""
         w = np.stack([np.full((6, 6), 20.0), np.full((6, 6), 200.0), np.full((6, 6), 200.0)])
@@ -238,6 +257,33 @@ class TestCachesOfAnEarlierAnalyse(unittest.TestCase):
 
     def assertCalibratedWith(self, phase, r):
         self.assertAlmostEqual(np.arctan2(r.ph_px_S_recomputed, r.ph_px_G_recomputed), np.arctan2(0.3, 0.5) - phase, places=6)
+
+    def test_phasor_maps_that_las_x_made_again(self):
+        """Known issue 119: with the same decay the IRF is the same, and the spread of the earlier maps stayed without a word."""
+        lif = os.path.join(self.d, "source.lif")
+        with open(self.base + "__flim_summary.json", encoding="utf-8") as fh:
+            summary = dict(json.load(fh), lif_path=lif)
+        with open(self.base + "__flim_summary.json", "w", encoding="utf-8") as fh:
+            json.dump(summary, fh)
+
+        def analysed(sha):
+            with open(self.base + "__analysis.json", "w", encoding="utf-8") as fh:
+                json.dump(dict(inputs=dict(source_sha256={lif: sha})), fh)
+        self.assertEqual(self.evidence()[0][1], True)                          # the maps are read for the first time
+        cache = os.path.join(self.out, "_cache_perpixel_phasor_spread.csv")
+        analysed("a" * 64)                                                    # the cache does not say which .lif it was
+        self.assertFalse(self.evidence()[0][1])                               # the .lif is not there: the spread stays
+        with open(lif, "wb"):
+            pass
+        again, row, text = self.evidence()
+        self.assertTrue(again[1])
+        self.assertIn("can be that of earlier phasor maps", text)
+        self.assertNotIn("ph_px_source_sha256", row.index)                    # the tables have no new column
+        self.assertEqual(set(pd.read_csv(cache, comment="#").px_source_sha256), {"a" * 64})
+        self.assertFalse(self.evidence()[0][1])                               # nothing changed
+        analysed("b" * 64)
+        self.assertTrue(self.evidence()[0][1])
+        self.assertFalse(self.evidence()[0][1])
 
     def test_an_acquisition_with_several_flim_images_is_named(self):
         """Known issue 291: `analyse` names their files <image>__<FLIM image>__flim_*. The step read none of them, and the acquisition
@@ -616,6 +662,24 @@ class TestTheReferenceOfAnEarlierFit(unittest.TestCase):
         self.flags("sensitivity")
         t = pd.read_csv(os.path.join(self.out, "flim_flags_sensitivity.csv"), comment="#").set_index("item_id")
         self.assertEqual(t.index[t.flag_differs_between_settings].tolist(), ["F-01"])
+
+
+class TestReasonWithoutABaseline(unittest.TestCase):
+    def test_large_groups_of_one_day_that_disagree_are_not_called_too_small(self):
+        """Known issue 363: the reason said "n < 3 usable acquisitions" of two groups with four references each."""
+        key, n = ("P", "HyD", "500-550", "920 nm", "20x"), lifetime.MIN_N_BASELINE
+
+        def reason(size, agree):
+            a, b = ("id a", pd.DataFrame(dict(tau=[1.0] * size))), ("id b", pd.DataFrame(dict(tau=[1.6] * size)))
+            entry = dict(sub={("d1", "a"): a, ("d1", "b"): b}, subr={("d1", "a"): a, ("d1", "b"): b}, date={"d1": ("all", pd.concat([a[1], b[1]]))},
+                         pooled=None, pooled_allowed=False, date_cfg_agree={"d1": agree}, one_cfg=set())
+            return lifetime.choose_baselines({key: entry}, *key, "d1", "c")
+        found, why = reason(n + 1, False)
+        self.assertEqual(found, [])
+        self.assertIn("disagree with each other, or could not be tested", why)
+        self.assertTrue(why.startswith("no matched baseline"))
+        self.assertIn(f"n < {n} usable", reason(n - 1, False)[1])
+        self.assertEqual(len(reason(n + 1, True)[0]), 1)
 
 
 class TestL3L4L5ShiftAndReference(unittest.TestCase):

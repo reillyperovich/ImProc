@@ -33,6 +33,9 @@ catalog:
   #                refused as above when the file stores none and only the magnification contradicts the pixel size
   #   pixel_size   the pixel size of the header key is used, as before 1.1.0 (you state that the key holds)
   on_calibration_mismatch: refuse
+  # The same choice for single files: {path below the source folder, as in the column relpath of micrographs.csv, or a pattern: value}.
+  # The first pattern that fits counts. For example {"session 2/crop_*.tif": pixel_size}. Read the label in each of these pictures first.
+  on_calibration_mismatch_of: {}
 
 databar:
   method: auto                                  # auto = detect burned-in bars (WORKFLOW.md); none = do not detect

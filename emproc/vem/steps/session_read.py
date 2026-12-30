@@ -19,9 +19,10 @@ Checks (written to reader_validation_<tag>.csv; kind = "hard", "control" or "not
     hard     structural facts that must hold or the decoding is wrong: the record walk ends at
              the last byte of the file; number of records == sum of _dataRecordCount in the XML;
              every array object has record length == <size> * item size; every channel record
-             has nx*ny*nz bytes; every ROI / multi-ROI passes the run-table checks of
+             has the bytes of nx*ny*nz voxels; every ROI / multi-ROI passes the run-table checks of
              emproc.vem.caifz (for multi-ROIs these include: live runs sum to the XML attribute
-             TotalLabelSize). Any failed hard check makes the step return 1.
+             TotalLabelSize); since 1.5 the label of every run is the one of the lists that the file keeps for
+             each label. Any failed hard check makes the step return 1.
              If the record walk itself fails (for example on a truncated file) that is recorded
              as a failed hard check, the tables are still written, and the step returns 1.
     control  evidence for the voxel layout (x fastest, then y, then z), each with a deliberately
@@ -29,8 +30,15 @@ Checks (written to reader_validation_<tag>.csv; kind = "hard", "control" or "not
                channel:   correlation between neighbouring voxels along y collapses when swapped;
                ROI:       mean image grey level inside minus outside the ROI;
                multi-ROI: fraction of image variance explained by the labels (eta squared).
+             And, where the session stores volumes measured for the labels of a multi-ROI (since 1.5): each must be the
+             number of decoded voxels times the voxel volume. This tests the voxel size and the labels. It fails when all volumes
+             differ by one factor. When single labels differ it is not applicable, with a WARNING: they were edited after the
+             measurement, or are read wrongly.
              Controls are reported with a heuristic verdict (assumed layout at least 3x stronger
              than the swapped one, or correlation at least 0.2 higher). They need nx != ny.
+             A control fails when the swapped layout fits better. It decides nothing, and is written as not
+             applicable, when the assumed one fits better but not clearly (since 1.4.1), and when the swapped one is
+             better by no more than chance: image nearly as high as wide, region without contrast, plain noise (since 1.5).
              What a failed control does is set by session_read.controls:
                enforce (default since 1.2.0)  the step returns 1 after the tables are written;
                report                          the control is written and counted, and the return
@@ -63,9 +71,11 @@ Inputs (configuration)
 Outputs (<work_dir>/session_read/)
     session_objects_<tag>.csv     one row per channel, ROI and multi-ROI label: cls, title, guid,
                                   nx, ny, nz, spacing_x/y/z_nm, representable, label, name, runs,
-                                  voxels, z_first, z_last (0-based slices)
+                                  voxels, z_first, z_last (0-based slices); a label with a name and without
+                                  voxels has a row with 0 voxels (since 1.5)
     reader_validation_<tag>.csv   check, kind, value, expected, passed, note
-    export_<tag>/                 only with export_titles: one TIFF per object + export_manifest.csv
+    export_<tag>/                 only with export_titles: one TIFF per object + export_manifest.csv;
+                                  TIFFs of an earlier run go to its _superseded/ (since 1.5)
 How to run
     python -m emproc.vem --config <yaml> --steps session-read
     python -m emproc.vem --config <yaml> --steps session-read --session <other.ORSSession> --tag other
@@ -85,12 +95,19 @@ import numpy as np
 import pandas as pd
 
 from emproc import readback
+from emproc.outputs import move_aside
 from emproc.vem import caifz
 from improc import provenance as _prov   # embedding outcome of exported TIFFs (docs/PROVENANCE.md)
 
 ARRAY_ITEM_BYTES = {"CxvArrayDouble": 8, "CxvArrayUnsignedLong": 4, "CxvArrayFloat": 4, "CxvArrayBool": 1}
 OBJECT_COLUMNS = ["cls", "title", "guid", "nx", "ny", "nz", "spacing_x_nm", "spacing_y_nm", "spacing_z_nm",
                   "representable", "label", "name", "runs", "voxels", "z_first", "z_last"]
+# When a layout control decides nothing (see `control` in run). A wrong order is far beyond these limits: a neighbour correlation of 0.5 to 1
+# against about 0, a region of several tenths of the standard deviation against about 0.
+CHANCE_SD = 4.0                # standard errors (1 / sqrt(pixels)) that the correlation of plain noise stays within
+ALIKE_CORRELATION = 0.02       # correlations of both orders that are so near say nothing
+CHANCE_CONTRAST = 0.05         # inside minus outside, as a share of the standard deviation of the image; its square for the explained variance
+ALIKE = 0.10                   # relative, for the two controls with labels
 CHECK_COLUMNS = ["check", "kind", "value", "expected", "passed", "note"]
 EXPORT_KINDS = {caifz.CLASS_CHANNEL: "channel", caifz.CLASS_ROI: "roi", caifz.CLASS_MULTIROI: "multiroi"}
 
@@ -105,17 +122,52 @@ def ncorr(a: np.ndarray, b: np.ndarray) -> float:
     return float((a * b).sum() / den) if den > 0 else float("nan")
 
 
+def label_table(begin: np.ndarray, end: np.ndarray, label: np.ndarray) -> list[tuple[int, int, int, int, int]]:
+    """(label, runs, voxels, first voxel, last voxel) of every label, in the order of the numbers. The runs are sorted once; up to 1.4.2 all
+    of them were searched once per label, which took minutes for an image of some thousand labels."""
+    if not len(begin):
+        return []
+    order = np.argsort(label, kind="stable")
+    numbers, starts = np.unique(label[order], return_index=True)
+    b, e = begin[order], end[order]
+    return list(zip(*(a.tolist() for a in (numbers, np.diff(np.append(starts, len(b))), np.add.reduceat(e - b + 1, starts),
+                                           np.minimum.reduceat(b, starts), np.maximum.reduceat(e, starts)))))
+
+
 def eta_squared(image: np.ndarray, labels: np.ndarray) -> float:
     """Fraction of the image variance explained by a label image (0 = none, 1 = all)."""
-    lab = labels.ravel()
-    val = image.ravel()
-    n = np.bincount(lab)
-    s = np.bincount(lab, weights=val)
+    top = int(labels.max()) + 1
+    n, s = np.zeros(top, dtype=np.int64), np.zeros(top)
+    for lab, val in zip(labels, image):                  # slice by slice since 1.5: the whole image in 64 bits took 8 bytes per voxel, twice
+        n += np.bincount(lab.ravel(), minlength=top)
+        s += np.bincount(lab.ravel(), weights=val.ravel(), minlength=top)
     keep = n > 0
     grand = s.sum() / n.sum()
     between = float((n[keep] * (s[keep] / n[keep] - grand) ** 2).sum())
-    total = float(((val.astype(np.float64) - grand) ** 2).sum())
+    total = sum(float(((val.astype(np.float64) - grand) ** 2).sum()) for val in image)
     return between / total if total > 0 else float("nan")
+
+
+def contrast(image: np.ndarray, begin: np.ndarray, end: np.ndarray, swapped: bool) -> tuple[float, float] | None:
+    """(mean grey value inside minus outside of a region, standard deviation of its middle slice), over the slices that the region reaches.
+    swapped: its runs are laid out as if x and y were exchanged. None when nothing is inside or nothing outside. Works in the box around the
+    region, slice by slice (since 1.5; before, several copies of the whole image were held)."""
+    nz, ny, nx = image.shape
+    box, (z0, y0, x0) = caifz.runs_in_box(begin, end, (ny, nx, nz) if swapped else (nx, ny, nz))
+    if swapped:
+        box, y0, x0 = box.transpose(0, 2, 1), x0, y0
+    slices = [z for z in range(len(box)) if box[z].any()]
+    inside = total = 0.0
+    n_in = 0
+    for z in slices:
+        whole = image[z0 + z]
+        inside += float(whole[y0:y0 + box.shape[1], x0:x0 + box.shape[2]][box[z]].sum(dtype=np.float64))
+        total += float(whole.sum(dtype=np.float64))
+        n_in += int(np.count_nonzero(box[z]))
+    n_out = len(slices) * ny * nx - n_in
+    if not n_in or not n_out:                            # no difference, and no failure (since 1.4.1)
+        return None
+    return inside / n_in - (total - inside) / n_out, float(image[z0 + slices[len(slices) // 2]].std())
 
 
 def load_macro(cfg):
@@ -150,7 +202,7 @@ def readback_error(path, arr: np.ndarray) -> str:
         try:
             n = 0
             for n, plane in enumerate(planes(), start=1):
-                if n > len(arr) or plane.dtype != arr.dtype or not np.array_equal(plane, arr[n - 1]):
+                if n > len(arr) or plane.dtype != arr.dtype or not np.array_equal(plane, arr[n - 1], equal_nan=arr.dtype.kind == "f"):
                     return f"slice {n - 1} read back with {name} is not the slice that was written"
             if n != len(arr):
                 return f"{name} reads {n} slices, {len(arr)} were written"
@@ -159,19 +211,41 @@ def readback_error(path, arr: np.ndarray) -> str:
     return ""
 
 
+def set_aside_earlier(exp: Path, written: set) -> list[str]:
+    """Move the TIFFs of the export folder that this run did not write to its _superseded/ (known issue 329): they are of another choice of
+    objects or of an earlier state of the session, and their voxel size may be another one. Returns those that could not be moved."""
+    moved, held = [], []
+    for p in sorted(exp.glob("*.tif")):
+        if p.name in written:
+            continue
+        try:
+            move_aside(p)
+            moved.append(p.name)
+        except OSError as err:                       # open in another program
+            held.append(p.name)
+            print(f"FAILED: {p} is of an earlier run and could not be moved away ({type(err).__name__}): do not use it")
+    if moved:
+        print(f"WARNING: {len(moved)} TIFF(s) in {exp} are of an earlier run and were not made again: they are now in its folder _superseded/: "
+              + ", ".join(moved[:10]) + (f" and {len(moved) - 10} more" if len(moved) > 10 else ""))
+    return held
+
+
 def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[list, list, list]:
     """Write the chosen objects as TIFF + manifest in the layout of the Dragonfly export macro, and read every file back with
     two readers (since 1.4.1). Returns (titles that no object has, what was wrong with a file, files read back with tifffile only)."""
     mod = load_macro(cfg)
     exp = Path(export_dir)
     exp.mkdir(parents=True, exist_ok=True)
-    man, damaged, once = [], [], []
-    for i, o in enumerate(o for o in objs if o["cls"] in EXPORT_KINDS and o["title"] in titles):
+    man, damaged, once, written = [], [], [], set()
+
+    def export(i, o, row):
+        """One object: its row of the manifest is filled in, its file written and read back."""
         nx, ny, nz = o["geom"]["n"]
         kind = EXPORT_KINDS[o["cls"]]
-        row = dict.fromkeys(mod.MANIFEST_COLUMNS, "")
         if kind == "channel":
             arr = caifz.read_caifz_channel(session, records, o)
+            row.update(dragonfly_data_type=o["obj"].findtext("DataType"), value_slope=o["obj"].findtext("ValueSlope"),
+                       value_offset=o["obj"].findtext("ValueOffset"))      # not applied to the voxels
         elif kind == "roi":
             arr = caifz.runs_to_volume(*caifz.read_caifz_roi_runs(session, records, o), 1, (nz, ny, nx))
         else:
@@ -188,11 +262,11 @@ def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[lis
                    nonzero_voxels_in_array=int(np.count_nonzero(arr)))
         row["file_bytes"] = mod.write_tiff(str(exp / name), arr, sp, dict(kind=kind, title=o["title"], guid=o["guid"]),
                                            kind != "channel")
+        written.add(name)
         # The export layout keeps a JSON ImageDescription (that of the export macro), which cannot carry the ImProc
         # record safely: embed_tiff leaves the file unchanged and logs the skip, which the run manifest shows in its
         # `embedded` field (docs/PROVENANCE.md). The file is covered by the manifest.
         _prov.embed_tiff(exp / name, "vem", "session-read")
-        man.append(row)
         wrong = readback_error(exp / name, arr)
         if wrong:
             row.update(status="ERROR", error=wrong)
@@ -200,9 +274,23 @@ def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[lis
             print(f"FAILED: {kind} '{o['title']}' -> {exp / name}: {wrong}")
         else:
             why = readback.not_read(arr.dtype)
-            once += [f"{name}: {why}"] if why else []
+            once.extend([f"{name}: {why}"] if why else [])
             print(f"exported {kind} '{o['title']}' -> {exp / name} (read back with tifffile"
                   + (f": identical; {why})" if why else " and Pillow: identical)"))
+
+    for i, o in enumerate(o for o in objs if o["cls"] in EXPORT_KINDS and o["title"] in titles):
+        row = dict.fromkeys(mod.MANIFEST_COLUMNS, "")
+        row.update(kind=EXPORT_KINDS[o["cls"]], index=i, title=o["title"], guid=o["guid"] + o["cls"], class_name=o["cls"])
+        man.append(row)
+        try:
+            export(i, o, row)
+        except Exception as err:            # a file that is open in another program: up to 1.4.1 the export stopped here, and the manifest
+            why = f"{type(err).__name__}: {err}"        # and the other files stayed those of the run before (known issue 306)
+            row.update(status="ERROR", error=why)
+            damaged.append(f"{row['output_file'] or o['title']}: {why}")
+            print(f"FAILED: {row['kind']} '{o['title']}': not exported: {why}")
+    held = set_aside_earlier(exp, written)
+    damaged.extend(f"{name}: of an earlier run, and could not be moved away" for name in held)
     with open(exp / mod.MANIFEST_NAME, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=mod.MANIFEST_COLUMNS)
         w.writeheader()
@@ -230,15 +318,18 @@ def run(cfg) -> int:
         checks.append(dict(check=name, kind=kind, value=value, expected=expected, passed=bool(passed), note=note))
         print(f"  [{'ok ' if passed else 'FAIL'}] ({kind}) {name}: {value} (expected {expected}) {note}")
 
-    def control(name, assumed, swapped, text, expected, passed, note=""):
+    def control(name, assumed, swapped, text, expected, passed, note="", chance=0.0, alike=0.0):
         """A layout control: it fails when the swapped order fits better than the assumed one. An assumed order that fits
         better, but by less than expected, decides nothing and is no failure (since 1.4.1): a region in the middle of the
-        volume lies partly on itself after x and y are exchanged, so its swapped value is not near zero."""
-        if passed or abs(swapped) > abs(assumed):
+        volume lies partly on itself after x and y are exchanged, so its swapped value is not near zero. Nor does a swapped order decide
+        that fits better by no more than `alike` (an image nearly as high as wide) or that is itself within `chance`, what noise alone
+        gives (since 1.5): which of the two is larger is then a matter of luck."""
+        if passed or abs(swapped) > max(chance, abs(assumed) + alike):
             check(name, "control", text.format(assumed, swapped), expected, passed, note)
         else:
             check(name, "not applicable", text.format(assumed, swapped), "n/a", True,
-                  f"{note + ': ' if note else ''}not decisive ({expected} was asked for), and the swapped order does not fit better")
+                  f"{note + ': ' if note else ''}not decisive ({expected} was asked for), and the swapped order does not fit better"
+                  + ("" if abs(swapped) <= abs(assumed) else f" by more than chance (up to {max(chance, abs(assumed) + alike):.3g})"))
 
     def write_tables() -> int:
         pd.DataFrame(rows, columns=OBJECT_COLUMNS).assign(**cfg.session_columns).to_csv(out_dir / f"session_objects_{tag}.csv", index=False)
@@ -259,9 +350,18 @@ def run(cfg) -> int:
             return 1
         return 1 if failed_controls and controls_mode == "enforce" else 0
 
+    def stopped() -> int:
+        """The tables of a session whose objects cannot be read: a row says that nothing after the last check was tested."""
+        check("all checks after this one", "not applicable", "not made", "n/a", True,
+              "the records could not be assigned to objects: no image, region or label image was decoded or tested")
+        return write_tables()
+
     # ------------------------------------------------------------------ container
     t0 = time.time()
     idx = caifz.read_caifz_index(session)
+    if caifz.damaged_index(session, idx):                 # since 1.5
+        print(f"WARNING: {caifz.damaged_index(session, idx)}")
+        check("the index is whole text", "not applicable", idx["bad_text"], "n/a", True, "byte sequences that are no UTF-8: probably a damaged copy")
     root = caifz.parse_caifz_xml(idx["xml"])
     print(f"session: {session}\nformat version {idx['version']}, application {root.attrib.get('Version')}, "
           f"saved {root.attrib.get('SaveDate')}, {idx['file_bytes'] / 2**30:.2f} GiB")
@@ -269,16 +369,30 @@ def run(cfg) -> int:
         records = caifz.index_caifz_records(session)     # raises if the walk does not end at the last byte
     except (ValueError, EOFError) as err:
         check("record walk ends at end of file", "hard", type(err).__name__, idx["file_bytes"], False, str(err)[:200])
-        return write_tables()
-    declared = sum(int(v) for v in re.findall(r'_dataRecordCount="(\d+)"', idx["xml"]))
+        return stopped()
+    older = idx["version"] in caifz.OLDER_CONTAINERS.values()
+    if older:                                            # the XML gives the place of each record (since 1.5)
+        try:
+            declared, reason = len(caifz.record_slots_by_offset(root, records)), ""
+        except ValueError as err:
+            declared, reason = "another set", str(err)[:300]
+    else:
+        declared, reason = sum(int(v) for v in re.findall(r'_dataRecordCount="(\d+)"', idx["xml"])), ""
     print(f"indexed {len(records)} records in {time.time() - t0:.1f} s")
-    check("record walk ends at end of file", "hard", records[-1]["end"] if records else 0, idx["file_bytes"],
-          (records[-1]["end"] if records else 0) == idx["file_bytes"])
-    check("records == sum of _dataRecordCount", "hard", len(records), declared, len(records) == declared)
+    end = records[-1]["end"] if records else 0
+    check(f"record walk ends at {'the index' if older else 'end of file'}", "hard", end, idx["records"][1], end == idx["records"][1])
+    check("records == records whose place the index gives" if older else "records == sum of _dataRecordCount", "hard", len(records),
+          declared, len(records) == declared, reason)
     if len(records) != declared:
-        return write_tables()                            # records cannot be assigned to objects
+        return stopped()                                 # records cannot be assigned to objects
     objs = caifz.caifz_objects(root, records)
     print("\n".join(caifz.voxel_size_lines([o for o in objs if o["cls"] in EXPORT_KINDS]) + caifz.large_grid_lines(objs)))
+    for note in caifz.unequal_sizes(objs):
+        print(f"WARNING: {note}")
+        check("objects of one grid have one voxel size", "not applicable", "different sizes", "n/a", True, note)
+    for note in caifz.intensity_scales(objs):            # since 1.5
+        print(f"WARNING: {note}")
+        check("images without an intensity scale of their own", "not applicable", "slope or offset", "n/a", True, note)
     # An object whose voxel grid cannot be used is left out, and a failed check unless it is a hidden undo buffer; the others
     # are read (since 1.4.1).
     bad = [caifz.geometry_error(o) for o in objs if caifz.geometry_error(o) and not caifz.is_undo_buffer(o)]
@@ -318,7 +432,7 @@ def run(cfg) -> int:
             # a constant slice has no defined correlation: the control cannot be applied, which is
             # neither a pass nor a failure
             check(f"channel '{o['title']}' y-neighbour correlation vs swapped layout", "not applicable",
-                  "undefined", "n/a", True, f"slice {nz // 2}: min {int(s.min())}, max {int(s.max())}")
+                  "undefined", "n/a", True, f"slice {nz // 2}: min {s.min():.6g}, max {s.max():.6g}")
         elif nx == ny:
             check(f"channel '{o['title']}' y-neighbour correlation vs swapped layout", "not applicable", "nx == ny", "n/a", True,
                   "the layout was not tested on this image: with as many columns as rows this control cannot tell x and y apart")
@@ -326,7 +440,7 @@ def run(cfg) -> int:
             alt = img.reshape(nz, nx, ny)[nz // 2]     # control: x and y swapped
             c_slow = ncorr(alt[1:], alt[:-1])
             control(f"channel '{o['title']}' y-neighbour correlation vs swapped layout", cy, c_slow, "{:.3f} vs {:.3f}",
-                    "assumed >= swapped + 0.2", cy >= c_slow + 0.2, note)
+                    "assumed >= swapped + 0.2", cy >= c_slow + 0.2, note, chance=CHANCE_SD / np.sqrt(s.size), alike=ALIKE_CORRELATION)
         if nz > 1 and (nx, ny, nz) not in images:
             images[(nx, ny, nz)] = img
 
@@ -335,7 +449,7 @@ def run(cfg) -> int:
     rois = [o for o in objs if o["cls"] == caifz.CLASS_ROI]
     multis = [o for o in objs if o["cls"] == caifz.CLASS_MULTIROI]
     roi_fail, multi_fail, n_empty = [], [], 0
-    roi_sizes = []
+    roi_sizes, measured, listed, no_lists = [], [], [], []
     for o in rois + multis:
         nx, ny, nz = o["geom"]["n"]
         sl = nx * ny
@@ -356,16 +470,45 @@ def run(cfg) -> int:
                 if b.size == 0:
                     n_empty += 1
                     rows.append(dict(base, label=None, name="(empty)", runs=0, voxels=0, z_first=None, z_last=None))
-                for v in np.unique(lab):
-                    m = lab == v
-                    rows.append(dict(base, label=int(v), name=names.get(int(v)), runs=int(m.sum()), voxels=int(ln[m].sum()),
-                                     z_first=int(b[m].min() // sl), z_last=int(e[m].max() // sl)))
+                elif (second := caifz.label_lists(session, records, o, b, lab)) is None:
+                    no_lists.append(o["title"])
+                else:
+                    listed.append((o["title"], b.size, *second))
+                stored = caifz.stored_label_volumes(session, records, o) if b.size and not caifz.is_undo_buffer(o) else None
+                if stored is not None:
+                    measured.append((o["title"], *caifz.compare_label_volumes(stored, caifz.voxels_per_label(lab, ln, stored),
+                                                                              o["geom"]["spacing_nm"])))
+                for v, runs, voxels, first, last in label_table(b, e, lab):
+                    rows.append(dict(base, label=v, name=names.get(v), runs=runs, voxels=voxels, z_first=first // sl, z_last=last // sl))
+                for v in sorted(set(names) - set(np.unique(lab).tolist())):       # a class that nobody has painted (known issue 389)
+                    rows.append(dict(base, label=v, name=names[v], runs=0, voxels=0, z_first=None, z_last=None))
         except Exception as err:
             (roi_fail if o["cls"] == caifz.CLASS_ROI else multi_fail).append(f"{o['title']}: {type(err).__name__}: {err}")
     print(f"decoded {len(rois)} ROIs and {len(multis)} multi-ROIs in {time.time() - t0:.1f} s")
     check("ROIs passing the run-table checks", "hard", len(rois) - len(roi_fail), len(rois), not roi_fail, "; ".join(roi_fail)[:200])
     check("multi-ROIs passing the tree / TotalLabelSize checks", "hard", len(multis) - len(multi_fail), len(multis),
           not multi_fail, (f"{n_empty} empty; " if n_empty else "") + "; ".join(multi_fail)[:200])
+
+    # The label of each run, against the list of runs that the session keeps for each label (since 1.5)
+    if listed:
+        wrong = [f"{title}: {what}" for title, _n, _good, what in listed if what]
+        check("labels of the runs against the list of runs of each label", "hard", f"{sum(x[2] for x in listed)} of {sum(x[1] for x in listed)} runs",
+              "all runs", not wrong, f"{len(listed)} multi-ROIs" + (": " + "; ".join(wrong)[:300] if wrong else ""))
+    if no_lists:
+        check("labels of the runs against the list of runs of each label" + (" (others)" if listed else ""), "not applicable", "not made", "n/a", True,
+              f"{len(no_lists)} multi-ROI(s) without such lists: {', '.join(map(repr, no_lists[:5]))}")
+
+    # ------------------------------------------------------------------ volumes of the labels that the session stores
+    for title, verdict, equal, n, factor in measured:
+        name, value = f"multi-ROI '{title}' volumes of its labels as the session stores them", f"{equal} of {n} labels"
+        if verdict == "changed":
+            check(name, "not applicable", value, "n/a", True, "the others differ, and not by one factor: the labels were changed after they had been "
+                  "measured, or they are read wrongly")
+            print(f"WARNING: the volumes that the session stores for multi-ROI '{title}' are those of the decoded voxels for {equal} of {n} labels only")
+        else:
+            check(name, "control", value, f"{n} of {n} labels", verdict == "equal", "voxels x voxel volume" if verdict == "equal" else
+                  f"the stored volumes are {factor:.6g} times those of the decoded voxels: the voxel size was another one when they were measured, "
+                  "or it is read wrongly")
 
     # ------------------------------------------------------------------ label layout controls
     wanted, tried = n_controls, 0
@@ -377,25 +520,21 @@ def run(cfg) -> int:
         if img is None or nx == ny or caifz.is_undo_buffer(o):
             continue
         b, e = caifz.read_caifz_roi_runs(session, records, o)
-        diffs = []
-        for shape, back in (((nz, ny, nx), None), ((nz, nx, ny), (0, 2, 1))):
-            m = caifz.runs_to_volume(b, e, 1, shape).astype(bool)
-            m = m if back is None else m.transpose(back)
-            zs = np.nonzero(m.reshape(nz, -1).any(axis=1))[0]
-            sub, ms = img[zs], m[zs]
-            if not ms.any() or ms.all():               # nothing inside or outside: no difference, and no failure (since 1.4.1)
-                break
-            diffs.append(float(sub[ms].mean()) - float(sub[~ms].mean()))
-        if len(diffs) < 2:
+        both = [contrast(img, b, e, swapped) for swapped in (False, True)]
+        if None in both:
             check(f"ROI '{o['title']}' grey level inside minus outside, assumed vs swapped", "not applicable", "undefined", "n/a",
                   True, f"{vox} voxels: the ROI is empty or fills its slices, so there is no inside or no outside")
             continue
+        diffs, spread = [d for d, _spread in both], both[1][1]
         n_controls -= 1
         tried += 1
         control(f"ROI '{o['title']}' grey level inside minus outside, assumed vs swapped", *diffs, "{:+.2f} vs {:+.2f}",
-                "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0, f"{vox} voxels")
+                "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0, f"{vox} voxels",
+                chance=CHANCE_CONTRAST * spread, alike=ALIKE * abs(diffs[0]))
     square = "an image with as many columns as rows cannot tell x and y apart"
-    if wanted > 0 and not tried:
+    if wanted <= 0:
+        check("ROIs: grey level inside minus outside, assumed vs swapped", "not applicable", "not made", "n/a", True, "session_read.label_controls is 0")
+    elif not tried:
         check("ROIs: grey level inside minus outside, assumed vs swapped", "not applicable", "not made", "n/a", True,
               f"no ROI on the grid of an image channel with nx != ny ({square})")
     full = [o for o in multis if int(o["obj"].attrib["TotalLabelSize"]) == int(np.prod(o["geom"]["n"]))
@@ -409,7 +548,7 @@ def run(cfg) -> int:
         eta = [eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, ny, nx))),
                eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, nx, ny)).transpose(0, 2, 1))]
         control(f"multi-ROI '{o['title']}' image variance explained by labels, assumed vs swapped", *eta, "{:.4f} vs {:.4f}",
-                "assumed >= 3 x swapped", eta[0] >= 3 * eta[1])
+                "assumed >= 3 x swapped", eta[0] >= 3 * eta[1], chance=CHANCE_CONTRAST ** 2, alike=ALIKE * eta[0])
     else:
         check("multi-ROIs: image variance explained by labels, assumed vs swapped", "not applicable", "not made", "n/a", True,
               f"no multi-ROI that labels every voxel of an image channel with nx != ny ({square})")
@@ -419,6 +558,9 @@ def run(cfg) -> int:
 
     # ------------------------------------------------------------------ optional local export
     titles = cfg.get("session_read", "export_titles", [])
+    if not titles and any((out_dir / f"export_{tag}").glob("*.tif")):
+        print(f"WARNING: the folder export_{tag} is of an earlier run: this one exports nothing (session_read.export_titles is not set), and it was "
+              "not checked whether the TIFFs still belong to the session")
     if titles:
         missing, damaged, once = export_objects(cfg, session, records, objs, out_dir / f"export_{tag}", titles)
         n = len(set(titles))                       # a mistyped title was printed only up to 1.4.0, and the step ended ok

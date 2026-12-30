@@ -161,6 +161,25 @@ class TestTypedWords(Base):
                 self.assertIn("'IT-04 ', write 'IT-04'", txt)
             Path(self.qc, table).write_bytes(before)
 
+    def test_a_score_of_an_item_that_is_not_in_table_04_is_not_lost(self):
+        """KNOWN_ISSUES 476: ids 001, 002 that a spreadsheet saved as 1, 2 in the table of scores: the scores were dropped without a word."""
+        for name in (schema.T04, schema.T03, V1, V1.replace("review_", "review_round2_"), "01_sheet_catalogue_reconciliation.csv", *(f"intensity/{n}" for n in ("per_image_channel_metrics.csv", "per_image_channel_ratios.csv", "per_image_mask.csv"))):
+            t = self.table(name, keep_default_na=False)
+            for c in ("item_id", "control_items"):
+                if c in t:
+                    t[c] = t[c].str.replace("IT-0", "00")
+            t.to_csv(os.path.join(self.qc, name), index=False)
+        shutil.rmtree(os.path.join(self.qc, "intensity", "_cache"))
+        self.steps("intensity-metrics", "intensity-flags", "intensity-report", "validate", "consolidate")
+        self.assertEqual(self.table("treatment_flags.csv").set_index("item_id").visual_score["004"], "S")
+        t = self.table(V1)
+        t["item_id"] = t.item_id.str.lstrip("0")
+        t.to_csv(os.path.join(self.qc, V1), index=False)
+        for step in ("validate", "consolidate"):
+            self.assertIn(f"{len(t)} score(s) of an item that is not in {schema.T04}, so the score would be lost: 1 (row 2)", self.steps(step, rc=1))
+        t.assign(item_id=[None, *("00" + t.item_id[1:])]).to_csv(os.path.join(self.qc, V1), index=False)
+        self.assertIn("1 score(s) of an item that is not in 04_control_assignment.csv, so the score would be lost: (empty) (row 2)", self.steps("consolidate", rc=1))
+
     def test_a_word_of_the_configuration_in_another_case_is_refused(self):
         self.cfg = qc_synth.write_config(self.d, flim=dict(reference_rules={"construct-A": dict(mode="none")}))
         self.cell(schema.T04, "IT-04", "ch_family", "LasX")
@@ -335,6 +354,71 @@ class TestChecksThatFailed(Base):
         p = Path(self.qc, "intensity", "qa_checks.json")           # a record of 1.4.0 does not name the tables
         p.write_text(json.dumps({k: v for k, v in json.loads(p.read_text(encoding="utf8")).items() if k != "checked_tables"}), encoding="utf8")
         self.assertIn("does not say which tables were checked", self.steps("consolidate"))
+
+    def test_flags_of_a_table_04_that_was_changed_are_refused(self):
+        """KNOWN_ISSUES 477: a reference marked as not assessable after intensity-flags still set the threshold, beside a table that excluded it."""
+        self.steps("intensity-flags", "intensity-report", *self.LATER)
+        self.cell(schema.T04, "IT-05", "treatment", "construct-B")          # a name decides no flag: consolidate takes the one of now
+        t = self.table(schema.T04)
+        t.assign(expected_channels=pd.to_numeric(t.expected_channels).astype(float), remark="").to_csv(os.path.join(self.qc, schema.T04), index=False)      # 0 and 0.0
+        self.steps("consolidate")
+        self.assertEqual(self.table("treatment_flags.csv").set_index("item_id").treatment["IT-05"], "construct-B")
+        tables = {n: Path(self.qc, n).read_bytes() for n in (schema.T03, schema.T04)}
+        for name, item, column, value, said in ((schema.T04, "IT-03", "assessability", "not assessable: wrong tissue", "IT-03 in table 04, assessability: 'assessable' then, 'not assessable: wrong tissue' now"),
+                                                (schema.T04, "IT-04", "control_items", "IT-01;IT-02", "IT-04 in table 04, control_items: 'IT-01;IT-02;IT-03' then, 'IT-01;IT-02' now"),
+                                                (schema.T03, "IT-04", "exposure_s", 0.7, "IT-04 channel 0 in table 03, exposure_s: "),
+                                                (schema.T04, "IT-05", "item_id", "IT-99", "IT-05 in table 04: gone; IT-99 in table 04: new")):
+            self.cell(name, item, column, value)
+            for step in self.LATER if column == "assessability" else self.LATER[1:2]:
+                txt = self.steps(step, rc=1)
+                self.assertIn("that decide the flags were changed after intensity-flags made them: ", txt)
+                self.assertIn(said, txt)
+            for n, b in tables.items():
+                Path(self.qc, n).write_bytes(b)
+        self.cell(schema.T04, "IT-03", "assessability", "not assessable: wrong tissue")
+        self.steps("intensity-flags", "intensity-report", "consolidate")
+        self.assertEqual(self.flags().control_items_used["IT-04"], "IT-01;IT-02")
+        os.remove(os.path.join(self.qc, "intensity", "inputs_of_flags.csv"))                                     # flags of an earlier version
+        self.assertIn("so it is not known whether tables 03 and 04 were changed after intensity-flags", self.steps("consolidate"))
+
+    def test_a_table_saved_by_a_spreadsheet_is_the_same_table(self):
+        """KNOWN_ISSUES 477: FALSE for False and fewer digits are no change; a changed origin of a reference without lifetimes is one."""
+        from lmproc.qc import guards
+        d = tempfile.mkdtemp(prefix="lmproc_qc_cells_")
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        def write(false="False", exposure="0.0333333333333333", parents=("", "", "X1", "X2"), more=()):
+            rows = [dict(item_id=i, flim=f, flim_no_stored_decay=false, parent_item=p, unit_role="crop" if p else "independent observation",
+                         reference_class="autofluorescence", assessability="assessable") for i, f, p in zip(("X1", "X2", "R1", "R2"), "nnyy", parents)]
+            pd.DataFrame(rows + [dict(item_id=i, flim="n") for i in more]).to_csv(os.path.join(d, schema.T04), index=False)
+            pd.DataFrame([dict(item_id=i, channel=0, exposure_s=exposure, em_class="green") for i in ("X1", "X2", "R1", "R2")]).to_csv(os.path.join(d, schema.T03), index=False)
+        write()
+        for step in guards.DECIDE:
+            guards.write_inputs_of_flags(d, step, d)
+            write("FALSE", "0.033333333", more=["X9"] if step == "flim-flags" else ())           # a new image that no FLIM image comes from
+            self.assertEqual(guards.flags_of_other_tables(d, step, d), (None, None))
+            write(exposure="0.034")
+            self.assertEqual("exposure_s: '0.0333333' then, '0.034' now" in str(guards.flags_of_other_tables(d, step, d)[0]), step == "intensity-flags")
+            write(parents=("", "X1", "X1", "X2"))                                                # R1 and R2 are of one acquisition now
+            self.assertIn("X2 in table 04, parent_item: '' then, 'X1' now", guards.flags_of_other_tables(d, step, d)[0])
+            write()
+
+    def test_documents_of_flags_that_consolidate_has_not_joined_are_refused(self):
+        """KNOWN_ISSUES 577: new intensity flags without a new consolidate gave documents with the old ones."""
+        self.steps("intensity-flags", "intensity-report", "consolidate")
+        self.steps("avg-thumbnails")
+        self.cell(schema.T04, "IT-05", "control_items", "IT-01;IT-02")
+        self.steps("intensity-flags", "intensity-report")
+        for step in ("avg-thumbnails", "avg-build", "avg-summary"):
+            self.assertIn("refused: intensity/intensity_flags.csv changed after consolidate joined them", self.steps(step, rc=1))
+        self.steps("consolidate", "avg-thumbnails")
+        os.remove(os.path.join(self.qc, "inputs_of_consolidate.csv"))              # consolidated by an earlier version
+        self.steps("avg-thumbnails")
+
+    def test_a_date_in_the_form_of_a_spreadsheet_is_named(self):
+        """KNOWN_ISSUES 578: the / of 1/1/2000 made a folder of the name of a document."""
+        self.assertNotIn("acq_date is not written as YYYY-MM-DD", self.steps("validate"))
+        self.cell(schema.T04, "IT-05", "acq_date", "1/1/2000")
+        self.assertIn("acq_date is not written as YYYY-MM-DD for 1 item(s) (a spreadsheet can write dates in another form): IT-05: 1/1/2000", self.steps("validate"))
 
     def test_missing_and_repeated_rows_are_found(self):
         self.steps("intensity-flags", "intensity-report")

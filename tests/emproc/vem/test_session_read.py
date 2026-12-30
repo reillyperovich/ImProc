@@ -66,7 +66,7 @@ class GoodSessionTests(unittest.TestCase):
         self.assertEqual(self.code, 0)
         hard = self.checks[self.checks.kind == "hard"]
         control = self.checks[self.checks.kind == "control"]
-        self.assertEqual(len(hard), 6)
+        self.assertEqual(len(hard), 7)
         self.assertTrue(hard.passed.all(), hard[~hard.passed].to_string())
         # channel layout, two ROI grey-level controls, one multi-ROI variance control
         self.assertEqual(len(control), 4)

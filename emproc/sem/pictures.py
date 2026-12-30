@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+emproc.sem.pictures -- the grey values of one source image: TIFF, JPEG or BMP.
+
+Purpose
+    The Hitachi software saves a micrograph as TIFF, JPEG or BMP, with the same text file beside it. Up to 1.4.1 only TIFF was read. The
+    kind is taken from the first bytes of the file, never from its name.
+      * TIFF: first page, with tifffile.
+      * JPEG and BMP: with Pillow. A JPEG that is cut short is an error. A JPEG is stored with loss, so its grey values are close to, but not,
+        those of the detector; a BMP holds them exactly.
+      * Colour (three or four channels, or a BMP with a colour table): taken as grey only when red, green and blue are equal in EVERY pixel;
+        then no value changes. One coloured pixel (an annotation, a false-colour picture) refuses the image: grey values made from colours
+        would be numbers that no detector gave. A fourth channel must be the same everywhere (opaque).
+Inputs
+    path of an image file (opened read-only)
+Outputs
+    kind(path) -> "TIFF", "JPEG", "BMP" or ""
+    read(path, notes=None) -> 2-D array (or what a TIFF holds, when it is neither 2-D nor colour: the caller refuses it); texts for
+    catalog/reader_notes.csv are appended to `notes`
+Parameters
+    MAX_PIXELS   largest image that Pillow is asked to decode (its own limit is a guard against files made to fill the memory)
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+from __future__ import annotations
+
+import os
+
+import numpy as np
+
+MAX_PIXELS = 20_000 * 20_000
+ORIENTATION = 0x0112                                     # Exif tag: the picture is to be shown turned or mirrored
+
+
+def kind(path: str | os.PathLike) -> str:
+    """"TIFF", "JPEG" or "BMP" by the first bytes of the file, "" for anything else."""
+    with open(path, "rb") as fh:
+        head = fh.read(4)
+    if head[:4] in (b"II*\0", b"MM\0*", b"II+\0", b"MM\0+"):
+        return "TIFF"
+    if head[:3] == b"\xff\xd8\xff":
+        return "JPEG"
+    return "BMP" if head[:2] == b"BM" else ""
+
+
+def grey(frame: np.ndarray, notes: list | None = None) -> np.ndarray:
+    """The one channel of a colour image (rows, columns, 3 or 4) whose channels are equal in every pixel; ValueError otherwise."""
+    red, green, blue = frame[..., 0], frame[..., 1], frame[..., 2]
+    coloured = int(np.count_nonzero((red != green) | (green != blue)))
+    if coloured:
+        raise ValueError(f"a colour image: {coloured} of {red.size} pixels are not grey. Only micrographs with grey values are read; use the "
+                         "file as the microscope software wrote it, without coloured marks")
+    if frame.shape[2] == 4 and (frame[..., 3] != frame.flat[3]).any():
+        raise ValueError("an image with a transparency that differs between its pixels: only plain grey images are read")
+    if notes is not None:
+        notes.append("stored as a colour image whose red, green and blue are equal in every pixel: one of them is used, no value changes")
+    return np.ascontiguousarray(red)
+
+
+def _read_tiff(path, notes):
+    import tifffile
+
+    with tifffile.TiffFile(path) as tif:
+        page = tif.pages.first
+        frame = page.asarray()
+        if page.photometric != tifffile.PHOTOMETRIC.RGB or frame.ndim != 3:
+            return frame
+        if page.planarconfig == tifffile.PLANARCONFIG.SEPARATE:
+            frame = np.moveaxis(frame, 0, -1)
+        return grey(frame, notes) if frame.shape[2] in (3, 4) else frame
+
+
+def _read_with_pillow(path, what: str, notes):
+    try:
+        from PIL import Image
+    except ImportError:
+        raise ValueError(f"a {what} image is read with the package Pillow, which is not installed") from None
+
+    with open(path, "rb") as fh:
+        limit, Image.MAX_IMAGE_PIXELS = Image.MAX_IMAGE_PIXELS, None        # the size is checked here, before any pixel is decoded
+        try:
+            try:
+                im = Image.open(fh, formats=(what,))
+            except OSError:                         # with UnidentifiedImageError; its text names an object of Python
+                raise ValueError(f"the file begins as a {what} image but its header cannot be read: it is damaged") from None
+            if im.width * im.height > MAX_PIXELS:
+                raise ValueError(f"a {what} image of {im.width} x {im.height} pixels: larger than any micrograph, not read")
+            if what == "JPEG" and im.getexif().get(ORIENTATION, 1) not in (0, 1):
+                raise ValueError("a JPEG that is marked as turned or mirrored (Exif orientation): it was changed after it was saved. Use the file as "
+                                 "the microscope software wrote it")
+            if im.mode == "P":
+                im = im.convert("RGBA" if "transparency" in im.info else "RGB")      # the colours that a viewer shows
+            elif im.mode == "1":
+                im = im.convert("L")
+            frame = np.array(im)                        # a file that is cut short: OSError
+        finally:
+            Image.MAX_IMAGE_PIXELS = limit
+    if what == "JPEG" and notes is not None:
+        notes.append("stored as JPEG, with loss: the grey values are close to those of the detector, not equal to them")
+    if frame.ndim == 3 and im.mode not in ("RGB", "RGBA"):
+        raise ValueError(f"a {what} image with the colours {im.mode}: only grey images are read")
+    return grey(frame, notes) if frame.ndim == 3 else frame
+
+
+def read(path: str | os.PathLike, notes: list | None = None) -> np.ndarray:
+    """Grey values of the image (see module header)."""
+    what = kind(path)
+    if what in ("JPEG", "BMP"):
+        return _read_with_pillow(path, what, notes)
+    return _read_tiff(path, notes)                      # also what is none of the three: tifffile says why it cannot be read

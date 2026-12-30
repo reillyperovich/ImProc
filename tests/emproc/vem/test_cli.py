@@ -129,7 +129,7 @@ class EndToEndTests(CliTestCase):
         checks = pd.read_csv(work / "session_read" / "reader_validation_synthetic.csv")
         self.assertTrue(checks[checks.kind == "hard"].passed.all())
         compared = pd.read_csv(work / "export_compare" / "reader_vs_export_dragonfly_export.csv")
-        self.assertEqual(set(compared.result), {"written by this reader (not compared)"})
+        self.assertEqual(set(compared.result), {"written by this reader (not compared)", "not in the export (not compared)"})
 
     def test_all_steps_in_this_process(self):
         config, work = self.config("inprocess")
@@ -150,15 +150,19 @@ class EndToEndTests(CliTestCase):
                 self.assertTrue((work / step / name).is_file(), f"{step}/{name} missing")
 
     def test_older_session_format_is_one_line_not_a_traceback(self):
-        """A pre-CAIFZ (ORSZ) session gives one clear line and a failed step, not a Python traceback."""
+        """A file that is no session, or a damaged one of the older format ORSZ, gives one clear line and a failed step, not a Python
+        traceback. (Whole ORSZ and ORSD files are read since 1.5: test_older_sessions.py.)"""
         config, work = self.config("orsz")
         orsz = self.dataset["data"] / "session_other_format.ORSSession"
-        code, console = run_cli(["--config", config, "--steps", "session-index", "--session", orsz, "--tag", "old"])
-        self.assertEqual(code, 1, console)
-        self.assertNotIn("Traceback", console)
-        self.assertIn("error: not a CAIFZ container", console)
-        self.assertIn("ORSZ container", console)
-        self.assertIn("summary: session-index FAILED", console)
+        other = work.parent / "other.ORSSession"
+        other.write_bytes(b"ABCD" + b"\0" * 40)
+        for file, words in ((orsz, "error: " + str(orsz) + ": the header of this ORSZ container"), (other, "error: not a CAIFZ container")):
+            with self.subTest(file=file.name):
+                code, console = run_cli(["--config", config, "--steps", "session-index", "--session", file, "--tag", file.stem])
+                self.assertEqual(code, 1, console)
+                self.assertNotIn("Traceback", console)
+                self.assertIn(words, console)
+                self.assertIn("summary: session-index FAILED", console)
 
     def test_step_with_missing_section_is_skipped(self):
         # export_compare is dropped too: with it present but no export to compare, the step is
@@ -238,9 +242,9 @@ class CommandLineErrorTests(CliTestCase):
         self.assert_config_error(["--config", config, "--steps", "inventory,polish"], "unknown step(s) ['polish']", "session-index")
 
     def test_missing_required_key_names_section_and_key(self):
-        config, work = self.config("missing_key", mutate=lambda c: c["morpho"].pop("multiroi_title"))
+        config, work = self.config("missing_key", mutate=lambda c: c["morpho"].pop("max_objects"))
         self.assert_config_error(["--config", config, "--steps", "inventory,morpho"],
-                                 "section 'morpho' is missing the required key 'multiroi_title'")
+                                 "section 'morpho' is missing the required key 'max_objects'")
         self.assertFalse(work.exists())                     # nothing ran: problems are reported before the first step
 
     def test_wrong_type(self):
@@ -266,6 +270,8 @@ class CommandLineErrorTests(CliTestCase):
     def test_placeholder_value_is_refused(self):
         config, _ = self.config("placeholder", mutate=lambda c: c["mesh"].update(stl="<path to a binary .stl exported from Dragonfly>"))
         self.assert_config_error(["--config", config, "--steps", "mesh"], "'mesh.stl' still holds a template placeholder")
+        config, _ = self.config("placeholder_name", mutate=lambda c: c["morpho"].update(compare_roi_to_label={"<title of an ROI>": "class_b"}))
+        self.assert_config_error(["--config", config, "--steps", "morpho"], "'morpho.compare_roi_to_label' still holds a template placeholder")
 
     def test_missing_session_section(self):
         config, _ = self.config("no_session", drop=("session",))

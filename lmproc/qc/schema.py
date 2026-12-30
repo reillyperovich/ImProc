@@ -51,7 +51,7 @@ TABLES = {
         columns=[
             ("item_id", ALL_STEPS, "unique identifier of the catalogue item (any text without ';')"),
             ("ome_tiff_relpath", ("dup-hash",), "path of the OME-TIFF relative to --root of dup-hash; empty when not converted"),
-            ("pixel_size_um_xyz", ("review-select", "avg-thumbnails"), "pixel size in um, 'x;y;z' (x and y are compared with the OME-TIFF; an image whose pixels are not square gets no scale bar)"),
+            ("pixel_size_um_xyz", ("review-select", "avg-thumbnails", "avg-build", "avg-summary"), "pixel size in um, 'x;y;z' (x and y are compared with the OME-TIFF; an image whose pixels are not square gets no scale bar)"),
             ("raw_rel", ("intensity-metrics",), "raw source file of the item (used to document output-name collisions)"),
         ]),
     T03: dict(
@@ -61,7 +61,7 @@ TABLES = {
             ("item_id", ALL_STEPS, "item of table 04"),
             ("channel", ALL_STEPS, "0-based channel index in the OME-TIFF (integer)"),
             ("name", _INT + ("review-select", "flim-flags"), "channel name"),
-            ("em_class", _INT + ("review-select", "flim-flags", "avg-thumbnails"),
+            ("em_class", _INT + ("review-select", "flim-flags", "avg-thumbnails", "avg-build", "avg-summary"),
              "emission class: blue, cyan, green, yellow, red or farred for fluorescence channels; any other text "
              "(for example transmitted) marks a channel without fluorescence"),
             ("exposure_s", _INT + ("review-select",), "exposure time in s (camera systems); empty when not recorded"),
@@ -105,7 +105,7 @@ TABLES = {
              "empty for treated items; one of vocabulary.reference_classes for reference images; "
              "vocabulary.positive_control_class for positive controls"),
             ("expected_colour", ("intensity-flags", "consolidate", "avg-build"), "emission class of the expected label (';' if several)"),
-            ("expected_channels", ("intensity-flags", "flim-flags", "review-select", "consolidate"),
+            ("expected_channels", ("intensity-flags", "intensity-report", "flim-flags", "review-select", "consolidate"),
              "';'-separated channel indices (table 03) that should carry the label; empty for references"),
             ("secondary_channels", ("intensity-flags",), "';'-separated channels in which the label also emits (excluded from ratios)"),
             ("channel_map_status", ("intensity-flags", "review-select", "consolidate"),
@@ -114,15 +114,15 @@ TABLES = {
             ("fl_classes", ("review-select",), "emission classes of the fluorescence channels (empty = none)"),
             ("flim", ("flim-flags", "review-select", "consolidate"), "'y' for FLIM acquisitions, else 'n'"),
             ("flim_no_stored_decay", ("flim-flags",), "True when a FLIM acquisition has no stored decay histogram"),
-            ("assessability", ("intensity-metrics", "intensity-flags", "flim-flags", "review-select", "consolidate", "avg-build"),
+            ("assessability", ("intensity-metrics", "intensity-flags", "intensity-report", "flim-flags", "review-select", "consolidate", "avg-build"),
              "'assessable', or a reason: 'not assessable: <reason>' (the image gets no flag and is no reference), or text containing "
              "'not converted' (no OME-TIFF) or 'empty' (frame mostly empty)"),
             ("objective", ("review-select",), "objective name"),
-            ("control_tier", ("intensity-flags", "flim-flags", "consolidate", "avg-build"),
+            ("control_tier", ("intensity-flags", "flim-flags", "review-select", "consolidate", "avg-build"),
              "first word = tier code A, B, C, A-, B-, C-, D or none, followed by its description"),
             ("n_control", ("intensity-flags", "dup-apply"), "number of assigned reference items"),
             ("control_items", ("intensity-flags", "intensity-report", "dup-apply"), "';'-separated item ids of the assigned references"),
-            ("tif_path", ("intensity-metrics", "review-select", "avg-thumbnails"), "absolute path of the OME-TIFF (read-only)"),
+            ("tif_path", ("intensity-metrics", "review-select", "avg-thumbnails", "avg-build", "avg-summary"), "absolute path of the OME-TIFF (read-only)"),
             ("analysis_dir", ("intensity-metrics", "flim-flags"), "folder with the lmproc per-item tables of the item"),
         ]),
     "duplicates/duplicate_sets.csv": dict(
@@ -352,6 +352,16 @@ def word_problems(tabs: dict, steps) -> list:
                for x in _ids(v) if x not in items and x.strip().lower() in near]
         if bad:
             out.append((name, f"column {col}, {len(bad)} item id(s) typed in another way than in item_id of {T04}: {_examples(bad)}"))
+    # a score that belongs to no item (001 that a spreadsheet saved as 1) was dropped by consolidate without a word: the image was "not reviewed"
+    # and lost its evidence (known issue 476)
+    for name in _SCORE_TABLES if items else ():
+        df = tabs.get(name)
+        if df is None or "item_id" not in df.columns or not _read_by(name, "item_id", steps):
+            continue
+        bad = [f"{'(empty)' if i != i else i} (row {n})" for n, i in enumerate(df["item_id"], start=2) if i != i or (str(i) not in items and str(i).strip().lower() not in near)]
+        if bad:
+            out.append((name, f"column item_id, {len(bad)} score(s) of an item that is not in {T04}, so the score would be lost: {_examples(bad)}. "
+                              "Correct the id (a spreadsheet can save 001 as 1), or delete the row when the item was taken out of the study"))
     return out
 
 
@@ -528,6 +538,12 @@ def validate(qc: str, steps=None, cfg=None) -> list:
         for c, items in empty.items():
             if items:
                 out.append(("WARNING", T04, f"{c} is empty for {len(items)} item(s) (counted in a group '{NOT_RECORDED}'): {_examples(items)}"))
+        if "acq_date" in t04 and {"consolidate", "avg-build", "avg-summary"} & set(steps):
+            other = t04.loc[~t04["acq_date"].astype(str).str.fullmatch(r"\d{4}-\d{2}-\d{2}") & t04["acq_date"].notna()]
+            if len(other):                           # it is part of the names of the documents (known issue 578)
+                out.append(("WARNING", T04,
+                            f"acq_date is not written as YYYY-MM-DD for {len(other)} item(s) (a spreadsheet can write dates in another form): "
+                            + _examples([f"{i}: {d}" for i, d in zip(other["item_id"], other["acq_date"])])))
         if "parent_item" in t04:
             p = t04["parent_item"].dropna()
             bad = p[~p.isin(ids)]

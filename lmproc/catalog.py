@@ -53,7 +53,8 @@ FILE CLASSES
                    (d) every convertible series has identical DECODED pixels
                    in another container (decoded_series_duplicates), or every
                    LIF image is in another .lif (lif_series_duplicates).
-                   Column duplicate_relation names the rule; a container
+                   Column duplicate_relation names the rule ('same-file-through-a-
+                   link': no second copy); a container
                    whose copy differs in content but sits at the same session
                    path is KEPT and flagged 'same-session-path-different-
                    content' (or '...-incomplete-copy' when it lacks pixels).
@@ -237,6 +238,20 @@ def is_companion(folder: str, files: list) -> bool:
         folder.lower().endswith(OIF_COMPANION) and folder[:-len(".files")].lower() in names
 
 
+def shown_name(path: str) -> str:
+    """`path` as text that can be written. A name that is not UTF-8 (on Linux, from an archive that was packed on an old Windows system) gets \\xf6 for each byte
+    that is no text; every other name is returned as it is."""
+    return path.encode("utf8", "surrogateescape").decode("utf8", "backslashreplace")
+
+
+NOT_TEXT = "its name is not UTF-8 text, so no table can hold it: rename it, and run catalog again"
+
+
+def inner_sources(roots: list) -> list:
+    """[(source, the source in which it lies)] of the configured sources; the same folder given twice counts too."""
+    return [(a, b) for i, a in enumerate(roots) for j, b in enumerate(roots) if i != j and dd.is_under(a, b) and (i > j or not dd.is_under(b, a))]
+
+
 # ---------------------------------------------------------------------------
 def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_match: str = "components",
                  denied: list | None = None, excluded: list | None = None,
@@ -250,6 +265,7 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
     are reported, never silently treated as absent. So is a link to a folder,
     which os.walk does not follow (since 1.4.1); one whose target the scan
     reaches or excludes anyway goes to `excluded`. A link to nothing goes to `denied` too.
+    So do a folder and an image file whose name is not UTF-8 text (known issue 356); any other file with such a name goes to `excluded`.
     """
     rows = []
     denied = [] if denied is None else denied
@@ -262,6 +278,8 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
     def onerr(e: OSError):
         denied.append(dict(path=getattr(e, "filename", "") or "", error=f"{type(e).__name__}: {e.strerror or e}",
                            winerror=getattr(e, "winerror", None), errno=e.errno))
+    # sources that lie inside each other: a file is listed once, under the first of them (known issue 366)
+    seen = set() if inner_sources(roots) else None
     for prio, root in enumerate(roots):
         if not os.path.isdir(root):
             denied.append(dict(path=root, error="source root not found / not a directory", winerror=None, errno=None))
@@ -272,6 +290,8 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
                 why, target = excl(os.path.join(dp, d)), link_target(os.path.join(dp, d))
                 if why:
                     excluded.append(dict(path=os.path.join(dp, d), rule=why))
+                elif shown_name(d) != d:
+                    denied.append(dict(path=os.path.join(dp, d), error=NOT_TEXT, winerror=None, errno=None))
                 elif target and is_companion(d, fn):  # read with its .vsi or .oif, through the link; what of it cannot be listed goes to `denied`
                     for _ in os.walk(os.path.join(dp, d), onerror=onerr):
                         pass
@@ -286,13 +306,28 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
             dn[:] = keep                      # prune excluded trees (output_root lies inside a source)
             for f in fn:
                 p = os.path.join(dp, f)
+                if seen is not None:
+                    n = len(seen)
+                    seen.add(dd.norm_parts(p))
+                    if len(seen) == n:
+                        continue
                 if xfiles and dd.norm_parts(p) in xfiles:
                     excluded.append(dict(path=p, rule=f"exclude_files:{xfiles[dd.norm_parts(p)]}"))
+                    continue
+                if shown_name(f) != f:
+                    if os.path.splitext(f)[1].lower() in VENDOR_EXT | TIF_EXT | {".ets", ".lifext"} or oif_companion_of(p):
+                        denied.append(dict(path=p, error=NOT_TEXT, winerror=None, errno=None))
+                    else:
+                        excluded.append(dict(path=p, rule="a name that is not UTF-8 text"))
                     continue
                 try:
                     size = os.path.getsize(p)
                 except OSError:
                     size = -1
+                    if len(os.path.abspath(p)) > LONGEST_PATH and not os.path.islink(p):         # known issue 572
+                        denied.append(dict(path=p, winerror=None, errno=None, error=f"the path has {len(os.path.abspath(p))} characters, and this computer cannot open one of "
+                                           f"more than {LONGEST_PATH}: copy the folder to a place with a shorter path"))
+                        continue
                     # a link to nothing is among the files, also one that led to a folder (of a drive that is not connected). One with
                     # the ending of an image file is unreadable below; .name: the lock files of some editors
                     if os.path.islink(p) and not f.startswith(".") and os.path.splitext(f)[1].lower() not in VENDOR_EXT | TIF_EXT:
@@ -304,6 +339,11 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
                 rows.append(dict(root=root, root_priority=prio, path=p, rel=rel,
                                  name=f, ext=os.path.splitext(f)[1].lower(), bytes=size,
                                  session=sess, session_container=cont, rel_in_session=ris))
+    for d in (*denied, *excluded):
+        d["path"] = shown_name(d["path"])
+    for known in (denied, excluded) if seen is not None else ():
+        known[:] = {d["path"]: d for d in reversed(known)}.values()
+        known.reverse()
     cols = ["root", "root_priority", "path", "rel", "name", "ext", "bytes", "session",
             "session_container", "rel_in_session"]
     return pd.DataFrame(rows, columns=cols)
@@ -312,6 +352,45 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
 def vsi_pixel_dir(path: str) -> str:
     stem = os.path.splitext(os.path.basename(path))[0]
     return os.path.join(os.path.dirname(path), f"_{stem}_")
+
+
+def file_without_its_first(path: str) -> str:
+    """The .vsi, .oif or .oir that a file of pixels belongs to and that is not there; "" when it is there, or `path` is no such file (known issue 572).
+    Without it nothing can be read: the header stands in it."""
+    folder, name = os.path.split(path)
+    if name.lower().endswith(".ets"):
+        while os.path.dirname(folder) != folder:
+            folder, d = os.path.split(folder)
+            if len(d) > 2 and d.startswith("_") and d.endswith("_"):
+                first = os.path.join(folder, d[1:-1] + ".vsi")
+                return "" if os.path.exists(first) or os.path.exists(first[:-4] + ".VSI") else first
+        return ""
+    m = re.fullmatch(r"(.+)_[0-9]{5}", name)
+    if not m:
+        first = oif_companion_of(path)
+        return "" if not first or os.path.exists(first) else first
+    first = os.path.join(folder, m[1] + ".oir")
+    if os.path.exists(first) or os.path.exists(first[:-4] + ".OIR"):
+        return ""
+    try:
+        with open(path, "rb") as fh:
+            return first if fh.read(16) == b"OLYMPUSRAWFORMAT" else ""
+    except OSError:                                # what cannot be read is named elsewhere
+        return ""
+
+
+def name_files_without_their_first(df: pd.DataFrame, log=print) -> None:
+    """The reason of such files, and one WARNING for each recording."""
+    lost = {}
+    for i, r in df[(df.ext == ".ets") | df["name"].astype(str).str.fullmatch(r".+_[0-9]{5}") | (df.file_class == "sidecar") & (df.ext != ".lifext")].iterrows():
+        first = file_without_its_first(r.path)
+        if first:
+            df.at[i, "file_class"], df.at[i, "reason"] = "sidecar", f"a file of {os.path.basename(first)}, which is not there: nothing was read"
+            lost.setdefault(first, []).append(r.path)
+    if lost:
+        log(f"WARNING: {len(lost)} recording(s) are not converted, because their first file is not there and the files with their pixels cannot be read without it: "
+            + ", ".join(f"{first} ({len(paths)} file(s))" for first, paths in sorted(lost.items())[:10]) + (f" and {len(lost) - 10} more" if len(lost) > 10 else "")
+            + ". Copy it from where it was first saved (catalog_files.csv)")
 
 
 def dir_bytes(d: str) -> int:
@@ -359,6 +438,19 @@ def container_class(stem: str, ext: str, cfg: dict) -> str:
 
 PIXEL_CLASSES = ("raw", "deconvolved", "cs_projection", "header_only")
 SAME_PIXELS = "same-pixels-different-header"      # duplicate_relation
+SAME_CONTENT = "same-content"
+LONGEST_PATH = 259                                # characters; Windows opens no file with a longer path, unless it was set up for them
+SAME_FILE = "same-file-through-a-link"            # duplicate_relation: no second copy
+
+
+def say_links(df: pd.DataFrame, j, canonical: str) -> None:
+    """Row j is a duplicate of `canonical`. When a link leads to the same file, it is no copy: whoever deletes the other one has nothing left (known issue 366)."""
+    n, of = dd.linked_files(df.at[j, "path"], canonical)
+    if n and n == of:
+        df.at[j, "duplicate_relation"] = SAME_FILE
+        df.at[j, "reason"] = f"the same file as {canonical}, reached through a link: this is no second copy"
+    elif n:
+        df.at[j, "reason"] += f"; {n} of its {of} files are the same files, reached through a link: they are no second copy"
 NOT_READ = "a microscope format that LmProc does not read"
 OIF_OFF = "olympus_oif.enabled is false"
 
@@ -415,6 +507,7 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
             df.at[i, "file_class"], df.at[i, "reason"] = "sidecar", "cellSens pixel file (read via its .vsi)"
         elif r.ext == ".lifext":
             df.at[i, "file_class"], df.at[i, "reason"] = "sidecar", f"LAS X extension file of {stem}.lif"
+    name_files_without_their_first(df, log)
     if (df.reason == OIF_OFF).any():
         log(f"{(df.reason == OIF_OFF).sum()} .oif file(s) were left out: {OIF_OFF} (catalog_files.csv names them)")
     not_read = df[df.reason == NOT_READ].ext.value_counts()
@@ -431,7 +524,8 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
         df.at[j, "reason"] = (f"same content as {r.canonical} ({df.at[j, 'file_class']}, "
                               f"{r.payload_bytes} B; canonical rule: {r.rule})")
         df.at[j, "file_class"] = "duplicate"
-        df.at[j, "duplicate_relation"] = "same-content"
+        df.at[j, "duplicate_relation"] = SAME_CONTENT
+        say_links(df, j, r.canonical)
         df.at[j, "canonical_copy"], df.at[j, "content_sha256"] = r.canonical, r.content_sha256
         df.at[by_path[r.canonical], "content_sha256"] = r.content_sha256
     oir_that_go_on_otherwise(df, log)
@@ -451,6 +545,7 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
         df.at[j, "file_class"] = "duplicate"
         df.at[j, "duplicate_relation"] = SAME_PIXELS
         df.at[j, "canonical_copy"], df.at[j, "content_sha256"] = r.canonical, "pixels:" + r.pixel_sha256
+        say_links(df, j, r.canonical)
     # --- (b) same file position, different content ----------------------------
     # Key = (session, path below the session folder): the same file seen in two
     # roots or two backups. duplicates.same_rel_path:
@@ -495,6 +590,47 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
                 f"same session path as {canon} but DIFFERENT content "
                 f"({df.at[j, 'payload_bytes']} B vs {df.at[by_path[canon], 'payload_bytes']} B): both kept")
     return df
+
+
+def begins_like(path: str, other: str, least: int = 1 << 16) -> bool:
+    """Whether a file has the same bytes as another one, or is its beginning (a copy that broke off). `least`: a shorter beginning can be the same in
+    two recordings and proves nothing."""
+    try:
+        size, whole = os.path.getsize(path), os.path.getsize(other)
+        if not size or size > whole or (size < whole and size < least):
+            return False
+        with open(path, "rb") as a, open(other, "rb") as b:
+            while part := a.read(1 << 22):
+                if part != b.read(len(part)):
+                    return False
+        return True
+    except OSError:
+        return False
+
+
+def converted_copies(files: pd.DataFrame, converted: set) -> list:
+    """For each file: the file that is converted in its place, or "" (column converted_copy). For a duplicate it is the canonical copy. For a file without
+    pixels, or one that cannot be read, it is the file at the same place of the same session folder, or one of the same name, but only when it has the
+    same bytes or begins with them. Name and place alone prove nothing: every session of cellSens has an Image_01.vsi, and two microscopes can have
+    session folders of one name (known issue 474)."""
+    by_name, by_place = defaultdict(list), {}
+
+    def place(r):
+        return (str(r.session).lower(), str(r.rel_in_session).lower()) if isinstance(r.session, str) and r.session else None
+    for r in files.itertuples():
+        if r.path in converted:
+            by_name[r.name.lower()].append(r.path)
+            by_place.setdefault(place(r), r.path)
+    out = []
+    for r in files.itertuples():
+        copy = ""
+        if r.file_class in ("header_only", "unreadable", "duplicate"):
+            copy = r.canonical_copy if r.canonical_copy in converted else by_place.get(place(r), "") if place(r) else ""
+            if copy and r.file_class != "duplicate" and not begins_like(r.path, copy):
+                copy = ""
+            copy = copy or next((p for p in by_name[r.name.lower()] if p != r.path and begins_like(r.path, p)), "")
+        out.append(copy)
+    return out
 
 
 def duplicates_csv(files: pd.DataFrame) -> pd.DataFrame:
@@ -575,22 +711,25 @@ def named_when_slow(path: str, log, seconds: float = 60):
 def containers_to_open(files: pd.DataFrame, cfg: dict, log=print):
     """(index, row) of every container of `files` to open. When one gives no image, and copies with the same pixel files and another header
     were left out for it (dedupe.find_pixel_duplicates), the first of these copies follows in its place: its images would be missing otherwise,
-    although the file is whole (known issue 209)."""
+    although the file is whole (known issue 209). Of a .czi, the first copy with the same content follows too: whether Bio-Formats can read one goes by
+    its name and the files beside it as well (known issue 573)."""
     todo = list(files[files.file_class.isin(PIXEL_CLASSES)].iterrows())
     for i, r in todo:                                      # the list grows
         yield i, r
-        copies = files[(files.canonical_copy == r.path) & (files.duplicate_relation == SAME_PIXELS)] \
+        same = {SAME_PIXELS: "pixel files", **({SAME_CONTENT: "content"} if r.ext == ".czi" else {})}
+        copies = files[(files.canonical_copy == r.path) & files.duplicate_relation.isin(list(same))] \
             if files.at[i, "file_class"] in ("unreadable", "header_only") else files.iloc[:0]
         if len(copies):
             order = dd.canonical_order(list(zip(copies.path, copies.root_priority)), cfg.get("duplicates") or {}, dd.is_incomplete)
             other, rules = order[0][0], dict(order)
             for j in copies.index:                         # the reason names the new canonical copy, and the rule that chose it
-                why = re.sub(r"canonical rule: .*?(?=; pixel files)", lambda _: f"canonical rule: {rules[files.at[j, 'path']]}", files.at[j, "reason"])
+                why = re.sub(r"canonical rule: .*?(?=; pixel files|\)$|\); )", lambda _: f"canonical rule: {rules[files.at[j, 'path']]}", files.at[j, "reason"])
                 files.at[j, "canonical_copy"], files.at[j, "reason"] = other, why.replace(r.path, other, 1)
             j = copies.index[copies.path == other][0]
             files.at[j, "file_class"] = container_class(os.path.splitext(files.at[j, "name"])[0], files.at[j, "ext"], cfg)
+            what = same[files.at[j, "duplicate_relation"]]
             files.at[j, "canonical_copy"], files.at[j, "duplicate_relation"] = "", ""
-            files.at[j, "reason"] = f"taken in place of {r.path}, which has the same pixel files and gives no image"
+            files.at[j, "reason"] = f"taken in place of {r.path}, which has the same {what} and gives no image"
             log(f"  {other}: {files.at[j, 'reason']}")
             todo.append((j, files.loc[j]))
 
@@ -1144,8 +1283,10 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                 k = lif_seen[key]
                 lif_seen[key] += 1
                 hit = nm.resolve_image(lif_paths, nmx, k, lif_spans, bf_count[key])
-                held = sum(n for p, n in zip(lif_paths, lif_spans) if nm.name_key(p) == key)
-                if 0 < held < bf_count[key]:  # liffile keeps one of several images of a name, and which one is not known
+                named = nm.images_named(lif_paths, nmx)
+                held = sum(lif_spans[i] for i in named)
+                # more images than series: a Bio-Formats that spells the letters right would need another rule (naming.images_named)
+                if 0 < held < bf_count[key] or len(named) > bf_count[key]:   # liffile keeps one of several images of a name, and which one is not known
                     hit = None                # (since 1.4.1): the names, the colours or the pixels of another image otherwise
                     lif_ids = dict(lif_entry=-1, lif_tile=0)               # later steps do not look for it by its name either
                 ent, tile = (lif_flat[hit[0]], hit[1]) if hit else (None, 0)
@@ -1154,11 +1295,10 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                 props = ent["chans"] if ent else []
                 if ent:
                     derived_rule, parent_acq = ent["derived_rule"], ent["parent"]
-                    j = sum(1 for p in lif_paths[: hit[0]] if nm.name_key(p) == key)   # k-th image of that name
+                    j = named.index(hit[0])   # k-th image of that name
                     lif_ids = dict(lif_entry=j, lif_tile=tile)
-                    of_name = sum(nm.name_key(p) == key for p in lif_paths)
-                    if of_name > 1:           # liffile 2026.10.3 and later finds each (convert.names_of_another_lif_image)
-                        lif_ids["lif_images_of_name"] = of_name
+                    if len(named) > 1:        # liffile 2026.10.3 and later finds each (convert.names_of_another_lif_image)
+                        lif_ids["lif_images_of_name"] = len(named)
                     if tile == 0:             # identifiers and LIF duplicate detection stay with tile 1
                         lif_ids.update(lif_uuid=ent.get("uuid", ""), lif_memblock=ent.get("memblock", ""),
                                        lif_block_bytes=ent.get("nbytes", 0), lif_index=j)
@@ -1262,8 +1402,8 @@ def lif_block_sha256(path: str, image_path: str, k: int, chunk: int = 64 << 20) 
     import hashlib
     import liffile
     with liffile.LifFile(path) as lf:
-        key = nm.name_key(image_path)              # same name rule as the catalogue (lmproc.naming)
-        ims = [im for im in lf.images if nm.name_key(im.path) == key]
+        images = list(lf.images)
+        ims = [images[i] for i in nm.images_named([im.path for im in images], image_path)]     # same name rule as the catalogue (lmproc.naming)
         mb = ims[k].memory_block
         h = hashlib.sha256()
         if len(getattr(mb, "frames", []) or []) == 0:
@@ -1281,22 +1421,73 @@ def lif_block_sha256(path: str, image_path: str, k: int, chunk: int = 64 << 20) 
         return h.hexdigest()
 
 
+def _other_sizes(here, there) -> str:
+    """The pixel sizes that differ between two series (rows of the catalogue), in words, or ""."""
+    from .verify import relative_difference
+    other = []
+    for ax in "xyz":
+        a, b = (float(v) if pd.notna(v := r.get(f"physical_size_{ax}_um")) else None for r in (here, there))
+        if (a is None) != (b is None) or a is not None and relative_difference(a, b) > 1e-6:       # 1e-6: the same number, stored with fewer digits
+            other.append(f"{ax.upper()} {'none' if a is None else f'{a:.6g} um'} here, {'none' if b is None else f'{b:.6g} um'} there")
+    return "; ".join(other)
+
+
+def _other_channels(here, there) -> str:
+    """The channels that differ between two series (rows of the catalogue) in name, dye or colour, in words, or ""."""
+    def of(r):
+        chans = json.loads(r["channels"]) if isinstance(r.get("channels"), str) else []
+        return [[c.get(k) or "" for k in ("name", "dye", "colour")] for c in chans]
+    a, b = of(here), of(there)
+    if len(a) != len(b):
+        return f"{len(a)} channel(s) here, {len(b)} there" if a and b else ""
+    words = lambda c: ", ".join(dict.fromkeys(filter(None, c))) or "no name"
+    return "; ".join(f"channel {k} is {words(x)} here, {words(y)} there" for k, (x, y) in enumerate(zip(a, b)) if x != y)
+
+
+WHICH_SIZE = ("The scale bar is that of the converted file: make sure that its size is the right one. If it is not, leave that file out (exclude_files) and run "
+              "--steps catalog,convert, then the other steps")
+WHICH_CHANNELS = WHICH_SIZE.replace("The scale bar is that of the converted file: make sure that its size is the right one", "The names and colours of the channels are "
+                                    "those of the converted file: make sure that they are the right ones").replace("If it is not", "If they are not")
+
+
+def _what_differs(here, there, other: str) -> list:
+    """[(what, advice)] of two series with the same pixels: another pixel size, other channels. other: the path and number of the series that is converted."""
+    size, channels = _other_sizes(here, there), _other_channels(here, there)
+    return ([(f"same pixels, but another pixel size than {other}, which is converted: {size}", WHICH_SIZE)] if size else []) + (
+        [(f"same pixels, but other channels than {other}, which is converted: {channels}", WHICH_CHANNELS)] if channels else [])
+
+
+def say_other_sizes_of_copies(files: pd.DataFrame, series: pd.DataFrame, cfg: dict, log=print) -> None:
+    """As say_other_pixel_sizes, for a .vsi or .oif that was left out because its pixel files are those of another one (dedupe.find_pixel_duplicates): its header
+    can state another pixel size (known issue 353) or other channels (known issue 452). Such a copy is opened for this alone. One that cannot be opened is named in the column `reason`."""
+    for i, r in files[files.duplicate_relation == SAME_PIXELS].iterrows():
+        its = {int(x["series"]): x for _, x in series[series.path == r.canonical_copy].iterrows()} if len(series) else {}
+        if not its:
+            continue                                         # the other file gives no image, which is said elsewhere
+        try:
+            with named_when_slow(r.path, log):
+                rows, _ = probe_file(r, cfg)
+        except Exception as e:                               # recorded, never fatal: nothing of this file is converted
+            stop_if_jvm_gone()
+            files.at[i, "reason"] += f"; whether it states the same pixel size and channels is not known: it cannot be opened ({repr(e)[:150]})"
+            continue
+        for x in rows:
+            k = int(x["series"])
+            for text, advice in _what_differs(x, its[k], f"{r.canonical_copy} series {k}") if k in its else ():
+                files.at[i, "reason"] += f"; series {k}: {text}"
+                log(f"WARNING {r.path} series {k} is not converted: {text}. {advice}")
+
+
 def say_other_pixel_sizes(s: pd.DataFrame, pairs: list, log=print) -> None:
     """A copy with the same pixels and another pixel size (a file that was calibrated again, for example) is a duplicate all the same: one of the two is
     converted, with its own size. Nothing here can tell which size is right, so both are named, in run.log and in the column duplicate_check (row of the
-    copy, also in duplicates.csv). Up to 1.4.1 nothing said so (KNOWN_ISSUES 269). pairs: (index of the skipped series, index of the one that is converted)."""
-    from .verify import relative_difference
+    copy, also in duplicates.csv). Up to 1.4.1 nothing said so (KNOWN_ISSUES 269). So is a copy whose channels have other
+    names, dyes or colours, as after a correction in the program of the microscope (known issue 452). pairs: (index of the skipped series, index of the one that is converted)."""
     for i, k in pairs:
-        other = []
-        for ax in "xyz":
-            a, b = (float(v) if pd.notna(v := s.at[j, f"physical_size_{ax}_um"]) else None for j in (i, k)) if f"physical_size_{ax}_um" in s else (None, None)
-            if (a is None) != (b is None) or a is not None and relative_difference(a, b) > 1e-6:       # 1e-6: the same number, stored with fewer digits
-                other.append(f"{ax.upper()} {'none' if a is None else f'{a:.6g} um'} here, {'none' if b is None else f'{b:.6g} um'} there")
-        if other:
-            text = f"same pixels, but another pixel size than {s.at[k, 'path']} series {int(s.at[k, 'series'])}, which is converted: {'; '.join(other)}"
-            s.at[i, "duplicate_check"] = text
-            log(f"WARNING {s.at[i, 'path']} series {int(s.at[i, 'series'])} is not converted: {text}. The scale bar is that of the converted file: make sure "
-                "that its size is the right one. If it is not, leave that file out (exclude_files) and run --steps catalog,convert, then the other steps")
+        found = _what_differs(s.loc[i], s.loc[k], f"{s.at[k, 'path']} series {int(s.loc[k].get('series', 0))}")
+        s.at[i, "duplicate_check"] = "; ".join(text for text, _ in found)
+        for text, advice in found:
+            log(f"WARNING {s.at[i, 'path']} series {int(s.at[i, 'series'])} is not converted: {text}. {advice}")
 
 
 def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, log=print) -> pd.DataFrame:
@@ -1578,12 +1769,15 @@ def build_catalog(cfg: dict, log=print) -> dict:
     wd = cfg["work_dir"]
     os.makedirs(wd, exist_ok=True)
     denied, excluded = [], []
-    walked = walk_sources(cfg["sources"], [cfg["output_root"]] + list(cfg.get("exclude_paths") or []),
+    left, outside = dd.as_in_sources(cfg.get("exclude_paths"), cfg["sources"])
+    walked = walk_sources(cfg["sources"], [cfg["output_root"]] + left,
                           exclude_dir_names=cfg.get("exclude_dir_names") or [],
                           exclude_match=cfg.get("exclude_match", "components"),
                           denied=denied, excluded=excluded,
                           session_containers=cfg.get("session_containers") or [],
                           exclude_files=cfg.get("exclude_files") or [])
+    for inner, outer in inner_sources(cfg["sources"]):
+        log(f"catalog: the source {inner} lies in the source {outer}: each file is listed once, under the source that comes first")
     save_table(pd.DataFrame(denied, columns=["path", "error", "winerror", "errno"]), os.path.join(wd, "access_denied.csv"))
     save_table(excluded_table(excluded, cfg), os.path.join(wd, "excluded_paths.csv"))
     left_out = sources_inside_the_output(cfg, excluded, log)
@@ -1592,8 +1786,11 @@ def build_catalog(cfg: dict, log=print) -> dict:
             gone = [p for p in cfg.get(key) or [] if p and not os.path.lexists(p)]
             if gone:
                 log(f"WARNING: {key} names what is not there, so it excludes nothing (misspelt?): " + ", ".join(gone))
+        outside = [p for p in outside if os.path.lexists(p)]
+        if outside:
+            log("WARNING: exclude_paths names folders that lie in none of the sources, so they exclude nothing: " + ", ".join(outside))
     if denied:
-        log(f"WARNING: {len(denied)} folder(s) could not be read (listed in access_denied.csv):")
+        log(f"WARNING: {len(denied)} folder(s) or file(s) could not be read (listed in access_denied.csv):")
         for d in denied:
             log(f"   denied: {d['path']}  [{d['error']}]")
     hashes = os.path.join(wd, "content_hashes.csv")
@@ -1673,6 +1870,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
         if n % 25 == 0:
             log(f"  probed {n}/{max(n, n_todo)}")
     series = pd.DataFrame(srows)
+    say_other_sizes_of_copies(files, series, cfg, log=log)
     series = lif_series_duplicates(series, files, cfg, log=log)
     series = decoded_series_duplicates(series, files, cfg, log=log)
     files = mark_duplicate_containers(files, series)
@@ -1681,14 +1879,13 @@ def build_catalog(cfg: dict, log=print) -> dict:
         if nm.safe(r.stem) in nm.READ_AS_MISSING and r.out_base.startswith(nm.stand_in(r.stem)):
             log(f"  {r.path}: its outputs are named {r.out_base}, because the file name has no letter from A to Z and no digit, "
                 "or is a word that a table gives back as missing (NA, for example)")
-    # header-only / unreadable files: is there a same-name copy that WAS converted?
-    conv_by_name = {}
-    if not series.empty:
-        for r in series[series.action == "convert"].itertuples():
-            conv_by_name.setdefault(os.path.basename(r.path).lower(), r.path)
-    files["converted_copy"] = files.apply(
-        lambda r: conv_by_name.get(r["name"].lower(), "") if r.file_class in
-        ("header_only", "unreadable", "duplicate") else "", axis=1) if len(files) else []
+    say_lost_signs(series, log)
+    files["converted_copy"] = converted_copies(files, set() if series.empty else set(series[series.action == "convert"].path))
+    lost = files[(files.file_class == "header_only") & (files.converted_copy == "")]
+    if len(lost):
+        log(f"  WARNING: {len(lost)} .vsi or .oif file(s) hold no pixels, because the folder with the pixel files is not beside them, and no converted file is a copy of them: "
+            + ", ".join(sorted(lost.path)[:10]) + (f" and {len(lost) - 10} more" if len(lost) > 10 else "")
+            + ". Look for the folder where the file was first saved (missing_pixel_data.csv)")
     stop_if_jvm_gone()                            # Ctrl+C: what could not be compared would be kept in these tables
     save_table(files, os.path.join(wd, "catalog_files.csv"))
     if len(series):                               # cli.earlier_catalogue: no step draws a scale bar by a catalogue without this column
@@ -1707,6 +1904,23 @@ def build_catalog(cfg: dict, log=print) -> dict:
     # Not counted, because they are documented outcomes of a readable file: a container with no image series
     # (empty LAS X project stub) and a .vsi or .oif header without its folder of pixel files (header_only).
     return dict(files=files, series=series, denied=denied, excluded=excluded, n_unreadable=n_unreadable, n_left_out=left_out)
+
+
+def say_lost_signs(series: pd.DataFrame, log=print) -> None:
+    """A WARNING for the images whose folder or file name holds a sign or letter that says something and that no output name keeps
+    (naming.lost_signs): `-Auxin` and `+Auxin`, `10 µM` and `10 M` (known issue 581). The names stay as they are."""
+    if series.empty:
+        return
+    said = {}
+    for r in series[series.action == "convert"].itertuples():
+        parts = os.path.splitext(str(r.rel))[0].replace("\\", "/").split("/") + ([str(r.name)] if r.ext == ".lif" and isinstance(r.name, str) else [])
+        if lost := sorted({x for p in parts for x in nm.lost_signs(p)}):
+            said.setdefault(r.path, (lost, r.out_folder, r.out_base))
+    if said:
+        log(f"  WARNING: {len(said)} source file(s) have signs or letters in their folder or file name that output names cannot hold, so the output name can say less than "
+            "the source or something else (-Auxin becomes Auxin): "
+            + "; ".join(f"{p} -> {f}/{b} (without {' '.join(x)})" for p, (x, f, b) in list(said.items())[:10]) + (f"; and {len(said) - 10} more" if len(said) > 10 else "")
+            + ". The tables name the source of every image; rename the folders or files if the difference matters")
 
 
 def sources_inside_the_output(cfg: dict, excluded: list, log=print) -> int:
@@ -2112,6 +2326,11 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     s["acq_utc"] = s.apply(acq, axis=1)
     s["acq_local_date"] = s.acq_utc.map(lambda t: nm.local_date(nm.parse_utc(t), tz))
     s["acq_local_date"] = s["acq_local_date"].astype(object)
+    # the tiles of a .lif tile scan stay together, also when it was recorded over midnight: each has its own time (known issue 566)
+    if "lif_uuid" in s:
+        for _, tiles in s[(s.path.astype(str).str.lower().str.endswith(".lif")) & s.lif_uuid.astype("string").str.len().gt(0)].groupby(["path", "lif_uuid", "name"]):
+            if len(tiles) > 1:
+                s.loc[tiles.index, "acq_local_date"] = tiles.acq_local_date.iloc[0]
     s["date_source"] = [("metadata" if d is not None else "") for d in s.acq_local_date]
     # 1a. vendor LOCAL timestamps (Olympus FluoView ImageCaputreDate, Zeiss
     #     .lsm Sample0Time): used as the local date directly, never shifted
@@ -2135,7 +2354,7 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     for i in s.index[s.acq_local_date.isna()]:
         r = s.loc[i]
         same = s[(s.path == r.path) & s.acq_local_date.notna()]
-        par = same[same["name"] == r.parent_acquisition] if r.parent_acquisition else same.iloc[0:0]
+        par = same[[bool(nm.images_named([r.parent_acquisition], n)) for n in same["name"]]] if r.parent_acquisition else same.iloc[0:0]
         if len(par) and par.acq_local_date.nunique() == 1:
             s.at[i, "acq_local_date"] = par.acq_local_date.iloc[0]
             s.at[i, "date_source"] = f"lif-parent-acquisition ({r.parent_acquisition})"
@@ -2238,6 +2457,15 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     named = s.action.isin(["convert", "hold:" + NODATE]).tolist()
     ns = [name_session(r, r.acq_local_date) if k else ("", "") for k, (_, r) in zip(named, s.iterrows())]
     s["name_session"], s["name_session_rule"] = [a for a, _ in ns], [b for _, b in ns]
+    # Rule b) is right for images that lie in the wrong folder, and wrong for the later days of a time course, for work after midnight and for dates
+    # with the month first: these images get the name of another experiment. The names do not tell the cases apart, so each one is named (known issue 473).
+    elsewhere = s[s["name_session_rule"].str.startswith("folder-named-for-date")]
+    for (own, other, day), g in elsewhere.groupby(["session", "name_session", elsewhere["acq_local_date"].astype(str)]):
+        files = list(dict.fromkeys(g["rel"].astype(str)))
+        log(f"WARNING: {len(g)} image(s) in the folder '{own}' were recorded on {day} and are filed under the name of another folder, '{other}', because it is the only one named for this day: "
+            + ", ".join(files[:5]) + (f" and {len(files) - 5} more file(s)" if len(files) > 5 else "") + f". When they belong to '{own}' (a later day of a time course, work after "
+            "midnight, a date with the month first), take the date out of the name of that folder and run all steps again. All of them have 'folder-named-for-date' in the column "
+            "name_session_rule of catalog_series.csv")
     prop, carried = [], None
     cols = ["session", "date", "organism_proposed", "organism_evidence", "description_proposed", "n_series"]
     conf_cols = ["organism_confirmed", "description_confirmed"]

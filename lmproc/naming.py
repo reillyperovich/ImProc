@@ -62,10 +62,11 @@ CONFIGURATION (config section `naming`; every key optional)
         propose_description('2030_01_05_SD_Leaf_Assay', 'Ab') -> 'SD_Leaf_Assay'
         propose_description('2030_02_17_SD_Ab_5X', 'Ab')      -> 'SD_5X'
 
-IMAGE NAMES OF A LEICA .lif  (name_key, resolve_image; used by lmproc.catalog, lmproc.spectral, lmproc.analysis)
+IMAGE NAMES OF A LEICA .lif  (name_key, images_named, resolve_image; used by lmproc.catalog, lmproc.spectral, lmproc.analysis)
     Bio-Formats names the series of a .lif by the LAS X image path ('Series001', 'Project/Series001'). LAS X keeps
     leading and trailing spaces in an image name ('R1 '); Bio-Formats reports the name without them. Names are
-    therefore compared with every '/'-separated component stripped of leading and trailing white space.
+    therefore compared with every '/'-separated component stripped of leading and trailing white space. A letter beyond
+    Latin-1 becomes other characters there (as_bioformats_spells), so the names in the file are spelled in the same way first.
     A .lif may hold several images with one name; the k-th Bio-Formats series of a name belongs to the k-th
     image of that name, counted in file order. A LAS X tile scan is ONE image with a tile dimension ('M' in
     liffile) that Bio-Formats lists as one series per tile, all with the image's name: given the number of tiles
@@ -226,6 +227,19 @@ def safe(text: str, maxlen: int = 80) -> str:
     return s[:maxlen]
 
 
+def lost_signs(text: str) -> set:
+    """The signs and letters of one folder or file name that safe() leaves out and that can carry the condition of an experiment: a minus at
+    the beginning or the end, letters that are not Latin (Greek, Cyrillic, Chinese ...) and signs that are not ASCII (micro, degree,
+    plus-minus). Not accents, spaces and brackets, without which a name says the same."""
+    t = unicodedata.normalize("NFC", str(text)).strip()
+    lost = {"-"} if t[:1] == "-" or t[-1:] == "-" else set()
+    for x in t:
+        if ord(x) > 127 and (unicodedata.category(x)[0] == "S" or x == "\u00b5" or unicodedata.category(x)[0] == "L" and "LATIN" not in unicodedata.name(x, "")
+                             or x in "\u2010\u2011\u2012\u2013\u2212" and (t[0] == x or t[-1] == x)):
+            lost.add(x)
+    return lost
+
+
 # what a table gives back as a missing value (pandas.read_csv): no image is found again under such a name
 READ_AS_MISSING = frozenset(("", "NA", "NULL", "NaN", "None", "nan", "null"))
 
@@ -357,20 +371,27 @@ def as_bioformats_spells(name) -> str:
     return "".join(" " if ord(c) < 32 or 127 <= ord(c) < 160 else c for c in text)
 
 
+def images_named(paths, name) -> list:
+    """The indices of the LAS X image paths to which a Bio-Formats series named `name` can belong: those that Bio-Formats spells so (as_bioformats_spells), which
+    for a name without a letter beyond Latin-1 is the name itself; else those with just that name (known issue 439)."""
+    key = name_key(name)
+    return ([i for i, p in enumerate(paths) if name_key(as_bioformats_spells(p)) == key]
+            or [i for i, p in enumerate(paths) if name_key(p) == key])
+
+
 def resolve_image(paths, name, occurrence: int = 0, spans=None, n_series: int | None = None):
     """(index into `paths`, tile number) of the image to which the `occurrence`-th Bio-Formats series named
     `name` belongs, or None when that image does not exist.
 
     paths       LAS X image paths of one .lif in file order (liffile `LifImage.path`).
-    name        the Bio-Formats series name; compared by name_key.
+    name        the Bio-Formats series name; compared by images_named.
     occurrence  0 for the first series of that name, 1 for the second, ...
     spans       optional, one entry per path: the number of Bio-Formats series of that image (the tile count of a
                 tile scan, else 1). Used only when the counts of the images of that name add up to `n_series`
                 (or when `n_series` is None); otherwise every image counts as one series.
     n_series    the number of Bio-Formats series named `name` in the file, when known.
     The tile number is 0 for the first (or only) series of an image."""
-    key = name_key(name)
-    idx = [i for i, p in enumerate(paths) if name_key(p) == key]
+    idx = images_named(paths, name)
     try:
         k = int(occurrence)
     except (TypeError, ValueError):

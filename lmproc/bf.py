@@ -402,8 +402,9 @@ def start_jvm(max_heap: str = "1g") -> None:
     thread of Python can hold, and the run never ended (KNOWN_ISSUES 74). See ends_after_ctrl_c.
     NO_NETWORK: the XML of an image file can name an address (<!DOCTYPE ... SYSTEM "http://...">), and the XML parser of
     Bio-Formats asks for it. ImProc makes no network connection: Java is told to go through a proxy at a port of this computer
-    where nothing listens, and to look up no name of a computer, so that no request leaves it (since 1.4.1). Not covered: on
-    Windows a file:// address with the name of another computer is a shared folder, which Windows itself opens."""
+    where nothing listens, and to look up no name of a computer, so that no request leaves it (since 1.4.1). This does not cover
+    file:// with the name of another computer, a shared folder that Windows itself opens. The parser of Bio-Formats 9.0.0 asks for no
+    address at all; that of 8.0.0 does (KNOWN_ISSUES 197)."""
     global _JVM_STARTED
     import jpype
     import jpype.imports  # noqa: F401  (enables `from loci... import ...`)
@@ -622,9 +623,13 @@ class Source:
         from .pixel_size_corrections import correct_pixel_sizes
         self.pixel_size_corrections = correct_pixel_sizes(self)  # of an .ims or .nd2; corrects self.meta
         self.times_corrected = {}
-        if str(path).lower().endswith((".czi", ".oif", ".oib", ".oir", ".lsm")):
+        if str(path).lower().endswith((".czi", ".lif", ".oif", ".oib", ".oir", ".lsm", ".nd2")):
             from .plane_times import correct_times
             self.times_corrected = correct_times(self)           # corrects self.meta
+        self.light_corrected = {}
+        if str(path).lower().endswith((".oir", ".lsm", ".oib", ".oif", ".vsi")):
+            from .light_sources import correct_light
+            self.light_corrected = correct_light(self)           # corrects self.meta
 
     def _remove_pixel_size(self) -> str:
         """Bio-Formats (8.0.0 and 9.0.0) does not look at the unit of an Imaris .ims and gives the size of its pixels in micrometres.
@@ -661,7 +666,7 @@ class Source:
                     held[key] = held.get(key, 0) + lif_tiles(image)
                 for s in range(self.series_count):
                     name, (k, n) = jstr(self.meta.getImageName(s)), lif_series_occurrence(self, s)
-                    image, _, why = lif_image_for_series(images, {"name": name}, None, k, n, spelling=nm.as_bioformats_spells)
+                    image, _, why = lif_image_for_series(images, {"name": name}, None, k, n)
                     if image is not None and held[nm.name_key(name)] != n:       # liffile keeps one image of a path
                         image, why = None, (f"liffile finds {held[nm.name_key(name)]} image(s) or tile(s) of the name {name!r}, "
                                             f"Bio-Formats {n}")

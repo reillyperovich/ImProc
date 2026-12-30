@@ -87,9 +87,8 @@ STEP_KEYS: dict[str, dict] = {
                                   "controls": "controls"},
                      "session": True},
     "export_compare": {"required": {"export_dir": "str"}, "optional": {"tag": "str"}, "session": True},
-    "morpho": {"required": {"multiroi_title": "str", "class_roi_titles": "strlist",
-                            "object_roi_prefixes": "strlist", "max_objects": "int"},
-               "optional": {"compare_session": "str", "compare_roi_to_label": "strmap"}, "session": True},
+    "morpho": {"required": {"class_roi_titles": "strlist", "object_roi_prefixes": "strlist", "max_objects": "int"},
+               "optional": {"multiroi_title": "str", "compare_session": "str", "compare_roi_to_label": "strmap"}, "session": True},
     "traced": {"required": {"object_roi_prefixes": "strlist", "rim_yes": "num", "rim_uncertain": "num",
                             "sparse_below": "num", "filled_from": "num", "round_multiple": "int"},
                "optional": {}, "session": True},
@@ -225,7 +224,7 @@ class Config:
             if key not in section:
                 continue
             value = section[key]
-            values = value if isinstance(value, list) else list(value.values()) if isinstance(value, dict) else [value]
+            values = value if isinstance(value, list) else [*value, *value.values()] if isinstance(value, dict) else [value]
             if any(is_placeholder(v) for v in values):
                 raise ConfigError(f"{self._where}: '{name}.{key}' still holds a template placeholder ({value!r}); "
                                   "replace it with a real value or delete the key / section")
@@ -344,6 +343,17 @@ class Config:
                                   f"{TAG_FILE} there), whose tables would be replaced: give the session {Path(self.session_path).name} a tag "
                                   "of its own with --tag. If both are the same session (moved and saved again), delete the row of "
                                   "the tag in that file")
+
+    def tables_of_earlier_saves(self) -> list[str]:
+        """The steps whose tables, under the tag of this session, were made from the same file before it was saved again (since 1.5). Their rows and
+        those of a step that ran now describe two states of the segmentation."""
+        me, by, found = session_identity(self.session_path), "command line" if self.table_suffix else "configuration", []
+        for step in [s for s, k in STEP_KEYS.items() if k["session"]] if me else ():
+            for r in self._tag_rows(step):
+                if (r["tag"].casefold(), r.get("given_by"), r.get("path_sha256")) == (self.session_tag.casefold(), by, me["path_sha256"]) and (
+                        r.get("bytes"), r.get("ends_sha256")) != (me["bytes"], me["ends_sha256"]):
+                    found.append(step)
+        return found
 
     def _note_tag(self, folder: Path) -> None:
         """Write in <folder>/session_tags.csv which session the tag stands for."""

@@ -49,9 +49,12 @@ import os
 import re
 import struct
 import time
+import xml.etree.ElementTree as ET
 
 TIMES = "AcquisitionDateAndTime", "CreationDate"     # what tells one recording from another, the better one first
 PLACE = b"X", b"Y", b"M"                             # the axes that say where a tile is; M is its number
+CHANNELS = "Metadata/Information/Image/Dimensions/Channels/Channel"
+TRACKS = "Metadata/Experiment/ExperimentBlocks/AcquisitionBlock/MultiTrackSetup/TrackSetup"
 JPEG_XR = 4                                          # how the pixels of a block are stored: its number in the list of the blocks
 AXES = {b"B": "acquisition", b"V": "view", b"H": "phase", b"I": "illumination", b"R": "rotation"}
 NUMBER = re.compile(r"\([+-]?\d+\)[^()]*$")             # the whole number in the last brackets of a name
@@ -67,6 +70,56 @@ def metadata_xml(f, at: int, size: int) -> str:
     n = struct.unpack("<i", f.read(4))[0]
     f.seek(at + 32 + 256)
     return f.read(max(0, n)).decode("utf-8", "replace")
+
+
+def metadata_root(path: str):
+    """The metadata of a .czi. ValueError when the file is not whole or its metadata cannot be read."""
+    with open(path, "rb") as f:
+        head = f.read(112)
+        if not head.startswith(b"ZISRAWFILE") or len(head) < 112:
+            raise ValueError("not a whole .czi file")
+        xml = metadata_xml(f, struct.unpack_from("<q", head, 92)[0], os.path.getsize(path))
+    try:
+        return ET.fromstring(xml.strip("\0 \r\n"))
+    except ET.ParseError as e:
+        raise ValueError(f"the metadata are no XML: {e}") from e
+
+
+def channel_elements(path: str) -> list:
+    """The elements <Channel> of the image in the metadata of a .czi, in the order of the channels. ValueError as metadata_root."""
+    return metadata_root(path).findall(CHANNELS)
+
+
+def light_of_channels(path: str) -> list:
+    """For each channel of a .czi: ([wavelengths of the light in nm], where the file states them), or ([], ""). ZEN writes the best wavelength of the dye into
+    ExcitationWavelength, which Bio-Formats passes on: 353 nm where a laser of 405 nm or a lamp of 385 nm was used (known issue 475). The light is in the settings of the light
+    sources (lasers) and, for lamps with several colours, in IlluminationWavelength. Older versions of ZEN state the lasers only with the track, in the settings
+    of the experiment (known issue 475). They are taken when one track names the channel and one of its lasers has the ExcitationWavelength of the channel."""
+    def number(text):
+        try:
+            x = round(float(text), 2)                            # 488.00000000000006
+        except (TypeError, ValueError):
+            return None
+        return x if 0 < x < 1e5 else None
+
+    def metres(text):                                            # 5.1400000000000008e-007; also a share of the light, 0.04
+        try:
+            x = float(text)
+        except (TypeError, ValueError):
+            return None
+        return x if 0 < x <= 1 else None
+    out = []
+    root = metadata_root(path)
+    for c in root.findall(CHANNELS):
+        lasers = sorted({x for e in c.iterfind("LightSourcesSettings/LightSourceSettings/Wavelength") if (x := number(e.text))})
+        peak, ranges = number(c.findtext("IlluminationWavelength/SinglePeak")), (c.findtext("IlluminationWavelength/Ranges") or "").strip()
+        out.append((lasers, "czi LightSourceSettings") if lasers else ([peak], "czi IlluminationWavelength" + (f" ({ranges} nm)" if ranges else "")) if peak else ([], ""))
+        if not out[-1][0] and (given := number(c.findtext("ExcitationWavelength"))):
+            tracks = [t for t in root.iterfind(TRACKS) if c.get("Name") and c.get("Name") in [d.findtext("ImageChannelName") for d in t.iterfind("Detectors/Detector")]]
+            on = sorted({round(x * 1e9, 2) for a in tracks[0].iterfind("Attenuators/Attenuator") if metres(a.findtext("Transmission")) and (x := metres(a.findtext("Wavelength")))}) if len(tracks) == 1 else []
+            if any(abs(x - given) < 1 for x in on):
+                out[-1] = on, "czi TrackSetup"
+    return out
 
 
 def entries(f, directory: int):
@@ -90,13 +143,13 @@ def entries(f, directory: int):
 
 
 def holds_jpeg_xr(path: str) -> bool:
-    """Whether a .czi stores its pixels as JPEG XR, by the first blocks in its list: a damaged block of this kind can end Java, and Python with it (known issue 257)."""
+    """Whether a .czi stores a block of its pixels as JPEG XR, by the whole list of its blocks (one file can hold several ways of storing them): a damaged block of this kind can end Java, and Python with it (known issue 257)."""
     if not is_czi(path):
         return False
     try:
         with open(path, "rb") as f:
             directory = struct.unpack_from("<q", f.read(112), 32 + 48 + 4)[0]
-            return any(struct.unpack_from("<i", entry, 18)[0] == JPEG_XR for entry, *_ in itertools.islice(entries(f, directory), 100))
+            return any(struct.unpack_from("<i", entry, 18)[0] == JPEG_XR for entry, *_ in entries(f, directory))
     except (OSError, ValueError, struct.error):
         return False
 
@@ -526,8 +579,11 @@ def missing_parts(path: str, others: list | None = None) -> tuple:
                       n.startswith((first + "(", first + " (")) or n[:n.rindex("(")].rstrip() == first) and is_czi(os.path.join(folder, n)))]
             if others is not None:
                 others += _read_with(heads[0], [os.path.join(folder, n) for n in beside if os.path.splitext(n)[0] == begin or n.startswith((begin + "(", begin + " ("))])
-        if short:
-            ours = [n for n in beside if one_recording(heads[0], _head(*_asked([os.path.join(folder, n)])[0]))]
+        if short or beside:
+            parts = {n: _head(*_asked([os.path.join(folder, n)])[0]) for n in beside}
+            ours = [n for n, h in parts.items() if one_recording(heads[0], h)]
+            if not short and not any(h["part"] and h["recording"] == heads[0]["recording"] and any(h["recording"]) for h in parts.values()):
+                ours = []                                        # it holds all that it states, and no file beside it says that it is a later part of it
             # an exact copy is no part of the recording
             heads += [h for h in (read_heads(os.path.join(folder, n)) for n in ours) if h != heads[0]]
             if heads[0]["part"] == 0 and any(n.startswith((stem + "(", stem + " (")) for n in ours):

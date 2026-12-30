@@ -443,9 +443,10 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
         elif cached.get("source_identity") == ident and not of_another_table_03(cached, settings, stats_csv):     # reuse
             note_kept(cj, [cz])
             return cached
+    from .averages_thumbnails import IMAGE_MEASURED, image_of
     t0 = time.time()
     lm = pd.read_csv(stats_csv)
-    res = {"item_id": iid, "tif_path": row["tif_path"], "source_identity": ident, "table_03": settings, "metrics": [], "ratios": [],
+    res = {"item_id": iid, "tif_path": row["tif_path"], "source_identity": ident, IMAGE_MEASURED: image_of(row["tif_path"]), "table_03": settings, "metrics": [], "ratios": [],
            "verify": [], "mask": {}, "notes": []}
     st = OmeStack(row["tif_path"])
     try:

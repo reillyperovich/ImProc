@@ -61,8 +61,8 @@ an output path would be longer than 250 characters: the series concerned are hel
 converted, and the run goes on (up to 1.3.1 it stopped); when every series is concerned, the run stops with a message
 that says by how many characters to shorten output_root or analysis.output_root;
 2 = wrong command line (including an invalid --match / --match-base regular
-expression, a negative --limit or a value of IMPROC_IDENTICAL_BYTES other than 0 or 1) or configuration, or the run could not start (work_dir not writable, JVM not
-started); nothing was run. --limit 0, like no --limit, means no limit.
+expression, a negative --limit or a value of IMPROC_IDENTICAL_BYTES other than 0 or 1) or configuration, or the run could not start (work_dir not writable or
+in use by another run, JVM not started); nothing was run. --limit 0, like no --limit, means no limit.
 130 = stopped with Ctrl+C, 5 seconds after it at the latest: what was not finished is not recorded as failed. The last line
 of run.log begins with "run stopped (Ctrl+C"; it is missing when Java was busy for longer than these 5 seconds. After a stop
 while the run manifests were written, that line stands behind "run ended: every requested step ran" or "exit code 1: ...".
@@ -84,7 +84,7 @@ import time
 import pandas as pd
 import yaml
 
-from . import __version__
+from . import __version__, one_run
 from .bf import ends_after_ctrl_c, not_the_tested_bioformats
 from .combine import ALL_SUFFIX
 from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, lp
@@ -261,6 +261,14 @@ def main(argv=None):
     if argv and argv[0] == "verify":              # the step `verify` takes files, not a run configuration
         from .verify_cli import main as verify_main
         return verify_main(argv[1:])
+    held = []                                     # the lock of work_dir (lmproc.one_run)
+    try:
+        return _main(argv, held)
+    finally:
+        one_run.release(held)
+
+
+def _main(argv: list, held: list):
     ap = argparse.ArgumentParser(prog="lmproc", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", required=True,
@@ -298,6 +306,11 @@ def main(argv=None):
         print(f"lmproc: {e}", file=sys.stderr)
         return 2
     wd = cfg["work_dir"]
+    try:                                          # before snapshot_roots, which takes the notes of a run that still works for those of a stopped one
+        held += one_run.hold(wd)
+    except one_run.InUse as e:
+        print(f"lmproc: {e}", file=sys.stderr)
+        return 2
     # provenance: one improc_manifest.json per output root, listing the files this run created or changed
     prov_roots = [wd, cfg.get("output_root"), (cfg.get("analysis") or {}).get("output_root")]
     _prov.start_run(a.config)
@@ -313,9 +326,9 @@ def main(argv=None):
     except OSError as e:
         print(f"lmproc: cannot create work_dir or config_dir: {e}", file=sys.stderr)
         return 2
-    held = tables_in_use(steps, wd)
-    if held:
-        print(f"lmproc: {len(held)} table(s) in {wd} that this run writes cannot be replaced now: {', '.join(held)}. Are they open in another program, for "
+    in_use = tables_in_use(steps, wd, cfg["config_dir"])
+    if in_use:
+        print(f"lmproc: {len(in_use)} table(s) in {wd} or {cfg['config_dir']} that this run writes cannot be replaced now: {', '.join(in_use)}. Are they open in another program, for "
               "example a spreadsheet program? Close them and start again. Nothing was run.", file=sys.stderr)
         return 2
     try:
@@ -741,7 +754,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         n_unr, n_den = int(res.get("n_unreadable", 0)), len(res.get("denied") or [])
         if n_unr or n_den:
             log(f"catalog FAILED: {n_unr} vendor file(s) could not be read (catalog_files.csv, file_class "
-                f"unreadable) and {n_den} source folder(s) could not be read (access_denied.csv)")
+                f"unreadable) and {n_den} source folder(s) or file(s) could not be read (access_denied.csv)")
         failed["catalog"] = n_unr + n_den + int(res.get("n_left_out", 0))
         if not n_series:
             log("catalog FAILED: no image series was found in the sources, so there is nothing to convert. "
@@ -925,6 +938,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
         if n_jobs < convert_jobs(a, cfg):
             log(f"convert: note: {convert_jobs(a, cfg)} jobs were asked for; a source file is converted by one process, and "
                 f"there {'is' if len(files) == 1 else 'are'} {len(files)}")
+        if sys.platform == "win32" and n_jobs > _jobs.MOST_ON_WINDOWS:
+            log(f"convert: note: {n_jobs} jobs are more than Windows can wait for; {_jobs.MOST_ON_WINDOWS} are started")
+            n_jobs = _jobs.MOST_ON_WINDOWS
         apart = [path for path, _ in files if holds_jpeg_xr(path)] if n_jobs <= 1 else []
         if apart:
             log(f"convert: the pixels of {len(apart)} .czi file(s) are stored as JPEG XR. A damaged one can end Java, so the files are converted in a worker process "
@@ -1016,6 +1032,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
                                    "time axis of the time course (t_profile)"),
                           ((".czi",), 110, "the exposure times in {} .czi image(s) of an earlier version are not those that the file records, mostly 1000 "
                                    "times too long (known issues 93 and 104). So is exposure_s in the tables of analyse"),
+                          ((".nd2",), 314, "the exposure times in {} .nd2 image(s) of an earlier version are not those that the file records for the channels (known "
+                                   "issue 451). So is exposure_s in the tables of analyse"),
+                          ((".lif",), 395, "the time between two time points (TimeIncrement) in {} .lif image(s) of an earlier version is not the time that passed "
+                                   "(known issue 567). The pictures and the tables of analyse are right, and so are the times of the planes"),
                           ((".oif", ".oib"), 92, "the time between two time points (TimeIncrement) in {} .oif or .oib image(s) of an earlier version is not "
                                    "the time that passed, or there is one although the image has one time point (known issue 152). Other programs show it as "
                                    "the frame interval. The pictures and the tables of analyse are right, and so are the times of the planes, except in an image of "
@@ -1091,7 +1111,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .source_change import mark, replaced_sources
         groups_ = (cfg.get("render") or {}).get("display_groups")
         replaced = replaced_sources((series[series.action == "convert"] if groups_ or "report" in steps else todo).to_dict("records"), wd, log,
-                                    usable if "convert" in steps else None, **({"read": hcache, "refused": refused} if "convert" in steps else {}))
+                                    usable if "convert" in steps else None, **({"read": hcache, "refused": refused,
+                                       "said": {(str(f), str(b)) for f, b in zip(todo.out_folder, todo.out_base)}} if "convert" in steps else {}))
         if replaced:
             names = [f"{f}/{b}" for f, b in replaced]
             log(f"WARNING: the source file of {len(names)} image(s) is not the file that was converted: it was changed or replaced since. "
@@ -1104,11 +1125,11 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .report import STATUS_OUTPUT_CHANGED, STATUS_OUTPUT_MISSING, conversion_status
         from .verify import SIZE_CHECK_NOT_RECORDED
         from .render import (BITS_NOT_READ, GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, averaged_otherwise, member_id, members_on_another_range,
-                             plan_display_groups, render_series)
+                             members_of_another_folder, plan_display_groups, render_series)
         set_aside_changed(["display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv"], wd, log,
                           ROWS_AWAY.format("render"))
         allp, alls, bars, nobars, pngs = [], [], [], [], []
-        earlier, n_aside, not_moved, other_size = EarlierPngs(), 0, [], []
+        earlier, n_aside, not_moved, other_size, other_channels = EarlierPngs(), 0, [], [], []
         n_png = n_rfail = n_rskip = n_gskip = n_blind = 0
         # display groups (render.display_groups): ranges of each group's reference, from every series to convert
         # (a reference need not be selected by --match to lend its range)
@@ -1131,8 +1152,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
                                            + ". Run --steps convert, then this step again")
                     # render_series makes no PNG for a conversion that failed verification (one row, variant "all"),
                     # nor for a member of a display group that cannot be rendered on its group's range
+                    others = []
                     p, s_ = render_series(r, cfg, versions, bars=bars, bars_missing=nobars,
-                                          display=plans.get(member_id(r)), made=made)
+                                          display=plans.get(member_id(r)), made=made, other_channels=others)
+                    if others:                    # one of them is enough: the same channels came or went in the others
+                        variant, was, now = others[0]
+                        other_channels.append(f"{r['out_folder']}/{r['out_base']} ({variant}: {', '.join(was)}; now {', '.join(now)})")
                     allp += p
                     alls += s_
                     n_rskip += sum(1 for x in s_ if x.get("variant") == NOT_VERIFIED_VARIANT)
@@ -1207,6 +1232,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 "projection has the same value, given behind the name, so that there is no contrast to show. When it is the highest value "
                 "that the camera or detector gives, the image is saturated. Column all_black_value of display_ranges.csv: "
                 + ", ".join(one_value[:20]) + (f", and {len(one_value) - 20} more" if len(one_value) > 20 else ""))
+        if other_channels:
+            log(f"WARNING render: merged pictures of {len(other_channels)} image(s) show other channels or colours than those of an earlier run with the same file "
+                "names, because the channels are read or configured otherwise now. The earlier ones are in png/_superseded/. Do not compare the two, and check "
+                "the ones that you have used: " + "; ".join(other_channels[:20]) + (f"; and {len(other_channels) - 20} more" if len(other_channels) > 20 else ""))
         if other_size:
             log(f"WARNING render: the PNGs of {len(other_size)} image(s) have the size of the render.max_png_px with which they were converted, "
                 "not that of the configuration now. For the new size, run `--steps convert,render --force` for them (--match-base): "
@@ -1216,6 +1245,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
         if n_gskip:
             log(f"render: {n_gskip} member(s) of display groups NOT rendered: no stated range for them "
                 f"(png_skipped.csv, variant '{GROUP_SKIP_VARIANT}')")
+        for old, new in members_of_another_folder(groups, conv_rows).items():
+            log(f"WARNING render: {old} of a display group is not in the catalogue. An image of this name is in another folder now: "
+                f"{', '.join(new[:5])}{f' and {len(new) - 5} more' if len(new) > 5 else ''}. Its pictures are not those of the group, but on a range of their own, so do "
+                "not compare them with the others. If it is this image, write its new name into render.display_groups and run `--steps render,analyse`")
         for g, m in apart.items():
             log(f"WARNING render: display group {g}: the PNGs of {len(m)} member(s) that this run did not make are on another display "
                 f"range than those that it made: {'; '.join(m[:20])}{f'; and {len(m) - 20} more' if len(m) > 20 else ''}. Do not "
@@ -1542,6 +1575,9 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         save_table(pd.concat([old, new], ignore_index=True) if len(old.columns) else new, fp)
     if n_aside:
         log(f"analyse: {n_aside} earlier file(s) of series whose conversion is not verified moved to _superseded/")
+    if an.planes_apart_not_done(acfg):
+        log("WARNING analyse: analysis.flim.fit.z_mode: per_z does nothing. The planes of a PTU export are added before the fit, as with sum_all_z, and there is "
+            "no lifetime for a single plane")
     if n_away:
         log(f"WARNING analyse: {n_away} series left out, because no converted image is where the catalogue says; figures that "
             "they have stay as they are (analysis_skipped.csv). If the archive was moved, run catalog first. Then run convert")

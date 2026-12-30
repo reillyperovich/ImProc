@@ -90,6 +90,28 @@ def is_under(path: str, prefix: str) -> bool:
     return len(a) >= len(b) and a[: len(b)] == b
 
 
+def as_in_sources(paths, sources) -> tuple:
+    """(the exclude paths written as `sources` writes the same folders, those that lie in no source). The scan compares the text of paths: up to
+    1.4.2 `exclude_paths: \\\\server\\share\\old` excluded nothing beside `sources: Z:\\` for the same share, without a word (known issue 580). An entry
+    stays in the list as it is, and its other form is added."""
+    out, outside = [], []
+    for p in paths or []:
+        if not p:
+            continue
+        real, found = norm_parts(os.path.realpath(p)), False
+        out.append(p)
+        for s in sources:
+            of = norm_parts(os.path.realpath(s))
+            if is_under(p, s) or is_under(s, p):
+                found = True
+            elif real[:len(of)] == of:
+                found = True
+                out.append(os.path.join(s, os.path.relpath(os.path.realpath(p), os.path.realpath(s))))
+        if not found:
+            outside.append(p)
+    return list(dict.fromkeys(out)), outside
+
+
 def last_component(path: str) -> str:
     """Final component of a path, with '\\' and '/' both read as separators (as in
     norm_parts), case kept. '' for a path with no component."""
@@ -360,6 +382,27 @@ def is_incomplete(path: str) -> bool:
         return False
 
 
+def same_file(a: str, b: str) -> bool:
+    """Whether two paths lead to one file, by a link of any kind: device and number of the file, or, on a drive that gives no numbers, the resolved path."""
+    try:
+        x, y = os.stat(a), os.stat(b)
+    except OSError:
+        return False
+    if x.st_ino and y.st_ino:
+        return (x.st_dev, x.st_ino) == (y.st_dev, y.st_ino)
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def linked_files(a: str, b: str) -> tuple:
+    """(how many files of the container a are files of the container b, how many a has): when all are, a is no second copy of the data, and deleting
+    b would delete a too (known issue 366)."""
+    its, other = pixel_files(a), {}
+    for f in pixel_files(b):
+        other.setdefault(os.path.basename(f), []).append(f)
+    others = [f for fs in other.values() for f in fs]
+    return sum(any(same_file(f, g) for g in (other.get(os.path.basename(f)) or others)) for f in its), len(its)
+
+
 def canonical_order(paths_prio: list, dcfg: dict, incomplete=None) -> list:
     """Sort [(path, root_priority)] so that element 0 is the canonical copy.
     Returns [(path, rule_text)] in that order; rule_text names the FIRST
@@ -460,8 +503,10 @@ def find_pixel_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_csv:
     sizes = {}
     for r in cand.itertuples():
         fs = pixel_only_files(r.path)
-        if fs:
-            sizes[r.path] = sum(os.path.getsize(f) for f in fs)
+        try:
+            sizes.update({r.path: sum(os.path.getsize(f) for f in fs)} if fs else {})
+        except OSError as e:                       # a path that is too long for Windows (known issue 572): the image is refused by the catalogue
+            log(f"  pixel dedupe: {r.path}: a pixel file cannot be opened: {e!r}"[:300])
     ser = pd.Series(sizes, dtype="int64")
     vc = ser.value_counts()
     coll = ser[ser.isin(vc[vc > 1].index)]

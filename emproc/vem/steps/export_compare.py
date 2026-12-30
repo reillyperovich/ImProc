@@ -17,7 +17,7 @@ What this step can and cannot show
 Purpose
     For every object listed as "exported" in export_manifest.csv:
       1. find the same object in the session (by GUID; else by class + title + grid if unique),
-      2. decode it with emproc.vem.caifz (channel -> uint8 volume; ROI -> 0/1; multi-ROI -> label image),
+      2. decode it with emproc.vem.caifz (channel -> volume; ROI -> 0/1; multi-ROI -> label image),
       3. load the TIFF and compare shape and every voxel.
     If an object differs, simple explanations are tested and named in the `diagnosis` column:
       channel   a flip along z, y or x; Dragonfly having applied ValueSlope / ValueOffset
@@ -46,7 +46,8 @@ Outputs (<work_dir>/export_compare/)
                                  voxels_different, identical, diagnosis, result
                                  (result: identical | different | not matched |
                                  runtime-only (not compared) | export failed (not compared) |
-                                 written by this reader (not compared): files of session_read.export_titles, since 1.4.1),
+                                 written by this reader (not compared): files of session_read.export_titles, since 1.4.1 |
+                                 not in the export (not compared): objects of the session without a file, since 1.5),
                                  tag, source_session (the session that was read; since 1.4.1)
                                  With --session or --tag on the command line the name ends in _<tag> of the
                                  session too (since 1.4.1; before, a second session replaced the table of the first)
@@ -81,6 +82,7 @@ RESULT_COLUMNS = ["kind", "title", "guid", "matched_by", "shape_export", "shape_
 RUNTIME_ONLY = "runtime-only (not compared)"
 EXPORT_FAILED = "export failed (not compared)"
 OWN_EXPORT = "written by this reader (not compared)"
+NOT_EXPORTED = "not in the export (not compared)"
 
 
 def is_false(text) -> bool:
@@ -114,8 +116,9 @@ def diagnose(kind, exported, reader, entry) -> str:
         slope = float(entry["obj"].findtext("ValueSlope") or 1.0)
         offset = float(entry["obj"].findtext("ValueOffset") or 0.0)
         scaled = reader.astype(np.float64) * slope + offset
-        if np.allclose(exported.astype(np.float64), scaled, atol=0.5):
-            return f"export == reader * ValueSlope ({slope:.6g}) + ValueOffset ({offset:.6g}) within 0.5"
+        whole = exported.dtype.kind in "iub"            # rounding to whole numbers costs up to 0.5, to 32-bit floats next to nothing
+        if np.allclose(exported.astype(np.float64), scaled, rtol=0 if whole else 1e-5, atol=0.5 if whole else 0, equal_nan=True):
+            return f"export == reader * ValueSlope ({slope:.6g}) + ValueOffset ({offset:.6g}) within " + ("0.5" if whole else "1e-5 of the value")
         return "unexplained"
     if np.array_equal(exported != 0, reader != 0):
         return "same foreground, different label numbers"
@@ -217,7 +220,10 @@ def run(cfg) -> int:
         tif = tif.reshape(reader.shape)                 # a single-slice TIFF is read back as 2-D
         if r.kind == "roi":
             tif = (tif != 0).astype(np.uint8)
-        ndiff = int(np.count_nonzero(tif != reader))
+        differ = tif != reader
+        if differ.any() and tif.dtype.kind == reader.dtype.kind == "f":
+            differ &= ~(np.isnan(tif) & np.isnan(reader))       # "no value" in both is no difference
+        ndiff = int(np.count_nonzero(differ))
         row.update(voxels_different=ndiff, identical=ndiff == 0)
         row["diagnosis"] = "identical" if ndiff == 0 else diagnose(r.kind, tif, reader, entry)
         row["result"] = "identical" if ndiff == 0 else "different"
@@ -231,23 +237,38 @@ def run(cfg) -> int:
                          result=EXPORT_FAILED))
         print(f"  {r.kind:<8s} {r.title[:50]:<50s} EXPORT FAILED: {r.get('error', '')}")
 
+    # Objects of the session that no file was compared with: one row each since 1.5; before, only the first ten were named, on the screen.
+    status = {norm_guid(r.guid): r.status for _, r in man.iterrows()}
+    listed = {norm_guid(r["guid"]) for r in rows}
+    absent = [o for o in objs if o["guid"] not in used]
+    kind_of = {c: k for k, c in KIND_CLASS.items()}
+    for o in absent:
+        if o["guid"] not in listed:
+            why = f"status in the manifest: {status[o['guid']]}" if o["guid"] in status else "no row in the manifest"
+            rows.append(dict.fromkeys(RESULT_COLUMNS, "") | dict(
+                kind=kind_of[o["cls"]], title=o["title"], guid=o["guid"], shape_reader="x".join(map(str, o["geom"]["n"][::-1])), identical=False,
+                diagnosis=why + ("; hidden undo buffer" if caifz.is_undo_buffer(o) else ""), result=NOT_EXPORTED))
+
     out = pd.DataFrame(rows, columns=RESULT_COLUMNS)
     out_dir = cfg.out_dir("export_compare")
     out.assign(**cfg.session_columns).to_csv(out_dir / f"reader_vs_export_{tag}{cfg.table_suffix}.csv", index=False)
-    absent = [o for o in objs if o["guid"] not in used]
     counts = out.result.value_counts().to_dict() if len(out) else {}
     n_ok, n_runtime = counts.get("identical", 0), counts.get(RUNTIME_ONLY, 0)
     n_export_failed, n_own = counts.get(EXPORT_FAILED, 0), counts.get(OWN_EXPORT, 0)
     n_compared = n_ok + counts.get("different", 0)
-    n_bad = len(out) - n_ok - n_runtime - n_export_failed - n_own
+    n_bad = len(out) - n_ok - n_runtime - n_export_failed - n_own - counts.get(NOT_EXPORTED, 0)
     print(f"compared {n_compared} exported objects: {n_ok} voxel-identical, {n_compared - n_ok} not; "
           f"not matched in the session: {counts.get('not matched', 0)}; runtime-only, not compared: {n_runtime}; "
           f"export failed, not compared: {n_export_failed}" + (f"; written by this reader itself, not compared: {n_own}" if n_own else ""))
-    for _, b in out[~out.result.isin(["identical", RUNTIME_ONLY, EXPORT_FAILED, OWN_EXPORT])].iterrows():
+    for _, b in out[~out.result.isin(["identical", RUNTIME_ONLY, EXPORT_FAILED, OWN_EXPORT, NOT_EXPORTED])].iterrows():
         print(f"    NOT IDENTICAL  {b.kind}  {b.title!r}  matched_by={b.matched_by}  diagnosis: {b.diagnosis}")
     print(f"session objects (channels, ROIs, multi-ROIs) not in the export: {len(absent)} of {len(objs)}")
     for o in absent[:10]:
         print(f"    {o['cls']}  {o['title']!r}  representable={o['obj'].attrib.get('isRepresentable')}")
+    seen = [o for o in absent if not caifz.is_undo_buffer(o) and not is_false(o["obj"].attrib.get("isRepresentable"))]
+    if seen:
+        print(f"WARNING: {len(seen)} object(s) of the session were not compared with an export, so the reader is not verified for them: "
+              f"result '{NOT_EXPORTED}' in the table")
     print("wrote", out_dir / f"reader_vs_export_{tag}{cfg.table_suffix}.csv")
     if n_bad:
         return 1

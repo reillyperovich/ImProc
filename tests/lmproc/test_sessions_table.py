@@ -27,6 +27,8 @@ sys.path.insert(0, REPO)
 sys.path.insert(0, HERE)
 from lmproc import catalog as cat  # noqa: E402
 from lmproc import cli, lsm_names, tables  # noqa: E402
+from lmproc import dedupe as dd  # noqa: E402
+from lmproc import naming as nm  # noqa: E402
 from lmproc.lsm_names import Carried  # noqa: E402
 from test_catalog_rules import base_cfg, series_row  # noqa: E402
 
@@ -64,6 +66,46 @@ class TestSessionsTable(unittest.TestCase):
         t["date"], t["organism_confirmed"], t["description_confirmed"] = date, "Ab", "root_tips"
         t.to_csv(self.path, index=False, **how)
         return t
+
+    def test_images_named_after_the_folder_of_another_day_are_told(self):
+        """KNOWN_ISSUES 473: the later day of a time course gets the name of the one folder that is named for this day, as before, and a WARNING names both."""
+        def row(session, name, day):
+            return series_row(path=f"R/{session}/{name}.lsm", rel=f"{session}/{name}.lsm", session=session, stem=name, ext=".lsm", acquisition_date=f"{day}T20:00:00")
+        rows = [row("2021_11_18_growth", "day0", "2021-11-18"), row("2021_11_18_growth", "day2", "2021-11-20"), row("2021_11_18_growth", "day2b", "2021-11-20"),
+                row("2021_11_20_treatment", "x", "2021-11-20"), row("2021_11_18_growth", "day9", "2021-11-27"), row("maps", "m", "2021-11-20")]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            s = cat.assign_dates_and_names(pd.DataFrame(rows), self.cfg, all_sessions=sorted({r["session"] for r in rows}))
+        told = [line for line in out.getvalue().splitlines() if "filed under the name of another folder" in line]
+        self.assertEqual(s.out_folder.tolist(), ["2021_11_18_Xx_growth", "2021_11_20_Xx_treatment", "2021_11_20_Xx_treatment", "2021_11_20_Xx_treatment", "2021_11_27_Xx_growth", "2021_11_20_Xx_maps"])
+        self.assertEqual(len(told), 1, out.getvalue())                      # nothing for an image in its own folder, without a folder for its day, or in a folder without a date
+        for text in ("WARNING: 2 image(s) in the folder '2021_11_18_growth' were recorded on 2021-11-20", "'2021_11_20_treatment'", ": 2021_11_18_growth/day2.lsm, 2021_11_18_growth/day2b.lsm."):
+            self.assertIn(text, told[0])
+
+    def test_names_that_lose_a_sign_are_told(self):
+        """KNOWN_ISSUES 581: the control -Auxin got the name of the treatment, Auxin, without a word."""
+        self.assertEqual([sorted(nm.lost_signs(x)) for x in ("-Auxin", "GFP-", "10 \u00b5M", "10 \u03bcM", "\u0394atg5", "x \u2212", "\u5bfe\u7167 1", "20 \u00b0C")],
+                         [["-"], ["-"], ["\u00b5"], ["\u03bc"], ["\u0394"], ["\u2212"], ["\u5bfe", "\u7167"], ["\u00b0"]])
+        for same in ("+Auxin", "day-2 a", "M\u00fcller caf\u00e9", "a (1) [2] #3", "2021_11_18", "a\u2013b", ""):
+            self.assertEqual(nm.lost_signs(same), set(), same)
+        rows = [dict(rel=f"{d}/Image1{e}", ext=e, path=f"R/{d}/Image1{e}", name=n, action=a, out_folder="F", out_base="B")
+                for d, e, n, a in (("+Auxin", ".lsm", "x", "convert"), ("-Auxin", ".lsm", "x", "convert"), ("a", ".lif", "\u0394 1", "convert"), ("-c", ".czi", "x", "skip:duplicate-series"))]
+        said = []
+        cat.say_lost_signs(pd.DataFrame(rows), said.append)
+        self.assertEqual(len(said), 1)
+        self.assertIn("WARNING: 2 source file(s) have signs", said[0])
+        self.assertIn("R/-Auxin/Image1.lsm -> F/B (without -)", said[0])
+        cat.say_lost_signs(pd.DataFrame(rows[:1]), said.append)
+        cat.say_lost_signs(pd.DataFrame(), said.append)
+        self.assertEqual(len(said), 1)
+
+    def test_an_excluded_folder_in_another_spelling(self):
+        """KNOWN_ISSUES 580: with sources on a drive letter, an exclude path with the name of the share excluded nothing."""
+        real = lambda p: os.path.normpath(p).replace(os.sep, "/").replace("Z:", "//pc/share")
+        with mock.patch.object(dd.os.path, "realpath", real):
+            paths, outside = dd.as_in_sources(["//pc/share/raw/old", "Z:/raw/x", "//pc/other", "", None], ["Z:/raw"])
+        self.assertEqual([p.replace(os.sep, "/") for p in paths], ["//pc/share/raw/old", "Z:/raw/old", "Z:/raw/x", "//pc/other"])
+        self.assertEqual(outside, ["//pc/other"])
+        self.assertEqual(dd.as_in_sources(None, ["Z:/raw"]), ([], []))
 
     def test_the_confirmed_row_is_used(self):
         for date, how in (("2021-11-18", {}), ("11/18/2021", {}), ("18.11.2021", {"sep": ";"}), ("11/18/2021", {"sep": "\t"}),

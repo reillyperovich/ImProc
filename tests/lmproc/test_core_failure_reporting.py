@@ -206,6 +206,8 @@ class TestOutputNames(unittest.TestCase):
                 fh.write(b"x" * 10)
             write_record(row, status="ok", output_bytes=10, output_sha256=hashlib.sha256(b"x" * 10).hexdigest(),
                          source="a.vsi", source_series=0)
+            self.assertFalse(already_done(row))                               # the projection that `render` draws from is not there (known issue 530)
+            open(os.path.join(tmp, row["out_folder"], "meta", row["out_base"] + ".proj.npz"), "wb").close()
             self.assertTrue(already_done(row))
             self.assertTrue(already_done(dict(row, series=np.int64(0))))
             self.assertFalse(already_done(dict(row, path="b.vsi")))           # another file's record
@@ -877,7 +879,8 @@ class TestSecondDecodeCounted(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.tmp = d.name
-        self.row = two_channel_row(self.tmp)                             # a .vsi: no second decoder
+        self.row = two_channel_row(self.tmp)
+        self.row.update(path="source.scn")                               # no second decoder reads it
         self.rep = fake_convert(self.row)
         self.record_path = os.path.join(self.tmp, self.row["out_folder"], "meta", "img.conversion.json")
 
@@ -933,7 +936,7 @@ class TestSecondDecodeCounted(unittest.TestCase):
         """Known issue 184: up to 1.4.0 the log gave only the number of the images that rest on Bio-Formats alone."""
         def said(logs):
             return [x for x in logs if x.startswith("WARNING convert:") and "decoded by Bio-Formats alone" in x]
-        self.assertEqual(said(self.run_convert_step(force=True)[1]), [])          # a .vsi: there is no second decoder for it
+        self.assertEqual(said(self.run_convert_step(force=True)[1]), [])          # a .scn: there is no second decoder for it
         self.row.update(path="source.nd2", ext=".nd2")
         with mock.patch("lmproc.verify._open_nd2", side_effect=OSError("not an nd2 file")):
             runs = [self.run_convert_step(force=True), self.run_convert_step()]   # converted now, and already done
@@ -1644,6 +1647,7 @@ class TestCatalogFailures(unittest.TestCase):
                 self.assertEqual(len([x for x in logs if x.startswith("INCOMPLETE ") and name in x]), 1, logs)
             lost = pd.read_csv(os.path.join(cfg["work_dir"], "missing_pixel_data.csv"))
             self.assertEqual([os.path.basename(p) for p in lost.path], ["lone.oif"])
+            self.assertEqual(len([x for x in logs if "WARNING: 1 .vsi or .oif file(s) hold no pixels" in x and "lone.oif" in x]), 1, logs)      # known issue 474
 
     def test_catalog_failures_reach_the_exit_code(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -167,7 +167,10 @@ def _is_date(d) -> bool:
 def folder_date_issues(series: pd.DataFrame) -> pd.DataFrame:
     """(a) dated session folders whose date matches none of their DATED images
     (status FOLDER_DATE_MISMATCH); (b) every undated series that would have
-    been converted (status NODATE) - reported, never given an invented date.
+    been converted (status NODATE) - reported, never given an invented date;
+    (c) the images of a dated session folder that are filed under the name of
+    another folder, the only one named for their day (status
+    FILED_UNDER_OTHER_FOLDER, column filed_under; known issue 473).
 
     With ``undated.action: convert`` undated series keep the action "convert", so a
     session folder can hold dated and undated series together. Only the dated ones
@@ -175,7 +178,7 @@ def folder_date_issues(series: pd.DataFrame) -> pd.DataFrame:
     the folder name, and it is listed under (b) instead. A folder whose converted
     series are all undated gives no FOLDER_DATE_MISMATCH row."""
     cols = ["status", "session_folder", "date_in_name", "acquisition_dates", "n_series", "path", "series",
-            "name", "date_source", "action"]
+            "name", "date_source", "action", "filed_under"]
     if series.empty:
         return pd.DataFrame(columns=cols)
     fdi = []
@@ -191,6 +194,11 @@ def folder_date_issues(series: pd.DataFrame) -> pd.DataFrame:
             fdi.append(dict(status="FOLDER_DATE_MISMATCH", session_folder=sess,
                             date_in_name=";".join(map(str, named)),
                             acquisition_dates=";".join(acq), n_series=len(g)))
+    if "name_session_rule" in series:
+        other = conv[conv.name_session_rule.astype(str).str.startswith("folder-named-for-date") & (conv.name_session != conv.session)]
+        for (sess, there, day), g in other.groupby(["session", "name_session", other.acq_local_date.astype(str)]):
+            fdi.append(dict(status="FILED_UNDER_OTHER_FOLDER", session_folder=str(sess), date_in_name=";".join(map(str, nm.dates_in_text(str(sess)))),
+                            acquisition_dates=day, n_series=len(g), path=";".join(sorted(set(g.path))), filed_under=str(there)))
     if "date_status" in series:
         und = series[(series.date_status == "NODATE") & ~series.action.astype(str).str.startswith("skip:")]
         for r in und.itertuples():
@@ -331,7 +339,7 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
             ch_rows.append(dict(image=r["out_base"], out_folder=r["out_folder"], carries_fusion=carries,
                                 **{k: c.get(k) for k in ("index", "name", "role", "colour", "rule", "detector", "dye", "gating")}))
         for k, val in (d.get("enriched") or {}).items():
-            corr.append(dict(image=r["out_base"], field=k, value=val))
+            corr.append(dict(image=r["out_base"], field=k, value=val, out_folder=r["out_folder"]))
         px, pz = catalogue_pixel_size_x(r), r.get("physical_size_z_um")
         written = d.get("physical_size_written") or {}      # what the OME-TIFF holds, also a vendor value (1.2.0 and later)
         px, pz = (written[ax].get("um") if written.get(ax) else v for ax, v in (("x", px), ("z", pz)))
@@ -385,6 +393,11 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
     def of_now(name, folder, path, variant):
         """Not a row of an image that has another folder or name now. A member of a display group that is no image of the catalogue is a row "folder/name"."""
         return (folder, name) in now or (variant == GROUP_SKIP_VARIANT and "/" in name) or bool(series_of(name, folder, path) & now)
+    shown = {(str(r.out_folder), str(r.out_base)): set(pngs[r.out_png_dir].get(r.out_base, ())) for r in conv.itertuples()}
+
+    def png_gone(name, folder, png):
+        """A row of a PNG that is not there now: `convert` moved it aside, and `render` has not made it again (known issue 460)."""
+        return (folder, name) in shown and png not in ("", "nan") and re.split(r"[\\/]", png)[-1] not in shown[folder, name]
     n_rows, tables = {}, {}                        # None: the table cannot be read, so the number is not known
     for name in ("display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv",
                  "access_denied.csv", "excluded_paths.csv", "path_too_long.csv"):
@@ -393,6 +406,8 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         if table is not None and "base" in table:
             cells = zip(table["base"], *(table[c] if c in table else [""] * len(table) for c in ("out_folder", "file", "variant")))
             table = table[pd.Series([of_now(*c) for c in cells], index=table.index, dtype=bool)]
+            if "png" in table and "out_folder" in table:
+                table = table[pd.Series([not png_gone(*map(str, c)) for c in zip(table["base"], table["out_folder"], table["png"])], index=table.index, dtype=bool)]
         n_rows[name] = None if table is None else len(table)
         tables[name] = table
         if table is not None and os.path.exists(src):
@@ -415,6 +430,7 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         "pngs_with_scale_bar": n_rows["scale_bars.csv"],
         "pngs_without_scale_bar": n_rows["scale_bar_missing.csv"],
         "folders_access_denied": n_rows["access_denied.csv"],
+        "undated_of_series_converted_ok": int(((wu_df.status == "ok") & wu_df.acquisition_date.isna()).sum()),
         "sources": cfg.get("sources"), "output_root": cfg.get("output_root"),
         "series_converted_ok": int((log_df.status == "ok").sum()),
         # of these, how many an independent second decoder compared ("identical"), and how many it did not
@@ -440,6 +456,11 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         "zlib_levels_of_conversions": _zlib_levels(reps),
         "analysis_of_series_converted_ok": _analyses(reps, cfg, rd, log),
         "display_ranges_of_pngs": _display_ranges(tables["display_ranges.csv"]),
+        # for the methods paragraph, which says a thing only where it was done (known issue 579)
+        "scale_bars_of_pngs": _scale_bars(tables["scale_bars.csv"]),
+        "projections_of_time_series": _over_time(tables["display_ranges.csv"]),
+        "images_with_cellsens_emission_moved": len({(c["out_folder"], c["image"]) for c in corr if str(c["field"]).endswith(".EmissionWavelength(corrected)")}),
+        "images_with_flim_channels": len({(c["out_folder"], c["image"]) for c in ch_rows if c.get("role") == "FLIM_AUX"}),
         "pngs_without_scale_bar_switched_off": 0 if off is None or "reason" not in off else
         int(off["reason"].astype(str).str.contains("disabled in config").sum()),
         "png_files": int(wu_df.n_png.sum()),
@@ -451,6 +472,8 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         json.dump(summary, fh, indent=1, default=str)
     with written_whole(os.path.join(rd, "METHODS_batch_conversion.md"), []) as tmp, open(tmp, "w", encoding="utf8") as fh:
         fh.write(methods_text(summary, cfg))
+    if fc.get("unreadable"):
+        log(f"  WARNING: {int(fc['unreadable'])} image file(s) could not be read by catalog and are in no output (reports/missing_pixel_data.csv says why)")
     log(f"reports -> {rd}")
     return summary
 
@@ -564,6 +587,24 @@ def _display_ranges(table):
             "percentiles": {k: {p: len(x) for p, x in v.items()} for k, v in used.items()}}
 
 
+def _scale_bars(table):
+    """{"fractions": the target_fraction with which the bars of scale_bars.csv were chosen, "lengths_um": their lengths}: the setting can
+    have been changed since the PNGs were made. None when the table cannot be read or has not these columns."""
+    if table is None or not {"target_fraction", "scale_bar_um"} <= set(table):
+        return None
+    of = lambda c: sorted({float(x) for x in pd.to_numeric(table[c], errors="coerce").dropna()})
+    return {"fractions": of("target_fraction"), "lengths_um": of("scale_bar_um")}
+
+
+def _over_time(table):
+    """{"over_t": number of PNGs of time series that are projections over T, "first": of the first time point}, from the variants in
+    display_ranges.csv. None when the table cannot be read."""
+    if table is None or not {"png", "variant"} <= set(table):
+        return None
+    v = table.drop_duplicates("png")["variant"].astype(str)
+    return {"over_t": int(v.str.endswith("__Tmax").sum()), "first": int(v.str.endswith("__t0").sum())}
+
+
 def _range_text(s: dict, r: dict) -> str:
     """How the display ranges were set, for the methods paragraph: from display_ranges.csv and not from the configuration, which can
     have been changed since. "" when that table cannot be read or holds no PNG."""
@@ -578,7 +619,7 @@ def _range_text(s: dict, r: dict) -> str:
     out = []
     if d.get("own") or not any(d.get(k) for k in ("reference", "fixed", "colour_camera")):
         out.append(f"""to the {pct['fluorescence']}
-percentile for fluorescence and the {pct['transmitted light']}
+percentile for fluorescence and for channels whose kind is not known, and the {pct['transmitted light']}
 percentile for transmitted light""")
     if d.get("reference"):
         out.append(f"in {d['reference']} PNGs to\nthat of the reference image of their display group")
@@ -628,15 +669,18 @@ def methods_text(s: dict, cfg: dict) -> str:
     t, r = cfg["tiff"], cfg["render"]
     from .scalebar import settings as _sbs
     sb = _sbs(r)
-    sb_mant, sb_frac = "/".join(str(m) for m in sb["allowed_mantissas"]), float(sb["target_fraction"])
+    drawn = s.get("scale_bars_of_pngs") or {}
+    mants, fractions, lengths = sb["allowed_mantissas"], drawn.get("fractions") or [float(sb["target_fraction"])], drawn.get("lengths_um") or []
+    # the digits of the setting stand only when the bars that were drawn have them
+    ours = all(any(abs(x / (float(m) * 10.0 ** n) - 1) < 1e-6 for m in mants for n in range(-6, 8)) for x in lengths)
+    bar_rule = (f"{'/'.join(map(str, mants))} x 10^n um" if ours else "see scale_bars.csv") + ",\nthe value closest to " + " or ".join(f"{x:.0%}" for x in fractions)
     n_bars, n_off = s.get("pngs_with_scale_bar", 0), s.get("pngs_without_scale_bar_switched_off") or 0
     off_text = f",\nor drawn while the bars were switched off ({n_off} PNGs)," if n_off else ","
     bar_text = ("TODO: whether the PNGs have a scale bar is not known here, because scale_bars.csv and scale_bar_missing.csv hold no row: "
                 "run the step render.") if n_bars == 0 and s.get("pngs_without_scale_bar") == 0 else (
         "No scale bar was drawn on the PNGs (switched off in the settings).") if n_bars == 0 and not sb["enabled"] else (
         f"No PNG has a scale bar; the reasons are listed ({_n(s, 'pngs_without_scale_bar')} PNGs).") if n_bars == 0 else (
-        f"""PNGs carry a burned-in scale bar ({_n(s, 'pngs_with_scale_bar')} PNGs), whose length ({sb_mant} x 10^n um,
-the value closest to {sb_frac:.0%} of the image width) was computed from the OME
+        f"""PNGs carry a burned-in scale bar ({_n(s, 'pngs_with_scale_bar')} PNGs), whose length ({bar_rule} of the image width) was computed from the OME
 physical pixel size (X) corrected for any display block-averaging; bar length
 in um and pixels is recorded per PNG. Images without a calibrated pixel size,
 or too small for a bar and its label{off_text} received no bar and are listed with the
@@ -690,7 +734,7 @@ out where the file does not show which channel they belong to""")
 read from the LIF XML with liffile {v.get('liffile')}""" if of_lif else ""
     emission_text = """, and cellSens emission wavelengths, which
 Bio-Formats assigned with a one-channel offset when a transmitted-light
-channel was present, were re-assigned to the fluorescence channels""" if of_vsi else ""
+channel was present, were re-assigned to the fluorescence channels""" if s.get("images_with_cellsens_emission_moved", of_vsi) else ""
     # these formats state the clock of the microscope's computer, which is not converted to a time zone (catalog, step 1a)
     clock = [format_name(x) for x in (".lsm", ".oib", ".oif") if x in (kinds or ())]
     zone = f"in local time ({cfg['timezone']})"
@@ -699,13 +743,15 @@ channel was present, were re-assigned to the fluorescence channels""" if of_vsi 
     lsm_text = """. The date and time of
 Zeiss .lsm images, which Bio-Formats gives 5 hours too late, were corrected""" if ".lsm" in (kinds or ()) else ""
     flim_text = """ FLIM-derived Leica channels (TauContrast, mean arrival
-time) were preserved in the OME-TIFFs but excluded from intensity merges.""" if of_lif else ""
+time) were preserved in the OME-TIFFs but excluded from intensity merges.""" if s.get("images_with_flim_channels", of_lif) else ""
     level = _version_text(s.get("zlib_levels_of_conversions") or {}, t.get("zlib_level", 6))
     n_lif = int(lif.get("of_an_earlier_version") or 0)
     lif_line = (f"\nTODO: {n_lif} of the {s['series_converted_ok']} verified OME-TIFFs were made of `.lif` files by version 1.3.1 "
                 "or earlier. The dye names and excitation wavelengths inside them can be those of another channel (known "
                 "issue 101): convert these files again before you use these values.\n" if n_lif else "")
-    over_t = "for time series, of the first time point" if r.get("time_mode") == "first" else "and, for time series, also over T"
+    n_t = s.get("projections_of_time_series") or {}
+    over_t = (f"for time series, {n_t['over_t']} PNGs also over T and {n_t['first']} of the first time point" if n_t.get("over_t") and n_t.get("first") else
+              "for time series, of the first time point" if n_t.get("first") or not n_t.get("over_t") and r.get("time_mode") == "first" else "and, for time series, also over T")
     made = "" if not s["series_converted_ok"] else f"""Raw light-microscopy files ({formats}) were converted to
 OME-TIFF with a scripted, version-controlled pipeline (ImProc `lmproc` {v.get('lmproc')}, git {v.get('git_commit')}).
 Files were read with Bio-Formats {v.get('bioformats')} (Linkert et al., 2010)
@@ -722,20 +768,25 @@ SHA-256 digest of each decoded source plane was compared with the digests of
 the same plane read back from the OME-TIFF by two independent readers
 (tifffile and Bio-Formats), and the OME-XML was validated against the OME
 schema; files failing any check were quarantined. {_size_text(s)}"""
+    # known issue 454: the sentence spoke of a date also when no image has one
+    n_nodate, n_ok = int(s.get("undated_of_series_converted_ok") or 0), s["series_converted_ok"]
+    date_text = "" if n_nodate and n_nodate >= n_ok else f"acquisition date {day_text}, "
+    undated_text = f"No date of acquisition is known for {n_nodate} of the {n_ok} images; their folders begin with NODATE.\n" if n_nodate else ""
     filed = f"""No image was converted and verified (ImProc `lmproc` {v.get('lmproc')}, git {v.get('git_commit')}),
 so there is no conversion to describe.
 """ if not made else f"""Images were filed by
-acquisition date {day_text}, organism and the
+{date_text}organism and the
 experiment description taken from the original folder names.
-"""
+{undated_text}"""
     ranges = _range_text(s, r)
     recorded = "Display ranges are recorded for every\nPNG." if ranges else (
         "TODO: the display ranges\nare not known here, because display_ranges.csv cannot be read or holds no row: run the step render.")
     shown = "No PNG image was rendered.\n" if not s["png_files"] else f"""For display, PNG images (8-bit RGB; Pillow {v.get('pillow')}) were rendered from
 maximum-intensity projections over Z ({over_t}) with
-a linear display range per channel{' ' + ranges if ranges else ''}; channel colours were assigned by fluorophore
-(GFP/mStayGold, green; mCherry/mScarlet/RFP, red; Cy5/far-red chlorophyll
-autofluorescence, magenta; DAPI, blue). {recorded} PNGs were used only for viewing and figure layout; all measurements are
+a linear display range per channel{' ' + ranges if ranges else ''}; channel colours were assigned by the
+name or the dye of the channel (for example GFP, green; mCherry, red; Cy5, magenta;
+DAPI, blue) or, for a `.lif` channel without a known dye, by the display colour that is
+stored in the file; a channel with neither is grey (the column rule of channel_table.csv says which for each channel). {recorded} PNGs were used only for viewing and figure layout; all measurements are
 made on the OME-TIFFs.{flim_text}
 {bar_text}
 """
@@ -758,6 +809,10 @@ products stored inside `.lif` projects (FLIM-analysis child images and
 were listed with their parent acquisition and not converted. """
     copies = """Copies with
 identical content (SHA-256 of every pixel-bearing file) were converted once.""" if (cfg.get("duplicates") or {}).get("by_content", True) else ""
+    n_unread = int(fc.get("unreadable") or 0)
+    unread_text = (f"{n_unread} image {'file was' if n_unread == 1 else 'files were'} left out, because {'it' if n_unread == 1 else 'they'} "
+                   "could not be read (missing_pixel_data.csv says why).\n") if n_unread else ""
+    tiff_text = (" (ImProc takes every .tif\nfor a picture that was exported before, by its ending; if one is an original recording, say so here)" if fc.get("derived_tif") else "")
     return f"""# Batch conversion of light-microscopy data (generated by lmproc)
 
 {made}Of {s['files_found']} files
@@ -766,7 +821,7 @@ containers yielded {s['series_converted_ok']} verified OME-TIFFs
 ({s['uncompressed_GB']} GB uncompressed, {s['ome_tiff_GB']} GB on disk);
 {fc.get('header_only', 0)} `.vsi` or `.oif` headers lacked pixel data,
 {fc.get('duplicate', 0)} were duplicate copies and {fc.get('derived_tif', 0)}
-previously exported TIFFs were not reprocessed. {filed}{shown}{csmip}{derived}{copies}
+TIFF files were not converted{tiff_text}. {unread_text}{filed}{shown}{csmip}{derived}{copies}
 
 TODO: name the microscope(s). ImProc does not determine which instrument acquired the files; what each file
 records is in `meta/<base>.original_metadata.json`.

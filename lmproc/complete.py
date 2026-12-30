@@ -260,7 +260,7 @@ def _lsm_directories(f, size: int, large: bool, order: str) -> tuple:
             raise Incomplete(f"the compressed pixel data of image {image} at byte {p:,} begin with {ZERO_START} zero bytes: "
                              "this place of the file was not filled")
     room, mark = LSM_END
-    if not packed and 0 <= size - end < room and _read(f, size - room, len(mark), size, "the end of the file") == mark:
+    if not packed and not large and 0 <= size - end < room and _read(f, size - room, len(mark), size, "the end of the file") == mark:
         raise Incomplete(f"the pixel data end at byte {end:,}, {size - end} bytes before the end of the file, and {room} bytes should follow them: {room - size + end} "
                          "bytes of the file are missing, and every pixel behind the gap is moved", room - size + end)
     if packed:
@@ -338,6 +338,8 @@ def check_nd2(f, size: int) -> tuple:
     head = _read(f, 0, 4, size, "the file header")
     if head in (b"II*\0", b"MM\0*"):
         return check_lsm(f, size, "<" if head == b"II*\0" else ">")
+    if head in (b"II+\0", b"MM\0+"):
+        raise Unknown("a BigTIFF file under the name of an .nd2; its directories are followed by the second decoder only")
     if head != b"\xda\xce\xbe\x0a":
         raise Unknown("an older .nd2 (JPEG 2000) or another kind of file")
     end = _read(f, size - 40, 40, size, "the chunk map signature")

@@ -476,7 +476,7 @@ from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um, r
                      lif_not_compared_and_in_doubt, lif_series_occurrence, nd2_not_compared_and_in_doubt, never_recorded, only_zeros, planes_of_zeros, repeated_planes,
                      second_decoder_check,
                      values_not_compared_and_in_doubt, verify_with_bioformats, verify_with_tifffile)
-from .verify import (NO_UNIT, ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
+from .verify import (NO_MICROSCOPE, NO_UNIT, NOT_SQUARE, ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
                      PIXEL_SIZE_POLICIES, SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
 from .second_decode import READERS  # noqa: E402
 
@@ -826,16 +826,20 @@ def projection_of_an_earlier_version(record: dict, projection) -> str:
 def names_of_another_lif_image(record: dict, row: dict) -> bool:
     """True when a .lif holds several images of this name of which liffile finds fewer (lif_entry -1, lmproc.catalog.probe_file), and
     the record has other channel names than the catalogue has now: they were those of the image that liffile keeps. The same when liffile
-    (2026.10.3 and later) now finds all of them (lif_images_of_name), and the record is one of 1.4.0 or earlier, made with a liffile that did not."""
+    (2026.10.3 and later) now finds all of them (lif_images_of_name), and the record is one of 1.4.0 or earlier, made with a liffile that did not.
+    Or the image had no names of its own at all, because its name in the .lif holds a letter beyond Latin-1."""
     def number(column):
         try:
             return float(row.get(column))
         except (TypeError, ValueError):           # no .lif, or a catalogue without this column
             return float("nan")
-    if number("lif_entry") != -1 and not (number("lif_images_of_name") > 1 and version_of_record(record) < (1, 4, 1)):
-        return False
     now = row.get("channels") or "[]"
     now = json.loads(now) if isinstance(now, str) else now
+    # its entry in the file was not found by its name, and now it is (known issue 439)
+    if any("lif-xml-mismatch" in str(c.get("rule")) for c in record.get("channels") or []) and not any("lif-xml-mismatch" in str(c.get("rule")) for c in now):
+        return True
+    if number("lif_entry") != -1 and not (number("lif_images_of_name") > 1 and version_of_record(record) < (1, 4, 1)):
+        return False
     return [c.get("name") or "" for c in record.get("channels") or []] != [c.get("name") or "" for c in now]
 
 
@@ -989,7 +993,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         filled.update(src.czi_pixel_sizes.changes.get(s, {}))
     if getattr(src, "pixel_size_corrections", None):         # an .ims or .nd2 (lmproc/pixel_size_corrections.py)
         filled.update(src.pixel_size_corrections.get(s, {}))
-    filled.update((getattr(src, "times_corrected", None) or {}).get(s, {}))          # an .oif, .oib, .oir, .lsm or .czi (lmproc/plane_times.py)
+    filled.update((getattr(src, "times_corrected", None) or {}).get(s, {}))          # an .oif, .oib, .oir, .lsm, .czi or .nd2 (lmproc/plane_times.py)
+    filled.update((getattr(src, "light_corrected", None) or {}).get(s, {}))          # an .oir, .lsm, .oib or .oif (lmproc/light_sources.py)
     # check of the pixel size against the vendor metadata (lmproc/verify.py, check_pixel_size): the Bio-Formats value
     # against the value the catalogue read from the vendor metadata. On a mismatch, convert.on_pixel_size_mismatch
     # decides: refuse (default; the result is not verified), ome (the Bio-Formats value stays) or vendor (the vendor
@@ -1332,7 +1337,7 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
     source series, so a series is never counted as done because another series once wrote a file under the same
     output name), its status is "ok", and the output has the size and the SHA-256 that the record holds
     ("output_bytes", "output_sha256"). The whole output is read for the digest on every re-run. The projection that
-    `render` draws from must have the SHA-256 of the record too (projection_changed), when there is one.
+    `render` draws from must be there and have the SHA-256 of the record too (projection_changed).
 
     A record without "output_sha256" (written by 1.2.0 or earlier) cannot show that the file is unchanged, so the
     series is not done and is converted again, with one exception when output_root is given: the manifest of the
@@ -1398,7 +1403,7 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
             if got != want.lower():
                 return False, f"{RESUME_CHANGED}: SHA-256 {got}, the record has {want}"
         proj = series_records(meta_dir, row["out_base"])[2]
-        why = projection_changed(r, file_sha256_now(proj)) if os.path.exists(lp(proj)) else ""
+        why = projection_changed(r, file_sha256_now(proj)) if os.path.exists(lp(proj)) else "it is not there"      # render needs it (known issue 530)
         if why:
             return False, f"{RESUME_PROJECTION}: {why}"
         why = projection_of_an_earlier_version(r, proj)
@@ -1495,7 +1500,8 @@ def source_state(row: dict, known, digest) -> tuple:
             not_read = text if not_read is None or there and not not_read.startswith(SOURCE_NOT_READ) else not_read
             continue
         if got != want:
-            return "changed", f"{RESUME_SOURCE_CHANGED}: {path} has SHA-256 {got}, the record has {want}"
+            two = os.path.normcase(was) != os.path.normcase(path) and os.path.isfile(was)          # another file, not a later state of this one (known issue 462)
+            return "changed", f"{RESUME_SOURCE_CHANGED}: {path} has SHA-256 {got}, the record has {want}" + (f", {TWO_SOURCES}: {was}" if two else "")
     return ("not compared", not_read) if not_read else ("same", "")
 
 
@@ -1504,14 +1510,16 @@ SOURCE_NOT_READ = "a source file is there but cannot be read"           # source
 OUTPUT_NOT_READ = "the OME-TIFF or its projection cannot be read"      # output_changed: nothing was compared
 RESUME_CHANGED = "the output is not the file that was verified"
 RESUME_SOURCE_CHANGED = "the source file is not the file that was converted"
+TWO_SOURCES = "of another file that is still there"
 RESUME_OTHER_SERIES = "the record belongs to a different source or series"
 RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
 RESUME_PROJECTION = "the projection (proj.npz) is not the file that was written with the output"
 RESUME_CUT_AT_ZERO = "its projection was made by version 1.4.0 or earlier, which showed negative grey values as 0 (known issue 137)"
 RESUME_COLOUR_CHANNELS = "its projection was made by version 1.4.0 or earlier, which laid all colour channels of an image over one another (known issue 171)"
 RESUME_IN_DOUBT = "version 1.4.0 or earlier did not compare its pixels with the second decoder, and they can be wrong (known issues 159, 160, 176 and 196)"
-RESUME_OTHER_NAMES = ("version 1.4.0 or earlier gave it the channel names of another image that has the same name in the .lif "
-                      "(known issue 166)")
+RESUME_OTHER_NAMES = ("an earlier version gave it the channel names of another image that has the same name in the .lif "
+                      "(known issue 166), or none from the file, because it did not find the image there (known issue 439, mostly a letter beyond Latin-1 in its "
+                      "name; in 1.1.0 and earlier also the tiles of a tile scan)")
 RESUME_LATE_DATE = ("version 1.4.0 or earlier gave it a time of acquisition that is 5 hours later than the time in the .lsm, or one where the .lsm has none "
                     "(known issue 164); in a time series the time between two time points, and in a line scan the size in Y, can be wrong, too (known "
                     "issues 152 and 148)")
@@ -1639,6 +1647,17 @@ def of_an_earlier_catalogue(row: dict) -> bool:
     return not (isinstance(v, str) and v.strip())
 
 
+def step_not_confirmed(row: dict) -> str:
+    """Why the distance between the planes of this converted Z stack was not confirmed by the second reading of its file, or "" (known issue 453). The check of
+    the pixel size is "ok" as soon as one axis is, and the scale bar uses X alone, so the reason stood in the record only."""
+    status, rec = recorded_conversion(row)
+    z = (((rec.get("verification") or {}).get("pixel_size_check") or {}).get("axes") or {}).get("z") or {}
+    if status != "ok" or int((rec.get("series_info") or {}).get("size_z") or 1) < 2 or z.get("outcome") not in ("not_checked", "no_length"):
+        return ""
+    um = ((rec.get("physical_size_written") or {}).get("z") or {}).get("um")
+    return (f"{um:g} um is written" if um else "none is written") + f"; {z.get('reason') or 'nothing in the file confirms it'}"
+
+
 def pixel_size_lines(rows: list, setting: str | None = None) -> tuple:
     """(lines, number of images with a wrong size; setting: convert.on_pixel_size_mismatch of this run): the lines of run.log on the pixel size of the converted series `rows`: how many were confirmed
     by a second reading of the file, and the names of those whose size is wrong, or rests on one reading alone. Nobody can see either in the
@@ -1692,6 +1711,16 @@ def pixel_size_lines(rows: list, setting: str | None = None) -> tuple:
     one = [name for of in found.values() for name, text in of if text.endswith(ONE_UM)]
     if one:
         lines.append(f"WARNING convert: {len(one)} image(s) have {ONE_UM}, before you use a scale bar: {names(one)}")
+    for what, advice in ((NO_MICROSCOPE, "The number in the file is damaged or wrong"), (NOT_SQUARE, "This is right for a scan along Z, for example. Otherwise the size of one axis is wrong")):
+        odd = [f"{name} {text[text.rindex(what) + len(what) + 1:]}" for of in found.values() for name, text in of if f"; {what}" in text]
+        if odd:                                    # both readings take what the file says, so they agree
+            lines.append(f"WARNING convert: {len(odd)} image(s) have {what}: {names(odd)}. {advice}: compare with the software of the microscope before you use a scale bar")
+    in_x = {name for name, _ in found.get(SIZE_CONFIRMED, [])}      # for the others, a line above or that on .ims files says that nothing is confirmed
+    steps = [f"{r['out_folder']}/{r['out_base']} ({why})" for r in rows if r.get("out_tif") and f"{r['out_folder']}/{r['out_base']}" in in_x
+             for why in [step_not_confirmed(r)] if why]
+    if steps:
+        lines.append(f"WARNING convert: the distance between the planes of {len(steps)} Z stack(s) is not confirmed by a second reading of the file: {names(steps)}. "
+                     "Compare it with the software of the microscope before you use a depth, a volume or a 3D view")
     bare = [name for of in found.values() for name, text in of if NO_UNIT in text]
     if bare:
         lines.append(f"WARNING convert: the file of {len(bare)} image(s) names no unit for its lengths, and micrometres are assumed. Nothing in the "
@@ -1729,8 +1758,8 @@ def same_image_lines(rows: list) -> list:
             key = (tuple(planes), *(info.get(k) for k in ("pixel_type", "size_x", "size_y", "size_z", "size_c", "size_t", "rgb_channel_count")))
             of.setdefault(key, []).append(f"{r['out_folder']}/{r['out_base']}")
     again = [" = ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "") for names in of.values() if len(names) > 1]
-    return [f"WARNING convert: {len(again)} group(s) of images hold exactly the same pixels, although their files are no copies of each other (another name, time or "
-            "identifier of the image in the file, two files of one recording, or two images of one file): " + "; ".join(again[:10]) + (f"; and {len(again) - 10} more" if len(again) > 10 else "")
+    return [f"WARNING convert: {len(again)} group(s) of images hold exactly the same pixels. Their files differ (another name, time or "
+            "identifier of the image in the file, two files of one recording, or two images of one file), or duplicates.by_content is false and copies are converted: " + "; ".join(again[:10]) + (f"; and {len(again) - 10} more" if len(again) > 10 else "")
             + ". Count each recording once. To convert one of two files only, name the other in 'exclude_files'"] if again else []
 
 
@@ -2096,7 +2125,7 @@ def lif_other_names_shown(row: dict) -> bool:
 
 
 def another_interval_in(tif: str, info: dict) -> bool:
-    """Whether the OME-TIFF of an .oif or .oib gives another time between its time points than the times of its planes (KNOWN_ISSUES 152). No source
+    """Whether the OME-TIFF of an .oif, .oib or .lif gives another time between its time points than the times of its planes (KNOWN_ISSUES 152). No source
     file is needed. info: the conversion record or, without its series_info, the catalogue row, for the number of time points."""
     import tifffile
     from .plane_times import another_interval
@@ -2110,25 +2139,31 @@ def another_interval_in(tif: str, info: dict) -> bool:
 def other_times_in_file(row: dict) -> bool:
     """True for a converted series that has other times than its source file states, or times that the file does not prove, because an earlier version
     wrote those of Bio-Formats: a time series of an .oir without the pauses between two scans (KNOWN_ISSUES 105), or a .czi with wrong exposure times
-    (KNOWN_ISSUES 93, 104). False when the source file is not there: nothing can be compared then. Or an .oif or .oib with another time between
-    its time points than the times of its own planes give (KNOWN_ISSUES 152); no source file is needed for that."""
+    (KNOWN_ISSUES 93, 104), or an .nd2 with an exposure time at another channel (KNOWN_ISSUES 451). False when the source file is not there: nothing can be compared then. Or an .oif, .oib or .lif with another time between
+    its time points than the times of its own planes give (KNOWN_ISSUES 152, 567); no source file is needed for that."""
     import struct
     import tifffile
-    from .plane_times import czi_exposures, oir_times, same, times_in
+    from .plane_times import czi_exposures, nd2_exposures, nd2_right, oir_times, same, times_in
     status, rec = recorded_conversion(row)
-    if str(row["path"]).lower().endswith((".oif", ".oib")):
+    if str(row["path"]).lower().endswith((".oif", ".oib", ".lif")):
         return status == "ok" and another_interval_in(row["out_tif"], rec if rec.get("series_info") else row)
-    czi = str(row["path"]).lower().endswith(".czi")
-    files = [row["path"]] if czi else list(recorded_sources(row)) or [row["path"]]
+    czi, nikon = (str(row["path"]).lower().endswith(e) for e in (".czi", ".nd2"))
+    files = [row["path"]] if czi or nikon else list(recorded_sources(row)) or [row["path"]]
     n = int((rec.get("series_info") or row).get("size_t") or 0)
-    if (status != "ok" or not (czi or n > 1) or any(k.startswith(("Plane.DeltaT", "Plane.ExposureTime")) for k in rec.get("enriched") or {})
+    if (status != "ok" or not (czi or nikon or n > 1) or any(k.startswith(("Plane.DeltaT", "Plane.ExposureTime")) for k in rec.get("enriched") or {})
             or not all(map(os.path.exists, files))):
         return False
     try:
         with tifffile.TiffFile(lp(row["out_tif"])) as tf:
-            times = times_in(tf.ome_metadata or "<OME/>", "ExposureTime" if czi else "DeltaT")
+            times = times_in(tf.ome_metadata or "<OME/>", "ExposureTime" if czi or nikon else "DeltaT")
         if not times:
             return False
+        if nikon:
+            try:
+                recorded = nd2_exposures(row["path"])
+            except ValueError:
+                return False
+            return bool(nd2_right({c: times.get((0, c, 0)) for c in range(int((rec.get("series_info") or row).get("size_c") or 0))}, recorded))
         try:
             right = czi_exposures(row["path"]) if czi else oir_times(files, n)
         except (TypeError, ValueError, struct.error):                               # the file does not prove its times

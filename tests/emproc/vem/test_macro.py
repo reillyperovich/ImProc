@@ -29,6 +29,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -41,7 +42,7 @@ for _p in (str(ROOT), str(Path(__file__).resolve().parent)):
         sys.path.insert(0, _p)
 
 import synth  # noqa: E402
-from emproc.vem import cli  # noqa: E402
+from emproc.vem import caifz, cli  # noqa: E402
 
 MACRO = ROOT / "macros" / "emproc" / "dragonfly_export_session.py"
 
@@ -262,6 +263,24 @@ class MacroStandInTests(unittest.TestCase):
         self.assertEqual(rows["class_b ROI"]["status"], "skipped (file exists)")      # safe to re-run
         self.assertEqual(rows["image 1"]["status"], "exported")
 
+    def test_a_file_that_was_cut_short_is_not_left_for_the_next_run(self):
+        """Up to 1.4.1 the part of the file stayed under the final name, and the next run left it as it was: "skipped (file exists)"."""
+        real = tifffile.imwrite
+
+        def full(path, array, **options):
+            Path(path).write_bytes(b"II*\0 a part of a file")
+            raise OSError(28, "No space left on device")
+        with mock.patch.object(tifffile, "imwrite", full):
+            _mod, rows = self._run()
+        self.assertEqual(rows["image 1"]["status"], "ERROR")
+        self.assertIn("No space left", rows["image 1"]["error"])
+        self.assertEqual(sorted(p.suffix for p in self.out.iterdir()), [".csv", ".txt"])
+        self.assertIs(tifffile.imwrite, real)
+        _mod, rows = self._run()
+        self.assertEqual(rows["image 1"]["status"], "exported")
+        np.testing.assert_array_equal(tifffile.imread(self.out / rows["image 1"]["output_file"]), self.scene["image"])
+        self.assertEqual({p.suffix for p in self.out.iterdir()}, {".csv", ".txt", ".tif"})
+
     def test_error_is_recorded_not_fatal(self):
         bad = _ROI("bad shape", "CxvVolume_ROI", np.zeros((2, 3, 4), np.uint8))
         bad.getXSize = lambda: 99                         # the array is then not (nz, ny, nx)
@@ -304,13 +323,22 @@ class ReaderExportTests(unittest.TestCase):
     def test_files_of_the_reader_itself_verify_nothing(self):
         code, console = self.own
         self.assertEqual(code, 1, console)
-        self.assertEqual(set(self.own_table.result), {"written by this reader (not compared)"})
+        self.assertEqual(set(self.own_table.result), {"written by this reader (not compared)", "not in the export (not compared)"})
+        self.assertNotIn(True, self.own_table.identical.tolist())
         self.assertIn("summary: session-read ok, export-compare NOT VERIFIED", console)
         self.assertIn("written by this reader itself, not compared: 4", console)
 
     def test_export_then_compare_is_identical(self):
         self.assertEqual(self.code, 0, self.console)
         table = pd.read_csv(self.work / "export_compare" / "reader_vs_export_dragonfly_export.csv")
+        # Every other object of the session has a row that says that it was not compared (since 1.5, known issue 375).
+        absent = table[table.result == "not in the export (not compared)"]
+        self.assertEqual(len(table), sum(o["cls"] in (caifz.CLASS_CHANNEL, caifz.CLASS_ROI, caifz.CLASS_MULTIROI) for o in caifz.load_session(self.dataset["session"]["path"])[2]))
+        self.assertLessEqual({"class_c ROI", "object 1", "object 2", "sparse labels"}, set(absent.title))
+        self.assertFalse(absent.identical.any())
+        self.assertEqual(set(absent.diagnosis.str.split(";").str[0]), {"no row in the manifest"})
+        self.assertRegex(self.console, r"WARNING: \d+ object\(s\) of the session were not compared with an export")
+        table = table[table.result != "not in the export (not compared)"]
         self.assertEqual(sorted(table.title), ["class_b ROI", "frame 1", "image 1", "labels 1"])
         self.assertTrue(table.identical.all())
         self.assertTrue((table.result == "identical").all())
@@ -406,7 +434,8 @@ class ReaderExportTests(unittest.TestCase):
         manifest.to_csv(folder / "export_manifest.csv", index=False)
         code, console, table = self._compare(folder, "only_runtime")
         self.assertEqual(code, 1, console)
-        self.assertEqual(table.result.tolist(), ["runtime-only (not compared)"])
+        self.assertEqual(table.result.tolist(), ["runtime-only (not compared)"] + ["not in the export (not compared)"] * (len(table) - 1))
+        self.assertIn("status in the manifest: skipped (title filter)", set(table.diagnosis))
         self.assertIn("summary: export-compare NOT VERIFIED", console)
 
     def test_no_manifest_means_nothing_compared_and_not_verified(self):

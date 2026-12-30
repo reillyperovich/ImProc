@@ -32,7 +32,13 @@ analysis results of LAS X are child images of that element.
   formats. liffile does not decode them, Leica has stated that decoding the raw FLIM data from `.lif` is not
   permitted, and lmproc does not attempt it. Per-pixel raw analysis needs a PicoQuant PTU export from LAS X FLIM/FCS
   (*Export Raw Data*). `flim.ptu.search_dirs` points lmproc at such exports (file name pattern `ptu.name_pattern`,
-  reader: the optional package `ptufile`). The PTU path has been tested on synthetic data only.
+  reader: the optional package `ptufile`). An export that is there and cannot be read,
+  for example because `ptufile` is not installed, gets a `WARNING` (known issue 458). The PTU path was run from start to end with one
+  public pair of a `.lif` and its export (`ptufile` 2026.11.18, 528 bins); all other tests use made-up data. Photons in a bin
+  after the end of the laser period are left out: 5 of 14,910,768 in that pair. **The stored decay and the export are not the
+  same set of photons**: in that pair LAS X stored 9,602,617 photons, 36 % fewer than the export holds, and the fits with one
+  lifetime gave 4.60 and 4.85 ns (both with the quality `poor`). The cause was not looked for. Do not mix the two
+  sources in one comparison; `decay_source` in the tables says which one was used.
 * **What LAS X stores and lmproc reads (read-only):**
   * per channel, the whole-image TCSPC decay histogram (`FlimData/LifetimeDecays/RawDataFrequency`, integer photons
     per bin; bin centres `RawDataStartTime + k·RawDataTimeStep`; `Period`), the LAS X fit model and its parameters with
@@ -51,8 +57,8 @@ analysis results of LAS X are child images of that element.
   value is `f16 / factor` (factor 1e9 for time quantities, i.e. stored in ns, internal SI seconds). Each child is
   compared with the XML statistics (`Minimum`/`Maximum`, SI) of the same `UniqueIdentifier` (`unit_check`, relative
   tolerance `lasx.unit_check_rtol`); `Fast Flim` is checked against `FastFlimImage/Mean`. The result is written to
-  `<base>__flim_lasx_mapstats.csv` and the sidecars. For `FlimAmplitude` of a z-stack the comparison itself is wrong
-  and says `mismatch` ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 254).
+  `<base>__flim_lasx_mapstats.csv` and the sidecars. For a z-stack the smallest and largest value of all its planes
+  are compared (up to 1.4.2 the sum over the planes for `FlimAmplitude`, which gave `mismatch`; [KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 254).
 * **Pixel size.** Scale bars use the OME `PhysicalSizeX` of the converted series (argument `um_per_px`), else the
   acquisition's `RawData/VoxelSizeX`; the source is recorded. The maps of LAS X can have fewer pixels than the series
   (calculated with binning), each then f × f pixels of the image. Many state their own size in the file, others only
@@ -81,7 +87,7 @@ centred on its value ± 1 %. `Fast Flim` is the photon mean arrival time relativ
 Figures per channel: `lasx_meantau` (photon-weighted lifetime map and histogram), `lasx_components` (τᵢ maps with
 brightness = photons; amplitude maps), `lasx_tauhist`, `lasx_fitqc` (χ², IRF shift, IRF background, tail offset),
 `fastflim`. Per acquisition: `lasx_phasorplot`, `lasx_fitparams.csv`, `lasx_mapstats.csv`. Map statistics and
-histograms use pixels with at least `lasx.min_photons_per_pixel` photons (`lasx.hist_bins` bins); the maps themselves
+histograms use pixels with at least `lasx.min_photons_per_pixel` photons (`lasx.hist_bins` bins), weighted by their photons, also those of the amplitude maps (known issue 431); the maps themselves
 are not masked.
 
 When the LAS X images have a Z axis, each figure shows one map of all planes: photons (`Phasor Intensity`, `Intensity`,
@@ -96,8 +102,8 @@ X; `ptu` = require a PTU export: without a usable one no decay fit and no phasor
 channel is listed in `analysis_skipped.csv` with the reason (up to 1.3.1 the stored decay was fitted in its place);
 `lasx_stored_decay` = always the stored decay. Raw per-pixel source: the sum over the
 pixels (per z-plane) with at least `fit.mask_min_photons_per_pixel` photons (the unmasked total is also reported),
-streamed in row bands within `max_ram_gb`; `fit.z_mode` = `sum_all_z` sums the planes, `per_z` keeps one decay per
-plane. Stored-decay source: the whole-image decay per channel, which includes every pixel within the LAS X intensity
+streamed in row bands within `max_ram_gb`, and all planes of a stack are added. `fit.z_mode` = `per_z` does nothing else than
+`sum_all_z`, and `analyse` says so (known issue 364). Stored-decay source: the whole-image decay per channel, which includes every pixel within the LAS X intensity
 thresholds as stored; no lmproc mask can be applied. `fit.fit_window_ns` restricts the fit to a part of the TCSPC
 window (`null` = all bins).
 
@@ -191,10 +197,15 @@ AICc = AIC + 2k(k + 1)/(n − k − 1) and BIC = k ln n + 2·NLL are reported fo
 `fit.irf_models` × `fit.models` × the satellite options above. A candidate is *valid* if it converged; no τ, σ or τ_IRF
 lies within `fit.bound_rtol` (relative) of a bound (an EMG fit whose τ_IRF runs to its lower bound has collapsed to the
 nested Gaussian model and is reported invalid, `at bound: tauirf_ns`); for two or more components every
-αᵢ/SE(αᵢ) ≥ `fit.min_amplitude_z`; and every ratio τᵢ₊₁/τᵢ ≥ `fit.min_tau_ratio`. Among valid candidates ordered by the
+αᵢ/SE(αᵢ) ≥ `fit.min_amplitude_z`, where a standard error that cannot be calculated does not pass (after 1.4.2, known issue 437); and every ratio τᵢ₊₁/τᵢ ≥ `fit.min_tau_ratio`. Among valid candidates ordered by the
 number of free parameters k, a candidate with more parameters replaces the current choice only if it lowers the
 criterion by at least `fit.delta_criterion_min`; candidates with equal k compete on the criterion alone. The reported
-model uses `fit.criterion` (AIC); the BIC choice is reported alongside (`selected_bic`). Fits with fewer than
+model uses `fit.criterion` (AIC); the BIC choice is reported alongside (`selected_bic`). When a candidate that is not valid
+has a criterion lower than that of the selected one by `fit.delta_criterion_min` or more, the decay holds more than the
+selected model says, and its lifetimes can be far off although χ²_red is near 1: `selection_reason`, the caption and a
+`WARNING` of `run.log` name that candidate, its τ_amp and τ_int, and why it is not valid (after 1.4.2, known issue 438).
+The quality stays as it is. When no candidate is valid, the one with the lowest AIC is shown with the words `not valid,
+lowest AIC` and `[NO VALID MODEL]`, no row has `selected` True, and `run.log` has a `WARNING` (known issue 459). Fits with fewer than
 `fit.min_photons` photons or χ²_red outside `fit.chi2_red_range` are flagged **poor** in the CSV and the figure; they
 are reported, not hidden.
 
@@ -208,8 +219,8 @@ while carrying few photons, so τ_amp follows it while τ_int does not). Otherwi
 ## 4. Phasor (section C)
 
 g + is = Σ_k (y_k − b) e^{iωt_k} / Σ_k (y_k − b), ω = 2πf, harmonic `phasor.harmonic` (1), computed by phasorpy
-`phasor_from_signal(axis=H, sample_phase=ωt_k)` at the bin-centre phases (no assumption that the bins span exactly one
-period). b is the fitted background of the selected fit when `phasor.subtract_background_summed` is true (summed decay
+`phasor_from_signal(axis=H, sample_phase=ωt_k)` at the bin-centre phases. The calibration below is exact only when the bins
+fill the laser period; the size of the error is in known issue 597. b is the fitted background of the selected fit when `phasor.subtract_background_summed` is true (summed decay
 only; per-pixel phasors are not background-subtracted).
 
 **Calibration without a reference dye** (`phasor.calibration`). For an IRF-convolved periodic decay the phasor is the
@@ -225,8 +236,9 @@ reported lifetimes.
 `Phasor Real/Imaginary` maps are used, after a frame check: their photon-weighted mean (weights `Phasor Intensity`,
 photons per pixel) must equal the raw (uncalibrated) phasor of the stored whole-image decay within a distance of
 `phasor.frame_check_tol` (frame `raw`). lmproc then applies its own IRF calibration. If the check fails (frame
-`undetermined`), no per-pixel phasor is reported and the reason is recorded. Median filter: phasorpy `phasor_filter_median`, `phasor.median_size` ×
-`phasor.median_size`, `phasor.median_repeat` repetition(s); threshold ≥ `phasor.min_photons_per_pixel` photons after
+`undetermined`), no per-pixel phasor is reported and the reason is recorded. Median filter: `lmproc.flim.median_of_lit`, `phasor.median_size` ×
+`phasor.median_size`, `phasor.median_repeat` repetition(s). A pixel without photons has no phasor and is left out of the median (up to 1.4.2 it counted as (0, 0),
+known issue 369). Where every pixel has photons this is the filter `phasor_filter_median` of phasorpy, which was used up to 1.4.2; threshold ≥ `phasor.min_photons_per_pixel` photons after
 filtering (phasorpy `phasor_threshold`). Outputs: photon-weighted 2-D phasor histogram (`phasor.hist_bins` bins) with
 the universal semicircle, the summed-decay phasor (+) and the fitted τᵢ positions (o); τ_φ and τ_m maps with scale
 bars; their photon-weighted histograms; `<base>__flim_phasor.csv`.
@@ -262,6 +274,27 @@ modification time), the parameters, the software versions and the git tree id of
 5. Dead time and pile-up of several photons per pulse are not modelled (LAS X stores photons-per-pulse histograms,
    which can be checked).
 6. The module reads Leica LAS X FLIM data only.
+
+### What the default fit finds in made-up decays
+
+20 decays for each row, made without lmproc: 128 bins, 12.5 ns, Poisson noise, 50,000 photons for one and two lifetimes and 500,000 for three, a small background. They were fitted with the default
+settings. The IRF of the decays is a Gaussian (σ = 0.06 ns), the same with an exponential tail (0.15 ns), or none of the models of the fit: the Gaussian with 5 % of its light in a second peak 0.6 ns later.
+The columns give the fits with the quality `ok`, and of these the error of the lifetimes (median and range) and how often τ ± 1.96 SE holds the true value.
+
+| Lifetimes (ns), share of the photons | IRF | `ok` | right number of lifetimes | error of τ_amp | held | error of τ_int | held |
+|---|---|---|---|---|---|---|---|
+| 2.0 | Gaussian | 19 | 20 | −0.2 % (−1.4 to 0.9) | 18 | the same | 18 |
+| 2.0 | with a tail | 19 | 20 | −0.2 % (−1.6 to 0.9) | 18 | the same | 18 |
+| 2.0 | second peak | 19 | 20 | 1.7 % (−0.1 to 2.7) | 4 | the same | 4 |
+| 0.5 and 2.5, 40 and 60 % | Gaussian | 19 | 20 | −0.8 % (−2.9 to 2.2) | 18 | 0.0 % (−1.7 to 1.8) | 19 |
+| 0.5 and 2.5, 40 and 60 % | with a tail | 19 | 20 | 0.6 % (−6.2 to 5.6) | 19 | 0.6 % (−2.2 to 1.7) | 19 |
+| 0.5 and 2.5, 40 and 60 % | second peak | 19 | 20 | 10.2 % (7.3 to 11.9) | **0** | 2.6 % (0.7 to 4.4) | 14 |
+| 0.2, 1.0 and 3.5, 25, 35 and 40 % | Gaussian | 18 | 20 | −0.5 % (−1.4 to 1.2) | 18 | −0.1 % (−3.2 to 0.7) | 17 |
+| 0.2, 1.0 and 3.5, 25, 35 and 40 % | with a tail | 12 | 20 | 3.3 % (−11.8 to 16.0) | 10 | −0.2 % (−1.6 to 1.5) | 11 |
+| 0.2, 1.0 and 3.5, 25, 35 and 40 % | second peak | 0 | 20 | | | | |
+
+So the lifetimes and their errors are right when the real IRF has the shape that the fit assumes. When it has not, a fit can be `ok` although τ_amp is 10 % off, far outside its standard error: the error counts the
+noise and not the shape of the IRF. τ_int suffers less. Compare images of one instrument and setting with each other, and quote an absolute lifetime only with a measured IRF or a reference dye.
 
 ## 7. Outputs
 
@@ -331,7 +364,7 @@ that are not set keep these values. Sub-blocks are merged one level deep.
 | `fit.sub_bin_factor` | `0.5` | τᵢ below this × the bin width: unresolved (sub-bin) |
 | `fit.headline_default` | `tau_amp` | headline lifetime when no component is sub-bin |
 | `fit.mask_min_photons_per_pixel` | `20` | raw per-pixel source: photons per pixel and z-plane needed to enter the summed decay |
-| `fit.z_mode` | `sum_all_z` | raw per-pixel source: sum_all_z or per_z |
+| `fit.z_mode` | `sum_all_z` | raw per-pixel source: the planes are added. `per_z` is accepted and does the same |
 | `phasor.harmonic` | `1` | harmonic of the laser repetition frequency; 1 is the only value, another one is refused (up to 1.4.0 it was accepted and had no effect) |
 | `phasor.median_size` | `3` | median filter size (pixels, square) |
 | `phasor.median_repeat` | `1` | median filter repetitions |

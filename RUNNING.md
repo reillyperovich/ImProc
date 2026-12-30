@@ -180,8 +180,11 @@ python -m unittest discover -s tests/improc -t .
 python -m unittest discover -s tests/tools -t .
 ```
 
+The tests of LmProc take more than half an hour in this way. `python tools/run_tests.py tests/lmproc` runs the same tests with up to four
+test files at a time, and ends with exit code 1 when a test failed or did not run.
+
 The `tests` workflow (`.github/workflows/tests.yml`) runs these in each arm's pinned environment on Windows, Linux and macOS for every
-pull request. It reports the number of tests run as an annotation and fails if none ran, whatever exit
+pull request, those of the arms with `tools/run_tests.py`. It reports the number of tests run as an annotation and fails if none ran, whatever exit
 code Python gives.
 
 Maintainers also run the private-reference check, `python tools/check_private_refs.py --denylist <file kept outside

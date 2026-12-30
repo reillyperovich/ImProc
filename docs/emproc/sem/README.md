@@ -26,7 +26,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 
 SEmProc needs Python ≥ 3.12 with numpy, pyyaml, tifffile and, for the second reading of every converted file, Pillow (the
 pinned versions are those of `environment-emproc.yml` / `environment-emproc.lock.txt` at the repository root). Without
-Pillow it runs, and says that the files were not read with a second reader. PNG files and the scale-bar font are written by
+Pillow it runs, reads no JPEG or BMP, and says that the files were not read with a second reader. PNG files and the scale-bar font are written by
 SEmProc itself.
 
 ```

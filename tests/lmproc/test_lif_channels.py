@@ -20,6 +20,7 @@ How to run
     python -m unittest discover -s tests/lmproc -p test_lif_channels.py -v    (repository root, environment lmproc)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import hashlib
 import json
 import os
 import re
@@ -268,6 +269,40 @@ class TestSaturation(unittest.TestCase):
                         self.assertEqual(an.of_an_earlier_reading(row, {}, of), again)
                         self.assertFalse(an.of_an_earlier_reading(dict(row, path="a.czi"), {}, of))
 
+    def test_an_export_that_came_or_was_replaced_after_the_analysis(self):
+        """Known issue 357: the lifetimes of the stored decay, or of the earlier export, stayed without a word."""
+        from lmproc import flim
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        os.makedirs(os.path.join(folder, "analysis"))
+        acfg = dict(flim=dict(fit=dict(source="auto"), ptu=dict(search_dirs=[folder])))
+        row = dict(path=os.path.join(folder, "a.lif"), out_tif=os.path.join(folder, "tif", "a.ome.tif"), out_base="a", channels="[]", series=0)
+        ptu = os.path.join(folder, flim.settings(acfg["flim"])["ptu"]["name_pattern"].format(image_path_safe="one", lif_stem="a"))
+
+        def analysed():
+            """As `analyse` writes it."""
+            self.put(os.path.join(folder, "analysis", "a__flim_summary.json"), json.dumps(dict(image_path="one", ptu_export=flim.export_there(
+                row["path"], "one", flim.settings(acfg["flim"])))).encode())
+
+        def why(**cfg):
+            return an.another_export(row, dict(flim=dict(acfg["flim"], **cfg)), dict(outputs=["analysis/a__flim_summary.json"]))
+        analysed()
+        self.assertEqual(why(), "")                                          # none then, none now
+        self.put(ptu, b"first")
+        self.assertIn("was put into its folder after its lifetimes were fitted", why())
+        self.assertIn("put into its folder", an.drawn_otherwise(row, acfg, dict(outputs=["a__flim_summary.json"])))
+        self.assertEqual(why(fit=dict(source="lasx_stored_decay")), "")      # no export is used
+        analysed()
+        self.assertEqual(why(), "")
+        os.utime(ptu, ns=(1, 1))
+        self.assertEqual(why(), "")                                          # another time, the same file
+        self.put(ptu, b"other")
+        self.assertIn("was replaced after its lifetimes were fitted", why())
+        os.remove(ptu)
+        self.assertEqual(why(), "")                                          # what was made of it stays
+        self.put(os.path.join(folder, "analysis", "a__flim_summary.json"), b'{"image_path": "one"}')
+        self.put(ptu, b"other")
+        self.assertEqual(why(), "")                                          # an earlier version: not known
+
     def test_lifetimes_from_a_ptu_export_stay_when_it_cannot_be_read(self):
         """Fitted again without it, the image had the lifetimes of another decay and no phasor of each pixel, without a message."""
         from lmproc import flim
@@ -397,10 +432,22 @@ class TestLaserLines(unittest.TestCase):
 
     def test_no_reason_that_is_not_true_when_the_setting_is_not_read(self):
         name, xml, pixels = lif.sequential()
+        w = self.windows((name, xml.replace("ATLConfocalSettingDefinition", "ATLCameraSettingDefinition"), pixels))      # a camera: up to 1.4.2 "no HardwareSetting attachment"
+        self.assertEqual({m["reason"] for m in w["missing"] if m["field"] in ("hardware_setting", "detection_band")},
+                         {"the HardwareSetting attachment has no settings of a confocal scanner; those of a camera or another kind are not read for this table"})
+        w = self.windows((name, re.sub(r'IntensityDev="[^"]*"', 'IntensityDev="0"', xml), pixels))
+        why = [m["reason"] for m in w["missing"] if m["field"] == "excitation"]
+        self.assertTrue(why and all("in AotfList" in x and "LaserArray" in x for x in why), w["missing"])
         w = self.windows((name, xml.replace('Name="HardwareSetting"', 'Name="HardwareSettingList"'), pixels))
         self.assertEqual([m["reason"] for m in w["missing"] if m["field"] == "hardware_setting"],
                          ["no HardwareSetting attachment; the HardwareSettingList of older files is not read for this table"])
         self.assertFalse([m for m in w["missing"] if m["field"] == "excitation"], w["missing"])
+        self.assertEqual({m["reason"] for m in w["missing"] if m["field"] == "detection_band"}, {"no HardwareSetting attachment"})
+
+    def test_a_channel_without_a_detector_is_said_to_have_none(self):
+        """The reason was "detector 'None' not in DetectorList" (known issue 442)."""
+        w = self.windows(lif.sequential())
+        self.assertEqual({m["reason"] for m in w["missing"] if m["field"] == "detection_band"}, {"the file names no detector beside this channel"})
 
 
 class TestTheNoteOfTheRun(unittest.TestCase):
@@ -535,6 +582,54 @@ class WithBioFormats(unittest.TestCase):
             names = [[jstr(src.meta.getChannelName(s, c)) for c in range(int(src.meta.getChannelCount(s)))] for s in range(3)]
         self.assertEqual(names, [DYES, ["Leica/DAPI", "Leica/FITC"], DYES])
 
+    def test_an_image_with_such_a_name_has_its_own_channels_in_every_step(self):
+        """Known issue 439: up to 1.4.2 its channels were UNKNOWN and grey, and no table of spectral windows and no lifetimes were made of it. When only
+        the letter tells two images apart, each gets its own, not those of the other one."""
+        from lmproc import naming as nm
+        from lmproc.catalog import lif_block_sha256, probe_file
+        import test_published_promises_analysis as promises
+        from test_lif_sizes import row_of
+        path = os.path.join(self.src, "letters.lif")
+        both = lif.setting({1: ("Leica/DAPI", "Blue"), 2: ("Leica/FITC", "Green")}, {405: 1})
+        images = [lif.sequential("\u0394recA"), lif.image("recA", ("Blue", "Green"), both), lif.image("H2B\u2019mCherry", ("Red", "Blue"), both, pixels=np.ones((2, 16, 24)))]
+        decays = promises.flim_image([promises.decay(3000, [(1, 2.0)])], 0.1, 8e7, 0.1, 12.5)
+        with_decays = os.path.join(self.src, "decays.lif")
+        promises.write_lif(with_decays, images, {0: decays, 2: decays})
+        lif.write_lif(path, images)
+        rows = probe_file(row_of(path), {})[0]
+        self.assertEqual([(r["name"], r["lif_entry"], r["lif_uuid"][-1]) for r in rows], [("recA", 0, "0"), ("recA", 1, "1"), ("H2B  mCherry", 0, "2")])
+        chans = [json.loads(r["channels"]) for r in rows]
+        self.assertEqual([[c["colour"] for c in cs] for cs in chans], [["blue", "green", "red"], ["blue", "green"], ["red", "blue"]])
+        self.assertFalse([c for cs in chans for c in cs if "lif-xml-mismatch" in c["rule"]])
+        for r, cs, (name, _, pixels) in zip(rows, chans, images):
+            self.assertEqual(spx.lif_windows(path, r["name"], r["lif_entry"], cs, {"spectral": {}})["meta"]["image_path"], name)
+            self.assertEqual(an.flim_images_of(with_decays, r["name"], r["lif_entry"]), [name + "/FLIM"] if name != "recA" else [])
+            self.assertEqual(lif_block_sha256(path, r["name"], r["lif_entry"]), hashlib.sha256(pixels).hexdigest())
+        with self.assertRaises(nm.NotFound):
+            an.flim_images_of(path, "recA", 2)
+        # a Bio-Formats that spells some letters right: nothing is taken where two images fit one series
+        lif.write_lif(path, [lif.image("\u00e9recA", ("Red", "Blue"), both), images[1]])
+        with mock.patch.object(nm, "as_bioformats_spells", lambda p: str(p).replace("\u00e9", "")):
+            rows = probe_file(row_of(path), {})[0]
+        self.assertEqual([(r["name"], r["lif_entry"]) for r in rows], [("\u00e9recA", 0), ("recA", -1)])
+        self.assertEqual(nm.images_named(["\u03b2 1", "b"], "\u03b2 1"), [0])
+        self.assertEqual(nm.images_named(["a\tb", "a b"], "a b"), [1])
+
+    def test_an_archive_without_these_names_is_converted_again(self):
+        """Known issue 439: the record of an earlier version has channels without names, so the PNGs are grey."""
+        lif.write_lif(os.path.join(self.src, "a.lif"), [lif.sequential("\u03b2 one"), lif.sequential("scan")])
+        self.run_steps("catalog", "convert")
+        named = self.json_of("one", ".conversion.json")["channels"]
+
+        def as_142(j):
+            j["channels"] = [dict(index=c, name=None, role="UNKNOWN", colour=None, rule="no-name;lif-xml-mismatch(0 descriptions vs 3 channels)")
+                             for c in range(3)]
+        self.edit("one", ".conversion.json", as_142)
+        logs = self.run_steps("convert")
+        self.assertEqual(len([x for x in logs if "NOT ACCEPTED AS DONE" in x and "a__s00" in x and "known issue 439" in x]), 1, logs)
+        self.assertEqual(self.json_of("one", ".conversion.json")["channels"], named)
+        self.assertFalse([x for x in self.run_steps("convert") if "NOT ACCEPTED" in x])
+
     def names_of(self, *images):
         """(status of the setting, [name of each channel]) per series of a .lif with these images, as `convert` takes them."""
         from lmproc.bf import Source, jstr
@@ -622,42 +717,37 @@ class WithBioFormats(unittest.TestCase):
             "  channel names: channels [0, 1] not compared: Bio-Formats gives no name for them; the setting in the source states "
             "0: Leica/DAPI, 1: Leica/ALEXA 488"])
 
-    def test_pictures_with_the_names_of_other_channels_are_named(self):
-        """Up to 1.3.1 an image with a Greek letter in its name got the names of Bio-Formats in its PNGs and tables too."""
+    def test_pictures_with_the_names_of_other_channels_are_made_again(self):
+        """Up to 1.3.1 an image with a Greek letter in its name got the names of Bio-Formats in its PNGs and tables too. It is converted again (known issue
+        439), and its pictures and tables are made again with the names that the file states."""
         lif.write_lif(os.path.join(self.src, "a.lif"), [lif.sequential("\u03b2 one"), lif.sequential("scan")])
         self.run_steps("catalog", "convert", "render", "analyse", "report")
 
         def pngs():
             return sorted(n for d, _, names in os.walk(self.out) for n in names if d.endswith("png") and "s00_one" in n)
         right = pngs()
-        self.assertTrue([n for n in right if "ch00_Leica_DAPI_blue" in n], right)
+        self.assertTrue([n for n in right if "ch00_ch0_blue" in n], right)
         shifted = [DYES[2], *DYES[:2]]
-        self.assertEqual([c["name"] for c in self.json_of("one", ".conversion.json")["channels"]], DYES)
+        names = [c["name"] for c in self.json_of("one", ".conversion.json")["channels"]]
+        self.assertEqual([c["name"] for c in self.json_of("scan", ".conversion.json")["channels"]], names)
 
         def as_131(j):
             j.pop(cv.LIF_CHECK)
-            for c, name in zip(j["channels"], shifted if j["source_series"] == 0 else [c["name"] for c in j["channels"]]):
-                c["name"] = name
+            for c, name in zip(j["channels"], shifted if j["source_series"] == 0 else ()):
+                c.update(name=name, rule=c["rule"] + ";lif-xml-mismatch(0 descriptions vs 3 channels)")
         for k in ("one", "scan"):
             self.edit(k, ".conversion.json", as_131)
-        for _ in range(2):
-            logs = self.run_steps("catalog", "convert", "render", "analyse", "report")
-            said = [x for x in logs if x.startswith("WARNING convert: the PNGs, figures and tables of 1 .lif image(s) too can show")]
-            self.assertEqual(len(said), 1, logs)
-            self.assertIn("a__s00_one. Run", said[0])
-        self.assertEqual(self.table("one", "intensity_stats")["name"].unique().tolist(), shifted)
-        command = re.search(r'--steps (\S+) --match "(.*?)" --force', said[0])
-        self.run_steps(*command.group(1).split(","), match=command.group(2), force=True)
-        self.run_steps("render", "analyse", "report")
-        self.assertEqual(self.table("one", "intensity_stats")["name"].unique().tolist(), DYES)
+        logs = self.run_steps("catalog", "convert", "render", "analyse", "report")
+        self.assertEqual([re.search(r"a__s\d+", x)[0] for x in logs if "NOT ACCEPTED AS DONE" in x], ["a__s00"], logs)
+        self.assertEqual(self.table("one", "intensity_stats")["name"].unique().tolist(), names)
         self.assertEqual(pngs(), right)
-        self.assertFalse([x for x in self.run_steps("catalog", "convert") if "WARNING convert" in x])
+        self.assertFalse([x for x in self.run_steps("catalog", "convert") if "too can show" in x or "NOT ACCEPTED" in x])
 
     def test_a_catalogue_of_an_earlier_version(self):
         """`convert` run without `catalog` after the update: the names that it puts right or takes out are not filled in again from
         the catalogue, and the images whose pictures will have the names of the catalogue are named."""
-        lif.write_lif(os.path.join(self.src, "a.lif"), [lif.sequential("\u03b2 one"), lif.sequential(
-            "\u03b2 colours", luts=("Blue", "Red", "Green")), lif.sequential("scan")])
+        lif.write_lif(os.path.join(self.src, "a.lif"), [lif.sequential("line&#10;one"), lif.sequential(
+            "line&#10;colours", luts=("Blue", "Red", "Green")), lif.sequential("scan")])
         self.run_steps("catalog")
         path = os.path.join(self.cfg["work_dir"], "catalog_series.csv")
         t = pd.read_csv(path)
@@ -667,17 +757,16 @@ class WithBioFormats(unittest.TestCase):
                 self.assertTrue(all("lif-xml-mismatch" in c["rule"] for c in channels), channels)
                 t.loc[i, "channels"] = json.dumps([dict(c, name=n) for c, n in zip(channels, (DYES[2], *DYES[:2]))])
         t.to_csv(path, index=False)
-        said = [x for x in self.run_steps("convert") if x.startswith("WARNING convert")]
+        said = [x for x in self.run_steps("convert") if x.startswith("WARNING convert") and "can show" in x]
         self.assertEqual(len(said), 1, said)
         self.assertIn("2 .lif image(s) too can show the names", said[0])
-        self.assertIn("a__s00_one, a__s01_colours. Run", said[0])
-        self.assertEqual([n for n, _ in self.ome("one")], DYES)
-        self.assertEqual(self.ome("colours"), [(None, None)] * 3)
+        self.assertIn("a__s00_line_10_one, a__s01_line_10_colours. Run", said[0])
+        self.assertEqual([self.ome("one"), self.ome("colours")], [[(None, None)] * 3] * 2)
         for name in ("one", "colours"):
             self.assertFalse([k for k in self.json_of(name, ".conversion.json")["enriched"] if k.endswith("].Name")])
         self.assertFalse([x for x in self.run_steps("catalog") if "WARNING" in x])
         self.run_steps("catalog", "convert", match="[.]lif$", force=True)
-        self.assertFalse([x for x in self.run_steps("render", "convert") if "WARNING convert" in x])
+        self.assertFalse([x for x in self.run_steps("render", "convert") if "too can show" in x])
 
     def test_lmproc_verify_says_which_names_it_did_not_compare(self):
         from lmproc import verify_cli

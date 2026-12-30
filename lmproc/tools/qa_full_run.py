@@ -59,7 +59,9 @@ Writes
                                  ANALYSIS_DRAWN_OTHERWISE = a time profile along the wavelengths of a .lif, a colour
                                  histogram that rises with the width of its bins, or an image panel on another display
                                  range than render uses now (KNOWN_ISSUES 185): run the step analyse;
-                                 ANALYSIS_FILES_MISSING = a file that __analysis.json lists is gone;
+                                 ANALYSIS_FILES_MISSING = a file that __analysis.json lists is gone (since 1.5.0 also a table
+                                 or side file beside a figure; an analysis of an earlier version does not list
+                                 these: a WARNING says so);
                                  ANALYSIS_NOT_IN_INDEX = analysis_index.csv has no row of one: run the step analyse;
                                  ANALYSIS_REFUSED = the last `analyse` refused the image, so its figures are of an earlier one),
                                  reason for anything not 'ok', with the names of those files.
@@ -72,7 +74,8 @@ Writes
 Parameters: --config; --match, --match-base and --limit as on `python -m lmproc` (above, "Scope");
     --identical-bytes is accepted, as on every command line of the toolkit, and changes nothing here (no record is
     embedded in the tables). Requires pandas, pyyaml.
-Exit code 0 every series in the scope converted and analysed; 1 at least one is not, or the scope holds no series
+Exit code 0 every series in the scope converted and analysed (a source file or a .proj.npz that is not there now is
+    named, and is no fault); 1 at least one is not, or a PNG, a combined PDF or an original_metadata.json is gone, or a source file is incomplete now, or the scope holds no series
     (nothing was checked), or a table of the run is not there (catalog_series.csv, scale_bars.csv or
     reports/analysis_index.csv: the message names the step that writes it; nothing is checked or written), or the run
     manifest could not be written;
@@ -167,16 +170,60 @@ def rows_by_series(table, series: pd.DataFrame, analysis_dir_of) -> pd.DataFrame
     return out
 
 
+def channels_without_a_model(summary: dict, fitted: set) -> dict:
+    """{number of the channel: the reason} for the channels with a decay of which no reconvolution model is valid (known issue 596). fitted: the numbers of
+    those that have one."""
+    return {int(k) + 1: str(c["fit_selection"]) for k, c in (summary.get("channels") or {}).items()
+            if isinstance(c, dict) and c.get("fit_selection") and int(k) + 1 not in fitted}
+
+
 def not_fitted_reason(summary: dict) -> str:
     """Why an analysed FLIM acquisition has no own fit: what lmproc.flim wrote for its channels (own_fit_skipped; e.g.
     fit.source is ptu and there is no .ptu file; or skipped, for a channel that was not analysed at all), each reason
     once. A summary without one (an early version) gets the general reason."""
-    said = dict.fromkeys(str(c.get("own_fit_skipped") or c["skipped"]) for c in (summary.get("channels") or {}).values()
-                         if c.get("own_fit_skipped") or c.get("skipped"))
+    channels = [c for c in (summary.get("channels") or {}).values() if isinstance(c, dict)]
+    # fit_selection: a decay was fitted, and no model is valid (known issue 445)
+    said = dict.fromkeys(str(c.get("own_fit_skipped") or c.get("skipped") or c.get("fit_selection")) for c in channels
+                         if c.get("own_fit_skipped") or c.get("skipped") or c.get("fit_selection"))
     return "; ".join(said) or (
         "LAS X stored no whole-image decay histogram for this acquisition (FlimData/LifetimeDecays empty) and raw photons "
         f"('{summary.get('raw_format')}') are not decodable: own decay fit and IRF-calibrated phasor not possible; "
         "LAS X maps and Fast FLIM are reported")
+
+
+def meta_file_missing(row: dict, which: int) -> bool:
+    """Whether a file that `convert` writes for every image is gone or empty beside its conversion record. which: its place in
+    lmproc.convert.series_records, 1 = <base>.original_metadata.json (`analyse` reads bits, bands and laser lines from it), 2 = <base>.proj.npz
+    (`analyse` computes it from the OME-TIFF when it is not there; `render` needs it, and `convert` makes it again)."""
+    from lmproc.convert import recorded_output_sha256, series_records
+    from lmproc.naming import lp
+    from lmproc.analysis import meta_dir_of
+    path = lp(series_records(meta_dir_of(row), str(row["out_base"]))[which])
+    return bool(recorded_output_sha256(row)) and (is_empty(path) or not os.path.exists(path))
+
+
+def combined_not_there(table: str, rows: list, acfg: dict) -> list:
+    """The combined PDFs that reports/qa_combined_pdfs.csv (`--combine`) says are made, for the series of `rows`, and that are gone or empty now."""
+    from lmproc import analysis as an
+    from lmproc.combine import ALL_SUFFIX, COMBINE_OK, DEFAULT_COMBINED_DIR, combined_dir_of
+    try:
+        t = pd.read_csv(table, dtype=str).fillna("")
+    except (FileNotFoundError, pd.errors.EmptyDataError):
+        return []
+    if not {"item", "out_folder", "status", "combined_pdf"} <= set(t.columns):
+        return []
+    made = {(x.out_folder, x.item) for x in t.itertuples() if x.status in COMBINE_OK and x.combined_pdf}
+    name = acfg.get("combined_dir") or DEFAULT_COMBINED_DIR
+    paths = [os.path.join(combined_dir_of(an.analysis_dir(r, acfg), name), str(r["out_base"]) + ALL_SUFFIX) for r in rows
+             if (str(r["out_folder"]), str(r["out_base"])) in made]
+    return [p for p in paths if is_empty(p) or not os.path.exists(p)]
+
+
+def sources_not_there(rows: list) -> list:
+    """The source files of the converted series, each once, that are not there now, with the further files of an image (.ets, .czi of several parts)."""
+    from lmproc.convert import recorded_output_sha256, recorded_sources
+    paths = dict.fromkeys(p for r in rows if recorded_output_sha256(r) for p in (recorded_sources(r) or [str(r.get("path"))]))
+    return [p for p in paths if not os.path.exists(p)]
 
 
 def main(argv=None):
@@ -257,7 +304,8 @@ def main(argv=None):
               "file of a copy with the manifests that lie in it", file=sys.stderr)
         return 1
     from lmproc.source_change import mark, replaced_sources
-    T = mark(T, replaced_sources(T.to_dict("records"), wd))       # an image of an earlier state of its source file is not verified
+    cut_short = []                                       # images whose source file is an incomplete one now (KNOWN_ISSUES 280)
+    T = mark(T, replaced_sources(T.to_dict("records"), wd, incomplete=cut_short))       # an image of an earlier state of its source file is not verified
     scope = {"match": a.match, "match_base": a.match_base, "limit": a.limit or None}
     scoped = any(scope.values())
     from lmproc import analysis as an
@@ -305,13 +353,17 @@ def main(argv=None):
                                  n_candidates=len(g), n_candidates_sub_bin=n_sub, fits_csv=f, out_folder=folder))
     # FLIM acquisitions analysed (one __flim_summary.json each) without own fits: give the reason
     fitted = {(r["out_folder"], r["series"]) for r in rows}
+    with_model = {(r["out_folder"], r["series"], int(r["channel"])) for r in rows if r["fit_type"] == "reconvolution"}
     for sj, folder in AI[AI.kind == "summary"][["file", "out_folder"]].itertuples(index=False):
         if not (isinstance(sj, str) and sj.endswith("__flim_summary.json") and os.path.exists(sj)):
             continue
         base = os.path.basename(sj).split("__flim")[0]
-        if (folder, base) in fitted:
-            continue
         d = json.load(open(sj, encoding="utf8"))
+        if (folder, base) in fitted:                      # a channel of its own can be without a valid model
+            for ch, why in channels_without_a_model(d, {c for f, b, c in with_model if (f, b) == (folder, base)}).items():
+                rows.append(dict(series=base, flim_image=d.get("image_path", ""), channel=ch, fit_type="none", quality="NOT FITTED", resolution_flag="",
+                                 out_folder=folder, not_fitted_reason=why))
+            continue
         rows.append(dict(series=base, flim_image=d.get("image_path", ""), channel="", fit_type="none",
                          quality="NOT FITTED",
                          resolution_flag="", out_folder=folder,
@@ -357,7 +409,7 @@ def main(argv=None):
 
     # ---- series status ----------------------------------------------------------
     from lmproc.report import conversion_status          # the same words as conversion_log.csv
-    st, in_table = [], {}
+    st, in_table, unlisted = [], {}, []
     for x in AI[AI.file.notna()].itertuples():
         in_table.setdefault((x.out_folder, x.series), set()).add(os.path.basename(x.file))
     for r in T.itertuples():
@@ -366,6 +418,8 @@ def main(argv=None):
         # figures show the image of the OME-TIFF as it is now, and are there and in the table
         ast, rec, gone = an.analysis_status(r._asdict(), acfg)
         ast = ast if rec or ast else "NOT_ANALYSED"
+        if ast == "ok" and an.BESIDE not in rec:
+            unlisted.append(f"{r.out_folder}/{r.out_base}")
         if ast == "ok":
             gone = ", ".join(sorted(set(an.listed_outputs(rec) or []) - in_table.get((str(r.out_folder), r.out_base), set())))
             ast = NOT_IN_TABLE if gone else ast
@@ -401,7 +455,8 @@ def main(argv=None):
                 scale_bar_missing_csv_rows=len(SBM),
                 flim_acquisitions_analysed=len(set(zip(FS.out_folder, FS.series))),
                 flim_acquisitions_fitted=len(fitted),
-                flim_acquisitions_not_fitted=FS[FS.fit_type == "none"][["out_folder", "series", "flim_image"]].to_dict("records"),
+                flim_acquisitions_not_fitted=FS[(FS.fit_type == "none") & (FS.channel == "")][["out_folder", "series", "flim_image"]].to_dict("records"),
+                flim_channels_not_fitted=FS[(FS.fit_type == "none") & (FS.channel != "")][["out_folder", "series", "flim_image", "channel"]].to_dict("records"),
                 flim_fit_rows=int((FS.fit_type != "none").sum()), flim_poor=int((FS.poor == True).sum()),  # noqa: E712
                 flim_selected_sub_bin=int((FS.get("sub_bin") == True).sum()),  # noqa: E712
                 flim_chi2_red_range=(
@@ -422,6 +477,12 @@ def main(argv=None):
     summ["png_in_no_table"] = [x["file"] for x in qa if x["reason"] == IN_NO_TABLE]
     summ["render_failed"] = undrawn = render_failures(os.path.join(wd, "png_skipped.csv"), mine_)
     summ["converted_series_without_png"] = [n for n in (f"{r.out_folder}/{r.series}" for r in ST[ST.conversion == "ok"].itertuples()) if n not in with_png]
+    summ["saved_metadata_missing"] = no_metadata = [f"{r['out_folder']}/{r['out_base']}" for r in T.to_dict("records") if meta_file_missing(r, 1)]
+    summ["combined_pdf_missing"] = no_pdf = combined_not_there(os.path.join(rd, "qa_combined_pdfs.csv"), T.to_dict("records"), acfg)
+    summ["projection_missing"] = no_proj = [f"{r['out_folder']}/{r['out_base']}" for r in T.to_dict("records") if meta_file_missing(r, 2)]
+    summ["source_file_incomplete_now"] = cut_short
+    summ["source_files_not_there"] = no_source = sources_not_there(T.to_dict("records"))
+    summ["analysis_of_an_earlier_version_without_file_list"] = unlisted
     with open(os.path.join(rd, "qa_summary.json"), "w", encoding="utf8") as fh:
         json.dump(summ, fh, indent=1, default=str)
     mine = ("reports/flim_fit_summary.csv", "reports/qa_scale_bars.csv", "reports/qa_series_status.csv", "reports/qa_summary.json")
@@ -453,10 +514,28 @@ def main(argv=None):
     for what, names in (("PNG(s) that `render` listed are not there, or are empty (0 bytes)", lost),
                         ("series whose pictures `render` could not make (png_skipped.csv says why): run the step render", undrawn),
                         ("PNG(s) in png/ that no table of `render` names, such as one that could not be replaced because it was open: do not use them", summ["png_in_no_table"]),
+                        ("converted image(s) have no <base>.original_metadata.json in meta/ any more, or an empty one. Put it back from a copy, or run "
+                         "convert with --match-base and --force, then the steps after it", no_metadata),
+                        ("combined PDF(s) that --combine made are not there, or are empty: run the step analyse with --combine", no_pdf),
+                        ("image(s) were converted from a whole source file, and the file is incomplete now. The image is good; put the source file "
+                         "back from a copy", cut_short),
                         ("converted image(s) have no PNG (run.log and png_skipped.csv say why)", summ["converted_series_without_png"])):
         if names:
             print(f"qa_full_run: WARNING: {len(names)} {what}: " + ", ".join(names[:20]), file=sys.stderr)
-    return 1 if n_bad or no_manifest or lost or undrawn or summ["png_in_no_table"] else 0
+    # no faults of the outputs, so they do not change the exit code
+    if no_source:
+        print(f"qa_full_run: note: {len(no_source)} source file(s) are not where they were converted from (moved away, or a drive that is not "
+              "connected). What was made of them was checked; whether the files are still the same was not: " + ", ".join(no_source[:20])
+              + (f", and {len(no_source) - 20} more" if len(no_source) > 20 else ""), file=sys.stderr)
+    if no_proj:
+        print(f"qa_full_run: note: the .proj.npz in meta/ of {len(no_proj)} image(s) is not there, or is empty. `analyse` computes the projection from "
+              "the OME-TIFF; `render` cannot, so run convert, which makes it again from the source file, before render: " + ", ".join(no_proj[:20]) + (f", and {len(no_proj) - 20} more" if len(no_proj) > 20 else ""), file=sys.stderr)
+    if unlisted:
+        print(f"qa_full_run: WARNING: the analyses of {len(unlisted)} image(s) were made by a version before 1.5.0, which did not list the tables and "
+              "side files beside the figures (such as <base>__ch00_intensity.csv). Whether one of these is gone was not checked; "
+              "`python -m improc verify <output_root>` compares every file with the manifests: " + ", ".join(unlisted[:20])
+              + (f", and {len(unlisted) - 20} more" if len(unlisted) > 20 else ""), file=sys.stderr)
+    return 1 if n_bad or no_manifest or lost or undrawn or summ["png_in_no_table"] or no_metadata or no_pdf or cut_short else 0
 
 
 if __name__ == "__main__":

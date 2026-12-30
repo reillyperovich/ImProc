@@ -136,6 +136,72 @@ class TestIntensity(unittest.TestCase):
                   SignificantBits=12, Channel={"Name": ["GFP", "mCh"]})
         return r, d
 
+    def test_places_of_a_mosaic_without_a_tile_are_named(self):
+        """Known issue 562: they were counted as measured pixels, without a word."""
+        r, _ = self._zstack()
+        for facts, want in (({}, None), ({"pixels_in_no_block": 512}, 512)):
+            said = []
+            with mock.patch("lmproc.convert.recorded_conversion", return_value=("ok", {"verification": {"second_decoder": facts}})):
+                res = an.analyse_series(r, self.cfg, VERSIONS, self.acfg, log=said.append)
+            table = pd.read_csv(os.path.join(an.analysis_dir(r, self.acfg), "zs__intensity_stats.csv"))
+            self.assertEqual(table[an.NO_TILE].tolist() if an.NO_TILE in table else None, want and [want] * len(table))
+            text = "512 of the 5,120 pixels of a plane (10 %)"
+            self.assertEqual([text in x for x in said if "WARNING" in x and "no tile" in x], [True] if want else [])
+            self.assertEqual([text in x["reason"] for x in res["skipped"] if "without a tile" in x["kind"]], [True] if want else [])
+
+    def test_the_excitation_of_an_earlier_version_is_read_again(self):
+        """Known issue 569: tables with the best wavelength of the dye as the light stayed without a word."""
+        folder = an.analysis_dir(row_for(self.tmp, "x"), self.acfg)
+        os.makedirs(folder, exist_ok=True)
+        bits = {"inputs": {an.STATED_BITS: 16}, an.SCALE_BARS_COUNTED: True}
+        for ext, laser, again in ((".czi", "OME ExcitationWavelength", True), (".oir", "OME ExcitationWavelength", True), (".oir", "laser of the channel in the .oir", False),
+                                  (".oib", "OME ExcitationWavelength", False)):
+            pd.DataFrame([dict(record="detection_band", laser=None), dict(record="excitation_line", laser=laser)]).to_csv(os.path.join(folder, "x__spectral_windows.csv"), index=False)
+            self.assertEqual(an.of_an_earlier_reading(row_for(self.tmp, "x", "raw/x" + ext), self.acfg, bits), again, (ext, laser))
+
+    def test_the_histogram_does_not_go_through_its_legend(self):
+        """The legend stands below the axis and its title, and the colour bar gives its two values in full (known issue 441)."""
+        r, _ = self._zstack()
+        real, seen = an.save_figure, []
+
+        def measure(fig, stem, *a, **k):
+            if stem.endswith("_intensity"):
+                fig.canvas.draw()
+                _, bar, hist = fig.axes
+                box = hist.get_legend().get_window_extent()
+                seen.append(([t.get_text() for t in bar.get_yticklabels()], box.overlaps(hist.bbox), box.overlaps(hist.xaxis.label.get_window_extent())))
+            return real(fig, stem, *a, **k)
+        with mock.patch.object(an, "save_figure", side_effect=measure), \
+                mock.patch.object(an, "_display_panel", side_effect=lambda *a, _r=an._display_panel, **k: (_r(*a, **k)[0], {**_r(*a, **k)[1], "lo": 10324, "hi": 10325})):
+            an.analyse_series(r, self.cfg, VERSIONS, self.acfg)
+        self.assertEqual(seen, [(["10324", "10325"], False, False)] * 2)
+
+    def test_two_channels_of_one_colour_can_be_told_apart(self):
+        """Two lines of a profile had the same colour, line and marker (known issue 441)."""
+        r, _ = self._zstack()
+        r["channels"] = [dict(c, colour="green") for c in r["channels"]] if isinstance(r["channels"], list) else \
+            json.dumps([dict(c, colour="green") for c in json.loads(r["channels"])])
+        real, seen = an.save_figure, []
+
+        def measure(fig, stem, *a, **k):
+            if stem.endswith("_z_profile"):
+                fig.canvas.draw()
+                one, two = fig.axes
+                seen.append(([(li.get_color(), li.get_linestyle(), li.get_markerfacecolor()) for li in one.lines], two.yaxis.label.get_window_extent().overlaps(one.bbox),
+                             one.get_legend().get_window_extent().overlaps(one.bbox)))
+            return real(fig, stem, *a, **k)
+        with mock.patch.object(an, "save_figure", side_effect=measure):
+            an.analyse_series(r, self.cfg, VERSIONS, self.acfg)
+        green = an.OKABE_ITO["green"]
+        self.assertEqual(seen, [([(green, "-", green), (green, "--", "white")], False, False)])
+
+    def test_without_a_saturation_value_nothing_is_counted(self):
+        """Known issue 446: an image of decimal numbers had `saturated_n` 0, as if it had been examined."""
+        for dtype in (np.float32, np.uint16):
+            h = an.Hist(np.dtype(dtype))
+            h.add(np.arange(12, dtype=dtype).reshape(3, 4))
+            self.assertEqual((h.count_ge(None), h.count_ge(10)), (None, 2))
+
     def test_zstack(self):
         r, d = self._zstack()
         res = an.analyse_series(r, self.cfg, VERSIONS, self.acfg)
@@ -353,6 +419,22 @@ class TestSpectral(unittest.TestCase):
         self.cfg = base_cfg(self.tmp)
         self.acfg = an.settings(self.cfg, REPO)
 
+    def test_a_wavelength_scan_has_no_single_band(self):
+        """Known issue 565: the last of 29 windows stood in the table as the exact band of the channel."""
+        import liffile
+        lif = FakeLif(lif_xml())
+        lif.images[0].dims, lif.images[0].sizes = ("\u03bb", "Y", "X"), {"\u03bb": 29, "Y": 4, "X": 4}
+        with mock.patch.object(liffile, "LifFile", lambda p: lif):
+            w = spx.lif_windows("fake.lif", "img", 0, [dict(index=0, name="Trans PMT", role="TL"), dict(index=1, name="HyD S 2", role="FL")], self.acfg)
+        self.assertEqual([(c["band_begin_nm"], c["band_confidence"]) for c in w["channels"]], [(None, "not_applicable"), (None, "missing")])
+        self.assertIn("a wavelength scan of 29 steps", [m for m in w["missing"] if m["field"] == "detection_band"][0]["reason"])
+        self.assertTrue(w["lasers"])
+        lif.images[0].dims, lif.images[0].sizes = ("\u039b", "Y", "X"), {"\u039b": 29, "Y": 4, "X": 4}          # the excitation was scanned: known issue 594
+        with mock.patch.object(liffile, "LifFile", lambda p: lif):
+            w = spx.lif_windows("fake.lif", "img", 0, [dict(index=0, name="Trans PMT", role="TL"), dict(index=1, name="HyD S 2", role="FL")], self.acfg)
+        self.assertEqual((w["lasers"], w["channels"][1]["excitation"], w["channels"][1]["band_confidence"]), ([], "[]", "master_setting_only"))
+        self.assertEqual([m["reason"][:32] for m in w["missing"] if m["field"] == "excitation"], ["an excitation scan of 29 steps: "])
+
     def test_lif_bands(self):
         import liffile
         xe = lif_xml()
@@ -431,6 +513,26 @@ class TestSpectral(unittest.TestCase):
         np.testing.assert_allclose(df.band_centre_nm, [525, 625])
         self.assertFalse(df.directly_comparable.any())               # different detectors
         self.assertIn("detector", df.comparability_note.iloc[0])
+        # a long name ran over the next point and into the second panel (known issue 441): the names are in the legend, beside the panels
+        win["channels"][0]["dye"], real, seen = "DAPI (dsDNA bound), a long name of a dye", an.save_figure, []
+
+        def measure(fig, *a, **k):
+            fig.canvas.draw()
+            one, two = fig.axes
+            seen.append(([x.get_text() for x in one.texts], [x.get_text() for x in two.get_legend().get_texts()], two.get_legend().get_window_extent().overlaps(two.bbox)))
+            return real(fig, *a, **k)
+        with mock.patch.object(an, "save_figure", side_effect=measure):
+            spx.emission_profile("ep", None, win, per_ch, stats, out, self.acfg, VERSIONS, {})
+        self.assertEqual(seen, [(["ch00", "ch01"], ["ch00 DAPI (dsDNA bound), a long name of a dye", "ch01"], False)])
+        light = '[{"nm": 488.0, "pct": 5.0}]'                        # known issue 435: what the file does not state is not "the same"
+        for excitation, exposure, said in ((light, 0.1, "same detector settings and excitation"), ("[]", 0.1, "does not state the excitation setting"),
+                                           (light, None, "does not state the gain or the exposure time")):
+            for w in win["channels"]:
+                w.update(detector="D", excitation=excitation, exposure_s=exposure)
+            r, _ = spx.emission_profile("ep", None, win, per_ch, stats, out, self.acfg, VERSIONS, {})
+            df = pd.read_csv(os.path.join(out, "ep__emission_profile.csv"))
+            self.assertIn(said, df.comparability_note[0])
+            self.assertEqual((df.directly_comparable.all(), "not known" in r["notes"]), (said.startswith("same"), not said.startswith("same")))
 
 
 class TestFlimHook(unittest.TestCase):
@@ -660,6 +762,85 @@ class ColoursOfTheSpectralWindows(unittest.TestCase):
                 with mock.patch.object(an, "chan_colour", side_effect=an.chan_colour) as seen:
                     spx.windows_figure("a", dict(channels=rows, lasers=[], meta=dict(source="x"), missing=[]), tmp, acfg, VERSIONS, {})
                 self.assertEqual([c.args[0]["colour"] for c in seen.call_args_list][:3], [None, "red", "red"])
+
+    def test_no_text_of_the_figure_covers_another(self):
+        """The title covered the names of the lasers, and a line of two sequences had two names on one place (known issue 441)."""
+        rows = [dict(channel=k, name=f"c{k}", role="FL", colour="red", band_begin_nm=500 + 50 * k, band_end_nm=530 + 50 * k, band_confidence="exact") for k in range(3)]
+
+        def laser(nm, sequence=0, pct=5.0):
+            return dict(wavelength_nm=nm, sequence=sequence, intensity_percent=pct)
+        for lasers, n in (([], 1), ([laser(405), laser(488), laser(561.0), laser(638)], 5), ([laser(488, 0), laser(488.00000000000006, 1, 2.0), laser(561, 1)], 3),
+                          ([laser(485), laser(488), laser(490), laser(910)], 5), ([laser(910)], 2)):
+            texts = []
+
+            def measure(fig, *a, **k):
+                fig.canvas.draw()
+                ax = fig.axes[0]
+                texts.extend((t.get_text(), t.get_window_extent()) for t in [ax._left_title, *ax.texts] if " nm" in t.get_text() and "\u2013" not in t.get_text()
+                             or t is ax._left_title)
+                return ["a.pdf", "a.png"]
+            with self.subTest(lasers=lasers), tempfile.TemporaryDirectory() as tmp, mock.patch.object(an, "save_figure", side_effect=measure):
+                spx.windows_figure("a", dict(channels=rows, lasers=lasers, meta=dict(source="x", n_sequences=2), missing=[]), tmp, an.settings(base_cfg(tmp), REPO), VERSIONS, {})
+                self.assertEqual(len(texts), n, [t for t, _ in texts])
+                for i, (one, a) in enumerate(texts):
+                    for two, b in texts[:i]:
+                        self.assertFalse(a.overlaps(b), (one, two))
+                if n == 3:
+                    self.assertIn("488 nm (5 %) seq 0, (2 %) seq 1", [t for t, _ in texts])
+
+
+    def test_what_was_not_read_is_not_called_absent(self):
+        """The figure said that a band is not in the metadata and an excitation not recorded; the .czi and the older .lif state both (known issue 442)."""
+        for n in (1, 2, 4):
+            rows = [dict(channel=k, name=f"c{k}", role="FL", colour="red", band_begin_nm=None, band_end_nm=None, band_confidence="missing") for k in range(n)]
+            texts = []
+
+            def measure(fig, *a, **k):
+                fig.canvas.draw()
+                ax = fig.axes[0]
+                texts.extend((t.get_text(), t.get_window_extent()) for t in [ax._left_title, ax.xaxis.label, *ax.texts])
+                return ["a.pdf", "a.png"]
+            with self.subTest(channels=n), tempfile.TemporaryDirectory() as tmp, mock.patch.object(an, "save_figure", side_effect=measure):
+                spx.windows_figure("a", dict(channels=rows, lasers=[], meta=dict(source="x"), missing=[]), tmp, an.settings(base_cfg(tmp), REPO), VERSIONS, {})
+                self.assertEqual([t for t, _ in texts][2:], ["band not read: see spectral_missing.csv"] * n + ["Excitation wavelengths not read: see spectral_missing.csv."])
+                for i, (one, a) in enumerate(texts):
+                    for two, b in texts[:i]:
+                        self.assertFalse(a.overlaps(b), (one, two))
+        st = mock.Mock(channels=[{}, dict(emission_nm=520.0)], planes={})
+        reasons = [m["reason"] for m in spx.ome_windows(st, [dict(name="a", role="FL"), dict(name="b", role="FL")])["missing"] if m["field"] == "detection_band"]
+        self.assertEqual(len(reasons), 2)
+        for r in reasons:
+            self.assertTrue(r.endswith("the bands that a file of this format can state are not read for this table"), r)
+
+    def test_the_excitation_of_a_czi_is_the_light_and_not_the_best_wavelength_of_the_dye(self):
+        """Known issue 475: ZEN writes 353 nm (the dye) where a laser of 405 nm or a lamp of 385 nm was used, and the figure drew 353 nm as recorded at acquisition."""
+        from test_czi_names import write_czi
+
+        def source(*nm):
+            return "<LightSourcesSettings>" + "".join(f"<LightSourceSettings><Wavelength>{x}</Wavelength></LightSourceSettings>" for x in nm) + "</LightSourcesSettings>"
+        lamp = "<IlluminationWavelength><SinglePeak>385</SinglePeak><Ranges>370-400</Ranges></IlluminationWavelength>"
+        channels = [("353", source("405.00000000000006")), ("653", source(640, 405)), ("353", source("n/a") + lamp), ("493", ""), ("", source(488)), ("", "")]
+        xml = "".join(f"<Channel Id='Channel:{k}'>{f'<ExcitationWavelength>{ex}</ExcitationWavelength>' if ex else ''}{light}</Channel>" for k, (ex, light) in enumerate(channels))
+        st = mock.Mock(channels=[dict(excitation_nm=float(ex)) if ex else {} for ex, _ in channels], planes={})
+        chans = [dict(name=f"c{k}", role="FL") for k in range(len(channels))]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "a.czi")
+            write_czi(path, [(np.zeros((4, 4), np.uint16), {"C": k}) for k in range(len(channels))], info=f"<Image><Dimensions><Channels>{xml}</Channels></Dimensions></Image>")
+            win = spx.detection_windows(dict(path=path), st, chans, {})
+            self.assertEqual([[x["nm"] for x in json.loads(c["excitation"])] for c in win["channels"]], [[405.0], [405.0, 640.0], [385.0], [], [488.0], []])
+            self.assertEqual([c["vendor_excitation_nm"] for c in win["channels"]], [353.0, 653.0, 353.0, 493.0, None, None])
+            self.assertEqual([(x["wavelength_nm"], x["sequence"], x["laser"]) for x in win["lasers"]],
+                             [(405.0, 0, "czi LightSourceSettings"), (405.0, 1, "czi LightSourceSettings"), (640.0, 1, "czi LightSourceSettings"),
+                              (385.0, 2, "czi IlluminationWavelength (370-400 nm)"), (488.0, 4, "czi LightSourceSettings")])
+            self.assertEqual({m["channel"]: m["reason"] for m in win["missing"] if m["field"] == "excitation"},
+                             {3: "LmProc finds no light source of the channel in the source file; its ExcitationWavelength (493 nm) can be the best wavelength of the dye and is not shown as the light",
+                              5: "no OME ExcitationWavelength"})
+            for bad, why in ((dict(path=os.path.join(tmp, "gone.czi")), "cannot be read"), (dict(path=path), "names 6 channel(s) and the image has 1")):
+                win = spx.detection_windows(bad, st, chans[:1], {})
+                self.assertEqual(win["lasers"], [])
+                self.assertIn(why, [m["reason"] for m in win["missing"] if m["field"] == "excitation"][0])
+        win = spx.detection_windows(dict(path="a.nd2"), st, chans[:1], {})                 # the other formats are as before
+        self.assertEqual([(x["wavelength_nm"], x["laser"]) for x in win["lasers"]], [(353.0, "OME ExcitationWavelength")])
 
 
 if __name__ == "__main__":

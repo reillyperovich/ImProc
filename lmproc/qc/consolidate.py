@@ -58,12 +58,14 @@ def intensity_evidence(r):
     if b(r.absolute_criteria_met): return "absolute criteria met, ratio criterion not met"
     return "none"
 
+NOT_EVALUABLE = "not evaluable (no fluorescence channel, treatment unresolved or not converted)"
 def role(r):
+    if "not converted" in str(getattr(r, "assessability", "")): return NOT_EVALUABLE            # no image, so no observation (METHODS 1): up to 1.4.2 it was counted
     rc = r.reference_class if isinstance(r.reference_class, str) else ""
     if rc.startswith("positive"): return "positive control"
     if rc: return "reference"
     if isinstance(r.channel_map_status, str) and r.channel_map_status.startswith("resolved"): return "treated"
-    return "not evaluable (no fluorescence channel, treatment unresolved or not converted)"
+    return NOT_EVALUABLE
 
 def summary(r):
     if r.item_role == "reference": return "reference image"
@@ -92,12 +94,16 @@ def scored_ancestor(item, parent, scored):
         if item in scored: return item
         seen.add(item)
 
+# the two beginnings of exclass() for an image of which no reference is known to share the laser lines; avg-summary counts by them
+NONE_SHARES = ("no reference shares", "no reference with recorded lines shares")
 def exclass(r):
     if not isinstance(r.control_items_used, str): return "no reference used"
     f = r.reference_excitation_match_fraction
     if pd.isna(f): return "excitation not recorded"
+    unknown = getattr(r, "references_without_excitation", "")         # known issue 434: up to 1.4.2 they were left out without a word
+    if unknown: return f"{'some references share' if f else NONE_SHARES[1]} the excitation lines; not recorded for {unknown}"
     if f == 1: return "all references share the excitation lines"
-    if f == 0: return "no reference shares the excitation lines: intensity and ratio comparison uninformative"
+    if f == 0: return f"{NONE_SHARES[0]} the excitation lines: intensity and ratio comparison uninformative"
     return "some references share the excitation lines"
 
 
@@ -143,11 +149,17 @@ def main(argv=None):
     if refusal:
         print(refusal, file=sys.stderr); return 1
     print(note)
+    from lmproc.qc.guards import joined_tables
     CA = pd.read_csv(os.path.join(QC, "04_control_assignment.csv"), low_memory=False, dtype=ID_DTYPES)
     IF = pd.read_csv(os.path.join(QC, "intensity", "intensity_flags.csv"), low_memory=False, dtype=ID_DTYPES)
     refusal = tables_of_flim(QC, CA)
+    if not refusal and "flim" in CA and (CA["flim"] == "y").any():
+        from lmproc.qc.guards import flags_of_other_tables
+        refusal, note = flags_of_other_tables(QC, "flim-flags", os.path.join(QC, "flim"))
+        if note: print(note)
     if refusal:
         print(refusal, file=sys.stderr); return 1
+    joined = joined_tables(QC)                                   # as they are now, with the tables without rows that tables_of_flim writes
     FF = pd.read_csv(os.path.join(QC, "flim", "flim_flags.csv"), comment="#", low_memory=False, dtype=ID_DTYPES)
     FS = pd.read_csv(os.path.join(QC, "flim", "flim_flags_sensitivity.csv"), comment="#", low_memory=False,
                      dtype=ID_DTYPES)
@@ -198,6 +210,7 @@ def main(argv=None):
         return float(np.mean([o == me for o in oth])) if (me is not None and oth) else np.nan
     T["excitation_lines_nm"] = T.item_id.map(lambda i: "+".join(str(x) for x in acq_ex.get(i)) if acq_ex.get(i) is not None else "")
     T["reference_excitation_match_fraction"] = T.apply(exfrac, axis=1)
+    T["references_without_excitation"] = [";".join(c for c in s.split(";") if c not in acq_ex.index) if isinstance(s, str) else "" for s in T.control_items_used]
     T["reference_excitation_match"] = T.apply(exclass, axis=1)
     T["evidence_summary_note"] = "descriptive synthesis defined after unblinding; intensity_flag (pre-specified rule), absolute_criteria_met and visual_score are the primary columns"
     T["credit"] = CREDIT
@@ -209,6 +222,8 @@ def main(argv=None):
                 "visual_score", "visual_note", "visual_basis", "visual_round", "visual_code", "evidence_summary_posthoc", "evidence_summary_note", "credit"]
     TF = T[[c for c in out_cols if c in T.columns]].sort_values("item_id").reset_index(drop=True)
     assert len(TF) == len(CA) and TF.item_id.is_unique
+    from lmproc.qc.guards import write_joined_tables
+    write_joined_tables(QC, joined)                              # before the table, so that a run that is stopped here is seen
     TF.to_csv(os.path.join(QC, "treatment_flags.csv"), index=False)
 
     # ---- per-date summary of the independent treated images ----

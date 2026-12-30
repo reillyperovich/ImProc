@@ -30,6 +30,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import pandas as pd
@@ -121,7 +122,7 @@ class TestDamagedTables(tp.Case):
             self.assertEqual(self.run_of(step), [])
             right = {n: read(os.path.join(self.wd, n)) for n in names}
             keys = {n: len(pd.read_csv(os.path.join(self.wd, n), dtype=str)) for n in names}
-            self.assertEqual(self.run_of(step, match=r"b\.vsi"), [])          # the rows of the other images are kept
+            self.assertEqual(self.run_of(step, match=r"b\.scn"), [])          # the rows of the other images are kept
             self.assertEqual({n: len(pd.read_csv(os.path.join(self.wd, n), dtype=str)) for n in names}, keys)
             self.assertEqual(ts.verify(self.root)[0], 0)
             for name in names:
@@ -130,7 +131,7 @@ class TestDamagedTables(tp.Case):
                         with open(os.path.join(self.wd, name), "wb") as fh:
                             fh.write(bad)
                         self.assertEqual(ts.verify(self.root)[0], 1)
-                        said = self.run_of(step, match=r"b\.vsi")
+                        said = self.run_of(step, match=r"b\.scn")
                         self.assertEqual(len(said), 1, said)
                         self.assertRegex(said[0], rf"^WARNING: {name} is not as the last run manifest lists it: it is not used, it is "
                                                   rf"now .*_superseded.*; {step} without --match and --limit makes")
@@ -169,7 +170,7 @@ class TestDamagedTables(tp.Case):
             return real(*a)
         self.disturbed = self.CATALOGUE | {listed[f] for f in others}
         with mock.patch.object(cli, "write_source_checks", later):
-            self.assertEqual(self.run_of("convert", match=r"b\.vsi"), [])
+            self.assertEqual(self.run_of("convert", match=r"b\.scn"), [])
         self.assertEqual(sorted(x.split("WARNING: ")[1].split(" was changed by something else while this run went on")[0]
                                 for x in self.said.splitlines()), others)
         code, said = ts.verify(self.root)
@@ -227,7 +228,7 @@ class TestDamagedTables(tp.Case):
         right = rows()
         self.assertGreater(len(right), len(records))
         self.assertEqual((self.run_of("analyse"), rows()), ([], right))
-        for opts in ({}, dict(match=r"b\.vsi")):
+        for opts in ({}, dict(match=r"b\.scn")):
             with self.subTest(opts):
                 with open(table, "ab") as fh:
                     fh.write(b"\r\n")
@@ -262,7 +263,7 @@ class TestDamagedTables(tp.Case):
             tables.name_unreadable_manifests([self.wd, self.wd, self.root, None], said.append)
             self.assertEqual(len(said), 1, said)
             self.assertTrue(said[0].startswith(f"WARNING: {path} cannot be read ("), said)
-            self.assertEqual(len([x for x in self.run_of("render", match=r"b\.vsi") if x.startswith(f"WARNING: {path} cannot be read (")]), 1)
+            self.assertEqual(len([x for x in self.run_of("render", match=r"b\.scn") if x.startswith(f"WARNING: {path} cannot be read (")]), 1)
         with open(path, "wb") as fh:
             fh.write(whole)
         tables.name_unreadable_manifests([self.wd, self.root], said := [].append)
@@ -278,7 +279,7 @@ class TestDamagedTables(tp.Case):
         name = os.path.join(self.wd, "display_ranges.csv")
         with open(name, "ab") as fh:
             fh.write(b'2030,"cut')
-        said = self.run_of("render", match=r"b\.vsi")
+        said = self.run_of("render", match=r"b\.scn")
         self.assertEqual(len(said), 1, said)
         self.assertRegex(said[0], r"^WARNING: display_ranges.csv cannot be read \(ParserError: ")
 
@@ -295,7 +296,7 @@ class TestDamagedTables(tp.Case):
                 raise PermissionError("open")
             return real(path)
         with mock.patch("lmproc.convert.move_aside", move_aside):
-            said = self.run_of("render", match=r"b\.vsi")
+            said = self.run_of("render", match=r"b\.scn")
         self.assertEqual(len(said), 1, said)
         self.assertIn("it could not be moved to _superseded/ (PermissionError; is it open in another program?)", said[0])
         self.assertLess(len(pd.read_csv(os.path.join(self.wd, "scale_bar_missing.csv"))), n)       # its rows were not read
@@ -427,7 +428,7 @@ class TestTablesOfHashes(unittest.TestCase):
         src = os.path.join(self.wd, "raw")
         os.makedirs(src)
         for n in "ab":
-            with open(os.path.join(src, n + ".czi"), "wb") as fh:
+            with open(os.path.join(src, n + ".lsm"), "wb") as fh:         # of a .czi that cannot be read, the copies are opened as well (known issue 573)
                 fh.write(b"x" * 100)
         cfg = dict(core.template_cfg(self.wd), work_dir=self.wd, output_root=self.wd, config_dir=self.wd, sources=[src])
         for usable in (False, True):
@@ -531,6 +532,24 @@ class TestTablesInUse(unittest.TestCase):
         for steps, held in (("convert", "scale_bars.csv"), ("report", "reports/methods.md"), ("convert", "source_hashes.csv")):
             with self.subTest(steps, held=held):
                 self.assertEqual(self.run_with(steps, held)[:2], (0, True))
+
+    def test_the_table_of_sessions_and_the_texts_are_asked_too(self):
+        """KNOWN_ISSUES 582: catalog read every source file and ended with a traceback when sessions.csv was open in a spreadsheet program."""
+        cfg = os.path.join(self.wd, "config")
+        os.makedirs(cfg)
+        os.makedirs(os.path.join(self.wd, "reports"), exist_ok=True)
+        ours = [os.path.join(cfg, "sessions.csv"), os.path.join(self.wd, "reports", "METHODS_batch_conversion.md")]
+        for p in ours:
+            Path(p).write_text("x", encoding="utf8")
+        rename = os.rename
+        def held(a, b):
+            if a in ours:
+                raise PermissionError(13, "in use", a)
+            rename(a, b)
+        with mock.patch.object(os, "rename", held):
+            self.assertEqual(tables.tables_in_use(["catalog"], self.wd, cfg), ["sessions.csv"])
+            self.assertEqual(tables.tables_in_use(["convert"], self.wd, cfg), [])
+            self.assertIn("reports/METHODS_batch_conversion.md", tables.tables_in_use(["report"], self.wd, cfg))
 
     def test_the_question_changes_nothing(self):
         p = os.path.join(self.wd, "scale_bars.csv")

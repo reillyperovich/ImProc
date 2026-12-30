@@ -54,6 +54,77 @@ class Interval(unittest.TestCase):
             self.assertIn(why, got[1])
 
 
+class Lif(unittest.TestCase):
+    """What Bio-Formats gives for a .lif: a time that was set (known issue 567), and for every tile of a tile scan the date and the times of the first (566)."""
+    @classmethod
+    def setUpClass(cls):
+        bf.start_jvm("2g")
+
+    def source(self, dates, times, z=1, c=1, t=1, step=None):
+        """The OME metadata of len(dates) images of one name, each with the date and the times of the planes that were given."""
+        from java.lang import Double
+        from loci.formats import MetadataTools
+        from ome.units import UNITS
+        from ome.units.quantity import Time
+        from ome.xml.model.primitives import Timestamp
+        m = MetadataTools.createOMEXMLMetadata()
+        for s, date in enumerate(dates):
+            m.setImageID(f"Image:{s}", s)
+            m.setImageName("Scan", s)
+            m.setImageAcquisitionDate(Timestamp(date), s)
+            m.setPixelsID(f"Pixels:{s}", s)
+            if step:
+                m.setPixelsTimeIncrement(Time(Double(step), UNITS.SECOND), s)
+            for p, at in enumerate(times):
+                m.setPlaneDeltaT(Time(Double(at), UNITS.SECOND), s, p)
+        reader = mock.Mock(getSizeT=lambda: t, getIndex=lambda k, i, j: k + z * (i + c * j))
+        return mock.Mock(path="a.lif", series_count=len(dates), meta=m, reader=reader, times_corrected={}, _lif_series_name_keys=None,
+                         series_info=lambda s: {"name": "Scan"})
+
+    def correct(self, src, *images):
+        lif = mock.MagicMock(images=images)
+        lif.__enter__.return_value = lif
+        with mock.patch("lmproc.verify._open_lif", return_value=lif):
+            out = plane_times.correct_times(src)
+        n = src.series_count
+        return out, [str(src.meta.getImageAcquisitionDate(s)) for s in range(n)], [plane_times._plane_times(src.meta, s) for s in range(n)]
+
+    def scan(self, stamps, dims="MCZYX", shape=(2, 2, 3, 8, 8)):
+        return mock.Mock(path="Scan", dims=tuple(dims), shape=shape, timestamps=stamps, uuid="")
+
+    def stamps(self, *seconds_):
+        return np.array([np.datetime64("2030-01-01T23:59:50.200") + np.timedelta64(round(1000 * x), "ms") for x in seconds_])
+
+    def test_the_time_between_time_points(self):
+        for times, step in (([0.0, 5.181, 10.377], 5.1885), ([0.0, 5.0, 60.0], None), ([0.0, 5.0, 10.0], 5.0)):
+            with self.subTest(times=times):
+                src = self.source(["2030-01-01T12:00:00"], times, t=3, step=5.0)
+                out = self.correct(src)[0]
+                self.assertEqual((seconds(src.meta.getPixelsTimeIncrement(0)), bool(out)), (step, step != 5.0))
+
+    def test_each_tile_has_its_own_times(self):
+        first = "2030-01-01T23:59:50"
+        stamps = self.stamps(0, 1, 2, 3, 4, 5, 10, 11, 12.5, 13, 14, 15)
+        given = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+        out, dates, times = self.correct(self.source([first] * 2, given, z=3, c=2), self.scan(stamps))
+        self.assertEqual((dates, times), ([first, "2030-01-02T00:00:00"], [given, [0.0, 1.0, 2.5, 3.0, 4.0, 5.0]]))
+        self.assertEqual(list(out), [1])
+        self.assertIn(f"{first} -> 2030-01-02T00:00:00", out[1]["Image.AcquisitionDate(corrected)"])
+        swapped = stamps.reshape(2, 2, 3).transpose(0, 2, 1).ravel()                                   # the channel is the fastest axis of the file
+        self.assertEqual(self.correct(self.source([first] * 2, given, z=3, c=2), self.scan(swapped, "MZCYX", (2, 3, 2, 8, 8)))[1:], (dates, times))
+
+    def test_what_does_not_fit_stays_and_is_said(self):
+        first = "2030-01-01T23:59:50"
+        stamps = self.stamps(0, 1, 10, 11)
+        for why, given, scan in (("another time of the first tile", [0.0, 3.0], self.scan(stamps, "MCYX", (2, 2, 8, 8))),
+                                 ("one time stamp too few", [0.0, 1.0], self.scan(stamps[:3], "MCYX", (2, 2, 8, 8))),
+                                 ("no time stamps", [0.0, 1.0], self.scan(None, "MCYX", (2, 2, 8, 8))),
+                                 ("another date", [0.0, 1.0], self.scan(stamps + np.timedelta64(1, "h"), "MCYX", (2, 2, 8, 8)))):
+            with self.subTest(why):
+                out, dates, times = self.correct(self.source([first] * 2, given, c=2), scan)
+                self.assertEqual((dates, times, list(out), list(out[1])), ([first] * 2, [given] * 2, [1], ["Image.AcquisitionDate(of the first tile)"]))
+
+
 class Same(unittest.TestCase):
     def test_no_number(self):
         nan, inf = float("nan"), float("inf")
@@ -172,7 +243,7 @@ def write_oir(path, times, scan=2000.0, z=1, dates=None, given=None, whole=None,
                 parts.append(frame(name, None if at is None else at + 500.0 * k, (at if dates is None else dates[t]) + 500.0 * k))
             for half in range(2 if t < (whole or len(times)) else 1):
                 uid = f"{name}_0_1_{GUID}_{half}".encode("ascii")
-                parts += [struct.pack("<IIIII", len(uid) + 12, 3, 0, len(data), len(uid)) + uid, struct.pack("<II", len(data), 4) + data]
+                parts += [struct.pack("<IIIII", len(uid) + 12, 3, half * len(data), len(data), len(uid)) + uid, struct.pack("<II", len(data), 4) + data]
             if t < (whole or len(times)):
                 parts.append(text("<end/>", 5))
     parts.append(text(
@@ -278,7 +349,7 @@ class OifAndOib(unittest.TestCase):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
         path = os.path.join(folder, "a.ome.tif")
-        for name, status, wrong in (("a.oib", "ok", True), ("a.OIF", "ok", True), ("a.oib", "FAILED", False), ("a.lsm", "ok", False)):
+        for name, status, wrong in (("a.oib", "ok", True), ("a.OIF", "ok", True), ("a.lif", "ok", True), ("a.oib", "FAILED", False), ("a.lsm", "ok", False)):
             for step in (2.5, 2.0):
                 tifffile.imwrite(path, np.zeros((5, 8, 8), "uint8"), description=self.xml(step, [0.0, 2.0, 4.0, 6.0, 8.0]), metadata=None)
                 with mock.patch("lmproc.convert.recorded_conversion", return_value=(status, {"series_info": {"size_t": 5}})):
@@ -570,6 +641,77 @@ class Czi(Conversions):
             self.assertEqual(self.run_all("ExposureTime")[1], {"a": given_by([100.0], [0.32])})
         os.remove(os.path.join(self.source, "a (1).czi"))
         self.assertIn("in 1 .czi image(s) of an earlier version", self.run_all("ExposureTime")[2])
+
+
+class Nd2(unittest.TestCase):
+    """The exposure times of an .nd2 (known issue 451). No program here writes an .nd2, so the metadata that nd2 gives are made up, in the form of public files."""
+    CAMERA = "\r\nBinning: 1x1\r\nExposure: {}\r\nReadout Mode: Global"
+
+    def recorded(self, index, *settings):
+        """nd2_exposures of a file whose channels have these numbers of settings; settings: (text, ExposureTime in ms)"""
+        planes = dict(Plane={f"a{k}": dict(SampleIndex=i) for k, i in enumerate(index)},
+                      SampleSetting={f"a{k}": dict(SpecSettings=text, ExposureTime=ms) for k, (text, ms) in enumerate(settings)})
+        file = mock.MagicMock()
+        file.__enter__.return_value.unstructured_metadata.return_value = {"other": 1, "ImageMetadataSeqLV|0": dict(SLxPictureMetadata=dict(PicturePlanes=planes))}
+        with mock.patch("nd2.ND2File", return_value=file):
+            return plane_times.nd2_exposures("a.nd2")
+
+    def test_what_the_file_records(self):
+        scan = "{Scan Speed}: 0.5\r\n"
+        self.assertEqual(self.recorded([0, 0, 0], (scan, 5795.5)), [(0, 5.7955, None)] * 3)
+        self.assertEqual(self.recorded([0, 0], (scan, -1.0)), [(0, None, None)] * 2)
+        # a camera: the ExposureTime of the first setting was that of the last channel in a public file
+        self.assertEqual(self.recorded([0, 1, 2], (self.CAMERA.format("200 ms"), 40.0), (self.CAMERA.format("1.5 s"), 1500.0), (self.CAMERA.format("50 \u00b5s"), 40.0)),
+                         [(0, 0.2, 0.2), (1, 1.5, 1.5), (2, 5e-5, 5e-5)])
+        # the text of a camera is rounded or cut off: the number of the file is the exact one
+        rounded = self.recorded([0, 1, 2], (self.CAMERA.format("24 ms"), 24.3), (self.CAMERA.format("2.1 ms"), 2.09619), (self.CAMERA.format("625 ms"), 625.451))
+        self.assertEqual([k for k, *_ in rounded], [0, 1, 2])
+        np.testing.assert_allclose([v for _, *v in rounded], [(0.0243, 0.024), (0.00209619, 0.0021), (0.625451, 0.625)], rtol=1e-12)
+        # ... but not when it can be the time of another channel
+        for a, b, times in (("1 s", "2 s", (2000.0, 2000.0)), ("24 ms", "25 ms", (25.0, 25.0)), ("1 s", "1.4 s", (1400.0, 1400.0))):
+            got = self.recorded([0, 1], (self.CAMERA.format(a), times[0]), (self.CAMERA.format(b), times[1]))
+            self.assertEqual([v for _, v, _ in got], [shown for _, _, shown in got], (a, b))
+        self.assertEqual(self.recorded([0], (self.CAMERA.format("Multi"), 40.0)), [(0, None, None)])
+        with self.assertRaisesRegex(ValueError, "cannot be read"):
+            self.recorded([1], (scan, 5.0))                             # a setting that is not there
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "a.nd2")
+            open(path, "wb").write(b"no nd2")
+            self.assertRaisesRegex(ValueError, "cannot be read", plane_times.nd2_exposures, path)
+
+    def test_the_channels_that_change(self):
+        def right(given, recorded):
+            return {c: v for c, (v, _) in plane_times.nd2_right(dict(enumerate(given)), [(*r, None)[:3] for r in recorded]).items()}
+        self.assertEqual(right([6.0, 5.8, None], [(0, 5.8)] * 3), {0: 5.8, 2: 5.8})
+        self.assertEqual(right([0.2, 0.1], [(0, 0.2), (1, 0.1)]), {})
+        self.assertEqual(right([0.2, 0.1], [(0, 0.1), (1, 0.2)]), {0: 0.1, 1: 0.2})
+        self.assertEqual(right([6.0, 5.8, None], [(0, None)] * 3), {0: None, 1: None})        # one scan, and not known which is right
+        self.assertEqual(right([0.07], [(0, None)]), {})
+        self.assertEqual(right([None, None], [(0, 5.8)] * 2), {})
+        self.assertEqual(right([0.0243, 0.625, 0.03], [(0, 0.0243, 0.024), (1, 0.625451, 0.625), (2, 0.0243, 0.024)]), {2: 0.0243})     # exact, as the text, wrong
+        self.assertEqual(right([6.0, 5.8], [(0, 5.8)] * 3), {})                                # the image has other channels than the file
+
+    def test_the_times_in_the_metadata(self):
+        bf.start_jvm("2g")
+        from java.lang import Double
+        from ome.units import UNITS
+        from ome.units.quantity import Time
+        place = [(z, c, 0) for z in range(2) for c in range(3)]
+        times = {p: Time(Double(v), UNITS.SECOND) if v else None for p, v in enumerate([6.0, 5.8, None] * 2)}
+
+        class Meta:
+            def getPlaneCount(self, s): return len(place)
+            def getPlaneExposureTime(self, s, p): return times[p]
+            def setPlaneExposureTime(self, v, s, p): times[p] = v
+        src = mock.Mock(path="a.nd2", series_count=1, meta=Meta())
+        src.reader.getZCTCoords = lambda p: place[p]
+        with mock.patch.object(plane_times, "nd2_exposures", return_value=[(0, 5.8, None)] * 3):
+            changes = plane_times.correct_times(src)
+        self.assertEqual([seconds(times[p]) for p in range(6)], [5.8] * 6)
+        self.assertEqual(changes, {0: {"Plane.ExposureTime[C0](corrected)": "6 s -> 5.8 s: the exposure time in the setting of this channel",
+                                       "Plane.ExposureTime[C2](corrected)": "none s -> 5.8 s: the exposure time in the setting of this channel"}})
+        with mock.patch.object(plane_times, "nd2_exposures", side_effect=ValueError):
+            self.assertEqual(plane_times.correct_times(src), {})
 
 
 if __name__ == "__main__":

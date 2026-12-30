@@ -20,6 +20,7 @@ Synthetic data only. How to run (repository root)
     python -m unittest discover -s tests/lmproc/qc -t . -p test_averages_build.py -v
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import hashlib
 import glob
 import json
 import os
@@ -190,6 +191,19 @@ class TestAveragedDocuments(unittest.TestCase):
         pd.read_csv(p).drop(columns=["sampling_date", "group_organism"]).to_csv(p, index=False)
         rc, out, err = run("avg-summary", "--qc", qc, "--root", self.root, "--config", self.cfg)
         self.assertEqual(rc, 0, out + err)
+
+    def test_the_share_of_bright_pixels_is_counted_at_the_value_that_is_named(self):
+        """Known issue 433: up to 1.4.2 it was taken at the nearest point of the drawn curve, which could be below 10 when the row said 10."""
+        _, table = self.document("dye (+)")
+        t = table[(table.quantity == "fraction of mask pixels above background + x") & (table.statistic == "group mean")].set_index("channel")
+        self.assertEqual(len(t), 3)
+        met = pd.read_csv(os.path.join(self.qc, "intensity", "per_image_channel_metrics.csv"))
+        met = met[(met.item_id == "N0") & (met.channel.astype(str) == str(int(float(self.flags.expected_channel["N0"]))))]
+        with np.load(os.path.join(self.qc, "intensity", "_cache", "N0.npz"), allow_pickle=True) as z:
+            for x in (10, 100, 1000):
+                shares = [z[f"c{r.channel}_{r.population}_n"][z[f"c{r.channel}_{r.population}_v"] > r.background_population + x].sum() / z[f"c{r.channel}_{r.population}_n"].sum()
+                          for r in met.itertuples() if f"c{r.channel}_{r.population}_v" in z]
+                self.assertIn(round(t.value[f"x = {x}"], 9), [round(float(s), 9) for s in shares])
 
     def test_one_document_per_date_and_organism(self):
         for label, column, column_, values, ids in (("two days", "sampling_date", "Sampling date", ("2000-01-01", "2000-01-02"), ("D1", "D2")),
@@ -367,7 +381,7 @@ class TestAveragedDocuments(unittest.TestCase):
 
     def lifetimes(self, qc):
         """Lifetime tables: E1 without a recorded laser line, M1 and M2 with 5 % and 8 % of the laser, a baseline at 5 %."""
-        row = dict(flim_channel=1, acq_date="2000-01-01", band="500-550", chi2_red=1.0, minor_pulse=False, tau_int_ns=2.0, g=0.5, s=0.4, is_expected_channel=True)
+        row = dict(flim_channel=1, detector="HyD NDD 1", acq_date="2000-01-01", band="500-550", chi2_red=1.0, minor_pulse=False, tau_int_ns=2.0, g=0.5, s=0.4, is_expected_channel=True)
         rows = [dict(row, item_id=i, line_nm=nm, excitation_config=c, usable=nm is not None, is_baseline_reference=i in PLANES)
                 for i, nm, c in (("E1", None, "unknown"), ("M1", 920, "920@5%"), ("M2", 920, "920@8%"), ("R1", 920, "920@5%"), ("R2", None, "unknown"))]
         for name in ("flim_pulse_resolved_per_line.csv", "flim_evidence_per_channel.csv"):
@@ -436,6 +450,91 @@ class TestAveragedDocuments(unittest.TestCase):
         self.assertEqual(rc, 0, said)
         self.assertIn("1 image(s) have no scale bar in these documents: T1: its thumbnail was made by 1.4.0 or earlier, which did not compare the pixel size: run avg-thumbnails", said)
 
+    def test_a_step_that_was_left_out_after_a_new_conversion(self):
+        """Known issue 121: the document showed the earlier picture beside the new numbers, or the reverse, with the status ok."""
+        qc, tif = self.copy(), os.path.join(self.root, "S1", "tif", "img_M1.ome.tif")
+        record = os.path.join(self.root, "S1", "meta", "img_M1.conversion.json")
+        os.makedirs(os.path.dirname(record), exist_ok=True)
+        self.addCleanup(os.remove, record)
+
+        def converted(planes):
+            with open(tif, "rb") as fh:
+                sha = hashlib.sha256(fh.read()).hexdigest()
+            with open(record, "w", encoding="utf-8") as fh:
+                json.dump(dict(status="ok", plane_sha256=planes, output_sha256=sha, output_bytes=os.path.getsize(tif)), fh)
+
+        def step(name, *more):
+            rc, out, err = run(name, "--qc", qc, *more)
+            self.assertEqual(rc, 0, out + err)
+        converted(["a", "b"])
+        step("intensity-metrics", "--force")
+        step("avg-thumbnails")
+        self.assertEqual(self.one(qc, "mixed")[0], 0)
+        converted(["a", "c"])                                                 # another source file under the same name
+        for name in ("avg-build", "avg-summary"):
+            rc, out, err = run(name, "--qc", qc, "--root", self.root, "--config", self.cfg)
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn("refused: the document would hold pictures or numbers of an earlier image", err)
+            for left_out in ("avg-thumbnails", "intensity-metrics"):
+                self.assertIn(f"{left_out} has not run since these images were converted again or their tables 01, 03 or 04 changed: M1.", err)
+        step("avg-thumbnails")
+        rc, said, _ = self.one(qc, "mixed")
+        self.assertEqual((rc, "avg-thumbnails has not run" in said, "intensity-metrics has not run" in said), (1, False, True), said)
+        step("intensity-metrics", "--force")
+        self.assertEqual(self.one(qc, "mixed")[0], 0)
+
+    def test_a_reference_that_table_04_excludes_is_not_in_the_lifetime_baseline(self):
+        """KNOWN_ISSUES 479: flim-flags left it out, the document counted it: another n, mean and median than in flim_baseline_groups.csv."""
+        qc = self.copy()
+        self.lifetimes(qc)
+        p = os.path.join(qc, "flim", "flim_pulse_resolved_per_line.csv")
+        t = pd.read_csv(p, comment="#")
+        first = t[t.item_id == "M1"].iloc[0].to_dict()
+        rows = [dict(first, item_id=i, is_baseline_reference=True, usable=True, minor_pulse=False, tau_int_ns=tau, assessability=a)
+                for i, tau, a in (("R1", 1.0, "assessable"), ("R2", 1.2, "assessable"), ("R3", 9.0, "not assessable: wrong tissue"))]
+        pd.concat([t[~t.is_baseline_reference.astype(bool)].assign(assessability="assessable"), pd.DataFrame(rows)]).to_csv(p, index=False)
+        rc, said, text = self.one(qc, "one without exposure")
+        self.assertEqual(rc, 0, said)
+        d = pd.read_csv(glob.glob(os.path.join(self.out, "*one-without-exposure*.csv"))[0])
+        d = d[d.quantity.str.startswith("FLIM intensity-weighted mean lifetime") & (d.statistic == "baseline mean")]
+        self.assertEqual((d.value.round(6).tolist(), d.n_images.tolist()), ([1.1], [2]))
+        self.assertIn("baseline: 2 band-pulse values, 2 acquisitions", text)
+
+    def test_the_document_of_a_name_that_was_corrected_is_named(self):
+        """KNOWN_ISSUES 480: after a correction of a treatment the document of the wrong name stayed beside the new one without a word."""
+        old = os.path.join(self.out, "2000-01-01__SpinSR-SD__construct-A__analysis_AVG.pdf")
+        for there in (True, False):
+            if there:
+                Path(old).write_bytes(b"of the name before the correction")
+            rc, out, err = run("avg-build", "--qc", self.copy(), "--root", self.root, "--config", self.cfg)
+            self.assertEqual(rc, 0, out + err)
+            said = [x.split("beside each: ")[1] for x in out.splitlines() if "documents that are of no group of these tables" in x]
+            self.assertEqual(said, [os.path.relpath(old, self.root)] if there else [])
+            if there:
+                os.remove(old)
+
+    def test_two_channels_in_one_step_of_the_emission_profile_stay_apart(self):
+        """KNOWN_ISSUES 482: 515 and 525 nm were one point of 520 nm, with the mean of both and twice the number of images."""
+        def table(items, bands):
+            return pd.DataFrame([dict(item_id=i, name=n, band_centre_nm=c, normalised_mean=v) for i in items for n, c, v in bands])
+        refs, own = B.emission_points(table("ab", [("G", 524, 1.0), ("R", 605, 0.5)]), table("cde", [("G1", 515, 1.0), ("G2", 525, 0.1), ("R", 604.9, 0.5)]))
+        self.assertEqual(own.groupby("point", sort=False).normalised_mean.agg(["mean", "count"]).round(3).T.to_dict("list"),
+                         {"band centre 515 nm, channel G1": [1.0, 3], "band centre 525 nm, channel G2": [0.1, 3], "band centre 600 nm": [0.5, 3]})
+        self.assertEqual(sorted(set(refs.point)), ["band centre 524 nm, channel G", "band centre 600 nm"])
+        self.assertEqual(own.groupby("point").bc.nunique().tolist(), [1, 1, 1])
+        self.assertEqual(own.drop_duplicates("point").bc.tolist(), [516.0, 524.0, 600.0])
+        refs, own = B.emission_points(pd.DataFrame(), table("ab", [("G", 524, 1.0)]).assign(band_centre_nm=[524, 526]))        # one channel each: one point, as before
+        self.assertEqual((len(refs), own.point.tolist()), (0, ["band centre 520 nm", "band centre 530 nm"]))
+        same = B.emission_points(table("ab", [("L488", 520, 1.0), ("L561", 520, 0.2)]))[0]                                     # one band, two laser lines
+        self.assertEqual(same.groupby("point").normalised_mean.agg(["mean", "count"]).values.tolist(), [[1.0, 2.0], [0.2, 2.0]])
+        alike = table("ab", [("CH1", 520, 1.0), ("CH1", 520, 0.1)]).assign(channel=["0", "1"] * 2)                              # and one name: its number
+        refs, own = B.emission_points(table("c", [("CH1", 520, 0.3)]).assign(channel="0"), alike)
+        self.assertEqual(own.groupby("point").normalised_mean.agg(["mean", "count"]).T.to_dict("list"),
+                         {"band centre 520 nm, channel CH1 (number 0)": [1.0, 2], "band centre 520 nm, channel CH1 (number 1)": [0.1, 2]})
+        self.assertEqual(refs.point.tolist(), ["band centre 520 nm, channel CH1 (number 0)"])
+        one = table("a", [("G", 520, 1.0)])                                                     # an image that is in both tables has one channel
+        self.assertEqual([d.point.tolist() for d in B.emission_points(one, one)], [["band centre 520 nm"]] * 2)
+
     def test_a_document_of_an_earlier_version_without_a_date_is_named(self):
         qc = self.copy()
         for name in ("treatment_flags.csv", "04_control_assignment.csv"):
@@ -443,6 +542,7 @@ class TestAveragedDocuments(unittest.TestCase):
             t.loc[t.item_id == "E1", "acq_date"] = np.nan
             t.to_csv(os.path.join(qc, name), index=False)
         old = os.path.join(self.out, "nan__SpinSR-SD__longer-exposure__analysis_AVG.pdf")
+        self.addCleanup(lambda: [os.remove(p) for p in glob.glob(os.path.join(self.out, "date-not-recorded__*"))])      # of no group of the other tests
         for there in (True, False):
             if there:
                 Path(old).write_bytes(b"a document of 1.4.0")
@@ -452,6 +552,24 @@ class TestAveragedDocuments(unittest.TestCase):
             self.assertEqual("documents of 1.4.0 or earlier whose name begins with nan__" in out and os.path.basename(old) in out, there, out)
             if there:
                 os.remove(old)
+
+    def test_a_stack_below_its_background_and_a_date_with_slashes(self):
+        """KNOWN_ISSUES 576: the profile of a stack whose planes are all below the background was divided by 1e-9. 578: 1/1/2000 made a folder."""
+        qc = self.copy()
+        for name in ("treatment_flags.csv", "04_control_assignment.csv"):
+            t = pd.read_csv(os.path.join(qc, name))
+            t.loc[t.item_id == "E1", "acq_date"] = "1/1/2000"
+            t.to_csv(os.path.join(qc, name), index=False)
+        for item, mean in (("E1", [104.0, 105.0, 103.0]), (PLANES[0], [120.0, 150.0, 130.0])):
+            p = os.path.join(self.root, "S1", "analysis", f"img_{item}__z_profile.csv")
+            self.addCleanup(os.remove, p)
+            pd.DataFrame([dict(channel=c, z_um=float(z), mean=m, background=110.0) for c in (0, 1) for z, m in enumerate(mean)]).to_csv(p, index=False)
+        self.addCleanup(lambda: [os.remove(p) for p in glob.glob(os.path.join(self.out, "1-1-2000__*"))])      # of no group of the other tests
+        rc, said, text = self.one(qc, "longer exposure")
+        self.assertEqual(rc, 0, said)
+        self.assertIn("1-1-2000__SpinSR-SD__longer-exposure__analysis_AVG.pdf", said)
+        self.assertIn("No Z profile of 1 stack(s), because no plane mean is above the background of the image: E1.", " ".join(text.split()))
+        self.assertNotIn("No Z stack in this group", text)
 
     def test_numbers_from_1000_on(self):
         self.assertEqual([B.fnum(x) for x in (1234.5, 25000, 316.12, 9.876)], ["1234", "25000", "316.1", "9.88"])

@@ -133,6 +133,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -141,7 +142,7 @@ import numpy as np
 
 from .bf import BIOFORMATS, IMARIS_CACHE_NOT_OFF, Source
 from .czi_names import NEVER_RECORDED
-from .second_decode import BF_NUMPY_DTYPES, READERS, second_decode
+from .second_decode import BF_NUMPY_DTYPES, READERS, TiffReader, is_tiff, second_decode
 
 _UM_PER_UNIT = {"µm": 1.0, "μm": 1.0, "um": 1.0, "nm": 1e-3, "pm": 1e-6, "Å": 1e-4, "mm": 1e3, "cm": 1e4,
                 "dm": 1e5, "m": 1e6, "fm": 1e-9, "in": 25400.0}       # micro sign and Greek mu both occur; other units are not compared
@@ -772,7 +773,7 @@ def lif_series_occurrence(src, series: int) -> tuple:
 
 
 def lif_image_for_series(images: list, info: dict, uid: str | None = None, occurrence: int = 0,
-                         n_series: int | None = None, spelling=None) -> tuple:
+                         n_series: int | None = None) -> tuple:
     """(image, how, reason): the liffile image that holds a Bio-Formats series of a .lif.
 
     By its LAS X UniqueID when `uid` is given and exactly one image carries it (how "uuid"); else by the
@@ -784,7 +785,7 @@ def lif_image_for_series(images: list, info: dict, uid: str | None = None, occur
     the tiles (up to 1.2.0 every image took one occurrence, so the second tile was paired with the later
     image: KNOWN_ISSUES 32). `n_series`: the number of series of the file with that name
     (lif_series_occurrence); when given and the tile counts do not add up to it, every image takes one
-    occurrence. `spelling`: a function that gives the path of an image as `info` spells it (naming.as_bioformats_spells).
+    occurrence.
     (None, "none", reason) when neither finds an image."""
     from . import naming as nm
     if isinstance(uid, str) and uid.strip():
@@ -792,13 +793,10 @@ def lif_image_for_series(images: list, info: dict, uid: str | None = None, occur
         if len(by_uid) == 1:
             return by_uid[0], "uuid", ""
     paths = [getattr(im, "path", None) for im in images]
-    if spelling is not None:
-        paths = [spelling(p) for p in paths]
     hit = nm.resolve_image(paths, info.get("name"), occurrence, [lif_tiles(im) for im in images], n_series)
     if hit is not None:
         return images[hit[0]], "name+occurrence", ""
-    key = nm.name_key(info.get("name"))
-    n = sum(1 for p in paths if nm.name_key(p) == key)
+    n = len(nm.images_named(paths, info.get("name")))
     return None, "none", (f"no liffile image with UniqueID {uid!r}, and {n} image(s) with the path "
                           f"{info.get('name')!r}: none belongs to occurrence {int(occurrence) + 1} of that name")
 
@@ -859,41 +857,79 @@ def values_not_compared_and_in_doubt(record: dict) -> str:
     """The same for an .nd2 or .ims (known issue 196): 1.4.0 or earlier passed an image without a comparison when the second reader found
     another data type in the file than Bio-Formats gave, so that a negative number could come out as a large one."""
     second = (record.get("verification") or {}).get("second_decoder") or {}
+    if not str(second.get("decoder")).startswith(("nd2", "h5py")):       # the other readers came later, and this would convert their images at every run
+        return ""
     if second.get("status") != "not compared" or "the two readers give other data types" not in " ".join(str(second.get("reason")).split()):
         return ""
     return "Bio-Formats gave another data type than the file holds"
 
 
 class LifPaddedRows:
-    """A colour picture of a .lif with bytes between its rows, read from the file by the places that its XML states. liffile 2026.2.16 refuses the sizes of one whose
-    rows are not a whole number of pixels long (910 pixels of 3 bytes in 2,732), as LAS X writes snapshots. Only the plain case, else ValueError: one plane of three
-    channels of 8 bits, red, green and blue (ChannelTag 1 to 3) side by side. Has what second_decode_lif takes from an image of liffile."""
-    is_flim, dims, dtype = False, ("Y", "X", "S"), np.dtype(np.uint8)
+    """An image of a .lif with bytes between its rows, read from the file by the places that its XML states. liffile 2026.2.16 refuses the sizes of one whose
+    rows are not a whole number of pixels long (910 pixels of 3 bytes in 2,732), as LAS X writes snapshots. Only the plain cases, else ValueError: colour, three
+    channels of 8 bits, red, green and blue (ChannelTag 1 to 3) side by side; or grey, one or more channels of whole numbers of 8 or of 9 to 16 bits. In one plane,
+    or in a stack over Z and time. Has what second_decode_lif takes from an image of liffile."""
+    is_flim = False
+    OVER = {"3": "Z", "4": "T"}                                  # DimID: axis of a stack
 
     def __init__(self, image):
-        self.path, self._block = image.path, image.memory_block
+        self.path, self._block, self._data = image.path, image.memory_block, None
         desc = image.xml_element.find(".//ImageDescription")
         its = {t: [x.attrib for x in (() if desc is None else desc.iter(t))] for t in ("ChannelDescription", "DimensionDescription")}
         axes = {d["DimID"]: (int(d["NumberOfElements"]), int(d["BytesInc"])) for d in its["DimensionDescription"] if int(d["NumberOfElements"]) > 1}
-        self._place = {int(c["ChannelTag"]) - 1: int(c["BytesInc"]) for c in its["ChannelDescription"] if (c["DataType"], c["Resolution"]) == ("0", "8")}
-        if set(axes) != {"1", "2"} or len(its["ChannelDescription"]) != 3 or set(self._place) != {0, 1, 2} or set(self._place.values()) != {0, 1, 2}:
-            raise ValueError("no single colour plane of 8 bits")
+        channels, begins = its["ChannelDescription"], [int(c["BytesInc"]) for c in its["ChannelDescription"]]
+        if not {"1", "2"} <= set(axes) <= {"1", "2", *self.OVER} or not channels or len({c["Resolution"] for c in channels}) != 1 or any(c["DataType"] != "0" for c in channels):
+            raise ValueError("no planes of whole numbers over X, Y, Z and time")
+        bits, tags = int(channels[0]["Resolution"]), [int(c["ChannelTag"]) for c in channels]
+        self._colour = {t - 1: b for t, b in zip(tags, begins)} if any(tags) else {}
+        if not 1 <= bits <= 16 or self._colour and (bits != 8 or len(tags) != 3 or set(self._colour) != {0, 1, 2} or set(begins) != {0, 1, 2}):
+            raise ValueError("no colour planes of 8 bits and no grey ones of 8 or 16")
+        self.dtype = np.dtype(np.uint8 if bits <= 8 else "<u2")
         (self._x, step), (self._y, self._row) = axes["1"], axes["2"]
-        self.shape = self._y, self._x, 3
-        if step != 3 or self._row < 3 * self._x or self._block.size < self._row * (self._y - 1) + 3 * self._x:
-            raise ValueError("its rows are not where they should be")
+        pixel = 3 if self._colour else self.dtype.itemsize
+        self._begins = [0] if self._colour else begins
+        self._steps = {self.OVER[d]: axes[d] for d in sorted((d for d in axes if d in self.OVER), key=lambda d: -axes[d][1])}      # the slowest first
+        self.dims = (*self._steps, *("C" * (len(self._begins) > 1)), "Y", "X", *("S" * bool(self._colour)))
+        self.shape = (*(n for n, _ in self._steps.values()), *([len(self._begins)] if len(self._begins) > 1 else ()), self._y, self._x, *([3] if self._colour else ()))
+        plane = self._row * (self._y - 1) + pixel * self._x
+        places = sorted(b + sum(i * by for i, (_, by) in zip(at, self._steps.values())) for b in self._begins for at in np.ndindex(*(n for n, _ in self._steps.values())))
+        if step != pixel or self._row < pixel * self._x or places[0] != 0 or places[-1] + plane > self._block.size or any(b - a < plane for a, b in itertools.pairwise(places)):
+            raise ValueError("its rows or planes are not where they should be")
 
-    def frame(self):
-        data = np.frombuffer(self._block.read(), np.uint8)
-        its = np.lib.stride_tricks.as_strided(data, self.shape, (self._row, 3, 1))
-        return its[:, :, [self._place[k] for k in range(3)]]
+    def frame(self, **at):
+        if self._data is None:
+            self._data = np.frombuffer(self._block.read(), np.uint8)
+        begin = self._begins[at.get("C", 0)] + sum(at.get(axis, 0) * by for axis, (_, by) in self._steps.items())
+        if self._colour:
+            its = np.lib.stride_tricks.as_strided(self._data[begin:], (self._y, self._x, 3), (self._row, 3, 1))
+            return its[:, :, [self._colour[k] for k in range(3)]]
+        rows = np.lib.stride_tricks.as_strided(self._data[begin:], (self._y, self._x * self.dtype.itemsize), (self._row, 1))
+        return np.ascontiguousarray(rows).view(self.dtype)
+
+
+def lif_bytes_missing(image) -> str:
+    """How many bytes the pixels of an image of a .lif are short of what its XML states, or "" when none are or it is not known. Bio-Formats and liffile both
+    read on behind the end of the block, into the next image of the file, so that they agree about pixels that are not of this image (known issue 450)."""
+    try:
+        held, desc = int(image.memory_block.size), image.xml_element.find(".//ImageDescription")
+        last = max(int(c.attrib["BytesInc"]) + (int(c.attrib["Resolution"]) + 7) // 8 for c in desc.iter("ChannelDescription"))      # the end of the first pixel
+        needed = last + sum((int(d.attrib["NumberOfElements"]) - 1) * int(d.attrib["BytesInc"]) for d in desc.iter("DimensionDescription") if int(d.attrib["NumberOfElements"]) > 0)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return ""
+    return "" if held >= needed else (f"the file holds {held:,} bytes of pixels for this image, and its sizes need {needed:,}: what is read as the rest is "
+                                      f"what follows in the file, such as the next image, so {needed - held:,} bytes of this image are not in the file")
 
 
 def lif_with_sizes(image):
-    """The image, or its LifPaddedRows when liffile cannot say its sizes."""
+    """The image, or its LifPaddedRows when liffile cannot say its sizes, or says them and has more bytes than they need: when the bytes between two rows are as
+    many as one pixel, liffile 2026.2.16 takes them for pixels, and each row is moved against the one before (known issue 355)."""
     try:
-        image.dims
+        fits = image.memory_block.size <= math.prod(image.shape) * np.dtype(image.dtype).itemsize and bool(tuple(image.dims))
     except ValueError:
+        fits = False
+    except (AttributeError, TypeError):                          # nothing is known of its block
+        fits = True
+    if not fits:
         with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
             return LifPaddedRows(image)
     return image
@@ -912,7 +948,8 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
           (sizes per axis as Bio-Formats names it: for a LAS X XZ scan liffile's Z is Bio-Formats' Y and its Y is
           Bio-Formats' Z, lif_axes_as_bioformats; the record then holds "axes_renamed");
       status "MISMATCH", passed False: at least one plane differs (each listed with its index, Z, C, T and both
-          digests, at most `max_listed`), or the image found by its UniqueID has another data type or other sizes;
+          digests, at most `max_listed`), or the image found by its UniqueID has another data type or other sizes, or the
+          file holds fewer bytes for the image than its sizes need (lif_bytes_missing);
       status "not compared", passed None, with the reason: no image found; an image found only by name whose
           data type or sizes differ (the pairing may be wrong); a FLIM (TCSPC) image; an axis beside Z, C, T, Y and X
           that Bio-Formats does not count as time points; another number of images of that name in the two decoders (which
@@ -944,22 +981,22 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
         images = list(lf.images)
         paths = [getattr(x, "path", None) for x in images]
         im, how, why = lif_image_for_series(images, info, uid, occurrence, n_series)
-        if im is None:                            # a name that Bio-Formats spells otherwise than the file (known issue 5)
-            paths = [nm.as_bioformats_spells(p) for p in paths]
-            im, how, why = lif_image_for_series(images, info, uid, occurrence, n_series, spelling=nm.as_bioformats_spells)
         rec["match"] = how
         if im is None:
             return done(reason=why)
         im = lif_with_sizes(im)
         if isinstance(im, LifPaddedRows):
             rec["decoder"] += " and the places of the rows in its XML"
+        short = "" if getattr(im, "is_flim", False) else lif_bytes_missing(im)
+        if short:
+            return done(status="MISMATCH", passed=False, reason=short)
         dims = tuple(im.dims)
         rec.update(liffile_path=getattr(im, "path", None), liffile_dims="".join(dims))
         if getattr(im, "is_flim", False):
             return done(reason="a FLIM (TCSPC histogram) image: liffile does not give it as the planes that "
                                "Bio-Formats gives")
         tiles = [lif_tiles(x) for x in images]
-        named = sum(n for p, n in zip(paths, tiles) if nm.name_key(p) == nm.name_key(info.get("name")))
+        named = sum(tiles[i] for i in nm.images_named(paths, info.get("name")))
         if n_series is not None and 0 < named != int(n_series):    # liffile keeps one of two images of the same path
             return done(reason=f"Bio-Formats gives {n_series} image(s) or tile(s) of the name {info.get('name')!r} and liffile "
                                f"{named}, so it is not known which of them belong together")
@@ -1891,6 +1928,16 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
                          n_series: int | None = None, imaris_cache: str | None = None,
                          bioformats: str | None = TESTED_BIOFORMATS,
                          source_facts: dict | None = None) -> dict:
+    """_second_decoder_check, and one rule for all formats: a series passes only when each of its planes was compared, or is counted among those that the
+    file does not hold ("planes_not_recorded"). No reader is known to leave one out without a word; this would say so."""
+    rec = _second_decoder_check(path, ext, info, zct, bf_hashes, uid, occurrence, enabled, n_series, imaris_cache, bioformats, source_facts)
+    seen = int(rec.get("planes") or 0) + int(rec.get("planes_not_recorded") or 0)
+    if rec["passed"] and not seen == len(zct) == len(bf_hashes):
+        rec.update(status="not compared", passed=None, reason=f"{rec['decoder']} compared or counted {seen:,} of the {max(len(zct), len(bf_hashes)):,} planes")
+    return rec
+
+
+def _second_decoder_check(path, ext, info, zct, bf_hashes, uid, occurrence, enabled, n_series, imaris_cache, bioformats, source_facts) -> dict:
     """The second decode of `convert` for one series: second_decode_lif() for a .lif source, second_decode_nd2()
     for a .nd2 source (since 1.2.0), second_decode_ims() for an .ims source (since after 1.3.1; "warning" says when the
     file does not hold every block of the image, because both readers then agree on zeros), and
@@ -1912,6 +1959,8 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
             return rec
         rec["filters"] = ims_filters(path)
         return ims_not_confirmed(rec, info, bf_hashes, imaris_cache, enabled, bioformats)
+    if ext == ".nd2" and is_tiff(path):            # as ImageJ saves it under the old name
+        return second_decode(path, ext, info, zct, bf_hashes, kind=TiffReader, n_series=n_series)
     if ext == ".nd2":
         return second_decode_nd2(path, info, zct, bf_hashes, n_series=n_series)
     if ext == ".ims":
@@ -2109,10 +2158,27 @@ ONE_UM = "exactly 1 um per pixel, which programs also write into a file when the
 
 def bar_size_check(check: dict | None, written: dict | None = None) -> tuple:
     """what_the_check_says(), with a remark on a size of exactly 1 um in X and Y: the file states it, so nothing in it can show that it
-    stands for "not known"."""
+    stands for "not known", or with odd_size()."""
     outcome, text = what_the_check_says(check, written)
-    one = all(((written or {}).get(ax) or {}).get("um") == 1.0 for ax in "xy")
-    return outcome, f"{text}; {ONE_UM}" if one else text
+    x, y = (((written or {}).get(ax) or {}).get("um") for ax in "xy")
+    odd = ONE_UM if x == y == 1.0 else odd_size(x, y)
+    return outcome, f"{text}; {odd}" if odd else text
+
+
+NO_MICROSCOPE = "a size that no light microscope has"
+NOT_SQUARE = "pixels that are not square"
+
+
+def odd_size(x, y) -> str:
+    """What is odd about a pixel size in um that both readings take from the file, or "" (known issue 354). A damaged or wrong number in the file is in both. No size
+    is changed or refused for it: a scan along Z, for example, has pixels that are not square. Of 341 images of 142 public files, two have a side more than 0.1 %
+    longer than the other, and none a side below 1 nm or above 1 mm."""
+    sides = [float(v) for v in (x, y) if v]
+    if any(not 1e-3 <= v <= 1e3 for v in sides):
+        return f"{NO_MICROSCOPE} (X {x} um, Y {y} um; expected: 1 nm to 1 mm)"
+    if len(sides) == 2 and max(sides) > 1.01 * min(sides):
+        return f"{NOT_SQUARE} (X {x:.6g} um, Y {y:.6g} um)"
+    return ""
 
 
 def what_the_check_says(check: dict | None, written: dict | None = None) -> tuple:

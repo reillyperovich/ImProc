@@ -30,7 +30,7 @@ Each item carries its treatment, the expected channel (the channel of the emissi
 see INPUT_SCHEMA.md) and the reference items it is compared with. Positive controls are evaluated like treated images
 and are never used as references. `consolidate` additionally records whether any reference actually used was
 acquired with the same set of excitation lines (`reference_excitation_match`); where none is, "not above control" is
-uninformative.
+uninformative. References without recorded lines are named there, and `reference_excitation_match_fraction` is the share of those with recorded lines.
 
 ## 3. Intensity flag (intensity-metrics, intensity-flags, intensity-report)
 
@@ -67,7 +67,8 @@ uninformative.
   consolidate, review-select, review-sheets, avg-thumbnails, avg-build and avg-summary refuse intensity tables whose
   `qa_checks.json` lists a failed hard check. Since 1.4.1 they refuse them also when intensity-metrics recorded a failed
   comparison in `verification_summary.json`, and when `intensity_flags.csv` or `per_image_channel_metrics.csv` is not
-  the table that intensity-report checked (`checked_tables` in `qa_checks.json`). The per-item cache is reused
+  the table that intensity-report checked (`checked_tables` in `qa_checks.json`). They refuse flags that were made before a cell of table 03 or 04 changed that decides them
+  (`inputs_of_flags.csv` beside the flags; INPUT_SCHEMA.md). The per-item cache is reused
   only while the OME-TIFF and the lmproc statistics file are unchanged (path, size, modification time) and, since 1.4.0, while the name,
   the emission class and the exposure time of every fluorescence channel in table 03 are those that it was made with.
 
@@ -79,7 +80,7 @@ than about 1 GB is named with it before it is read. The need goes up with the nu
 * **Pulse-resolved re-fit.** The whole-image decay histograms stored by lmproc are re-fitted per detection band and
   per excitation pulse (80 MHz source, 12.5 ns period; acquisitions with two interleaved lines contain two pulses per
   period). Each pulse gives a model phasor (g, s) and an intensity-weighted mean lifetime. Values from fewer than
-  10,000 photons, from a component at a fit bound, or from a minor pulse (photon share below 10 %) are excluded or
+  10,000 photons, from a component at a fit bound that has more than 2 % of the photons, or from a minor pulse (photon share below 10 %) are excluded or
   compared only with the identical configuration. The fits are kept in `_cache_two_pulse_fits.csv`. Since 1.4.0 the column
   `p2_inputs_sha256` holds the SHA-256 of all that a fit depends on (the decay, the laser lines and their power, and of the settings under `flim`
   the repetition rate, the bin width, the longest lifetime, and the first value and the limits of the delay), and all decays are fitted again when one of them differs. A channel without a recorded excitation line (table 03 `excitation`
@@ -96,9 +97,12 @@ than about 1 GB is named with it before it is read. The need goes up with the nu
 * **Shift.** "Shifted beyond baseline dispersion" = the phasor lies outside the 95 % prediction region of the
   baseline (Mahalanobis distance with the small-n Hotelling correction). Where the phasors of the baseline are identical or lie on
   a line there is no such region, and the value is "not assessable". The lifetime z-score is reported beside it.
-  A leave-one-out test of the references gives the empirical rate at which unlabelled tissue is called shifted.
+  A leave-one-out test of the references gives the empirical rate at which unlabelled tissue is called shifted in one comparison. An image with several combinations of detector
+  and excitation is flagged when one of them is outside, so its rate is higher: about 10 % for two and 18 % for four (known issue 397, which also names the effect of references of one other day).
 * **Fluorophore consistency.** A shifted value is tested for a shift toward the published lifetime of the expected
-  fluorophore (`lmproc/qc/references/reference_lifetimes.csv`, rules `flim.reference_rules`). Where no published value
+  fluorophore (`lmproc/qc/references/reference_lifetimes.csv`, rules `flim.reference_rules`). For a published value of the dye itself (mode `direct`) three points are tested: the value
+  and the two ends of its range. A lifetime between two of them can therefore be called "not toward fluorophore" when the range is wide and the
+  references scatter little (known issue 478): compare such an image with the range yourself. For a substitute the whole range is tested. Where no published value
   exists the test is not run, or is run against a substitute that is labelled low-confidence. `flim-flags all` does not run this
   comparison: when the lifetime, the baseline, the treatment, the rule or the published value is another one than at the last
   `flim-flags reference`, the flag is "pending" until that step is run again.
@@ -109,7 +113,7 @@ than about 1 GB is named with it before it is read. The need goes up with the nu
 * **No FLIM image.** When no row of table 04 has `flim` = y, flim-flags writes its tables without rows and says so. The step can also be left
   out: consolidate then writes these tables. Tables that hold the lifetimes of an earlier run are not replaced by empty ones: the step says so and
   ends with exit code 1 (since 1.4.1).
-* **Instrument.** Written for the Leica Stellaris 8 DIVE (HyD NDD 1-3, fixed 1045-nm line and tunable line).
+* **Instrument.** Written for the Leica Stellaris 8 DIVE (HyD NDD 1-3, fixed 1045-nm line and tunable line). A decay belongs to the detector that `analyse` names beside its channel. An image with two lines beside 1045 nm has no assessable lifetime, and an image with another bin width or pulse rate than `flim.tcspc_bin_ns` and `flim.rep_rate_mhz` stops the step.
 
 ## 5. Blinded visual review (review-select, review-sheets)
 
@@ -118,7 +122,7 @@ the control scale (white = twice the pooled reference 99.9th percentile) and a m
 merge of the fluorescence channels. An image so narrow or flat that nothing could be seen (a line scan) is stretched in
 that direction, and its scale bar says "(X)": it holds along X only. The bar stands in the lower right corner of the square
 panel, so beside or below an image that is not square, and on the image when it is
-square or nearly so. No item number, treatment, flag or date is printed; references are mixed in. The expected
+square or nearly so. No item number, treatment, flag or date is printed; references are mixed in, as far as there are any left in round 2. The expected
 channel is the one that the intensity flag rests on: of several expected channels, the one that gave the flag. A reference is
 shown in the channel in which the intensity flags compared it, on the control scale of that comparison, so that its row
 looks like that of a treated image; a reference that no image was compared with shows its green channel (else red, else the
@@ -130,6 +134,8 @@ autofluorescence-like; N none; U unassessable; a one-line note with every score.
 Selection rules and seeds: module header of `lmproc/qc/review_select.py`. Give the scorer the folder of the sheets only. The
 UNBLINDED key alone joins the codes and the items, and the scorer must not open it before the scores are saved. Round 2
 repeats as many images of a score as there are when round 1 has fewer than `review.round2_n_repeats_per_score`, and says so.
+Only treated images are repeated. Round 2 takes references that round 1 did not have: with 30 references or fewer (`review.round1_n_references`) there is none left,
+and a `WARNING` says that every image of round 2 is a treated one.
 The number of scorers and who they are must be reported with the results.
 
 ## 6. Consolidation and evidence classes (consolidate)
@@ -179,7 +185,7 @@ fluorescence are in no picture. Names of instruments come from table 04 (`instru
 share of poor lifetime fits is counted from the table of the fits. An image that was scored by eye on
 another channel than that of its flag (`visual_basis`, section 6) is named on the cover and in the summary. The centre of a group is the
 median with the range, and a bootstrap interval over images (4000 resamples, percentile 2.5 to 97.5) is given for means
-and ratios of medians (suppressed when the reference median is close to zero). Random numbers are seeded per group
+and ratios of medians (suppressed when the reference median is close to zero). For few images the interval of a mean is too narrow: it held the true mean in 72 % of made-up groups of 3 images, 79 % with 5 and 88 % with 10 (known issue 399). Random numbers are seeded per group
 (`averages.seed` plus a CRC-32 of the group name). `verify_against_flags()` stops the step if a plotted value differs
 from the value the flag was computed from, and each document is checked again before it is written (a document that differs is an ERROR group). This compares the signal of each image and the maximum of the references; the channel ratios are drawn from `per_image_channel_ratios.csv` as they stand there; a geometric layout check is recorded per page.
 

@@ -328,7 +328,7 @@ def main(argv=None):
                                                                  n_control_max=("n_control", "max"), n_items=("n_items_in_group", "sum")).reset_index()
     cls = fl[fl["comparison_class"].notna()].groupby(["comparison_class", "like_for_like_geometry"]).size().reset_index(name="n items")
     ver_stat = pd.DataFrame([dict(statistic=k, max_abs_deviation=v) for k, v in vs["max_abs_dev_per_statistic"].items()])
-    n_sat_items = int(fl["notes"].astype(str).str.contains("saturated").sum())
+    n_sat_items = int(fl["notes"].astype(str).str.contains("saturated")[fl["flag"] != "not assessable"].sum())
     multi = met[met["n_planes"] > 1].drop_duplicates("item_id")
     n_orphan = int((ca["parent_item"].notna() & ~ca["parent_item"].isin(ca["item_id"])).sum())
     n_multi = int(ca["expected_channels"].astype(str).str.contains(";").sum())
@@ -364,8 +364,7 @@ python -m lmproc.qc intensity-report  --qc <qc folder> --config <yaml>   # check
 
 Inputs (read-only): `04_control_assignment.csv`, `03_acquisition_settings_per_channel.csv`, `01_sheet_catalogue_reconciliation.csv` (input tables,
 see docs/lmproc/qc/INPUT_SCHEMA.md of ImProc), the lmproc `<image>__intensity_stats.csv` of every item, and the OME-TIFFs. Raw data and existing lmproc
-outputs are never modified; all outputs are new files in `<qc>/intensity`. Memory: every worker holds one whole stack (all planes of
-a channel); with many workers and large stacks the peak is high, so use fewer workers on a smaller machine.
+outputs are never modified; all outputs are new files in `<qc>/intensity`. Memory: every worker reads one plane at a time.
 
 ## 2. Output files
 

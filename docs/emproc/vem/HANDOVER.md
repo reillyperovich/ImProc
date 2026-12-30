@@ -7,7 +7,7 @@ Read this first. Last updated 2026-12-23.
 1. vEmProc (`emproc.vem`, emproc 1.5.0.dev0): ten steps (see `WORKFLOW.md`), run as `python -m emproc.vem`; the former
    command `python -m emproc` is kept as a deprecated alias. Readers for MRC, the depth-resampling sidecar,
    the Dragonfly session container and binary STL.
-2. Tests: 253 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the
+2. Tests: 311 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the
    pinned environment: session container and run tables (`test_caifz`, 24), command line and configuration checks
    (`test_cli`, 25), MRC, depth-resampling sidecar, noise and STL readers (`test_readers`, 17), the `session-read` step
    with its hard checks and layout controls (`test_session_read`, 9), the other steps (`test_steps`, 32), the
@@ -25,7 +25,7 @@ Read this first. Last updated 2026-12-23.
    (`test_dragonfly_voxel_size`, 21); voxel sizes of MRC headers that are zero, negative, missing or contradicted by the
    sidecar (`test_voxel_size_checks`, 4); and what a step has to name or refuse instead of passing over it, with the tags
    of the sessions, the surfaces of `mesh` and the layout controls (`test_nothing_left_out`, 45).
-   The tests of the repository tools are in `tests/tools` (54).
+   The tests of the repository tools are in `tests/tools` (81).
 3. Validation on real data is done outside this repository. What may be said here: before 1.0.0, all steps except
    `export-compare` were run on real acquisition files and sessions, and their tables were identical to those of the
    earlier implementation from which this package was ported, apart from intended changes (file names, generic
@@ -50,8 +50,9 @@ Read this first. Last updated 2026-12-23.
 ## Known gaps
 
 - The Dragonfly export macro (`macros/emproc`) has been run inside one Dragonfly version (2027.1.0.2243) only.
-- Session reader: image channels other than unsigned 8-bit, rotated objects and time series are not handled; the older
-  container type (`ORSZ`) is not read (the steps say so in one line).
+- Session reader: image channels other than unsigned 8-bit, unsigned 16-bit and 32-bit float, rotated objects and time series are not handled. The older
+  containers `ORSZ` and `ORSD` (read since 1.5) were compared with no export of the Dragonfly versions that wrote them; `ORSD` was, with the `CAIFZ`
+  session of the same scan.
 - MRC reader (since 1.2.0): big-endian files and modes 1, 2 and 6 are tested on files written by the tests
   only; no real big-endian or 16-bit volume has been read. The cross-check with `mrcfile` (`mrc.crosscheck`) has not
   been run against the library itself, which is not in the environment files (adding it waits for the maintainer's

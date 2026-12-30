@@ -105,6 +105,52 @@ class TestUndated(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="lmproc_undated_")
         self.cfg = base_cfg(self.tmp)
 
+    def test_an_image_that_is_filed_under_the_name_of_another_folder_is_in_the_table_of_dates(self):
+        """Known issue 473: day 4 of a time series gets the name of the experiment of that day, and folder_date_issues.csv had no row for it."""
+        own, other = "2030_11_04_growth", "2030_11_08_drug"
+        rows = [series_row(series=k, acquisition_date=f"2030-11-{d:02d}T20:00:00", path=os.path.join("R", x, n + ".vsi"), rel=os.path.join(x, n + ".vsi"), session=x, stem=n)
+                for k, (x, n, d) in enumerate([(own, "day0", 4), (own, "day4", 8), (own, "day5", 9), (other, "a", 8)])]
+        s = cat.assign_dates_and_names(pd.DataFrame(rows), self.cfg, all_sessions=[own, other])
+        self.assertEqual(list(s.name_session), [own, other, own, other])                 # the rule itself is as before
+        from lmproc.report import folder_date_issues
+        for table in (s, s.astype(str)):                                                 # as catalog has it, and as report reads it
+            f = folder_date_issues(table)
+            f = f[f.status == "FILED_UNDER_OTHER_FOLDER"]
+            self.assertEqual(f[["session_folder", "date_in_name", "acquisition_dates", "n_series", "path", "filed_under"]].values.tolist(),
+                             [[own, "2030-11-04", "2030-11-08", 1, rows[1]["path"], other]])
+        s = cat.assign_dates_and_names(pd.DataFrame([rows[0], rows[2], rows[3]]), self.cfg, all_sessions=[own, other])
+        self.assertNotIn("FILED_UNDER_OTHER_FOLDER", set(folder_date_issues(s).status))
+
+    def test_a_copy_of_a_lost_file_is_known_by_its_content(self):
+        """Known issue 474: any converted file of the same name was called the copy of a file without pixels."""
+        def write(rel, data):
+            path = os.path.join(self.tmp, rel.replace("/", os.sep))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as fh:
+                fh.write(data)
+            return path
+        a, b = bytes(range(256)) * 400, bytes(reversed(range(256))) * 400
+        made = [write("s1/Image_01.vsi", a), write("s2/Image_01.vsi", b), write("s3/scan.oir", a)]
+        cases = [("lost/Image_01.vsi", b, "header_only", made[1]),                      # the same bytes: a copy of the second one
+                 ("other/image_01.vsi", b[:-1] + b"x", "header_only", ""),              # the same name and size, another recording
+                 ("cut/scan.oir", a[:70000], "unreadable", made[2]),                    # a copy that broke off
+                 ("short/scan.oir", a[:5000], "unreadable", ""), ("empty/scan.oir", b"", "unreadable", ""),
+                 ("gone/scan.oir", b[:70000], "unreadable", ""),
+                 ("s3/sub/scan.oir", b[:70000], "unreadable", "")]
+        paths = made + [write(rel, data) for rel, data, *_ in cases]
+        files = pd.DataFrame(dict(path=paths, name=[os.path.basename(p) for p in paths], file_class=["raw"] * 3 + [c for _, _, c, _ in cases],
+                                  session=[os.path.basename(os.path.dirname(p)) for p in paths], rel_in_session=[os.path.basename(p) for p in paths], canonical_copy=""))
+        self.assertEqual(cat.converted_copies(files, set(made)), [""] * 3 + [want for *_, want in cases])
+        self.assertEqual(cat.converted_copies(files, set()), [""] * len(files))
+        two = pd.concat([files.iloc[[0]], files.iloc[[5]].assign(session="S1", rel_in_session="image_01.vsi"),     # the same place in another source
+                         files.iloc[[4]].assign(file_class="duplicate", canonical_copy=made[2])])
+        self.assertEqual(cat.converted_copies(two, set(made)), ["", made[0], made[2]])
+        # two microscopes with a session folder of the same name: the place is the same, the recording is another one
+        for c in ("header_only", "unreadable"):
+            two = pd.concat([files.iloc[[0]], files.iloc[[4]].assign(session="s1", rel_in_session="Image_01.vsi", file_class=c)])
+            for canonical in ("", made[0]):
+                self.assertEqual(cat.converted_copies(two.assign(canonical_copy=["", canonical]), set(made)), ["", ""])
+
     def test_folder_name_none(self):
         self.assertEqual(nm.folder_name(None, "Ab", "x y"), "NODATE_Ab_x_y")
 
@@ -139,6 +185,14 @@ class TestUndated(unittest.TestCase):
         from lmproc.report import folder_date_issues
         fdi = folder_date_issues(s)
         self.assertEqual(fdi[fdi.status == "NODATE"].path.tolist(), [other])
+
+    def test_a_tile_scan_over_midnight_stays_in_one_folder(self):
+        """Each tile has its own time since known issue 566; the date of the names is that of the first one."""
+        p = os.path.join("R", "S", "m.lif")
+        rows = [series_row(series=i, name=name, acquisition_date=when, path=p, rel="S/m.lif", session="S", stem="m", ext=".lif", lif_uuid=uuid)
+                for i, (name, when, uuid) in enumerate((("Scan", "2030-10-16T07:59:58", "u"), ("Scan", "2030-10-16T08:00:02", "u"), ("B", "2030-10-16T08:00:09", "v")))]
+        s = cat.assign_dates_and_names(pd.DataFrame(rows), self.cfg, all_sessions=["S"])
+        self.assertEqual(s.acq_local_date.tolist(), [D(2030, 10, 15), D(2030, 10, 15), D(2030, 10, 16)])
 
     def test_container_with_two_dates_is_not_defensible(self):
         p = os.path.join("R", "S", "m.lif")
@@ -742,6 +796,23 @@ class TestDedupeAndExclude(unittest.TestCase):
         self.assertEqual(got, ["S/_temp2", "S/keep"])
         self.assertEqual(len(exc), 1)
         self.assertEqual([d["path"] for d in den], [os.path.join(tmp, "missing_root")])
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "other systems have no such names")
+    def test_a_name_that_is_not_utf8(self):
+        """Known issue 356: one such name ended the whole step with a UnicodeEncodeError when a table was written."""
+        with tempfile.TemporaryDirectory() as tmp:
+            top = os.fsencode(tmp)
+            os.mkdir(top + b"/Bl\xe4tter")
+            for name in (b"/good.lif", b"/Gr\xf6sse.czi", b"/Gr\xf6sse.txt", b"/Bl\xe4tter/a.lsm", "/Größe.lif".encode()):
+                with open(top + name, "wb") as fh:
+                    fh.write(b"x" * 100)
+            df = cat.walk_sources([tmp], denied=(den := []), excluded=(exc := []))
+            self.assertEqual(sorted(df.name), ["Größe.lif", "good.lif"])
+            self.assertEqual(sorted(d["path"] for d in den), [os.path.join(tmp, "Bl\\xe4tter"), os.path.join(tmp, "Gr\\xf6sse.czi")])
+            self.assertEqual({d["error"] for d in den}, {cat.NOT_TEXT})
+            self.assertEqual([(d["path"], d["rule"]) for d in exc], [(os.path.join(tmp, "Gr\\xf6sse.txt"), "a name that is not UTF-8 text")])
+            for t in (df, pd.DataFrame(den), pd.DataFrame(exc)):
+                t.to_csv(os.path.join(tmp, "t.csv"), index=False)                      # each can be written
 
     def _vsi(self, folder, stem, payload):
         os.makedirs(os.path.join(folder, f"_{stem}_", "stack1"), exist_ok=True)

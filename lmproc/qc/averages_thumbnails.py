@@ -91,11 +91,9 @@ def thumbnail_source(path):
         with np.load(path) as z: return str(z["made_from"])
     except Exception: return None
 
-def run(QC):
-    """Write the thumbnails; returns the log (list of dicts, one per item, status 'ok', 'cached' or 'ERROR ...')."""
-    from lmproc.qc.guards import pixel_size_for_bar
+def _tables(QC):
+    """(items that get a thumbnail, table 04, {item: [[channel, emission class], ...]}, {item: pixel size in table 01})."""
     from lmproc.qc.schema import FL_CLASSES, ID_DTYPES           # item ids are text
-    OUT = os.path.join(QC, "averages", "_thumbs"); os.makedirs(OUT, exist_ok=True)
     tf = pd.read_csv(os.path.join(QC, "treatment_flags.csv"), low_memory=False, dtype=ID_DTYPES)
     ca = pd.read_csv(os.path.join(QC, "04_control_assignment.csv"), low_memory=False,
                      dtype=ID_DTYPES).set_index("item_id")
@@ -104,6 +102,52 @@ def run(QC):
     px = pd.read_csv(os.path.join(QC, "01_sheet_catalogue_reconciliation.csv"), low_memory=False, dtype=ID_DTYPES).set_index("item_id").pixel_size_um_xyz
     chs = {k: d.sort_values("channel")[["channel", "em_class"]].values.tolist() for k, d in st.groupby("item_id")}
     items = tf[tf.independent_observation.astype(str).str.lower().isin(["true", "1", "yes"]) & tf.item_id.isin(chs)].item_id.tolist()
+    return items, ca, chs, px
+
+def image_of(tif) -> str:
+    """The SHA-256 of all planes of an OME-TIFF by its conversion record, as in made_from; "" when no record says it."""
+    from lmproc.convert import recorded_conversion, recorded_sha256
+    if not isinstance(tif, str): return ""
+    status, record = recorded_conversion(dict(out_tif=tif, out_base=os.path.basename(tif).removesuffix(".ome.tif")))
+    planes = record.get("plane_sha256") if status == "ok" and recorded_sha256(record) else None
+    return hashlib.sha256("".join(planes).encode()).hexdigest() if planes else ""
+
+def steps_left_out(QC) -> str:
+    """Why the documents of avg-build and avg-summary would show pictures or numbers of another image than the one that is there now (known issue
+    121), as a text that begins with "refused"; "" when nothing shows it. An image was converted again from another file, or got another pixel size or
+    channel table, and one of the steps before them was left out. Compared is what both sides hold: a thumbnail of 1.3.1 or earlier, and an image
+    without a conversion record, show nothing."""
+    from lmproc.qc.guards import pixel_size_for_bar
+    try: items, ca, chs, px = _tables(QC)
+    except FileNotFoundError: return ""                         # the step itself says which table it needs
+    old = {"avg-thumbnails": [], "intensity-metrics": []}
+    for it in items:
+        tif = ca.tif_path.get(it); image = image_of(tif)
+        if not image or not os.path.exists(tif): continue
+        try: was = json.loads(thumbnail_source(os.path.join(QC, "averages", "_thumbs", it + ".npz")) or "{}")
+        except ValueError: was = {}
+        if was:
+            try: um = pixel_size_for_bar(tif, px.get(it))
+            except ValueError: um = np.nan
+            now = json.loads(made_from(tif, chs[it], um))
+            if any(k in now and now[k] != v for k, v in was.items()): old["avg-thumbnails"].append(it)
+        try:
+            with open(os.path.join(QC, "intensity", "_cache", it + ".json"), encoding="utf8") as fh: measured = json.load(fh)
+            size, sha = measured["source_identity"].get("tif_size"), measured.get(IMAGE_MEASURED)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError): continue
+        if sha != image if sha else size not in (None, os.path.getsize(tif)): old["intensity-metrics"].append(it)
+    said = [f"{step} has not run since these images were converted again or their tables 01, 03 or 04 changed: " + ", ".join(names[:20]) + (f", and {len(names) - 20} more" if len(names) > 20 else "")
+            for step, names in old.items() if names]
+    return "" if not said else ("refused: the document would hold pictures or numbers of an earlier image. " + ". ".join(said) + ". Run "
+        "the step analyse of lmproc, then intensity-metrics, intensity-flags, intensity-report, consolidate and avg-thumbnails, then this step again")
+
+IMAGE_MEASURED = "image_sha256"      # key of <qc>/intensity/_cache/<item>.json (since 1.5.0): image_of
+
+def run(QC):
+    """Write the thumbnails; returns the log (list of dicts, one per item, status 'ok', 'cached' or 'ERROR ...')."""
+    from lmproc.qc.guards import pixel_size_for_bar
+    OUT = os.path.join(QC, "averages", "_thumbs"); os.makedirs(OUT, exist_ok=True)
+    items, ca, chs, px = _tables(QC)
     log = []; n_gone = n_blind = 0; no_bar = []
     for it in items:
         dst = os.path.join(OUT, it + ".npz"); rec = dict(item_id=it, status="ok"); t0 = time.time()
@@ -153,6 +197,9 @@ def main(argv=None) -> int:
     if refusal:
         print(refusal, file=sys.stderr); return 1
     print(note)
+    from lmproc.qc.guards import consolidate_left_out
+    if why := consolidate_left_out(qc):
+        print(why, file=sys.stderr); return 1
     bad = [x for x in run(qc) if str(x["status"]).startswith("ERROR")]
     if bad:
         print(f"FAILED: {len(bad)} thumbnail(s) not written (_log.csv): "

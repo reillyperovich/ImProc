@@ -286,7 +286,12 @@ class TestRedLabelWithTransmittedLight(Study):
         k[k.item_id == "IT-04"].assign(why="remaining treated", display_channel=1).to_csv(second, index=False)
         t4 = pd.read_csv(p4, dtype=TEXT)
         t4.loc[t4.item_id == "IT-05", "parent_item"] = "IT-04"
+        flags, kept = os.path.join(self.qc, "intensity"), os.path.join(self.base, "flags_before")
+        shutil.copytree(flags, kept)
+        self.addCleanup(lambda: (shutil.rmtree(flags), shutil.move(kept, flags)))
         t4.to_csv(p4, index=False)
+        for step in ("intensity-flags", "intensity-report"):            # the flags of another table 04 are refused
+            self.step(step, "--qc", self.qc, "--config", self.cfg)
         v = pd.read_csv(pv, dtype=TEXT)
         v[v.item_id != "IT-05"].to_csv(pv, index=False)
         _, err = self.step("consolidate", "--qc", self.qc)
@@ -352,16 +357,29 @@ class TestSecondRound(Study):
         k.to_csv(os.path.join(vr, "review_key_UNBLINDED.csv"), index=False)
         pd.DataFrame(dict(code=k.code, visual_score=[scores.get(i, "N") for i in k.item_id])).to_csv(os.path.join(vr, "visual_scores_blind.csv"), index=False)
 
+    def key_code(self, item):
+        return self.key().code[item]
+
     def test_few_scores_and_nothing_left(self):
         self.assertEqual(self.select()[0], 0)
         self.score({"IT-04": "S"})
         rc, out, err = self.select(2)
         self.assertEqual(rc, 0, err)
-        self.assertIn("round 2: 1 blind repeat(s) of images scored S, not 5", out)
-        self.assertIn("round 2: 0 blind repeat(s) of images scored A, not 5", out)
+        self.assertIn("round 2: 1 blind repeat(s) of treated images scored S, not 5", out)
+        self.assertIn("round 2: 0 blind repeat(s) of treated images scored A, not 5", out)
+        self.assertIn("round 2: 0 reference(s) are mixed in, not 20 (review.round2_n_references): round 1 had the others", out)
+        self.assertNotIn("no reference is mixed into round 2", err)     # only a repeat: nothing new is scored
         k = self.key("review_key_round2_UNBLINDED.csv")
         self.assertEqual(list(k.index), ["IT-04"])
         self.step("review-sheets", "--round", "2", "--work", self.work)
+        vr = os.path.join(self.qc, "visual_review")                    # known issue 481: IT-05 is left, and every reference was in round 1
+        for n in ("review_key_UNBLINDED.csv", "visual_scores_blind.csv"):
+            t, left = pd.read_csv(os.path.join(vr, n), dtype=TEXT), self.key_code("IT-05")
+            t[t.code != left].to_csv(os.path.join(vr, n), index=False)
+        rc, out, err = self.select(2)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("WARNING: no reference is mixed into round 2, because round 1 had all of them", err)
+        self.assertEqual(self.select()[0], 0)
         self.score({})                                               # no S, no A, and round 1 had every image
         shutil.rmtree(self.review)
         rc, out, err = self.select(2)
@@ -432,6 +450,28 @@ class TestNoAbsoluteComparison(Study):
         self.averages()
         self.step("avg-summary", "--qc", self.qc, "--root", self.root, "--config", self.cfg)
         self.assertIn("(0 of 2 treated images)", pdf_text(os.path.join(self.qc, "treatment_flag_summary.pdf")))
+
+
+class TestNoReferenceSharesTheLaserLines(Study):
+    """Two references were recorded at 640 nm, and the third has no recorded line."""
+    @classmethod
+    def change_tables(cls, t4):
+        p = os.path.join(cls.qc, "03_acquisition_settings_per_channel.csv")
+        t3 = pd.read_csv(p, dtype=TEXT)
+        t3.loc[t3.item_id.isin(["IT-01", "IT-02"]), "excitation"] = json.dumps([{"nm": 640.0, "pct": 5.0}])
+        t3.loc[t3.item_id == "IT-03", "excitation"] = None
+        t3.to_csv(p, index=False)
+        return t4
+
+    def test_the_summary_counts_these_images(self):
+        """It looked for the words of 1.4.2, which known issue 434 had changed: 0 images, 0 of 1 controls and `mixed`."""
+        self.averages()
+        f = pd.read_csv(os.path.join(self.qc, "treatment_flags.csv"), dtype=TEXT).set_index("item_id")
+        self.assertEqual(f.reference_excitation_match["IT-04"], "no reference with recorded lines shares the excitation lines; not recorded for IT-03")
+        self.step("avg-summary", "--qc", self.qc, "--root", self.root, "--config", self.cfg)
+        self.assertEqual(set(pd.read_csv(os.path.join(self.qc, "treatment_flag_summary_by_group.csv")).refs_same_excitation), {"none"})
+        self.assertIn("2 treated images and 1 of 1 positive controls have no reference image that is known to be excited at the same laser lines",
+                      pdf_text(os.path.join(self.qc, "treatment_flag_summary.pdf")))
 
 
 class TestDocumentsHoldOnlyWhatTheTablesSay(Study):

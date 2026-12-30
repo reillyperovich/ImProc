@@ -535,6 +535,8 @@ def lasx_fit_table(fd) -> list[dict]:
     computed HERE from the LAS X parameters (labelled source='computed from
     LAS X parameters'): tau_amp, tau_int, and the relative difference of
     LAS X FlimMeanDecayTime from tau_amp (verifies the weighting convention).
+    They are left out for a fit that LAS X never made, whose parameters are
+    starting values (known issue 564).
     """
     rows = []
     if fd is None:
@@ -549,7 +551,7 @@ def lasx_fit_table(fd) -> list[dict]:
                 "lower_intensity_threshold": _fl(L, "LowerIntensityThreshold"),
                 "upper_intensity_threshold": _fl(L, "UpperIntensityThreshold"),
                 "image_fit_threshold": _fl(L, "ImageFitThreshold"), "period_s": _fl(L, "Period")}
-        taus, amps = {}, {}
+        taus, amps, valid = {}, {}, []
         mean_dt = None
         for p in (fm.findall("Parameters") if fm is not None else []):
             ident = _tx(p, "Identifier")
@@ -558,13 +560,15 @@ def lasx_fit_table(fd) -> list[dict]:
             unit = "s" if ident in TIME_KINDS else ("photons" if "Intensity" in (ident or "") else "1")
             rows.append({**base, "parameter": ident, "component": comp, "type": _tx(p, "Type"),
                          "value": val, "sd": sd, "valid": _tx(p, "Valid"), "unit": unit, "source": "LAS X (XML)"})
+            valid.append(str(_tx(p, "Valid")).lower() != "false")
             if ident == "FlimDecayTime" and val is not None:
                 taus[comp] = val
             if ident == "FlimAmplitude" and val is not None:
                 amps[comp] = val
             if ident == "FlimMeanDecayTime":
                 mean_dt = val
-        comps = sorted(set(taus) & set(amps))
+        # a fit that was never made leaves its starting values in the same places (4 ns, for example): no parameter is valid, and there is no chi-square
+        comps = sorted(set(taus) & set(amps)) if base["lasx_chi2"] or any(valid) else []
         if comps:
             a = np.array([amps[c] for c in comps]); t = np.array([taus[c] for c in comps])
             if a.sum() > 0:
@@ -944,13 +948,20 @@ def _lm_poisson(model, y, p0, lo, hi, max_iter, rel_tol):
     return to_p(th), f, it, conv
 
 
+def _steps(model, p, count: float):
+    """The step of the numerical derivatives in each parameter: 1e-6 of its value, or of the scale of the parameter when the value is near 0. The model is linear in the
+    amplitudes, the background and r, so there a step of any size is right. Up to 1.4.2 the scale was 1e-6, so a background of 0 had a step of 1e-12 photons, which
+    is lost in the rounding of the counts (known issue 443). count: the mean number of photons per bin."""
+    scale = {"a": max(count, 1.0), "b_": max(count, 1.0), "r_": 1.0}
+    return np.array([1e-6 * max(abs(v), next((s for k, s in scale.items() if n.startswith(k)), model.step)) for n, v in zip(model.names(), p)])
+
+
 def _fisher_cov(model, y, p):
     """Covariance of the natural parameters = inverse Fisher information
     J^T diag(1/mu) J at the optimum (Poisson). NaN where singular."""
     mu = model.mu(p)
     J = np.empty((y.size, p.size))
-    for j in range(p.size):
-        h = 1e-6 * max(abs(p[j]), 1e-6)
+    for j, h in enumerate(_steps(model, p, float(mu.mean()))):
         pp, pm = p.copy(), p.copy(); pp[j] += h; pm[j] -= h
         J[:, j] = (model.mu(pp) - model.mu(pm)) / (2 * h)
     F = (J / np.maximum(mu, 1e-12)[:, None]).T @ J
@@ -1001,11 +1012,10 @@ def _derived(model, p):
     return alpha, f, tau_amp, tau_int
 
 
-def _delta_se(fun, p, cov):
-    """SE of scalar fun(p) by the delta method (numerical gradient)."""
+def _delta_se(fun, p, cov, steps):
+    """SE of scalar fun(p) by the delta method (numerical gradient with these steps)."""
     g = np.empty(p.size)
-    for j in range(p.size):
-        h = 1e-6 * max(abs(p[j]), 1e-6)
+    for j, h in enumerate(steps):
         pp, pm = p.copy(), p.copy(); pp[j] += h; pm[j] -= h
         g[j] = (fun(pp) - fun(pm)) / (2 * h)
     v = float(g @ cov @ g)
@@ -1047,6 +1057,24 @@ def _seed_t0_sigma(y, t_ns, step_ns, lasx_irf, fc) -> tuple:
     return float(t_ns[k]), float(fc["sigma_seed_ns"]), "steepest rise of the decay; sigma from config"
 
 
+def _second_t0_seed(y, t_ns, step_ns, t0s, fc):
+    """
+    The place where the mean of the next half nanosecond lies most above the mean of the half nanosecond before it, if that is
+    another place than the seed `t0s`, else None. In a decay of about one pulse period or longer with few photons, the largest
+    difference of two neighbouring bins is often noise, far from the pulse; a fit that starts there can end there.
+    """
+    w = max(3, int(round(0.5 / step_ns)))
+    if y.size < 4 * w:
+        return None
+    c = np.concatenate([[0.0], np.cumsum(np.concatenate([y[-w:], y, y[:w]]))])   # the decay repeats with the laser pulses
+    k = np.arange(y.size) + w
+    if fc.get("fit_window_ns"):                                                   # a part of the period does not repeat
+        k = k[w:-w]
+    rise = (c[k + w] - c[k]) - (c[k] - c[k - w])
+    s = float(t_ns[int(k[np.argmax(rise)]) - w])
+    return s if abs(s - t0s) > max(4 * step_ns, 3 * float(fc["sigma_seed_ns"])) else None
+
+
 def _add_se(res, names, p, se, cov, model, n_exp):
     """Parameters, derived quantities and both SEs into `res`:
     '<x>_se' statistical (inverse Fisher / delta method);
@@ -1060,11 +1088,12 @@ def _add_se(res, names, p, se, cov, model, n_exp):
     for nm, v, s in zip(names, p, se):
         put(nm, v, s)
     alpha, frac, tau_amp, tau_int = _derived(model, p)
+    steps = _steps(model, p, float(model.mu(p).mean()))
     for i in range(n_exp):
-        put(f"alpha{i+1}", alpha[i], _delta_se(lambda q, i=i: _derived(model, q)[0][i], p, cov))
-        put(f"f{i+1}", frac[i], _delta_se(lambda q, i=i: _derived(model, q)[1][i], p, cov))
-    put("tau_amp_ns", tau_amp, _delta_se(lambda q: _derived(model, q)[2], p, cov))
-    put("tau_int_ns", tau_int, _delta_se(lambda q: _derived(model, q)[3], p, cov))
+        put(f"alpha{i+1}", alpha[i], _delta_se(lambda q, i=i: _derived(model, q)[0][i], p, cov, steps))
+        put(f"f{i+1}", frac[i], _delta_se(lambda q, i=i: _derived(model, q)[1][i], p, cov, steps))
+    put("tau_amp_ns", tau_amp, _delta_se(lambda q: _derived(model, q)[2], p, cov, steps))
+    put("tau_int_ns", tau_int, _delta_se(lambda q: _derived(model, q)[3], p, cov, steps))
 
 
 def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, lasx_irf=None,
@@ -1095,6 +1124,7 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
     qlo, qhi = fc["tau_irf_bounds_ns"]
     names = model.names()
     t0s, sgs, seed_src = _seed_t0_sigma(yy, tt, step, lasx_irf, fc)
+    t0_2 = _second_t0_seed(yy, tt, step, t0s, fc) if seed_src.startswith("steepest") else None
     kpk = int(np.argmax(yy))
     pre = yy[tt < t0s - 5 * max(sgs, step)]
     b0 = float(np.median(pre)) if pre.size >= 3 else float(max(np.percentile(yy, 2), 0.5))
@@ -1157,8 +1187,9 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
     from scipy.optimize import minimize
     bnds = list(zip(nl_lo, nl_hi))
     best = None
-    for taus in tau_sets:
-        v0 = list(np.log(taus)) + [t0s, math.log(sgs)]
+    # the second t0 counts only where its curve is clearly the better one: every other result stays the same to the last digit
+    for taus, t0_start, gain in [(c, t0s, 0.0) for c in tau_sets] + ([] if t0_2 is None else [(c, t0_2, 0.01) for c in tau_sets]):
+        v0 = list(np.log(taus)) + [t0_start, math.log(sgs)]
         if emg:
             v0.append(math.log(fc["tau_irf_seed_ns"]))
         if satellite is not None:
@@ -1167,7 +1198,7 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
         # L-BFGS-B on the smooth profile NLL (finite-difference gradient)
         o = minimize(lambda v: prof(v)[0], v0, method="L-BFGS-B", bounds=bnds,
                      options={"maxiter": int(fc["max_iter"]), "ftol": 1e-13, "gtol": 1e-7, "eps": 1e-7})
-        if np.isfinite(o.x).all() and np.isfinite(o.fun) and (best is None or o.fun < best[1]):
+        if np.isfinite(o.x).all() and np.isfinite(o.fun) and (best is None or o.fun < best[1] - gain):
             best = (np.clip(o.x, nl_lo, nl_hi), o.fun)
     if best is None:
         raise ValueError("the fit gave no finite value from any start")
@@ -1268,9 +1299,10 @@ def _validate(r, fc):
         why.append("at bound: " + r["at_bound"])
     for i in range(n):
         s = r[f"alpha{i+1}_se"]
-        z = r[f"alpha{i+1}"] / s if s > 0 else float("inf")
-        if n > 1 and not (z >= fc["min_amplitude_z"]):
-            why.append(f"alpha{i+1}/SE = {z:.2g} < {fc['min_amplitude_z']}")
+        if n > 1 and not s > 0:                      # NaN or 0: the decay does not fix the amplitude (known issue 437)
+            why.append(f"the SE of alpha{i+1} cannot be calculated")
+        elif n > 1 and not (r[f"alpha{i+1}"] / s >= fc["min_amplitude_z"]):
+            why.append(f"alpha{i+1}/SE = {r[f'alpha{i+1}'] / s:.2g} < {fc['min_amplitude_z']}")
     for i in range(n - 1):
         if r[f"tau{i+2}_ns"] / r[f"tau{i+1}_ns"] < fc["min_tau_ratio"]:
             why.append(f"tau{i+2}/tau{i+1} < {fc['min_tau_ratio']}")
@@ -1318,6 +1350,18 @@ def select_model(fits, crit, delta):
                  f"{crit.upper()} = {fits[sel][crit]:.1f}")
 
 
+def better_refused(fits, sel, crit, delta) -> str:
+    """The candidate that fits best among those that the validity rules refuse, when its criterion is lower than that of the selected fit by >= delta: the
+    decay holds more than the selected model says then, and its lifetimes can be far off. '' when there is none (known issue 438)."""
+    if sel is None:
+        return ""
+    r = min((r for r in fits if not r["valid"] and np.isfinite(r[crit])), key=lambda r: r[crit], default=None)
+    if r is None or not fits[sel][crit] - r[crit] >= delta:
+        return ""
+    return (f"a model that the validity rules refuse fits clearly better: {model_label(r)}, {crit.upper()} lower by {fits[sel][crit] - r[crit]:.1f}, "
+            f"tau_amp = {r['tau_amp_ns']:.4g} ns, tau_int = {r['tau_int_ns']:.4g} ns; refused because {r['invalid_reason']}")
+
+
 def _end_with_the_run():
     """A worker of the fit ends when the run does. Ctrl+C ends a program in which a JVM runs at once, so nothing closes the
     pool, and a worker would wait for its next fit for ever."""
@@ -1343,7 +1387,7 @@ def fit_all_models(counts, t_center_s, step_s, period_s, fc, lasx_irf=None) -> d
       choice: select_model() with fc['criterion'] (AIC default); the BIC
       choice is reported as well ('selected_bic').
     Returns {'fits', 'selected', 'reason', 'selected_bic', 'reason_bic',
-             'satellite_detected'}.
+             'satellite_detected', 'better_refused'}.
     """
     y = np.asarray(counts, float); t_ns = np.asarray(t_center_s) * 1e9
     sat = detect_satellite(y, t_ns, fc)
@@ -1373,8 +1417,9 @@ def fit_all_models(counts, t_center_s, step_s, period_s, fc, lasx_irf=None) -> d
     crit = fc["criterion"].lower()
     sel, reason = select_model(fits, crit, fc["delta_criterion_min"])
     sel_b, reason_b = select_model(fits, "bic", fc["delta_criterion_min"])
-    return {"fits": fits, "selected": sel, "reason": reason, "selected_bic": sel_b, "reason_bic": reason_b,
-            "satellite_detected": sat}
+    better = better_refused(fits, sel, crit, fc["delta_criterion_min"])
+    return {"fits": fits, "selected": sel, "reason": reason + (f"; BUT {better}" if better else ""), "selected_bic": sel_b, "reason_bic": reason_b,
+            "satellite_detected": sat, "better_refused": better}
 
 
 # ---------------------------------------------------------------------------
@@ -1541,11 +1586,22 @@ def phasor_of_histogram(counts, t_center_s, frequency_hz, background=0.0) -> tup
     return float(m), float(g), float(s)
 
 
+def on_the_whole_decay(res, t_center_s) -> dict:
+    """A fit with its IRF in all bins of the decay, for irf_phasor. A phasor belongs to a whole period: in a part of it, even the phasor that is
+    calibrated with the IRF in the same part gives a wrong lifetime (known issue 444). Without fit_window_ns, `res` as it is."""
+    a, old = res["_arrays"], res["_model"]
+    if np.all(a["window"]):
+        return res
+    t = np.asarray(t_center_s, float) * 1e9
+    model = DecayModel(t, old.step, old.T, old.n, satellite=old.sat, background=old.bg, nodes=len(old.wq), irf_model=old.irf_model)
+    return dict(res, _arrays=dict(a, t_ns=t, irf=model.irf(res["_p"])))
+
+
 def irf_phasor(res, frequency_hz) -> dict:
     """
     Phasor of the FITTED IRF (Gaussian or EMG, incl. satellite), (i) passed
     through the identical binning and recorded window (primary calibration;
-    numerically exact for the binning) and (ii) analytic (reference): phase
+    exact for bins that fill the laser period, see known issue 597) and (ii) analytic (reference): phase
     omega t0 [+ atan(omega tau_irf)], modulation exp(-omega^2 sigma^2 / 2)
     [/ sqrt(1 + omega^2 tau_irf^2)].
     """
@@ -1568,13 +1624,22 @@ def calibrate(g, s, irfp) -> tuple:
     return phasor_transform(np.asarray(g, float), np.asarray(s, float), -irfp["phase_rad"], 1.0 / irfp["modulation"])
 
 
-def median_filter():
-    """phasorpy's phasor_filter_median: it is in phasorpy.phasor up to phasorpy 0.7 and in phasorpy.filter from 0.8 on."""
-    try:
-        from phasorpy.filter import phasor_filter_median
-    except ImportError:
-        from phasorpy.phasor import phasor_filter_median
-    return phasor_filter_median
+def median_of_lit(a, size=3, repeat=1) -> np.ndarray:
+    """Median of the size x size pixels around each pixel of a map (Y, X), without the pixels that are NaN, which stay NaN; `repeat` times. At the edge the outermost
+    pixels are repeated, as in phasorpy and scipy ("nearest"). phasorpy's phasor_filter_median, used up to 1.4.2, gives the same when no pixel is NaN; with an
+    even number of pixels in the window its version 0.7 can give too high a value (it takes the mean of the middle value and one that need not be the next)."""
+    a, size = np.asarray(a, float), int(size)
+    before = size // 2
+    rows = max(1, int(2e7) // (a.shape[1] * size * size))         # bands of rows: at most 160 MB at a time
+    for _ in range(int(repeat)):
+        wide, out = np.pad(a, (before, size - 1 - before), mode="edge"), np.empty_like(a)
+        for y in range(0, a.shape[0], rows):
+            band = wide[y:y + rows + size - 1]
+            v = np.sort(np.lib.stride_tricks.sliding_window_view(band, (size, size)).reshape(-1, a.shape[1], size * size), axis=-1)      # NaN last
+            n = np.maximum(np.isfinite(v).sum(-1, keepdims=True), 1)
+            out[y:y + rows] = (np.take_along_axis(v, (n - 1) // 2, -1) + np.take_along_axis(v, n // 2, -1))[..., 0] / 2
+        a = np.where(np.isfinite(a), out, np.nan)
+    return a
 
 
 def apparent_lifetimes(g, s, frequency_hz) -> tuple:
@@ -1591,8 +1656,9 @@ def lasx_phasor_frame_check(pint, preal, pimag, dec, frequency_hz, tol) -> dict:
     with (a) the raw (uncalibrated) phasor at bin-centre phases. Returns
     {'frame': 'raw' | 'undetermined', 'dG', 'dS', ...}.
     """
-    w = np.where(np.isfinite(preal) & np.isfinite(pimag), pint, 0.0)
-    G = float((preal * w).sum() / w.sum()); S = float((pimag * w).sum() / w.sum())
+    ok = np.isfinite(preal) & np.isfinite(pimag) & np.isfinite(pint)          # one pixel without a number made both sums NaN (known issue 430)
+    w = np.where(ok, pint, 0.0)
+    G, S = (float((np.where(ok, v, 0.0) * w).sum() / w.sum()) for v in (preal, pimag))
     _, g0, s0 = phasor_of_histogram(dec["counts"], dec["t_center_s"], frequency_hz)
     d = math.hypot(G - g0, S - s0)
     return {"frame": "raw" if d <= tol else "undetermined", "lasx_weighted_G": G, "lasx_weighted_S": S,
@@ -1653,12 +1719,17 @@ class PtuHistogramSource(HistogramSource):
     """
     PicoQuant PTU exported from LAS X FLIM/FCS ('Export Raw Data'), decoded
     with ptufile (optional dependency; not in the pinned environment).
-    Decodes one channel at a time, frames integrated
-    (frame=-1); a PTU with a Z/T axis is treated as Z. UNTESTED on real
-    Stellaris exports.
+    Decodes one channel at a time. The frames of a scan that was repeated are
+    added (frame=-1) before a pixel is compared with the mask. An export of as
+    many frames as the acquisition has Z planes (`planes`) is taken for a stack
+    (known issue 563). ptufile leaves out the channels before the first and
+    after the last one with photons, so an export with another number of
+    channels than the acquisition has detectors (`detectors`) is refused: which
+    is which cannot be told (known issue 595). Tested on one public export of
+    LAS X (a single plane), else on made-up data only.
     """
 
-    def __init__(self, path):
+    def __init__(self, path, planes=1, detectors=None):
         try:
             import ptufile
         except ImportError as exc:
@@ -1666,12 +1737,18 @@ class PtuHistogramSource(HistogramSource):
         self.path = path
         self.ptu = ptufile.PtuFile(path)
         shp = dict(zip(self.ptu.dims, self.ptu.shape))
-        self.sizes = {"Z": shp.get("T", 1), "C": shp.get("C", 1), "Y": shp["Y"], "X": shp["X"], "H": shp["H"]}
+        if detectors and shp.get("C", 1) != detectors:
+            raise ValueError(f"it has photons in {shp.get('C', 1)} channel(s) and the acquisition has {detectors} detector(s), so which channel belongs to which detector is not known")
+        # the bins of one laser period, which bands() asks for: the last photons of a file can lie in one bin more (529 for 528 in an export of LAS X; known issue 458)
+        frames = shp.get("T", 1)
+        self.sizes = {"Z": planes if frames == planes else 1, "C": shp.get("C", 1), "Y": shp["Y"], "X": shp["X"], "H": int(self.ptu.number_bins_in_period)}
         self.frequency_hz = float(self.ptu.frequency)
         self.period_s = 1.0 / self.frequency_hz
         self.step_s = float(self.ptu.tcspc_resolution)
         self.t_center_s = (np.arange(self.sizes["H"]) + 0.5) * self.step_s
         self.description = f"PTU export {os.path.basename(path)} (ptufile {ptufile.__version__})"
+        if frames > 1:
+            self.description += f"; its {frames} frames " + (f"are the {planes} Z planes of the acquisition" if frames == planes else "added")
 
     def bands(self, max_ram_gb):
         for c in range(self.sizes["C"]):
@@ -1689,9 +1766,8 @@ def accumulate_raw(src: HistogramSource, fc_all: dict) -> dict:
     """
     Stream a HistogramSource band by band and accumulate, per channel:
       decay_masked[c]   sum of histograms of pixels with photons >=
-                        fit.mask_min_photons_per_pixel (per z-plane pixel),
+                        fit.mask_min_photons_per_pixel (per pixel of a Z plane),
       decay_all[c]      unmasked sum,
-      decay_z[c][z]     per-z masked sums (fit.z_mode == 'per_z'),
       I[c], IG[c], IS[c] (Y,X) photon sum and photon-weighted raw-phasor sums
                         over z (phasor of each pixel's z-summed decay =
                         IG/I, IS/I; phasorpy phasor_from_signal per band),
@@ -1700,23 +1776,20 @@ def accumulate_raw(src: HistogramSource, fc_all: dict) -> dict:
     """
     from phasorpy.phasor import phasor_from_signal
     fit, ph = fc_all["fit"], fc_all["phasor"]
-    Z, C, Y, X, H = (src.sizes[k] for k in "ZCYXH")
+    C, Y, X, H = (src.sizes[k] for k in "CYXH")
     thr = float(fit["mask_min_photons_per_pixel"])
     phase = 2 * math.pi * src.frequency_hz * np.asarray(src.t_center_s)
     acc = {"decay_masked": np.zeros((C, H)), "decay_all": np.zeros((C, H)),
-           "decay_z": np.zeros((C, Z, H)) if fit["z_mode"] == "per_z" else None,
            "I": np.zeros((C, Y, X)), "IG": np.zeros((C, Y, X)), "IS": np.zeros((C, Y, X)),
            "n_pixels_masked": np.zeros(C, np.int64), "mask_threshold": thr, "sizes": dict(src.sizes),
            "n_bands": 0}
-    for z, c, y0, y1, blk in src.bands(fc_all["max_ram_gb"]):
+    for _, c, y0, y1, blk in src.bands(fc_all["max_ram_gb"]):
         b = blk.astype(np.float64)
         inten = b.sum(axis=-1)
         m = inten >= thr
         acc["decay_all"][c] += b.reshape(-1, H).sum(axis=0)
         dm = b[m].sum(axis=0) if m.any() else 0.0
         acc["decay_masked"][c] += dm
-        if acc["decay_z"] is not None:
-            acc["decay_z"][c, z] += dm
         acc["n_pixels_masked"][c] += int(m.sum())
         with np.errstate(invalid="ignore", divide="ignore"):
             _, g, s = phasor_from_signal(b, axis=-1, sample_phase=phase)
@@ -1741,6 +1814,30 @@ def find_ptu_export(lif_path, image_path, fc_all) -> str | None:
         if os.path.isfile(p):
             return p
     return None
+
+
+EXPORT_USED = "ptu_export"       # key of <base>__flim_summary.json (since 1.5.0): export_there
+
+
+def export_there(lif_path, image_path, fc_all, known: dict | None = None) -> dict | None:
+    """What identifies the PTU export of this acquisition that is there now: name, bytes, mtime_ns and sha256; None when there is none, or
+    `fit.source` does not use one. analyse_lif_flim adds "not_used" when it could not be read: why, and with which ptufile. known: what an earlier call gave; while bytes and mtime_ns are the same, the file is not read again."""
+    path = find_ptu_export(lif_path, image_path, fc_all) if fc_all["fit"]["source"] in ("auto", "ptu") else None
+    if path is None:
+        return None
+    from .dedupe import file_sha256
+    st = os.stat(path)
+    now = dict(name=os.path.basename(path), bytes=st.st_size, mtime_ns=st.st_mtime_ns)
+    return known if known and all(known.get(k) == v for k, v in now.items()) else dict(now, sha256=file_sha256(path))
+
+
+def ptufile_version() -> str:
+    """The version of the package that reads a PTU export, "" when it cannot be loaded."""
+    try:
+        import ptufile
+        return str(getattr(ptufile, "__version__", "?"))
+    except Exception:                             # not installed, or for another Python
+        return ""
 
 
 # ---------------------------------------------------------------------------
@@ -2238,16 +2335,25 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
         decs = whole_image_decays(fd)
         ph_set = lasx_phasor_settings(fd)
         # raw per-pixel source (PTU export) if configured and present
-        raw_src, raw_acc, raw_note = None, None, ""
+        raw_src, raw_acc, raw_note, warn = None, None, "", []
+        try:
+            export = export_there(lif_path, image_path, fc)      # before it is read; also one that cannot be used
+        except OSError:
+            export = None                         # so the next run looks at it again
         if fc["fit"]["source"] in ("auto", "ptu"):
             pth = find_ptu_export(lif_path, image_path, fc)
             if pth:
                 try:
-                    raw_src = PtuHistogramSource(pth)
+                    raw_src = PtuHistogramSource(pth, max(map(n_planes, [flim] + kids)), nch)
                     raw_acc = accumulate_raw(raw_src, fc)
                 except Exception as exc:
                     raw_note = f"PTU export {pth} could not be used ({type(exc).__name__}: {exc})"
                     raw_src = raw_acc = None
+                    if export:
+                        export["not_used"] = dict(reason=f"{type(exc).__name__}: {exc}"[:300], ptufile=ptufile_version())
+                    if fc["fit"]["source"] == "auto":         # `ptu` fits nothing then, and lists the channels
+                        warn.append(f"the {raw_note}. The decay that LAS X stored is fitted in its place, without a mask and without the phasor of each pixel from its photons "
+                                    "(known issue 458)")
             elif fc["fit"]["source"] == "ptu":
                 raw_note = "fit.source = 'ptu' but no PTU export found in ptu.search_dirs"
         fit_decs = decays_allowed_for_fit(fc["fit"]["source"], raw_acc, decs)
@@ -2259,7 +2365,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
         summary = {"lif_path": lif_path, "image_path": image_path, "base": base, "calibration_um_per_px": cal,
                    "calibration_source": cal_src, "frequency_hz": freq_hz, "tcspc_resolution_s": flim.tcspc_resolution,
                    "raw_format": ra.get("Format"), "decay_source_note": raw_note, "detectors": dets,
-                   "detection_windows_nm": windows, "recorded_laser_lines": lasers, "lasx_phasor_settings": ph_set,
+                   EXPORT_USED: export, "detection_windows_nm": windows, "recorded_laser_lines": lasers, "lasx_phasor_settings": ph_set,
                    "channels": {}}
         fit_rows, lasx_rows, mapstat_rows, phasor_rows, curve_rows = [], [], [], [], []
         skip_recs = []          # channels without own fit/phasor, with the reason (-> analysis_skipped.csv)
@@ -2366,8 +2472,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                             rgb, sbc2, why2 = _barred(rgb, um, b, render_cfg, no_um, y_by_x)
                             _show(axs[1, j], rgb, f"amplitude A{comp}", why2)
                             _cbar(fig, axs[1, j], 0, hi_a, fc["display"]["map_cmap"], "A (LAS X units, binned sum)")
-                            st_a = _map_stats(f"FlimAmplitude {comp}", av, np.ones_like(av), "LAS X amplitude units",
-                                              unit_check(_child_range(ka, c, fc["max_ram_gb"]), ka.uuid, stats, None, "FlimAmplitude", rtol), 0.5)
+                            st_a = _map_stats(f"FlimAmplitude {comp}", av, w, "LAS X amplitude units",
+                                              unit_check(_child_range(ka, c, fc["max_ram_gb"]), ka.uuid, stats, None, "FlimAmplitude", rtol), thr_l)
                             mapstat_rows.append({"channel": c + 1, "detector": det.get("Name"), "child": ka.path, **st_a})
                         else:
                             axs[1, j].axis("off")
@@ -2494,7 +2600,11 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     raise ValueError(f"the file states neither the period of the decay of {chname} nor a pulse frequency above 0")
                 per = dec["period_s"] or 1.0 / freq_hz
                 fitres = fit_all_models(dec["counts"], dec["t_center_s"], dec["step_s"], per, fc["fit"], lasx_irf=dec.get("lasx_irf"))
-                sel = fitres["fits"][fitres["selected"]] if fitres["selected"] is not None else min(fitres["fits"], key=lambda r: r["aic"])
+                none_valid = fitres["selected"] is None       # known issue 459: the numbers are those of the best of the refused models, and every place says so
+                used = min(range(len(fitres["fits"])), key=lambda i: fitres["fits"][i]["aic"]) if none_valid else fitres["selected"]
+                sel = fitres["fits"][used]
+                why_used = fitres["reason"] + (f": the lowest AIC, {model_label(sel)}, refused because {sel['invalid_reason']}" if none_valid else "")
+                word = "not valid, lowest AIC" if none_valid else "selected"
                 tailres = fit_tail_all(dec["counts"], dec["t_center_s"], dec["step_s"], per, fc["fit"], sel)
                 tsel = tailres["fits"][tailres["selected"]] if tailres["selected"] is not None else None
                 sat_note = satellite_note(sel, lasers) if sel["satellite"] else ""
@@ -2502,7 +2612,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     fit_rows.append({"channel": c + 1, "detector": det.get("Name"), "decay_source": src_txt,
                                      "fit_type": "reconvolution", "model": model_label(r),
                                      "selected": i == fitres["selected"], "selected_bic": i == fitres["selected_bic"],
-                                     "selection_reason": fitres["reason"] if i == fitres["selected"] else "",
+                                     "selection_reason": why_used if i == used else "",
                                      **{k: v for k, v in r.items() if not k.startswith("_")}})
                 for i, r in enumerate(tailres["fits"]):
                     fit_rows.append({"channel": c + 1, "detector": det.get("Name"), "decay_source": src_txt,
@@ -2515,7 +2625,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(5.4, 5.6), sharex=True,
                                                     gridspec_kw={"height_ratios": [3, 1, 1]})
                 ax1.semilogy(a["t_ns"], np.maximum(a["counts"], 0.5), ".", ms=2.5, color="0.35", label="data (photons/bin)")
-                ax1.semilogy(a["t_ns"], a["mu"], "-", color=OKABE_ITO[6], lw=1.2, label="selected: " + model_label(sel))
+                ax1.semilogy(a["t_ns"], a["mu"], "-", color=OKABE_ITO[6], lw=1.2, label=f"{word}: " + model_label(sel))
                 irf_sc = a["irf"] / a["irf"].max() * a["counts"].max()
                 ax1.semilogy(a["t_ns"], np.maximum(irf_sc, 1e-1), "--", color=OKABE_ITO[5], lw=0.9,
                              label=f"fitted {'EMG' if sel['irf_model'] == 'emg' else 'Gaussian'} IRF (scaled)")
@@ -2532,10 +2642,10 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 taus = "\n".join(", ".join(tl[j:j + 2]) for j in range(0, len(tl), 2))
                 flag = sel["quality"]
                 subbin = "" if sel["resolution_flag"] == "ok" else "  [sub-bin component: headline tau_int]"
-                ax1.set_title(f"{chname}" + ("" if flag == "ok" else "  [POOR FIT]") + subbin
-                              + f"\nselected: {model_label(sel)}\n{taus}", loc="left")
+                ax1.set_title(f"{chname}" + ("" if flag == "ok" else "  [POOR FIT]") + ("  [NO VALID MODEL]" if none_valid else "") + subbin
+                              + f"\n{word}: {model_label(sel)}\n{taus}", loc="left")
                 ax1.legend(frameon=False, loc="upper right", fontsize=fc["display"]["font_sizes"][2])
-                for ax_, rr, col, lab in ((ax2, sel, "0.3", "selected"), (ax3, tsel, OKABE_ITO[2], "tail fit")):
+                for ax_, rr, col, lab in ((ax2, sel, "0.3", word), (ax3, tsel, OKABE_ITO[2], "tail fit")):
                     ax_.axhline(0, color="0.6", lw=0.6)
                     if rr is not None:
                         ax_.plot(*_gapped(rr["_arrays"]["t_ns"], rr["_arrays"]["residual_w"], sel["_model"].step),
@@ -2567,7 +2677,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 W.figure(fig, f"fit_{chl}", c + 1, None, sel["n_photons"],
                          f"plot (no scale bar). {INTERPRETATION}. Own IRF-reconvolution Poisson-MLE fits over IRF models {fc['fit']['irf_models']} x "
                          f"{fc['fit']['models']}-exp (+/- satellite); decay source: {src_txt}; selected ({fc['fit']['criterion'].upper()}): "
-                         f"{fitres['reason']}; BIC choice: {fitres['reason_bic']}; quality: {flag}; resolution: {sel['resolution_flag']}; "
+                         f"{why_used}; BIC choice: {fitres['reason_bic']}; quality: {flag}; resolution: {sel['resolution_flag']}; "
                          f"headline lifetime: {sel['headline_lifetime']}; tau_amp ({sel['tau_amp_status']}) = "
                          f"{_pm(sel['tau_amp_ns'], sel['tau_amp_ns_se'])} ns (systematics-aware SE x sqrt(chi2_red) = "
                          f"{sel['tau_amp_ns_se_sys']:.2g}), tau_int = {_pm(sel['tau_int_ns'], sel['tau_int_ns_se'])} ns; {tail_txt}"
@@ -2577,7 +2687,13 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                           "selected_tail_fit": {k: v for k, v in (tsel or {}).items() if not k.startswith("_")},
                           "satellite_detected": fitres["satellite_detected"], "satellite_hypothesis": sat_note}, csv_rows=crows)
                 chinfo["fit"] = {k: v for k, v in sel.items() if not k.startswith("_")}
-                chinfo["fit_selection"] = fitres["reason"]
+                chinfo["fit_selection"] = why_used
+                if none_valid:
+                    warn.append(f"no model of {chname} is valid. The figure and the summary give the lifetimes of the refused model with the lowest AIC: {model_label(sel)}, "
+                                f"tau_amp = {sel['tau_amp_ns']:.4g} ns, refused because {sel['invalid_reason']} (known issue 459)")
+                if fitres["better_refused"]:
+                    warn.append(f"the lifetimes of {chname} can be wrong although the fit has the quality \"{sel['quality']}\": "
+                                f"selected is {model_label(sel)} with tau_amp = {sel['tau_amp_ns']:.4g} ns, but {fitres['better_refused']} (known issue 438)")
                 chinfo["fit_selection_bic"] = fitres["reason_bic"]
                 chinfo["tail_fit"] = {k: v for k, v in (tsel or {}).items() if not k.startswith("_")}
                 chinfo["satellite_hypothesis"] = sat_note
@@ -2589,13 +2705,12 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 skip_recs.append({"file": "", "kind": "flim_phasor", "channel": c + 1, "scale_bar_um": "", "n_photons": None, "skipped": why_no,
                                   "notes": f"{chname}: {why_no}"})
             elif fitres is not None:
-                irfp = irf_phasor(sel, freq_hz)
+                irfp = irf_phasor(on_the_whole_decay(sel, dec["t_center_s"]), freq_hz)
                 bg = sel.get("b_per_bin", 0.0) if fc["phasor"]["subtract_background_summed"] else 0.0
-                win = sel["_arrays"]["window"]
-                _, g0, s0 = phasor_of_histogram(np.asarray(dec["counts"])[win], np.asarray(dec["t_center_s"])[win], freq_hz, bg)
+                _, g0, s0 = phasor_of_histogram(dec["counts"], dec["t_center_s"], freq_hz, bg)
                 gc, sc_ = calibrate(g0, s0, irfp)
                 tph, tmod = apparent_lifetimes(gc, sc_, freq_hz)
-                prow = {"channel": c + 1, "detector": det.get("Name"), "what": "summed decay (fitted histogram)",
+                prow = {"channel": c + 1, "detector": det.get("Name"), "what": "summed decay (fitted histogram)" if np.all(sel["_arrays"]["window"]) else "summed decay (all bins, also those outside fit_window_ns)",
                         "G_raw": g0, "S_raw": s0, "G": float(gc), "S": float(sc_), "tau_phase_ns": float(tph),
                         "tau_modulation_ns": float(tmod), "background_subtracted_per_bin": bg,
                         "irf_phase_rad": irfp["phase_rad"], "irf_modulation": irfp["modulation"],
@@ -2627,10 +2742,10 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     from phasorpy.phasor import phasor_threshold
                     Gc, Sc = calibrate(G, S, irfp)
                     mean_ = np.asarray(I, float)
-                    Gf, Sf = np.nan_to_num(Gc), np.nan_to_num(Sc)
-                    mf, Gf, Sf = median_filter()(mean_, Gf, Sf, size=int(fc["phasor"]["median_size"]),
-                                                 repeat=int(fc["phasor"]["median_repeat"]))
-                    mt, Gt, St = phasor_threshold(mf, Gf, Sf, mean_min=float(fc["phasor"]["min_photons_per_pixel"]))
+                    lit = np.isfinite(Gc) & np.isfinite(Sc) & (mean_ > 0)    # a pixel without photons has no phasor: NaN, which the filter leaves out (up to 1.4.2: 0)
+                    Gf, Sf = np.where(lit, Gc, np.nan), np.where(lit, Sc, np.nan)
+                    Gf, Sf = (median_of_lit(v, fc["phasor"]["median_size"], fc["phasor"]["median_repeat"]) for v in (Gf, Sf))
+                    mt, Gt, St = phasor_threshold(mean_, Gf, Sf, mean_min=float(fc["phasor"]["min_photons_per_pixel"]))
                     with np.errstate(invalid="ignore", divide="ignore"):
                         tp, tm = apparent_lifetimes(Gt, St, freq_hz)
                     ok = np.isfinite(Gt) & np.isfinite(St)
@@ -2735,6 +2850,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
         summary["source"] = prov["source"]
         summary["flim_config"] = fc
         W.json("summary", summary, notes="all per-channel results and provenance")
+        W.records[-1]["warnings"] = warn
         # Records with a 'skipped' reason write no file; analysis.run_flim_hook
         # routes them to reports/analysis_skipped.csv.
         return W.records + skip_recs

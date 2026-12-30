@@ -102,6 +102,13 @@ class TestChannels(unittest.TestCase):
         self.assertEqual([x["role"] for x in t], ["TL", "FL", "FLIM_AUX", "FLIM_AUX", "FL"])
         self.assertEqual(t[1]["colour"], "magenta")          # dye Cy5 wins over LUT Red
         self.assertEqual(t[4]["colour"], "cyan")             # no dye -> LUT fallback
+        self.assertEqual(t[4]["rule"], "lif:LUT=cyan;no-dye")
+
+    def test_a_dye_that_the_table_does_not_know_is_no_missing_dye(self):
+        """Known issue 447."""
+        t = ch.classify_lif([dict(LUTName=lut, DetectorName="HyD S 1", ChannelType="PhotonCounting", DyeName="Leica/Zzyx") for lut in ("Red", "Gray")])
+        self.assertEqual([(x["role"], x["colour"], x["rule"]) for x in t],
+                         [("FL", "red", "lif:LUT=red;dye not in the table: Leica/Zzyx"), ("UNKNOWN", None, "lif:LUT=gray;dye not in the table: Leica/Zzyx")])
 
 
 class TestRender(unittest.TestCase):
@@ -109,6 +116,13 @@ class TestRender(unittest.TestCase):
         a = np.ones((2, 2), np.float32)
         out = rd.compose([(a, "green"), (a * 0.5, "magenta")])
         self.assertEqual(out[0, 0].tolist(), [128, 255, 128])
+
+    def test_compose_of_colours_that_share_a_primary(self):
+        """0.25 of each, times 255, plus 0.5: 64; twice that, in the primary that both have: 128, not the brighter of the two. No sum is above 255."""
+        a = np.full((2, 2), .25, np.float32)
+        for one, other, want in (("cyan", "magenta", [64, 64, 128]), ("yellow", "cyan", [64, 128, 64]), ("yellow", "magenta", [128, 64, 64]), ("grey", "grey", [128] * 3)):
+            self.assertEqual(rd.compose([(a, one), (a, other)])[0, 0].tolist(), want, (one, other))
+        self.assertEqual(rd.compose([(a * 3, "cyan"), (a * 3, "magenta")])[0, 0].tolist(), [191, 191, 255])
 
     def test_display_range(self):
         x = np.arange(10001, dtype=np.float32)

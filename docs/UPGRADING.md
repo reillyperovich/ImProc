@@ -5,9 +5,9 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and from 170). These changes
-  are not released yet.
-- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 319, 340 to 348, 380 to 384 and 390 to 401) and, for SEmProc and
+  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and 250 to 291). These changes are not released yet.
+- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169, 210 and 211). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
@@ -16,6 +16,458 @@ tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What 
 
 The numbers of the entries never change.
 
+# From 1.4.2 to the next version: electron microscopy
+
+| # | Arm | Change | Exit code | Output names | Result |
+|---|---|---|---|---|---|
+| 190 | SEmProc `catalog` | [The difference of the pixel size check is the real one, and an impossible field width is refused](#190-semproc-the-difference-of-the-pixel-size-check-is-the-real-one-and-an-impossible-field-width-is-refused) | 0 → 1 with `field_width` for a picture with such a field width | | `calibration_rel_diff` and `pixel_size_field_width_nm` of Hitachi pictures without a field of view |
+| 191 | SEmProc `convert`, `render`, `analyse`, `report` | [Steps that are run alone say when their tables or source files do not fit](#191-semproc-steps-that-are-run-alone-say-when-their-tables-or-source-files-do-not-fit) | 0 → 1 after an unfinished `catalog`, or with a table that was cut short | | a `WARNING` for a source file that was replaced |
+| 192 | vEmProc | [A failed step is named in its folder, and later steps do not use its tables](#192-vemproc-a-failed-step-is-named-in-its-folder-and-later-steps-do-not-use-its-tables) | 0 → 1 for `mrc` without an MRC file | | `ERROR` rows in `export_manifest.csv`; `step_status` in the manifest |
+| 193 | SEmProc `convert`, `render`, `analyse` | [Files of an earlier run are moved aside, and no file is begun under its own name](#193-semproc-files-of-an-earlier-run-are-moved-aside-and-no-file-is-begun-under-its-own-name) | | what a run does not make again goes to `_superseded/` | |
+| 194 | SEmProc `catalog`, `convert` | [Hitachi pictures in JPEG, BMP and grey colour TIFF are read, and three kinds of files that stopped or were left out](#194-semproc-more-hitachi-pictures-are-read) | 1 → 0 for a folder with such pictures; a file name that is not UTF-8: the others are read, 1 | | more micrographs; new column `source_format` |
+| 195 | SEmProc `catalog` | [The scale in a Hitachi picture can contradict the pixel size, and the choice of the pixel size can be made per file](#195-semproc-the-scale-in-a-hitachi-picture-can-contradict-the-pixel-size) | 0 → 1 for a picture whose scale contradicts its text file | | no scale bar for such a picture; three new columns; new setting `catalog.on_calibration_mismatch_of` |
+| 196 | SEmProc `convert`, `render`, `analyse` | [A text file that was changed is a source file that was changed](#196-semproc-a-text-file-that-was-changed-is-a-source-file-that-was-changed) | 0 → 1 for `convert` alone after such a change | | new `conversion_id` for Hitachi pictures; two new columns |
+| 197 | SEmProc `catalog`, `render` | [Pixel sizes from the unnamed values of a SmartSEM header, and scale bars of upright and wide pictures](#197-semproc-pixel-sizes-from-the-unnamed-values-of-a-smartsem-header-and-scale-bars-of-upright-and-wide-pictures) | 1 → 0 for some pictures | | a pixel size and a scale bar where there was none; another thickness or label size of the bar on upright and on wide, low pictures |
+| 198 | vEmProc `mrc`, `session-read` | [More files and a second pixel size in `mrc`; controls that only chance decides](#198-vemproc-more-files-and-a-second-pixel-size-in-mrc-controls-that-only-chance-decides) | 1 → 0 for some sessions; 0 → 1 where a file of IMOD is incomplete | | more rows, one new column |
+| 199 | vEmProc, steps that read a Dragonfly session | [Images of 16 bits and floats, and large label images](#199-vemproc-images-of-16-bits-and-floats-and-large-label-images) | 1 → 0 for sessions that could not be read in full | | three new columns in `export_manifest.csv` |
+| 200 | Dragonfly export macro; SEmProc `report` | [Whole files from the export macro](#200-whole-files-from-the-export-macro) | | | |
+| 201 | vEmProc, steps that read a Dragonfly session | [Sessions of Dragonfly 2021 and 2022](#201-vemproc-sessions-of-dragonfly-2021-and-2022) | 1 → 0 for these sessions | | |
+| 202 | vEmProc `session-read` | [TIFFs of an earlier export are moved aside](#202-vemproc-session-read-tiffs-of-an-earlier-export-are-moved-aside) | 0 → 1 when one of them cannot be moved | what a run does not export again goes to `_superseded/` | |
+| 203 | vEmProc `session-read`, `morpho` | [Stored volumes of the labels are compared](#203-vemproc-stored-volumes-of-the-labels-are-compared) | 0 → 1 when they all differ by one factor | | new rows |
+| 250 | vEmProc, steps that read a Dragonfly session | [Objects of one grid with different voxel sizes are named](#250-vemproc-objects-of-one-grid-with-different-voxel-sizes-are-named) | | | a `WARNING`, and a row in the table of checks |
+| 251 | vEmProc `mrc`, `truez` | [8-bit volumes with a minimum below 0 are read as signed](#251-vemproc-8-bit-volumes-with-a-minimum-below-0-are-read-as-signed) | | | `voxel_mode`; the noise of such a volume in `truez` |
+| 252 | SEmProc `catalog`, `report` | [micrographs taken with tilt correction are named](#252-semproc-micrographs-taken-with-tilt-correction-are-named) | | | two more columns in `micrographs.csv`; a `WARNING`; the methods text |
+| 253 | vEmProc `session-read`, `morpho` | [sessions with very many labels, and with regions only](#253-vemproc-sessions-with-very-many-labels-and-with-regions-only) | `morpho.multiroi_title` is optional | | read instead of refused; `morpho` is faster |
+| 254 | vEmProc `export-compare`, `session-read`, `traced`, `truez`, `morpho` | [tables list what was not compared](#254-vemproc-tables-list-what-was-not-compared) | | | rows for what was not checked; a `WARNING` |
+| 255 | vEmProc `session-read` | [an intensity scale of an image is named](#255-vemproc-an-intensity-scale-of-an-image-is-named) | | | a `WARNING` and a row in `reader_validation_*.csv` |
+| 256 | vEmProc `truez` | [clipped slices are named](#256-vemproc-truez-slices-with-clipped-pixels-are-named) | | | column `fraction_at_254_255`; a `WARNING` |
+| 257 | SEmProc `analyse` | [clipping at other values than 0 and 255](#257-semproc-analyse-clipping-at-other-values-than-0-and-255) | | | six columns more in `image_quality.csv`; another `noise_sigma` for pictures clipped at another value |
+| 258 | vEmProc `traced` | [calls that nothing could test are named](#258-vemproc-traced-calls-that-nothing-could-test-are-named) | | | a `WARNING` |
+| 259 | SEmProc `catalog` | [The scale in a Zeiss picture can contradict the pixel size](#259-semproc-the-scale-in-a-zeiss-picture-can-contradict-the-pixel-size) | 0 → 1 for a picture whose scale contradicts its header | | no scale bar for such a picture; `drawn_scale_*` columns filled for Zeiss pictures |
+| 260 | vEmProc `mrc` | [Two more voxel sizes that may be no sizes are named](#260-vemproc-mrc-two-more-voxel-sizes-that-may-be-no-sizes-are-named) | | | two new texts in `voxel_size_note`, and a `WARNING` |
+| 261 | vEmProc, steps that read a session | [An index that is no text is named](#261-vemproc-an-index-that-is-no-text-is-named) | | | a `WARNING`, and a row in `reader_validation_<tag>.csv` |
+| 262 | vEmProc `session-read` | [The label of every run is compared with a second record](#262-vemproc-session-read-the-label-of-every-run-is-compared-with-a-second-record) | 0 → 1 when the two differ | | one more hard check in `reader_validation_<tag>.csv` |
+| 263 | vEmProc `traced` | [Thick pieces with gaps between them are no annotated slices](#263-vemproc-traced-thick-pieces-with-gaps-between-them-are-no-annotated-slices) | | | such label images leave the tables; such objects get `inferred` calls |
+| 264 | SEmProc `analyse`, `catalog` | [Exact histogram values, and SmartSEM pictures with another ending are named](#264-semproc-exact-histogram-values-and-smartsem-pictures-with-another-ending-are-named) | | | more digits in `<id>__hist.csv` of 64-bit float pictures; a warning |
+| 265 | SEmProc and vEmProc, all steps | [Placeholders in names, and the hash of the settings](#265-semproc-and-vemproc-placeholders-in-names-and-the-hash-of-the-settings) | 1 → 2, before anything starts | | another `settings_sha256` in manifests of SEmProc |
+| 266 | vEmProc `session-read` | [Named labels without voxels have a row](#266-vemproc-session-read-named-labels-without-voxels-have-a-row) | | | more rows in `session_objects_<tag>.csv`, with 0 voxels |
+| 267 | vEmProc `inventory`, `versions` | [One file is one copy, however many paths lead to it](#267-vemproc-inventory-and-versions-one-file-is-one-copy-however-many-paths-lead-to-it) | | | lower numbers of copies where roots lie inside each other, or links exist |
+| 268 | SEmProc `catalog` | [A file that two sources hold, or that a link leads to, is no duplicate](#268-semproc-catalog-a-file-that-two-sources-hold-or-that-a-link-leads-to-is-no-duplicate) | | | fewer rows and duplicates where sources lie inside each other, or links exist |
+| 269 | vEmProc `versions` | [Two versions with one name and one size have two rows](#269-vemproc-versions-two-versions-with-one-name-and-one-size-have-two-rows) | | | more rows in `session_history.csv` in this rare case, with a warning |
+| 280 | SEmProc and vEmProc, all steps | [A second run into the same work_dir is refused](#280-semproc-and-vemproc-a-second-run-into-the-same-work_dir-is-refused) | 0 or 1 → 2 for the second run | | none: the second run writes nothing |
+| 281 | vEmProc, steps that read a session | [Tables of two saves of one session are named](#281-vemproc-tables-of-two-saves-of-one-session-are-named) | 0 → 1 when the session is saved during the run | | none; a warning |
+| 282 | SEmProc, runs without `report` | [Pictures with the former pixel size are named at once](#282-semproc-pictures-with-the-former-pixel-size-are-named-at-once) | | | none; a warning |
+| 283 | SEmProc `catalog`, `render`, `analyse` | [Very large pictures need much less memory](#283-semproc-very-large-pictures-need-much-less-memory) | 1 → 0 where memory ran out | | none |
+| 284 | SEmProc `analyse` | [No stripes in a constant picture](#284-semproc-analyse-no-stripes-in-a-constant-picture) | | `stripe_index`, `stripe_hf_std`, `stripe_peak_period_rows` of pictures with constant rows | none |
+| 285 | vEmProc `morpho` | [Objects at the border and small objects are named](#285-vemproc-morpho-objects-at-the-border-and-small-objects-are-named) | | new column `touches_border` | none; warnings |
+| 286 | vEmProc `mesh`, `truez` | [More digits, and the ratio that is expected](#286-vemproc-mesh-and-truez-more-digits-and-the-ratio-that-is-expected) | | `stl_area_um2`, `stl_volume_um3`, `voxel_volume_um3`; new column `ratio_predicted` | none |
+| 287 | SEmProc `catalog`, `report` | [Averaging and time per pixel of Zeiss pictures](#287-semproc-averaging-and-time-per-pixel-of-zeiss-pictures) | | methods text; new columns `averaging_applied`, `pixel_time_us` | none |
+| 288 | SEmProc `catalog`, `report` | [A probe current of 200 nA is left blank](#288-semproc-a-probe-current-of-200-na-is-left-blank) | | `probe_current_a` | none |
+| 289 | SEmProc `catalog`, `report` | [0 kV and a scan rotation that is off are left blank](#289-semproc-0-kv-and-a-scan-rotation-that-is-off-are-left-blank) | | `accelerating_voltage_kv`, `scan_rotation_deg`, `stage_x_mm`, `stage_y_mm`, `probe_current_a` of such pictures | none |
+| 290 | SEmProc `report` | [A Hitachi stage tilt is named](#290-semproc-a-hitachi-stage-tilt-is-named) | | methods text; new column `stage_tilt_stored` | none |
+| 291 | SEmProc `catalog`, `report` | [The landing energy with tandem deceleration](#291-semproc-the-landing-energy-with-tandem-deceleration) | | `landing_energy_kv` of Zeiss pictures with tandem deceleration | none |
+
+### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
+
+**What changed.** Where a Hitachi sidecar stores no field of view, the pixel size is confirmed by the magnification. `calibration_rel_diff` read 0 for every such picture; it now holds the difference between the two, and `pixel_size_field_width_nm` the size that the magnification implies (known issue 301).
+With `catalog.on_calibration_mismatch: field_width`, a field of view that gives pixels outside 1 pm to 1 mm is refused (known issue 300).
+
+**What you see.** Small numbers in place of 0, for example 0.0004. No pixel size, scale bar or `calibration_check` changes. A picture with an impossible field width has no scale bar, and the exit code is 1.
+
+**What to do.** Nothing for the numbers. If you used `field_width` before, look in `catalog/micrographs.csv` for `calibration_decision` = `field_width` with a `pixel_size_x_nm` above 1000000, and do not use the scale bars of these pictures.
+
+### 191. SEmProc: steps that are run alone say when their tables or source files do not fit
+
+**What changed.** `catalog` leaves a mark in `catalog/_unfinished/` until its last table is written. While the mark is there, the later steps stop (known issue 302). `convert` compares the number of vendor keys in `metadata_long.csv` with the one in `micrographs.csv` (known issue 303). `render` and `analyse` without `convert` read each source file again and compare its SHA-256 (known issue 304).
+
+**What you see.** `the last run of the step catalog did not finish`, or a `WARNING` that names the source files that are not the ones that were converted. The exit code stays 0 for the `WARNING`, because the pictures are right for the former file. Source files that cannot be read, for example on a drive that is not connected, are named in one line.
+
+**What to do.** Run all steps again.
+
+### 192. vEmProc: a failed step is named in its folder, and later steps do not use its tables
+
+**What changed.** A step leaves a mark in `<work_dir>/<step>/_unfinished/` when it ends with an error or is stopped; `mrc` and `truez` stop while the inventory has one (known issue 305). `session-read` goes on when one export file cannot be written, and gives that object the status `ERROR` (306). A box that is no whole number of voxels is named (307). `mrc` ends `NOT VERIFIED`, exit code 1, when the inventory lists no MRC file (308). `improc_manifest.json` of both arms holds `step_status` (309).
+
+**What you see.** `the last run of the step inventory did not finish`; a `WARNING` that names the objects; `ERROR` in `export_manifest.csv`.
+
+**What to do.** Close the table or the TIFF that is open in another program, and run the step again. If a former `session-read` with `export_titles` ended with a `PermissionError`, delete its `export_<tag>/` and run it again: that folder can hold TIFFs of two voxel sizes.
+
+### 193. SEmProc: files of an earlier run are moved aside, and no file is begun under its own name
+
+**What changed.** An OME-TIFF, a PNG or a histogram that the run did not make again (its micrograph failed, was removed, or is not in the sources any more) is moved to the folder `_superseded/` beside it. Up to 1.4.2 it stayed, with a `WARNING` for the OME-TIFFs and PNGs only (known issue 206). An OME-TIFF and a PNG are written under a temporary name; the OME-TIFF takes its own when both readers have found it right. So a run that is stopped leaves the whole file of the run before, not a part of a new one.
+
+**What you see.** `... are of an earlier run and were not made again: they are now in convert/tif/_superseded/`, and one row in the `errors.csv` of the step with all names. A file that is open in another program stays and is an error, exit code 1. `python -m improc verify` takes the moved OME-TIFF as moved, not as missing, as long as the same bytes lie in `_superseded/`.
+
+**What to do.** Nothing. If you run several sets of sources one after the other into one `work_dir`, give each its own: the files of the former set are moved aside now.
+
+### 194. SEmProc: more Hitachi pictures are read
+
+**What changed.**
+
+- JPEG and BMP pictures with their text file are read, with Pillow, and so are TIFF, JPEG and BMP pictures that are stored in colour when red, green and blue are equal in every pixel (known issue 310). One coloured pixel refuses the picture. In 77 public pictures of this kind (68 JPEG, 9 BMP) every pixel was grey, and the pixel size agreed with the magnification. A second decoder gives the same pixels for the BMP pictures, and for the JPEG pictures grey values that differ by 1 at most.
+- The text files of the S-3600N name their picture with `FileName`; it is used where `ImageName` is missing.
+- `PixelSize=16,60` is read as 16.60 when the picture is of a model whose field width is known and the magnification gives the same size within 5 % (known issue 312). `pixel_size_source_key` says `PixelSize (decimal comma)`. The check with the tolerance of the settings follows as for every size, so a size that is more than 0.5 % off is used with the warning `NOT CHECKED`.
+- A file whose name is not UTF-8 text (Linux) is an error if it is a picture or a text file, else a warning, and the others are read (known issue 311).
+
+**What you see.** More rows in `micrographs.csv`, the new last column `source_format` (`TIFF`, `JPEG` or `BMP`), and a note in `reader_notes.csv` for each JPEG: it is stored with loss, so its grey values are close to those of the detector and not equal to them. The OME-TIFF holds exactly what the JPEG holds, and its description says that the source is a JPEG. Pictures that 1.4.2 read are converted and drawn as before.
+
+**What to do.** Run all steps again for folders with such pictures. Measure grey values (`analyse`) in the TIFF where there is one. Rename a file that is named as not UTF-8.
+
+### 195. SEmProc: the scale in a Hitachi picture can contradict the pixel size
+
+**What changed.** Most Hitachi microscopes draw a scale into the picture: eleven strokes, or a black bar (TM3000). Its length is 1, 2, 3, 4 or 5 times a power of ten. `catalog` measures its pixels and multiplies them with the pixel size. When the product is more than 1 % (or 4 pixels, if that is more) away from every such length, the pixel size of the text file does not belong to this picture, and it is refused: no pixel size, no scale bar, exit code 1 (known issue 313). Of 227 public pictures, 219 have a scale that is found; 218 agree within 0.55 %, and one is 2.2 % off, which its label confirms.
+
+**What this check does not show.** An agreement is no proof. A factor between two such lengths (2, 2.5, 5, 10 and others) is not seen, and the label is not read. So an agreement never makes a size `ok`: a size that nothing else confirms stays `not_checked`, and its warning only adds what was seen. Pictures without such a scale, and those of the S-3600N, are not measured. Zeiss pictures: entry 259.
+
+**What you see.** The new last columns `drawn_scale_px`, `drawn_scale_um` and `drawn_scale_check` (`agrees`, `contradicts` or empty) in `micrographs.csv`; `calibration_check` = `scale_mismatch` and `calibration_decision` = `refused_drawn_scale` for a refused picture. Pixel sizes and scale bars of the others do not change.
+
+**What to do.** Read the label in the picture that is named, and look for its original. If the pixel size holds all the same (eleven equal lines of the specimen can look like a scale), say so for this file: `on_calibration_mismatch_of: {"folder/picture.tif": pixel_size}` in the section `catalog`. This setting is new, takes paths as in the column `relpath` or patterns, and gives single files the same choices as `on_calibration_mismatch` gives all files of a run: SmartSEM's own crops beside whole pictures, for example. `field_width` does not help against the scale in the picture.
+
+### 196. SEmProc: a text file that was changed is a source file that was changed
+
+**What changed.** `catalog` writes the name and the SHA-256 of the text file of a Hitachi picture to `micrographs.csv` (new last columns `sidecar_file` and `sidecar_sha256`). `convert` compares the SHA-256 of the image and of the text file before it writes, where 1.4.2 compared only the pixels. `render` and `analyse` without `convert` compare both, too. The `conversion_id` of a Hitachi picture holds the SHA-256 of both files, and the description in the OME-TIFF names both.
+
+**What you see.** `h.txt changed since catalog: ...` for a picture whose text file was corrected after `catalog`. Another `conversion_id` than in the OME-TIFFs of earlier versions, which change with each version anyway.
+
+**What to do.** Run all steps again after a text file was changed.
+
+### 197. SEmProc: pixel sizes from the unnamed values of a SmartSEM header, and scale bars of upright and wide pictures
+
+**What changed.** A SmartSEM header starts with values without names. The fourth is the pixel size in metres for 1,024 columns, with seven digits. It is used in two cases. (1) The header states `ap_image_pixel_size` with so few digits that it contradicts the stored field width (`0.9 nm` for 0.918 nm): the fourth value is taken if it rounds to the one written and agrees with the field width and height. `calibration_check` is `ok`, and `calibration_basis` says which value was used. (2) The header has no names at all: the size is taken with `calibration_check` = `not_checked`. In both cases `pixel_size_source_key` is `_unnamed_03`.
+
+The thickness of the scale bar is 1.2 % of the shorter side of the picture; it was 1.2 % of the rows. The label of a picture more than twice as wide as high is larger. Pictures that are wider than high, and not more than twice, look as before.
+
+**What to do.** Where a picture gets `not_checked`, compare the scale bar with the one in the picture.
+
+### 198. vEmProc: more files and a second pixel size in `mrc`, controls that only chance decides
+
+**What changed.** `mrc` reads `.rec`, `.st`, `.ali` and `.preali` files that have the stamp of an MRC file or of IMOD. Others with these endings are listed in `mrc_skipped_not_mrc.csv`. The new last column `second_pixel_size_nm` of `mrc_headers.csv` holds the pixel size from an extended header of the type FEI1 or FEI2. Where it differs from the voxel size by more than 1 %, `voxel_size_note` says so and a `WARNING` names the file. The exit code and the voxel size stay.
+
+`session-read`: a layout control fails when the exchanged order of x and y fits better by more than chance: a neighbour correlation that is higher by more than 0.02 and is above four standard errors of plain noise; for regions and labels, a value that is larger by more than a tenth and is above 5 % of the standard deviation of the image. Up to 1.4.2 any larger value was a failure.
+
+**What to do.** Read the `WARNING` lines of `mrc`, and compare a volume that is named with the settings of the microscope. A session that failed by chance passes now; the rows `not decisive` of the validation table give both numbers.
+
+### 199. vEmProc: images of 16 bits and floats, and large label images
+
+**What changed.** Images with unsigned 16-bit or 32-bit float voxels are read; up to 1.4.2 only 8-bit images were. The voxels are given and exported as they are stored. Dragonfly keeps a slope and an offset beside them (`ValueSlope`, `ValueOffset`); they are not applied, and `export_manifest.csv` holds them with the type in the new columns `dragonfly_data_type`, `value_slope` and `value_offset`.
+
+A label image (multi-ROI) with labelled voxels from number 2^31 on (2048 x 2048 from slice 513 on) is read. Up to 1.4.2 the step stopped or left it out with an error. The number of voxels must equal the number that Dragonfly stored, as before. Label images below this limit are read as before.
+
+**What to do.** Run `session-read`, `morpho`, `mesh` and `traced` again for sessions that ended with exit code 1 for one of these reasons. For grey values in the unit of the original image, compute value x slope + offset; whether Dragonfly's own export does so is compared by `export-compare`.
+
+### 200. Whole files from the export macro
+
+**What changed.** `macros/emproc/dragonfly_export_session.py` writes each TIFF and its table as `<name>.part` first and renames the file when it is whole. Up to 1.4.2 a file that was cut short stayed under its final name, and the next run left it as it was. The new way was tested outside Dragonfly, with stand-ins for its objects.
+
+SEmProc: `summary.md` names a step whose last run did not finish.
+
+**What to do.** Use the new copy of the macro. Delete a `.part` file that stays after Dragonfly was closed in the middle of an export.
+
+### 201. vEmProc: sessions of Dragonfly 2021 and 2022
+
+**What changed.** Files that begin with `ORSZ` or `ORSD` are read by every step. Up to 1.4.2 they were refused with one line. Their index gives the place of each part of the file, and `session-read` checks that the places and the parts belong together, beside all other checks. The format is described in `docs/emproc/vem/SESSION_FORMAT.md`. It was worked out from public files. For one scan that is public both as an `ORSD` session and as the `CAIFZ` session that a later Dragonfly made of it, all 15 common objects are identical.
+
+**What to do.** Run `session-read` on such a file first and read its checks.
+
+### 202. vEmProc `session-read`: TIFFs of an earlier export are moved aside
+
+**What changed.** A run with `export_titles` moves the TIFFs in `export_<tag>/` that it did not write to `_superseded/` in that folder (known issue 329). Nothing is deleted. A run without `export_titles` leaves the folder as it is and says that it is of an earlier run.
+
+**What you see.** `WARNING: 2 TIFF(s) in ... are of an earlier run and were not made again`. A TIFF that is open in another program cannot be moved: `FAILED`, exit code 1.
+
+**What to do.** In a folder of an earlier version, use only the TIFFs that `export_manifest.csv` lists with the status `exported`.
+
+### 203. vEmProc: stored volumes of the labels are compared
+
+**What changed.** Some sessions store a volume for each label of a label image, measured in Dragonfly. `session-read` (all label images) and `morpho` (the one it measures) compare it with the number of decoded voxels times the voxel volume. In a public session all 9,297 labels were equal.
+
+**What you see.** A row `volumes of its labels as the session stores them` in `reader_validation_<tag>.csv`, and one in `morphometrics_comparison.csv`. When all volumes differ by one factor, the row fails, exit code 1: the voxel size was another one when the labels were measured, or it is read wrongly. When single labels differ, a `WARNING` gives their number.
+
+**What to do.** After a failure, find out which voxel size is right before you use any length, area or volume of the session. If the scale of the image was corrected after the measurement, measure again in Dragonfly, or set `session_read.controls: report`.
+
+### 250. vEmProc: objects of one grid with different voxel sizes are named
+
+**What changed.** `session-index`, `session-read`, `morpho` and `mesh` name the images, regions and label images that have the same number of columns, rows and slices but voxel sizes that differ by more than 0.1 % (known issue 370). The table of checks of `session-read` has a row for each such grid.
+
+**What you see.** `WARNING: objects of 543 x 518 x 59 voxels have 2 different voxel sizes`, with the sizes and titles. No number and no exit code changes.
+
+**What to do.** If the objects show the same volume, find out which size is right. All lengths, areas and volumes follow the size of the object that was measured; correct the wrong one in Dragonfly, save the session and run the steps again. Two different images that happen to have the same number of voxels need nothing.
+
+### 251. vEmProc: 8-bit volumes with a minimum below 0 are read as signed
+
+**What changed.** An MRC volume of mode 0 without the stamp of IMOD is read as signed when its header gives a minimum from -128 to -1 and a mean and a maximum that fit to it (known issue 371). Statistics can be left over from another volume, so three slices are read: if a voxel lies outside the range that the header gives, or if the header gives only the range of the type (-128, 127, mean 0), the volume is read as unsigned, as before, and a `WARNING` names it. The library `mrcfile` writes such files.
+
+**What you see.** `voxel_mode` in `mrc_headers.csv` reads `8-bit, signed (the header gives a minimum below 0)`. The noise and grey values that `truez` measures in such a volume change.
+
+**What to do.** Run `truez` again if its volume is one of these. Volumes from FIB-SEM programs, which hold unsigned bytes, are read as before.
+
+### 252. SEmProc: micrographs taken with tilt correction are named
+
+**What changed.** `micrographs.csv` has the columns `tilt_correction` and `tilt_correction_deg` at its end (Zeiss). When the correction was on and changes the scale in Y by more than 0.5 %, `catalog` prints a `WARNING`, `errors.csv` has a warning for the micrograph, and the methods text says so (known issue 372). The exit code stays 0. Pixel sizes, pictures and scale bars do not change; a scale bar lies along X, where the size holds.
+
+**What you see.** The methods text no longer adds "unless the microscope corrected the tilt" when the headers say that it did not. Headers written with a German user interface no longer leave `mixing` empty.
+
+**What to do.** Check lengths, areas and shapes that you measured in the named micrographs. Along a surface tilted by the angle of the correction they are right. Across the beam, multiply lengths in Y by the factor in `errors.csv`.
+
+### 253. vEmProc: sessions with very many labels, and with regions only
+
+**What changed.** Label numbers above 32767 are read (known issue 373), and `morpho` finds the boxes of all labels in one pass over the image. It took about 1 s for each label of a large image before. The key `morpho.multiroi_title` can be left out: then only the regions of `class_roi_titles` and `object_roi_prefixes` are measured (known issue 374).
+
+**What you see.** `session-read` exports such an image, as 16-bit TIFF up to label 65535 and as 32-bit TIFF above. All numbers of other images are the same as before.
+
+**What to do.** Nothing. Dragonfly images with labels above 32767 need about 8 bytes of memory per voxel while they are read, others 3.
+
+### 254. vEmProc: tables list what was not compared
+
+**What changed.** What a step did not check has a row in its table (known issue 375). `reader_vs_export_*.csv` has the result `not in the export (not compared)` for each object of the session without an exported file. `noise_regimes.csv` has a row with the first four columns for each piece shorter than 15 slices.
+
+**What you see.** More rows in these tables, and a `WARNING` of `export-compare` when it did not compare all objects. The exit codes are the same as before.
+
+**What to do.** A script that takes every row of these tables as a comparison has to look at the column `result`, or skip rows without `spearman_rho`.
+
+### 255. vEmProc: an intensity scale of an image is named
+
+**What changed.** Dragonfly can keep a slope and an offset for the values of an image. ImProc reads and exports the stored values, as before. `session-read` now prints a `WARNING` for such an image and adds a row to `reader_validation_*.csv` (known issue 376).
+
+**What you see.** Nothing for images with slope 1 and offset 0, which are nearly all. The voxels, tables and exit codes are the same as before.
+
+**What to do.** Before you use grey values in physical units, compare them with the program that made the image. Slope and offset are in `export_manifest.csv`.
+
+### 256. vEmProc `truez`: slices with clipped pixels are named
+
+**What changed.** Pixels at 254 or 255, where microscopes clip white, hold no noise, and the noise of a slice with many of them comes out too low. The step names slices with more than 1 % of them in a `WARNING` (known issue 377).
+
+**What you see.** `noise_vs_blend.csv` has a last column `fraction_at_254_255`. The noise values and the exit codes are the same as before.
+
+**What to do.** Do not compare the noise of the named slices with that of others.
+
+### 257. SEmProc `analyse`: clipping at other values than 0 and 255
+
+**What changed.** Microscopes do not always clip at 0 and 255 (known issue 378). `image_quality.csv` has six new last columns: `white_level`, the grey value at which bright pixels are clipped, `white_count` and `white_fraction`, and the same three for black. They are empty and 0 where no such value is found, which is no proof that nothing is clipped: of made-up pictures with 1 % of clipped pixels, nine in ten are recognized. `noise_sigma` leaves out the pixels at these values, as it always left out those at 0 and 255.
+
+**What you see.** `noise_sigma` is another one for some pictures that are clipped at another value than 0 or 255: 18 of 445 public pictures, by up to 16 %, and in one by a factor of 3.2. It was too low where whole areas are clipped, and too high where their edges were counted as noise. All other values are the same as before.
+
+**What to do.** Use `white_fraction` in place of `saturated_fraction` to see how much of a picture is clipped. Run `analyse` again before you compare the noise of new pictures with that of earlier ones.
+
+### 258. vEmProc `traced`: calls that nothing could test are named
+
+**What changed.** Where no object of the session has direct evidence, the calls of the slice-shape detector cannot be tested. The step says so in a `WARNING` (known issue 379). It also paints each object into a box of its own, which takes much less time and memory.
+
+**What you see.** The tables and exit codes are the same as before.
+
+**What to do.** Use such calls only for objects that you know to be traced on slices along z.
+
+### 259. SEmProc: the scale in a Zeiss picture can contradict the pixel size
+**What changed.** SmartSEM draws a line with a stroke at each end into the information bar. `catalog` measures it and compares it as in entry
+195: its length must be near 1, 2, 3, 4 or 5 times a power of ten (within 1.5 pixels for each 1,024 columns, at least 1.5). Up to 1.4.1 only
+the header was compared with itself, so a picture that was cut and enlarged back to its first raster got `ok` and a wrong scale bar.
+
+**What you see.** `drawn_scale_px`, `drawn_scale_um` and `drawn_scale_check` for Zeiss pictures. A contradiction gives `scale_mismatch`,
+`refused_drawn_scale`, no pixel size and exit code 1. A picture that was already refused, because its header and its columns disagree
+(`refused_mismatch`), stays refused; a warning says whether the scale in the picture speaks for the pixel size of the header. In 298 public
+Zeiss pictures (258 with an information bar that was found) the line was found in 253, and all 253 agree; no pixel size changed. Of 250 copies that
+were enlarged on purpose, 210 were refused, 11 passed because the new length was near another round length, and in 29 the line was not found.
+In another trial, with 255 copies, it was not found in 144. So an empty `drawn_scale_check` is no confirmation; `catalog` prints in how many pictures the scale was compared.
+
+**What to do.** Look at a refused picture and take the one that the microscope saved. If you know that the pixel size is right, choose it for
+that file (`catalog.on_calibration_mismatch_of`). An agreement is no proof: see entry 195. A picture without an information bar is not measured.
+
+### 260. vEmProc `mrc`: two more voxel sizes that may be no sizes are named
+**What changed.** Two kinds of header were listed without a word. (1) A grid sampling of 1 on every axis with several sections: some microscope
+programs write tilt series in this way, and then the Z value is no distance. (2) X and Y that differ by more than 0.1 %.
+
+**What you see.** A text in `voxel_size_note` of `mrc_headers.csv` and a `WARNING`. Of 429 public files, six tilt series get the first text, two of them with the ending
+`.mrc`, which nothing had named before; one file with a damaged header gets the second one. Sizes and exit codes do not change.
+
+**What to do.** Look up what the file holds, and check the two values against the settings of the microscope.
+
+### 261. vEmProc: an index that is no text is named
+**What changed.** Dragonfly writes the index of a session as UTF-8 text. Bytes that are no such text were replaced by the sign U+FFFD in titles and identifiers,
+without a word. They are named now, because they are a sign of a damaged copy.
+
+**What you see.** A `WARNING` from `session-index`, `session-read`, `traced`, `morpho`, `mesh` and `export-compare`, and the row "the index is whole text" in `reader_validation_<tag>.csv`.
+None of 22 public files gets it.
+
+**What to do.** Compare the SHA-256 of the file with that of the original. Do this with every copy: the file format has no checksum, so most damage of single
+bytes cannot be seen by any reader ([SESSION_FORMAT.md](emproc/vem/SESSION_FORMAT.md), section 2).
+
+### 262. vEmProc `session-read`: the label of every run is compared with a second record
+**What changed.** Dragonfly keeps the runs of each label of a label image a second time, as lists. `session-read` compares them with the runs that it decodes. Before, the
+file confirmed the number of labelled voxels only, so a run with a wrong label number passed.
+
+**What you see.** The hard check "labels of the runs against the list of runs of each label" in `reader_validation_<tag>.csv`, or the same row as "not applicable" with the
+label images that have no such lists. When the two differ, the step ends with exit code 1. In 53 label images of 11 public files all 27,357,489 runs agree.
+
+**What to do.** After a failure, compare the SHA-256 of the file with that of the original, and open and save the session in Dragonfly again if they are equal.
+
+### 263. vEmProc `traced`: thick pieces with gaps between them are no annotated slices
+**What changed.** A label image that fills less than `sparse_below` of its slices was called "direct: sparse whole-slice labels", with every slice `traced = yes`. That is right for single slices
+that a person labelled, and wrong for a shape with gaps, such as the two halves of a paired organ. The same rule was used for the state of an object before its last edit. Now the
+slices must stand alone: pieces of at most 2 slices on average.
+
+**What you see.** Such label images are no longer in `traced_slices.csv`; the screen and `traced_slices_detector_validation.csv` name them, and the objects whose earlier state is no evidence any more. An object whose undo buffer is such a
+shape gets the calls of the slice-shape detector (`inferred`) if `object_roi_prefixes` names it, and no rows otherwise. In a public session, one label image with 132 slices in 6 pieces was called annotated by hand.
+
+**What to do.** Run `traced` again, and do not use rows with "direct: sparse whole-slice labels" of earlier runs as ground truth before you have looked at the object.
+
+### 264. SEmProc: exact histogram values, and SmartSEM pictures with another ending are named
+**What changed.** The values in `<id>__hist.csv` of a picture of 64-bit floats have all their digits (10 before, so that different values could look the same). A SmartSEM TIFF
+with an ending such as `.dat` was listed as `other` without a word; a warning in `catalog/errors.csv` names it now.
+
+**What you see.** Longer numbers for such pictures only. Pictures of whole numbers and of 32-bit floats do not change.
+
+**What to do.** Read a copy of a named picture with the ending `.tif`.
+
+### 265. SEmProc and vEmProc: placeholders in names, and the hash of the settings
+**What changed.** A `<placeholder>` that was left as a name in a mapping (`morpho.compare_roi_to_label`, `catalog.on_calibration_mismatch_of`) is refused before anything starts. In the
+manifests of SEmProc, `settings_sha256` holds the default values, as PROVENANCE.md says: a default value that is written out does not change it any more.
+
+**What you see.** Exit code 2 and the name of the key. The first run of SEmProc after the change has another `settings_sha256` than the run before it.
+
+**What to do.** Nothing, or fill in the names.
+
+### 266. vEmProc `session-read`: named labels without voxels have a row
+**What changed.** A label that has a name in the session but no voxel was in no row of `session_objects_<tag>.csv`, so that a class that nobody had painted could not be told from
+a class that does not exist. It has a row with 0 runs and 0 voxels now, as `morpho` lists it.
+
+**What you see.** More rows for such labels; `z_first` and `z_last` are empty. The other rows do not change.
+
+**What to do.** Leave out rows with 0 voxels where a script expects only painted labels.
+
+### 267. vEmProc `inventory` and `versions`: one file is one copy, however many paths lead to it
+**What changed.** With roots that lie inside each other, or with links to files, the same file was found more than once and each path was counted as a copy: `copies` and
+`copies_outside_backup` in `session_history.csv`, `copies_same_name_size` in `inventory.csv` and the lines `ALL ROOTS` of the summary. A session that exists once could be listed with three
+copies. The steps compare the identity of the files now.
+
+**What you see.** Lower numbers in such cases, and a WARNING that names their reason; `inventory.csv` still has a row for each path. A WARNING, too, when the text of `backup_marker` is in the
+path of no session file, and when a drive gives files no number, so that two paths may be one file. Without nested roots and links nothing changes.
+
+**What to do.** If you deleted copies, or plan to, because of these tables: run the steps again first. A copy is the same name and size; compare a checksum before you delete anything.
+
+### 268. SEmProc `catalog`: a file that two sources hold, or that a link leads to, is no duplicate
+**What changed.** With `sources` that lie inside each other the same file was read twice and listed as a duplicate of itself; so was a link to a file. A file is listed once now, under the
+first source that holds it. A link keeps its row in `files.csv`, with the role `same_file`, and is not named in `duplicate_of`.
+
+**What you see.** Fewer rows in `files.csv` and `duplicates.csv` in such cases, and a line on the screen. The converted pictures do not change.
+
+**What to do.** Do not delete files because an earlier `duplicates.csv` calls them duplicates before you have looked at both paths.
+
+### 269. vEmProc `versions`: two versions with one name and one size have two rows
+**What changed.** Files with the same name and the same number of bytes were counted as copies of one version. Two different saves can have the same size, and a copy that was stopped can have
+its full size with zeros at its end. The step compares the start, the object index, which holds the time of saving, and the end of such files now (64 KiB each).
+
+**What you see.** Nothing in most cases. Where such files differ, a row for each version and a WARNING. A file that cannot be read has a row of its own, too.
+
+**What to do.** The middle of the files is not read: compare a checksum of the whole files before you delete one.
+
+### 280. SEmProc and vEmProc: a second run into the same work_dir is refused
+**What changed.** Two runs into one `work_dir` at the same time mixed their tables and pictures, also when they had different sources, and the second one could end with exit code 0. The
+second run ends with exit code 2 now, before it writes anything. In vEmProc this holds for each step and tag: other steps, and sessions with other tags, still run side by side.
+
+**What you see.** "another run is writing to ... at this moment". While a run works there is a file `_unfinished/run.lock` (vEmProc: `<step>/_unfinished/<step>.lock`); it goes at the end. A
+run that was killed leaves the file but blocks nobody. A drive without locks gives a NOTE, and the run goes on without this protection.
+
+**What to do.** Wait until the first run has ended, or give each run a `work_dir` of its own. If two runs may have overlapped in the past, run once more.
+
+### 281. vEmProc: tables of two saves of one session are named
+**What changed.** Each step reads the session file itself. When the session was saved again and only one step was run after that, the tables of the other steps stayed beside the new ones and
+described the earlier state, and nothing said so. When Dragonfly saved the session while a run read it, the steps of one run could describe two states.
+
+**What you see.** In the first case a WARNING that names the steps to run again. In the second case FAILED and exit code 1.
+
+**What to do.** Run the named steps again before you compare or join their tables.
+
+### 282. SEmProc: pictures with the former pixel size are named at once
+**What changed.** When `catalog` was run alone after a change of a setting or of a source, the OME-TIFFs and pictures of the run before stayed under their names with the former pixel size.
+The step `report` refuses that, but nothing said so until it was run. Every run without `report` makes the same comparison at its end now.
+
+**What you see.** A WARNING with the number of such files and the two pixel sizes of the first. The exit code does not change.
+
+**What to do.** Run all steps again.
+
+### 283. SEmProc: very large pictures need much less memory
+**What changed.** `analyse` needed 42 bytes for each pixel of a picture, `catalog` 17 and `render` 11. SmartSEM can store pictures of 32,768 x 24,576 pixels; one of them needed 34 GB, so the
+step or the whole program ended for want of memory on most computers. Pictures of 8 and 16 bits are read in bands now: about 2 to 4 bytes for each pixel. A run of all steps on such
+a picture took 4 GB and a minute and a half, most of the memory in `convert`, which reads each file back with two programs.
+
+**What you see.** The same numbers and the same pictures (compared on 274 public and made-up pictures; the largest difference is 4 in the sixteenth digit, which no table shows), and a
+faster `analyse`. Pictures of 32-bit numbers and of floats need as much memory as before.
+
+**What to do.** Nothing. Run large pictures again that failed.
+
+### 284. SEmProc `analyse`: no stripes in a constant picture
+**What changed.** The stripe index is meant to be 0 when all rows have the same mean. Rounding in the fit of the line left a rest, whose spectrum was then measured: of 254 pictures of one grey
+value (64 x 128 pixels) 230 had an index, up to 0.27, and a period of the stripes.
+
+**What you see.** 0, and no period, for a picture whose row means are constant or lie on a straight line. All other values stay. The documents now also say what the measures do not tell: noise
+without stripes has a stripe index of about 0.8, noise adds to the sharpness, and `noise_sigma` is too low where many pixels are clipped.
+
+**What to do.** Nothing for ordinary pictures. Compare `stripe_index` and the two sharpness values only between pictures of like content and like noise.
+
+### 285. vEmProc `morpho`: objects at the border and small objects are named
+**What changed.** An object that the border of the image cuts had a row like any other, so a mean volume took parts of objects for whole ones. And the documents said that the surface area is too
+large for smooth objects; for small ones it is too small: 22 % for a sphere with a radius of 1 voxel, against 9 % too much for one of 10 voxels or more.
+
+**What you see.** A new column `touches_border` in `morphometrics.csv`, and a `WARNING` with the number of such objects and with that of objects of fewer than 113 voxels. The numbers do not change.
+
+**What to do.** Decide what to do with objects at the border before you average, and say so. Do not compare areas, or shapes made from them, between objects of very different size in voxels: the
+table is in [`emproc/vem/WORKFLOW.md`](emproc/vem/WORKFLOW.md), under "Limits".
+
+### 286. vEmProc `mesh` and `truez`: more digits, and the ratio that is expected
+**What changed.** `mesh` wrote the area of a surface with 3 decimals and volumes with 6, whatever the size: 0.006 um2 for a vesicle of 40 nm that has 0.00565. In `truez` only 0.707, the value for two
+equal halves, was named beside `ratio_half_to_pure`; the group near one half gives about 0.75 when the prediction holds.
+
+**What you see.** Nine digits in `mesh_vs_voxels.csv`, and a column `ratio_predicted` in `noise_regimes.csv`. The verdicts do not change: they always used the full values.
+
+**What to do.** Run `mesh` again when you use the area or volume of a very small object from its table.
+
+### 287. SEmProc: averaging and time per pixel of Zeiss pictures
+**What changed.** The methods text gave the "dwell time", the line count and the frame count of a SmartSEM header side by side, for example "dwell time 100 ns; line averaging 7; frame averaging 27;
+noise-reduction mode Line Int. Done". Only the count of the mode took effect, here 7 lines, and the dwell time of the header is 50 or 100 ns at every scan speed: the line time allows 22.8 µs for each pixel.
+312 public headers show both ([`emproc/sem/WORKFLOW.md`](emproc/sem/WORKFLOW.md), section 1).
+
+**What you see.** "time per pixel at most 22.75 µs (calculated from the stored line or cycle time); line averaging of 7 (mode Line Int. Done)". Two new columns in `micrographs.csv` and `acquisition_table.csv`: `averaging_applied` and
+`pixel_time_us`. The columns `dwell_time_ns`, `line_averaging` and `frame_averaging` hold the stored values as before.
+
+**What to do.** If you used the methods text of an earlier version for Zeiss pictures, run `catalog` and `report` again and correct the dwell time and the averaging in your text.
+
+### 288. SEmProc: a probe current of 200 nA is left blank
+**What changed.** The headers of some instruments hold `I Probe = 200.0 nA` in every picture: 110 of 312 public headers, 10 of 25 instruments, at 1 to 20 kV and with every aperture. The data sheets of SUPRA and
+ULTRA name 20 or 100 nA as the largest probe current, so it cannot be a measured value; why it is written is not known. It was taken for a
+measured current, about a thousand times the usual one, and stood in the methods text.
+
+**What you see.** `probe_current_a` is blank for such a picture, with the reason `placeholder:ap_iprobe` in `missing_fields.csv`; the methods text says "not recorded". The stored text stays in
+`metadata_long.csv`.
+
+**What to do.** Remove "200 nA" from a methods text of an earlier version, unless you measured this current.
+
+### 289. SEmProc: 0 kV and a scan rotation that is off are left blank
+**What changed.** SmartSEM stores the state of the microscope at the moment of saving. A picture that was saved after the high voltage had been switched off got an accelerating voltage of 0 kV, also in
+the range of the methods text ("0–10 kV"). And the angle of the scan rotation stays in the header when the rotation is off: 23 of 312 public headers, with angles up to 359 degrees.
+Hitachi tabletop microscopes without a motor stage write 0 for X and Y of the stage, and one microscope a probe current of 0 pA; both were taken for values.
+
+**What you see.** They are blank, with the reason `beam_off:ap_actualkv` or `not_applicable:dp_scan_rot` in `missing_fields.csv`; so are the Hitachi values, with `placeholder:<key>`. The stored values stay in `metadata_long.csv`.
+
+**What to do.** Look at `scan_rotation_deg` of an earlier run before you use it to compare directions in pictures: it holds only where `dp_scan_rot` is on.
+
+### 290. SEmProc: a Hitachi stage tilt is named
+**What changed.** Hitachi sidecars store the stage tilt without a unit, so `stage_tilt_deg` is blank, and the methods text did not say that a sample was tilted: 71 of 283 public pictures were, by up to 45.
+Lengths along a tilted surface are longer than they measure in such a picture, up to 1.4 times at 45 degrees.
+
+**What you see.** A sentence in the methods text with the stored tilt and the words "without a unit (degrees are likely)", and the number in the new column `stage_tilt_stored`.
+`stage_tilt_deg` stays blank.
+
+**What to do.** Check in earlier results whether a Hitachi sample was tilted (`StagePositionT` in `metadata_long.csv`) before you quote lengths along its surface.
+
+### 291. SEmProc: the landing energy with tandem deceleration
+**What changed.** The landing energy of a Zeiss picture was read only where the switch "Beam deceleration" was on. Newer headers have a second switch, for tandem deceleration; with that one, the
+accelerating voltage stood alone in the methods text although the electrons met the sample with less energy.
+
+**What you see.** `landing_energy_kv` also where the second switch is on. No public picture with a deceleration was found, so this was tested on made-up
+headers only; in 273 public headers without one the two values are equal, and nothing changes.
+
+**What to do.** If you use tandem deceleration, run `catalog` and `report` again and compare the landing energy with the information bar of a picture.
+
 # From 1.4.2 to the version after it
 
 Both environments change, LmProc reads vendor files with a newer Bio-Formats, and `convert` decodes the Zeiss and Olympus formats a
@@ -23,6 +475,11 @@ second time (entry 63). **Make new environments, and in the LmProc
 environment run `python -m lmproc.tools.get_bioformats` once** (entries 58 and 59). No setting was added, removed or renamed, so a
 configuration file of 1.4.2 is accepted as it is. An archive of an earlier version is continued: what is done and unchanged is not
 converted again.
+
+**Pictures of an existing archive change where a channel is named after an Alexa Fluor dye in its short form (AF405, AF488, AF555, AF647 and so on):** such a channel was
+grey and missing from the merged pictures. It has the colour of the dye now and is in them (entry 182). The earlier pictures go to
+`png/_superseded/`. Some statistics change when `analyse` is run again: the per-pixel phasor and the amplitude rows of FLIM images (entries 303 and 304), and the share of
+bright pixels in averaged documents (entry 305). An analysis that is done is not made again by itself.
 
 | # | Arm | Change | Exit code | Output names | Result |
 |---|---|---|---|---|---|
@@ -45,12 +502,82 @@ converted again.
 | 179 | LmProc `render` | [A black picture of pixels that are not 0 is named](#179-a-black-picture-of-pixels-that-are-not-0-is-named) | unchanged |  | pictures unchanged; a new column in `display_ranges.csv` when there is such a channel |
 | 180 | LmProc `render`, `analyse`, `report` | [An image whose source file was replaced by an incomplete one is named](#180-an-image-whose-source-file-was-replaced-by-an-incomplete-one-is-named) | unchanged |  | unchanged |
 | 181 | LmProc QC | [Treatments, organisms and sessions that are numbers stay as they are written](#181-treatments-organisms-and-sessions-that-are-numbers-stay-as-they-are-written) | unchanged | names made of such a label keep its leading zeros | other groups when two labels differ only in leading zeros |
-| 182 | LmProc `catalog`, `render`, `analyse` | [Channels named AF488, AF594 and so on have a colour and are in the merges](#182-channels-named-af488-af594-and-so-on-have-a-colour-and-are-in-the-merges) | unchanged | new PNGs `merge_...` and one in colour for such channels | pixel values, sizes and tables unchanged |
+| 182 | LmProc `catalog`, `render`, `analyse` | [Channels named AF488, AF594 and so on have a colour and are in the merges](#182-channels-named-af488-af594-and-so-on-have-a-colour-and-are-in-the-merges) | unchanged | new PNGs `merge_...` and one in colour for such channels | **merged pictures change under the same names**; `role` and `colour` in the tables; pixel values and sizes unchanged |
 | 183 | LmProc `catalog`, `convert` | [A later file of a divided .CZI recording is refused on Linux, too](#183-a-later-file-of-a-divided-czi-recording-is-refused-on-linux-too) | 0 → 1 for such files | no image of the later files any more | the image of the first file is unchanged |
 | 184 | LmProc `catalog`, `convert` | [A damaged file of a divided .czi recording is found with any numbers in the names](#184-a-damaged-file-of-a-divided-czi-recording-is-found-with-any-numbers-in-the-names) | 0 → 1 for such files | unchanged | no image of such a recording |
 | 185 | LmProc `convert` | [One worker process converts the files when a .czi holds JPEG XR pixels](#185-one-worker-process-converts-the-files-when-a-czi-holds-jpeg-xr-pixels) | a crash of Java → 1 | unchanged | unchanged |
 | 230 | LmProc QC `review-sheets` | [An image that is not the measured one is an error](#230-an-image-that-is-not-the-measured-one-is-an-error) | 0 → 1 for such an image |  | another `status` in `render_log.csv` |
 | 231 | LmProc `catalog`, `convert` | [A divided .czi with two spaces before the number is refused](#231-a-divided-czi-with-two-spaces-before-the-number-is-refused) | 0 → 1 for such a file |  | such a file has no output; an earlier one is named and stays |
+| 247 | `lmproc.qc flim-flags` | [The reason names reference groups that disagree](#247-the-reason-names-reference-groups-that-disagree) | | | another text under `status` in `flim_shift_vs_baseline.csv` |
+| 232 | LmProc `verify` | [The table names the blocks that an .ims does not hold](#232-the-table-names-the-blocks-that-an-ims-does-not-hold) | unchanged |  | one more row in `<name>.verify.csv` for such a file |
+| 233 | LmProc `catalog` | [Copies with the same pixel files and another pixel size are named](#233-copies-with-the-same-pixel-files-and-another-pixel-size-are-named) | unchanged |  | a new `WARNING`, and its text in `reason` |
+| 234 | LmProc `render` | [The display range of signed colour pictures](#234-the-display-range-of-signed-colour-pictures) | unchanged |  | such a picture is twice as bright |
+| 235 | LmProc `convert`, `render`, `report` | [Odd pixel sizes are named](#235-odd-pixel-sizes-are-named) | unchanged |  | a new `WARNING`, and its text in `pixel_size_x_note` and in the PNG text |
+| 236 | LmProc `convert` | [Colour snapshots of some widths are not refused any more](#236-colour-snapshots-of-some-widths-are-not-refused-any-more) | 1 → 0 for such a file |  | an image that was missing |
+| 237 | LmProc `analyse`, `qa_full_run` | [Files that are gone are named by the check after a run](#237-files-that-are-gone-are-named-by-the-check-after-a-run) | 0 → 1 for `qa_full_run` when a file is gone, or a source file was cut short |  | `files_beside` in `<base>__analysis.json`; new keys in `qa_summary.json` |
+| 238 | LmProc `catalog` | [File names that are not UTF-8 text](#238-file-names-that-are-not-utf-8-text) | stays 1, but the other images are converted |  | rows in `access_denied.csv` and `excluded_paths.csv` |
+| 241 | LmProc `analyse` | [A new PTU export is noticed](#241-a-new-ptu-export-is-noticed) | unchanged |  | new lifetimes for an image whose export changed; `ptu_export` in `<base>__flim_summary.json` |
+| 239 | `lmproc.qc flim-flags` | [The spread of the phasor follows the maps of LAS X](#239-the-spread-of-the-phasor-follows-the-maps-of-las-x) | unchanged |  | `ph_px_...` columns where LAS X made the maps again |
+| 240 | `lmproc.qc avg-build`, `avg-summary` | [No averaged document from pictures and numbers of two images](#240-no-averaged-document-from-pictures-and-numbers-of-two-images) | 0 → 1 when a step before was left out |  | no document is written then; the earlier one stays |
+| 242 | LmProc `convert` | [A divided `.czi` without a middle file is refused from its first file too](#242-a-divided-czi-without-a-middle-file-is-refused-from-its-first-file-too) | 0 → 1 when only the first file was converted; else unchanged |  | no image of the first file when a middle file is missing |
+| 243 | LmProc `convert` | [Stacks of a `.lif` with filled-up rows are compared](#243-stacks-of-a-lif-with-filled-up-rows-are-compared) | 0 → 1 when a file holds such a stack |  | no image of such a stack; before, one with wrong pixels |
+| 244 | LmProc `convert` | [A `.czi` or `.lsm` that lost bytes among its pixels is refused](#244-a-czi-or-lsm-that-lost-bytes-among-its-pixels-is-refused) | unchanged |  | none, from 1.4.2: the same as entry 210 |
+| 245 | LmProc `render` | [Merged pictures with other channels than before are named](#245-merged-pictures-with-other-channels-than-before-are-named) | unchanged |  | one more line in `run.log` |
+| 246 | LmProc `convert`, `verify` | [The planes of a cellSens `.vsi` are decoded a second time](#246-the-planes-of-a-cellsens-vsi-are-decoded-a-second-time) | 1 for a `.vsi` whose planes differ |  | `second_decoder` of a `.vsi`: `identical` in place of `not compared` |
+| 248 | LmProc `analyse` | [A setting that does nothing is named: `z_mode: per_z`](#248-a-setting-that-does-nothing-is-named-z_mode-per_z) | unchanged |  | one more line in `run.log` |
+| 249 | LmProc `convert`, `verify` | [A compressed tile with a lost part is named](#249-a-compressed-tile-with-a-lost-part-is-named) | unchanged |  | `not compared` in place of `identical` for such an image, with the reason |
+| 300 | LmProc `catalog` | [Files that are found twice are no duplicates of themselves](#300-files-that-are-found-twice-are-no-duplicates-of-themselves) | unchanged |  | fewer rows in `duplicates.csv` and `catalog_files.csv`; `same-file-through-a-link` in `duplicate_relation` |
+| 301 | LmProc | [A second run with the same `work_dir` is refused](#301-a-second-run-with-the-same-work_dir-is-refused) | 2 for the second run |  | none |
+| 302 | `lmproc.tools.check_sources` | [A link that is not followed is named](#302-a-link-that-is-not-followed-is-named) | 0 → 1 when a folder holds such a link |  | none |
+| 303 | LmProc `analyse` (FLIM), `lmproc.qc flim-flags` | [The per-pixel phasor without the dark pixels](#303-the-per-pixel-phasor-without-the-dark-pixels) | unchanged |  | other per-pixel phasors for images with dark pixels; the same fits and flags |
+| 304 | LmProc `analyse` (FLIM) | [The amplitude rows of the LAS X maps are weighted by photons](#304-the-amplitude-rows-of-the-las-x-maps-are-weighted-by-photons) | unchanged |  | other values in the rows `FlimAmplitude` of `<base>__flim_lasx_mapstats.csv` |
+| 305 | `lmproc.qc avg-build` | [The share of bright pixels is counted at 10, 100 and 1000](#305-the-share-of-bright-pixels-is-counted-at-10-100-and-1000) | unchanged |  | other values in three rows of the table of each averaged document |
+| 306 | `lmproc.qc consolidate`, `avg-summary` | [References without recorded laser lines are named](#306-references-without-recorded-laser-lines-are-named) | unchanged |  | other words in `reference_excitation_match`; `mixed` in place of `all` or `none` in `refs_same_excitation` |
+| 307 | LmProc `analyse` | [An emission profile says when it is not known whether its channels can be compared](#307-an-emission-profile-says-when-it-is-not-known-whether-its-channels-can-be-compared) | unchanged |  | `directly_comparable` False in place of True when the file does not state the excitation, or neither gain nor exposure time |
+| 308 | `lmproc.qc flim-flags` | [Images with a fit window get their pulse-resolved fit](#308-images-with-a-fit-window-get-their-pulse-resolved-fit) | unchanged |  | a fit and a flag in place of `fit failed`, only with `flim.fit.fit_window_ns` |
+| 309 | LmProc `analyse` (FLIM) | [Fits whose amplitudes have no error, and better fits that are refused](#309-fits-whose-amplitudes-have-no-error-and-better-fits-that-are-refused) | unchanged |  | another selected model where the errors of the old one were empty; a new `WARNING` |
+| 310 | LmProc `catalog`, `convert`, `render`, `analyse` | [Images of a `.lif` with a letter such as ’ or β in their name have their own channels](#310-images-of-a-lif-with-a-letter-such-as--or-β-in-their-name-have-their-own-channels) | unchanged | PNGs of these images have the names and colours of the channels in place of `unnamed` or a dye of the setting | channel names, roles, colours, merges, spectral windows and lifetimes of these images; images that LAS X calculated are left out |
+| 311 | LmProc `convert`, `verify` | [TIFF files with the ending `.nd2` are compared by a second decoder](#311-tiff-files-with-the-ending-nd2-are-compared-by-a-second-decoder) | 1 when the second decoder finds other pixels |  | `identical` in place of `not compared` for such files |
+| 312 | LmProc | [Texts in the figures of `analyse` no longer cover each other](#312-texts-in-the-figures-of-analyse-no-longer-cover-each-other) |  |  | figures `intensity`, `spectral_windows`, `z_profile`, `t_profile` and `emission_profile` |
+| 313 | LmProc `analyse` | [Bands and laser lines that were not read are no longer called absent](#313-bands-and-laser-lines-that-were-not-read-are-no-longer-called-absent) |  |  | other texts in `spectral_windows`, `emission_profile` and `spectral_missing.csv` |
+| 314 | LmProc `convert`, `verify` | [Exposure times of `.nd2` images are those of the file](#314-exposure-times-of-nd2-images-are-those-of-the-file) | `verify`: 1 for an image of an earlier version with a wrong exposure time |  | other `Plane.ExposureTime` and `exposure_s` for `.nd2` images of laser scanners |
+| 315 | LmProc `report` | [The methods text and the counts of `report` say what is there](#315-the-methods-text-and-the-counts-of-report-say-what-is-there) |  |  | other sentences and counts in `METHODS_batch_conversion.md` and `summary.json`; a new last column in `metadata_corrections.csv` |
+| 316 | LmProc `convert` (`.lif`) | [A `.lif` image of which the file holds too few bytes is refused](#316-a-lif-image-of-which-the-file-holds-too-few-bytes-is-refused) | 1 instead of 0 for such a file |  | such an image has the status `FAILED_VERIFICATION` and no `.ome.tif` |
+| 317 | LmProc `catalog` | [A copy with other channels is named](#317-a-copy-with-other-channels-is-named) |  |  | a new `WARNING`; more text in `reason` of `duplicates.csv` and in `duplicate_check` |
+| 318 | LmProc `analyse` (FLIM) | [Photon exports that cannot be read, and decays without a valid model](#318-photon-exports-that-cannot-be-read-and-decays-without-a-valid-model) |  |  | new `WARNING`s; other words in the figure, the caption and `selection_reason` for a decay without a valid model; an export with one bin more than the laser period is read |
+| 319 | LmProc `catalog`, `report` | [Images filed under the name of another folder are in the table of dates](#319-images-filed-under-the-name-of-another-folder-are-in-the-table-of-dates) |  |  | new rows and the column `filed_under` in `folder_date_issues.csv` |
+| 340 | LmProc `catalog`, `report` | [A converted copy is known by its content](#340-a-converted-copy-is-known-by-its-content) |  |  | `converted_copy` is empty where only the name was equal; a new `WARNING` |
+| 341 | LmProc `analyse` | [The excitation lines of a `.czi` are those of the light](#341-the-excitation-lines-of-a-czi-are-those-of-the-light) |  |  | other excitation lines and values for `.czi`, or none; a new column `vendor_excitation_nm` |
+| 342 | LmProc `analyse` (FLIM) | [Standard errors of decays without background](#342-standard-errors-of-decays-without-background) |  |  | larger `_se` and `_se_sys` where the fitted background is near 0; some models that were refused are valid |
+| 343 | LmProc `analyse` (FLIM) | [The phasor with a fit window](#343-the-phasor-with-a-fit-window) |  |  | with `fit_window_ns` only: other phasors and apparent lifetimes |
+| 344 | LmProc `analyse` | [Empty saturation cells for decimal images](#344-empty-saturation-cells-for-decimal-images) |  |  | `saturated_n` and `saturated_fraction` empty in place of 0, only without a saturation value |
+| 345 | LmProc `catalog` | [The rule of a dye that the table does not know](#345-the-rule-of-a-dye-that-the-table-does-not-know) |  |  | other text in `rule` |
+| 346 | LmProc `get_bioformats` | [No Bio-Formats file inside the clone](#346-no-bio-formats-file-inside-the-clone) | 2 for `--to <folder in the clone>` |  |  |
+| 460 | `lmproc.qc consolidate`, `validate` | [A visual score of an unknown item is refused](#460-a-visual-score-of-an-unknown-item-is-refused) | 0 → 1 for such a score |  | no lost scores |
+| 461 | `lmproc.qc` | [Flags that are older than tables 03 and 04 are refused](#461-flags-that-are-older-than-tables-03-and-04-are-refused) | 0 → 1 when a cell that decides a flag has changed | new: `inputs_of_flags.csv` in `intensity/` and `flim/` | the same flags |
+| 462 | `lmproc.qc avg-build` | [The lifetime baseline of a document is that of the flags](#462-the-lifetime-baseline-of-a-document-is-that-of-the-flags) |  |  | other `baseline` rows where a reference is not assessable |
+| 463 | `lmproc.qc avg-build` | [Documents of an earlier name, and channels with nearly the same band](#463-documents-of-an-earlier-name-and-channels-with-nearly-the-same-band) |  |  | a new `NOTE`; more points in some emission profiles |
+| 464 | `lmproc.qc review-select` | [The second review round says how many references it has](#464-the-second-review-round-says-how-many-references-it-has) |  |  | a new line and a new `WARNING`; the same images |
+| 465 | `lmproc.qc` | [Counts and sentences of the quality control](#465-counts-and-sentences-of-the-quality-control) | `flim-flags`: 1 → 0 when one reference has no date |  | other counts and sentences |
+| 347 | LmProc `convert` | [An image without its stored projection is converted again](#347-an-image-without-its-stored-projection-is-converted-again) |  |  | none, if no file in `meta/` was deleted |
+| 348 | LmProc `analyse` | [Long lifetimes with few photons are fitted from a second start](#348-long-lifetimes-with-few-photons-are-fitted-from-a-second-start) |  |  | `<base>__flim_fits.csv` and what is made from it, only for decays whose first start was noise |
+| 380 | `lmproc.qc flim-flags` | [The detector, bin width and pulse rate of the file count](#380-the-detector-bin-width-and-pulse-rate-of-the-file-count) | 0 → 1 for another bin width or pulse rate |  | other values where a detector was off (574, 575) |
+| 381 | `lmproc.qc avg-thumbnails`, `avg-build`, `avg-summary` | [The averaged documents need the last flags](#381-the-averaged-documents-need-the-last-flags) | 0 → 1 when `consolidate` was left out |  | new table `inputs_of_consolidate.csv`; a stack below its background has no Z profile |
+| 382 | LmProc `report` | [The methods text says what was done](#382-the-methods-text-says-what-was-done) |  |  | other sentences in `METHODS_batch_conversion.md`; new keys in `summary.json` |
+| 383 | LmProc `catalog` | [Excluded folders in another spelling, and names that lose a sign](#383-excluded-folders-in-another-spelling-and-names-that-lose-a-sign) |  |  | folders that `exclude_paths` names in another spelling are left out now; new `WARNING`s |
+| 384 | LmProc on Windows | [`sessions.csv` that is open in another program is found before the run](#384-sessionscsv-that-is-open-in-another-program-is-found-before-the-run) | 1 → 2, before anything is read |  |  |
+| 390 | LmProc `convert` and `analyse` | [The light of `.oir`, `.lsm` and `.oib` images](#390-the-light-of-oir-lsm-and-oib-images) |  |  | wavelengths in the OME-XML of `.oir`, `.lsm`, `.oib` and `.oif` images; `<base>__spectral_windows.*` of `.oir` images; no pixel, picture or intensity |
+| 391 | LmProc | [Places of a mosaic without a tile are named](#391-places-of-a-mosaic-without-a-tile-are-named) |  |  | a WARNING and a column |
+| 392 | LmProc | [PTU exports of a repeated scan](#392-ptu-exports-of-a-repeated-scan) |  |  | **other lifetimes** |
+| 393 | LmProc | [No mean lifetimes from a LAS X fit that was not made](#393-no-mean-lifetimes-from-a-las-x-fit-that-was-not-made) |  |  | rows are gone |
+| 394 | LmProc | [No detection band for a wavelength scan](#394-no-detection-band-for-a-wavelength-scan) |  |  | a band is missing |
+| 395 | LmProc | [The times of `.lif` images](#395-the-times-of-lif-images) |  |  | metadata only |
+| 396 | LmProc | [Tables of the light of `.czi` and `.oir` are made again](#396-tables-of-the-light-of-czi-and-oir-are-made-again) |  |  | tables and figures are made again |
+| 397 | LmProc | [The objective of a `.vsi`](#397-the-objective-of-a-vsi) |  |  | metadata only |
+| 398 | LmProc | [A copy of a `.czi` takes the place of one that cannot be read](#398-a-copy-of-a-czi-takes-the-place-of-one-that-cannot-be-read) |  | new images | an image more |
+| 399 | LmProc `catalog` | [Pixel files that cannot be read are named](#399-pixel-files-that-cannot-be-read-are-named) | 1 for a path that is too long |  | messages |
+| 400 | LmProc | [No excitation line of a laser that was off (`.oif`, `.oib`)](#400-no-excitation-line-of-a-laser-that-was-off-oif-oib) | no | no | yes |
+| 401 | LmProc | [A PTU export must have as many channels as the acquisition has detectors](#401-a-ptu-export-must-have-as-many-channels-as-the-acquisition-has-detectors) | no | no | yes |
 
 ### 58. Python 3.12
 
@@ -329,7 +856,11 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 
 **What changed.** `AF` before the number of an Alexa Fluor dye, also as `AF 488`, `AF-488` or within `AF488-T1`, is read as the dye: 405 blue, 488 green, 546, 555, 568 and 594 red, 633, 647 and 660 magenta. Such a channel was drawn in grey only (known issue 286).
 
-**What to do.** Nothing for new images. For earlier ones, `--steps render` draws the missing pictures; no new conversion is needed. In the figures of `analyse`, the lines of such a channel in the profiles have its colour after `--steps analyse --force`.
+**Pictures that you have already used can change.** The next run with `render` draws `merge_noTL`, `merge_all` and the pairs of earlier images again, now with these channels, under the same file names. In a public file whose merge showed DAPI alone, it shows five more dyes. The earlier pictures go to `png/_superseded/`. One `WARNING render` names the images (entry 245).
+
+**What you see in the tables.** Such a channel has the role `FL` and a colour, instead of `UNKNOWN`, in `channel_table.csv` and `worked_up_images.csv`, and in `<base>__intensity_stats.csv` after `--steps analyse --force`. The conversion record keeps `UNKNOWN`. No pixel value, size or measured number changes.
+
+**What to do.** Compare the merged pictures that you have used with the new ones. No new conversion is needed. In the figures of `analyse`, the lines of such a channel in the profiles have its colour after `--steps analyse --force`.
 
 ### 183. A later file of a divided .CZI recording is refused on Linux, too
 
@@ -364,6 +895,526 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `Bio-Formats reads this file without Exp  (1).czi, another part of it, because of its name` in `run.log` and in `catalog_files.csv`, and exit code 1. For an image that is there already: a `WARNING` with its name.
 
 **What to do.** Give the files names with one space before the number and run `catalog` and `convert` again.
+### 247. The reason names reference groups that disagree
+
+**What changed.** One reason of `no matched baseline` was false and is corrected (known issue 363). No number and no flag changes.
+
+**What you see.** "the reference groups with other excitation configurations disagree with each other, or could not be tested" where it said
+"n < 3 usable acquisitions" of groups that have three or more.
+
+**What to do.** Nothing. A script that searches for `n < 3 usable acquisitions` finds fewer rows.
+
+### 232. The table names the blocks that an .ims does not hold
+
+**What changed.** The table has a row `not compared: ... block(s) of the ... are not in the source` when an `.ims` does not hold every block of the image (known issue 352). Entry 172 does the same for the other formats.
+
+**What you see.** The same exit code, the same first line and the same `WARNING`.
+
+**What to do.** Look at the image: these blocks are black.
+
+### 233. Copies with the same pixel files and another pixel size are named
+
+**What changed.** A `.vsi` or `.oif` that is a duplicate because its pixel files are those of another one is opened, and its pixel size is compared (known issue 353). Entry 168 did this for all other duplicates.
+
+**What you see.** `WARNING <file> series N is not converted: same pixels, but another pixel size than <other file> series N, which is converted: X 1.988 um here, 0.994 um there`. `catalog` takes a little longer when there are such copies.
+
+**What to do.** Find out which size is right. When it is that of the file that was not converted, add the other one to `exclude_files` and run `--steps catalog,convert`, then the other steps.
+
+### 234. The display range of signed colour pictures
+
+**What changed.** The display range of a colour image with signed samples ends at 32,767 (`int16`) or 127 (`int8`), not at 65,535 or 255 (known issue 335).
+
+**What you see.** `hi` in `display_ranges.csv` is 32767 or 127, and the picture is twice as bright. All other pictures are as before.
+
+**What to do.** Run `--steps render --force` when you have colour images with signed samples.
+
+### 235. Odd pixel sizes are named
+
+**What changed.** An image whose pixel is smaller than 1 nm, larger than 1 mm, or not square is named (known issue 354).
+
+**What you see.** `WARNING convert: 1 image(s) have pixels that are not square: ... (X 0.17 um, Y 0.77 um)` or `... have a size that no light microscope has`. Of 341 images of 142 public files that were converted, none is named for a size outside the limits, and none that has a pixel size in the output is named for pixels that are not square.
+
+**What to do.** Compare the size with the software of the microscope. A scan along Z has pixels that are not square, and is right.
+
+### 236. Colour snapshots of some widths are not refused any more
+
+**What changed.** The second decoder reads a colour snapshot of a `.lif` whose rows are followed by 3 bytes at the right places (known issue 355).
+
+**What you see.** A snapshot that had the status `FAILED_VERIFICATION` is converted.
+
+**What to do.** Run `convert` again, then the other steps.
+
+### 237. Files that are gone are named by the check after a run
+
+**What changed.** `<base>__analysis.json` lists the tables and side files beside the figures, and `qa_full_run` asks for every file that `convert`, `analyse` and `--combine` made, and for the source files (known issue 333).
+
+**What you see.** After an update, `WARNING: the analyses of N image(s) were made by a version before 1.5.0, which did not list the tables and side files beside the figures`. These analyses stay valid and are not made again. New lines name what is gone. `qa_summary.json` has the keys `saved_metadata_missing`, `projection_missing`, `combined_pdf_missing`, `source_file_incomplete_now`, `source_files_not_there` and `analysis_of_an_earlier_version_without_file_list`.
+
+**What to do.** Nothing for the `WARNING`: `python -m improc verify <output_root>` compares every file with the manifests, or run `--steps analyse --force` once to have the lists. When a file is gone, do what the line says.
+
+### 238. File names that are not UTF-8 text
+
+**What changed.** A file or folder whose name is not UTF-8 text no longer ends `catalog` (known issue 356).
+
+**What you see.** `denied: .../Gr\xf6sse.czi  [its name is not UTF-8 text, so no table can hold it: rename it, and run catalog again]`. The line on what could not be read says `folder(s) or file(s)` now.
+
+**What to do.** Rename the file or the folder, and run `catalog` again.
+
+### 241. A new PTU export is noticed
+
+**What changed.** An image is analysed again when its PTU export was put into its folder, or replaced, after the lifetimes were fitted (known issue 357).
+
+**What you see.** `the PTU export <name> was replaced after its lifetimes were fitted ...: analysed again` in `run.log`. The first run after the update sees no change for the images that an earlier version analysed.
+
+**What to do.** When an export was changed before the update, run `--steps analyse --force` with `--match` for its image.
+
+### 239. The spread of the phasor follows the maps of LAS X
+
+**What changed.** `flim-flags` reads the phasor maps of an acquisition again when its `.lif` is another file than the one the cached spread was read from (known issue 119).
+
+**What you see.** At the first run after the update: `the per-pixel spread of N acquisition(s) can be that of earlier phasor maps ...: they are read again`, once, because the cache of an earlier version does not say which file it was. When the `.lif` is not there, the cached values stay.
+
+**What to do.** Nothing. Run `analyse` first after work in LAS X, as before.
+
+### 240. No averaged document from pictures and numbers of two images
+
+**What changed.** `avg-build` and `avg-summary` refuse when a thumbnail or a measurement is of an earlier image than the one that is there (known issue 121).
+
+**What you see.** `refused: the document would hold pictures or numbers of an earlier image`, with the names of the images and of the step that was left out, and exit code 1.
+
+**What to do.** Run the steps that the message names, in its order, then this step again.
+
+### 242. A divided `.czi` without a middle file is refused from its first file too
+
+**What changed.** The first file of a divided `.czi` recording is refused when a later file is beside it and one between them is missing, also when its metadata do not state the number of planes (known issue 358).
+
+**What you see.** `the recording was divided into several files, and 1 of them is not there: <name>`, status `REFUSED_INCOMPLETE_SOURCE`, exit code 1.
+
+**What to do.** Copy the missing file beside the others and run `convert` again.
+
+### 243. Stacks of a `.lif` with filled-up rows are compared
+
+**What changed.** A colour or grey stack of a `.lif` whose rows are filled up to a multiple of 4 bytes is compared by the second decoder (known issue 359). Bio-Formats 9.0.0 reads it wrongly.
+
+**What you see.** `FAILED_VERIFICATION`, `planes decode differently in Bio-Formats and liffile`, exit code 1. An image of an earlier version stays until it is converted again; `python -m lmproc verify` ends with exit code 2 for it, because the two programs do not agree on its source.
+
+**What to do.** Do not use the earlier image. Export the stack from LAS X as TIFF.
+
+### 244. A `.czi` or `.lsm` that lost bytes among its pixels is refused
+
+This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
+
+### 245. Merged pictures with other channels than before are named
+
+**What changed.** `render` compares the channels and colours of each merged picture with those of the PNG of the earlier run (known issue 361).
+
+**What you see.** `WARNING render: merged pictures of N image(s) show other channels or colours than those of an earlier run with the same file names`, with the names, once.
+
+**What to do.** When you have already used one of these pictures, compare it with the new one. The earlier one is in `png/_superseded/`.
+
+### 246. The planes of a cellSens `.vsi` are decoded a second time
+
+**What changed.** `convert` and `verify` decode the tiles of a `.vsi` without Bio-Formats and compare every plane (known issue 362), as they do for the other microscope formats.
+
+**What you see.** `identical` in the column `second_decoder`. An image whose planes differ has the status `FAILED_VERIFICATION`. An image that cannot be compared is named at the end of `convert`, with the reason: for example a picture inside the `.vsi` when two of them have the same size, or tiles compressed as JPEG 2000 with loss, whose last digits two decoders round differently. The conversion of a large slide takes longer, because each tile is decoded twice.
+
+**What to do.** Nothing for new conversions. For images that an earlier version converted, run `lmproc verify` with the `.vsi` as `--source`; they do not have to be converted again.
+
+### 248. A setting that does nothing is named: `z_mode: per_z`
+
+**What changed.** `analysis.flim.fit.z_mode: per_z` never gave a lifetime for each plane (known issue 364). It is still accepted, and `analyse` now says that it does nothing.
+
+**What to do.** Set it to `sum_all_z`. The results stay the same.
+
+### 249. A compressed tile with a lost part is named
+
+**What changed.** Zeros in the middle of the compressed data of a tile show that a part was lost (known issue 365). Such planes are now reported as damaged.
+
+**What you see.** The usual `WARNING` for damaged data at the end of `convert`, with the image and the planes. `second_decoder` is `not compared`.
+
+**What to do.** Compare the file with the one that the microscope saved, and copy it again. Do not measure in these planes.
+
+### 300. Files that are found twice are no duplicates of themselves
+
+**What changed.** A file in a source that lies in another source is listed once, and a link to a file is not called a copy (known issue 366).
+
+**What you see.** Fewer rows in `catalog_files.csv` and `duplicates.csv` when sources lie inside each other. The names of the images stay.
+
+**What to do.** When you made a list of files to delete from `duplicates.csv` of an earlier version, make it again.
+
+### 301. A second run with the same `work_dir` is refused
+
+**What changed.** While a run works, another one with the same `work_dir` does not start (known issue 367).
+
+**What you see.** `another run is writing to work_dir ...` and exit code 2. Nothing was run.
+
+**What to do.** Start one run after the other. To use several computers or jobs at once, give each run a `work_dir` and a `config_dir` of its own. `output_root` can be the same only when no two files of the runs have the same session and name: one of the two images would replace the other (known issue 462). For several files at a time in one run there is `--jobs`.
+
+### 302. A link that is not followed is named
+
+**What changed.** The command names each link to a folder that it does not follow, and each link that leads to nothing (known issue 368).
+
+**What you see.** `NOT CHECKED <link>: a link to <folder>, which is not followed: name that folder too`, and exit code 1.
+
+**What to do.** Give the folder behind the link as one more argument.
+
+### 303. The per-pixel phasor without the dark pixels
+
+**What changed.** Pixels without photons do not go into the median of the per-pixel phasor any more (known issue 369). One pixel without a number in the phasor maps of LAS X does not remove all of them any more (known issue 430).
+
+**What you see.** G and S of the row `per-pixel maps` in `<base>__flim_phasor.csv` agree with those of the summed decay for thin structures, too. The phasor plot, its maps and histograms change with them. In `lmproc.qc` the columns `ph_px_*` change.
+
+**What to do.** An analysis that is done stays as it is. To make it again, run `--steps analyse,report --force --match-base "<name of the image>"`, then `python -m lmproc.qc flim-flags`. An image without dark pixels gives the same values.
+
+### 304. The amplitude rows of the LAS X maps are weighted by photons
+
+**What changed.** The rows `FlimAmplitude` use the pixels with at least `lasx.min_photons_per_pixel` photons and weight them by their photons, like all other rows (known issue 431).
+
+**What you see.** Fewer pixels, the number of photons in `n_photons`, and mostly larger amplitudes.
+
+**What to do.** An analysis that is done stays as it is. Do not compare these rows between versions: make them again with `--steps analyse,report --force`.
+
+### 305. The share of bright pixels is counted at 10, 100 and 1000
+
+**What changed.** The rows `fraction of mask pixels above background + x` are counted at x (known issue 433).
+
+**What you see.** Other, mostly smaller, shares in these rows for the group and the references.
+
+**What to do.** Run `python -m lmproc.qc avg-build` again for documents whose three rows you use.
+
+### 306. References without recorded laser lines are named
+
+**What changed.** `reference_excitation_match` names the references whose laser lines are not recorded (known issue 434).
+
+**What you see.** `some references share the excitation lines; not recorded for ...` in place of `all references share the excitation lines`. `reference_excitation_match_fraction` is, as before, the share of the references with a record. The flags do not change.
+
+**What to do.** Enter the missing lines in table 03 when you know them, and run `consolidate` again. A program of your own that looks for the whole text needs the new ones.
+
+### 307. An emission profile says when it is not known whether its channels can be compared
+
+**What changed.** What the file does not state is not taken for equal any more (known issue 435).
+
+**What you see.** `not known whether directly comparable: the file does not state the excitation setting` in `comparability_note`, in the notes of the figure and in the figure. The values are the same.
+
+**What to do.** Nothing, or look up the settings in the software of the microscope.
+
+### 308. Images with a fit window get their pulse-resolved fit
+
+**What changed.** Rows of `<base>__flim_fit_ch<k>.csv` that hold no decay are left out (known issue 432).
+
+**What you see.** A fit in place of `fit failed`.
+
+**What to do.** Run `python -m lmproc.qc flim-flags` again when you use `fit_window_ns`. `analyse` need not run again.
+
+### 309. Fits whose amplitudes have no error, and better fits that are refused
+
+**What changed.** A fit of two or three lifetimes whose amplitudes have no standard error is not valid any more (known issue 437). When a model that is not valid fits clearly better than the selected one, the program says so (known issue 438).
+
+**What you see.** In the first case another model is selected, so `tau_amp_ns` and `tau_int_ns` change. In the second case nothing changes but the text: `selection_reason` and the caption end with `BUT a model that the validity rules refuse fits clearly better`, and `run.log` has a `WARNING`.
+
+**What to do.** Run `analyse` again for images with FLIM data. Look at the decays that a `WARNING` names before you use their lifetimes.
+
+### 310. Images of a `.lif` with a letter such as ’ or β in their name have their own channels
+
+**What changed.** LmProc finds such an image in the `.lif` now (known issue 439), as every other image: its detectors, dyes and colours are read, its spectral windows and lifetimes are analysed, and it is compared with the images of other `.lif` files. Images that LAS X calculated from others are left out, unless `lasx_derived: convert` is on.
+
+**What you see.** `convert` does not take such an image of an earlier version as done: `NOT ACCEPTED AS DONE` names known issue 439, the image is converted again, and its earlier pictures and tables go to `_superseded/`. Grey PNGs are replaced by coloured ones, with other file names. In files of older LAS AF versions a channel was named by the dye of its setting (`Leica/DAPI`); it is named by its number and colour now, as in every other image of these files. The pixels are the same. All other images are not concerned, but for the tiles of tile scans that 1.1.0 or earlier converted: they had no channel names either and are converted again, too.
+
+**What to do.** Run `catalog` and then all steps, with the `.lif` files in place. Look for the new names where you refer to these PNGs.
+
+### 311. TIFF files with the ending `.nd2` are compared by a second decoder
+
+**What changed.** A file with the ending `.nd2` that is a TIFF file is decoded a second time with tifffile (known issue 440). Its pixel size is read a second time, too, if the file states it in micrometres.
+
+**What you see.** `second_decoder` is `identical` for such an image, and the `WARNING` about images that Bio-Formats alone has read does not name it any more. The pixel size is `confirmed`, or a `MISMATCH` is reported. The outputs are the same.
+
+**What to do.** Nothing for new images. Images of an earlier version stay as they are; `lmproc verify` compares one, and `--steps convert --force` with `--match` converts it again.
+
+### 312. Texts in the figures of `analyse` no longer cover each other
+
+**What changed.** In `<image>__spectral_windows` the title stands above the names of the excitation lines, and in `<image>__chNN_intensity` the legend stands below the histogram. In `<image>__z_profile` and `__t_profile` a second channel of the same colour has a dashed line with open markers, and the legend stands below. In `<image>__emission_profile` the names of the channels are in a legend beside the panels (known issue 441).
+
+**What you see.** New figures of these kinds are a little larger. Pictures, values and tables are the same.
+
+**What to do.** Nothing. Figures of an earlier version stay until their image is analysed again; `--steps analyse --force` draws them new.
+
+### 313. Bands and laser lines that were not read are no longer called absent
+
+**What changed.** The figure of the detection windows, the note of the emission profile and the column `reason` of `spectral_missing.csv` say that a detection band or an excitation wavelength was not read. Before, they said that it is not in the metadata, which is false for many `.czi`, `.lsm` and `.lif` files (known issue 442).
+
+**What you see.** Other sentences in new figures and in new rows of the table. All values are the same.
+
+**What to do.** If you took a band for not recorded because of an earlier figure, look at the file in the program of the vendor. A script that looks for the old sentences needs the new ones. Figures of an earlier version stay until their image is analysed again; `--steps analyse --force` draws them new.
+
+### 314. Exposure times of `.nd2` images are those of the file
+
+**What changed.** The exposure time of a channel is taken from the setting that the file records for it (known issue 451).
+
+**What you see.** `convert` names the `.nd2` images of an earlier version that have other times in a `WARNING`. They are not converted again by themselves.
+
+**What to do.** When you use exposure times of `.nd2` images, run `--steps catalog,convert --match "[.]nd2$" --force`, and then the other steps. The pixels do not change.
+
+### 315. The methods text and the counts of `report` say what is there
+
+**What changed.** The methods text says how the colours were chosen and how many images have no date (known issue 454). PNGs that were moved aside are not counted (known issue 460). `metadata_corrections.csv` has the column `out_folder` at its end (known issue 461).
+
+**What you see.** Other sentences and numbers after `report`. `summary.json` has the new entry `undated_of_series_converted_ok`. The pictures and all other tables are the same.
+
+**What to do.** Run `--steps report` again before you use the paragraph in a text. A script that reads `metadata_corrections.csv` by the names of the columns needs no change.
+
+### 316. A `.lif` image of which the file holds too few bytes is refused
+
+**What changed.** LmProc compares the length of the block of pixels with the sizes of the image (known issue 450).
+
+**What you see.** For a damaged file: `the file holds 768 bytes of pixels for this image, and its sizes need 2,304`. None of 793 images of 114 public files is such a case.
+
+**What to do.** Copy the file again from the microscope, or export the image again in LAS X. Outputs of earlier versions stay as they are. `--force` converts them again and names such an image.
+
+### 317. A copy with other channels is named
+
+**What changed.** `catalog` compares the names, dyes and colours of the channels of two images with the same pixels (known issue 452).
+
+**What you see.** `WARNING <file> series N is not converted: same pixels, but other channels than <other file> series N, which is converted: channel 0 is AF647, magenta here, AF488, green there`. The images are the same as before.
+
+**What to do.** Make sure that the converted file has the right names. If it has not, leave it out with `exclude_files`, and run `--steps catalog,convert`, then the other steps.
+
+### 318. Photon exports that cannot be read, and decays without a valid model
+
+**What changed.** A PTU export that is there and cannot be read is named (known issue 458). When no model of a decay is valid, the figure, the table and the log say so, in place of `selected` (known issue 459).
+
+**What you see.** `WARNING analyse <image>: the PTU export <file> could not be used (ImportError: ptufile is required ...)`, or `no model of <channel> is valid`. The figure has `[NO VALID MODEL]` in its title. The numbers are the same as before in both cases. They change for an export with one bin more than the laser period: it could not be read before, and now the lifetimes come from its photons in place of the decay that LAS X stored.
+
+**What to do.** Install `ptufile` when you want the lifetimes from the exports, and run `analyse` again: it makes images that 1.5 analysed without `ptufile` again by itself. An image that 1.4.2 or earlier analysed, with or without `ptufile`, is not made again by itself: when `decay_source` in its `<base>__flim_fits.csv` does not begin with `raw per-pixel histograms` although there is an export, run `--steps analyse --match <part of the name> --force`. Do not use the lifetimes of a decay without a valid model.
+
+### 319. Images filed under the name of another folder are in the table of dates
+
+**What changed.** Images that get the name of another session folder, because that one is named for their day, have a row in `folder_date_issues.csv` (known issue 473; the `WARNING` is in entry 211). The names are the same as before.
+
+**What you see.** Rows with the status `FILED_UNDER_OTHER_FOLDER`: the folder of the image, its day, the number of images, their files, and in the new last column `filed_under` the folder whose name they got.
+
+**What to do.** As in entry 211. A script that takes the last column of this table by its place has to take it by its name.
+
+### 340. A converted copy is known by its content
+
+**What changed.** The column `converted_copy` of `missing_pixel_data.csv` and `catalog_files.csv` named any converted file of the same name (known issue 474). It names a file with the same content now.
+
+**What you see.** Fewer entries in this column, and a `WARNING` with the `.vsi` and `.oif` files that hold no pixels and have no copy.
+
+**What to do.** Look for the pixels of these files where they were first saved. Do not rely on this column in tables of 1.4.2 and earlier.
+
+### 341. The excitation lines of a `.czi` are those of the light
+
+**What changed.** For a `.czi`, the excitation in `<base>__spectral_windows` was the best wavelength of the dye. It is that of the laser or the lamp now, as the file states it (known issue 475).
+
+**What you see.** For example 405 nm in place of 353 nm for DAPI on a confocal microscope. No line, and a row in `spectral_missing.csv`, when LmProc finds no light in the file. The column `laser` says where the value comes from.
+
+**What to do.** Figures of an earlier version stay until their image is analysed again: `--steps analyse --force`. Correct excitation wavelengths of `.czi` images that you took from them.
+
+### 342. Standard errors of decays without background
+
+**What changed.** The standard errors were wrong when the fitted background was near 0 and the decay had a million photons or more (known issue 443). The lifetimes and the other fitted values are the same.
+
+**What you see.** Larger errors for such decays, by a factor of two and more, and errors where there were none. A model that was refused only because it had no error is valid now, and can be the selected one.
+
+**What to do.** Run `--steps analyse --force` for images whose lifetimes you quote with an error.
+
+### 343. The phasor with a fit window
+
+**What changed.** With `flim.fit.fit_window_ns`, the phasor of the summed decay and the IRF for the phasors of the pixels are calculated from the whole decay, not from the window (known issue 444). Without this setting nothing changes.
+
+**What you see.** Other values in the phasor tables, and in the column `what` the words "all bins, also those outside fit_window_ns".
+
+**What to do.** Run `--steps analyse --force` if you use this setting.
+
+### 344. Empty saturation cells for decimal images
+
+**What changed.** Without a saturation value, `saturated_n` and `saturated_fraction` in `<base>__intensity_stats.csv` are empty, not 0 (known issue 446). The side file of an intensity figure has one more key, `display_percentile_method`.
+
+**What to do.** Nothing for images of whole numbers. A script that adds up these columns has to expect empty cells.
+
+### 345. The rule of a dye that the table does not know
+
+**What changed.** For a `.lif` channel with a dye that the table does not know, `rule` is `lif:LUT=red;dye not in the table: <dye>`, not `lif:LUT=red;no-dye` (known issue 447). `no-dye` stays for a channel without a dye.
+
+**What to do.** Nothing. Look at channels with the new rule: their colour comes from the LUT, not from the dye.
+
+### 346. No Bio-Formats file inside the clone
+
+**What changed.** `--to` refuses a folder inside the code repository (known issue 449).
+
+**What to do.** Name a folder outside it. A file that you put into the clone earlier still works through `LMPROC_BF_JAR`.
+
+### 460. A visual score of an unknown item is refused
+
+**What changed.** A score of the visual review whose `item_id` is not in table 04 was dropped (known issue 476). It is an error now.
+
+**What you see.** `1 score(s) of an item that is not in 04_control_assignment.csv, so the score would be lost: 1 (row 5)`, and exit code 1.
+
+**What to do.** Correct the `item_id` in the table of scores (a spreadsheet can save `001` as `1`), or delete the row when the item was taken out of the study.
+
+### 461. Flags that are older than tables 03 and 04 are refused
+
+**What changed.** `intensity-flags` and `flim-flags` keep the cells of tables 03 and 04 that decide their flags (known issue 477). `consolidate`, `review-select`, `review-sheets`, `avg-thumbnails`, `avg-build` and `avg-summary` compare them with the tables of now.
+
+**What you see.** `refused: 1 cell(s) that decide the flags were changed after intensity-flags made them: R3 in table 04, assessability: 'assessable' then, 'not assessable: wrong tissue' now`. For flags of 1.4.2 and earlier a note says that this is not known.
+
+**What to do.** Run the step that the message names and those after it again. For a study of an earlier version, run `intensity-flags` once more when you are not sure.
+
+### 462. The lifetime baseline of a document is that of the flags
+
+**What changed.** References that table 04 marks as not assessable are not in the baseline of the averaged documents any more (known issue 479).
+
+**What you see.** Another n, mean, median and SD of the baseline, equal to those of `flim_baseline_groups.csv`.
+
+**What to do.** Run `avg-build` again, and correct values that you quoted.
+
+### 463. Documents of an earlier name, and channels with nearly the same band
+
+**What changed.** A `NOTE` lists the documents in `analysis_AVG` that are of no group of the present tables (known issue 480). Two channels of one image whose band centres are rounded to the same 10 nm are two points of the emission profile (known issue 482).
+
+**What you see.** The `NOTE`, and `band centre 515 nm, channel GFP` in place of `band centre 520 nm` in the `.csv` for such channels only.
+
+**What to do.** Delete the documents of an earlier run that the `NOTE` names, and the `.csv` beside each.
+
+### 464. The second review round says how many references it has
+
+**What changed.** Only messages (known issue 481).
+
+**What you see.** `round 2: 0 reference(s) are mixed in, not 20`, and a `WARNING` when there is none.
+
+**What to do.** Report it with the scores of this round.
+
+### 465. Counts and sentences of the quality control
+
+**What changed.** The points of known issue 483.
+
+**What you see.** An image marked `not converted` is `not evaluable` in `item_role` and in no count of treated images or references. `not recorded` in `refs_same_excitation`. `not used in the autofluorescence baseline: <reason>` in `flag_reason` of references. The report of `avg-summary` can have one page more.
+
+**What to do.** Run `consolidate` and the `avg-` steps again before you quote a number of images. A script that looks for `member of the autofluorescence baseline` finds only the members now.
+
+### 347. An image without its stored projection is converted again
+
+**What changed.** `convert` takes an image as done only when `meta/<base>.proj.npz` is there, too (known issue 530).
+
+**What to do.** Nothing. If you deleted these files to save space, the next `convert` reads the source files of these images again.
+
+### 348. Long lifetimes with few photons are fitted from a second start
+
+**What changed.** The fit has a second start for the time of the laser pulse when the steepest step of the decay is not where the decay rises (known issue 531). Its result is taken only when its curve is clearly better; all other fits are the same to the last digit.
+
+**What to do.** Repeat `analyse` with `--force` for images whose fits are called `poor` and whose lifetime may be longer than about 8 ns at 80 MHz.
+
+### 380. The detector, bin width and pulse rate of the file count
+
+**What changed.** Decays are given to detectors by the name in the file (known issue 574). `flim.tcspc_bin_ns` and `flim.rep_rate_mhz` are compared with `__flim_summary.json` (575). Two laser lines beside 1045 nm count as not recorded (578).
+
+**What you see.** `flim-flags: refused: 1 FLIM image(s) have another pulse rate or bin width than the configuration`, with the values. A `WARNING` for two lines.
+
+**What to do.** Set the values of your files in the section `flim` of the configuration. Images with different values need a QC folder each.
+
+### 381. The averaged documents need the last flags
+
+**What changed.** Known issues 576, 577 and 578. `consolidate` writes `inputs_of_consolidate.csv`.
+
+**What you see.** `refused: intensity/intensity_flags.csv changed after consolidate joined them`. A line on the page for a stack without a Z profile. `-` for `/` in the names of documents.
+
+**What to do.** Run the steps that the message names. A study that an earlier version consolidated is not compared.
+
+### 382. The methods text says what was done
+
+**What changed.** Known issue 579. New keys in `summary.json`: `scale_bars_of_pngs`, `projections_of_time_series`, `images_with_cellsens_emission_moved`, `images_with_flim_channels`.
+
+**What you see.** Other sentences on scale bars, projections, wavelengths, TIFF files and files that could not be read.
+
+**What to do.** Run `--steps report` and use the new text.
+
+### 383. Excluded folders in another spelling, and names that lose a sign
+
+**What changed.** Known issues 580 and 581.
+
+**What you see.** More rows in `excluded_paths.csv` where a drive letter and the name of a share meant the same folder. A `WARNING` for folder and file names with a minus at an end, Greek letters or signs such as µ. No name changes.
+
+**What to do.** Images of such a folder that an earlier run converted stay on the disk: remove them if they are not wanted.
+
+### 384. `sessions.csv` that is open in another program is found before the run
+
+**What changed.** Known issue 582.
+
+**What you see.** The message that names tables that cannot be replaced has `sessions.csv`, `reports/METHODS_batch_conversion.md` and `reports/summary.json`, too.
+
+**What to do.** Close the file and start again.
+
+### 390. The light of `.oir`, `.lsm` and `.oib` images
+
+**What changed.** The excitation wavelength of an `.oir` channel is its laser and no longer the first edge of the detection band (known issue 560). The lasers of an `.lsm` have the wavelength that their name states, and a channel of an `.oib` or `.oif` no longer refers to a laser of another wavelength (known issue 561).
+
+**What to do.** `analyse` makes the tables and figures of `.oir` images again by itself (entry 396). The OME-TIFFs get the right values with `--steps convert` and the same options; do this when a program reads the wavelengths from them.
+
+### 391. Places of a mosaic without a tile are named
+
+**What changed.** For a mosaic with places that no tile covers, `analyse` writes a WARNING, a row in `analysis_skipped.csv` and the column `pixels_in_no_tile_per_plane` in `<name>__intensity_stats.csv` (known issue 562). All other tables have the columns they had. The statistics are the same as before: they count these places.
+
+**What to do.** Do not compare the means of such mosaics with those of other images. Crop the image first.
+
+### 392. PTU exports of a repeated scan
+
+**What changed.** The frames of a PTU export are added before a pixel is compared with `mask_min_photons_per_pixel` (known issue 563). Before, each frame was compared by itself, so dim pixels were missing in the fit.
+
+**What to do.** Only if you use PTU exports (`flim.ptu.search_dirs`) of scans that were repeated: run `--steps analyse,report --match "[.](lif)$" --force` and compare the lifetimes. The fits concerned have `raw per-pixel histograms` in the column `decay_source`. All others stay.
+
+### 393. No mean lifetimes from a LAS X fit that was not made
+
+**What changed.** `<name>__flim_lasx_fitparams.csv` has no derived mean lifetimes for a channel for which LAS X holds start values only (known issue 564).
+
+**What to do.** Nothing for new images. If you took a mean lifetime from this table, check the column that says whether LAS X marks the parameters as valid: if none is, the value is no result.
+
+### 394. No detection band for a wavelength scan
+
+**What changed.** `<name>__spectral_windows.csv` and its figure have no detection band for a `.lif` wavelength scan, and say why (known issue 565).
+
+**What to do.** For images of an earlier version run `--steps analyse,report --match "[.](lif)$" --force`, or do not use the band.
+
+### 395. The times of `.lif` images
+
+**What changed.** Each tile of a `.lif` tile scan has its own date and times in the OME-TIFF, and no longer those of the first tile (known issue 566). The time between two time points (`TimeIncrement`) of a `.lif` time series is the one that passed, and no longer the one that was set; there is none when the time points are not at equal intervals (known issue 567). Names and folders stay.
+
+**What to do.** Nothing, when you do not use these times. `convert` names the time series of an earlier version that have another time than their planes. To make the OME-TIFFs again, run `--steps catalog,convert --match "[.](lif)$" --force`, then the other steps.
+
+### 396. Tables of the light of `.czi` and `.oir` are made again
+
+**What changed.** `analyse` makes the tables of a `.czi` or `.oir` image of an earlier version again when their excitation line comes from the OME metadata (known issue 569). The lines can be others than before (known issues 475 and 560).
+
+**What to do.** Nothing. The first run takes longer.
+
+### 397. The objective of a `.vsi`
+
+**What changed.** The name of the objective in the OME-TIFF of a `.vsi` is the objective, and no longer another part of the light path (known issue 571).
+
+**What to do.** Nothing, when you do not read `<Objective Model>`. To make the OME-TIFFs again, run `--steps catalog,convert --match "[.](vsi)$" --force`, then the other steps.
+
+### 398. A copy of a `.czi` takes the place of one that cannot be read
+
+**What changed.** When a `.czi` cannot be read and a copy with the same content is there under another name or in another folder, the copy is converted (known issue 573).
+
+**What to do.** Nothing. After the first `catalog`, images can be there that were missing. The file that cannot be read is still named, and the exit code is 1.
+
+### 399. Pixel files that cannot be read are named
+
+**What changed.** `catalog` names the recordings whose first file is not there, and the source files whose path is too long for Windows (known issue 572).
+
+**What to do.** Copy the missing `.oir`, `.oif` or `.vsi` from where it was first saved. For a path that is too long, copy the folder to a place with a shorter path.
+
+### 400. No excitation line of a laser that was off (`.oif`, `.oib`)
+
+**What changed.** A channel of an `.oif` or `.oib` has no excitation wavelength when the file says that no laser of this wavelength was on (known issue 593).
+
+**What to do.** `--steps convert,analyse --force --match "[.]oi[fb]$"` makes the OME-TIFFs, tables and figures of these images again. Images whose lasers were on do not change.
+
+### 401. A PTU export must have as many channels as the acquisition has detectors
+
+**What changed.** Otherwise it is not used, because nobody can tell which channel belongs to which detector (known issue 595).
+
+**What to do.** Look for the `WARNING` in `run.log`. The stored decay is fitted in its place, or nothing with `fit.source: ptu`.
 
 # From 1.4.1 to 1.4.2
 
@@ -384,6 +1435,7 @@ Only in an archive of 1.2.0 or earlier, images can be made again one run earlier
 | 168 | LmProc `catalog` | [Copies with another pixel size are named](#168-lmproc-catalog-copies-with-another-pixel-size-are-named) | | | a new `WARNING`, and its text in `duplicate_check` |
 | 169 | LmProc `catalog`, `convert` | [Long `.oir` recordings are compared with all their files](#169-long-oir-recordings-are-compared-with-all-their-files) | | one more image, with names of its own, for a recording that was held for a copy | the whole recording is converted |
 | 210 | LmProc `convert`, `check_sources` | [A `.czi` or `.lsm` that lost bytes among its pixels is refused](#210-a-czi-or-lsm-that-lost-bytes-among-its-pixels-is-refused) | 0 → 1 for such a file | | no image is made of it, and one that an earlier version made is set aside |
+| 211 | LmProc `catalog` | [Images filed under the name of another folder are named](#211-lmproc-catalog-images-filed-under-the-name-of-another-folder-are-named) | | | a new `WARNING` |
 
 ### 160. `lmproc.qc intensity-metrics`: one plane at a time in memory
 
@@ -459,7 +1511,7 @@ Known issue 269. Two files with the same pixels count as copies, also when they 
 - What you see: `WARNING <file> series N is not converted: same pixels, but another pixel size than <other file> series M, which is converted: X 0.17 um here, 0.76 um there`. The same text stands in `duplicate_check` of
   `catalog_series.csv` and in `duplicates.csv`.
 - What to do: find out which size is right. When it is that of the file that was not converted, add the other file to `exclude_files` and run `--steps catalog,convert`, then the other steps. The images made of the file that is excluded now stay in the output folder: do not use them. For `.vsi` and `.oif` files with the relation
-  `same-pixels-different-header` in `duplicates.csv` the sizes are not compared: look at them yourself if one of the files was calibrated again.
+  `same-pixels-different-header` in `duplicates.csv` the sizes are not compared: look at them yourself if one of the files was calibrated again (after 1.4.2 they are compared: entry 233).
 
 ### 169. Long `.oir` recordings are compared with all their files
 
@@ -477,6 +1529,13 @@ Known issue 336. The check of the source file finds bytes that are missing in th
 - What you see: `the source file is incomplete: attachment 1 of 3 does not stand at byte ..., where the file names it`, or `... 48 bytes should follow them: 16 bytes of the file are missing`. The status is `REFUSED_INCOMPLETE_SOURCE` and the exit code 1. An image that an earlier version made of the file is moved to `_superseded/` by the
   next `convert`, without `--force`.
 - What to do: copy the file again from where it was first saved, and compare the two. A `.czi` that lost only its attachments is refused, too: with `convert.on_incomplete_source: convert` it is converted.
+
+### 211. LmProc `catalog`: images filed under the name of another folder are named
+
+Known issue 473. An image whose session folder has another day in its name gets the name of the one folder that is named for its day. This is right for an image in the wrong folder, and wrong for the later days of a time course, for work after midnight and for dates with the month first. The rule has not changed; a `WARNING` names the images now.
+
+- What you see: `WARNING: 3 image(s) in the folder '2020_11_04_growth' were recorded on 2020-11-08 and are filed under the name of another folder, '2020_11_08_treatment', because it is the only one named for this day: ...`. The exit code does not change.
+- What to do: when the images belong to their own folder, take the date out of the name of that folder and run all steps again. The images under the former name stay in the output folder: do not use them.
 
 # From 1.4.0 to 1.4.1
 
@@ -874,6 +1933,7 @@ A number in the file that is no date gives no date now; Bio-Formats made one of 
 those taken before 3:00 in Vancouver, for example, now have the next day, and those taken after 18:00 in Berlin, 13:30 in India, 10:00 in Tokyo or 9:00 in Sydney the day before (an hour earlier
 where summer time was in force). Earlier conversions are named in `run.log` (`NOT ACCEPTED AS DONE`) and made again. An
 image that belongs to another day now is converted into its new folder; a `WARNING` names the earlier folder and the new one, and the earlier files stay where they are.
+A `WARNING` of `render` names the images that `render.display_groups` still has under the earlier folder: write the new names there and run `--steps render,analyse`, or their pictures are not on the range of the group (known issue 570).
 
 What was confirmed in `sessions.csv` goes with the images to their new day, and no image gets names that were confirmed for others, but for one case that `catalog` does not name: a deconvolved image whose raw `.lsm` is away in a later run goes to the row of its own time, and gets the names of that row (known issue 250). In its first run, `catalog` compares image by image with the catalogue that the earlier version left in `work_dir`. A row is confirmed when all its images had the same names;
 `run.log` names the rows that got their names from another day. Where that is not certain, nothing is confirmed in the row any more: its images had different names, or one had none, is new in this run or comes from another folder, or a file that shows it was changed or is missing. A `WARNING` names such

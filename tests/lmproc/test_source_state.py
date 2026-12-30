@@ -343,6 +343,7 @@ class TestSuspectSource(SourceCase):
         said = self.lines(logs, f"SET ASIDE {FOLDER}/b_01: ")
         self.assertEqual(len(said), 1, logs)
         self.assertIn("this output is not the file that was verified", said[0])
+        self.assertTrue(said[0].endswith("it is now in _superseded/"), said[0])      # known issue 448: "PNGs ... are still in png/", and then they were moved
         self.assertEqual(self.record(root, "b_01")["status"], cv.STATUS_REFUSED_SUSPECT)
         self.assertEqual(len(self.aside(root, "b_01")), 1)
         self.assertEqual(self.record(root, "b_02")["status"], "ok")
@@ -608,6 +609,29 @@ class TestReplacedSource(SourceCase):
         self.assertIn("ok 1, failed 0, already done 2", self.summary(logs))
         self.assertIn(cv.RESUME_SOURCE_CHANGED, self.lines(logs, f"NOT ACCEPTED AS DONE {FOLDER}/a_01")[0])
 
+    def test_another_file_with_the_same_output_name(self):
+        """Two runs, each with a catalogue of its own, and one output_root: the second image replaced the first without a WARNING (known issue 462)."""
+        root = os.path.join(self.tmp, "one")
+        rows = [dict(r, root=os.path.join(self.tmp, "src"), rel=os.path.basename(r["path"])) for r in self.rows(root)]
+        self.assertEqual(self.run_convert(name="one", rows=rows)[0], 0)
+        first, second = self.src("a.czi"), os.path.join(self.tmp, "src", "disk2", "a.czi")
+        self.put(os.path.join("disk2", "a.czi"), tc.czi(7))
+        other = [dict(r, path=second) if r["path"] == first else r for r in rows]
+        _, logs, _ = self.run_convert(name="one", rows=other)
+        self.assertIn(f"{cv.TWO_SOURCES}: {first};", self.lines(logs, f"NOT ACCEPTED AS DONE {FOLDER}/a_01")[0])
+        said = self.lines(logs, "WARNING ")
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn(f"two source files have this output name, {first} and {second}. The image", said[0])
+        os.remove(second)                                                             # and a file that was moved and saved again is one file
+        self.put(os.path.join("disk2", "a.czi"), tc.czi(8))
+        os.remove(first)
+        r = self.record(root, "a_01")
+        r["source"], r["source_used_files_sha256"] = first, {first: "0" * 64}
+        with open(os.path.join(root, FOLDER, "meta", "a_01.conversion.json"), "w", encoding="utf8") as fh:
+            json.dump(r, fh)
+        _, logs, _ = self.run_convert(name="one", rows=other)
+        self.assertEqual((len(self.lines(logs, "NOT ACCEPTED")), self.lines(logs, "WARNING ")), (1, []))
+
     def test_a_record_of_windows_and_a_source_that_was_cut_short(self):
         self.put("a.czi", self.whole["a.czi"][:-30])                                  # as 1.3.0 converted it
         root, rows = self.windows_archive()
@@ -819,6 +843,9 @@ class TestSourceChangedBetweenSteps(SourceCase):
             found = [x for x in said if x.startswith("WARNING")]
             self.assertEqual(len(found), 2, said)
             self.assertRegex(found[0], r"a source file is there but cannot be read: .*1 image\(s\).*: \S+/a_01$")
+            for its, n in (({"a_01"}, 0), ({"b_01", "b_02"}, 1)):              # `convert` has named the first; it never saw the second, which --match left out
+                sc.replaced_sources(rows, wd, (said_now := []).append, read={}, said={(str(r["out_folder"]), str(r["out_base"])) for r in rows if r["out_base"] in its})
+                self.assertEqual(sum("cannot be read" in x for x in said_now), n, said_now)
             self.assertRegex(found[1], r"the source file of 2 image\(s\) is another file now, and an incomplete one.*: \S+/b_01, \S+/b_02$")
             os.unlink(self.src("a.czi"))                                      # not there: an archive that was put away, as before
             sc.replaced_sources(rows, wd, (said := []).append)

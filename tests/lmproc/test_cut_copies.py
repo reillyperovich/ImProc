@@ -12,6 +12,7 @@ What is tested, with small .vsi files that are made here and a stand-in for Bio-
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import os
+import re
 import shutil
 import sys
 import unittest
@@ -79,6 +80,25 @@ class CutCopies(Case):
             self.opened("a.vsi", "bbbb.vsi")
             self.assertEqual(self.order, ["a.vsi", "bbbb.vsi", "much_longer.vsi"])
 
+    def test_a_copy_of_a_czi_that_cannot_be_read_under_its_name(self):
+        """The same bytes under another name were left out as its duplicate, so the image was in no output (known issue 573)."""
+        a, b, c = [self.file(self.src, folder, name, data=b"ZISRAWFILE" + bytes(3000)) for folder, name in
+                   (("a", "x (high resolution).czi"), ("copies", "x high resolution.czi"), ("copies", "x high resolution, once more.czi"))]
+        for ext, order, classes in ((".czi", [a, b], ["unreadable", "raw", "duplicate"]), (".lsm", [a], ["unreadable", "duplicate", "duplicate"])):
+            with self.subTest(ext=ext), mock.patch.object(dd, "is_incomplete", return_value=False):
+                files, opened = cat.classify_files(cat.walk_sources([self.src], []), self.cfg, log=self.log), []
+                files["ext"] = ext                                                                       # the name matters for a .czi only
+                for i, x in cat.containers_to_open(files, self.cfg, self.log):
+                    opened.append(x.path)
+                    files.at[i, "file_class"] = "unreadable" if x.path == a else files.at[i, "file_class"]
+                got = files.set_index("path")
+                self.assertEqual((opened, [got.file_class[p] for p in (a, b, c)]), (order, classes))
+                self.assertEqual(got.canonical_copy[c], b if ext == ".czi" else a)
+                if ext == ".czi":
+                    self.assertEqual((got.canonical_copy[b], got.duplicate_relation[b]), ("", ""))
+                    self.assertEqual(got.reason[b], f"taken in place of {a}, which has the same content and gives no image")
+                    self.assertRegex(got.reason[c], "^same content as " + re.escape(b) + r" \(raw, 3010 B; canonical rule: shortest path\)")
+
     def test_a_cut_vsi_alone_is_named(self):
         """Bio-Formats gives its overview only; the class was `header_only`, which is for a .vsi without its folder, and the exit code 0."""
         path = self.vsi("a", CUT)
@@ -89,6 +109,32 @@ class CutCopies(Case):
         self.assertEqual((got["a.vsi"].file_class, got["without_its_folder.vsi"].file_class, res["n_unreadable"]), ("unreadable", "header_only", 1))
         self.assertRegex(got["a.vsi"].reason, "^the source file is incomplete: .*it was cut short.*; only its overview picture can be read$")
         self.assertEqual(len(self.said("INCOMPLETE " + path, "Copy the file again")), 1)
+
+    def test_a_copy_that_states_another_pixel_size_is_named(self):
+        """Known issue 353: only the header of the copy differs, so it was not opened, and nothing said that its size is another one."""
+        a, b, c, d = [self.vsi(n, WHOLE + x) for n, x in (("a", b""), ("bbbb", b"1"), ("much_longer", b"2"), ("still_much_longer", b"3"))]
+        sizes = {a: (0.5, 0.5, None), b: (0.5, 0.25, None), c: (0.5, 0.5 * (1 + 1e-9), None), d: None}
+
+        def probe(row, cfg):
+            if sizes[row.path] is None:
+                raise OSError("no such reader")
+            return [dict({"series": k, "series_class": ""}, **dict(zip(("physical_size_x_um", "physical_size_y_um", "physical_size_z_um"), sizes[row.path])))
+                    for k in range(2)], {}
+        series = pd.DataFrame([dict(x, path=a) for x in probe(pd.Series({"path": a}), {})[0]])
+        files = cat.classify_files(cat.walk_sources([self.src], []), self.cfg, log=self.log)
+        self.logs.clear()
+        with mock.patch.object(cat, "probe_file", side_effect=probe) as opened:
+            cat.say_other_sizes_of_copies(files, series, self.cfg, log=self.log)
+            cat.say_other_sizes_of_copies(files, series[:0], self.cfg, log=self.log)        # the other file gave no image
+        self.assertEqual(sorted(x.args[0].path for x in opened.call_args_list), [b, c, d])
+        text = f"same pixels, but another pixel size than {a} series 1, which is converted: Y 0.25 um here, 0.5 um there"
+        self.assertEqual(len(self.logs), 2, self.logs)
+        self.assertTrue(self.logs[1].startswith(f"WARNING {b} series 1 is not converted: {text}. The scale bar is that of the converted file"), self.logs)
+        reason = dict(zip(files.path, files.reason))
+        self.assertIn(text, reason[b])
+        self.assertNotIn("another pixel size", reason[c])
+        self.assertIn("whether it states the same pixel size and channels is not known: it cannot be opened (OSError('no such reader'))", reason[d])
+        self.assertIn(text, " ".join(cat.duplicates_csv(files).reason))
 
     def test_images_that_are_compared_one_by_one(self):
         paths = [self.vsi("a", CUT), self.vsi("much_longer", WHOLE)]

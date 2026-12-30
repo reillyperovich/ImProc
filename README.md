@@ -33,14 +33,14 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
   size that Bio-Formats gives with a second reading of every `.lif`, `.czi`, `.nd2`, `.lsm`, `.oif`, `.oib`, `.oir`, `.ims` and `.vsi` image. By default a
   conversion whose two values differ is not verified, and an image for which the file gives no second value is named (`NOT COMPARED` in the tables and in its PNGs).
 - Conversions are lossless and checked by reading the written file back with two readers; for Leica `.lif`,
-  Nikon `.nd2`, Imaris `.ims`, Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif` and `.oir` sources, a second reader that
-  shares no code with Bio-Formats must also give every source plane unchanged (for a `.czi` with JPEG or JPEG XR both use the
+  Nikon `.nd2`, Imaris `.ims`, Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif`, `.oir` and `.vsi` sources, a second reader that
+  shares no code with Bio-Formats must also give every source plane unchanged (for a `.czi` with JPEG or JPEG XR and a `.vsi` with JPEG both use the
   same codec library); an image that it cannot compare is converted, and a `WARNING` names it. For every other format the check
   compares with Bio-Formats' own decoding of the source, and the record says so. Faults
   of Bio-Formats itself are outside ImProc's control; those known for the pinned version and still open are entries 27, 91, 92, 95 to 97 and 103 of
   [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.5.0.dev0/KNOWN_ISSUES.md), and `convert` refuses or reports
   entries 27, 91, 92, 95 and 96. At the names with `GST` of entry 97 `catalog` stops. No check finds the missing metadata of entry 103.
-- A configuration with an unfilled `<placeholder>`, an unknown key or an unknown step name is refused before
+- A configuration with an unfilled `<placeholder>` in a section that the run uses, an unknown key or an unknown step name is refused before
   anything starts.
 - Exit codes: `0` everything requested succeeded and was verified; `1` at least one item failed or could not be
   verified (the rest still ran, except after a `catalog` that could not finish); `2` command line or configuration refused, nothing started. Two cases end with `0` and a
@@ -83,8 +83,8 @@ small files that the tests make: no real recording was converted there, there is
 are not tested. On Apple silicon a `.czi` that is stored with JPEG XR is not converted (known issue 235). Only Python 3.12 is tested.
 
 Readers and vendor software: vendor files are decoded by Bio-Formats 9.0.0 with Java 17.0.18 (LmProc; Leica `.lif`,
-Nikon `.nd2`, Imaris `.ims`, Zeiss `.czi` and `.lsm`, and Olympus `.oib`, `.oif` and `.oir` files are decoded a second time, by
-`liffile`, `nd2`, `h5py`, `czifile`, `tifffile`, `oiffile` and, for `.oir`, by ImProc's own code); SEmProc reads Zeiss SmartSEM and Hitachi
+Nikon `.nd2`, Imaris `.ims`, Zeiss `.czi` and `.lsm`, and Olympus `.oib`, `.oif`, `.oir` and `.vsi` files are decoded a second time, by
+`liffile`, `nd2`, `h5py`, `czifile`, `tifffile`, `oiffile`, `imagecodecs` and, for `.oir`, by ImProc's own code); SEmProc reads Zeiss SmartSEM and Hitachi
 SU micrographs itself, and vEmProc reads Dragonfly sessions itself. The instrument models and software versions
 whose files were read are listed in
 [docs/INSTRUMENTS.md](https://github.com/reillyperovich/ImProc/blob/v1.5.0.dev0/docs/INSTRUMENTS.md) and in each arm's handover. Besides the runners above, the release candidates of 1.3.0 were
