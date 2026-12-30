@@ -426,6 +426,16 @@ class CommandLine(Base):
         self.assertEqual(code, 1)
         self.assertIn(gone, [r["base"] for r in skipped if r["variant"] == rd.GROUP_SKIP_VARIANT])
 
+    def test_a_member_whose_folder_has_another_name_now(self):
+        """After a change of the date the group was lost, and nothing said that its images were drawn on their own ranges (known issue 570)."""
+        old = "2029_12_31_Ab_groups/"
+        code, _, cfg = self.run_render(self.series(), {"g": {"members": [old + "sample", old + "control", old + "gone"], "reference": old + "sample"}})
+        said = [x for x in self.log_of(cfg).splitlines() if "is in another folder now" in x]
+        self.assertEqual((code, len(said)), (1, 2))
+        self.assertIn(f"{old}control of a display group is not in the catalogue. An image of this name is in another folder now: {C}. Its pictures are not those of the group", said[0])
+        self.assertEqual(rd.members_of_another_folder({"g": {"members": [S, old + "sample"]}}, self.series()), {})      # the image is in the group already
+        self.assertEqual(rd.members_of_another_folder({}, self.series()), {})
+
     def log_of(self, cfg):
         with open(os.path.join(cfg["work_dir"], "run.log"), encoding="utf8") as fh:
             return fh.read()

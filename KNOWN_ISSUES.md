@@ -1778,6 +1778,12 @@ Also in 1.4.1 and earlier. **An image can be missing.** Whether a `.czi` can be 
 
 Now the next copy is opened in its place, as known issue 209 did for copies with another header. **Up to 1.4.2:** look in `catalog_files.csv` for a duplicate whose `canonical_copy` is `unreadable`, and take the unreadable file out of the source folder.
 
+#### 570. LmProc `render`: a display group was lost when the folder of its images got another name
+
+Also in 1.4.1 and earlier. The folder of an image changes with its date (UPGRADING, entry 100) or with a name in `sessions.csv`. `render.display_groups` still names the earlier folder. The images were then drawn each on its own range, so a control can look as bright as the sample. The exit code was 1, but the message did not say why.
+
+Now a WARNING names the earlier and the present name of each image, and says that the pictures are not those of the group. **Up to 1.4.2:** when `render` says that members of display groups were not rendered, compare the names in the configuration with the column `out_folder` of `catalog_series.csv`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

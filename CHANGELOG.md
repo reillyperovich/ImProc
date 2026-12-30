@@ -89,6 +89,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `analyse` makes the tables of `.czi` and `.oir` images again whose excitation line an earlier version took from the OME metadata (known issue 569; UPGRADING, entry 396).
 - LmProc `convert`: the objective in the OME-TIFF of a `.vsi` is no longer the name of a mirror or filter (known issue 571; UPGRADING, entry 397).
 - LmProc `catalog`: when a `.czi` cannot be read, the next copy with the same content is converted in its place (known issue 573; UPGRADING, entry 398).
+- LmProc `render` says when an image of a display group is in another folder now, and that its pictures are not on the range of the group (known issue 570; UPGRADING, entry 100).
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).
