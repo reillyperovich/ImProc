@@ -1582,6 +1582,48 @@ Also in 1.4.0 and earlier.
 - Corrected: the lines are those of the light that the file states for each channel. When it states none, no line is drawn and `spectral_missing.csv` says why. The value of the dye is in the new column `vendor_excitation_nm`.
 - **What to do:** do not take an excitation wavelength of a `.czi` from a figure of 1.4.2 or earlier, nor from the OME-TIFF. Run `--steps analyse --force`, or look at the light source in ZEN.
 
+#### 443. LmProc `analyse`, FLIM: standard errors too small, or none, when the background is near 0
+
+Also in 1.4.0 and earlier.
+
+- The standard errors come from numerical derivatives. For a fitted background near 0 the step of the derivative was 1e-12 photons, which is lost in the rounding of the counts. For a decay of 10 million photons without background, the error of a lifetime of 4 ns came out as about half of the right one, and at 100 million photons as no number. At 1 million photons it was 5 to 15 % off. The quality was `ok`. The lifetimes themselves are right.
+- What the user sees: `_se` and `_se_sys` of the lifetimes, fractions and means in `<base>__flim_fits.csv`, where `b_per_bin` is near 0. After 1.4.2, a missing error also made a model invalid (known issue 437).
+- Corrected: the step has the size of the counts. In decays with a background of some photons per bin the errors are the same as before to six digits.
+- **What to do:** where `b_per_bin` is below about 0.01 and the decay has more than a million photons, analyse again before you quote an error.
+
+#### 444. LmProc `analyse`, FLIM: with `fit_window_ns`, the phasor of the summed decay was wrong
+
+Also in 1.4.0 and earlier. It concerns only configurations that set `flim.fit.fit_window_ns`; the default is `null`.
+
+- The phasor of the summed decay was taken from the bins of the window alone. A phasor belongs to a whole laser period. For a window of 1.2 to 8 ns, a decay of 2.0 ns got 1.67 ns by its modulation, and one of 3.0 ns got 2.01 ns, without a message. `n_photons` in the same row counted all bins.
+- The IRF that calibrates the phasors of single pixels came from the window, too.
+- Corrected: both use all bins. The column `what` says so when there is a window. The window holds for the fit only, so a disturbance that you left out of the fit is still in the phasor.
+- **What to do:** analyse images again that were analysed with a window, before you use `tau_phase_ns`, `tau_modulation_ns` or the phasor plot.
+
+#### 445. LmProc `qa_full_run`: a false reason where no FLIM model is valid
+
+Also in 1.4.0 and earlier. When a decay was fitted and every model was refused, `not_fitted_reason` in `reports/flim_fit_summary.csv` said that LAS X stored no decay histogram. The table gives the reason of the analysis now, as `fit_selection` in `<base>__flim_summary.json` does. No fitted number was wrong.
+
+#### 446. LmProc `analyse`: an image without a saturation value had 0 saturated voxels
+
+Also in 1.4.0 and earlier.
+
+- For an image of decimal numbers (`float32`, for example), `saturation_value` is empty in `<base>__intensity_stats.csv`, but `saturated_n` was 0 and `saturated_fraction` 0.0. Nothing had been counted. The two cells are empty now.
+- The side file of an intensity figure named the percentile method of the table (`percentile_method`) and not the other one of the grey range of the panel. It is in `display_percentile_method` now: `linear`, between two values.
+- No other number is concerned.
+
+#### 447. LmProc, Leica `.lif`: the rule `no-dye` for a dye that the colour table does not know
+
+Also in 1.4.0 and earlier. A channel whose dye setting is not in the table of names gets the colour of its LUT, as documented. But its `rule` in the channel table said `no-dye`, so you could not see that there is a dye to look at. It says `dye not in the table: <dye>` now. Colours and pictures are the same.
+
+#### 448. LmProc `convert`: the log said that pictures stay, and then moved them
+
+Only with `convert.on_suspect_source: refuse`. When an output that had changed was moved to `_superseded/`, its line in the log said that the PNGs and analysis files made from it are still in `png/` and `analysis/`. The next line said, correctly, that they are moved. The first sentence is taken out. No file was in a wrong place.
+
+#### 449. LmProc `get_bioformats`: `--to` with a folder inside the clone was not refused
+
+Also in 1.4.0. README.md says that the lmproc tools refuse an output folder inside the repository. `python -m lmproc.tools.get_bioformats --to <folder in the clone>` wrote the 52 MB file there. It is refused now, with exit code 2.
+
 #### 476. `lmproc.qc consolidate`: a visual score of an unknown `item_id` was dropped
 
 Also in 1.4.0 and earlier.

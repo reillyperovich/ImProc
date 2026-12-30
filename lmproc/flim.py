@@ -944,13 +944,20 @@ def _lm_poisson(model, y, p0, lo, hi, max_iter, rel_tol):
     return to_p(th), f, it, conv
 
 
+def _steps(model, p, count: float):
+    """The step of the numerical derivatives in each parameter: 1e-6 of its value, or of the scale of the parameter when the value is near 0. The model is linear in the
+    amplitudes, the background and r, so there a step of any size is right. Up to 1.4.2 the scale was 1e-6, so a background of 0 had a step of 1e-12 photons, which
+    is lost in the rounding of the counts (known issue 443). count: the mean number of photons per bin."""
+    scale = {"a": max(count, 1.0), "b_": max(count, 1.0), "r_": 1.0}
+    return np.array([1e-6 * max(abs(v), next((s for k, s in scale.items() if n.startswith(k)), model.step)) for n, v in zip(model.names(), p)])
+
+
 def _fisher_cov(model, y, p):
     """Covariance of the natural parameters = inverse Fisher information
     J^T diag(1/mu) J at the optimum (Poisson). NaN where singular."""
     mu = model.mu(p)
     J = np.empty((y.size, p.size))
-    for j in range(p.size):
-        h = 1e-6 * max(abs(p[j]), 1e-6)
+    for j, h in enumerate(_steps(model, p, float(mu.mean()))):
         pp, pm = p.copy(), p.copy(); pp[j] += h; pm[j] -= h
         J[:, j] = (model.mu(pp) - model.mu(pm)) / (2 * h)
     F = (J / np.maximum(mu, 1e-12)[:, None]).T @ J
@@ -1001,11 +1008,10 @@ def _derived(model, p):
     return alpha, f, tau_amp, tau_int
 
 
-def _delta_se(fun, p, cov):
-    """SE of scalar fun(p) by the delta method (numerical gradient)."""
+def _delta_se(fun, p, cov, steps):
+    """SE of scalar fun(p) by the delta method (numerical gradient with these steps)."""
     g = np.empty(p.size)
-    for j in range(p.size):
-        h = 1e-6 * max(abs(p[j]), 1e-6)
+    for j, h in enumerate(steps):
         pp, pm = p.copy(), p.copy(); pp[j] += h; pm[j] -= h
         g[j] = (fun(pp) - fun(pm)) / (2 * h)
     v = float(g @ cov @ g)
@@ -1060,11 +1066,12 @@ def _add_se(res, names, p, se, cov, model, n_exp):
     for nm, v, s in zip(names, p, se):
         put(nm, v, s)
     alpha, frac, tau_amp, tau_int = _derived(model, p)
+    steps = _steps(model, p, float(model.mu(p).mean()))
     for i in range(n_exp):
-        put(f"alpha{i+1}", alpha[i], _delta_se(lambda q, i=i: _derived(model, q)[0][i], p, cov))
-        put(f"f{i+1}", frac[i], _delta_se(lambda q, i=i: _derived(model, q)[1][i], p, cov))
-    put("tau_amp_ns", tau_amp, _delta_se(lambda q: _derived(model, q)[2], p, cov))
-    put("tau_int_ns", tau_int, _delta_se(lambda q: _derived(model, q)[3], p, cov))
+        put(f"alpha{i+1}", alpha[i], _delta_se(lambda q, i=i: _derived(model, q)[0][i], p, cov, steps))
+        put(f"f{i+1}", frac[i], _delta_se(lambda q, i=i: _derived(model, q)[1][i], p, cov, steps))
+    put("tau_amp_ns", tau_amp, _delta_se(lambda q: _derived(model, q)[2], p, cov, steps))
+    put("tau_int_ns", tau_int, _delta_se(lambda q: _derived(model, q)[3], p, cov, steps))
 
 
 def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, lasx_irf=None,
@@ -1553,6 +1560,17 @@ def phasor_of_histogram(counts, t_center_s, frequency_hz, background=0.0) -> tup
     ph = 2 * math.pi * frequency_hz * np.asarray(t_center_s, float)
     m, g, s = phasor_from_signal(y, axis=-1, sample_phase=ph)
     return float(m), float(g), float(s)
+
+
+def on_the_whole_decay(res, t_center_s) -> dict:
+    """A fit with its IRF in all bins of the decay, for irf_phasor. A phasor belongs to a whole period: in a part of it, even the phasor that is
+    calibrated with the IRF in the same part gives a wrong lifetime (known issue 444). Without fit_window_ns, `res` as it is."""
+    a, old = res["_arrays"], res["_model"]
+    if np.all(a["window"]):
+        return res
+    t = np.asarray(t_center_s, float) * 1e9
+    model = DecayModel(t, old.step, old.T, old.n, satellite=old.sat, background=old.bg, nodes=len(old.wq), irf_model=old.irf_model)
+    return dict(res, _arrays=dict(a, t_ns=t, irf=model.irf(res["_p"])))
 
 
 def irf_phasor(res, frequency_hz) -> dict:
@@ -2653,13 +2671,12 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 skip_recs.append({"file": "", "kind": "flim_phasor", "channel": c + 1, "scale_bar_um": "", "n_photons": None, "skipped": why_no,
                                   "notes": f"{chname}: {why_no}"})
             elif fitres is not None:
-                irfp = irf_phasor(sel, freq_hz)
+                irfp = irf_phasor(on_the_whole_decay(sel, dec["t_center_s"]), freq_hz)
                 bg = sel.get("b_per_bin", 0.0) if fc["phasor"]["subtract_background_summed"] else 0.0
-                win = sel["_arrays"]["window"]
-                _, g0, s0 = phasor_of_histogram(np.asarray(dec["counts"])[win], np.asarray(dec["t_center_s"])[win], freq_hz, bg)
+                _, g0, s0 = phasor_of_histogram(dec["counts"], dec["t_center_s"], freq_hz, bg)
                 gc, sc_ = calibrate(g0, s0, irfp)
                 tph, tmod = apparent_lifetimes(gc, sc_, freq_hz)
-                prow = {"channel": c + 1, "detector": det.get("Name"), "what": "summed decay (fitted histogram)",
+                prow = {"channel": c + 1, "detector": det.get("Name"), "what": "summed decay (fitted histogram)" if np.all(sel["_arrays"]["window"]) else "summed decay (all bins, also those outside fit_window_ns)",
                         "G_raw": g0, "S_raw": s0, "G": float(gc), "S": float(sc_), "tau_phase_ns": float(tph),
                         "tau_modulation_ns": float(tmod), "background_subtracted_per_bin": bg,
                         "irf_phase_rad": irfp["phase_rad"], "irf_modulation": irfp["modulation"],

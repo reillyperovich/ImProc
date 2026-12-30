@@ -69,6 +69,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `convert`: a `WARNING` names the Z stacks whose distance between planes is not confirmed by the second reading of the file, for example because the file states two (known issue 453). Test in `tests/lmproc/test_pixel_size_corrections.py`.
 - LmProc `catalog`: `converted_copy` in `missing_pixel_data.csv` was any converted file of the same name, so that a lost recording looked safe; it is one with the same content now, and a `WARNING` names the files without pixels that have no copy (known issue 474). Test in `tests/lmproc/test_catalog_rules.py`.
 - LmProc `analyse`: the excitation lines of a `.czi` were the best wavelengths of the dyes; they are those of the lasers or the lamp now (known issue 475; UPGRADING, entry 321). Test in `tests/lmproc/test_analysis.py`.
+- LmProc `analyse`, FLIM: the standard errors were too small, or missing, when the fitted background was near 0 (known issue 443; UPGRADING, entry 322). Test in `tests/lmproc/test_flim.py`.
+- LmProc `analyse`, FLIM: with `fit_window_ns` the phasor of the summed decay was taken from the window alone, which gives wrong apparent lifetimes; it is that of the whole decay now (known issue 444; UPGRADING, entry 323). Test in `tests/lmproc/test_flim.py`.
+- LmProc `qa_full_run`: where every FLIM model was refused, `flim_fit_summary.csv` said that there is no decay histogram; it gives the real reason (known issue 445). Test in `tests/lmproc/test_qa_no_flim.py`.
+- LmProc `analyse`: an image without a saturation value had 0 saturated voxels; the cells are empty (known issue 446; UPGRADING, entry 324). Test in `tests/lmproc/test_analysis.py`.
+- LmProc `catalog`, `.lif`: a dye that the colour table does not know was recorded as `no-dye` (known issue 447; UPGRADING, entry 325). Test in `tests/lmproc/test_lmproc.py`.
+- LmProc `convert`: a line of the log said that the pictures of an output that is moved to `_superseded/` stay in place; they are moved, too (known issue 448). Test in `tests/lmproc/test_source_state.py`.
+- LmProc `get_bioformats`: `--to` refuses a folder inside the repository, as README.md says (known issue 449; UPGRADING, entry 326). Test in `tests/lmproc/test_get_bioformats.py`.
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).

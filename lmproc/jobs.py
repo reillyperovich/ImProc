@@ -113,7 +113,7 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, made_fr
     made_from_it(row): whether the output under the name of the series was made from the file as it is now.
     suspect: the file can be incomplete and convert.on_suspect_source is "refuse"; `records` are then the series without
     an output that is accepted, and made_from_it says which outputs are not the file that was verified.
-    move_pictures(row): moves the pictures and tables that were made of an output which is moved to _superseded/; true when it did."""
+    move_pictures(row): moves the pictures and tables that were made of an output which is moved to _superseded/, before the end of the file."""
     from .convert import (STATUS_REFUSED_SOURCE, STATUS_REFUSED_SUSPECT, is_of_another_series, was_not_moved,
                           write_refusal_record)
     reason = (f"the source file may be incomplete: {found['warning']}" if suspect else
@@ -128,9 +128,10 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, made_fr
                 "this output is not the file that was verified" if suspect else
                 f"an earlier run made this output from {'this' if whole else 'the incomplete'} file, so planes can be wrong")
         if got == "set aside":
-            pictures = move_pictures and move_pictures(r)
-            aside.append((f"{r['out_folder']}/{r['out_base']}", what + "; it is now in _superseded/" + (
-                "" if pictures else ". PNGs and analysis files made from it are still in png/ and analysis/")))
+            if move_pictures:
+                move_pictures(r)
+            # its pictures follow at the end of the file (pictures_moved), with their own line in the log (known issue 448)
+            aside.append((f"{r['out_folder']}/{r['out_base']}", what + "; it is now in _superseded/"))
         elif got == "held":
             held.append((f"{r['out_folder']}/{r['out_base']}", what))
         kept += got == "kept"
