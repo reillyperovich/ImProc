@@ -182,7 +182,7 @@ every row: `pixel_size_header_nm` (the header key, scaled as above for `ap_pixel
 bar is not read: that needs text recognition, which is not a dependency (TODO).
 
 **The scale in the picture** (since 1.5, `emproc/sem/drawn_scale.py`; Hitachi, and Zeiss pictures with an information bar). Its pixels times the pixel size must be near 1, 2, 3, 4 or 5 times a
-power of ten (within 1 %, or 4 pixels if that is more; Zeiss: 1.5 pixels for each 1,024 columns). If not, `calibration_check` reads `scale_mismatch`, and the size is refused
+power of ten (within 1 %, or 4 pixels if that is more; Zeiss: 1.5 pixels for each 1,024 columns). If not, `calibration_check` reads `scale_mismatch` (or `mismatch`, when the field width contradicts the size, too), and the size is refused
 (`refused_drawn_scale`, exit code 1) unless `pixel_size` was chosen for the file. **It can contradict, not confirm:** a wrong factor of 2, 2.5, 5 or 10 passes, so
 `drawn_scale_check = agrees` never turns `not_checked` into `ok`. An empty `drawn_scale_check` means that no scale was measured, and then the picture
 confirms nothing: a picture that was enlarged can have lost its scale, or the blurred one is not recognised. `catalog` and `report/summary.md` say in how many pictures it was compared.
@@ -210,7 +210,7 @@ contradicts the pixel size: no size is taken from the magnification. The same ho
 
 **Steps that are run apart** (since 1.4.1). `render` stops for a micrograph whose OME-TIFF holds another pixel size than
 `micrographs.csv` (catalog was run again, convert was not), and `report` ends with exit code 1 when the table, the
-OME-TIFF and the scale bar do not hold one size. `convert`, `render` and `analyse` move the files of an earlier run that they
+OME-TIFF and the scale bar do not hold one size. Each of `catalog`, `convert`, `render` and `analyse` writes its version of SEmProc to `made_by.csv` in its folder (since 1.5). `report` ends with exit code 1, and the methods text names the files, when the OME-TIFFs, pictures or measured values were made by another version than the catalogue: after an update, run `--steps all`. `convert`, `render` and `analyse` move the files of an earlier run that they
 did not make again to `_superseded/` and name them in `errors.csv` (since 1.5; nothing is deleted). An OME-TIFF or a PNG gets its name when it is whole, and the OME-TIFF when both readers have found it right. After a `catalog` of a version before 1.5, or with other values of `sources`, `exclude_globs`, `catalog` or `databar` than the run has (`catalog/settings.csv`), the steps `convert`, `render`, `analyse`
 and `report` stop with exit code 1: run all steps again, so that every pixel size is checked. Patterns of `exclude_globs` in another order, or a source folder that is
 reached through a link to the same folder, are the same settings; a folder that was moved, or a link that leads to another folder now, is not. When `catalog` itself cannot finish, for example because
@@ -466,7 +466,7 @@ amplitude. These are descriptive, not calibrated, measures.
 `METHODS_sem.md` (one generated paragraph per source folder: instrument, kV, landing energy if
 used, WD, detector, vacuum/pressure, probe current, an upper limit of the time per pixel and the averaging that took effect (since 1.5; before, the stored dwell time and both counts), noise-reduction mode,
 magnification, frame size and pixel size as ranges, data bars, conversion; "not recorded" where the
-metadata hold no value; since 1.4.2 also a stage tilt of 1 degree or more, and a paragraph for a folder that holds only copies; since 1.5 the copies in a folder with other pictures and the number of different pictures; "not used" where the values in the file contradict each other) and `run_info.json` (versions, configuration SHA-256, steps, code commit
+metadata hold no value; since 1.4.2 also a stage tilt of 1 degree or more, and a paragraph for a folder that holds only copies; since 1.5 the copies in a folder with other pictures and the number of different pictures, the number of files that could not be read or were left out ("Not described: N files"; the reasons are in `catalog/errors.csv`), and the number of further TIFF, JPEG and BMP files that have no metadata of a microscope and no text file: perhaps their text files were lost. PNG exports and the `._` files of macOS are not in these numbers; "not used" where the values in the file contradict each other) and `run_info.json` (versions, configuration SHA-256, steps, code commit
 read from `.git` when available, timestamp; since 1.2.0 also `calibration_tolerance` and
 `on_calibration_mismatch`).
 
