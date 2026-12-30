@@ -115,7 +115,7 @@ class TestRepeatedPlanes(unittest.TestCase):
             line, = convert.same_image_lines(rows)
             folder = rows[0]["out_folder"]
             self.assertIn(f"2 group(s) of images hold exactly the same pixels, although their files are no copies of each other (another name, time or identifier of "
-                          f"the image in the file): {folder}/i0 = {folder}/i1; {folder}/i8 = {folder}/i9. Count", line)
+                          f"the image in the file, or two files of one recording): {folder}/i0 = {folder}/i1; {folder}/i8 = {folder}/i9. Count", line)
             self.assertEqual(convert.same_image_lines(rows[1:8]), [])
             core.write_record(rows[1], **{**record("abcd"), "status": "FAILED_VERIFICATION"})
             self.assertNotIn("i0", convert.same_image_lines(rows)[0])
