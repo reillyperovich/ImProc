@@ -186,7 +186,13 @@ Records in order: `UserInfo`; `TreeData` x 7; `Labels`; `BeginInt`; `EndInt`; `L
 
 - Standalone arrays of doubles, integers, strings and booleans appear to be label-property tables. What Dragonfly uses
   them for is UNKNOWN. No per-label measurement values were found in the files examined.
-- Large arrays of floats may be surface meshes. NOT EXAMINED.
+- `CxvFaceVertexMesh`: a surface. `Vertices` holds 32-bit floats, x, y, z of each corner in metres, in the room of `orientationBox`; `Edges`
+  holds three corner numbers (uint32) for each triangle. VERIFIED on 15 surfaces of two public sessions (`ORSD` of Dragonfly 2022.2 and `CAIFZ`
+  of 2024.1, doi 10.5281/zenodo.21475584). No step reads them. They are a product of Dragonfly itself, made from label images of the
+  same session, and so test the reader: each of their 2.74 million corners lies at the border of the decoded labels, when `origin` is the outer
+  corner of the first voxel (45 to 54 % do when the labels are moved by two voxels along one axis, 0 to 12 % when they are mirrored). This
+  confirms the voxel size, the origin, the half voxel, and the order and direction of the three axes. Two of the surfaces, written as STL files, pass
+  the step `mesh` with volumes within 0.06 % of those of the voxels.
 - Undo buffers: an object titled `undoROI<identifier of the edited object><class>` holds the state of that object before
   its last edit. The step `traced` uses this to recover slices drawn by hand before an interpolation.
 - Objects can be flagged as not representable; they are still stored and are decoded like any other.
@@ -198,6 +204,7 @@ Records in order: `UserInfo`; `TreeData` x 7; `Labels`; `BeginInt`; `EndInt`; `L
 | Stored totals and tree structure | `session-read` | the run table of every label image against the XML | orientation |
 | Layout controls with swapped axes | `session-read` | x fastest, z slowest | flips |
 | Same content in two encodings | `session-read` on two sessions | label image against separately stored regions | anything outside the reader |
+| Surfaces kept in a session (section 8) | none | voxel size, origin, half voxel, order and direction of the axes, the border of the label | labels without such a surface |
 | Surface mesh exported from Dragonfly | `mesh` | voxel count, voxel size, grid origin (5 % in volume, one voxel in place) | orientation; which label the surface is from |
 | Export made inside Dragonfly | `export-compare` | everything, voxel for voxel | Dragonfly versions other than the one compared |
 
