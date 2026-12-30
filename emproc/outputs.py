@@ -146,5 +146,5 @@ def printable(path) -> str:
 
 def file_key(path: str, st) -> str:
     """The same text for every path that leads to one file: roots that lie inside each other, a link to the file, a hard link. Such paths are no
-    copies: whoever deletes the file loses all of them (since 1.5). A file system that numbers no files gives 0; then the resolved path decides."""
+    copies: they hold the same bytes on the same drive, so a damaged file is damaged under all of them (since 1.5). A file system that numbers no files gives 0; then the resolved path decides."""
     return f"{st.st_dev}:{st.st_ino}" if st.st_ino else os.path.normcase(os.path.realpath(path))

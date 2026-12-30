@@ -56,6 +56,7 @@ The numbers of the entries never change.
 | 269 | vEmProc `versions` | [Two versions with one name and one size have two rows](#269-vemproc-versions-two-versions-with-one-name-and-one-size-have-two-rows) | | | more rows in `session_history.csv` in this rare case, with a warning |
 | 280 | SEmProc and vEmProc, all steps | [A second run into the same work_dir is refused](#280-semproc-and-vemproc-a-second-run-into-the-same-work_dir-is-refused) | 0 or 1 → 2 for the second run | | none: the second run writes nothing |
 | 281 | vEmProc, steps that read a session | [Tables of two saves of one session are named](#281-vemproc-tables-of-two-saves-of-one-session-are-named) | 0 → 1 when the session is saved during the run | | none; a warning |
+| 282 | SEmProc, runs without `report` | [Pictures with the former pixel size are named at once](#282-semproc-pictures-with-the-former-pixel-size-are-named-at-once) | | | none; a warning |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -366,6 +367,14 @@ described the earlier state, and nothing said so. When Dragonfly saved the sessi
 **What you see.** In the first case a WARNING that names the steps to run again. In the second case FAILED and exit code 1.
 
 **What to do.** Run the named steps again before you compare or join their tables.
+
+### 282. SEmProc: pictures with the former pixel size are named at once
+**What changed.** When `catalog` was run alone after a change of a setting or of a source, the OME-TIFFs and pictures of the run before stayed under their names with the former pixel size.
+The step `report` refuses that, but nothing said so until it was run. Every run without `report` makes the same comparison at its end now.
+
+**What you see.** A WARNING with the number of such files and the two pixel sizes of the first. The exit code does not change.
+
+**What to do.** Run all steps again.
 
 # From 1.4.2 to the version after it
 

@@ -42,6 +42,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc `versions`: two versions with one name and one size have two rows (known issue 402; UPGRADING, entry 269).
 - SEmProc and vEmProc: a second run into the same `work_dir` is refused while the first one works (known issue 403; UPGRADING, entry 280).
 - vEmProc: tables that were made from an earlier save of the session are named, and a session that is saved while a run reads it makes the run fail (known issue 404; UPGRADING, entry 281).
+- SEmProc: a run without `report` names OME-TIFFs and pictures of an earlier run that hold another pixel size than the catalogue (known issue 405; UPGRADING, entry 282).
 - vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
 - vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).

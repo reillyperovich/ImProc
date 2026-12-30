@@ -118,6 +118,22 @@ def main(argv: list[str] | None = None) -> int:
         release(held)
 
 
+def name_earlier_pictures(cfg) -> None:
+    """A WARNING when OME-TIFFs or pictures of an earlier run hold another pixel size than the catalogue has now, or no row in it: `report` finds
+    them, but it was not asked for in this run (since 1.5)."""
+    from emproc.sem.steps._common import optional_table
+    from emproc.sem.steps.report import different_sizes
+    try:
+        tables = [optional_table(cfg, *t) for t in (("catalog", "micrographs.csv"), ("convert", "conversion.csv"), ("render", "scale_bars.csv"))]
+        rows = different_sizes(*tables) if tables[0] else []
+    except (OSError, KeyError, ValueError) as err:       # a table of an earlier version, or one that is open in another program
+        print(f"\nNOTE: the pixel sizes of earlier OME-TIFFs and pictures were not compared with the catalogue: {err}")
+        return
+    if rows:
+        print(f"\nWARNING: {len(rows)} OME-TIFF(s) or picture(s) with scale bar in {cfg.work_dir} are of an earlier run and do not fit the catalogue as it is now. "
+              f"Do not use them; run all steps again. The first: {rows[0]['message']}" + (f" ({rows[0]['file']})" if rows[0]["file"] else ""))
+
+
 def run_steps(args, cfg, steps: list[str], argv) -> int:
     """Run the steps of a checked configuration; returns the exit code."""
     cfg.requested_steps = steps
@@ -159,6 +175,8 @@ def run_steps(args, cfg, steps: list[str], argv) -> int:
                   "stops until then.")
             results += [(s, "NOT RUN") for s in steps if s != name]
             break
+    if "report" not in steps and not any(r == "NOT RUN" for _n, r in results):
+        name_earlier_pictures(cfg)
     print("\nsummary: " + ", ".join(f"{n} {r}" for n, r in results))
     manifests = _prov.write_run_manifests(prov_roots, prov_before, "sem", ",".join(steps),
                                           status={cfg.work_dir: dict(results)})

@@ -215,6 +215,16 @@ class NamedInTheTexts(Case):
         self.assertEqual(Path(row["duplicate_of"]), first)
         self.assertIn("in other folders, or links to them (role duplicate or same_file", (self.work / "report" / "METHODS_sem.md").read_text(encoding="utf-8"))
 
+    def test_catalog_alone_names_pictures_with_the_former_pixel_size(self):
+        """Known issue 405: after `catalog` alone with another setting, the pictures of the run before kept their bars, and only `report` said so."""
+        synth.write_zeiss(self.src / "a.tif", frame=synth.content(480, 640), tag=synth.czsem_bytes({
+            "DP_IMAGE_STORE": "640 * 480", "AP_IMAGE_PIXEL_SIZE": "10 nm", "AP_WIDTH": "12.8 \u00b5m", "AP_HEIGHT": "9.6 \u00b5m"}))
+        self.assertNotIn("do not fit the catalogue", self.steps("catalog,convert,render", catalog={"on_calibration_mismatch": "pixel_size"})[1])
+        code, text = self.steps("catalog", catalog={"on_calibration_mismatch": "field_width"})
+        self.assertEqual(code, 0, text)
+        self.assertIn("do not fit the catalogue", text)
+        self.assertIn("the scale bar was drawn with 10", text)
+
     def test_the_histogram_of_a_float64_picture_is_exact(self):
         """Known issue 385."""
         a = 1 + np.random.default_rng(0).integers(0, 50, (synth.ROWS, synth.COLS)) * 2.0 ** -40

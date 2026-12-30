@@ -858,6 +858,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **402.** vEmProc `versions`, in all earlier releases: two different session files with the same name and the same number of bytes were counted as two copies of one version (UPGRADING, entry 269).
 - **403.** SEmProc and vEmProc, in all earlier releases: two runs into one `work_dir` at the same time mixed their tables and pictures, and the second one could end with exit code 0. Do not start a second run before the first has ended (UPGRADING, entry 280).
 - **404.** vEmProc, in all earlier releases: after a session was saved again and some steps were run, the tables of the other steps stayed beside theirs and described the earlier state without a word; so could the steps of one run when the session was saved meanwhile (UPGRADING, entry 281).
+- **405.** SEmProc, in all earlier releases: after `catalog` was run alone with another setting, the OME-TIFFs and pictures of the run before kept the former pixel size and scale bar, and only the step `report` said so (UPGRADING, entry 282).
 
 ## Fixed for the version after 1.4.2
 
