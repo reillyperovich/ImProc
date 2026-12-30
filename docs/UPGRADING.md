@@ -44,6 +44,7 @@ The numbers of the entries never change.
 | 257 | SEmProc `analyse` | [clipping at other values than 0 and 255](#257-semproc-analyse-clipping-at-other-values-than-0-and-255) | | | six columns more in `image_quality.csv`; another `noise_sigma` for pictures clipped at another value |
 | 258 | vEmProc `traced` | [calls that nothing could test are named](#258-vemproc-traced-calls-that-nothing-could-test-are-named) | | | a `WARNING` |
 | 259 | SEmProc `catalog` | [The scale in a Zeiss picture can contradict the pixel size](#259-semproc-the-scale-in-a-zeiss-picture-can-contradict-the-pixel-size) | 0 → 1 for a picture whose scale contradicts its header | | no scale bar for such a picture; `drawn_scale_*` columns filled for Zeiss pictures |
+| 260 | vEmProc `mrc` | [Two more voxel sizes that may be no sizes are named](#260-vemproc-mrc-two-more-voxel-sizes-that-may-be-no-sizes-are-named) | | | two new texts in `voxel_size_note`, and a `WARNING` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -248,6 +249,15 @@ were enlarged on purpose, 210 were refused, 11 passed because the new length was
 
 **What to do.** Look at a refused picture and take the one that the microscope saved. If you know that the pixel size is right, choose it for
 that file (`catalog.on_calibration_mismatch_of`). An agreement is no proof: see entry 195. A picture without an information bar is not measured.
+
+### 260. vEmProc `mrc`: two more voxel sizes that may be no sizes are named
+**What changed.** Two kinds of header were listed without a word. (1) A grid sampling of 1 on every axis with several sections: some microscope
+programs write tilt series in this way, and then the Z value is no distance. (2) X and Y that differ by more than 0.1 %.
+
+**What you see.** A text in `voxel_size_note` of `mrc_headers.csv` and a `WARNING`. Of 429 public files, six tilt series get the first text, two of them with the ending
+`.mrc`, which nothing had named before; one file with a damaged header gets the second one. Sizes and exit codes do not change.
+
+**What to do.** Look up what the file holds, and check the two values against the settings of the microscope.
 
 # From 1.4.2 to the version after it
 

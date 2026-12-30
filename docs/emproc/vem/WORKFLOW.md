@@ -88,7 +88,9 @@ are printed (measured values).
   1.4.1 the column `voxel_size_note` and a `WARNING` name the headers whose size is no size: a cell or grid sampling of
   zero, below zero or not a number (the size is then empty, earlier 0.0), 1 Angstrom on every axis (written by programs
   that do not know the size), a size outside 0.01 nm to 0.1 mm, an image stack (its Z value is no distance), and axes
-  stored in another order. The exit code does not change.
+  stored in another order. Since 1.5 also: X and Y that differ, and a grid sampling of 1 on every axis with several sections (some tilt series
+  look like this, and then Z is no distance). A header whose sampling is larger than its grid is that of a part cut out of a larger volume, and its size is
+  right; a program that bins a volume and leaves the sampling as it was gives the same picture, and `mrc` cannot tell the two apart. The exit code does not change.
   Some programs reserve the full size of a file before they copy it. A copy that was stopped then has the right size and
   zeros at its end. Since 1.4.1 the column `zero_slices_at_end` and a `WARNING` name such a volume; an aligned volume can
   also end in empty slices, so the exit code does not change.
