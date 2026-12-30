@@ -3,6 +3,27 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 1.4.2 - unreleased
+
+No image, pixel size, scale bar, measured value or file name differs from 1.4.1.
+
+### Added
+- `tools/compare_intensity_metrics.py`: compares the numbers of `lmproc.qc intensity-metrics` with those of an earlier version on random images.
+- LmProc: a `WARNING` in `run.log` for a source file that is there and cannot be read, for a conversion record or a run manifest that cannot be read, and for PNGs of an earlier run that cannot be read (known issues 260 and 262; UPGRADING, entry 161).
+- vEmProc `session-index`: a `WARNING` when the box of an object is no whole number of voxels (known issue 268; UPGRADING, entry 166).
+- SEmProc: `summary.md` lists the steps that ended with `FAILED`; `METHODS_sem.md` names folders of copies and a tilted stage (known issues 265 and 266; UPGRADING, entries 164 and 165).
+
+### Changed
+- `lmproc.qc intensity-metrics` reads one plane at a time and finds the exact median by counting: 0.23 to 0.30 GB for an image that took 3.1 to 6.4 GB, with the same numbers (known issue 259; UPGRADING, entry 160). It names an image that can need more
+  than 1 GB before it reads it.
+- LmProc: wrong or missing words in messages, and exit code 2 in place of a traceback for `crosscheck_lif` without Java (known issues 263 and 269; UPGRADING, entries 163 and 165).
+- The configuration template says that `deconvolved_suffixes` is required, and `[]` where there are none.
+
+### Fixed
+- LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written (known issue 261; UPGRADING, entry 162).
+- SEmProc: `errors.csv` is written before the other tables of a step and names every file that must not be used (known issues 264 and 267; UPGRADING, entry 164).
+- KNOWN_ISSUES 256 says what 1.4.0 did with two or more jobs.
+
 ## 1.4.1 - 2026-12-27
 
 ### Added

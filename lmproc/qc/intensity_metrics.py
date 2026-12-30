@@ -45,6 +45,9 @@ Exit code
     or two converted items share one OME-TIFF; 2 wrong command line or an output folder inside the code repository.
 Parameters
     --qc DIR (required), --out DIR, --workers N (threads, default 12), --items ID,ID (testing only), --force
+    Memory: the planes are read one at a time and never kept (since 1.4.2), each of them three times: for the statistics and
+    histograms, then twice for the exact median of the pixel-wise ratios (class ExactMedian). The need depends on the size of a
+    plane and the number of channels, times --workers; above 1 GB for one image a line names it before the image is read.
     Processes are not used (process pools can be refused by sandboxed Windows sessions); threads are.
 Definitions (full text: INTENSITY_METHODS.md written by intensity-report)
     background   lmproc definition, recomputed: camera / integrating / unknown detectors: the 1st

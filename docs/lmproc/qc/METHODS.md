@@ -71,6 +71,9 @@ uninformative.
   only while the OME-TIFF and the lmproc statistics file are unchanged (path, size, modification time) and, since 1.4.0, while the name,
   the emission class and the exposure time of every fluorescence channel in table 03 are those that it was made with.
 
+Memory (since 1.4.2): `intensity-metrics` reads one plane at a time. It counts the pixels of each grey value and finds the exact median from such counts, so no pixel is left out and every number is the one of 1.4.1. An image with a need of more
+than about 1 GB is named with it before it is read. The need goes up with the number of pixels of a plane and of channels, not with the number of planes, and `--workers` images (12 by default) are worked on at the same time.
+
 ## 4. Lifetime flag (flim-flags)
 
 * **Pulse-resolved re-fit.** The whole-image decay histograms stored by lmproc are re-fitted per detection band and

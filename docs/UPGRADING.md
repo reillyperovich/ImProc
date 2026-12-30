@@ -5,13 +5,85 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entry 76 and those after it). It says what to do with images that an earlier version converted.
+- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 166). There is nothing that has to be made again.
+- From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
 - From 1.1.0: read all parts, [From 1.1.0 to 1.2.0](#from-110-to-120) (entries 1 to 16) first.
 
 The numbers of the entries never change.
+
+# From 1.4.1 to 1.4.2
+
+Less memory for `lmproc.qc intensity-metrics`, and messages where there were none or where they were wrong. No image, pixel size, scale bar, measured value
+or file name changes, no setting was added, removed or renamed, and the environment is the one of 1.4.1. Outputs of 1.4.1 are taken as done.
+
+| # | Arm | Change | Exit code | Output names | Result |
+|---|---|---|---|---|---|
+| 160 | `lmproc.qc` `intensity-metrics` | [One plane at a time in memory](#160-lmprocqc-intensity-metrics-one-plane-at-a-time-in-memory) | | | the same numbers |
+| 161 | LmProc `convert`, `render` and the steps after them | [Files that cannot be read are named](#161-lmproc-files-that-cannot-be-read-are-named) | | | new `WARNING` lines; a longer `range_source` where the number of bits is not known |
+| 162 | LmProc `catalog` | [Copies are found although `content_hashes.csv` cannot be written](#162-lmproc-catalog-copies-are-found-although-content_hashescsv-cannot-be-written) | | | a copy that was converted beside its original is a duplicate |
+| 163 | LmProc | [Words of messages, and `crosscheck_lif`](#163-lmproc-words-of-messages-and-crosscheck_lif) | 1 → 2 with `crosscheck_lif` without Java or Bio-Formats | | other texts in `run.log` and in columns with a reason |
+| 164 | SEmProc | [`errors.csv` first, and steps that failed in `summary.md`](#164-semproc-errorscsv-first-and-steps-that-failed-in-summarymd) | | | more lines in `errors.csv` and `summary.md` |
+| 165 | LmProc and SEmProc `report` | [Methods texts](#165-methods-texts-of-lmproc-and-semproc) | | | more sentences |
+| 166 | vEmProc `session-index` | [A box that is no whole number of voxels is named](#166-vemproc-session-index-a-box-that-is-no-whole-number-of-voxels-is-named) | | | a new `WARNING` |
+
+### 160. `lmproc.qc intensity-metrics`: one plane at a time in memory
+
+Known issue 259.
+
+- What you see: the step needs a fraction of the memory. In a test with 5 channels of 45 planes, 1,900 x 1,900 pixels, 16 bits, and one worker it took 0.23 to 0.30 GB, where 1.4.1 took 3.1 to 6.4 GB. An
+  image that can need more than 1 GB is named before it is read, with the need: "`<image>`: X x Y pixels, N channel(s): needs up to about G GB of memory". If the run ends after such a line without a message, use fewer `--workers`.
+- The numbers are the same, to the last digit: 4,400 random images gave the same result in both versions (about 7 % of them the same refusal). To repeat it: [tools/compare_intensity_metrics.py](../tools/compare_intensity_metrics.py) says how.
+- What to do: nothing. Tables of 1.4.1 stay as they are.
+
+### 161. LmProc: files that cannot be read are named
+
+Known issues 260 and 262. `run.log` has a `WARNING` for each of these now:
+
+- A source file is in its place and cannot be read: whether it is still the file that was converted is not known, and its images are taken as they are, as before. Make the file readable and run the same steps once more.
+- The conversion record of an image in the output folders that the catalogue does not hold cannot be read. Do not use the image before its source file was converted again.
+- A run manifest of the output folder cannot be read, so records and images that somebody changed may not be found. If there is a copy of the manifest, put it back.
+- PNGs of an earlier run cannot be read, so what they show is not known.
+- `original_metadata.json` cannot be read: `range_source` in `display_ranges.csv` says that the number of bits is not known.
+
+### 162. LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written
+
+Known issue 261. When the table is write-protected or open in another program, such as Excel, the files are compared all the same, and a `WARNING` names the table.
+
+- What you see: a file that is a copy of another one has the class `duplicate` in `catalog_files.csv`, where an earlier version, in this case only, converted it beside its original.
+- What to do: close the table. If `run.log` of an earlier run has the words "cannot hash", run `catalog` again and look at `duplicates.csv`.
+
+### 163. LmProc: words of messages, and `crosscheck_lif`
+
+Known issue 263. Only for programs that read these texts:
+
+- "ImProc refuses it" in place of "Bio-Formats cannot open it", for a file that Bio-Formats opens but reads wrongly; where the file is also cut short, its reason in `catalog_files.csv` no longer gives the words of ImProc as those of "Bio-Formats:".
+- "none belongs to occurrence 2 of that name" in place of "for occurrence 1", for an image of a `.lif` that liffile does not have.
+- The message for a path that is too long names one more way out: a short link to the whole folder.
+- `python lmproc/tools/crosscheck_lif.py` without Java or Bio-Formats says so in one line and ends with exit code 2. It was a traceback, with exit code 1.
+
+### 164. SEmProc: `errors.csv` first, and steps that failed in `summary.md`
+
+Known issues 264, 265 and 267.
+
+- `errors.csv` is the first table that a step writes. When another table cannot be written, because it is open in another program, the step ends with `FAILED` as before, and `errors.csv` is the one of this run.
+- `errors.csv` names every earlier file that must not be used, not only the first ten. The screen shows ten.
+- `summary.md` lists each step of the run that ended with `FAILED`, with its error.
+- What to do: nothing, unless a run of an earlier version ended with exit code 1 while a table was open: run its steps again, with `catalog`.
+
+### 165. Methods texts of LmProc and SEmProc
+
+Known issues 266 and 269. If you copied a methods text into a document, compare it with the new one:
+
+- LmProc `report`: the note on source files whose completeness was not checked gives the possible reasons, and the columns of `conversion_log.csv` that hold the one of each image.
+- SEmProc `METHODS_sem.md`: a folder that holds only copies has a paragraph. When the stage was tilted by 1 degree or more, a sentence gives the tilt, and says that lengths along a surface that was tilted with the stage can be up to
+  1/cos(tilt) times as long as they measure in the image. The pixel size is the same as before.
+
+### 166. vEmProc `session-index`: a box that is no whole number of voxels is named
+
+Known issue 268. `nx`, `ny` and `nz` in `session_index_objects.csv` are rounded, as before; a `WARNING` names the objects of which the box is more than 0.01 voxels from a whole number.
 
 # From 1.4.0 to 1.4.1
 
