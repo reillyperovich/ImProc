@@ -111,8 +111,9 @@ def decode(session, records, entry, kind):
 
 def diagnose(kind, exported, reader, entry) -> str:
     """Name the first simple transformation of the reader's array that reproduces the export."""
+    holes = exported.dtype.kind == "f"                      # NaN equals NaN here
     for name, axes in FLIPS.items():
-        if np.array_equal(exported, np.flip(reader, axis=axes)):
+        if np.array_equal(exported, np.flip(reader, axis=axes), equal_nan=holes):
             return name
     if kind == "channel":
         slope = float(entry["obj"].findtext("ValueSlope") or 1.0)

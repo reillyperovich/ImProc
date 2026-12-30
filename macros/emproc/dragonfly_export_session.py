@@ -216,7 +216,7 @@ def set_former_names_aside(out_dir, rows, log):
     if moved:
         log(f"{len(moved)} file(s) of an earlier run hold objects of this run under another name; they are now in _superseded/: {', '.join(moved)}")
     if others:
-        log(f"WARNING: {len(others)} TIFF(s) in the folder are in no row of {MANIFEST_NAME}: no object of the session is now as they hold it. Look what they are before you use them: {', '.join(others)}")
+        log(f"WARNING: {len(others)} TIFF(s) in the folder are in no row of {MANIFEST_NAME}: this run could not tell that they hold an object as it is now. Look what they are before you use them: {', '.join(others)}")
     return len(moved)
 
 
@@ -291,7 +291,10 @@ def take_over(before, row):
 
 def keep_other_part(before, row, out_dir, obj):
     """For an object that the settings of this run leave out: when an earlier run exported it into the same folder and it has not changed since,
-    its row stays in the manifest, and this returns True. Up to 1.4.2 an export in parts deleted the rows of the parts before (known issue 506)."""
+    its row stays in the manifest, and this returns True. So does the row of an error. Up to 1.4.2 an export in parts deleted the rows of the parts before (known issue 506)."""
+    if (before or {}).get("status") == "ERROR":                # the export as a whole is not complete, whatever this part does
+        row.update(status="ERROR", error=before["error"])
+        return True
     name = (before or {}).get("output_file")
     path = os.path.join(out_dir, name or "")
     if not name or not os.path.isfile(path) or not still_valid(before, dict(row, output_file=name), path, obj):
@@ -454,7 +457,7 @@ def run():
                             log(f"   {name}: written again, because the manifest does not say that the file holds the object as it is now")
                         exporter(obj, row, path, log)
                         row["status"] = "exported"
-                if row["status"].startswith("skipped (title "):
+                if row["status"].startswith(("skipped (title ", "skipped (not representable")):
                     keep_other_part(earlier.get((kind, str(row["guid"]))), row, out_dir, obj)
             except Exception as err:
                 if not wanted:

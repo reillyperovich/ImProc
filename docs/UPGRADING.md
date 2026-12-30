@@ -105,6 +105,7 @@ The numbers of the entries never change.
 | 362 | vEmProc, Dragonfly macro | [An export in parts, and one with thousands of labels, keep the manifest](#362-vemproc-an-export-in-parts-and-one-with-thousands-of-labels-keep-the-manifest) |  | | copy the new macro into Dragonfly |
 | 363 | vEmProc `session-read` | [A region without a grey level of its own does not fail a right session](#363-vemproc-a-region-without-a-grey-level-of-its-own-does-not-fail-a-right-session) | fewer false failures of a layout control | | nothing |
 | 364 | SEmProc | [Pairs, sentences and one side tool](#364-semproc-pairs-sentences-and-one-side-tool) | more rows in `twins.csv`; vacuum of tabletop microscopes in the tables and the methods text | | read the methods text again |
+| 365 | vEmProc `versions`, `inventory` and others | [Files that may not be opened are no copies, and five small ones](#365-vemproc-files-that-may-not-be-opened-are-no-copies-and-five-small-ones) | `inventory` ends with 1 when a file may not be read (Linux, macOS) | | look at rows with `UNREADABLE` in an earlier `session_history.csv` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -751,7 +752,7 @@ headers only; in 273 public headers without one the two values are equal, and no
 
 **What changed.** The macro names a TIFF by the place of the object in the list, its title and its identifier. When an object was renamed, or another one was loaded or removed before it, the next export into the same folder wrote a file with a new name, and the former one stayed beside it, perhaps with a former voxel size (known issue 497). The manifest listed only the new one. The macro now moves the former file into the folder `_superseded/`, with the time in its name. Files with the names of the macro that belong to no object of the run, as after an export in parts, are left and named in the log.
 
-**What you see.** In `export_log.txt`: `1 file(s) of an earlier run hold objects of this run under another name; they are now in _superseded/: ...`, or `WARNING: 2 TIFF(s) in the folder are not of this run and in no row of export_manifest.csv; look what they are before you use them: ...`.
+**What you see.** In `export_log.txt`: `1 file(s) of an earlier run hold objects of this run under another name; they are now in _superseded/: ...`, or `WARNING: 2 TIFF(s) in the folder are in no row of export_manifest.csv: this run could not tell that they hold an object as it is now. Look what they are before you use them: ...`.
 
 **What to do.** In folders into which you exported more than once, use only the files that `export_manifest.csv` lists. The corrected macro takes effect after you copy it into Dragonfly again.
 
@@ -793,7 +794,7 @@ Two notes were made complete (known issues 499 and 500). When the volumes that a
 
 **What changed.** A step that is refused before it does anything, because the catalogue was made with other settings (entry 333) or because `inventory` had not finished (known issue 305), left a mark in its folder that its last run did not finish. The outputs of the run before were whole and unchanged, but `python -m improc verify` ended with 1 for them, and `report` called them perhaps cut short (known issue 505). The mark is taken away again. One that was there before stays.
 
-The comparison of the settings no longer refuses a catalogue when the patterns of `exclude_globs` stand in another order, when a source folder is reached through a link, or, on Windows, when its path is written with other capital letters (simulated, not run on Windows). A source folder that was moved is still refused.
+The comparison of the settings no longer refuses a catalogue when the patterns of `exclude_globs` stand in another order, when a source folder is reached through a link, or, on Windows, when its path is written with other capital letters (simulated, not run on Windows). A source folder that was moved is still refused, and so is a link that leads to another folder now.
 
 **What you see.** After a refusal, `verify` and `report` say the same as before it.
 
@@ -803,7 +804,7 @@ The comparison of the settings no longer refuses a catalogue when the patterns o
 
 **What changed.** Two faults of `export_manifest.csv`, the table that says what each exported file holds (known issue 506).
 
-- An export in parts into one folder, one kind of object or one title at a time, deleted the rows of the parts before. The number of voxels, the names of the labels and a difference in the counts that a part had found were gone, and `export-compare` left those files out. A file of an earlier part now keeps its row when its object is still in the session and has not changed since, with the status `skipped (file exists)`.
+- An export in parts into one folder, one kind of object or one title at a time, deleted the rows of the parts before. The number of voxels, the names of the labels and a difference in the counts that a part had found were gone, and `export-compare` left those files out. A file of an earlier part now keeps its row when its object is still in the session and has not changed since, with the status `skipped (file exists)`. An object that could not be exported keeps its row with `ERROR` until a later run exports it.
 - In a session with some thousand labels the names of all labels make a cell of more than 131072 characters, which Python does not read by default. The macro then took the manifest for missing: a second run wrote every file again with an untrue reason, and when it was stopped, the rows of the files that it had not reached were lost. Such cells are read now.
 
 **What you see.** After the last part, a manifest that lists the files of all parts, and `export finished: ... 1 voxel-count mismatch(es)` also when an earlier part found it.
@@ -814,11 +815,11 @@ The comparison of the settings no longer refuses a catalogue when the patterns o
 
 **What changed.** One layout control compares the grey values inside and outside a region, as read and with x and y exchanged. Since the change of known issue 322 an exchanged order that fits better fails only when it does so by more than chance, and chance was taken as 0.05 standard deviations of the image. That is right for large regions in plain noise only. In made-up right sessions with regions of 91 to 17000 voxels that have no grey level of their own, up to 17 of 20 failed (known issue 507). The limit is now measured: the contrast that the same outline has at all other places of the image plane. Four times its standard deviation counts as chance. None of 180 right sessions failed then.
 
-The control became more careful, too. Regions with x and y exchanged were found in 9 to 10 of 10 trials when they covered 300 pixels and stood out by 0.6 standard deviations or more, and seldom when they covered 50 pixels and stood out by 1. The control on the image itself is as before.
+Where a region alone does not decide, up to 100 regions of the image are judged together as one region, in a row of its own. This is for an image of many like cells: read in the wrong order, one cell stands out no more than any other place does. In made-up sessions of 3 to 57 regions with x and y exchanged, which stood out by 1 to 6 standard deviations of the texture, all 72 were found, and 5 of 12 where the image also had a strong gradient. A wrong order of regions without a grey level of their own cannot be found by this control. The control on the image itself is as before.
 
 With several images on one grid the control uses the first in the file; the row now names it.
 
-**What you see.** Rows `not applicable` with `not decisive` instead of `[FAIL]`, and `1419 voxels, in image 'day 0'` in the note.
+**What you see.** Rows `not applicable` with `not decisive` instead of `[FAIL]`, `1419 voxels, in image 'day 0'` in the note, and perhaps a row `57 ROIs together: grey level inside minus outside, assumed vs swapped`.
 
 **What to do.** If you set `session_read.controls: report` because of such failures, you can remove it.
 
@@ -827,15 +828,30 @@ With several images on one grid the control uses the first in the file; the row 
 **What changed.** Six smaller faults (known issue 508).
 
 - An annotated file and its `_raw` file were no pair any more when the annotated file had also been copied into a folder that sorts earlier, for example `best`. `twins.csv` was empty and the summary counted no pair. The pair is found now, and named once.
-- Hitachi tabletop microscopes (TM3000, TM4000) have modes and no high vacuum. A file with `Vacuum=High` was described as taken in high vacuum, and `Vacuum=1` as a chamber pressure of 1 Pa, below the range of these models. The table and the text now give the setting as it is: `setting High (pressure not recorded)`. That these entries are names of settings is a likely reading; no document of the maker about them was found.
+- Hitachi tabletop microscopes (TM3000, TM4000) have modes and no high vacuum. A file with `Vacuum=High` was described as taken in high vacuum, and `Vacuum=1` as a chamber pressure of 1 Pa, below the range of these models. The table and the text now give the setting as it is: `setting High (pressure not recorded)`. An empty entry of such a model gives no vacuum mode. That these entries are names of settings is a likely reading; no document of the maker about them was found.
 - A micrograph with the tilt correction of the microscope and without a pixel size was described as plainly tilted, with the advice that lengths along the surface are longer than they measure. The correction has put that right.
-- A copy of a picture that could not be read was "described with" the folder of that picture, which has no paragraph. The text now counts, for each folder, the micrograph files that could not be read.
+- A copy of a picture that could not be read was "described with" the folder of that picture, which has no paragraph. The text now counts, for each folder, the files that could not be read as micrographs.
 - A picture with the name of a micrograph in another format is taken for its copy when the grey values of both rise and fall together. Two recordings of one place, taken one after the other, can be as alike as that. `catalog` now names the pictures that it left out for this reason.
 - `python -m emproc.sem.tools.calibration_agreement` counted one file of each pair, the one with the smaller identifier. When only the other one contradicted itself, because it had been cropped, the verdict was `AGREE`. A file with another outcome than its twin counts now.
 
 **What you see.** `catalog: 2 picture(s) left out as copies in another format of the micrograph of the same name (...): a.jpg, b.jpg`, and the texts above.
 
 **What to do.** Look at the pictures that `catalog` names there. Read the methods paragraphs of folders with tabletop micrographs again before you use them.
+
+### 365. vEmProc: files that may not be opened are no copies, and five small ones
+
+**What changed.** Six faults (known issue 540).
+
+- `versions`: session files of one name and size that may not be opened, as in folders of other persons, counted as copies of each other. They have a row each now, with `UNREADABLE`, and stand in `versions_errors.csv`; a `WARNING` says that it is not known whether they are copies.
+- `inventory` listed such files as readable and ended ok, although its description promises a failure. On Windows this is still not found out.
+- A link with another name than its file counted as one more version, and as one more file in `ALL ROOTS, unique by name+size`.
+- `morpho` with `compare_session`: the row of the labels that were not compared left out labels without a name.
+- `truez` named a change of the field of view at the right edge only. The region that is measured was right.
+- `export-compare` called a flipped image with NaN values `unexplained` and not, for example, `flip y`.
+
+**What you see.** The rows and messages above.
+
+**What to do.** Before you delete a "copy" because of an earlier `session_history.csv`, look at the column `magic`: `UNREADABLE` means that the content was never compared.
 
 # From 1.4.2 to the version after it
 

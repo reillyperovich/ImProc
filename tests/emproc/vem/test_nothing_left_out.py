@@ -782,6 +782,55 @@ class TracedTruezInventory(Base):
         t = self.table("traced/traced_slices_detector_validation.csv").set_index("measure").value
         self.assertEqual(t["final object identical to undo-buffer outline on traced slices"], "4/4")
 
+    def test_files_that_may_not_be_opened(self):
+        """Known issue 540: two different sessions of one name and size counted as one version with two copies."""
+        def session(folder, fill):
+            (self.dir / "src" / folder).mkdir(parents=True)
+            path = self.dir / "src" / folder / "a.ORSSession"
+            path.write_bytes(b"CAIFZ\0\0\x001619" + fill * 5000)
+            return path
+        made = [session("mon", b"1"), session("tue", b"2")]
+        real_open, real_access = open, os.access
+
+        def refuse(path, *a, **kw):
+            if str(path) in map(str, made):
+                raise PermissionError(13, "Permission denied", str(path))
+            return real_open(path, *a, **kw)
+        with mock.patch("builtins.open", refuse), mock.patch.object(os, "access", lambda p, m: str(p) not in map(str, made) and real_access(p, m)):
+            _code, text = self.step("versions", roots=[str(self.dir / "src")], name_contains="a")
+            code, _text = self.step("inventory", roots=[str(self.dir / "src")])
+        self.assertEqual(self.table("versions/session_history.csv").copies.tolist(), [1, 1])
+        self.assertEqual(len(self.table("versions/versions_errors.csv")), 2)
+        self.assertIn("it is not known whether they are copies", text)
+        self.assertNotIn("different versions", text)
+        if os.name != "nt":
+            self.assertEqual((code, len(self.table("inventory/inventory_errors.csv")), len(self.table("inventory/inventory.csv"))), (1, 2, 0))
+
+    def test_a_link_with_another_name_is_no_further_file(self):
+        for folder in ("x", "y"):
+            (self.dir / "src" / folder).mkdir(parents=True)
+            (self.dir / "src" / folder / "cell.ORSSession").write_bytes(b"CAIFZ\0\0\x001619" + b"1" * 500)
+        try:
+            os.symlink("x/cell.ORSSession", self.dir / "src" / "a_cell_final.ORSSession")
+        except OSError:
+            self.skipTest("this system makes no links")
+        self.step("versions", roots=[str(self.dir / "src")], name_contains="cell")
+        self.assertEqual(self.table("versions/session_history.csv")[["name", "copies"]].values.tolist(), [["cell.ORSSession", 2]])
+        self.step("inventory", roots=[str(self.dir / "src")])
+        self.assertEqual(self.table("inventory/inventory_summary.csv").set_index("scope").files["ALL ROOTS, unique by name+size"], 1)
+
+    def test_the_left_edge_of_the_field_of_view_and_a_flipped_image_with_nan(self):
+        import xml.etree.ElementTree as ET
+        from emproc.vem.steps import export_compare, truez
+        vol = np.zeros((40, 40, 200), np.uint8)
+        vol[:20, 2:38, 5:190] = vol[20:, 2:38, 65:190] = 100
+        with contextlib.redirect_stdout(io.StringIO()) as text:
+            truez.common_valid_crop(vol, 4)
+        self.assertIn("field of view changes at virtual slices [20]", text.getvalue())
+        a = np.random.default_rng(2).random((3, 6, 7)).astype(np.float32)
+        a[0, 0, 0] = np.nan
+        self.assertEqual(export_compare.diagnose("channel", np.flip(a, 1), a, {"obj": ET.Element("x")}), "flip y")
+
     def test_the_files_unique_by_name_and_size_are_no_more_than_all(self):
         """Known issue 501. A second path to one file is no second file."""
         src = self.dir / "src"

@@ -142,7 +142,7 @@ def common_valid_crop(vol, margin: int) -> tuple[slice, slice]:
     if x1 - x0 < 3 or y1 - y0 < 1:                     # up to 1.4.0: no noise value in any slice, and the step ended ok
         raise ValueError(f"nothing to measure: the region that is valid in all slices has {x1 - x0 + 2 * margin + 1} x "
                          f"{y1 - y0 + 2 * margin + 1} pixels, and truez.margin_px takes {margin} off at each side; give a smaller margin_px")
-    fov_changes = np.flatnonzero(np.abs(np.diff(xs[:, 1])) > 50) + 1
+    fov_changes = np.flatnonzero((np.abs(np.diff(xs, axis=0)) > 50).any(axis=1)) + 1        # the left edge, too (known issue 540)
     print(f"valid crop x {x0}:{x1}, y {y0}:{y1}; field of view changes at virtual slices {fov_changes.tolist()}")
     return slice(y0, y1), slice(x0, x1)
 

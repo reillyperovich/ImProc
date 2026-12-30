@@ -9,7 +9,7 @@ Purpose
     is denied") instead of skipping it silently. Also flags duplicate copies (same file name
     and byte size). File contents are not read and nothing is modified.
     A configured root that is not a readable directory, an unreadable folder or an unreadable file
-    is a failure: it is listed in inventory_errors.csv and the step returns 1, because the
+    (on Windows: one that cannot be looked at; that it cannot be opened is not found out there) is a failure: it is listed in inventory_errors.csv and the step returns 1, because the
     inventory is then incomplete. So is a link to a folder outside the roots, which is not followed (since 1.4.1).
 
 Inputs (configuration section `inventory`)
@@ -50,7 +50,7 @@ INVENTORY_COLUMNS = ["root", "reldir", "name", "ext", "bytes", "modified"]
 def run(cfg) -> int:
     """Walk the roots and write the three inventory tables. Returns 1 if anything could not be read, else 0."""
     out = cfg.out_dir("inventory")
-    rows, errors, keys, unnumbered = [], [], [], 0
+    rows, errors, keys, links, unnumbered = [], [], [], [], 0
     roots = cfg.require("inventory", "roots")
     for root in roots:
         if not os.path.isdir(root):
@@ -72,17 +72,21 @@ def run(cfg) -> int:
                 except OSError as e:
                     errors.append((full, str(e)))
                     continue
+                if os.name != "nt" and not os.access(full, os.R_OK):         # listed as readable up to 1.4.2 (known issue 540)
+                    errors.append((full, "no permission to read this file"))
+                    continue
                 keys.append(file_key(full, st))
+                links.append(os.path.islink(full))
                 unnumbered += not st.st_ino
                 rows.append(dict(root=root, reldir=os.path.relpath(dirpath, root), name=name,
                                  ext=os.path.splitext(name)[1].lower(), bytes=st.st_size,
                                  modified=dt.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")))
 
-    inv = pd.DataFrame(rows, columns=INVENTORY_COLUMNS).assign(key=keys).sort_values(["root", "reldir", "name"])
+    inv = pd.DataFrame(rows, columns=INVENTORY_COLUMNS).assign(key=keys, link=links).sort_values(["root", "reldir", "name"])
     # A "duplicate" is the same name AND size; content identity must be confirmed by a checksum.
     inv["copies_same_name_size"] = inv.groupby(["name", "bytes"])["key"].transform("nunique")
-    once = inv.drop_duplicates("key")                   # each file once, however many paths lead to it (since 1.5)
-    inv = inv.drop(columns="key")
+    once = inv.sort_values("link", kind="stable").drop_duplicates("key")       # under its own name and not that of a link to it; each file once, however many paths lead to it (since 1.5)
+    inv = inv.drop(columns=["key", "link"])
     err = pd.DataFrame([(printable(p), printable(e)) for p, e in errors], columns=["path", "error"])
     inv.to_csv(out / "inventory.csv", index=False)
     err.to_csv(out / "inventory_errors.csv", index=False)
