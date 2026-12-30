@@ -105,7 +105,9 @@ def correct_pixel_sizes(src) -> dict:
         right = of_ims(infos, ims_extent(path))
     else:
         from .nd2_pixel_size import nd2_pixel_sizes
-        right = of_nd2(infos, nd2_pixel_sizes(path, infos))
+        from .second_decode import is_tiff
+        # a TIFF file with this ending holds no former calibration of NIS-Elements: a difference there is reported, not corrected
+        right = {} if is_tiff(path) else of_nd2(infos, nd2_pixel_sizes(path, infos))
     src.reader.setSeries(0)
     if not right:
         return {}

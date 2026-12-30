@@ -18,6 +18,40 @@ from __future__ import annotations
 import math
 
 
+MICRON = {"micron", "microns", "um", "\u00b5m", "\u03bcm", "\\u00B5m", "\\u00b5m"}       # as ImageJ writes the unit, also with the letter in ASCII
+
+
+def tiff_pixel_sizes(path: str, infos: list) -> list:
+    """The same for a TIFF file with the ending .nd2, as ImageJ saves one (known issue 440): XResolution and YResolution are pixels per unit, `spacing` is the
+    distance of two planes, and `unit` is in the text of the first directory. Only micrometres are taken."""
+    import tifffile
+    out = {"source": "XResolution, YResolution, unit and spacing of an ImageJ TIFF, read with tifffile",
+           "convention": "the size of one pixel is 1 / resolution, and the distance of two planes is as the file states it", "no_length": {}}
+
+    def none_read(reason):
+        return [{**out, "not_checked": dict.fromkeys("xyz", reason)} for _ in infos]
+    try:
+        with tifffile.TiffFile(path) as f:
+            text = {k: v for k, v in (f.imagej_metadata or {}).items()}
+            held = [f.pages[0].tags.get(k) for k in ("XResolution", "YResolution")]
+            held = [None if h is None or not all(h.value) else h.value[1] / h.value[0] for h in held]
+    except Exception as err:
+        return none_read(f"the TIFF file could not be read with tifffile: {type(err).__name__}: {err}".replace(str(path), "the file")[:300])
+    if str(text.get("unit")).strip() not in MICRON:
+        return none_read(f"a TIFF file with the ending .nd2, and it does not state its size in micrometres (unit {text.get('unit')!r})")
+    rows = []
+    for info in infos:
+        rows.append({**out, "not_checked": {"z": "a single plane"} if info["size_z"] < 2 else {}})
+        for ax, value in zip("xyz", [*held, text.get("spacing")]):
+            if ax in rows[-1]["not_checked"]:
+                continue
+            if isinstance(value, (int, float)) and math.isfinite(value) and value > 0:
+                rows[-1][f"{ax}_um"] = float(value)
+            else:
+                rows[-1]["not_checked"][ax] = "the file states no size"
+    return rows
+
+
 def nd2_pixel_sizes(path: str, infos: list) -> list:
     """X and Y: dCalibration (um per pixel), if the file says that it is calibrated. Z: the step of the Z loop. All series of an .nd2 are
     positions of one recording with one calibration."""
@@ -26,6 +60,9 @@ def nd2_pixel_sizes(path: str, infos: list) -> list:
 
     def none_read(reason):
         return [{**out, "not_checked": dict.fromkeys("xyz", reason), "no_length": {}} for _ in infos]
+    from .second_decode import is_tiff
+    if is_tiff(path):
+        return tiff_pixel_sizes(path, infos)
     try:
         import nd2
         with nd2.ND2File(path) as f:

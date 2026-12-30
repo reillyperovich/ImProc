@@ -1084,9 +1084,9 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 
 ### 311. TIFF files with the ending `.nd2` are compared by a second decoder
 
-**What changed.** A file with the ending `.nd2` that is a TIFF file is decoded a second time with tifffile (known issue 440).
+**What changed.** A file with the ending `.nd2` that is a TIFF file is decoded a second time with tifffile (known issue 440). Its pixel size is read a second time, too, if the file states it in micrometres.
 
-**What you see.** `second_decoder` is `identical` for such an image, and the `WARNING` about images that Bio-Formats alone has read does not name it any more. The outputs are the same.
+**What you see.** `second_decoder` is `identical` for such an image, and the `WARNING` about images that Bio-Formats alone has read does not name it any more. The pixel size is `confirmed`, or a `MISMATCH` is reported. The outputs are the same.
 
 **What to do.** Nothing for new images. Images of an earlier version stay as they are; `lmproc verify` compares one, and `--steps convert --force` with `--match` converts it again.
 

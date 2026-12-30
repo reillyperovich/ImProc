@@ -1389,7 +1389,7 @@ Also in 1.4.0 and earlier.
 - When ImageJ or Fiji saves an opened `.nd2` as TIFF, the file can keep the ending `.nd2`. Of 95 public files with this ending, 4 are such files. Bio-Formats reads them, and the package nd2 does not, so their pixels rested on Bio-Formats alone. The record and a `WARNING` said `not compared`.
 - Corrected: tifffile reads the planes again. All 4 files are `identical`.
 - Not covered: a file of more than 4 GB, for which ImageJ writes one directory for all planes, and a file with pictures of several sizes. They stay `not compared`.
-- The pixel size of such a file still has one reading only, and this is said.
+- The pixel size of such a file rested on Bio-Formats alone, too. It is read a second time from the TIFF tags now, if the file states it in micrometres. Three of the 4 files do, and both readings agree. The fourth states none.
 
 ## Closed in this release
 
