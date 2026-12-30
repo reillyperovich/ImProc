@@ -188,8 +188,10 @@ runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own
   2 or 3 slices, which are in no table. A slice inside an object that has an empty slice on one side only is now
   `uncertain` (earlier `yes`): it can be interpolated and its neighbour erased afterwards. Since 1.5 an undo buffer or a label image with gaps along z
   is direct evidence only when its slices stand alone (pieces of at most 2 slices on average), not when it consists of thick pieces.
-- **`versions`**: lists the distinct saved versions of a session found under the source folders (same name and size = one
-  version), where the copies are, and the container magic and format number in each header.
+- **`versions`**: lists the distinct saved versions of a session found under the source folders (same name and size, and
+  since 1.5 the same index and end of the file = one version), where the copies are, and the container magic and format number in
+  each header. A copy is a file, not a path: a file under two roots, or with a link to it, is one copy (since 1.5). The middle of the
+  files is not read, so compare a checksum before you delete one.
   Since 1.4.1 a link to a folder outside the roots, which is not followed, and a session file that cannot be read are listed in
   `versions_errors.csv`, with a `WARNING`; the exit code does not change. When no session file has `versions.name_contains` in
   its name, the step fails (exit code 1).
