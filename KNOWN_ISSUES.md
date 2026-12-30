@@ -559,12 +559,6 @@ Also in all earlier releases, without a message.
 - What the user sees: an `ERROR` line that names the file, and exit code 1.
 - What to do: look at the files that `convert` names as failed. Copy them again from where they were first saved, and run all steps again.
 
-#### 205. LmProc `render.label_display_range`: a long name is cut at the edge of a small image
-
-- What happens: the line with the display range, which is drawn only when the setting is on, does not fit into a small image when the name of the display group or of its reference image is long.
-- What the user sees: the end of the line is missing in the picture. The text `DisplayRange_label` in the PNG and `display_ranges.csv` hold all of it.
-- What to do: give the range in the legend of the figure, from `display_ranges.csv`.
-
 #### 235. macOS with Apple silicon: a Zeiss `.czi` stored with JPEG XR is not converted
 
 - What happens: ZEN can store the pixels of a `.czi` with the compression JPEG XR; slide scanners often do. Bio-Formats 8.0.0 brings a library for it for Windows, Linux and Macs with an Intel processor, and none for Apple silicon.
@@ -890,6 +884,12 @@ given.
 - With a `font_path` to a font that has the sign µ but no digits, the label could show boxes in place of the number.
 - Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 177.
 - With 1.4.1: keep the values of the template, or look at the column `scale_bar_um` of `scale_bars.csv`.
+
+#### 205. LmProc `render.label_display_range`: a long name was cut at the edge of the picture
+
+- When the setting is on and the name of the display group or of its reference image is long, the line with the display range was wider than the picture, also in pictures of 1024 pixels. Its end was missing, and nothing in the picture showed that. The text `DisplayRange_label` in the PNG and `display_ranges.csv` held all of it.
+- Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 178.
+- With 1.4.1: give the range in the legend of the figure, from `display_ranges.csv`.
 
 ## Closed in this release
 

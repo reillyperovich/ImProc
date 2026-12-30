@@ -526,6 +526,20 @@ class Label(Base):
         on, _ = self.render(rows[C], render_cfg(label_display_range=True))
         self.assertEqual(png(grey_png(on, "control", "GFP")["png"])[1]["DisplayRange_label"], "own display range")
 
+    def test_a_long_label_is_not_cut_at_the_edge(self):
+        """Known issue 205: the end of the line was missing in a small picture, and nothing in the picture showed it."""
+        text = "display range of 2030-01-05_Ab_control-plate-7_line-31_40x_zoom4_s0002"
+        for h, w in ((1024, 1024), (512, 512), (300, 300), (128, 128), (64, 64), (40, 600), (600, 40), (12, 12)):
+            with self.subTest(h=h, w=w):
+                a = np.full((h, w, 3), 90, np.uint8)
+                changed = np.argwhere((rd.burn_label(a, text, {}) != a).any(axis=2))
+                if w > 20:
+                    self.assertTrue(len(changed))
+                    self.assertLess(changed[:, 1].max(), w - 1)              # nothing touches the right edge
+        short, a = "own display range", np.full((512, 512, 3), 90, np.uint8)
+        wide = np.argwhere((rd.burn_label(a, short, {}) != a).any(axis=2))
+        self.assertGreater(np.ptp(wide[:, 0]), 14)                         # a text that fits keeps the size of its letters
+
 
 class ConfigurationCheck(unittest.TestCase):
     def test_problems_are_named(self):

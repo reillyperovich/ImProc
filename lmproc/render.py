@@ -415,7 +415,9 @@ def label_text(how: str, reference: str | None, group: str | None) -> str:
 
 def burn_label(arr: np.ndarray, text: str, cfg_render: dict) -> np.ndarray:
     """Burn `text` into the top-left corner of the display copy, drawn like the scale-bar label (same font,
-    size rule and colours: render.scale_bar). Returns an RGB uint8 array."""
+    size rule and colours: render.scale_bar). Returns an RGB uint8 array.
+    A text that is wider than the picture gets smaller letters, down to 8 pixels; when that is not enough, '...' stands for
+    its middle, so that the picture shows that something is left out (known issue 205). The PNG text holds all of it."""
     from PIL import ImageDraw
     sb = sbar.settings(cfg_render)
     a = arr if arr.ndim == 3 else np.repeat(arr[..., None], 3, axis=2)
@@ -423,10 +425,21 @@ def burn_label(arr: np.ndarray, text: str, cfg_render: dict) -> np.ndarray:
     im = Image.fromarray(np.ascontiguousarray(a))
     dr = ImageDraw.Draw(im)
     size = max(int(sb["min_label_px"]), int(round(sb["label_height_fraction"] * h)))
-    f, _fname, _micro = sbar.label_font(sb, size)
-    o = max(1, int(round(size * 0.08)))
     m = max(int(sb["min_margin_px"]), int(round(sb["margin_fraction"] * w)))
-    bb = dr.textbbox((0, 0), text, font=f, stroke_width=o)
+    whole, kept = text, len(text)
+    while True:
+        f, _fname, _micro = sbar.label_font(sb, size)
+        o = max(1, int(round(size * 0.08)))
+        bb = dr.textbbox((0, 0), text, font=f, stroke_width=o)
+        if bb[2] - bb[0] <= w - 2 * m:
+            break
+        if size > 8:
+            size -= 1
+        elif kept > 1:                             # as many characters of the start as of the end
+            kept -= 1
+            text = whole[:(kept + 1) // 2].rstrip() + "..." + whole[len(whole) - kept // 2:].lstrip()
+        else:                                      # a picture of some ten pixels: no label
+            return np.asarray(im)
     dr.text((m - bb[0], m - bb[1]), text, font=f, fill=tuple(sb["bar_rgb"]), stroke_width=o,
             stroke_fill=tuple(sb["outline_rgb"]))
     return np.asarray(im)

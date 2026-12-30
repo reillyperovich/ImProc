@@ -40,6 +40,7 @@ converted again.
 | 175 | LmProc `catalog` | [A `.vsi` whose pixel files may not be read is refused](#175-a-vsi-whose-pixel-files-may-not-be-read-is-refused) | 0 → 1 for a link to a folder that cannot be read |  | no image instead of the small preview picture |
 | 176 | LmProc `analyse` (FLIM) | [A lifetime at the end of its range is `poor`; no phasor without a pulse frequency](#176-a-lifetime-at-the-end-of-its-range-is-poor-no-phasor-without-a-pulse-frequency) | unchanged |  | `quality` in `<base>__flim_fits.csv` can change from `ok` to `poor` |
 | 177 | LmProc, all steps | [Impossible numbers of `render.scale_bar` are refused](#177-impossible-numbers-of-renderscale_bar-are-refused) | 2 for a configuration with such a value |  | unchanged for values that are in the range |
+| 178 | LmProc `render` | [A long label of `render.label_display_range` is not cut](#178-a-long-label-of-renderlabel_display_range-is-not-cut) | unchanged |  | pictures with such a label differ in the line at the top |
 
 ### 58. Python 3.12
 
@@ -287,6 +288,12 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** One line for each such key, for example `'render.scale_bar.target_fraction' is 15; it must be from 0.01 to 1`, and nothing is run.
 
 **What to do.** Write the fraction (0.15 for 15 %), or leave the key out. A `target_fraction` above `max_fraction` is still allowed and gives the longest bar that is allowed.
+
+### 178. A long label of `render.label_display_range` is not cut
+
+**What changed.** A line that is wider than the picture has smaller letters, down to 8 pixels. When that is not enough, `...` stands for its middle. Up to now its end was missing at the right edge (known issue 205). A label that fits is drawn as before, and so are all pictures without this setting, which is off unless you turn it on.
+
+**What to do.** Nothing. For new pictures: `--steps render --force`. The PNG text `DisplayRange_label` always holds the whole line.
 
 # From 1.4.0 to 1.4.1
 
