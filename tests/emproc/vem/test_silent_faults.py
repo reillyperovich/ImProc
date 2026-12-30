@@ -254,6 +254,50 @@ class WhatWasNotChecked(Case):
         table = pd.read_csv(self.work / "traced" / "traced_slices_detector_validation.csv").set_index("measure")
         self.assertEqual(table.loc["multi-ROIs of two or three slices, not judged (no rows)", "value"], "two slices")
 
+    def test_one_file_under_several_paths_is_one_copy(self):
+        """Known issue 400: roots inside each other, a link and a hard link were counted as copies, also as copies outside the backup folders."""
+        live, backup = self.data / "live", self.data / "Backup"
+        for folder in (live / "run1", backup):
+            folder.mkdir(parents=True)
+        first = live / "run1" / "a.ORSSession"
+        synth.write_objects(first, multis=[("labels", np.ones((2, 3, 4), np.uint8), {1: "a"})])
+        other = live / "b.ORSSession"                                    # another session, with a true copy in the backup
+        synth.write_objects(other, multis=[("labels", np.ones((2, 3, 5), np.uint8), {1: "a"})])
+        (backup / "b.ORSSession").write_bytes(other.read_bytes())
+        os.link(first, live / "a.ORSSession")
+        try:
+            (backup / "a.ORSSession").symlink_to(first)                      # a link in the backup is no backup
+        except OSError:                                                      # Windows, without the right to make links
+            pass
+        roots = [str(self.data), str(live), str(live / "run1")]
+
+        def run(marker="Backup"):
+            code, text = self.steps("inventory,versions", inventory={"roots": roots}, versions={"roots": roots, "name_contains": "ORS", "backup_marker": marker})
+            self.assertEqual(code, 0, text)
+            sessions = pd.read_csv(self.work / "versions" / "session_history.csv").set_index("name")
+            return text, {n: (int(r.copies), int(r.copies_outside_backup), bool(r.only_in_backup)) for n, r in sessions.iterrows()}
+        text, found = run()
+        self.assertEqual(found, {"a.ORSSession": (1, 1, False), "b.ORSSession": (2, 1, False)})
+        self.assertIn("lead to a session file that is counted already", text)
+        self.assertNotIn("backup_marker", text)
+        files = pd.read_csv(self.work / "inventory" / "inventory.csv")
+        self.assertEqual({n: set(g) for n, g in files.groupby("name")["copies_same_name_size"]}, {"a.ORSSession": {1}, "b.ORSSession": {2}})
+        total = pd.read_csv(self.work / "inventory" / "inventory_summary.csv").set_index("scope")
+        self.assertEqual((int(total.loc["ALL ROOTS", "files"]), int(total.loc[str(self.data), "files"])), (3, 5 if (backup / "a.ORSSession").exists() else 4))
+        self.assertIn("versions.backup_marker 'backups'", run("backups")[0])
+
+    def test_files_without_a_number_may_be_one_file(self):
+        (self.data / "a.ORSSession").write_bytes(b"CAIFZ" + b"0" * 50)
+        real = os.stat
+
+        def stat(path, *args, **kw):
+            st = real(path, *args, **kw)
+            return os.stat_result((st[0], 0, *st[2:])) if str(path).endswith("a.ORSSession") else st
+        with mock.patch.object(os, "stat", stat):
+            code, text = self.steps("inventory,versions", inventory={"roots": [str(self.data)]}, versions={"roots": [str(self.data)], "name_contains": "a"})
+        self.assertEqual(code, 0, text)
+        self.assertEqual(text.count("on a drive that gives files no number"), 2)
+
     def test_a_named_label_without_voxels_has_a_row(self):
         """Known issue 389."""
         vol = np.zeros((4, 10, 12), np.uint8)
