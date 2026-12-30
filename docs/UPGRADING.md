@@ -23,7 +23,7 @@ or file name changes, no setting was added, removed or renamed, and the environm
 |---|---|---|---|---|---|
 | 160 | `lmproc.qc` `intensity-metrics` | [One plane at a time in memory](#160-lmprocqc-intensity-metrics-one-plane-at-a-time-in-memory) | | | the same numbers |
 | 161 | LmProc `convert`, `render` and the steps after them | [Files that cannot be read are named](#161-lmproc-files-that-cannot-be-read-are-named) | | | new `WARNING` lines; a longer `range_source` where the number of bits is not known |
-| 162 | LmProc `catalog`, `convert` | [Copies are found although `content_hashes.csv` cannot be written](#162-lmproc-catalog-copies-are-found-although-content_hashescsv-cannot-be-written) | 1 → 0 when a table of hashes cannot be read | | a copy that was converted beside its original is a duplicate |
+| 162 | LmProc `catalog`, `convert` | [Copies are found although `content_hashes.csv` cannot be written](#162-lmproc-catalog-copies-are-found-although-content_hashescsv-cannot-be-written) | | | a copy that was converted beside its original is a duplicate |
 | 163 | LmProc | [Words of messages, and `crosscheck_lif`](#163-lmproc-words-of-messages-and-crosscheck_lif) | 1 → 2 with `crosscheck_lif` without Java or Bio-Formats | | other texts in `run.log` and in columns with a reason |
 | 164 | SEmProc | [`errors.csv` first, and steps that failed in `summary.md`](#164-semproc-errorscsv-first-and-steps-that-failed-in-summarymd) | | | more lines in `errors.csv` and `summary.md` |
 | 165 | LmProc and SEmProc `report` | [Methods texts](#165-methods-texts-of-lmproc-and-semproc) | | | more sentences |
@@ -40,18 +40,19 @@ Known issue 259.
 
 ### 161. LmProc: files that cannot be read are named
 
-Known issues 260 and 262. `run.log` has a `WARNING` for each of these now:
+Known issues 260 and 262. `run.log` has a `WARNING` for each of the first four now:
 
 - A source file is in its place and cannot be read: whether it is still the file that was converted is not known, and its images are taken as they are, as before. Make the file readable and run the same steps once more.
 - The conversion record of an image in the output folders that the catalogue does not hold cannot be read. Do not use the image before its source file was converted again.
 - A run manifest of the output folder cannot be read, so records and images that somebody changed may not be found. If there is a copy of the manifest, put it back.
 - PNGs of an earlier run cannot be read, so what they show is not known.
-- `original_metadata.json` cannot be read: `range_source` in `display_ranges.csv` says that the number of bits is not known.
+- `original_metadata.json` of a colour picture of more than 8 bits cannot be read: no line in `run.log`, but `range_source` in `display_ranges.csv` says that the number of bits is not known.
 
 ### 162. LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written
 
-Known issue 261. When the table is write-protected or open in another program, such as Excel, the files are compared all the same, and a `WARNING` names the table. A table that cannot be read either (`source_hashes.csv` too) is named,
-and the files are read again; it ended the step with a traceback and exit code 1.
+Known issue 261. When the table is write-protected or open in another program, such as Excel, the files are compared all the same, and a `WARNING` names the table. 
+This holds for a table that can be read. One that is closed for reading, too, still stops a run over a finished output folder, as in 1.4.1: with `content_hashes.csv` nothing is run (exit code 2), with
+`source_hashes.csv` `convert` and `render` end with a traceback and exit code 1. Give yourself the right to read it, or close the program that locks it, and run the same steps again.
 
 - What you see: a file that is a copy of another one has the class `duplicate` in `catalog_files.csv`, where an earlier version, in this case only, converted it beside its original.
 - What to do: close the table. If `run.log` of an earlier run has the words "cannot hash", run `catalog` again and look at `duplicates.csv`.
@@ -63,7 +64,7 @@ Known issue 263. Only for programs that read these texts:
 - "ImProc refuses it" in place of "Bio-Formats cannot open it", for a file that Bio-Formats opens but reads wrongly; where the file is also cut short, its reason in `catalog_files.csv` no longer gives the words of ImProc as those of "Bio-Formats:".
 - "none belongs to occurrence 2 of that name" in place of "for occurrence 1", for an image of a `.lif` that liffile does not have.
 - The message for a path that is too long names one more way out: a short link to the whole folder.
-- `python lmproc/tools/crosscheck_lif.py` without Java or Bio-Formats says so in one line and ends with exit code 2. It was a traceback, with exit code 1.
+- `python -m lmproc.tools.crosscheck_lif` without Java or Bio-Formats says so in one line and ends with exit code 2. It was a traceback, with exit code 1.
 
 ### 164. SEmProc: `errors.csv` first, and steps that failed in `summary.md`
 
@@ -71,7 +72,8 @@ Known issues 264, 265 and 267.
 
 - `errors.csv` is the first table that a step writes. When another table cannot be written, because it is open in another program, the step ends with `FAILED` as before, and `errors.csv` is the one of this run.
 - `errors.csv` names every earlier file that must not be used, not only the first ten. The screen shows ten.
-- `summary.md` lists each step of the run that ended with `FAILED`, with its error.
+- `summary.md` lists each step of the run that ended with `FAILED`, with its error. When `catalog` itself cannot finish, no later step runs, `report` neither: `summary.md` is then still that of the earlier run, and only the screen and the
+  exit code 1 show the failure.
 - What to do: nothing, unless a run of an earlier version ended with exit code 1 while a table was open: run its steps again, with `catalog`.
 
 ### 165. Methods texts of LmProc and SEmProc

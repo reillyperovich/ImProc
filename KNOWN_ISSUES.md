@@ -675,14 +675,15 @@ because of them, and none is another one now.
 - **260.** LmProc, in 1.3.1 to 1.4.1: when a source file was in its place and could not be read (rights, a network drive, a program that locks it), the images that an earlier run had made of it counted as done, and no message
   said that nothing had been compared. A `WARNING` names the file, the error and the images now (entry 161).
 - **261.** LmProc `catalog`, in all earlier releases: when `content_hashes.csv` in the work folder could not be written, because it was write-protected or open in another program, files of the same size were not compared, so a copy was
-  converted beside its original. The line in `run.log` said "cannot hash" and named the source file, not the table. When it could not be read either, `catalog` ended with a traceback. The files are compared all the same now, and a `WARNING` names the table (entry 162).
+  converted beside its original. The line in `run.log` said "cannot hash" and named the source file, not the table. The files are compared all the same now, and a `WARNING` names the table (entry 162). Still open: a table that is closed for reading, too, stops a run over a finished output folder, as before,
+  because the table is compared with the run manifest first.
 - **262.** LmProc, in all earlier releases: other files that could not be read were passed over without a word: the conversion record of an image that the catalogue does not hold, a run manifest (without it a record that somebody
-  edited is not noticed), the PNGs of an earlier run, and `original_metadata.json`, from which `render` takes the number of bits. Each is named now (entry 161).
+  edited is not noticed), the PNGs of an earlier run, and `original_metadata.json`, from which `render` takes the number of bits of a colour picture. The first three are named in `run.log` now, the last one in `display_ranges.csv` (entry 161).
 - **263.** LmProc, words: `run.log` and `catalog_files.csv` said "Bio-Formats cannot open it" of a file that ImProc itself refuses; the reason for a `.lif` image that liffile does not have counted its occurrences from 0;
-  and `lmproc/tools/crosscheck_lif.py` ended with a traceback where Java or Bio-Formats was missing (entry 163).
+  and `python -m lmproc.tools.crosscheck_lif` ended with a traceback where Java or Bio-Formats was missing (entry 163).
 - **264.** SEmProc `catalog`, `convert`, `render` and `analyse`, in all earlier releases: `errors.csv` was written after the other tables. When one of them could not be written, for example because it was open in Excel, `errors.csv` stayed that of the
   earlier run, without the files that must not be used. It is the first one now (entry 164).
-- **265.** SEmProc `report`, in all earlier releases: when a step had ended with `FAILED`, `summary.md` could still say "Errors and warnings: none". The exit code and `run.log` were right. The step and its error are listed now (entry 164).
+- **265.** SEmProc `report`, in all earlier releases: when a step had ended with `FAILED`, `summary.md` could still say "Errors and warnings: none". The exit code and `run.log` were right. The step and its error are listed now, unless `catalog` itself could not finish: then `report` does not run, and `summary.md` stays that of the earlier run (entry 164).
 - **266.** SEmProc `METHODS_sem.md`: a folder that holds only copies of files in other folders was missing in the text, and nothing said that the stage had been tilted. Both are named now; no number changed (entry 165).
 - **267.** SEmProc: `errors.csv` named only the first ten of the earlier files that must not be used. It names all of them now (entry 164).
 - **268.** vEmProc `session-index`: `nx`, `ny` and `nz` are the size of the box divided by the voxel size, rounded. When the box is no whole number of voxels, a `WARNING` says so now (entry 166).

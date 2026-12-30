@@ -143,7 +143,7 @@ LmProc looks for the jar and the JVM in this order (see `lmproc/bf.py`):
 
 1. The environment variables `LMPROC_BF_JAR` (path to `bioformats_package.jar`) and `LMPROC_JVM` (path to the JVM
    library, `jvm.dll`, `libjvm.so` or `libjvm.dylib`). A variable that is set but names no file stops the command
-   with an error (exit code 2, nothing run; exit code 1 and a traceback with `python -m lmproc.tools.crosscheck_lif`); it is never passed over.
+   with an error (exit code 2, nothing run); it is never passed over.
 2. Fixed places inside the environment of the Python that runs ImProc (`sys.prefix`), nowhere else, in this
    order; the first that exists is used.
    - Jar: `bin/bioformats_package.jar` (where every bioconda build of `bftools` puts it, on Windows too), then

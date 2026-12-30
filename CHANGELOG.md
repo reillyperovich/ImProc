@@ -18,13 +18,13 @@ No image, pixel size, scale bar, measured value or file name differs from 1.4.1.
 ### Changed
 - `lmproc.qc intensity-metrics` reads one plane at a time and finds the exact median by counting: 0.23 to 0.30 GB for an image that took 3.1 to 6.4 GB, with the same numbers (known issue 259; UPGRADING, entry 160). It names an image that can need more
   than 1 GB before it reads it.
-- LmProc: wrong or missing words in messages, and exit code 2 in place of a traceback for `crosscheck_lif` without Java (known issue 263; UPGRADING, entry 163).
+- LmProc: wrong or missing words in messages, and exit code 2 in place of a traceback for `python -m lmproc.tools.crosscheck_lif` without Java (known issue 263; UPGRADING, entry 163).
 - The configuration template says that `deconvolved_suffixes` is required, and `[]` where there are none.
 - `publish.yml`: the job that builds and tests a release gets Bio-Formats and Java from `environment-lmproc.yml`, so that the tests that
   need them run, and the same job runs in the pull request of a release, without an upload.
 
 ### Fixed
-- LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written (known issue 261; UPGRADING, entry 162).
+- LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written (known issue 261; UPGRADING, entry 162). One that cannot be read at all still stops a run over a finished output folder.
 - SEmProc: `errors.csv` is written before the other tables of a step and names every file that must not be used (known issues 264 and 267; UPGRADING, entry 164).
 - KNOWN_ISSUES 256 says what 1.4.0 did with two or more jobs.
 
