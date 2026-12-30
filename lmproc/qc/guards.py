@@ -16,6 +16,9 @@ Purpose
         1.4.1 they refuse as well when intensity-metrics recorded a failed comparison (verification_summary.json), and when
         the record of intensity-report was made from other tables than the present ones (SHA-256 in checked_tables). When
         the record does not exist the steps run as before and print that the tables were used without that check.
+    flags_of_other_tables()
+        intensity-flags and flim-flags keep the cells of tables 03 and 04 that decide their flags in inputs_of_flags.csv. When one of
+        them was changed since, intensity_hard_checks() refuses, and consolidate does so for the lifetime flags, too.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -108,13 +111,102 @@ def metrics_not_verified(intensity_dir: str):
     return f"{'; '.join(found)} ({p})" if found else None
 
 
+# What decides the flags, of the two tables that the study writes: {step: {table: columns}}. Names, dates and labels that are only copied are not
+# here: consolidate takes them from table 04 as it is now. INPUTS_OF_FLAGS is written beside the flags (known issue 477).
+INPUTS_OF_FLAGS = "inputs_of_flags.csv"
+DECIDE = {
+    "intensity-flags": {
+        "04_control_assignment.csv": ("series_class", "parent_item", "unit_role", "ch_family", "reference_class", "expected_colour", "expected_channels",
+                                      "secondary_channels", "channel_map_status", "assessability", "control_tier", "control_items"),
+        "03_acquisition_settings_per_channel.csv": ("name", "em_class", "exposure_s", "sig_strict", "sig_relaxed")},
+    "flim-flags": {
+        "04_control_assignment.csv": ("flim", "flim_no_stored_decay", "parent_item", "unit_role", "treatment", "reference_class", "expected_channels", "assessability"),
+        "03_acquisition_settings_per_channel.csv": ("em_class", "excitation", "detector", "acq_date", "band_begin_nm", "band_end_nm", "objective")}}
+
+
+def deciding_cells(qc: str, step: str) -> dict:
+    """{(table, item, channel or "", column): text} of the cells of tables 03 and 04 from which `step` makes its flags. Only filled cells, so
+    that an empty column that is added or removed is no change; numbers are written in one way (0, 0.0 and " 0" are the same channel). For
+    flim-flags only the FLIM images."""
+    import pandas as pd
+    from lmproc.qc.schema import ID_DTYPES
+    ids = ("parent_item", "control_items")          # text: 001 is not 1
+
+    def plain(v, column):
+        parts = [p.strip() for p in str(v).split(";")]
+        if column not in ids:
+            for k, p in enumerate(parts):
+                try:
+                    parts[k] = f"{float(p):.12g}"
+                except ValueError:
+                    pass
+        return ";".join(parts)
+    out, flim = {}, None
+    for table, columns in DECIDE[step].items():
+        t = pd.read_csv(os.path.join(qc, table), low_memory=False, dtype={**{c: str for c in columns}, **ID_DTYPES, "channel": str})
+        if step == "flim-flags":
+            flim = set(t.loc[t["flim"] == "y", "item_id"]) if flim is None else flim
+            t = t[t["item_id"].isin(flim)]
+        channel = [plain(c, "channel") for c in t["channel"]] if "channel" in t else [""] * len(t)
+        out.update({(table, i, c, "item_id"): "listed" for i, c in zip(t["item_id"], channel)})
+        for column in columns:
+            if column in t:
+                out.update({(table, i, c, column): plain(v, column) for i, c, v in zip(t["item_id"], channel, t[column]) if v == v and str(v).strip()})
+    return out
+
+
+def write_inputs_of_flags(qc: str, step: str, folder: str) -> None:
+    """Keep the cells from which the flags in `folder` were made, for flags_of_other_tables()."""
+    import pandas as pd
+    rows = [(*k, v) for k, v in sorted(deciding_cells(qc, step).items())]
+    pd.DataFrame(rows, columns=["table", "item_id", "channel", "column", "value"]).to_csv(os.path.join(folder, INPUTS_OF_FLAGS), index=False)
+
+
+def flags_of_other_tables(qc: str, step: str, folder: str):
+    """(refusal, note): the refusal names the cells of tables 03 and 04 that were changed since `step` made the flags in `folder`: a
+    reference that was marked as not assessable would still set the threshold beside a table that excludes it. The note says that nothing
+    can be compared (flags of an earlier version, or no tables in `qc`)."""
+    import pandas as pd
+    p = os.path.join(folder, INPUTS_OF_FLAGS)
+    if any(not os.path.exists(os.path.join(qc, t)) for t in DECIDE[step]):
+        return None, None
+    if not os.path.exists(p):
+        return None, (f"note: {p} is missing (the flags are those of an earlier version), so it is not known whether tables 03 and 04 were changed "
+                      f"after {step}: run {step} and the steps after it again if they were")
+    t = pd.read_csv(p, dtype=str, keep_default_na=False)
+    was, now = {tuple(r[:4]): r[4] for r in t.itertuples(index=False, name=None)}, deciding_cells(qc, step)
+    changed = [k for k in sorted(set(was) | set(now)) if was.get(k) != now.get(k)]
+    new = {k[:3] for k in changed if k[3] == "item_id"}              # a row that is new or gone is named once, not for each of its cells
+    changed = [k for k in changed if k[3] == "item_id" or k[:3] not in new]
+    if not changed:
+        return None, None
+
+    def say(k):
+        table, item, channel, column = k
+        where = f"{item}{f' channel {channel}' if channel else ''} in table {table[:2]}"
+        if column == "item_id":
+            return f"{where}: {'new' if k in now else 'gone'}"
+        return f"{where}, {column}: '{was.get(k, '')}' then, '{now.get(k, '')}' now"
+    return (f"refused: {len(changed)} cell(s) that decide the flags were changed after {step} made them: {'; '.join(map(say, changed[:6]))}"
+            f"{'; ...' if len(changed) > 6 else ''}. Run {step} and the steps after it again"), None
+
+
 def intensity_hard_checks(intensity_dir: str):
     """Result of the hard checks of intensity-report for the tables in intensity_dir.
 
     Returns (refusal, note). refusal is a one-line text when <intensity_dir>/qa_checks.json lists a failed hard
     check, cannot be read, does not state the result or was made from other tables, or when intensity-metrics recorded a
-    failed comparison; the calling step prints it and exits with 1. Otherwise
+    failed comparison, or when tables 03 or 04 were changed after the flags were made; the calling step prints it and exits with 1. Otherwise
     refusal is None and note says whether the checks passed or the record does not exist."""
+    refusal, note = _hard_checks(intensity_dir)
+    if refusal:
+        return refusal, note
+    refusal, more = flags_of_other_tables(os.path.dirname(os.path.abspath(intensity_dir)), "intensity-flags", intensity_dir)
+    return (refusal, None) if refusal else (None, f"{note}\n{more}" if more else note)
+
+
+def _hard_checks(intensity_dir: str):
+    """intensity_hard_checks() without the comparison of tables 03 and 04."""
     p = os.path.join(intensity_dir, "qa_checks.json")
     wrong = metrics_not_verified(intensity_dir)
     if wrong and not os.path.exists(p):

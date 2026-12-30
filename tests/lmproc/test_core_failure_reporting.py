@@ -1645,6 +1645,7 @@ class TestCatalogFailures(unittest.TestCase):
                 self.assertEqual(len([x for x in logs if x.startswith("INCOMPLETE ") and name in x]), 1, logs)
             lost = pd.read_csv(os.path.join(cfg["work_dir"], "missing_pixel_data.csv"))
             self.assertEqual([os.path.basename(p) for p in lost.path], ["lone.oif"])
+            self.assertEqual(len([x for x in logs if "WARNING: 1 .vsi or .oif file(s) hold no pixels" in x and "lone.oif" in x]), 1, logs)      # known issue 474
 
     def test_catalog_failures_reach_the_exit_code(self):
         with tempfile.TemporaryDirectory() as tmp:

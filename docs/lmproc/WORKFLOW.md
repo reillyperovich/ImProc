@@ -151,7 +151,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
      `run.log` says so and the exit code is 1. A path in `exclude_paths` or `exclude_files` that does not exist gets a WARNING line.
    * A cellSens `.vsi` is, as a rule, a header and a thumbnail; the image is in the `.ets` files of the folder `_<stem>_`. A `.vsi`
      copied without that folder is `header_only` and listed in `missing_pixel_data.csv`, with the copy that was
-     converted when a copy with pixels exists (`converted_copy`). A `.vsi` with its folder that is incomplete and gives the thumbnail only is
+     converted when a copy with pixels exists (`converted_copy`: the canonical copy, the file at the same place of the same session folder, or a file of the
+     same name and content; up to 1.4.2 any file of the same name, known issue 474). A `.vsi` with its folder that is incomplete and gives the thumbnail only is
      `unreadable`, with exit code 1 (since 1.4.1).
 2. **Duplicates by content** (`dedupe.py`). Backup copies can sit under the same root as the originals, so names and
    relative paths cannot reveal them. Rules, in order: (a) content key = SHA-256 over the sorted list of (relative path,
@@ -204,7 +205,10 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
      Bio-Formats does not expose them; a recursive search would also return the entries of nested child images).
      `Trans PMT` gives TL; `ChannelType` `MeanArrivalTime` or `DigitalGatingMode` `Lifetime Contrast` gives FLIM_AUX;
      otherwise FL, coloured by the dye setting (`DyeName`) against the table, with the acquisition LUT only as a
-     fallback when no dye is set (a grey or absent LUT then gives UNKNOWN). Reason: LUTs chosen at the microscope can
+     fallback when no dye is set (a grey or absent LUT then gives UNKNOWN). The rule `no-dye` means that the
+     `ChannelDescription` names no dye. A file of LAS X 3 and older can name one in its settings: `convert` writes it into the OME-TIFF as the
+     name of the channel, and the picture still has the colour of the LUT, so a nuclear dye can be green. Compare the names in the OME-TIFF
+     with the colours before you describe such a picture. Reason: LUTs chosen at the microscope can
      differ between sessions, so colouring by LUT would make one colour mean different channels in different images.
      The k-th Bio-Formats series of a name belongs to the k-th LAS X image of that name in file order; names are
      compared without leading and trailing spaces of each path component (`naming.resolve_image`, the one resolver
@@ -262,7 +266,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    share an output folder. A file directly in a source folder (no session folder) is its
    own session, named after the file's stem (`name_session_rule` `own-file`); two such files share an output folder
    only if their stems give the same description. If an image's own session folder is dated with a different date,
-   the description comes from the one session folder whose name carries the acquisition date. Rows without
+   the description comes from the one session folder whose name carries the acquisition date
+   (`name_session_rule` `folder-named-for-date`; since 1.4.2 a `WARNING` names such images and both folders, and since 1.5 `folder_date_issues.csv` has a row `FILED_UNDER_OTHER_FOLDER`; known issue 473). Rows without
    `organism_confirmed` carry `status = TODO: organism not confirmed by owner` in `sessions.csv`,
    `sessions_status.csv`, `worked_up_images.csv` (`naming_status`) and `run.log`. Confirmed rows are kept on every
    re-run, also when their folder is absent from the current catalogue (`in_current_catalogue = False`).
@@ -1010,7 +1015,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 | `missing_pixel_data.csv` | `.vsi` and `.oif` headers without pixel data (class `header_only`), and the copy used; unreadable files are in `<work_dir>/catalog_files.csv` |
 | `derived_not_reprocessed.csv` | exported or edited TIFFs and LAS X derived series, with the parent acquisition |
 | `duplicates.csv` | duplicate copies with the canonical copy, the content key and the rule |
-| `folder_date_issues.csv` | folder-name dates matching none of the folder's dated images (`FOLDER_DATE_MISMATCH`) and undated series (`NODATE`) |
+| `folder_date_issues.csv` | folder-name dates matching none of the folder's dated images (`FOLDER_DATE_MISMATCH`), undated series (`NODATE`) and images of a dated folder that are filed under the name of another one, in `filed_under` (`FILED_UNDER_OTHER_FOLDER`, since 1.5) |
 | `sessions_status.csv` | the rows of `sessions.csv`; unconfirmed rows are TODO |
 | `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `access_denied.csv`, `excluded_paths.csv`, `path_too_long.csv` | copies of the tables of `catalog` and `render`; since 1.4.1 the first four only with the rows of images that the present catalogue converts: not of an earlier folder or name, and not of an image whose source file was not there in the last run of `catalog` |
 | `summary.json` | counts (with `second_decode_of_series_converted_ok`: of the series converted ok, how many a second decoder compared and found identical, how many it did not compare, and `source_formats_of_series_converted_ok`: source files per format), bytes, series classes and actions, scale-bar counts, TODO session rows, sources, `versions` (of the run that wrote the report) and `versions_of_conversions` (from the records of the series converted ok: per program each version and its number of series); since 1.4.1 the bytes are those of the series converted ok, and `zlib_levels_of_conversions`, `analysis_of_series_converted_ok` (`ok`, `not_ok`, `made_again`: the next `analyse` draws their figures again, and `none`), `pixel_size_x_of_series_converted_ok` (how many pixel sizes a second reading of the file confirmed, and what became of the others), `display_ranges_of_pngs` (how many PNGs have the percentiles of the image itself, the range of a display group, fixed grey values, or are of a colour camera) and `pngs_without_scale_bar_switched_off` |

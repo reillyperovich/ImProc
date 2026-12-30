@@ -5,9 +5,9 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 210, 220, 230 to 249 and 300 to 312) and, for SEmProc and
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 220, 230 to 249 and 300 to 326 and 460 to 465) and, for SEmProc and
   vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 209, 250 to 299 and 320 to 339). These changes are not released yet.
-- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
+- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169, 210 and 211). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
@@ -749,6 +749,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 183 | LmProc `catalog`, `convert` | [A later file of a divided .CZI recording is refused on Linux, too](#183-a-later-file-of-a-divided-czi-recording-is-refused-on-linux-too) | 0 → 1 for such files | no image of the later files any more | the image of the first file is unchanged |
 | 184 | LmProc `catalog`, `convert` | [A damaged file of a divided .czi recording is found with any numbers in the names](#184-a-damaged-file-of-a-divided-czi-recording-is-found-with-any-numbers-in-the-names) | 0 → 1 for such files | unchanged | no image of such a recording |
 | 185 | LmProc `convert` | [One worker process converts the files when a .czi holds JPEG XR pixels](#185-one-worker-process-converts-the-files-when-a-czi-holds-jpeg-xr-pixels) | a crash of Java → 1 | unchanged | unchanged |
+| 220 | `improc verify`; `tools/compare_bioformats.py` | [What a check of a folder cannot see is said](#220-what-a-check-of-a-folder-cannot-see-is-said) | tool: 1 → 2 for a file that is not there, 0 → 2 for two folders without a result |  | new lines `NOTE` and `NOT CHECKED` in the output of `verify` |
 | 230 | LmProc QC `review-sheets` | [An image that is not the measured one is an error](#230-an-image-that-is-not-the-measured-one-is-an-error) | 0 → 1 for such an image |  | another `status` in `render_log.csv` |
 | 231 | LmProc `catalog`, `convert` | [A divided .czi with two spaces before the number is refused](#231-a-divided-czi-with-two-spaces-before-the-number-is-refused) | 0 → 1 for such a file |  | such a file has no output; an earlier one is named and stays |
 | 247 | `lmproc.qc flim-flags` | [The reason names reference groups that disagree](#247-the-reason-names-reference-groups-that-disagree) | | | another text under `status` in `flim_shift_vs_baseline.csv` |
@@ -788,6 +789,20 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 316 | LmProc `convert` (`.lif`) | [A `.lif` image of which the file holds too few bytes is refused](#316-a-lif-image-of-which-the-file-holds-too-few-bytes-is-refused) | 1 instead of 0 for such a file |  | such an image has the status `FAILED_VERIFICATION` and no `.ome.tif` |
 | 317 | LmProc `catalog` | [A copy with other channels is named](#317-a-copy-with-other-channels-is-named) |  |  | a new `WARNING`; more text in `reason` of `duplicates.csv` and in `duplicate_check` |
 | 318 | LmProc `analyse` (FLIM) | [Photon exports that cannot be read, and decays without a valid model](#318-photon-exports-that-cannot-be-read-and-decays-without-a-valid-model) |  |  | new `WARNING`s; other words in the figure, the caption and `selection_reason` for a decay without a valid model; an export with one bin more than the laser period is read |
+| 319 | LmProc `catalog`, `report` | [Images filed under the name of another folder are in the table of dates](#319-images-filed-under-the-name-of-another-folder-are-in-the-table-of-dates) |  |  | new rows and the column `filed_under` in `folder_date_issues.csv` |
+| 320 | LmProc `catalog`, `report` | [A converted copy is known by its content](#320-a-converted-copy-is-known-by-its-content) |  |  | `converted_copy` is empty where only the name was equal; a new `WARNING` |
+| 321 | LmProc `analyse` | [The excitation lines of a `.czi` are those of the light](#321-the-excitation-lines-of-a-czi-are-those-of-the-light) |  |  | other excitation lines and values for `.czi`, or none; a new column `vendor_excitation_nm` |
+| 322 | LmProc `analyse` (FLIM) | [Standard errors of decays without background](#322-standard-errors-of-decays-without-background) |  |  | larger `_se` and `_se_sys` where the fitted background is near 0; some models that were refused are valid |
+| 323 | LmProc `analyse` (FLIM) | [The phasor with a fit window](#323-the-phasor-with-a-fit-window) |  |  | with `fit_window_ns` only: other phasors and apparent lifetimes |
+| 324 | LmProc `analyse` | [Empty saturation cells for decimal images](#324-empty-saturation-cells-for-decimal-images) |  |  | `saturated_n` and `saturated_fraction` empty in place of 0, only without a saturation value |
+| 325 | LmProc `catalog` | [The rule of a dye that the table does not know](#325-the-rule-of-a-dye-that-the-table-does-not-know) |  |  | other text in `rule` |
+| 326 | LmProc `get_bioformats` | [No Bio-Formats file inside the clone](#326-no-bio-formats-file-inside-the-clone) | 2 for `--to <folder in the clone>` |  |  |
+| 460 | `lmproc.qc consolidate`, `validate` | [A visual score of an unknown item is refused](#460-a-visual-score-of-an-unknown-item-is-refused) | 0 → 1 for such a score |  | no lost scores |
+| 461 | `lmproc.qc` | [Flags that are older than tables 03 and 04 are refused](#461-flags-that-are-older-than-tables-03-and-04-are-refused) | 0 → 1 when a cell that decides a flag has changed | new: `inputs_of_flags.csv` in `intensity/` and `flim/` | the same flags |
+| 462 | `lmproc.qc avg-build` | [The lifetime baseline of a document is that of the flags](#462-the-lifetime-baseline-of-a-document-is-that-of-the-flags) |  |  | other `baseline` rows where a reference is not assessable |
+| 463 | `lmproc.qc avg-build` | [Documents of an earlier name, and channels with nearly the same band](#463-documents-of-an-earlier-name-and-channels-with-nearly-the-same-band) |  |  | a new `NOTE`; more points in some emission profiles |
+| 464 | `lmproc.qc review-select` | [The second review round says how many references it has](#464-the-second-review-round-says-how-many-references-it-has) |  |  | a new line and a new `WARNING`; the same images |
+| 465 | `lmproc.qc` | [Counts and sentences of the quality control](#465-counts-and-sentences-of-the-quality-control) | `flim-flags`: 1 → 0 when one reference has no date |  | other counts and sentences |
 
 ### 58. Python 3.12
 
@@ -1404,9 +1419,115 @@ folder holds a result; before, it ended with 1 and with 0 (known issue 472).
 
 **What changed.** A PTU export that is there and cannot be read is named (known issue 458). When no model of a decay is valid, the figure, the table and the log say so, in place of `selected` (known issue 459).
 
-**What you see.** `WARNING analyse <image>: the PTU export <file> could not be used (ImportError: ptufile is required ...)`, or `no model of <channel> is valid`. The figure has `[NO VALID MODEL]` in its title. The numbers are the same as before in both cases.
+**What you see.** `WARNING analyse <image>: the PTU export <file> could not be used (ImportError: ptufile is required ...)`, or `no model of <channel> is valid`. The figure has `[NO VALID MODEL]` in its title. The numbers are the same as before in both cases. They change for an export with one bin more than the laser period: it could not be read before, and now the lifetimes come from its photons in place of the decay that LAS X stored.
 
-**What to do.** Install `ptufile` when you want the lifetimes from the exports, and run `analyse` again: it makes these images again by itself. Do not use the lifetimes of a decay without a valid model.
+**What to do.** Install `ptufile` when you want the lifetimes from the exports, and run `analyse` again: it makes images that 1.5 analysed without `ptufile` again by itself. An image that 1.4.2 or earlier analysed, with or without `ptufile`, is not made again by itself: when `decay_source` in its `<base>__flim_fits.csv` does not begin with `raw per-pixel histograms` although there is an export, run `--steps analyse --match <part of the name> --force`. Do not use the lifetimes of a decay without a valid model.
+
+### 319. Images filed under the name of another folder are in the table of dates
+
+**What changed.** Images that get the name of another session folder, because that one is named for their day, have a row in `folder_date_issues.csv` (known issue 473; the `WARNING` is in entry 211). The names are the same as before.
+
+**What you see.** Rows with the status `FILED_UNDER_OTHER_FOLDER`: the folder of the image, its day, the number of images, their files, and in the new last column `filed_under` the folder whose name they got.
+
+**What to do.** As in entry 211. A script that takes the last column of this table by its place has to take it by its name.
+
+### 320. A converted copy is known by its content
+
+**What changed.** The column `converted_copy` of `missing_pixel_data.csv` and `catalog_files.csv` named any converted file of the same name (known issue 474). It names a file with the same content now.
+
+**What you see.** Fewer entries in this column, and a `WARNING` with the `.vsi` and `.oif` files that hold no pixels and have no copy.
+
+**What to do.** Look for the pixels of these files where they were first saved. Do not rely on this column in tables of 1.4.2 and earlier.
+
+### 321. The excitation lines of a `.czi` are those of the light
+
+**What changed.** For a `.czi`, the excitation in `<base>__spectral_windows` was the best wavelength of the dye. It is that of the laser or the lamp now, as the file states it (known issue 475).
+
+**What you see.** For example 405 nm in place of 353 nm for DAPI on a confocal microscope. No line, and a row in `spectral_missing.csv`, when the file does not state the light. The column `laser` says where the value comes from.
+
+**What to do.** Figures of an earlier version stay until their image is analysed again: `--steps analyse --force`. Correct excitation wavelengths of `.czi` images that you took from them.
+
+### 322. Standard errors of decays without background
+
+**What changed.** The standard errors were wrong when the fitted background was near 0 and the decay had a million photons or more (known issue 443). The lifetimes and the other fitted values are the same.
+
+**What you see.** Larger errors for such decays, by a factor of two and more, and errors where there were none. A model that was refused only because it had no error is valid now, and can be the selected one.
+
+**What to do.** Run `--steps analyse --force` for images whose lifetimes you quote with an error.
+
+### 323. The phasor with a fit window
+
+**What changed.** With `flim.fit.fit_window_ns`, the phasor of the summed decay and the IRF for the phasors of the pixels are calculated from the whole decay, not from the window (known issue 444). Without this setting nothing changes.
+
+**What you see.** Other values in the phasor tables, and in the column `what` the words "all bins, also those outside fit_window_ns".
+
+**What to do.** Run `--steps analyse --force` if you use this setting.
+
+### 324. Empty saturation cells for decimal images
+
+**What changed.** Without a saturation value, `saturated_n` and `saturated_fraction` in `<base>__intensity_stats.csv` are empty, not 0 (known issue 446). The side file of an intensity figure has one more key, `display_percentile_method`.
+
+**What to do.** Nothing for images of whole numbers. A script that adds up these columns has to expect empty cells.
+
+### 325. The rule of a dye that the table does not know
+
+**What changed.** For a `.lif` channel with a dye that the table does not know, `rule` is `lif:LUT=red;dye not in the table: <dye>`, not `lif:LUT=red;no-dye` (known issue 447). `no-dye` stays for a channel without a dye.
+
+**What to do.** Nothing. Look at channels with the new rule: their colour comes from the LUT, not from the dye.
+
+### 326. No Bio-Formats file inside the clone
+
+**What changed.** `--to` refuses a folder inside the code repository (known issue 449).
+
+**What to do.** Name a folder outside it. A file that you put into the clone earlier still works through `LMPROC_BF_JAR`.
+
+### 460. A visual score of an unknown item is refused
+
+**What changed.** A score of the visual review whose `item_id` is not in table 04 was dropped (known issue 476). It is an error now.
+
+**What you see.** `1 score(s) of an item that is not in 04_control_assignment.csv, so the score would be lost: 1 (row 5)`, and exit code 1.
+
+**What to do.** Correct the `item_id` in the table of scores (a spreadsheet can save `001` as `1`), or delete the row when the item was taken out of the study.
+
+### 461. Flags that are older than tables 03 and 04 are refused
+
+**What changed.** `intensity-flags` and `flim-flags` keep the cells of tables 03 and 04 that decide their flags (known issue 477). `consolidate`, `review-select`, `review-sheets`, `avg-thumbnails`, `avg-build` and `avg-summary` compare them with the tables of now.
+
+**What you see.** `refused: 1 cell(s) that decide the flags were changed after intensity-flags made them: R3 in table 04, assessability: 'assessable' then, 'not assessable: wrong tissue' now`. For flags of 1.4.2 and earlier a note says that this is not known.
+
+**What to do.** Run the step that the message names and those after it again. For a study of an earlier version, run `intensity-flags` once more when you are not sure.
+
+### 462. The lifetime baseline of a document is that of the flags
+
+**What changed.** References that table 04 marks as not assessable are not in the baseline of the averaged documents any more (known issue 479).
+
+**What you see.** Another n, mean, median and SD of the baseline, equal to those of `flim_baseline_groups.csv`.
+
+**What to do.** Run `avg-build` again, and correct values that you quoted.
+
+### 463. Documents of an earlier name, and channels with nearly the same band
+
+**What changed.** A `NOTE` lists the documents in `analysis_AVG` that are of no group of the present tables (known issue 480). Two channels of one image whose band centres are rounded to the same 10 nm are two points of the emission profile (known issue 482).
+
+**What you see.** The `NOTE`, and `band centre 515 nm, channel GFP` in place of `band centre 520 nm` in the `.csv` for such channels only.
+
+**What to do.** Delete the documents of an earlier run that the `NOTE` names, and the `.csv` beside each.
+
+### 464. The second review round says how many references it has
+
+**What changed.** Only messages (known issue 481).
+
+**What you see.** `round 2: 0 reference(s) are mixed in, not 20`, and a `WARNING` when there is none.
+
+**What to do.** Report it with the scores of this round.
+
+### 465. Counts and sentences of the quality control
+
+**What changed.** The points of known issue 483.
+
+**What you see.** An image marked `not converted` is `not evaluable` in `item_role` and in no count of treated images or references. `not recorded` in `refs_same_excitation`. `not used in the autofluorescence baseline: <reason>` in `flag_reason` of references. The report of `avg-summary` can have one page more.
+
+**What to do.** Run `consolidate` and the `avg-` steps again before you quote a number of images. A script that looks for `member of the autofluorescence baseline` finds only the members now.
 
 # From 1.4.1 to 1.4.2
 
@@ -1427,7 +1548,7 @@ Only in an archive of 1.2.0 or earlier, images can be made again one run earlier
 | 168 | LmProc `catalog` | [Copies with another pixel size are named](#168-lmproc-catalog-copies-with-another-pixel-size-are-named) | | | a new `WARNING`, and its text in `duplicate_check` |
 | 169 | LmProc `catalog`, `convert` | [Long `.oir` recordings are compared with all their files](#169-long-oir-recordings-are-compared-with-all-their-files) | | one more image, with names of its own, for a recording that was held for a copy | the whole recording is converted |
 | 210 | LmProc `convert`, `check_sources` | [A `.czi` or `.lsm` that lost bytes among its pixels is refused](#210-a-czi-or-lsm-that-lost-bytes-among-its-pixels-is-refused) | 0 → 1 for such a file | | no image is made of it, and one that an earlier version made is set aside |
-| 220 | `improc verify`; `tools/compare_bioformats.py` | [What a check of a folder cannot see is said](#220-what-a-check-of-a-folder-cannot-see-is-said) | tool: 1 → 2 for a file that is not there, 0 → 2 for two folders without a result |  | new lines `NOTE` and `NOT CHECKED` in the output of `verify` |
+| 211 | LmProc `catalog` | [Images filed under the name of another folder are named](#211-lmproc-catalog-images-filed-under-the-name-of-another-folder-are-named) | | | a new `WARNING` |
 
 ### 160. `lmproc.qc intensity-metrics`: one plane at a time in memory
 
@@ -1521,6 +1642,13 @@ Known issue 336. The check of the source file finds bytes that are missing in th
 - What you see: `the source file is incomplete: attachment 1 of 3 does not stand at byte ..., where the file names it`, or `... 48 bytes should follow them: 16 bytes of the file are missing`. The status is `REFUSED_INCOMPLETE_SOURCE` and the exit code 1. An image that an earlier version made of the file is moved to `_superseded/` by the
   next `convert`, without `--force`.
 - What to do: copy the file again from where it was first saved, and compare the two. A `.czi` that lost only its attachments is refused, too: with `convert.on_incomplete_source: convert` it is converted.
+
+### 211. LmProc `catalog`: images filed under the name of another folder are named
+
+Known issue 473. An image whose session folder has another day in its name gets the name of the one folder that is named for its day. This is right for an image in the wrong folder, and wrong for the later days of a time course, for work after midnight and for dates with the month first. The rule has not changed; a `WARNING` names the images now.
+
+- What you see: `WARNING: 3 image(s) in the folder '2020_11_04_growth' were recorded on 2020-11-08 and are filed under the name of another folder, '2020_11_08_treatment', because it is the only one named for this day: ...`. The exit code does not change.
+- What to do: when the images belong to their own folder, take the date out of the name of that folder and run all steps again. The images under the former name stay in the output folder: do not use them.
 
 # From 1.4.0 to 1.4.1
 

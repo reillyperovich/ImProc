@@ -172,7 +172,7 @@ def write_oir(path, times, scan=2000.0, z=1, dates=None, given=None, whole=None,
                 parts.append(frame(name, None if at is None else at + 500.0 * k, (at if dates is None else dates[t]) + 500.0 * k))
             for half in range(2 if t < (whole or len(times)) else 1):
                 uid = f"{name}_0_1_{GUID}_{half}".encode("ascii")
-                parts += [struct.pack("<IIIII", len(uid) + 12, 3, 0, len(data), len(uid)) + uid, struct.pack("<II", len(data), 4) + data]
+                parts += [struct.pack("<IIIII", len(uid) + 12, 3, half * len(data), len(data), len(uid)) + uid, struct.pack("<II", len(data), 4) + data]
             if t < (whole or len(times)):
                 parts.append(text("<end/>", 5))
     parts.append(text(

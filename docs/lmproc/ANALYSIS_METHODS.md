@@ -177,6 +177,11 @@ otherwise it is listed as missing. cellSens does not record laser lines; they ar
 `ExcitationWavelength` is used if present). Exposure per channel = OME `Plane ExposureTime`; that of a `.czi` is the
 time that the file records for the channel (since 1.4.1), and empty when Bio-Formats gives none for it. That of an `.nd2` is the time that the file records for the channel, too (known issue 451).
 
+**Zeiss `.czi`.** ZEN writes the best wavelength of the dye into `ExcitationWavelength` (353 nm for DAPI, whatever the light was). Since 1.5
+the lines are those of the light that the file states for each channel: the lasers in `LightSourceSettings`, or `IlluminationWavelength` of a lamp with
+several colours; the column `laser` says which. When the file states neither, no line is drawn, and `spectral_missing.csv` gives the reason. The
+value of `ExcitationWavelength` is in the column `vendor_excitation_nm` (known issue 475). Bands are listed as missing, as for the other formats.
+
 **Other formats.** OME `ExcitationWavelength` (line) and `EmissionWavelength` (a single value without band edges, so
 the band is listed as missing).
 
@@ -264,7 +269,8 @@ non-descanned detectors); laser lines with an AOTF intensity above 0 %. LAS X st
 setting, so bands of later sequential settings are flagged `master_setting_only`. For Evident cellSens files, the
 emission band-pass was inferred from the light-path element names (`B<centre>/<width>`) of the channel's group and
 accepted only if exactly one band-pass of the group contained the channel's recorded emission wavelength; laser
-wavelengths are not recorded by cellSens and are listed as missing.
+wavelengths are not recorded by cellSens and are listed as missing. For Zeiss `.czi` files, the excitation is the wavelength of the light source that the
+file states for the channel, not the best wavelength of the dye.
 
 **Coarse emission profile.** For acquisitions with at least two fluorescence channels of known band, a common mask
 was obtained by Otsu thresholding (256 bins) of the sum over channels of (MIP − background); the mean ± SD of

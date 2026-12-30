@@ -414,6 +414,16 @@ class TestWorkerThatFails(JobsCase):
         with open(c, "wb") as fh:
             fh.write(whole[:at + 18] + b"\4\0\0\0" + whole[at + 22:])
         self.assertTrue(czi_names.holds_jpeg_xr(c))
+        late = os.path.join(self.tmp, "late.czi")                         # only the last of 150 blocks: up to 1.4.2 the first 100 were looked at
+        write_czi(late, [(np.zeros((2, 2), np.uint8), {"X": 2 * k}) for k in range(150)])
+        with open(late, "rb") as fh:
+            whole = fh.read()
+        at = whole.rindex(b"DV")
+        self.assertGreater(at, whole.index(b"ZISRAWDIRECTORY"))
+        self.assertFalse(czi_names.holds_jpeg_xr(late))
+        with open(late, "wb") as fh:
+            fh.write(whole[:at + 18] + b"\4\0\0\0" + whole[at + 22:])
+        self.assertTrue(czi_names.holds_jpeg_xr(late))
         os.environ[END] = "c.scn"
         failed, logs, root = self.run_convert("one_apart", 1)
         self.assertEqual(failed["convert"], 1)

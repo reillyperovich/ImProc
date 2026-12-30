@@ -15,7 +15,8 @@ Purpose
       blind repeats of round 1 (review.round2_n_repeats_per_score scored S and as many scored A).
       Round 2 needs the round-1 scores (<qc>/visual_review/visual_scores_blind.csv) and the round-1 key
       (<qc>/visual_review/review_key_UNBLINDED.csv). Where fewer images have a score than are to be repeated, all of them
-      are repeated and the step says how many there were (since 1.4.1).
+      are repeated and the step says how many there were (since 1.4.1). Only treated images are repeated. References that round 1
+      had are not taken again, so a study with few of them has none in round 2: a WARNING says so (known issue 481).
     Channel shown: the channel that the intensity flag of the image rests on (its expected channel). A reference image is
     shown in the channel in which the intensity flags compared it, on the same control scale, so that its row looks like that
     of a treated image; one that no treated image was compared with is shown in green, else red, else its first fluorescence
@@ -185,11 +186,15 @@ def round2(D, ind, chs, um, key1, scores1):
     sel = {i: "remaining treated" for i in rem.item_id}
     refs = usable_refs(ind); refs = refs[~refs.item_id.isin(U.item_id)]
     for i in list(rng.permutation(refs.item_id.values))[:P["round2_n_references"]]: sel[i] = "reference (blinded negative)"
+    if (k := min(len(refs), P["round2_n_references"])) < P["round2_n_references"]:       # said since known issue 481
+        print(f"round 2: {k} reference(s) are mixed in, not {P['round2_n_references']} (review.round2_n_references): round 1 had the others")
+    if not k and len(rem): print("WARNING: no reference is mixed into round 2, because round 1 had all of them. Every image of round 2 is a treated one, and a scorer who knows this is "
+                                 "not blind to it: say so with the scores", file=sys.stderr)
     nr, rs = P["round2_n_repeats_per_score"], P["round2_repeat_random_state"]
     rep = []
     for score in ("S", "A"):
         u = U[(U.role == "treated") & (U.visual_score == score)]; k = min(nr, len(u)); rep.append(u.sample(k, random_state=rs))
-        if k < nr: print(f"round 2: {k} blind repeat(s) of images scored {score}, not {nr} (review.round2_n_repeats_per_score): round 1 has no more")
+        if k < nr: print(f"round 2: {k} blind repeat(s) of treated images scored {score}, not {nr} (review.round2_n_repeats_per_score): round 1 has no more of them (references and positive controls are not repeated)")
     rep = pd.concat(rep)
     key = pd.DataFrame({"item_id": list(sel), "why": list(sel.values())})
     key = pd.concat([key, pd.DataFrame({"item_id": rep.item_id.values, "why": "blind repeat of round 1 (" + rep.code.values + ", " + rep.visual_score.values + ")"})], ignore_index=True)

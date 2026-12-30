@@ -102,6 +102,13 @@ class TestChannels(unittest.TestCase):
         self.assertEqual([x["role"] for x in t], ["TL", "FL", "FLIM_AUX", "FLIM_AUX", "FL"])
         self.assertEqual(t[1]["colour"], "magenta")          # dye Cy5 wins over LUT Red
         self.assertEqual(t[4]["colour"], "cyan")             # no dye -> LUT fallback
+        self.assertEqual(t[4]["rule"], "lif:LUT=cyan;no-dye")
+
+    def test_a_dye_that_the_table_does_not_know_is_no_missing_dye(self):
+        """Known issue 447."""
+        t = ch.classify_lif([dict(LUTName=lut, DetectorName="HyD S 1", ChannelType="PhotonCounting", DyeName="Leica/Zzyx") for lut in ("Red", "Gray")])
+        self.assertEqual([(x["role"], x["colour"], x["rule"]) for x in t],
+                         [("FL", "red", "lif:LUT=red;dye not in the table: Leica/Zzyx"), ("UNKNOWN", None, "lif:LUT=gray;dye not in the table: Leica/Zzyx")])
 
 
 class TestRender(unittest.TestCase):
