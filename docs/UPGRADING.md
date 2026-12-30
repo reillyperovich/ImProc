@@ -37,6 +37,8 @@ The numbers of the entries never change.
 | 250 | vEmProc, steps that read a Dragonfly session | [Objects of one grid with different voxel sizes are named](#250-vemproc-objects-of-one-grid-with-different-voxel-sizes-are-named) | | | a `WARNING`, and a row in the table of checks |
 | 251 | vEmProc `mrc`, `truez` | [8-bit volumes with a minimum below 0 are read as signed](#251-vemproc-8-bit-volumes-with-a-minimum-below-0-are-read-as-signed) | | | `voxel_mode`; the noise of such a volume in `truez` |
 | 252 | SEmProc `catalog`, `report` | [micrographs taken with tilt correction are named](#252-semproc-micrographs-taken-with-tilt-correction-are-named) | | | two more columns in `micrographs.csv`; a `WARNING`; the methods text |
+| 253 | vEmProc `session-read`, `morpho` | [sessions with very many labels, and with regions only](#253-vemproc-sessions-with-very-many-labels-and-with-regions-only) | `morpho.multiroi_title` is optional | | read instead of refused; `morpho` is faster |
+| 254 | vEmProc `export-compare`, `session-read`, `traced`, `truez`, `morpho` | [tables list what was not compared](#254-vemproc-tables-list-what-was-not-compared) | | | rows for what was not checked; a `WARNING` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -179,6 +181,22 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 **What you see.** The methods text no longer adds "unless the microscope corrected the tilt" when the headers say that it did not. Headers written with a German user interface no longer leave `mixing` empty.
 
 **What to do.** Check lengths, areas and shapes that you measured in the named micrographs. Along a surface tilted by the angle of the correction they are right. Across the beam, multiply lengths in Y by the factor in `errors.csv`.
+
+### 253. vEmProc: sessions with very many labels, and with regions only
+
+**What changed.** Label numbers above 32767 are read (known issue 373), and `morpho` finds the boxes of all labels in one pass over the image. It took about 1 s for each label of a large image before. The key `morpho.multiroi_title` can be left out: then only the regions of `class_roi_titles` and `object_roi_prefixes` are measured (known issue 374).
+
+**What you see.** `session-read` exports such an image, as 16-bit TIFF up to label 65535 and as 32-bit TIFF above. All numbers of other images are the same as before.
+
+**What to do.** Nothing. Dragonfly images with labels above 32767 need about 8 bytes of memory per voxel while they are read, others 3.
+
+### 254. vEmProc: tables list what was not compared
+
+**What changed.** What a step did not check has a row in its table (known issue 375). `reader_vs_export_*.csv` has the result `not in the export (not compared)` for each object of the session without an exported file. `noise_regimes.csv` has a row with the first four columns for each piece shorter than 15 slices.
+
+**What you see.** More rows in these tables, and a `WARNING` of `export-compare` when it did not compare all objects. The exit codes are the same as before.
+
+**What to do.** A script that takes every row of these tables as a comparison has to look at the column `result`, or skip rows without `spearman_rho`.
 
 # From 1.4.2 to the version after it
 

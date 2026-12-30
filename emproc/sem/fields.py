@@ -728,8 +728,8 @@ def tilt_correction_text(row: dict) -> str:
         return ""
     start = "taken with the tilt correction of the microscope on"
     angle = row.get("tilt_correction_deg")
-    if angle in (None, ""):
-        return f"{start}, and the header gives no angle: the pixel size holds in X; the scale in Y is not known"
+    if angle in (None, "") or not abs(float(angle)) < 90:       # no surface is seen from 90 degrees on
+        return f"{start}, and the header gives no usable angle: the pixel size holds in X; the scale in Y is not known"
     factor = math.cos(math.radians(float(angle)))
     if 1 - factor <= CALIBRATION_TOLERANCE:
         return ""

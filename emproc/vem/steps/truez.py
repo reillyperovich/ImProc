@@ -40,7 +40,8 @@ Outputs (<work_dir>/truez/)
                                   src1, src2
     noise_regimes.csv             per noise regime: first_slice, last_slice, n, sigma_median,
                                   spearman_rho, p_value, sigma_near_half_blend, n_half,
-                                  sigma_near_pure, n_pure, ratio_half_to_pure
+                                  sigma_near_pure, n_pure, ratio_half_to_pure; a piece shorter
+                                  than 15 slices has the first four only (since 1.5)
 Method notes
     Valid crop: the acquisition field of view can change during a run and the software pads
     with zeros; zero padding would bias any noise estimate, so the largest window that is
@@ -50,7 +51,7 @@ Method notes
     step returns 1 (FAILED) after the tables are written.
     Regimes: acquisition settings can change during a run, giving step changes in noise level.
     The series is split where the 9-slice running median jumps by more than regime_step times
-    the overall median; pieces shorter than 15 slices (transitions) are not analysed.
+    the overall median; pieces shorter than 15 slices (transitions) are not analysed; they are named on the screen.
     "Near half blend" means predicted factor < 0.78, "near pure" > 0.95.
 How to run
     python -m emproc.vem --config <yaml> --steps inventory,truez
@@ -192,9 +193,11 @@ def run(cfg) -> int:
     # Regimes: split where the 9-slice running median jumps by more than `step` (relative).
     med = pd.Series(sigma).rolling(9, center=True, min_periods=1).median().to_numpy()
     cuts = [0] + (np.flatnonzero(np.abs(np.diff(med)) > step * np.median(med)) + 1).tolist() + [nz]
-    rows = []
+    rows, short = [], []
     for a, b in zip(cuts[:-1], cuts[1:]):
-        if b - a < 15:          # transition slices between regimes are not analysed
+        if b - a < 15:          # transition slices between regimes are not analysed; their row holds the number of slices only (since 1.5)
+            short.append((a, b - 1))
+            rows.append(dict(first_slice=a, last_slice=b - 1, n=b - a, sigma_median=round(float(np.median(sigma[a:b])), 2)))
             continue
         rho, p = spearmanr(pred[a:b], sigma[a:b])
         half = sigma[a:b][pred[a:b] < 0.78]     # close to a 50/50 blend
@@ -209,6 +212,9 @@ def run(cfg) -> int:
     reg["ratio_half_to_pure"] = (reg.sigma_near_half_blend / reg.sigma_near_pure).round(2)
     reg.to_csv(out / "noise_regimes.csv", index=False)
     print(reg.to_string(index=False))
+    if short:
+        print(f"not analysed, because the piece is shorter than 15 slices: {sum(b - a + 1 for a, b in short)} of {nz} slices ("
+              + ", ".join(f"{a} to {b}" for a, b in short[:10]) + (f" and {len(short) - 10} more pieces" if len(short) > 10 else "") + ")")
     print(f"wrote z_interpolation_summary.csv, noise_vs_blend.csv and noise_regimes.csv in {out}")
     if zero_frac > ZERO_FRACTION_MAX:
         print(f"FAILED: largest zero fraction inside the crop {zero_frac:.4f} exceeds {ZERO_FRACTION_MAX}: the crop "

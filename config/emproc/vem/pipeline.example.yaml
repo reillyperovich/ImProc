@@ -109,7 +109,8 @@ export_compare:
 # ---------------------------------------------------------------------------------------------
 # Step `morpho`: voxel counts, volumes, marching-cubes areas and object counts.
 morpho:
-  # Exact title of the multi-ROI to measure; it must exist exactly once in the session.
+  # Exact title of the multi-ROI to measure; it must exist exactly once in the session. Leave the
+  # key out for a session that holds regions (ROIs) only (since 1.5).
   multiroi_title: "<title of the multi-ROI to analyse>"
   # Exact titles of ROIs measured as whole classes (use [] for none). Each title must exist
   # exactly once in the session, or the step fails.

@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import tifffile
 
 ROOT = Path(__file__).resolve().parents[3]
 for _p in (str(ROOT), str(Path(__file__).resolve().parent)):
@@ -26,6 +27,7 @@ for _p in (str(ROOT), str(Path(__file__).resolve().parent)):
 
 import synth  # noqa: E402
 from emproc.vem import caifz  # noqa: E402
+from emproc.vem.steps import morpho  # noqa: E402
 from test_silent_faults import Case  # noqa: E402
 
 UNIT = "CANONICAL_DIMENSION_METER_VOLUME"
@@ -113,6 +115,68 @@ class StoredVolumes(Case):
     def test_one_label_alone_shows_no_common_factor(self):
         verdict = caifz.compare_label_volumes(np.array([0, 2e-27]), np.array([0, 1.0]), (1, 1, 1))
         self.assertEqual(verdict[0], "changed")                            # an edited label looks the same
+
+
+class ManyLabels(Case):
+    def test_labels_above_32767_are_exported_and_measured(self):
+        """Known issue 373. The label numbers of an image of many small objects pass 32767, the limit up to 1.4.2, and 65535."""
+        for top, dtype in ((32767, np.uint16), (32768, np.uint16), (65535, np.uint16), (65536, np.uint32), (90000, np.uint32)):
+            with self.subTest(top=top):
+                a = label_image().astype(np.uint32)
+                a[a == 3], a[5, 11, 9] = top, top - 1               # at the last voxel, too
+                path = self.data / f"{top}.ORSSession"
+                synth.write_nodes(path, [synth._multiroi("labels", a, {1: "a"}, np.random.default_rng(1))[0]])
+                code, text = self.steps("session-read,morpho", session={"path": str(path), "tag": "t"},
+                                        session_read={"label_controls": 1, "export_titles": ["labels"]},
+                                        morpho={"multiroi_title": "labels", "class_roi_titles": [], "object_roi_prefixes": [], "max_objects": 5})
+                self.assertEqual(code, 0, text)
+                tiff, = (self.work / "session_read" / "export_t").glob("*.tif")
+                got = tifffile.imread(tiff)
+                self.assertEqual(got.dtype, dtype)
+                self.assertTrue(np.array_equal(got, a))
+                table = pd.read_csv(next((self.work / "morpho").glob("morphometrics.csv")))
+                total = table[table.object_id == "class total"].set_index("label").voxels.to_dict()
+                self.assertEqual(total, {k: int((a == k).sum()) for k in (1, 2, top - 1, top)})
+
+
+class RegionsOnly(Case):
+    def test_morpho_measures_a_session_without_a_label_image(self):
+        """Known issue 374. A public session holds masks and pores as regions, and no multi-ROI."""
+        a, path = label_image(), self.data / "regions.ORSSession"
+        synth.write_nodes(path, [synth._roi("mask", a > 0), synth._roi("pore 1", a == 1), synth._roi("pore 2", a == 2)])
+        section = {"class_roi_titles": ["mask"], "object_roi_prefixes": ["pore"], "max_objects": 5}
+        def run(**more):
+            return self.steps("morpho", session={"path": str(path), "tag": "t"}, morpho={**section, **more})
+        code, text = run()
+        self.assertEqual(code, 0, text)
+        self.assertIn("no multi-ROI is measured", text)
+        table = pd.read_csv(self.work / "morpho" / "morphometrics.csv")
+        total = table[table.object_id == "class total"].set_index("class_name").voxels.to_dict()
+        self.assertEqual(total, {"mask": int((a > 0).sum()), "pore 1": int((a == 1).sum()), "pore 2": int((a == 2).sum())})
+        for more, said in (({"class_roi_titles": [], "object_roi_prefixes": []}, "nothing to measure"),
+                           ({"compare_session": str(path), "compare_roi_to_label": {"mask": "a"}}, "multiroi_title is missing"),
+                           ({"multiroi_title": "labels"}, "expected exactly one multi-ROI titled 'labels'")):
+            with self.subTest(**more):
+                code, text = run(**more)
+                self.assertEqual(code, 1, text)
+                self.assertIn(said, text)
+
+
+class LabelBoxes(unittest.TestCase):
+    def test_a_label_measured_in_its_box_gives_the_rows_of_the_whole_image(self):
+        """morpho looks for all boxes in one pass since 1.5, in place of the whole image once per label."""
+        volume = np.zeros((9, 20, 30), dtype=np.uint16)
+        volume[2:4, 3:6, 4:9] = 3
+        volume[6:9, 10:20, 25:30] = 3                          # a second object, at the last slice, row and column
+        volume[0:3, 0:2, 0:2] = 300                            # at the first ones; labels between them are missing
+        volume[5, 9, 9] = 7
+        boxes = morpho.label_boxes(volume)
+        self.assertEqual(set(boxes), {3, 7, 300})
+        for k, box in boxes.items():
+            whole = morpho.measure(volume == k, (0.03, 0.01, 0.01), 20, {"label": k})
+            self.assertEqual(morpho.measure(volume[box] == k, (0.03, 0.01, 0.01), 20, {"label": k}, first_slice=box[0].start), whole)
+        self.assertEqual([(r["z_first"], r["z_last"]) for r in morpho.measure(volume[boxes[3]] == 3, (1, 1, 1), 20, {}, first_slice=2)], [(2, 8), (2, 3), (6, 8)])
+        self.assertEqual(morpho.label_boxes(np.zeros((2, 2, 2), dtype=np.uint8)), {})
 
 
 if __name__ == "__main__":

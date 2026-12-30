@@ -203,6 +203,57 @@ class UnequalSizes(Case):
                                           ("d", (5, 4, 2), (1, 1, 1))])
         self.assertIn("10 x 10 x 20: 'a', 'c'; 10 x 12.2 x 20: 'b'.", note)
 
+    def test_scans_that_lie_in_other_directions_are_not_compared(self):
+        """Time points of a public session: one number of voxels, other sizes and other directions."""
+        x, y, z = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
+        t4, t5 = ("t4", (5, 4, 3), (43, 43, 43), (x, y, z)), ("t5", (5, 4, 3), (47, 47, 47), (y, x, z))
+        self.assertEqual(caifz.unequal_size_notes([t4, t5]), [])
+        self.assertEqual(len(caifz.unequal_size_notes([t4, t5, ("t5 mask", (5, 4, 3), (43, 43, 43), (y, x, (-0.0, 0.0, 1.0)))])), 1)
+
+
+class WhatWasNotChecked(Case):
+    """Known issue 375: the table of a check lists what was not checked."""
+
+    def test_session_read_on_a_cut_file_and_without_label_controls(self):
+        for name, damage, section, said in (("cut", "truncate", {}, "all checks after this one"),
+                                            ("whole", None, {"label_controls": 0}, "ROIs: grey level inside minus outside, assumed vs swapped")):
+            with self.subTest(name):
+                path = synth.write_session(self.data / f"{name}.ORSSession", corrupt=damage)["path"]
+                self.steps("session-read", session={"path": str(path), "tag": name}, session_read=section)
+                table = pd.read_csv(self.work / "session_read" / f"reader_validation_{name}.csv").set_index("check")
+                self.assertEqual(table.loc[said, "kind"], "not applicable")
+                self.assertEqual(table.loc[said, "value"], "not made")
+
+    def test_traced_lists_label_images_of_two_slices(self):
+        labels = np.zeros((8, 40, 48), np.uint8)
+        labels[2:6, 5:15, 5:15] = 1
+        path = synth.write_objects(self.data / "s.ORSSession", channels=[("image", labels * 100 + 50)], rois=[("object 1", labels == 1)],
+                                   multis=[("two slices", np.ones((2, 40, 48), np.uint8), {1: "a"})])
+        code, text = self.steps("traced", session={"path": str(path), "tag": "t"}, traced=dict(
+            object_roi_prefixes=["object"], rim_yes=0.5, rim_uncertain=0.2, sparse_below=0.5, filled_from=0.9, round_multiple=5))
+        self.assertEqual(code, 0, text)
+        table = pd.read_csv(self.work / "traced" / "traced_slices_detector_validation.csv").set_index("measure")
+        self.assertEqual(table.loc["multi-ROIs of two or three slices, not judged (no rows)", "value"], "two slices")
+
+    def test_truez_and_morpho(self):
+        data = synth.write_dataset(self.data)
+        config = synth.config_dict(data, self.work)
+        path = Path(config["truez"]["mrc"])
+        raw = bytearray(path.read_bytes())
+        voxels = np.frombuffer(raw, np.uint8, offset=1024).reshape(40, 72, 96).copy()
+        first = voxels[:10]
+        voxels[:10] = np.where(first > 0, np.maximum(first // 2, 1), 0)          # half the grey values, so half the noise, in 10 slices
+        path.write_bytes(bytes(raw[:1024]) + voxels.tobytes())
+        config.pop("work_dir")
+        _code, text = self.steps("inventory,truez,morpho", **config)
+        table = pd.read_csv(self.work / "truez" / "noise_regimes.csv")
+        self.assertEqual(int(table.n.sum()), 40)
+        short = table[table.n < 15]
+        self.assertTrue(len(short) and short.spearman_rho.isna().all())
+        self.assertIn(f"not analysed, because the piece is shorter than 15 slices: {int(short.n.sum())} of 40 slices", text)
+        table = pd.read_csv(self.work / "morpho" / "morphometrics_comparison.csv").set_index("quantity")
+        self.assertIn("class_a", table.loc["labels that compare_roi_to_label does not name", "note"])
+
 
 class NoMrcFile(Case):
     def test_nothing_read_is_not_verified(self):

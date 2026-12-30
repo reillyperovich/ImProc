@@ -359,6 +359,7 @@ def run(cfg) -> int:
         dict(measure="single-slice multi-ROIs not placed on the full grid (no rows)", value=len(not_placed)),
         dict(measure="single-slice multi-ROIs not placed: titles and reasons",
              value="; ".join(f"{t}: {w}" for t, w in not_placed)),
+        dict(measure="multi-ROIs of two or three slices, not judged (no rows)", value="; ".join(str(t) for t in thin)),
         dict(measure="object_roi_prefixes that match no named ROI", value="; ".join(repr(p) for p in unmatched)),
         *(dict(measure=k, value=v) for k, v in cfg.session_columns.items()),
     ])

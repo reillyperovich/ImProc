@@ -565,11 +565,13 @@ SAME_SIZE = 1e-3                     # voxel sizes that differ by less, as a fra
 
 def unequal_size_notes(grids) -> list[str]:
     """One sentence per grid (columns, rows, slices) whose objects do not all have one voxel size (known issue 370). grids: (title, n, spacing
-    in nm) of each object. In Dragonfly the scale of an image can be corrected without the regions that were drawn on it, or the reverse: each
+    in nm[, directions of the axes]) of each object; objects of one grid whose axes point in other directions are other scans and are not
+    compared. In Dragonfly the scale of an image can be corrected without the regions that were drawn on it, or the reverse: each
     object then agrees with itself, and the volumes follow the size of the object that is measured."""
     of_grid: dict[tuple, list] = {}
-    for title, n, spacing in grids:
-        sizes = of_grid.setdefault(tuple(int(v) for v in n), [])
+    for title, n, spacing, *axes in grids:
+        directions = tuple(round(float(v), 3) + 0.0 for axis in (axes[0] if axes else ()) for v in axis)
+        sizes = of_grid.setdefault((tuple(int(v) for v in n), directions), [])
         for size, titles in sizes:
             if np.allclose(size, spacing, rtol=SAME_SIZE, atol=0):
                 titles.append(title)
@@ -579,12 +581,12 @@ def unequal_size_notes(grids) -> list[str]:
     return [f"objects of {n[0]} x {n[1]} x {n[2]} voxels have {len(sizes)} different voxel sizes (x, y, z in nm): "
             + "; ".join(f"{' x '.join(f'{v:.6g}' for v in size)}: " + ", ".join(repr(t) for t in titles[:5])
                         + (f" and {len(titles) - 5} more" if len(titles) > 5 else "") for size, titles in sizes)
-            + ". If they show the same volume, only one size can be right" for n, sizes in of_grid.items() if len(sizes) > 1]
+            + ". If they show the same volume, only one size can be right" for (n, _directions), sizes in of_grid.items() if len(sizes) > 1]
 
 
 def unequal_sizes(objects: list[dict]) -> list[str]:
     """unequal_size_notes() of the images, regions and label images of a session, without the undo buffers."""
-    return unequal_size_notes((o["title"], o["geom"]["n"], o["geom"]["spacing_nm"]) for o in objects
+    return unequal_size_notes((o["title"], o["geom"]["n"], o["geom"]["spacing_nm"], o["geom"]["axes"]) for o in objects
                               if o["cls"] in (CLASS_CHANNEL, CLASS_ROI, CLASS_MULTIROI) and not geometry_error(o) and o["geom"] and not is_undo_buffer(o))
 
 
@@ -886,16 +888,18 @@ def runs_to_volume(begin: np.ndarray, end: np.ndarray, label, shape_zyx: tuple[i
 
     `label` is an array (one value per run) or a scalar (e.g. 1 for a single ROI).
     Because runs never overlap, a difference array followed by a cumulative sum gives the label
-    inside each run and 0 elsewhere. Output dtype: uint8 if every label <= 255, else uint16.
-    Memory: about 3 bytes per voxel of the grid while running.
+    inside each run and 0 elsewhere. Output dtype: uint8 if every label <= 255, uint16 up to 65535, else
+    uint32. Labels above 32767 were refused up to 1.4.2 (known issue 373).
+    Memory: about 3 bytes per voxel of the grid while running, 8 with a label above 32767.
     """
     nvox = int(np.prod(shape_zyx))
     lab = np.broadcast_to(np.asarray(label, dtype=np.int64), np.shape(begin))
     top = int(lab.max()) if lab.size else 0
-    if top > 32767:
-        raise ValueError("labels above 32767 are not supported")
-    delta = np.zeros(nvox + 1, dtype=np.int16)
-    delta[begin] += lab.astype(np.int16)          # begins are unique (runs are disjoint)
-    delta[end + 1] -= lab.astype(np.int16)        # so are the positions just past each run
+    if top > np.iinfo(np.int32).max:
+        raise ValueError(f"label {top} is not supported: the largest one is {np.iinfo(np.int32).max}")
+    kind = np.int16 if top <= 32767 else np.int32
+    delta = np.zeros(nvox + 1, dtype=kind)
+    delta[begin] += lab.astype(kind)              # begins are unique (runs are disjoint)
+    delta[end + 1] -= lab.astype(kind)            # so are the positions just past each run
     np.cumsum(delta, out=delta)
-    return delta[:nvox].astype(np.uint8 if top <= 255 else np.uint16).reshape(shape_zyx)
+    return delta[:nvox].astype(np.uint8 if top <= 255 else np.uint16 if top <= 65535 else np.uint32).reshape(shape_zyx)
