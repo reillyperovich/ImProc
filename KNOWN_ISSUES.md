@@ -901,6 +901,11 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **487.** vEmProc `mrc`, up to 1.4.2: run alone after a volume was replaced, it gave size and date of the former file beside the grid of the new one (UPGRADING, entry 332).
 - **490.** SEmProc, up to 1.4.2: after a change of `sources`, `exclude_globs` or a setting of `catalog` or `databar`, the later steps run without `catalog` used the former catalogue without a word, and `run_info.json` named the new settings (UPGRADING, entry 333).
 - **491.** SEmProc, trials of 1.5: a catalogue of 1.4.1 was accepted by the later steps, which drew scale bars with pixel sizes that a full run refuses, and the methods text said that the new version had catalogued the files (UPGRADING, entry 333).
+- **492.** SEmProc, up to 1.4.2: the methods text left out copies in a folder that also holds other pictures, and counted an annotated file and its raw file as two micrographs without a word (UPGRADING, entry 334).
+- **493.** SEmProc, trials of 1.5 and in part earlier: the methods text did not count tilted pictures without a pixel size, was silent on beam deceleration without a landing energy (Zeiss), called `Vacuum=High` and `Low` (Hitachi) not recorded, and gave an upper limit of the time per pixel that could be 5 % too low (UPGRADING, entry 334).
+- **494.** SEmProc, up to 1.4.2: `render` and `analyse` run after a `convert` that had failed for some micrographs did not name them and ended with 0 (UPGRADING, entry 335).
+- **495.** SEmProc, up to 1.4.2: the measured values of a picture that had been removed stayed in `image_quality.csv` and in the counts of `summary.md` until `analyse` ran again, without a word (UPGRADING, entry 335).
+- **496.** SEmProc, up to 1.4.2: a JPEG or BMP with the name of a TIFF was taken for a copy of it without a comparison and left out in silence, and equal pixels under two sample names got no warning (UPGRADING, entry 335).
 
 ## Fixed for the version after 1.4.2
 

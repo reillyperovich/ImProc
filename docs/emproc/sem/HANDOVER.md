@@ -6,7 +6,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.
 
 - Package `emproc/sem/` (run as `python -m emproc.sem`), self-contained: it imports nothing from
   the vEM modules, has its own configuration loader and command line, and depends only on numpy,
-  pyyaml and tifffile.
+  pyyaml, tifffile and, for JPEG and BMP (since 1.5), Pillow.
 - Steps: catalog, convert, render, analyse, report (WORKFLOW.md).
 - Readers: Zeiss SmartSEM CZ_SEM tag (tifffile parser plus an independent raw parser) and Hitachi
   `[SemImageFile]` sidecars (line by line, split at the first `=`).

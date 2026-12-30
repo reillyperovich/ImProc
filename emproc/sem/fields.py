@@ -138,7 +138,7 @@ EXTRA_FIELDS = [
     "status", "message", "calibration_tolerance", "pixel_size_scaling",
     "calibration_basis", "source_format", "drawn_scale_px", "drawn_scale_um", "drawn_scale_check",
     "sidecar_file", "sidecar_sha256", "tilt_correction", "tilt_correction_deg",
-    "averaging_applied", "pixel_time_us", "stage_tilt_stored",
+    "averaging_applied", "pixel_time_us", "stage_tilt_stored", "beam_deceleration",
 ]
 MICROGRAPH_COLUMNS = CORE_FIELDS + EXTRA_FIELDS
 
@@ -257,6 +257,10 @@ def scan_facts(values_by_key: dict[str, str], line_count, frame_count, raster) -
         return applied, None
     if any(values_by_key.get(k) and not t for k, t in (("ap_line_time", line), ("ap_frame_time", frame))):
         return applied, None                                                    # a time in an unknown unit: the check was not made
+    if frame and not line:                                  # "1.9 Mins" can be 1.95: the time is given as an upper limit (known issue 493)
+        printed = re.match(r"\s*\d+(?:[.,](\d+))?", values_by_key["ap_frame_time"])
+        value = float(split_value(values_by_key["ap_frame_time"])[0])
+        frame *= 1 + 0.5 * 10.0 ** -len(printed[1] or "") / value if printed and value else 1
     total = line * passes / cols if line else frame / (cols * rows) if frame else None
     return applied, total * 1e6 if total else None
 
@@ -497,6 +501,7 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
         _special("time", "ap_time", values_by_key, _time, out, codes)
         decel = _bool(values_by_key.get("dp_stage_bias_high", ""))
         decel = True if _bool(values_by_key.get("dp_tandem_deceleration", "")) else decel      # a second switch of newer microscopes (since 1.5)
+        out["beam_deceleration"] = True if decel else None
         if decel:
             le = values_by_key.get("ap_landing_energy")
             if le is None or not le.strip():
@@ -530,6 +535,9 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
         elif not vac.strip():
             out["vacuum_mode"] = "high vacuum"
             codes["chamber_pressure_pa"] = "not_applicable:high_vacuum"
+        elif vac.strip().lower() in ("high", "low"):        # some models write a word and no pressure (since 1.5, known issue 493)
+            out["vacuum_mode"] = f"{vac.strip().lower()} vacuum"
+            codes["chamber_pressure_pa"] = "not_applicable:high_vacuum" if vac.strip().lower() == "high" else "not_recorded_by_vendor"
         else:
             c = []
             out["chamber_pressure_pa"] = _convert_number(vac, "Vacuum", "pressure", "Pa", "Pa", c)
@@ -670,6 +678,7 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
             codes["landing_energy_kv"] = unread[0]
         elif volts is not None:                             # whether AcceleratingVoltage is that before or after it, no public file shows
             codes["landing_energy_kv"] = "ambiguous:DecelerationVoltage" if volts else "not_applicable:beam_deceleration_off"
+            out["beam_deceleration"] = True if volts else None
         if codes.get("stage_tilt_deg", "").startswith("unit_unknown"):       # said in the methods text with these words, not taken as degrees
             number, _unit = split_value(values_by_key["StagePositionT"])
             out["stage_tilt_stored"] = float(number)
@@ -865,6 +874,14 @@ def deceleration_text(values_by_key: dict[str, str]) -> str:
         return ""
     return (f"taken with beam deceleration (DecelerationVoltage={stored}, AcceleratingVoltage={(values_by_key.get('AcceleratingVoltage') or '').strip()}): the "
             "text file does not say with which energy the beam met the specimen, and the column accelerating_voltage_kv may not be it")
+
+
+def deceleration_on_text(values: dict) -> str:
+    """'' or the warning for a Zeiss micrograph taken with beam deceleration whose header holds no landing energy (known issue 493)."""
+    if not values.get("beam_deceleration") or values.get("landing_energy_kv") is not None:
+        return ""
+    return ("taken with beam deceleration, and the header holds no landing energy: the column accelerating_voltage_kv is not the energy with which the beam "
+            "met the specimen")
 
 
 def old_catalogue_text(rows: list[dict]) -> str:

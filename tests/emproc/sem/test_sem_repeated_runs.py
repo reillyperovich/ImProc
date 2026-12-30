@@ -5,7 +5,7 @@ tests/emproc/sem/test_sem_repeated_runs.py -- steps run again with other setting
 
 Purpose
     Each test repeats a run that ended with exit code 0 and without a word, although its outputs were those of other settings or incomplete
-    (known issues 490, 491; those of the other classes stand there).
+    (known issues 490 to 496; which one stands at each class).
 How to run
     python -m unittest tests.emproc.sem.test_sem_repeated_runs        (synthetic files only)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -21,6 +21,8 @@ try:
     from . import _helpers as H
 except ImportError:  # run as a script from this folder
     import _helpers as H  # type: ignore
+
+import numpy as np  # noqa: E402
 
 from emproc.sem import synthetic as synth  # noqa: E402
 from emproc.sem.tables import read_csv  # noqa: E402
@@ -82,6 +84,139 @@ class CatalogueOfOtherSettings(Case):
         (self.work / "catalog" / "settings.csv").rename(self.base / "settings.csv")        # 1.4.2 and earlier wrote none
         self.refused("written by a version before 1.5, which checked the pixel sizes less closely")
         self.assertEqual(self.steps()[0], 0)
+
+
+class WhatTheMethodsTextCounts(Case):
+    """Known issues 492 and 493."""
+
+    def methods(self):
+        return self.text("report/METHODS_sem.md")
+
+    def test_copies_in_a_folder_with_other_pictures(self):
+        far = {"AP_ACTUALKV": "20.00 kV"}
+        synth.write_zeiss(self.src / "1_overview" / "o.tif", frame=synth.content(seed=1), tag=synth.czsem_bytes(far))
+        synth.write_zeiss(self.src / "2_sample" / "a.tif", frame=synth.content(seed=2))
+        (self.src / "2_sample" / "o.tif").write_bytes((self.src / "1_overview" / "o.tif").read_bytes())
+        (self.src / "2_sample" / "a2.tif").write_bytes((self.src / "2_sample" / "a.tif").read_bytes())
+        code, text = self.steps()
+        self.assertEqual(code, 0, text)
+        first, second = self.methods().split("## Source")[1:]
+        self.assertNotIn("Not described here", first)
+        self.assertIn("Not described here: 2 more micrograph files of this folder, each a byte-identical copy of a file of this folder (1) or described with source 0, folder "
+                      "`1_overview` (1). The numbers and ranges above do not include them.", second)
+
+    def test_two_files_of_one_exposure(self):
+        synth.write_hitachi(self.src, "a", raw_twin=True, overlay=30)
+        synth.write_hitachi(self.src, "b", raw_twin=True, overlay=30, seed=3)
+        synth.write_zeiss(self.src / "z.tif")
+        synth.write_zeiss(self.src / "z2.tif", tag=synth.czsem_bytes({"AP_TIME": "12:00:01"}))          # equal pixels, another header
+        synth.write_zeiss(self.src / "y.tif", frame=synth.content(seed=9))
+        self.assertEqual(self.steps()[0], 0)
+        self.assertIn("7 micrographs were recorded (files; they hold 4 different pictures, because", self.methods())
+        for name in ("a.tif", "a.txt", "b.tif", "b.txt", "z2.tif"):
+            (self.src / name).rename(self.base / name)
+        self.assertEqual(self.steps()[0], 0)
+        self.assertRegex(self.methods(), r"\d micrographs were recorded on ")
+
+    def test_beam_deceleration_without_a_landing_energy(self):
+        for i, (name, on) in enumerate((("on.tif", "On"), ("off.tif", "Off"))):
+            synth.write_zeiss(self.src / name, frame=synth.content(seed=i), tag=synth.czsem_bytes({"DP_STAGE_BIAS_HIGH": on}, drop=("AP_LANDING_ENERGY",)))
+        code, text = self.steps()
+        self.assertEqual(code, 0, text)
+        self.assertIn("beam deceleration on for 1 micrograph (landing energy not known)", self.methods())
+        self.assertIn("WARNING: 1 image(s) taken with beam deceleration, without a landing energy in the header (reasons in catalog/errors.csv): on.tif", text)
+
+    def test_tilted_pictures_without_a_pixel_size_are_counted(self):
+        nothing = dict.fromkeys(("AP_IMAGE_PIXEL_SIZE", "AP_PIXEL_SIZE"), "")
+        for i, changed in enumerate(({}, nothing, nothing)):
+            synth.write_zeiss(self.src / f"{i}.tif", frame=synth.content(seed=i), tag=synth.czsem_bytes({"AP_STAGE_AT_T": "54.0 \u00b0", **changed}))
+        self.steps()
+        self.assertIn("The stage was tilted by 54 degrees for 3 micrographs", self.methods())
+
+    def test_a_hitachi_picture_without_tilt_compensation(self):
+        for name, stored, unless in (("a", "0", False), ("b", "", True)):
+            with self.subTest(name):
+                src = self.base / name
+                made = synth.write_hitachi(src, name, overrides={"StagePositionT": "45"})
+                synth.write_sidecar(made["sidecar"], synth.sidecar_text(f"{name}.tif", {"StagePositionT": "45"}) + (f"TiltCompensation={stored}\r\n" if stored else ""))
+                self.assertEqual(self.steps(src=src)[0], 0)
+                self.assertIn("The files state a stage tilt of 45 without a unit", self.methods())
+                self.assertEqual("unless the microscope corrected the tilt" in self.methods(), unless)
+
+    def test_the_words_high_and_low_for_the_vacuum(self):
+        synth.write_hitachi(self.src, "low", vacuum="Low")
+        synth.write_hitachi(self.src, "high", vacuum="High", seed=2)
+        self.assertEqual(self.steps()[0], 0)
+        rows = {Path(r["relpath"]).stem: (r["vacuum_mode"], r["chamber_pressure_pa"]) for r in read_csv(self.work / "catalog" / "micrographs.csv")}
+        self.assertEqual(rows, {"low": ("low vacuum", ""), "high": ("high vacuum", "")})
+        self.assertIn("vacuum high vacuum, low vacuum;", self.methods())
+
+    def test_a_rounded_cycle_time_gives_an_upper_limit(self):
+        from emproc.sem.fields import scan_facts
+        keys = {"dp_noise_reduction": "Pixel Avg.", "ap_frame_time": "1.9 Mins"}
+        self.assertAlmostEqual(scan_facts(keys, None, None, (1000, 1000))[1], 1.95 * 60)
+        self.assertAlmostEqual(scan_facts({**keys, "ap_line_time": "115 ms"}, None, None, (1000, 1000))[1], 115.0)      # the line time is exact enough
+
+
+class LeftOutOrLeftOver(Case):
+    """Known issues 494 (convert failed), 495 (tables of an earlier run) and 496 (pictures that are taken for one another)."""
+
+    def three(self):
+        for i in range(3):
+            synth.write_zeiss(self.src / f"p{i}.tif", frame=synth.content(seed=i))
+
+    def test_a_step_after_a_failed_conversion_names_the_picture(self):
+        self.three()
+        self.assertEqual(self.steps("catalog")[0], 0)
+        synth.write_zeiss(self.src / "p2.tif", frame=synth.content(seed=7))                # changed after catalog: convert refuses it
+        self.assertEqual(self.steps("convert")[0], 1)
+        for step, done in (("render", "rendered"), ("analyse", "analysed")):
+            code, text = self.steps(step)
+            self.assertEqual(code, 1, text)
+            self.assertIn(f"{step}: 2 of 3 {done}", text)
+            self.assertIn("convert failed for 1 micrograph(s), so this step left them out (reasons in convert/errors.csv): p2.tif", text)
+        code, text = self.steps()
+        self.assertEqual((code, "3 of 3 rendered" in text), (0, True), text)
+
+    def test_measured_values_of_a_removed_picture(self):
+        self.three()
+        self.assertEqual(self.steps()[0], 0)
+        (self.src / "p1.tif").rename(self.base / "p1.tif")
+        code, text = self.steps("catalog,convert,render,report")
+        self.assertEqual(code, 1, text)
+        self.assertIn("analyse/image_quality.csv has a row of an earlier run for a picture that is not in catalog/micrographs.csv", self.text("report/summary.md"))
+        self.assertEqual(self.steps("analyse,report")[0], 0)
+
+    def test_the_data_bar_that_the_ome_tiff_names(self):
+        synth.write_zeiss(self.src / "a.tif", frame=synth.add_smartsem_zone(synth.content(seed=4), 200, 40))
+        self.assertEqual(self.steps(databar={"method": "none"})[0], 0)
+        code, text = self.steps("catalog,render,analyse,report")
+        self.assertEqual(code, 1, text)
+        self.assertIn("the OME-TIFF does not name the region of a data bar", text)
+        self.assertEqual(self.steps()[0], 0)
+
+    def test_a_picture_of_the_same_name_in_another_format(self):
+        from PIL import Image
+        noise = np.random.default_rng(1).integers(0, 255, (60, 80), np.uint8)
+        frame = np.asarray(Image.fromarray(noise).resize((320, 240), Image.BICUBIC))
+        synth.write_hitachi(self.src, "a", frame=frame)
+        Image.fromarray(frame).save(self.src / "a.jpg", quality=60)                        # a copy: no word on the screen
+        code, text = self.steps()
+        self.assertEqual((code, "left out" in text), (0, False), text)
+        for other in (frame[::-1], frame[:200]):
+            Image.fromarray(other).save(self.src / "a.jpg", quality=90)
+            code, text = self.steps()
+            self.assertEqual(code, 0, text)
+            self.assertIn("a.jpg", text)
+            self.assertIn("left out (no OME-TIFF, no picture): it", self.text("report/summary.md"))
+
+    def test_equal_pixels_under_two_samples(self):
+        for sample in ("wild type", "mutant"):
+            synth.write_zeiss(self.src / sample / "a.tif", tag=synth.czsem_bytes({"SV_SAMPLE_ID": sample}))
+        code, text = self.steps()
+        self.assertEqual(code, 0, text)
+        self.assertIn("2 files hold equal pixels under different samples in their metadata (mutant, wild type)", self.text("report/summary.md"))
+        self.assertIn("2 image(s) whose pixels another file holds under another sample name", text)
 
 
 if __name__ == "__main__":

@@ -53,6 +53,9 @@ TIFF_EXT = {".tif", ".tiff"}
 SIDECAR_EXT = {".txt"}
 PICTURE_EXT = TIFF_EXT | {".bmp", ".jpg", ".jpeg"}
 ID_DIGITS = 12
+# Least correlation of the grey values of a picture and its copy in another format. 120 public pictures saved as JPEG with quality 50: 0.998 or more;
+# 1163 pairs of different ones: 0.978 or less (pictures of the same place taken one after the other).
+SAME_PICTURE = 0.985
 # Acquisition keys that must be identical for a Hitachi annotated / _raw pair (image-processing
 # keys such as ImgEnhance, EdgeEnhance, NoiseRejection may differ between the two files).
 HITACHI_TWIN_KEYS = ["InstructName", "SerialNumber", "Date", "Time", "DataSize", "PixelSize",
@@ -280,7 +283,12 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
         if left_out and torn:                       # errors.csv names the sidecar already
             f["note"] = f"not read: {torn}, which has its name, could not be read"
         elif f["kind"] == "other" and own in sidecars and sidecars[own]["image"].stem == Path(f["file"]).stem:
-            f["note"] = f"a copy in another format: its sidecar names {sidecars[own]['image'].name}"
+            other = _not_the_same_picture(f["file"], sidecars[own]["image"])
+            f["note"] = f"{'left out: ' + other if other else 'a copy in another format'}: its sidecar names {sidecars[own]['image'].name}"
+            if other:                               # up to 1.4.2 it was called a copy without a look at it (known issue 496)
+                errors.add(f["file"], f"left out (no OME-TIFF, no picture): {other}. The text file with its name, {Path(own).name}, names "
+                           f"{sidecars[own]['image'].name}, which has the same name in another format. If both are micrographs, give this one its own "
+                           "text file", "warning")
         elif left_out and own in other_forms:
             f["note"] = f"left out: {Path(own).name}, which has its name, is {other_forms[own]}"
             errors.add(f["file"], f"left out (no OME-TIFF, no picture): {Path(own).name}, which has its name, is {other_forms[own]}", "warning")
@@ -296,6 +304,23 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
             cands.append({"rec": f, "vendor": "hitachi", "sidecar": sidecars[claimed[f["file"]]],
                           "sidecar_file": claimed[f["file"]], "unclear": unclear.get(f["file"])})
     return cands
+
+
+def _not_the_same_picture(file: str, named: Path) -> str:
+    """'' when the picture in `file` shows what the picture `named` shows (equal size, and grey values that rise and fall together, as after JPEG or
+    another contrast), else what speaks against it."""
+    try:
+        a, b = (read_frame(p).astype(np.float64) for p in (file, named))
+    except Exception as err:                        # colour, or damaged
+        return f"it could not be compared with {named.name} ({type(err).__name__})"
+    if a.shape != b.shape or min(a.shape) < 4:
+        return f"it is {a.shape[1]} x {a.shape[0]} pixels large and {named.name} is {b.shape[1]} x {b.shape[0]}"
+    rows, cols = a.shape[0] // 4, a.shape[1] // 4      # means of 4 x 4 pixels, which the loss of a JPEG and noise hardly change
+    a, b = (x[:rows * 4, :cols * 4].reshape(rows, 4, cols, 4).mean(axis=(1, 3)) for x in (a, b))
+    a, b = a - a.mean(), b - b.mean()
+    size = float(np.sqrt((a * a).sum() * (b * b).sum()))
+    alike = float((a * b).sum()) / size if size else float(not a.any() and not b.any())
+    return "" if alike >= SAME_PICTURE else f"its grey values are not those of {named.name} (correlation {alike:.2f})"
 
 
 def _make_ids(shas: list[tuple[str, str]]) -> dict[str, str]:
@@ -529,7 +554,7 @@ def run(cfg) -> int:
                 info["missing"] = sorted(info["missing"] + [("date", "ambiguous:Date")])
                 errors.add(r["file"], f"the first number of Date={stored} can be the day or the month: other text files of this microscope "
                                       "(SerialNumber) have the day first. No date is used", "warning", id_=rid)
-        for k in fields.METADATA_FIELDS + ["averaging_applied", "pixel_time_us", "stage_tilt_stored", "serial_raw", "pixel_size_source_key", "calibration_check", "calibration_rel_diff",
+        for k in fields.METADATA_FIELDS + ["beam_deceleration", "averaging_applied", "pixel_time_us", "stage_tilt_stored", "serial_raw", "pixel_size_source_key", "calibration_check", "calibration_rel_diff",
                                            "pixel_size_header_nm", "pixel_size_field_width_nm", "calibration_decision",
                                            "calibration_tolerance", "pixel_size_scaling", "calibration_basis",
                                            "rows", "cols", "dtype", "pixel_sha256", "n_vendor_keys",
@@ -584,7 +609,7 @@ def run(cfg) -> int:
         unchecked = fields.unchecked_text(row)
         if unchecked:
             errors.add(r["file"], unchecked, "warning", id_=rid)
-        slowed = fields.deceleration_text(info["values"]) if rep["vendor"] == "hitachi" else ""
+        slowed = fields.deceleration_text(info["values"]) if rep["vendor"] == "hitachi" else fields.deceleration_on_text(info)
         if slowed:
             errors.add(r["file"], slowed, "warning", id_=rid)
         tilt = fields.tilt_correction_text(row) or (fields.tilt_compensation_text(info["values"]) if rep["vendor"] == "hitachi" else "")
@@ -634,6 +659,11 @@ def run(cfg) -> int:
                     errors.add(row["file"], f"{len(rows_)} files hold these pixels, with different pixel sizes in their metadata ("
                                + ", ".join(f"{s:g}" for s in sorted(sizes)) + " nm): at most one can be right (set "
                                f"P{pix_no:05d} of duplicates.csv)", "warning", id_=row["id"])
+            samples = sorted({(row.get("sample_id") or "").strip() for row in rows_} - {""})
+            if len(samples) > 1:                    # since 1.5 (known issue 496); byte-identical copies are compared in _copies_say
+                for row in rows_:
+                    errors.add(row["file"], f"{len(rows_)} files hold equal pixels under different samples in their metadata (" + ", ".join(samples)
+                               + f"): one picture belongs to one sample (set P{pix_no:05d} of duplicates.csv)", "warning", id_=row["id"])
     # Hitachi annotated / _raw twins
     twin_rows = []
     by_id = {row["id"]: row for row in micro}
@@ -684,6 +714,8 @@ def run(cfg) -> int:
                         ("marked as turned or mirrored", "TIFF(s) marked as turned or mirrored: a viewer shows them in another position than the converted files"),
                         ("which exists with and without loss", "TIFF(s) stored with a compression that can lose grey values"),
                         ("read with the sidecar", "image(s) read with a sidecar of another name that names them"),
+                        ("taken with beam deceleration, and the header", "image(s) taken with beam deceleration, without a landing energy in the header"),
+                        ("files hold equal pixels", "image(s) whose pixels another file holds under another sample name"),
                         ("files hold these pixels", "image(s) whose pixels another file holds with another pixel size")):
         named = sorted({r["file"] for r in errors.rows if start in r["message"]})
         if named:

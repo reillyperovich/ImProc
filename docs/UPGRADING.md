@@ -94,6 +94,8 @@ The numbers of the entries never change.
 | 331 | vEmProc `truez` | [Windows paths are taken apart on every system](#331-vemproc-windows-paths-are-taken-apart-on-every-system) |  | | on Linux and macOS `source_dir`, `src1` and `src2` |
 | 332 | vEmProc `mrc` | [Size and date are those of the file that was read](#332-vemproc-size-and-date-are-those-of-the-file-that-was-read) |  | | `GiB` and `modified` of `mrc_headers.csv` |
 | 333 | SEmProc, steps after `catalog` | [A catalogue made with other settings is refused](#333-semproc-a-catalogue-made-with-other-settings-is-refused) | the later steps end with 1 when `sources`, `exclude_globs` or a setting of `catalog` or `databar` was changed without `catalog`, and with a catalogue of 1.4.2 or earlier | | new table `catalog/settings.csv`; run all steps once after the update |
+| 334 | SEmProc `report`, `catalog` | [The methods text counts pictures, copies and tilted micrographs as they are](#334-semproc-the-methods-text-counts-pictures-copies-and-tilted-micrographs-as-they-are) |  | | new column `beam_deceleration` in `micrographs.csv`; `vacuum_mode` for Hitachi files with `Vacuum=High` or `Low`; other sentences in `METHODS_sem.md` |
+| 335 | SEmProc | [Pictures and rows that a step passed over are named](#335-semproc-pictures-and-rows-that-a-step-passed-over-are-named) | `render` and `analyse` end with 1 when an earlier `convert` failed for a micrograph; `report` when `image_quality.csv` has a row without a micrograph, or the OME-TIFF names another data bar | | more warnings of `catalog` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -719,6 +721,22 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** `error: the catalogue was made with other settings than this run has, and they take effect in the step catalog only: catalog.on_calibration_mismatch was "refuse", is "pixel_size". Nothing is made from it: run all steps again (--steps all)`, and exit code 1. The outputs of the run before are left as they are.
 
 **What to do.** After the update run all steps once, with the source folders connected. If you changed a setting of `catalog` or `databar` before and did not run `catalog` again, do so and compare `catalog/micrographs.csv`.
+
+### 334. SEmProc: the methods text counts pictures, copies and tilted micrographs as they are
+
+**What changed.** The paragraph of a folder left out files that are copies of files in another folder, and nothing said so (known issue 492): a folder with two micrographs at 5 kV and two copies of others at 2 kV was "2 micrographs, 5 kV". The copies are named now, with the folder where they are described. An annotated file and its `_raw` file, or two files with equal pixels, are still two micrographs, because each is converted; the text now says how many different pictures they hold. Known issue 493: three pictures at 54 degrees were "1 micrograph" when two had no pixel size; a Zeiss picture with beam deceleration and no landing energy in its header was described with the accelerating voltage alone; a Hitachi picture with `TiltCompensation=0` kept the words "unless the microscope corrected the tilt"; `Vacuum=High` and `Vacuum=Low` were "vacuum not recorded"; the time per pixel "at most" was worked out from a rounded cycle time and could be 5 % too low; and `summary.md` counted a pixel size that was accepted against the drawn scale under the wrong heading.
+
+**What you see.** `7 micrographs were recorded (files; they hold 4 different pictures, because an annotated file and its raw file, or files with equal pixels, show the same one)`; `Not described here: 2 more micrograph files of this folder, each a byte-identical copy of a file described with source 0, folder ...`; `beam deceleration on for 1 micrograph (landing energy not known)`.
+
+**What to do.** If you took the number of micrographs, a voltage range or a tilt from `METHODS_sem.md`, run all steps again and compare.
+
+### 335. SEmProc: pictures and rows that a step passed over are named
+
+**What changed.** Four cases ended with exit code 0 and without a word. `render` and `analyse`, run after a `convert` that had failed for one of three pictures, said "2 of 2" (known issue 494); they say "2 of 3" and name it. After a source was removed, its measured values stayed in `image_quality.csv` until `analyse` ran again, and `summary.md` counted them (known issue 495); `report` calls that an error, as it does for an OME-TIFF or a scale bar, and also a data bar that the OME-TIFF does not know. A JPEG or BMP with the name of a TIFF that has a text file was called "a copy in another format" without a look at it (known issue 496); the grey values are compared now, and a picture that differs in size or in grey values is named as left out. And files with equal pixels whose headers name different samples get a warning, as byte-identical ones do.
+
+**What you see.** `render: ERROR: convert failed for 1 micrograph(s), so this step left them out`; `analyse/image_quality.csv has a row of an earlier run for a picture that is not in catalog/micrographs.csv`; `left out (no OME-TIFF, no picture): its grey values are not those of a.tif (correlation 0.31)`; `2 files hold equal pixels under different samples in their metadata`.
+
+**What to do.** Give a picture that was left out its own text file or name. Of two samples with one picture, find out which is right.
 
 # From 1.4.2 to the version after it
 

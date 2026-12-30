@@ -175,7 +175,38 @@ def tolerance_text(rows: list[dict]) -> str:
     return " / ".join(f"{format(v * 100, '.6g')} %" for v in vals) if vals else "0.5 %"
 
 
-def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
+def exposures(rows: list[dict], same_pixels: dict[str, str]) -> int:
+    """Number of different pictures among the micrograph files: an annotated file and its _raw file (twin_of) are one, and so are files with equal
+    pixels (same_pixels: {id: set of duplicates.csv})."""
+    root = {r["id"]: r["id"] for r in rows}
+
+    def top(i):
+        while root[i] != i:
+            i = root[i]
+        return i
+    first: dict[str, str] = {}
+    for r in rows:
+        others = [i for i in (r.get("twin_of"), first.setdefault(same_pixels[r["id"]], r["id"]) if r["id"] in same_pixels else None) if i in root]
+        for i in others:
+            root[top(i)] = top(r["id"])
+    return len({top(i) for i in root})
+
+
+def copies_text(copies: list[dict], where: dict[str, tuple], here: tuple) -> str:
+    """The sentence of a paragraph on the files of its folder that are copies of other files, which are described with the first of them only.
+    Up to 1.4.2 it was missing, and the ranges of the text left the copies out without a word (known issue 492)."""
+    if not copies:
+        return ""
+    others = sorted({where[f["id"]] for f in copies if f["id"] in where and where[f["id"]] != here})
+    n, m = len(copies), sum(where.get(f["id"]) == here for f in copies)
+    link = ", or a link to one," if any(f["role"] == "same_file" for f in copies) else ""
+    named = "; ".join(f"source {si}, folder `{folder}`" for si, folder in others)
+    return (f" Not described here: {n} more micrograph file{'s' if n != 1 else ''} of this folder, {'each ' if n != 1 else ''}a byte-identical copy{link} of a file "
+            + ("of this folder." if m == n else f"described with {named}." if not m else f"of this folder ({m}) or described with {named} ({n - m}).")
+            + ("" if m == n else " The numbers and ranges above do not include them."))
+
+
+def methods_paragraph(rows: list[dict], done: dict[str, set], same_pixels: dict[str, str] | None = None) -> str:
     """Generated methods text for the micrographs of one folder (see module header). done: ids with status ok of the steps
     convert, render and analyse (empty for a step that was not run); the text states only what was done."""
     vendors = ", ".join(sorted({VENDOR_NAME.get(r["vendor"], r["vendor"]) for r in rows}))
@@ -195,14 +226,14 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     n_unc = sum(1 for r in rows if r.get("pixel_size_x_nm") and r.get("calibration_check") == "not_checked")
     n_ion = sum(1 for r in rows if split_basis(r)[1])           # also one whose size was refused
     decel = [r for r in rows if r["landing_energy_kv"]]
-    slowed = sum("ambiguous:DecelerationVoltage" in (r.get("missing_fields") or "").split(";") for r in rows)
+    slowed = sum(r.get("beam_deceleration") == "true" and not r["landing_energy_kv"] for r in rows)
     compensated = sum("ambiguous:TiltCompensation" in (r.get("missing_fields") or "").split(";") for r in rows)
     corrected = [abs(num(r.get("tilt_correction_deg")) or 0.0) for r in rows if tilt_correction_text(r)]
     corrected = [{"tilt": t if t < 90 else 0.0} for t in corrected]              # 0: no usable angle, and none is stated
     tilts = [{"tilt": abs(num(r.get("stage_tilt_deg")) or 0.0), "known": bool(r.get("tilt_correction"))} for r in rows      # the direction does not matter
-             if r.get("pixel_size_x_nm") and not tilt_correction_text(r)]
+             if not tilt_correction_text(r)]                    # also without a pixel size: the sentence counts tilted pictures (known issue 493)
     tilted = [t for t in tilts if t["tilt"] >= 1.0]
-    unitless = [{"tilt": abs(num(r.get("stage_tilt_stored")) or 0.0)} for r in rows if r.get("pixel_size_x_nm")]
+    unitless = [{"tilt": abs(num(r.get("stage_tilt_stored")) or 0.0), "known": r.get("tilt_correction") == "false"} for r in rows]
     unitless = [t for t in unitless if t["tilt"] >= 1.0]
     gas = [r for r in rows if in_gas(r)]
     n_jpeg = sum("JPEG" in (r.get("source_format") or "") for r in rows)
@@ -210,7 +241,10 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     without_bar = " and ".join(what for step, what in (("render", "the rendered valid region"),
                                                        ("analyse", "the image-quality measures"))
                                if any(r["databar_present"] == "true" and r["id"] in done[step] for r in rows))
-    p = [f"{len(rows)} micrograph{'s were' if len(rows) != 1 else ' was'} recorded on {'; '.join(instruments)} "
+    n_different = exposures(rows, same_pixels or {})
+    p = [f"{len(rows)} micrograph{'s were' if len(rows) != 1 else ' was'} recorded" + (
+         f" (files; they hold {n_different} different picture{'s' if n_different != 1 else ''}, because an annotated file and its raw file, or files with equal pixels, "
+         "show the same one)" if n_different < len(rows) else "") + f" on {'; '.join(instruments)} "
          f"with {vendors} software {cat_values(rows, 'software_version')}{when}.",
          f"Accelerating voltage {num_range(rows, 'accelerating_voltage_kv', 'kV')}"
          + (f"; landing energy with beam deceleration {num_range(decel, 'landing_energy_kv', 'kV')}"
@@ -248,8 +282,8 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
             "is used for X and Y, so that lengths along a surface that was tilted with the stage are up to 1/cos(tilt) times as long as they measure in the image"
             + ("." if all(t["known"] for t in tilted) else ", unless the microscope corrected the tilt.") if tilted else "")
          + (f" The files state a stage tilt of {num_range(unitless, 'tilt', '').strip()} without a unit (degrees are likely) for {len(unitless)} micrograph{'s' if len(unitless) != 1 else ''}; "
-            "one pixel size is used for X and Y, so that lengths along a surface that was tilted with the stage are longer than they measure in the image, unless the microscope "
-            "corrected the tilt." if unitless else "")
+            "one pixel size is used for X and Y, so that lengths along a surface that was tilted with the stage are longer than they measure in the image"
+            + ("." if all(t["known"] for t in unitless) else ", unless the microscope corrected the tilt.") if unitless else "")
          + (f" The text file{'s' if compensated != 1 else ''} of {compensated} micrograph{'s' if compensated != 1 else ''} name{'' if compensated != 1 else 's'} a tilt "
             "compensation; its effect on the scale in Y is not known." if compensated else "")
          + (f" {len(corrected)} micrograph{'s were' if len(corrected) != 1 else ' was'} taken with the tilt correction of the microscope"
@@ -298,6 +332,8 @@ def other_run(micro: list[dict], conv, disp, qual) -> list[dict]:
         for row, column, what in ((d, "valid_rows", "the picture shows"), (q, "rows_analysed", "the measured values are of")):
             if row and now and row.get(column) and int(num(row[column])) != int(num(now)):
                 said.append(f"{what} {row[column]} rows")
+        if c and c.get("databar_roi") and m.get("databar_present") and c["databar_roi"] != m["databar_present"]:
+            said.append(f"the OME-TIFF {'names' if c['databar_roi'] == 'true' else 'does not name'} the region of a data bar")
         if said:
             out.append({"severity": "error", "id": m["id"], "file": m["file"], "message": f"another data bar: catalog/micrographs.csv has {now} rows without it, and "
                         f"{' and '.join(said)} (databar.method or the source was changed in between). Run all steps again"})
@@ -323,7 +359,7 @@ def left_out(micro: list[dict], conv, disp, qual) -> list[dict]:
     return out
 
 
-def different_sizes(micro: list[dict], conv: list[dict] | None, bars: list[dict] | None) -> list[dict]:
+def different_sizes(micro: list[dict], conv: list[dict] | None, bars: list[dict] | None, qual: list[dict] | None = None) -> list[dict]:
     """Micrographs whose table, OME-TIFF and scale bar hold different pixel sizes, as rows of an error table: a step
     was run again (other settings, other source) and a later one was not. Since 1.4.1."""
     out = []
@@ -333,6 +369,9 @@ def different_sizes(micro: list[dict], conv: list[dict] | None, bars: list[dict]
     for i in sorted((set(conv_nm) | set(bar_nm)) - known):
         out.append({"severity": "error", "id": i, "file": "", "message": "an OME-TIFF or a picture of an earlier run has no row in "
                     "catalog/micrographs.csv (the source was changed or removed): do not use it. Run all steps again"})
+    for i in sorted({q["id"] for q in qual or []} - known - set(conv_nm) - set(bar_nm)):          # since 1.5 (known issue 495)
+        out.append({"severity": "error", "id": i, "file": "", "message": "analyse/image_quality.csv has a row of an earlier run for a picture that is not in "
+                    "catalog/micrographs.csv (the source was changed or removed): do not use it. Run analyse again"})
     for m in micro:
         px, steps = num(m.get("pixel_size_x_nm")), []
         if m["id"] in conv_nm and not same_size(px, conv_nm[m["id"]]):
@@ -357,7 +396,7 @@ def run(cfg) -> int:
     disp = optional_table(cfg, "render", "display_ranges.csv")
     qual = optional_table(cfg, "analyse", "image_quality.csv")
     conv_by = {c["id"]: c for c in conv or []}
-    stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"))
+    stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"), qual)
     missed = left_out(micro, conv, disp, qual)
     stale += missed + other_run(micro, conv, disp, qual)
     cut = [s for s in ("convert", "render", "analyse") if unfinished(cfg.work_dir / s, s)]     # since 1.5; without catalog there is no report
@@ -397,13 +436,15 @@ def run(cfg) -> int:
          f"| pixel size and field width disagree (> {tolerance_text(micro)}) | {count(micro, lambda r: r['calibration_check'] == 'mismatch')} |",
          f"| of these, treated as uncalibrated (no scale bar) | {count(micro, lambda r: r.get('calibration_decision') == 'refused_mismatch')} |",
          f"| of these, pixel size taken from the field width | {count(micro, lambda r: r.get('calibration_decision') == 'field_width')} |",
-         f"| of these, header pixel size accepted by configuration | {count(micro, lambda r: r.get('calibration_decision') == 'pixel_size_accepted')} |",
+         f"| of these, header pixel size accepted by configuration | {count(micro, lambda r: r.get('calibration_decision') == 'pixel_size_accepted' and r['calibration_check'] == 'mismatch')} |",
          "| sidecars of identical copies state different pixel sizes (no pixel size used, no scale bar) | "
          f"{count(micro, lambda r: r.get('calibration_decision') == 'refused_sidecars')} |",
          "| the scale that the microscope drew into the picture was compared with the pixel size | "
          f"{count(micro, lambda r: r['status'] == 'ok' and r.get('drawn_scale_check'))} |",
          "| the scale that the microscope drew into the picture contradicts the pixel size (no pixel size used, no scale bar) | "
          f"{count(micro, lambda r: r.get('calibration_decision') == 'refused_drawn_scale')} |",
+         "| the scale that the microscope drew contradicts the pixel size, which was used all the same by configuration | "
+         f"{count(micro, lambda r: r.get('calibration_decision') == 'pixel_size_accepted' and r['calibration_check'] == 'scale_mismatch')} |",
          f"| micrographs that failed in catalog | {count(micro, lambda r: r['status'] != 'ok')} |", ""]
     for step, rows, what in (("convert", conv, "converted and verified"), ("render", disp, "rendered"),
                              ("analyse", qual, "analysed")):
@@ -438,11 +479,12 @@ def run(cfg) -> int:
         if m["status"] == "ok":
             groups.setdefault((int(m["source_index"]), m["folder"]), []).append(m)
     links = {(int(f["source_index"]), Path(f["relpath"]).parent.as_posix()) for f in files if f["role"] == "same_file"}
-    copies = {}                                        # {folder that holds nothing but copies: their number}: it gets a paragraph, too
+    copies: dict[tuple, list[dict]] = {}               # a folder that holds nothing but copies gets a paragraph, too
     for f in files:
         if f["role"] in ("duplicate", "same_file"):
-            folder = (int(f["source_index"]), Path(f["relpath"]).parent.as_posix())
-            copies[folder] = copies.get(folder, 0) + 1
+            copies.setdefault((int(f["source_index"]), Path(f["relpath"]).parent.as_posix()), []).append(f)
+    where = {m["id"]: (int(m["source_index"]), m["folder"]) for m in micro}
+    same_pixels = {d["id"]: d["set_id"] for d in dups if d["kind"] == "pixels"}
     described = {(int(m["source_index"]), m["folder"]) for m in micro}
     M = ["# Methods paragraphs (generated by SEmProc; edit a copy, not this file)", "",
          "One paragraph per source folder, generated from the vendor metadata of the micrographs in it. "
@@ -451,8 +493,8 @@ def run(cfg) -> int:
     done = {step: {r["id"] for r in rows or [] if r["status"] == "ok"}
             for step, rows in (("convert", conv), ("render", disp), ("analyse", qual))}
     for (si, folder), rows in sorted(groups.items()):
-        M += [f"## Source {si}, folder `{folder}`", "", methods_paragraph(rows, done), ""]
-    for (si, folder), n in sorted(copies.items()):
+        M += [f"## Source {si}, folder `{folder}`", "", methods_paragraph(rows, done, same_pixels) + copies_text(copies.get((si, folder), []), where, (si, folder)), ""]
+    for (si, folder), n in sorted((k, len(some)) for k, some in copies.items()):
         if (si, folder) not in described:
             M += [f"## Source {si}, folder `{folder}`", "", (f"The {n} micrograph files here are byte-identical copies of files in other folders" if n != 1 else
                                                              "The micrograph file here is a byte-identical copy of a file in another folder")

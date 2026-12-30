@@ -190,9 +190,19 @@ def warn_replaced_sources(cfg, errors, conv: list[dict], micro: dict[str, dict])
               f"converted: {names_text(unread)}")
 
 
-def not_converted(errors, conv: list[dict], micro: dict[str, dict]) -> int:
+def not_converted(cfg, errors, conv: list[dict], micro: dict[str, dict]) -> int:
     """Number of micrographs of the catalogue that conversion.csv does not name: they were added after convert had run, or convert was
-    stopped. Each is an error, because the step makes nothing of them; up to 1.4.2 it left them out without a word (known issue 463)."""
+    stopped. Each is an error, because the step makes nothing of them; up to 1.4.2 it left them out without a word (known issue 463). So are those
+    that convert could not convert in an earlier run (known issue 494)."""
+    if "convert" not in getattr(cfg, "requested_steps", ()):          # else convert has named them in this run
+        failed = [micro[c["id"]] for c in conv if c["status"] != "ok" and c["id"] in micro]
+        for m in failed:
+            errors.add(m["file"], "not converted: convert failed for this micrograph (reason in convert/errors.csv), so this step made nothing of it", id_=m["id"])
+        if failed:
+            print(f"{errors.step}: ERROR: convert failed for {len(failed)} micrograph(s), so this step left them out (reasons in convert/errors.csv): "
+                  f"{names_text(failed)}")
+    else:
+        failed = []
     known = {c["id"] for c in conv}
     new = [m for i, m in micro.items() if m["status"] == "ok" and i not in known]
     for m in new:
@@ -200,7 +210,7 @@ def not_converted(errors, conv: list[dict], micro: dict[str, dict]) -> int:
     if new:
         print(f"{errors.step}: ERROR: {len(new)} micrograph(s) of the catalogue are not converted, so this step left them out. Run convert and the steps "
               f"after it: {names_text(new)}")
-    return len(new)
+    return len(new) + len(failed)
 
 
 def write_tables(errors, out_dir: Path, tables: list) -> None:
