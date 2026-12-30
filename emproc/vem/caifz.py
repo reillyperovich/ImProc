@@ -111,16 +111,30 @@ class UnsupportedSessionFormat(ValueError):
     """The file is no container of Dragonfly that is read here, or its index cannot be found."""
 
 
+def _not_text(raw: bytes) -> int:
+    """Number of places in raw that are not UTF-8 (a U+FFFD that a title really holds is text)."""
+    mark = "\ufffd"
+    return raw.decode("utf-8", errors="replace").count(mark) - raw.count(mark.encode())
+
+
 def describe_magic(head: bytes) -> str:
     """The first bytes of a file as text: printable ASCII kept, every other byte as \\xNN."""
     return "".join(chr(b) if 32 <= b < 127 else f"\\x{b:02x}" for b in head)
 
 
+def damaged_index(path: str | os.PathLike, idx: dict) -> str:
+    """'' or the words for an index (of read_caifz_index) that is not whole text. Dragonfly writes UTF-8 and stores no checksum, neither for the index
+    nor for the records, so this is one of the few signs of a damaged copy (known issue 382)."""
+    n = idx["bad_text"]
+    return "" if not n else (f"{path}: the index holds {n} byte sequence(s) that are no text (UTF-8), shown as '\ufffd': the file is probably a damaged copy. "
+                             "Compare its SHA-256 with that of the original")
+
+
 def read_caifz_index(path: str | os.PathLike) -> dict:
     """Read the header and XML object index of a session container (layout: module header).
 
-    Returns dict(version, xml_length, file_bytes, xml, records) with xml as str; records: the first byte of the records and the
-    one after the last. version is the number in a CAIFZ header, else the name of the older container.
+    Returns dict(version, xml_length, file_bytes, xml, records, bad_text) with xml as str; records: the first byte of the records and the
+    one after the last; bad_text: see damaged_index. version is the number in a CAIFZ header, else the name of the older container.
     Raises UnsupportedSessionFormat (a ValueError) if the file starts with none of the known marks.
     """
     with open(path, "rb") as fh:
@@ -133,15 +147,17 @@ def read_caifz_index(path: str | os.PathLike) -> dict:
             if not xml.lstrip().startswith(b"<"):
                 raise UnsupportedSessionFormat(f"{path}: the header of this {older} container says that its index begins at byte {start}, and there is none "
                                  f"(the file has {size} bytes): it is incomplete or damaged")
-            return dict(version=older, xml_length=len(xml), file_bytes=size, xml=xml.decode("utf-8", errors="replace"), records=(12, start))
+            return dict(version=older, xml_length=len(xml), file_bytes=size, xml=xml.decode("utf-8", errors="replace"), records=(12, start),
+                        bad_text=_not_text(xml))
         if head[:5] != b"CAIFZ":
             raise UnsupportedSessionFormat(f"not a CAIFZ container: {path} starts with '{describe_magic(head[:5])}'; this is not a Dragonfly "
                                            "session container that vEmProc can read (CAIFZ, ORSZ, ORSD). See docs/emproc/vem/SESSION_FORMAT.md.")
         xml_len = struct.unpack("<Q", head[12:20])[0]
-        xml = fh.read(xml_len).decode("utf-8", errors="replace")
+        raw = fh.read(xml_len)
+    xml = raw.decode("utf-8", errors="replace")
     size = os.path.getsize(path)
     return dict(version=head[8:12].decode("ascii", errors="replace"), xml_length=xml_len, file_bytes=size, xml=xml,
-                records=(20 + xml_len, size))
+                records=(20 + xml_len, size), bad_text=_not_text(raw))
 
 
 def parse_caifz_xml(xml: str) -> ET.Element:
@@ -527,9 +543,11 @@ def caifz_objects(root: ET.Element, records: list[dict]) -> list[dict]:
 def load_session(path: str | os.PathLike) -> tuple[dict, list[dict], list[dict]]:
     """Convenience: (index, records, objects) of a session in one call.
 
-    Equivalent to read_caifz_index + index_caifz_records + caifz_objects(parse_caifz_xml(...)).
+    Prints a WARNING for an index that is no text (damaged_index). Equivalent to read_caifz_index + index_caifz_records + caifz_objects(parse_caifz_xml(...)).
     """
     idx = read_caifz_index(path)
+    if damaged_index(path, idx):
+        print(f"WARNING: {damaged_index(path, idx)}")
     records = index_caifz_records(path)
     return idx, records, caifz_objects(parse_caifz_xml(idx["xml"]), records)
 
@@ -907,6 +925,31 @@ def compare_label_volumes(stored: np.ndarray, voxels: np.ndarray, spacing_nm) ->
     alike = np.abs(ratio - factor) <= 1e-6 * factor
     scaled = abs(factor - 1) > 1e-6 and np.count_nonzero(alike) >= 0.9 * a.size and np.unique(m[both][alike]).size > 1
     return "scaled" if scaled else "changed", equal, int(a.size), factor
+
+
+def voxel_box(begin, end, grid) -> tuple[np.ndarray, np.ndarray]:
+    """The smallest and the largest x, y and z that inclusive runs of linear indices reach (a run can go on in the next row or
+    slice)."""
+    nx, ny, _nz = (int(v) for v in grid)
+    row0, row1 = begin // nx, end // nx
+    x0, x1 = np.where(row1 > row0, 0, begin % nx), np.where(row1 > row0, nx - 1, end % nx)
+    y0, y1 = np.where(row1 // ny > row0 // ny, 0, row0 % ny), np.where(row1 // ny > row0 // ny, ny - 1, row1 % ny)
+    return (np.array([x0.min(), y0.min(), (row0 // ny).min()], float), np.array([x1.max(), y1.max(), (row1 // ny).max()], float))
+
+
+def runs_in_box(begin: np.ndarray, end: np.ndarray, grid) -> tuple[np.ndarray, tuple[int, int, int]]:
+    """(volume, (z, y, x) of its first voxel): the voxels of inclusive runs as a (z, y, x) array of True and False that is only as large
+    as the box around them. A small object in a grid of 1e9 voxels then needs neither the memory nor the time of the grid (since 1.5)."""
+    if not len(begin):
+        return np.zeros((0, 0, 0), dtype=bool), (0, 0, 0)
+    first, last = (corner.astype(np.int64) for corner in voxel_box(begin, end, grid))
+    nx, ny, _nz = (int(v) for v in grid)
+    bx, by, bz = (int(v) for v in last - first + 1)
+
+    def inside(i):
+        # A run that goes on in the next row (slice) makes the box as wide (high) as the grid, so its ends stay one run in the box.
+        return ((i // (nx * ny) - first[2]) * by + i // nx % ny - first[1]) * bx + i % nx - first[0]
+    return runs_to_volume(inside(begin), inside(end), 1, (bz, by, bx)).astype(bool), (int(first[2]), int(first[1]), int(first[0]))
 
 
 def runs_to_volume(begin: np.ndarray, end: np.ndarray, label, shape_zyx: tuple[int, int, int]) -> np.ndarray:

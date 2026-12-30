@@ -259,8 +259,25 @@ class Mesh(Base):
             if not vol.any():
                 continue
             begin, end, _label = synth.volume_to_runs(vol)                   # runs over the ends of rows and slices
-            self.assertEqual([c.tolist() for c in mesh.voxel_box(begin, end, vol.shape[::-1])],
+            self.assertEqual([c.tolist() for c in caifz.voxel_box(begin, end, vol.shape[::-1])],
                              [[f(i) for i in np.nonzero(vol)][::-1] for f in (min, max)])
+
+    def test_the_box_of_an_object_holds_the_voxels_of_the_whole_grid(self):
+        """traced and morpho paint an object into its own box since 1.5, not into the whole grid."""
+        from emproc.vem.steps import traced
+        rng = np.random.default_rng(5)
+        for k in range(60):
+            grid = np.zeros(tuple(int(v) for v in rng.integers(1, 9, 3)), dtype=bool)
+            part = tuple(slice(*sorted((int(rng.integers(0, n + 1)), int(rng.integers(0, n + 1))))) for n in grid.shape)
+            grid[part] = rng.random(grid[part].shape) > (0.2, 0.7, -1)[k % 3]          # -1: a full box, whose runs go over rows and slices
+            begin, end, _label = synth.volume_to_runs(grid)
+            box, corner = caifz.runs_in_box(begin, end, grid.shape[::-1])
+            again = np.zeros_like(grid)
+            again[tuple(slice(c, c + n) for c, n in zip(corner, box.shape))] = box
+            self.assertTrue(np.array_equal(again, grid), grid.shape)
+            if grid.any():
+                slices = traced.shape_measures(begin, end, grid.shape[::-1], 0.5, 0.25)
+                self.assertEqual({z: m["labelled_voxels"] for z, m in slices.items()}, {z: int(s.sum()) for z, s in enumerate(grid) if s.any()})
 
     def with_geometry(self, triangles, session, **geometry):
         """The step on a session whose label image has another place or direction of its grid."""
@@ -475,12 +492,12 @@ class SessionRead(Base):
         self.assertEqual((row.kind, inside > swapped > inside / 3), ("not applicable", True), row.value)
         self.assertIn("not decisive", row.note)
         # the control must still find an order that is wrong: the reader takes the runs of the same region with x and y exchanged
-        real = caifz.runs_to_volume
+        real = caifz.runs_in_box
 
-        def exchanged(b, e, lab, shape):
-            nz, a, b_ = shape
-            return real(b, e, lab, (nz, b_, a)).transpose(0, 2, 1)
-        with mock.patch.object(caifz, "runs_to_volume", exchanged):
+        def exchanged(b, e, grid):
+            box, (z0, y0, x0) = real(b, e, (grid[1], grid[0], grid[2]))
+            return box.transpose(0, 2, 1), (z0, x0, y0)
+        with mock.patch.object(caifz, "runs_in_box", exchanged):
             code, text = self.step("session_read", s)
         self.assertEqual(code, 1, text)
         self.assertIn("[FAIL] (control) ROI 'cell'", text)

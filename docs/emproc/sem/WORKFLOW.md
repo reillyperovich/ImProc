@@ -160,10 +160,11 @@ every row: `pixel_size_header_nm` (the header key, scaled as above for `ap_pixel
 `pixel_size_field_width_nm` (field width, or the second value in its place, / columns). The label of the data
 bar is not read: that needs text recognition, which is not a dependency (TODO).
 
-**The scale in a Hitachi picture** (since 1.5, `emproc/sem/drawn_scale.py`). Its pixels times the pixel size must be near 1, 2, 3, 4 or 5 times a
-power of ten (within 1 %, or 4 pixels if that is more). If not, `calibration_check` reads `scale_mismatch`, and the size is refused
+**The scale in the picture** (since 1.5, `emproc/sem/drawn_scale.py`; Hitachi, and Zeiss pictures with an information bar). Its pixels times the pixel size must be near 1, 2, 3, 4 or 5 times a
+power of ten (within 1 %, or 4 pixels if that is more; Zeiss: 1.5 pixels for each 1,024 columns). If not, `calibration_check` reads `scale_mismatch`, and the size is refused
 (`refused_drawn_scale`, exit code 1) unless `pixel_size` was chosen for the file. **It can contradict, not confirm:** a wrong factor of 2, 2.5, 5 or 10 passes, so
-`drawn_scale_check = agrees` never turns `not_checked` into `ok`.
+`drawn_scale_check = agrees` never turns `not_checked` into `ok`. An empty `drawn_scale_check` means that no scale was measured, and then the picture
+confirms nothing: a picture that was enlarged can have lost its scale, or the blurred one is not recognised. `catalog` and `report/summary.md` say in how many pictures it was compared.
 
 **A mismatch is never resolved silently** (since 1.1.0; key `catalog.on_calibration_mismatch`). The two
 values contradict each other and the file cannot say which holds, so the configuration must:
@@ -422,7 +423,8 @@ On the valid rows (`emproc/sem/quality.py`): exact histogram (`analysis/<id>__hi
 fractions of pixels at the dtype maximum and at 0, and since 1.5 at the values where the picture is clipped (many microscopes clip white at
 254, not 255: `white_level`, `white_fraction`, `black_level`, `black_fraction`); noise sigma = 1.4826 · MAD(r) / 6 with r the
 residual of the kernel [[1,−2,1],[−2,4,−2],[1,−2,1]], over 3 × 3 windows touching no clipped pixel
-(white-noise assumption; scan-correlated noise is underestimated); variance of the 4-neighbour
+(white-noise assumption; scan-correlated noise is underestimated; the value goes in steps of 0.247 grey levels, because the grey
+values are whole numbers, so a noise below about 1.2 can be more than 10 % off); variance of the 4-neighbour
 Laplacian and that divided by the region variance; stripe index = share of the row-mean power
 spectrum (linear trend removed, Hann window) at ≥ 0.1 cycles/row, with the standard deviation of
 the row means minus their 9-row running mean and the peak period; drift = slope of the row means

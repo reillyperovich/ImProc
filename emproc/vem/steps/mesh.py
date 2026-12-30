@@ -67,16 +67,6 @@ NOT_ANOTHER_UNIT = (1000 ** -0.5, 1000 ** 0.5)    # a surface this many times th
 SLAB = 32                  # slices per piece of the marching-cubes surface (memory)
 
 
-def voxel_box(begin, end, grid) -> tuple[np.ndarray, np.ndarray]:
-    """The smallest and the largest x, y and z that inclusive runs of linear indices reach (a run can go on in the next row or
-    slice)."""
-    nx, ny, _nz = (int(v) for v in grid)
-    row0, row1 = begin // nx, end // nx
-    x0, x1 = np.where(row1 > row0, 0, begin % nx), np.where(row1 > row0, nx - 1, end % nx)
-    y0, y1 = np.where(row1 // ny > row0 // ny, 0, row0 % ny), np.where(row1 // ny > row0 // ny, ny - 1, row1 % ny)
-    return (np.array([x0.min(), y0.min(), (row0 // ny).min()], float), np.array([x1.max(), y1.max(), (row1 // ny).max()], float))
-
-
 def other_unit(factor: float) -> str:
     """The unit of a surface whose box is `factor` times that of the voxels in mm, for the error text ('' when none fits)."""
     for unit, of_mm in (("micrometres", 1e3), ("nanometres", 1e6), ("metres", 1e-3)):
@@ -154,7 +144,7 @@ def run(cfg) -> int:
     # ---- mesh side ----------------------------------------------------------------------------
     m = measure_stl(cfg.require("mesh", "stl"), axes)
     extent = m["hi_axes"] - m["lo_axes"]
-    first, last = voxel_box(begin, end, mr["geom"]["n"])
+    first, last = caifz.voxel_box(begin, end, mr["geom"]["n"])
     label_um = (last - first + 1) * sp_um                  # the box of the voxels of the label
     unit_ratio = extent / (label_um * 1e-3)                # about 1 on every axis if the file is in millimetres
     factor = float(np.prod(unit_ratio)) ** (1 / 3)

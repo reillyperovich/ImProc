@@ -42,6 +42,10 @@ The numbers of the entries never change.
 | 255 | vEmProc `session-read` | [an intensity scale of an image is named](#255-vemproc-an-intensity-scale-of-an-image-is-named) | | | a `WARNING` and a row in `reader_validation_*.csv` |
 | 256 | vEmProc `truez` | [clipped slices are named](#256-vemproc-truez-slices-with-clipped-pixels-are-named) | | | column `fraction_at_254_255`; a `WARNING` |
 | 257 | SEmProc `analyse` | [clipping at other values than 0 and 255](#257-semproc-analyse-clipping-at-other-values-than-0-and-255) | | | six columns more in `image_quality.csv`; another `noise_sigma` for pictures clipped at another value |
+| 258 | vEmProc `traced` | [calls that nothing could test are named](#258-vemproc-traced-calls-that-nothing-could-test-are-named) | | | a `WARNING` |
+| 259 | SEmProc `catalog` | [The scale in a Zeiss picture can contradict the pixel size](#259-semproc-the-scale-in-a-zeiss-picture-can-contradict-the-pixel-size) | 0 → 1 for a picture whose scale contradicts its header | | no scale bar for such a picture; `drawn_scale_*` columns filled for Zeiss pictures |
+| 260 | vEmProc `mrc` | [Two more voxel sizes that may be no sizes are named](#260-vemproc-mrc-two-more-voxel-sizes-that-may-be-no-sizes-are-named) | | | two new texts in `voxel_size_note`, and a `WARNING` |
+| 261 | vEmProc, steps that read a session | [An index that is no text is named](#261-vemproc-an-index-that-is-no-text-is-named) | | | a `WARNING`, and a row in `reader_validation_<tag>.csv` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -93,7 +97,7 @@ With `catalog.on_calibration_mismatch: field_width`, a field of view that gives 
 
 **What changed.** Most Hitachi microscopes draw a scale into the picture: eleven strokes, or a black bar (TM3000). Its length is 1, 2, 3, 4 or 5 times a power of ten. `catalog` measures its pixels and multiplies them with the pixel size. When the product is more than 1 % (or 4 pixels, if that is more) away from every such length, the pixel size of the text file does not belong to this picture, and it is refused: no pixel size, no scale bar, exit code 1 (known issue 313). Of 227 public pictures, 219 have a scale that is found; 218 agree within 0.55 %, and one is 2.2 % off, which its label confirms.
 
-**What this check does not show.** An agreement is no proof. A factor between two such lengths (2, 2.5, 5, 10 and others) is not seen, and the label is not read. So an agreement never makes a size `ok`: a size that nothing else confirms stays `not_checked`, and its warning only adds what was seen. Pictures without such a scale, those of the S-3600N, and all Zeiss pictures are not measured.
+**What this check does not show.** An agreement is no proof. A factor between two such lengths (2, 2.5, 5, 10 and others) is not seen, and the label is not read. So an agreement never makes a size `ok`: a size that nothing else confirms stays `not_checked`, and its warning only adds what was seen. Pictures without such a scale, and those of the S-3600N, are not measured. Zeiss pictures: entry 259.
 
 **What you see.** The new last columns `drawn_scale_px`, `drawn_scale_um` and `drawn_scale_check` (`agrees`, `contradicts` or empty) in `micrographs.csv`; `calibration_check` = `scale_mismatch` and `calibration_decision` = `refused_drawn_scale` for a refused picture. Pixel sizes and scale bars of the others do not change.
 
@@ -219,11 +223,53 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 
 ### 257. SEmProc `analyse`: clipping at other values than 0 and 255
 
-**What changed.** Microscopes do not always clip at 0 and 255 (known issue 378). `image_quality.csv` has six new last columns: `white_level`, the grey value at which bright pixels are clipped, `white_count` and `white_fraction`, and the same three for black. They are empty and 0 where no such value is found. `noise_sigma` leaves out the pixels at these values, as it always left out those at 0 and 255.
+**What changed.** Microscopes do not always clip at 0 and 255 (known issue 378). `image_quality.csv` has six new last columns: `white_level`, the grey value at which bright pixels are clipped, `white_count` and `white_fraction`, and the same three for black. They are empty and 0 where no such value is found, which is no proof that nothing is clipped: of made-up pictures with 1 % of clipped pixels, nine in ten are recognized. `noise_sigma` leaves out the pixels at these values, as it always left out those at 0 and 255.
 
-**What you see.** `noise_sigma` is another one for some pictures that are clipped at another value than 0 or 255: 18 of 445 public pictures, by up to 16 %, and in one by a factor of 3.2. All other values are the same as before.
+**What you see.** `noise_sigma` is another one for some pictures that are clipped at another value than 0 or 255: 18 of 445 public pictures, by up to 16 %, and in one by a factor of 3.2. It was too low where whole areas are clipped, and too high where their edges were counted as noise. All other values are the same as before.
 
 **What to do.** Use `white_fraction` in place of `saturated_fraction` to see how much of a picture is clipped. Run `analyse` again before you compare the noise of new pictures with that of earlier ones.
+
+### 258. vEmProc `traced`: calls that nothing could test are named
+
+**What changed.** Where no object of the session has direct evidence, the calls of the slice-shape detector cannot be tested. The step says so in a `WARNING` (known issue 379). It also paints each object into a box of its own, which takes much less time and memory.
+
+**What you see.** The tables and exit codes are the same as before.
+
+**What to do.** Use such calls only for objects that you know to be traced on slices along z.
+
+### 259. SEmProc: the scale in a Zeiss picture can contradict the pixel size
+**What changed.** SmartSEM draws a line with a stroke at each end into the information bar. `catalog` measures it and compares it as in entry
+195: its length must be near 1, 2, 3, 4 or 5 times a power of ten (within 1.5 pixels for each 1,024 columns, at least 1.5). Up to 1.4.1 only
+the header was compared with itself, so a picture that was cut and enlarged back to its first raster got `ok` and a wrong scale bar.
+
+**What you see.** `drawn_scale_px`, `drawn_scale_um` and `drawn_scale_check` for Zeiss pictures. A contradiction gives `scale_mismatch`,
+`refused_drawn_scale`, no pixel size and exit code 1. A picture that was already refused, because its header and its columns disagree
+(`refused_mismatch`), stays refused; a warning says whether the scale in the picture speaks for the pixel size of the header. In 298 public
+Zeiss pictures (258 with an information bar that was found) the line was found in 253, and all 253 agree; no pixel size changed. Of 250 copies that
+were enlarged on purpose, 210 were refused, 11 passed because the new length was near another round length, and in 29 the line was not found.
+In another trial, with 255 copies, it was not found in 144. So an empty `drawn_scale_check` is no confirmation; `catalog` prints in how many pictures the scale was compared.
+
+**What to do.** Look at a refused picture and take the one that the microscope saved. If you know that the pixel size is right, choose it for
+that file (`catalog.on_calibration_mismatch_of`). An agreement is no proof: see entry 195. A picture without an information bar is not measured.
+
+### 260. vEmProc `mrc`: two more voxel sizes that may be no sizes are named
+**What changed.** Two kinds of header were listed without a word. (1) A grid sampling of 1 on every axis with several sections: some microscope
+programs write tilt series in this way, and then the Z value is no distance. (2) X and Y that differ by more than 0.1 %.
+
+**What you see.** A text in `voxel_size_note` of `mrc_headers.csv` and a `WARNING`. Of 429 public files, six tilt series get the first text, two of them with the ending
+`.mrc`, which nothing had named before; one file with a damaged header gets the second one. Sizes and exit codes do not change.
+
+**What to do.** Look up what the file holds, and check the two values against the settings of the microscope.
+
+### 261. vEmProc: an index that is no text is named
+**What changed.** Dragonfly writes the index of a session as UTF-8 text. Bytes that are no such text were replaced by the sign U+FFFD in titles and identifiers,
+without a word. They are named now, because they are a sign of a damaged copy.
+
+**What you see.** A `WARNING` from `session-index`, `session-read`, `traced`, `morpho`, `mesh` and `export-compare`, and the row "the index is whole text" in `reader_validation_<tag>.csv`.
+None of 22 public files gets it.
+
+**What to do.** Compare the SHA-256 of the file with that of the original. Do this with every copy: the file format has no checksum, so most damage of single
+bytes cannot be seen by any reader ([SESSION_FORMAT.md](emproc/vem/SESSION_FORMAT.md), section 2).
 
 # From 1.4.2 to the version after it
 

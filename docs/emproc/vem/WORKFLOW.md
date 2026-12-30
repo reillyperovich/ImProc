@@ -19,7 +19,7 @@ python -m emproc.vem --list-steps
 | Sources are never modified | Source files are opened read-only; every output is written under `work_dir`, which is refused inside the repository and inside a folder of `inventory.roots` or `versions.roots`. The folders of `session.path`, `truez.mrc` and `mesh.stl` are not compared with it |
 | A truncated or half-copied volume is not analysed | `mrc` compares the size promised by the header with the size on disk; a truncated volume or an unreadable header makes `mrc` fail (exit code 1) |
 | A volume is read in its own byte order and voxel mode, or refused | `mrc` takes the byte order from the machine stamp (bytes 212 to 215) and reads big-endian files as big-endian; a volume whose byte order cannot be found, or whose voxel mode is not read (modes read: 0, 1, 2, 6), makes `mrc` fail (exit code 1) with a line naming the reason. Since 1.2.0; 1.1.0 read every header as little-endian |
-| A session is decoded completely or not at all | `session-read` walks every record to the last byte of the file and checks the run table of every label image against the total stored in the file (for a region the file stores none, [SESSION_FORMAT.md](SESSION_FORMAT.md), section 6); any failure is reported and gives a non-zero exit code |
+| A session is decoded completely or not at all | `session-read` walks every record to the last byte of the file and checks the run table of every label image against the total stored in the file (for a region the file stores none, [SESSION_FORMAT.md](SESSION_FORMAT.md), section 6); any failure is reported and gives a non-zero exit code. The file holds no checksum: single changed bytes in a copy can pass (section 2 there), so compare the SHA-256 of a copy with the original |
 | The voxel layout is tested, not assumed | Layout controls with swapped axes are run on every session and written to the validation table (see `SESSION_FORMAT.md`, section 4). Where a control cannot be made (an image with as many columns as rows, no image on the grid of the labels) the table says so in a row `not applicable`, and a session without any control gets a `WARNING` (since 1.4.1). With `session_read.controls: enforce` (the default since 1.2.0) a failed control ends `session-read` with exit code 1; with `report` it is written to that table and the exit code is not changed, as in 1.1.0: then read the `control` rows |
 | Interpolated labels are not mistaken for annotation | `traced` separates slices drawn by hand from slices filled in by interpolation, and says for each object what kind of evidence it has |
 | Unknowns are stated | Every table that reports a check lists what was not checked; unverified behaviour is labelled in code and documents |
@@ -88,7 +88,9 @@ are printed (measured values).
   1.4.1 the column `voxel_size_note` and a `WARNING` name the headers whose size is no size: a cell or grid sampling of
   zero, below zero or not a number (the size is then empty, earlier 0.0), 1 Angstrom on every axis (written by programs
   that do not know the size), a size outside 0.01 nm to 0.1 mm, an image stack (its Z value is no distance), and axes
-  stored in another order. The exit code does not change.
+  stored in another order. Since 1.5 also: X and Y that differ, and a grid sampling of 1 on every axis with several sections (some tilt series
+  look like this, and then Z is no distance). A header whose sampling is larger than its grid is that of a part cut out of a larger volume, and its size is
+  right; a program that bins a volume and leaves the sampling as it was gives the same picture, and `mrc` cannot tell the two apart. The exit code does not change.
   Some programs reserve the full size of a file before they copy it. A copy that was stopped then has the right size and
   zeros at its end. Since 1.4.1 the column `zero_slices_at_end` and a `WARNING` name such a volume; an aligned volume can
   also end in empty slices, so the exit code does not change.
@@ -257,7 +259,8 @@ module (`emproc/vem/steps/<step>.py`).
   (the classic case table reproduces the two largest of these differences), and one label was 18 % above because
   Dragonfly's printed value was for the label minus an enclosed label. Volumes agree exactly.
 - Memory: `session-read`, `morpho` and `traced` hold whole label images in memory. On a real session whose label
-  images have about 0.66 billion voxels the process peaked at about 14.3 GiB; a workstation with 16 GB is at its limit.
+  images have about 0.66 billion voxels the process peaked at about 14.3 GiB; a workstation with 16 GB was at its limit.
+  Since 1.5 the steps need less: `session-read` peaks at 8.5 GiB, not 12.0, on a public session with an image of 0.98 billion voxels of 16 bits.
 - Denoising, registration, segmentation and evaluation steps are not part of this version (`HANDOVER.md`).
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060

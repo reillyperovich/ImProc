@@ -8,18 +8,23 @@ Purpose
       histogram          exact count of every grey value present (uint8: all 256 values)
       saturated_fraction fraction of pixels equal to the dtype maximum (255, 65535)
       zero_fraction      fraction of pixels equal to 0
-      white_level        since 1.5: the grey value at which bright pixels are clipped, and white_count / white_fraction,
+      white_level        since 1.5: the grey value at which bright pixels are clipped or crushed (by the microscope or by
+                         a later change of contrast), and white_count / white_fraction,
       black_level        the pixels at or above it; the same for dark pixels (at or below it). Microscopes do not always
                          clip at 0 and 255: of 445 public Zeiss and Hitachi pictures 49 clip white at 254 (255 is then the
                          colour of lines and text) and two clip black at 1 and 6. None when no value is found: a level is one of
                          the two outermost grey values present that holds PILE_FACTOR times as many pixels as the next three
-                         values on average, and PILE_FRACTION of all pixels (at least PILE_PIXELS)
+                         values on average, and PILE_FRACTION of all pixels (at least PILE_PIXELS). An empty level is no proof
+                         that nothing is clipped: a few clipped pixels can hide among bright ones
       noise_sigma        robust noise standard deviation: residual r of the 3 x 3 high-pass kernel
                          [[1,-2,1],[-2,4,-2],[1,-2,1]] (Immerkaer 1996; for white noise of standard
                          deviation s, std(r) = 6 s), sigma = 1.4826 x MAD(r) / 6, over the 3 x 3
                          windows that touch no zero or saturated pixel, and none that is clipped at another level
-                         (since 1.5: such pixels are all equal, so they made the value too low). Assumes spatially white
-                         noise; scan-correlated noise is underestimated.
+                         (since 1.5: such pixels are all equal, and the edges of clipped areas are not noise, so the value was
+                         too low or too high). Assumes spatially white
+                         noise; scan-correlated noise is underestimated. The grey values are whole
+                         numbers, so the median is one and sigma goes in steps of 0.247 grey levels: below about
+                         1.2 it can be more than 10 % off
       sharpness          variance of the 4-neighbour Laplacian (grey levels^2), and the same divided
                          by the region's grey-level variance (sharpness_rel)
       stripe_index       row-stripe (charging / scan-line) index: row means m, linear trend removed,

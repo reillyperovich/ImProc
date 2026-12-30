@@ -27,7 +27,7 @@ for _p in (str(ROOT), str(Path(__file__).resolve().parent)):
 
 import synth  # noqa: E402
 from emproc.vem import caifz  # noqa: E402
-from emproc.vem.steps import morpho  # noqa: E402
+from emproc.vem.steps import morpho, session_read  # noqa: E402
 from test_silent_faults import Case  # noqa: E402
 
 UNIT = "CANONICAL_DIMENSION_METER_VOLUME"
@@ -163,6 +163,40 @@ class RegionsOnly(Case):
 
 
 class LabelBoxes(unittest.TestCase):
+    def test_the_controls_of_session_read_give_the_values_of_the_whole_image(self):
+        """The controls work slice by slice since 1.5; the numbers are those of the whole image in 64 bits, as up to 1.4.2."""
+        rng = np.random.default_rng(6)
+        nz, ny, nx = shape = (5, 14, 20)
+        for dtype, region in ((np.uint8, (slice(1, 4), slice(3, 9), slice(2, 17))), (np.uint16, (slice(0, 5), slice(0, 1), slice(0, 20))),
+                              (np.float32, (slice(4, 5), slice(2, 14), slice(11, 20)))):
+            image, mask = (rng.normal(90, 20, shape)).astype(dtype), np.zeros(shape, dtype=bool)
+            mask[region] = rng.random(mask[region].shape) > 0.2
+            begin, end, _label = synth.volume_to_runs(mask)
+            for swapped, m in ((False, mask), (True, caifz.runs_to_volume(begin, end, 1, (nz, nx, ny)).astype(bool).transpose(0, 2, 1))):
+                zs = np.flatnonzero(m.any(axis=(1, 2)))
+                sub, ms = image[zs].astype(np.float64), m[zs]
+                difference, spread = session_read.contrast(image, begin, end, swapped)
+                self.assertAlmostEqual(difference, sub[ms].mean() - sub[~ms].mean(), places=8)
+                self.assertAlmostEqual(spread, sub[len(sub) // 2].std(), places=3)
+            labels = rng.integers(1, 5, shape).astype(np.uint8)
+            value = image.astype(np.float64)
+            between = sum((labels == k).sum() * (value[labels == k].mean() - value.mean()) ** 2 for k in range(1, 5))
+            self.assertAlmostEqual(session_read.eta_squared(image, labels), between / ((value - value.mean()) ** 2).sum(), places=10)
+        full = np.ones(shape, dtype=bool)
+        for mask in (full, ~full):
+            begin, end, _label = synth.volume_to_runs(mask)
+            self.assertIsNone(session_read.contrast(image, begin, end, False))
+
+    def test_the_table_of_the_labels_is_that_of_a_search_per_label(self):
+        """session-read sorts the runs once since 1.5, in place of a search through all runs for each label."""
+        rng = np.random.default_rng(4)
+        for n, top in ((0, 1), (1, 1), (500, 9), (500, 70000)):
+            edges = np.sort(rng.choice(10 ** 11, 2 * n, replace=False)) if n else np.zeros(0, np.int64)      # beyond 32 bits, too
+            begin, end, label = edges[::2].astype(np.int64), edges[1::2].astype(np.int64), rng.integers(1, top + 1, n).astype(np.uint32)
+            expected = [(int(v), int(m.sum()), int((end[m] - begin[m] + 1).sum()), int(begin[m].min()), int(end[m].max()))
+                        for v in np.unique(label) for m in [label == v]]
+            self.assertEqual(session_read.label_table(begin, end, label), expected)
+
     def test_a_large_label_number_needs_no_table_of_its_size(self):
         """Volumes that the session stores are compared with the same result, whether the numbers above the stored ones have gaps or not."""
         stored = np.array([0, 3.0, 0, 5.0]) * 1e-27

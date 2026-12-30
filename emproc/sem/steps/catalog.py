@@ -353,7 +353,7 @@ def _read_one(cand: dict, cfg, notes: list) -> dict:
         db = {"present": None, "kind": "", "first_row": None, "band_last_row": None, "rows": None, "valid_rows": rows,
               "band_value": None, "reason": "databar.method is none: not run", "method": "none"}
     out["databar"] = db
-    out["drawn_scale"] = drawn_scale.measure(frame, db) if vendor == "hitachi" else None
+    out["drawn_scale"] = drawn_scale.measure(frame, db, vendor)
     meta, frame_note = [], ""
     if vendor == "zeiss":
         z = zeiss.read_zeiss(rec["file"])
@@ -488,6 +488,10 @@ def run(cfg) -> int:
         if refused:
             errors.add(r["file"], refused, id_=rid)
             info["missing"] = sorted(info["missing"] + [("pixel_size_x_nm", "refused:drawn_scale"), ("pixel_size_y_nm", "refused:drawn_scale")])
+        elif row["calibration_decision"] == "refused_mismatch" and row.get("scale_text"):
+            # SmartSEM's own crops: one more witness for the person who has to choose (since 1.5)
+            errors.add(r["file"], f"seen in the picture: {row['scale_text']}. This speaks {'for' if row['drawn_scale_check'] == 'agrees' else 'against'} "
+                                  "the pixel size of the header (pixel_size)", "warning", id_=rid)
         # A size that nothing could be compared with is used, but never without a word: a warning per micrograph
         # (errors.csv, summary.md) and a line of the step. So is a micrograph that gets no scale bar.
         unchecked = fields.unchecked_text(row)

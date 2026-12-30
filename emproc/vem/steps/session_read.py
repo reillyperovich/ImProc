@@ -120,17 +120,52 @@ def ncorr(a: np.ndarray, b: np.ndarray) -> float:
     return float((a * b).sum() / den) if den > 0 else float("nan")
 
 
+def label_table(begin: np.ndarray, end: np.ndarray, label: np.ndarray) -> list[tuple[int, int, int, int, int]]:
+    """(label, runs, voxels, first voxel, last voxel) of every label, in the order of the numbers. The runs are sorted once; up to 1.4.2 all
+    of them were searched once per label, which took minutes for an image of some thousand labels."""
+    if not len(begin):
+        return []
+    order = np.argsort(label, kind="stable")
+    numbers, starts = np.unique(label[order], return_index=True)
+    b, e = begin[order], end[order]
+    return list(zip(*(a.tolist() for a in (numbers, np.diff(np.append(starts, len(b))), np.add.reduceat(e - b + 1, starts),
+                                           np.minimum.reduceat(b, starts), np.maximum.reduceat(e, starts)))))
+
+
 def eta_squared(image: np.ndarray, labels: np.ndarray) -> float:
     """Fraction of the image variance explained by a label image (0 = none, 1 = all)."""
-    lab = labels.ravel()
-    val = image.ravel()
-    n = np.bincount(lab)
-    s = np.bincount(lab, weights=val)
+    top = int(labels.max()) + 1
+    n, s = np.zeros(top, dtype=np.int64), np.zeros(top)
+    for lab, val in zip(labels, image):                  # slice by slice since 1.5: the whole image in 64 bits took 8 bytes per voxel, twice
+        n += np.bincount(lab.ravel(), minlength=top)
+        s += np.bincount(lab.ravel(), weights=val.ravel(), minlength=top)
     keep = n > 0
     grand = s.sum() / n.sum()
     between = float((n[keep] * (s[keep] / n[keep] - grand) ** 2).sum())
-    total = float(((val.astype(np.float64) - grand) ** 2).sum())
+    total = sum(float(((val.astype(np.float64) - grand) ** 2).sum()) for val in image)
     return between / total if total > 0 else float("nan")
+
+
+def contrast(image: np.ndarray, begin: np.ndarray, end: np.ndarray, swapped: bool) -> tuple[float, float] | None:
+    """(mean grey value inside minus outside of a region, standard deviation of its middle slice), over the slices that the region reaches.
+    swapped: its runs are laid out as if x and y were exchanged. None when nothing is inside or nothing outside. Works in the box around the
+    region, slice by slice (since 1.5; before, several copies of the whole image were held)."""
+    nz, ny, nx = image.shape
+    box, (z0, y0, x0) = caifz.runs_in_box(begin, end, (ny, nx, nz) if swapped else (nx, ny, nz))
+    if swapped:
+        box, y0, x0 = box.transpose(0, 2, 1), x0, y0
+    slices = [z for z in range(len(box)) if box[z].any()]
+    inside = total = 0.0
+    n_in = 0
+    for z in slices:
+        whole = image[z0 + z]
+        inside += float(whole[y0:y0 + box.shape[1], x0:x0 + box.shape[2]][box[z]].sum(dtype=np.float64))
+        total += float(whole.sum(dtype=np.float64))
+        n_in += int(np.count_nonzero(box[z]))
+    n_out = len(slices) * ny * nx - n_in
+    if not n_in or not n_out:                            # no difference, and no failure (since 1.4.1)
+        return None
+    return inside / n_in - (total - inside) / n_out, float(image[z0 + slices[len(slices) // 2]].std())
 
 
 def load_macro(cfg):
@@ -322,6 +357,9 @@ def run(cfg) -> int:
     # ------------------------------------------------------------------ container
     t0 = time.time()
     idx = caifz.read_caifz_index(session)
+    if caifz.damaged_index(session, idx):                 # since 1.5
+        print(f"WARNING: {caifz.damaged_index(session, idx)}")
+        check("the index is whole text", "not applicable", idx["bad_text"], "n/a", True, "byte sequences that are no UTF-8: probably a damaged copy")
     root = caifz.parse_caifz_xml(idx["xml"])
     print(f"session: {session}\nformat version {idx['version']}, application {root.attrib.get('Version')}, "
           f"saved {root.attrib.get('SaveDate')}, {idx['file_bytes'] / 2**30:.2f} GiB")
@@ -434,10 +472,8 @@ def run(cfg) -> int:
                 if stored is not None:
                     measured.append((o["title"], *caifz.compare_label_volumes(stored, caifz.voxels_per_label(lab, ln, stored),
                                                                               o["geom"]["spacing_nm"])))
-                for v in np.unique(lab):
-                    m = lab == v
-                    rows.append(dict(base, label=int(v), name=names.get(int(v)), runs=int(m.sum()), voxels=int(ln[m].sum()),
-                                     z_first=int(b[m].min() // sl), z_last=int(e[m].max() // sl)))
+                for v, runs, voxels, first, last in label_table(b, e, lab):
+                    rows.append(dict(base, label=v, name=names.get(v), runs=runs, voxels=voxels, z_first=first // sl, z_last=last // sl))
         except Exception as err:
             (roi_fail if o["cls"] == caifz.CLASS_ROI else multi_fail).append(f"{o['title']}: {type(err).__name__}: {err}")
     print(f"decoded {len(rois)} ROIs and {len(multis)} multi-ROIs in {time.time() - t0:.1f} s")
@@ -467,20 +503,12 @@ def run(cfg) -> int:
         if img is None or nx == ny or caifz.is_undo_buffer(o):
             continue
         b, e = caifz.read_caifz_roi_runs(session, records, o)
-        diffs, spread = [], 0.0
-        for shape, back in (((nz, ny, nx), None), ((nz, nx, ny), (0, 2, 1))):
-            m = caifz.runs_to_volume(b, e, 1, shape).astype(bool)
-            m = m if back is None else m.transpose(back)
-            zs = np.nonzero(m.reshape(nz, -1).any(axis=1))[0]
-            sub, ms = img[zs], m[zs]
-            if not ms.any() or ms.all():               # nothing inside or outside: no difference, and no failure (since 1.4.1)
-                break
-            spread = float(sub[len(sub) // 2].std())
-            diffs.append(float(sub[ms].mean()) - float(sub[~ms].mean()))
-        if len(diffs) < 2:
+        both = [contrast(img, b, e, swapped) for swapped in (False, True)]
+        if None in both:
             check(f"ROI '{o['title']}' grey level inside minus outside, assumed vs swapped", "not applicable", "undefined", "n/a",
                   True, f"{vox} voxels: the ROI is empty or fills its slices, so there is no inside or no outside")
             continue
+        diffs, spread = [d for d, _spread in both], both[1][1]
         n_controls -= 1
         tried += 1
         control(f"ROI '{o['title']}' grey level inside minus outside, assumed vs swapped", *diffs, "{:+.2f} vs {:+.2f}",

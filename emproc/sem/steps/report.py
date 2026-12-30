@@ -319,6 +319,8 @@ def run(cfg) -> int:
          f"{count(micro, lambda r: r.get('calibration_decision') == 'refused_sidecars')} |",
          f"| of these, pixel size taken from the field width | {count(micro, lambda r: r.get('calibration_decision') == 'field_width')} |",
          f"| of these, header pixel size accepted by configuration | {count(micro, lambda r: r.get('calibration_decision') == 'pixel_size_accepted')} |",
+         "| the scale that the microscope drew into the picture was compared with the pixel size | "
+         f"{count(micro, lambda r: r['status'] == 'ok' and r.get('drawn_scale_check'))} |",
          "| the scale that the microscope drew into the picture contradicts the pixel size (no pixel size used, no scale bar) | "
          f"{count(micro, lambda r: r.get('calibration_decision') == 'refused_drawn_scale')} |",
          f"| micrographs that failed in catalog | {count(micro, lambda r: r['status'] != 'ok')} |", ""]

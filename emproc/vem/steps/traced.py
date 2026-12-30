@@ -40,6 +40,8 @@ Evidence, strongest first
        table: the detector is scored against evidence 1 on every object that has both, and
        the share of flagged slices that fall on a round slice number (a multiple of
        round_multiple in Dragonfly's 1-based numbering) is compared with the base rate.
+       Where no object has both, a WARNING says that the calls were not tested (since 1.5). The step looks at
+       slices along z only: an object that was traced along x or y gets calls that mean nothing.
     Not covered: other saved versions of the session (see the step `versions`) and class-level
     objects, for which no evidence is derived here.
 
@@ -65,8 +67,8 @@ Outputs (<work_dir>/traced/)
 How to run
     python -m emproc.vem --config <yaml> --steps traced
 Runtime: every ROI and multi-ROI is decoded; per-object ROIs are also painted into a dense
-    volume, so time scales with the number of such objects times the grid size. Memory: about
-    4 bytes per voxel of the grid while one object is measured.
+    volume as large as the box around the object (up to 1.4.2 as large as the grid). Memory: about 4 bytes per
+    voxel of the box while one object is measured.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from pathlib import Path
@@ -117,22 +119,18 @@ def shape_measures(begin, end, grid, rim_yes: float, rim_uncertain: float):
     from scipy import ndimage as ndi
 
     cross = ndi.generate_binary_structure(2, 1)
-    nx, ny, nz = grid
-    vol = caifz.runs_to_volume(begin, end, 1, (nz, ny, nx)).astype(bool)
-    zs = np.nonzero(vol.reshape(nz, -1).any(axis=1))[0]
-    ys = np.nonzero(vol.any(axis=(0, 2)))[0]
-    xs = np.nonzero(vol.any(axis=(0, 1)))[0]
-    box = np.zeros((nz, ys[-1] - ys[0] + 3, xs[-1] - xs[0] + 3), dtype=bool)      # padded bounding box, all z
-    box[:, 1:-1, 1:-1] = vol[:, ys[0]:ys[-1] + 1, xs[0]:xs[-1] + 1]
+    vol, corner = caifz.runs_in_box(begin, end, grid)
+    box = np.pad(vol, 1)                           # one empty voxel on each side: a slice beside the grid is an empty one
     del vol
-    area = box.reshape(nz, -1).sum(axis=1).astype(np.int64)
-    odd = np.zeros(nz, dtype=np.int64)
-    if nz > 2:                                     # a grid of one or two slices has no slice between two others
-        odd[1:-1] = ((box[:-2] == box[2:]) & (box[1:-1] != box[:-2])).reshape(nz - 2, -1).sum(axis=1)
+    area = box.sum(axis=(1, 2), dtype=np.int64)
+    zs = np.flatnonzero(area)
+    odd = np.zeros(len(box), dtype=np.int64)
+    for z in range(1, len(box) - 1):
+        odd[z] = np.count_nonzero((box[z - 1] == box[z + 1]) & (box[z] != box[z - 1]))
     out = {}
     for z in zs:
         per = int((box[z] & ~ndi.binary_erosion(box[z], cross)).sum())
-        interior = bool(z > 0 and z < nz - 1 and area[z - 1] > 0 and area[z + 1] > 0)
+        interior = bool(area[z - 1] > 0 and area[z + 1] > 0)
         rim = (area[z] - (area[z - 1] + area[z + 1]) / 2) / per if interior and per else np.nan
         gap = bool(zs[0] < z < zs[-1] and (area[z - 1] > 0) != (area[z + 1] > 0))      # beside an erased slice, or an end: not known
         if gap:
@@ -145,7 +143,7 @@ def shape_measures(begin, end, grid, rim_yes: float, rim_uncertain: float):
             call = "uncertain"
         else:
             call = "no"
-        out[int(z)] = dict(labelled_voxels=int(area[z]), rim_index=rim, odd_pixels=int(odd[z]) if interior else -1,
+        out[int(z) - 1 + corner[0]] = dict(labelled_voxels=int(area[z]), rim_index=rim, odd_pixels=int(odd[z]) if interior else -1,
                            interior=interior, gap=gap, detector_call=call)
     return out
 
@@ -372,6 +370,10 @@ def run(cfg) -> int:
               f"median of per-object median spacing {g.median_spacing.median()}")
     print(val.to_string(index=False))
     print(f"wrote traced_slices{end}.csv ({len(tr)} rows), traced_slices_summary{end}.csv, traced_slices_detector_validation{end}.csv in {out_dir}")
+    n_shape = int((sm.evidence == "inferred (shape)").sum())
+    if n_shape and not conf:                                  # since 1.5: before, only the empty numbers of the validation table showed it
+        print(f"WARNING: the calls for {n_shape} object(s) rest on the shape of the slices alone, and no object of this session has direct evidence to "
+              "test them with. They hold only for objects that were traced on slices along z; the file does not say on which slices a person drew")
     if unmatched:
         print(f"FAILED: {len(unmatched)} entr{'y' if len(unmatched) == 1 else 'ies'} of traced.object_roi_prefixes "
               f"match no named ROI of {session_name}: {', '.join(repr(p) for p in unmatched)} (no per-object rows "

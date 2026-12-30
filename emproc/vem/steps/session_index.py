@@ -56,6 +56,8 @@ def run(cfg) -> int:
     session = cfg.session_path
     idx = read_caifz_index(session)
     xml = idx["xml"]
+    if caifz.damaged_index(session, idx):
+        print(f"WARNING: {caifz.damaged_index(session, idx)}")
     print(f"format version {idx['version']}; XML index {idx['xml_length'] / 2**20:.1f} MiB; "
           f"file {idx['file_bytes'] / 2**30:.2f} GiB; objects with data records: {xml.count('<RecordOffset')}")
 

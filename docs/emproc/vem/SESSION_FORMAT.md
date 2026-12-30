@@ -67,6 +67,10 @@ segment = <uint64 LE seg_len>  <seg_len bytes>
 - VERIFIED by the reader on every file it opens: walking the Zstandard block headers without decompressing must end
   exactly at the last byte of the file, every frame must end at a segment end, and the number of records must equal the
   sum of the `_dataRecordCount` attributes in the XML.
+- **The file holds no checksum.** The Zstandard frames are written without their optional checksum (checked in the first 60 MB of
+  19 public files), and no checksum was found in the uncompressed `ORSD` files. So a copy in which single bytes changed can pass every check: with one byte of a made-up session changed at random
+  1,118 times, 326 runs ended with exit code 1, 389 changed nothing that is listed, and 403 changed a table without a failed check, nearly always the grey levels of the image. A region
+  can change by some voxels. Compare the SHA-256 of a copy with that of the original before you delete the original.
 
 Two simpler readings are **wrong** and are recorded so nobody repeats them: `record = raw length + compressed length +
 one frame` (holds only for small leading records), and `each length-prefixed piece is a whole frame` (fails at the first
