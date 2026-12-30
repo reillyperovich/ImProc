@@ -18,7 +18,7 @@ The numbers of the entries never change.
 
 Less memory for `lmproc.qc intensity-metrics`, and messages where there were none or where they were wrong. No image that 1.4.1 converted rightly, no pixel size, scale bar, measured value
 or file name changes, no setting was added, removed or renamed, and the environment is the one of 1.4.1. Outputs of 1.4.1 are taken as done.
-Only in an archive of 1.2.0 or earlier, images can be made again one run earlier than with 1.4.1 (entry 167), and a long `.oir` that was held for a copy of an incomplete one is converted now (entry 169).
+Only in an archive of 1.2.0 or earlier, images can be made again one run earlier than with 1.4.1 (entry 167), and a long `.oir` that was held for a copy of an incomplete one is converted now (entry 169). A `.czi` or `.lsm` that lost bytes among its pixels is refused now (entry 210).
 
 | # | Arm | Change | Exit code | Output names | Result |
 |---|---|---|---|---|---|
@@ -32,6 +32,7 @@ Only in an archive of 1.2.0 or earlier, images can be made again one run earlier
 | 167 | LmProc `convert` | [An archive of 1.2.0 or earlier: all questions in the first run](#167-lmproc-convert-an-archive-of-120-or-earlier-all-questions-in-the-first-run) | 0 → 1 in the first run when such an image cannot be converted again | | images that 1.4.1 made again in the second run are made again in the first |
 | 168 | LmProc `catalog` | [Copies with another pixel size are named](#168-lmproc-catalog-copies-with-another-pixel-size-are-named) | | | a new `WARNING`, and its text in `duplicate_check` |
 | 169 | LmProc `catalog`, `convert` | [Long `.oir` recordings are compared with all their files](#169-long-oir-recordings-are-compared-with-all-their-files) | | one more image, with names of its own, for a recording that was held for a copy | the whole recording is converted |
+| 210 | LmProc `convert`, `check_sources` | [A `.czi` or `.lsm` that lost bytes among its pixels is refused](#210-a-czi-or-lsm-that-lost-bytes-among-its-pixels-is-refused) | 0 → 1 for such a file | | no image is made of it, and one that an earlier version made is set aside |
 
 ### 160. `lmproc.qc intensity-metrics`: one plane at a time in memory
 
@@ -117,6 +118,14 @@ Known issue 265. An `.oir` that goes on in files `<name>_00001`, `<name>_00002` 
   `convert` asks for `catalog` when one of these files changed since `catalog`.
 - What to do: copy the incomplete recording again, or add it to `exclude_files`, then run all steps. Do not use the image of the incomplete one: it has black rows, black planes or fewer planes, and its status is `ok`. The images made of a file before it came into
   `exclude_files` stay in the output folder.
+
+### 210. A `.czi` or `.lsm` that lost bytes among its pixels is refused
+
+Known issue 336. The check of the source file finds bytes that are missing in the last tile of a `.czi`, or among the pixels of an uncompressed `.lsm`.
+
+- What you see: `the source file is incomplete: attachment 1 of 3 does not stand at byte ..., where the file names it`, or `... 48 bytes should follow them: 16 bytes of the file are missing`. The status is `REFUSED_INCOMPLETE_SOURCE` and the exit code 1. An image that an earlier version made of the file is moved to `_superseded/` by the
+  next `convert`, without `--force`.
+- What to do: copy the file again from where it was first saved, and compare the two. A `.czi` that lost only its attachments is refused, too: with `convert.on_incomplete_source: convert` it is converted.
 
 # From 1.4.0 to 1.4.1
 

@@ -475,19 +475,12 @@ Also in all earlier releases, without a message.
 - What the user sees: `mismatch` in the column `unit_check` of `<base>__flim_lasx_mapstats.csv` for these maps. The status is `ok`. The maps, the lifetimes and their units are right. An image with one plane is not concerned, nor are the maps of the mean lifetime.
 - What to do: nothing for the map itself. Do not take this `mismatch` for a fault of the file.
 
-#### 337. LmProc `convert`: a colour stack of a `.lif` with a width that 4 does not divide can have wrong pixels
+#### 337. LmProc `convert`: a stack of a `.lif` whose rows are filled up can have wrong pixels
 
-- What happens: LAS X can fill the rows of an 8-bit colour picture up to a multiple of 4 bytes. For a z-stack or a time series of such pictures Bio-Formats 8.0.0 can read from the wrong place. Of 16 made-up stacks, 7 were converted with wrong pixels and the status `ok`, 6 were refused by the second decoder and 3 could not be read.
-  16 made-up single pictures and the public single photos were right. No public file with such a stack is known. Also in 1.4.1.
+- What happens: LAS X can fill the rows of a picture up to a multiple of 4 bytes, when the width does not fit (colour or 8 bits: a width that 4 does not divide; 16 bits: an odd width). When such an image has more than one plane (Z, time or several grey channels), Bio-Formats 8.0.0 can read from the wrong place.
+  Of 16 made-up colour stacks, 7 were converted with wrong pixels and the status `ok`, and of 60 made-up grey images 25. The others were right, were refused by the second decoder or could not be read. Single colour pictures were right, also those of public files. No public file with such a stack is known. Also in 1.4.1.
 - What the user sees: the status `ok` and exit code 0, with a `WARNING` in `run.log`: "not compared by the second decoder: liffile cannot decode this image: ... stride=".
-- What to do: do not use a colour stack that has this `WARNING` before it was compared with the picture in LAS X; or export it from LAS X as TIFF. Planned: such a stack is refused.
-
-#### 336. LmProc `convert`: a `.lsm` that lost a few bytes in the middle is converted with shifted pixels
-
-- What happens: many `.lsm` files (10 of 16 public ones) hold 48 more bytes behind their last pixels. When up to 48 bytes are missing in the middle of an uncompressed file, all pixels still seem to be there, and those behind the gap are read from the wrong place. With 49 missing bytes the file is refused as incomplete. Also in 1.4.1.
-  This is a case of the damage in the middle of a file that no check finds ([docs/lmproc/WORKFLOW.md](docs/lmproc/WORKFLOW.md), section 3.2). It was seen only in files that were damaged on purpose; a copy that stops early loses its end, and that is found.
-- What the user sees: the status `ok` and exit code 0. The picture is shifted sideways from one line on, or has wrong grey values.
-- What to do: for a file that was copied in an unusual way, compare its size with that of the original. Planned: such a file is refused.
+- What to do: do not use an image with more than one plane that has this `WARNING` before it was compared with the picture in LAS X; or export it from LAS X as TIFF. Planned: such an image is refused.
 
 #### 335. LmProc `render`: a colour picture with signed values can be drawn at half brightness
 
@@ -729,7 +722,7 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given. ImProc 1.4.1 calculated no pixel size and no scale bar wrongly
-because of them. Images can be concerned by 265 (a long `.oir` with an incomplete copy) and 267 (an archive of 1.2.0 or earlier over which a later version ran just once), and scale bars by 269 (two copies of a file with different pixel sizes).
+because of them. Images can be concerned by 265 (a long `.oir` with an incomplete copy), 267 (an archive of 1.2.0 or earlier over which a later version ran just once) and 336 (a `.czi` or `.lsm` that lost bytes among its pixels), and scale bars by 269 (two copies of a file with different pixel sizes).
 
 - **259.** `lmproc.qc intensity-metrics`, in all earlier releases: the step kept all planes of an image in memory, with several copies. Five channels of 45 planes with 1,900 x 1,900 pixels took 3.1 to 6.4 GB for
   one image, and by default 12 images are worked on at a time. When the memory was used up, the system could end the step without a message (exit code 137 on Linux). Nothing wrong was written: the tables of such a run were missing. The step
@@ -759,6 +752,9 @@ because of them. Images can be concerned by 265 (a long `.oir` with an incomplet
   nothing said that the other one states another size. Which one it is rests on `duplicates:` in the configuration, and at last on the length of the path. A `WARNING` gives both sizes now, also in the column `duplicate_check` of `catalog_series.csv` and in
   `duplicates.csv` (entry 168). Shown with two copies of a public `.lif`. Which one is converted has not changed. Still open: for files that `catalog` does not open, because their pixel files are equal and only the header differs (relation
   `same-pixels-different-header` in `duplicates.csv`; `.vsi` and `.oif`), the sizes are not compared.
+- **336.** LmProc `convert`, in all earlier releases: a `.czi` or an uncompressed `.lsm` that had lost some bytes in the middle of its pixels could be converted with the status `ok`, and the pixels behind the gap were read from the wrong place. In a `.czi` this could happen when the bytes were missing in the last tile and only
+  attachments (a small preview and others) stand behind it; in an `.lsm` when no more than 48 bytes were missing, because many of these files end with 48 bytes that are no pixels. Shown with public files from which bytes were taken on purpose; no file that lost bytes in this way is known. A copy that stops early loses its end, and that was
+  found before. Such a file is refused as incomplete now ([docs/UPGRADING.md](docs/UPGRADING.md), entry 210).
 
 ## Closed in 1.4.1
 

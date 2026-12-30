@@ -44,7 +44,7 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
   verified (the rest still ran, except after a `catalog` that could not finish); `2` command line or configuration refused, nothing started. Two cases end with `0` and a
   `WARNING`, because the file cannot tell whether it is whole: a file that ends in zeros (such as a `.lif` or `.lsm` whose copy was
   broken off; whole files can end so, too) and an `.nd2` that was never closed. Their last images can be black: look at the files that the
-  last lines of `convert` name (`convert.on_suspect_source: refuse` leaves them out, with exit code `1`). Damage in the middle of a file, and a
+  last lines of `convert` name (`convert.on_suspect_source: refuse` leaves them out, with exit code `1`). Most damage in the middle of a file, and a
   few kinds of files that were cut short, are not found
   ([section 3.2 of the LmProc workflow](https://github.com/reillyperovich/ImProc/blob/v1.4.2/docs/lmproc/WORKFLOW.md#32-convert-lmprocconvertpy-verifypy-bfpy-csmippy)). The other exceptions known today are listed in [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.4.2/KNOWN_ISSUES.md).
 - The tests generate their own synthetic inputs and run offline; no microscope data are needed.
