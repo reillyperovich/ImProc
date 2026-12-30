@@ -1515,7 +1515,8 @@ RESUME_CUT_AT_ZERO = "its projection was made by version 1.4.0 or earlier, which
 RESUME_COLOUR_CHANNELS = "its projection was made by version 1.4.0 or earlier, which laid all colour channels of an image over one another (known issue 171)"
 RESUME_IN_DOUBT = "version 1.4.0 or earlier did not compare its pixels with the second decoder, and they can be wrong (known issues 159, 160, 176 and 196)"
 RESUME_OTHER_NAMES = ("an earlier version gave it the channel names of another image that has the same name in the .lif "
-                      "(known issue 166), or none from the file, for a letter beyond Latin-1 in the name of the image (known issue 439)")
+                      "(known issue 166), or none from the file, because it did not find the image there (known issue 439, mostly a letter beyond Latin-1 in its "
+                      "name; in 1.1.0 and earlier also the tiles of a tile scan)")
 RESUME_LATE_DATE = ("version 1.4.0 or earlier gave it a time of acquisition that is 5 hours later than the time in the .lsm, or one where the .lsm has none "
                     "(known issue 164); in a time series the time between two time points, and in a line scan the size in Y, can be wrong, too (known "
                     "issues 152 and 148)")
