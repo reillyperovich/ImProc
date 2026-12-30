@@ -20,15 +20,15 @@ Read this first. Last updated 2026-12-26.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 2,129 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,851 for the core package and 278 for `lmproc.qc`.
+5. Tests: 2,145 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,866 for the core package and 279 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
    | `test_catalog_rules` | 41 | sample-annotation windows, content duplicates and canonical copy, exclusion walk, LAS X derived series, own LIF channels, scale bars, undated series, image names that leave no output name, a session folder called NA |
    | `test_catalog_formats` | 42 | duplicate rules per format (`.vsi`, `.lif`/`.lifext`, `.oif`), excluded files, hash cache, missing-pixel table, FluoView sidecars, channels and dates, exact LIF nesting, sessions |
-   | `test_flim` | 44 | decay model, fits, the two solutions with one curve, tail fits, phasor calibration, satellite, sub-bin rule, streaming, defaults = `flim.yaml`; the whole of `analyse_lif_flim` with and without a PTU export, and with regions drawn in LAS X |
-   | `test_analysis` | 32 | resume and `--force`, `--match`/`--match-base`, z-stacks, time series, RGB, uncalibrated images, figure metadata, exact percentiles, saturation, Otsu, LIF and cellSens bands, emission profile, FLIM hook records |
+   | `test_flim` | 45 | decay model, fits, the two solutions with one curve, tail fits, phasor calibration, satellite, sub-bin rule, streaming, defaults = `flim.yaml`; the whole of `analyse_lif_flim` with and without a PTU export, and with regions drawn in LAS X |
+   | `test_analysis` | 33 | resume and `--force`, `--match`/`--match-base`, z-stacks, time series, RGB, uncalibrated images, figure metadata, exact percentiles, saturation, Otsu, LIF and cellSens bands, emission profile, FLIM hook records |
    | `test_csmip` | 14 | channel-name inheritance of cellSens projections |
    | `test_cli_config` | 10 | placeholder, missing-key and repository-path refusals, relative `config_dir`, block-file location, template = code defaults, organism names |
    | `test_lmproc` | 14 | channel roles (LIF dye first, cellSens names), dates and naming, merge and display range, and the Bio-Formats round trip with a forced verification failure (both skipped without Java) |
@@ -78,7 +78,7 @@ Read this first. Last updated 2026-12-26.
    | `qc/test_flag_criteria` | 2 | for 1.5.0: each of the three criteria of `intensity-flags` met alone, on numbers that can be counted by hand |
    | `qc/test_published_promises_qc` | 5 | since 1.4.1: sentences of the QC documents that had no test of their own |
    | `qc/test_review_and_averages` | 21 | since 1.4.1: blinded sheets and averaged documents of studies with other labels and several expected channels |
-   | `qc/test_tables_and_counts` | 28 | since 1.4.1: words, item ids, copies and empty cells in the input tables, and the counts made from them |
+   | `qc/test_tables_and_counts` | 29 | since 1.4.1: words, item ids, copies and empty cells in the input tables, and the counts made from them |
    | `test_channel_names` | 6 | since 1.4.1: channel names that hold a fluorophore and also a word for transmitted light |
    | `test_colour_camera` | 7 | since 1.4.1: PNGs of colour-camera images of 8 to 16 bits |
    | `test_config_values` | 27 | since 1.4.1: words, types and nested keys of a configuration, the file named in `analysis_config`, and settings that had no effect |
@@ -111,7 +111,7 @@ Read this first. Last updated 2026-12-26.
    | `test_errors_that_were_swallowed` | 10 | since 1.4.2: source files, records, tables of hashes, manifests and earlier PNGs that cannot be read or written are named |
    | `test_counts_in_parts` | 3 | for 1.5.0: grey values counted in parts give the numbers of the whole plane, with less memory |
    | `test_large_planes` | 6 | for 1.5.0: a plane is read and projected in parts of a limited size, with the same numbers |
-   | `test_pictures_of_failed_images` | 3 | for 1.5.0: no pictures of an image whose conversion is not verified any more |
+   | `test_pictures_of_failed_images` | 4 | for 1.5.0: no pictures of an image whose conversion is not verified any more |
    | `test_planes_not_compared` | 2 | for 1.5.0: a plane that no second reader compared is never counted as confirmed |
    | `test_second_decoder_vsi` | 15 | for 1.5.0: the second decoder for cellSens `.vsi`, on made-up files: places of tiles, axes, colours, compression, damage |
    | `test_source_changes_while_read` | 6 | for 1.5.0: a source file that is changed, cut or taken away while `convert` reads it |
@@ -130,7 +130,7 @@ Read this first. Last updated 2026-12-26.
    `tests/tools` holds 82: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 15 of the comparison of two Bio-Formats releases and of two lock files, 9 of sentences about the installation, 6 of the
    README, 4 of `tools/run_tests.py`, 3 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
-6. Whole repository at 1.5.0.dev0, each arm in its own pinned environment: `tests/lmproc` 2,129, `tests/emproc` 662
+6. Whole repository at 1.5.0.dev0, each arm in its own pinned environment: `tests/lmproc` 2,145, `tests/emproc` 687
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 230 (1 skipped), `tests/tools` 83; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 
