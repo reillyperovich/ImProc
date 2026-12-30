@@ -139,6 +139,15 @@ def _entries_text(sc: dict) -> str:
     return "\n".join(f"{e['section']}|{e['key']}={e['raw']}" for e in sc["entries"])
 
 
+def _starts_as_tiff(path: str) -> bool:
+    """True for the first four bytes of a TIFF or BigTIFF. A file that cannot be opened is none."""
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(4) in (b"II*\0", b"MM\0*", b"II+\0", b"MM\0+")
+    except OSError:
+        return False
+
+
 def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
     """Set kind/vendor; return candidates [{rec, vendor, sidecar}] in file order."""
     import tifffile
@@ -172,6 +181,10 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
                 f["kind"], f["vendor"] = "zeiss_tiff", "zeiss"
             else:
                 f["kind"] = "tiff_other"
+        elif (ext == "" or ext.startswith(".tif")) and _starts_as_tiff(f["file"]):
+            f["note"] = "a TIFF by its first bytes, not read: its name does not end in .tif or .tiff"
+            errors.add(f["file"], "left out (no OME-TIFF, no picture): the file is a TIFF by its first bytes, but its name does not end in .tif or "
+                                  ".tiff. Read a copy with that ending", "warning")
     sidecars = {}
     named_like = {}                                 # (folder, stem) -> the sidecar with this name, whatever it names
     for f in files:

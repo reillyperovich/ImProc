@@ -90,6 +90,23 @@ class TestDatabar(unittest.TestCase):
                 # an opaque dark band is the zero-transparency limit of the overlay rule, tried first
                 self.assertIn(r["kind"], ("translucent_overlay", "opaque_band"))
 
+    def test_float_picture_from_0_to_1(self):
+        """Known issue 253: no bar was found, or one from its lower edge on, because all values between 0 and 1 counted as 0."""
+        for name, f in (("panel", synth.add_smartsem_zone(synth.content(seed=1), 200, 40)),
+                        ("band", synth.add_hitachi_band(synth.content(seed=2), 30))):
+            whole = databar.detect(f)
+            for what, g, value in (("0 to 1", f.astype(np.float32) / 255, lambda v: v / 255),
+                                   ("shifted", f.astype(np.float64) * 0.01 - 0.7, lambda v: v * 0.01 - 0.7),
+                                   ("whole numbers in float", f.astype(np.float32), lambda v: v)):
+                with self.subTest(name=name, what=what):
+                    r = databar.detect(g)
+                    keys = ("present", "kind", "first_row", "band_last_row", "rows", "valid_rows")
+                    self.assertEqual([r[k] for k in keys], [whole[k] for k in keys], r["reason"])
+                    if whole["band_value"] is not None:
+                        self.assertAlmostEqual(r["band_value"], value(whole["band_value"]), 4)
+        self.assertFalse(databar.detect(synth.content(seed=3).astype(np.float32) / 255)["present"])
+        self.assertFalse(databar.detect(np.full((256, 320), 0.5, np.float32))["present"])
+
     def test_smartsem_zone_with_clipped_content_directly_above(self):
         # regression (0.1.0 missed these): near-white content clipped to the panel value, or black
         # content clipped to the frame-line value, directly above the zone; 2 image rows below it

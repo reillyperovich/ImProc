@@ -30,6 +30,7 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import json
+import math
 import platform
 import sys
 from pathlib import Path
@@ -47,6 +48,8 @@ ACQ_COLUMNS = ["id", "vendor", "source_index", "folder", "file", "instrument", "
                "frame_averaging", "noise_reduction_mode", "magnification", "pixel_size_x_nm", "field_width_um",
                "calibration_check", "calibration_decision", "databar_present", "twin_of", "duplicate_of", "catalog_status",
                "conversion_status"]
+
+TILT_SHORTENING = 0.005             # as much as catalog.calibration_tolerance: 5.7 degrees and more
 
 
 def _g(v: float) -> str:
@@ -141,6 +144,18 @@ def tolerance_text(rows: list[dict]) -> str:
     return " / ".join(f"{format(v * 100, '.6g')} %" for v in vals) if vals else "0.5 %"
 
 
+def tilt_text(rows: list[dict]) -> str:
+    """A sentence on the micrographs whose stage was so far tilted that lengths up the slope come out more than 0.5 % too short, or ''."""
+    tilts = [abs(float(r["stage_tilt_deg"])) for r in rows if r.get("stage_tilt_deg")]
+    tilts = [t for t in tilts if 1 - math.cos(math.radians(t)) > TILT_SHORTENING]
+    if not tilts:
+        return ""
+    low, high = _g(min(tilts)), _g(max(tilts))
+    return (f" The stage was tilted by {low if low == high else f'{low} to {high}'} degrees for {len(tilts)} micrograph{'s' if len(tilts) != 1 else ''}: "
+            "on a surface parallel to the stage, lengths up the slope appear shorter by the cosine of this angle, unless the tilt correction of the "
+            "microscope was on.")
+
+
 def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     """Generated methods text for the micrographs of one folder (see module header). done: ids with status ok of the steps
     convert, render and analyse (empty for a step that was not run); the text states only what was done."""
@@ -201,7 +216,8 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
          + (f" For {n_unc} micrograph{'s' if n_unc != 1 else ''} nothing in the files confirmed the pixel size, "
             "which was used all the same." if n_unc else "")
          + (f" {n_ion} micrograph{'s were' if n_ion != 1 else ' was'} recorded with the ion beam according to the header, and it is not "
-            "known whether the pixel size of the header holds for such an image." if n_ion else ""),
+            "known whether the pixel size of the header holds for such an image." if n_ion else "")
+         + tilt_text(rows),
          (f"A burned-in information bar was detected in {n_bar} micrograph{'s' if n_bar != 1 else ''}"
           + (f"; its rows were excluded from {without_bar} but kept in the converted files" if without_bar else "") + ". "
           if n_bar else "")

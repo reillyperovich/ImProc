@@ -138,6 +138,28 @@ class CutMetadata(Case):
         self.assertIn("vendor keys", row["message"])
 
 
+class NamedInTheTexts(Case):
+    def test_a_tiff_without_its_ending_is_named(self):
+        """Known issue 318."""
+        for name in ("a.tif", "b.tif_", "c"):
+            synth.write_zeiss(self.src / "x.tif", frame=synth.content(seed=ord(name[0])))
+            (self.src / "x.tif").rename(self.src / name)
+        (self.src / "notes").write_bytes(b"II, a text")
+        code, text = self.steps("catalog")
+        self.assertEqual(code, 0, text)
+        named = {Path(r["file"]).name for r in read_csv(self.work / "catalog" / "errors.csv") if "TIFF by its first bytes" in r["message"]}
+        self.assertEqual(named, {"b.tif_", "c"})
+        self.assertEqual(len(read_csv(self.work / "catalog" / "micrographs.csv")), 1)
+
+    def test_the_methods_text_names_a_tilted_stage(self):
+        """Known issue 319."""
+        for i, tilt in enumerate(("0.0", "-45.0", "54.0", "5.0")):                   # 5 degrees: 0.4 % shorter, not named
+            synth.write_zeiss(self.src / f"{i}.tif", frame=synth.content(seed=i), tag=synth.czsem_bytes({"AP_STAGE_AT_T": f"{tilt} \u00b0"}))
+        self.assertEqual(self.steps()[0], 0)
+        text = (self.work / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
+        self.assertIn("The stage was tilted by 45 to 54 degrees for 2 micrographs", text)
+
+
 class ReplacedSource(Case):
     def test_a_step_run_alone_names_a_source_that_was_replaced(self):
         synth.write_zeiss(self.src / "a.tif")

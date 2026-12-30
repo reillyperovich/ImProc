@@ -647,13 +647,6 @@ Also in all earlier releases, without a message.
 - What the user sees: the column `reason` of `catalog/databar.csv` says "no qualifying bar".
 - What to do: look at the lower edge of the pictures with this reason, and use the measures of such an image only after a look at its rows. It is the same in all earlier releases.
 
-#### 253. SEmProc: the information bar of a float image with grey values between 0 and 1 is not found, or found too low
-
-- What happens: the step `catalog` looks for the bar in whole grey values. A micrograph that was saved as float and scaled to 0 to 1 has only the values 0 and 1 for it. The rows of the bar then count as image in the measures of `analyse` and in the display range, and ImProc's scale bar can lie on the bar.
-  The pixel size and the length of ImProc's bar are right. The pictures that the microscopes save themselves hold whole numbers and are not concerned.
-- What the user sees: the column `reason` of `catalog/databar.csv` says "no qualifying bar"; or a bar is named that begins at the lower edge of the real one (`databar_first_row`), with "text fraction 1.0000".
-- What to do: use the file that the microscope saved, or the image without its bar.
-
 ### All arms
 
 #### 15. Lock files and environment files
@@ -817,6 +810,9 @@ What a user of 1.4.1 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **315.** SEmProc: a SmartSEM header that writes "Image Pixel Size" with one digit after the point (`0.9 nm` for 0.918 nm, two public pictures of SmartSEM 5.03) contradicted its own field width by 2 %, so the picture got no size. The header holds the size with seven digits, too, as its fourth unnamed value. That value is used now, only where it rounds to the one written and agrees with the stored field width and height; the check is made with it.
 - **316.** SEmProc: a SmartSEM header that holds its values without any names (eight public pictures) gave no pixel size. The fourth value is used now, where the header repeats it as its twelfth and the picture has the columns of a SmartSEM raster. Nothing in such a file confirms it: `calibration_check` is `not_checked`, with a warning.
 - **317.** SEmProc `render`: on a very upright picture the scale bar was thicker than long, and on a wide, low one the label was 7 rows high. The thickness follows the shorter side now, and the label of a picture more than twice as wide as high follows its width (UPGRADING, entry 197).
+- **253.** SEmProc `catalog`: the information bar of a float picture with grey values between 0 and 1 was not found, or found from its lower edge on, so its rows counted as picture in the measures. Such a picture is counted in 65,535 steps of its grey range now. A float picture that holds whole numbers only is read as before.
+- **318.** SEmProc `catalog`: a TIFF without an ending, or with one such as `.tif_`, was left out without a word. It is still not read, and a warning in `catalog/errors.csv` names it.
+- **319.** SEmProc `report`: the methods text did not say that the stage was tilted, though lengths up the slope then come out too short (by 29 % at 45 degrees). It names the range of angles now, from a shortening of 0.5 % on. Only SmartSEM headers state the unit of the angle. No size is changed.
 
 ## Fixed for the version after 1.4.1
 

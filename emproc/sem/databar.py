@@ -80,7 +80,7 @@ Algorithm (all thresholds fixed here, documented in docs/emproc/sem/WORKFLOW.md,
         are a pattern of the specimen;
       * the most strokes win, then the longer distance.
 Inputs
-    2-D numpy array (one frame, any integer dtype)
+    2-D numpy array (one frame, any integer dtype; a float picture whose values are not all whole is counted in FLOAT_LEVELS steps, since 1.5)
 Outputs
     detect(frame) -> dict(present, kind, first_row, band_last_row, rows, valid_rows, band_value, reason)
     tick_bar(region) -> (first_row, first_col) of the legend, which reaches to the lower right corner; None without one
@@ -94,6 +94,7 @@ from __future__ import annotations
 import numpy as np
 
 METHOD = "row_stats_v2"
+FLOAT_LEVELS = 65535                # steps in which the grey values of a float picture that are no whole numbers are counted
 SEARCH_FRACTION = 0.40
 MIN_FRACTION, MIN_ROWS = 0.02, 8
 # framed_panel
@@ -323,6 +324,14 @@ def detect(frame: np.ndarray) -> dict:
     """Detect the data bar of one frame (see module header). Never modifies `frame`."""
     if frame.ndim != 2:
         raise ValueError("data-bar detection needs a single 2-D frame")
+    if frame.dtype.kind == "f" and np.isfinite(frame).all() and not np.array_equal(frame, np.rint(frame)):
+        # The rules count whole grey values. A float picture scaled to 0..1 had two of them, 0 and 1, up to 1.4.1 (known issue 253).
+        low, high = float(frame.min()), float(frame.max())
+        found = detect(np.rint((frame.astype(np.float64) - low) / ((high - low) or 1.0) * FLOAT_LEVELS).astype(np.int64))
+        if found["band_value"] is not None:                 # a grey value of the picture, not of the scale used here
+            found["band_value"] = low + found["band_value"] / FLOAT_LEVELS * (high - low)
+        found["reason"] += f"; float picture, grey values {low:g} to {high:g} taken as 0 to {FLOAT_LEVELS}"
+        return found
     H, W = frame.shape
     lo, hi = int(frame.min()), int(frame.max())
     grey_range = max(hi - lo, 1)

@@ -448,7 +448,8 @@ read from `.git` when available, timestamp; since 1.2.0 also `calibration_tolera
 | no silent failure | per-item status in every table; exit 1 on any failed item; exit 2 on any refused configuration | yes |
 | deterministic | sorted rows, fixed formatting, no timestamps outside run_info.json, improc_manifest.json and, by default, the record embedded in OME-TIFFs and PNGs | yes (two runs with `--identical-bytes`, identical bytes) |
 
-Limits: no calibration-specimen check; multi-frame SmartSEM TIFFs are only listed; a Hitachi TIFF with more than one
+Limits: no calibration-specimen check; the pixel size holds across the beam: on a surface parallel to a tilted stage, lengths up the slope are
+too short by the cosine of the angle, unless the tilt correction of the microscope was on (the methods text names such micrographs, since 1.5); multi-frame SmartSEM TIFFs are only listed; a Hitachi TIFF with more than one
 image is a failed item (since 1.4.1; a page marked as a smaller copy does not count); the grey
 values of a JPEG are those that the file holds, close to but not equal to those of the detector (reader note), and damage inside a JPEG that
 is not cut short cannot be seen; a colour picture is a failed item unless red, green and blue are equal in every pixel (since 1.5); image-quality measures are

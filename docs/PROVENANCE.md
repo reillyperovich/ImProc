@@ -502,7 +502,8 @@ the absolute path of the source file or of the output, with every folder name in
 
 The metadata that the microscope wrote are kept too, and they can hold the name of the person who recorded the image, and
 paths of the microscope PC: in the OME-TIFF, in `*.original_metadata.json` and, in SEmProc, in `metadata_long.csv` and
-`micrographs.csv` of `catalog/`. Check all of these before sharing a run folder outside your group.
+`micrographs.csv` of `catalog/`. SmartSEM writes the name of the account and a folder under the keys `sv_user_name` and
+`sv_image_path`; with `convert.write_original_metadata: false` SEmProc leaves the vendor keys out of the OME-TIFF, not out of the tables. Check all of these before sharing a run folder outside your group.
 
 A run on a copy of the data, with sources, outputs and settings in folders whose paths say nothing (for example `data` and
 `results` on a second drive), keeps the names of your folders out. Two things stay. Some of the files above, such as
