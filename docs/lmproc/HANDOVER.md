@@ -4,7 +4,7 @@ Read this first. Last updated 2026-12-26.
 
 ## State
 
-1. `lmproc` 1.4.2: five pipeline steps, run as `python -m lmproc --config <pipeline.yaml> --steps <names>`:
+1. `lmproc` 1.5.0.dev0: five pipeline steps, run as `python -m lmproc --config <pipeline.yaml> --steps <names>`:
    `catalog`, `convert`, `render`, `analyse` (with the combined per-micrograph PDF of `combine.py`) and `report`
    (see `WORKFLOW.md`). Two run-level tools: `python -m lmproc.tools.qa_full_run` and
    `python -m lmproc.tools.crosscheck_lif`. Since 1.3.1: `python -m lmproc.tools.check_sources`; `python -m lmproc.tools.pixel_size_agreement`. After 1.4.2:
@@ -13,15 +13,15 @@ Read this first. Last updated 2026-12-26.
    `convert`, `jobs` (the worker processes of `convert`), `complete` (is a source file complete?), `source_change` (did a source file change between two steps?), `config_values` (words, types and nested keys of a configuration), `csmip`, `render`, `scalebar`, `analysis`, `spectral`, `flim`, `combine`, `report`,
    `verify` and `verify_cli` (the checks, and `python -m lmproc verify`), `second_decode` (the second decoders for `.czi`, `.lsm`, `.oib`, `.oif` and `.oir`), `tables` (reading and writing the tables), `lif_channels` (dyes and laser lines of a `.lif`), `lsm_names` (what was confirmed in `sessions.csv` for `.lsm` images that have another day since 1.4.1), `lsm_pixel_size`, `nd2_pixel_size`, `oif_pixel_size` and `oir_pixel_size` (the pixel size that such a file states), `pixel_size_corrections` (a wrong size of Bio-Formats in an `.ims` or `.nd2` put right), `plane_times` (the time between the time points of an `.lsm`, `.oif` or `.oib`, the times of the planes of an `.oir`, the exposure times of a `.czi`, and times of its planes that are no times), `czi_names`, `czi_photos`, `czi_pixel_size` and `czi_tiles`
    (does Bio-Formats read the right `.czi`, all of its tiles, each block at its place, and the whole photo of the slide?), and `tools/`.
-3. `lmproc.qc` 1.4.2: second-level quality control in 14 steps, run as `python -m lmproc.qc <step>`: `validate`,
+3. `lmproc.qc` 1.5.0.dev0: second-level quality control in 14 steps, run as `python -m lmproc.qc <step>`: `validate`,
    `intensity-metrics`, `dup-hash`, `dup-apply`, `intensity-flags`, `intensity-report`, `flim-flags`, `review-select`,
    `review-sheets`, `consolidate`, `avg-thumbnails`, `avg-build`, `avg-summary`, `references`. Input tables:
    `qc/INPUT_SCHEMA.md`; methods: `qc/METHODS.md`; configuration template: `config/lmproc/qc/qc.example.yaml`.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 1,915 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,668 for the core package and 247 for `lmproc.qc`.
+5. Tests: 1,916 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,669 for the core package and 247 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -78,7 +78,7 @@ Read this first. Last updated 2026-12-26.
    | `test_channel_names` | 4 | since 1.4.1: channel names that hold a fluorophore and also a word for transmitted light |
    | `test_colour_camera` | 5 | since 1.4.1: PNGs of colour-camera images of 8 to 16 bits |
    | `test_config_values` | 24 | since 1.4.1: words, types and nested keys of a configuration, the file named in `analysis_config`, and settings that had no effect |
-   | `test_confirmed_pixel_sizes` | 45 | since 1.4.1: what is said of the pixel size behind each scale bar: confirmed, not compared or put right; images of earlier versions with another size are made again or named |
+   | `test_confirmed_pixel_sizes` | 46 | since 1.4.1: what is said of the pixel size behind each scale bar: confirmed, not compared or put right; images of earlier versions with another size are made again or named |
    | `test_czi_pixel_size` | 7 | since 1.4.1: the pixel size that a `.czi` states for each of its images, PALM images and photos of the label included |
    | `test_display_settings` | 5 | since 1.4.1: `render.max_png_px` and `render.time_mode` do what they say, or say why not |
    | `test_drawn_bars` | 22 | since 1.4.1: every kind of scale bar measured in the pixels of the finished pictures, and its label |
@@ -113,7 +113,7 @@ Read this first. Last updated 2026-12-26.
 
    `tests/tools` holds 54: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README, 3 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
-6. Whole repository at 1.4.2, each arm in its own pinned environment: `tests/lmproc` 1,915, `tests/emproc` 465
+6. Whole repository at 1.5.0.dev0, each arm in its own pinned environment: `tests/lmproc` 1,916, `tests/emproc` 465
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 216 (1 skipped), `tests/tools` 68; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 

@@ -608,12 +608,12 @@ Also in all earlier releases, without a message.
 #### 330. LmProc `convert`: a very large image can need more memory than the computer has
 
 - What happens: a large plane is read in bands of rows, but the height of a band is the least common multiple of `tiff.tile` (512) and of the factor by which the picture is made smaller for its PNG (the longer side divided by `render.max_png_px`,
-  rounded up). When that factor is odd, the band is high. An image of 83,350 x 47,388 pixels has the factor 11 and bands of 5,632 rows. For 8-bit colour that is 1.4 GB for one band, held once in Java and once in Python, and four times that for the
+  rounded up). When that factor is odd, the band is high. An image of 83,350 x 47,388 pixels has the factor 11 and bands of 5,632 rows. For this image, 8-bit colour, that is 1.4 GB for one band, held once in Java and once in Python, and four times that for the
   averaged picture: more than 7 GB, by calculation and by a measurement with made-up pixels. Also in earlier releases.
 - What the user sees: the system can end the run without a message; the exit code is 137 on Linux. A public `.vsi` of this size was ended so at 7.4 GB. Nothing wrong is written: the image is missing, and so are those that come after it. An unfinished file can be
   left in `tif/_staging/`, which no step reads: do not use it. With several jobs only one worker process ends, and `run.log` names the file. When the Java heap is smaller than one band, the image gets the status `FAILED_JAVA_HEAP` instead.
 - What to do: use a computer with more memory, or convert this image with a configuration of its own (another `output_root`) in which the factor divides `tiff.tile`, for example 16. For the image above that is `render.max_png_px: 5210`: 83,350 / 5,210,
-  rounded up, is 16, the bands have 512 rows, and the calculated need is 0.6 GB in place of 7.1 GB in Python. The pixels of the OME-TIFF do not depend on this setting; the PNG is smaller. This was calculated and not tried with the image itself. Planned: smaller bands for every factor.
+  rounded up, is 16, the bands have 512 rows, and the whole run of that file took 2.8 GB of memory at most (measured, Java included). The PNG is smaller. Planned: smaller bands for every factor.
 
 ### vEmProc (volume EM)
 
@@ -868,8 +868,9 @@ given.
   in another release, or the zeros have another cause, the series is not accepted: planes of zeros of an `.ims` need a second reader that finds the same (entry 60).
   With `second_decoder.enabled: false` that holds for a series of which every plane is zeros; fewer give a `WARNING`. Any other program that reads `.ims`
   files with these releases of Bio-Formats can be concerned.
-- **166**, with liffile 2026.10.3 and later, which an installation with pip can have: LmProc finds every image of a repeated name, and each has its own names,
-  sizes and place. In an archive of 1.4.0 or earlier, the wrong names of 166 are found with this liffile too; 1.4.1 and 1.4.2 take them for right ones there. The
+- **331**, a part of **166**, with liffile 2026.10.3 and later, which an installation with pip can have: LmProc finds every image of a repeated name, and each has its own names,
+  sizes and place. In an archive of 1.4.0 or earlier, the wrong names of 166 are found with this liffile too, and `convert` makes the image again; 1.4.1 and 1.4.2 take them for right
+  ones there when the archive was made with `second_decoder.enabled: false`. With them, run all steps once with `--force --match '<name of the .lif>'`. The
   file of `environment-lmproc.yml` has an older liffile and is not concerned.
 - **104**, **105.** LmProc, Zeiss `.czi` and Olympus `.oir`: 1.4.1 corrected these times from what the file records (entry 110). Bio-Formats 9.0.0 now gives
   the unit of 104 and the times of 105 rightly by itself; the correction stays, because the number of 93 can still be another one than the recorded.
@@ -877,6 +878,12 @@ given.
 - **95, 96 and 97** are faults of Bio-Formats that stay open; `convert` finds what 95 and 96 name, with the second decoders of the Zeiss
   and Olympus formats (entry 63). `catalog` refuses the `.czi` files of 110 and 174 as 1.4.1 does; the check knows how Bio-Formats 9.0.0 finds the corner
   of a scene behind a smaller copy, which is another rule than that of 8.0.0.
+
+#### 332. LmProc `convert`: a strip at the right edge of a `.vsi` slide could be black where nothing was scanned
+
+- A slide scan holds no tile for the places that the microscope left out, and the file states a grey value for them. Bio-Formats 8.0.0, which 1.4.2 and earlier use, writes this value into the gaps between tiles, but not into the last columns of tiles when none of them was recorded: there it leaves 0. Seen in one public slide, over 3.6 % of the width. Every pixel that was scanned is right, and so are the pixel size and the scale bar.
+- Corrected by Bio-Formats 9.0.0, which gives the grey value there too. An image that an earlier version converted counts as done and keeps its strip: see [docs/UPGRADING.md](docs/UPGRADING.md), entry 61.
+- Up to 1.4.2: leave the strip out of the area that you measure.
 
 ## Closed in this release
 
