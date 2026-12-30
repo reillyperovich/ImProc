@@ -257,7 +257,8 @@ module (`emproc/vem/steps/<step>.py`).
   (the classic case table reproduces the two largest of these differences), and one label was 18 % above because
   Dragonfly's printed value was for the label minus an enclosed label. Volumes agree exactly.
 - Memory: `session-read`, `morpho` and `traced` hold whole label images in memory. On a real session whose label
-  images have about 0.66 billion voxels the process peaked at about 14.3 GiB; a workstation with 16 GB is at its limit.
+  images have about 0.66 billion voxels the process peaked at about 14.3 GiB; a workstation with 16 GB was at its limit.
+  Since 1.5 the steps need less: `session-read` peaks at 8.5 GiB, not 12.0, on a public session with an image of 0.98 billion voxels of 16 bits.
 - Denoising, registration, segmentation and evaluation steps are not part of this version (`HANDOVER.md`).
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060

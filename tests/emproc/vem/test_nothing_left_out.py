@@ -492,12 +492,12 @@ class SessionRead(Base):
         self.assertEqual((row.kind, inside > swapped > inside / 3), ("not applicable", True), row.value)
         self.assertIn("not decisive", row.note)
         # the control must still find an order that is wrong: the reader takes the runs of the same region with x and y exchanged
-        real = caifz.runs_to_volume
+        real = caifz.runs_in_box
 
-        def exchanged(b, e, lab, shape):
-            nz, a, b_ = shape
-            return real(b, e, lab, (nz, b_, a)).transpose(0, 2, 1)
-        with mock.patch.object(caifz, "runs_to_volume", exchanged):
+        def exchanged(b, e, grid):
+            box, (z0, y0, x0) = real(b, e, (grid[1], grid[0], grid[2]))
+            return box.transpose(0, 2, 1), (z0, x0, y0)
+        with mock.patch.object(caifz, "runs_in_box", exchanged):
             code, text = self.step("session_read", s)
         self.assertEqual(code, 1, text)
         self.assertIn("[FAIL] (control) ROI 'cell'", text)
