@@ -848,6 +848,13 @@ given.
 - Corrected: the values are counted in parts of 2^24. The counts, the statistics and the Otsu threshold are the same. The image itself still has to fit into the memory.
 - With 1.4.1: run `analyse` for such an image alone (`--match-base`), on a computer with more memory.
 
+#### 273. LmProc `verify`: the first line said `VERIFIED` alike with and without a second reader of the source
+
+- When no second reader had compared the planes of the source (its package is not installed, it cannot decode the file, or the format has none), the first line was still `VERIFIED: ...`. Only a line further down said `NOT CONFIRMED: they rest on Bio-Formats alone`. Whoever kept the first line alone lost this.
+- When the source does not hold some planes (a recording that was stopped), or holds them only in part, a `WARNING` said so, but the table `<name>.verify.csv` had one row `pass` for all planes.
+- Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 172.
+- With 1.4.1: read all lines, and the key `source_second_decoder` of `<name>.verify.json`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

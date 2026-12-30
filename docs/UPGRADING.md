@@ -34,6 +34,7 @@ converted again.
 | 64 | LmProc `convert`, `catalog`, `check_sources` | [Further files of a long Olympus `.oir`, and `.lsm` of 4 GiB or more: refused when cut short](#64-further-files-of-a-long-olympus-oir-and-lsm-of-4-gib-or-more-refused-when-cut-short) | 0 → 1 for such a file | no output of such a file | `REFUSED_INCOMPLETE_SOURCE` where the tables said `ok` |
 | 170 | LmProc `convert` | [A source file that changes while it is converted](#170-a-source-file-that-changes-while-it-is-converted) | 0 → 1 for such a file |  | such an image has no output, or keeps its earlier one |
 | 171 | LmProc `convert`, `render` | [No pictures beside a conversion that is not verified](#171-no-pictures-beside-a-conversion-that-is-not-verified) | 0 → 1 with `render` alone when an OME-TIFF is gone or has another size |  | such pictures are in `_superseded/` |
+| 172 | LmProc `verify` | [The first line says when Bio-Formats alone read the source](#172-the-first-line-says-when-bio-formats-alone-read-the-source) | unchanged |  | one more row in `<name>.verify.csv` for planes that the source does not hold |
 
 ### 58. Python 3.12
 
@@ -233,6 +234,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `render ERROR ... OUTPUT_MISSING: the OME-TIFF ... is not there. Run --steps convert, then this step again`, and exit code 1. After a failed conversion, a line of `run.log` with the number of files moved. Nothing is deleted.
 
 **What to do.** Run `convert`, then the other steps. If you removed OME-TIFFs on purpose to save space, do not run `render` over that archive: it moves the pictures of these images to `png/_superseded/`.
+
+### 172. The first line says when Bio-Formats alone read the source
+
+**What changed.** The first line is `VERIFIED AGAINST BIO-FORMATS ALONE: ...` when no second reader compared the planes of the source. The table has a row `not compared: ...` with the number of planes that the source does not hold, holds only in part, or holds at another place than the output (known issue 273).
+
+**What you see.** The same exit codes and the same words in the JSON record. Only the first line and the added rows differ.
+
+**What to do.** Nothing, unless a script of yours looks for `VERIFIED:` with the colon: use the exit code, and `source_second_decoder.passed` of the JSON record (`true`, or `null` when nothing was compared).
 
 # From 1.4.0 to 1.4.1
 
