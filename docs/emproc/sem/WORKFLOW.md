@@ -210,7 +210,7 @@ contradicts the pixel size: no size is taken from the magnification. The same ho
 **Steps that are run apart** (since 1.4.1). `render` stops for a micrograph whose OME-TIFF holds another pixel size than
 `micrographs.csv` (catalog was run again, convert was not), and `report` ends with exit code 1 when the table, the
 OME-TIFF and the scale bar do not hold one size. `convert`, `render` and `analyse` move the files of an earlier run that they
-did not make again to `_superseded/` and name them in `errors.csv` (since 1.5; nothing is deleted). An OME-TIFF or a PNG gets its name when it is whole, and the OME-TIFF when both readers have found it right. After a `catalog` of a version before 1.4.1, the steps `convert`, `render`, `analyse`
+did not make again to `_superseded/` and name them in `errors.csv` (since 1.5; nothing is deleted). An OME-TIFF or a PNG gets its name when it is whole, and the OME-TIFF when both readers have found it right. After a `catalog` of a version before 1.5, or with other values of `sources`, `exclude_globs`, `catalog` or `databar` than the run has (`catalog/settings.csv`), the steps `convert`, `render`, `analyse`
 and `report` stop with exit code 1: run all steps again, so that every pixel size is checked. When `catalog` itself cannot finish, for example because
 one of its tables is open in Excel, no later step of that run starts (`NOT RUN` in the last line, exit code 1), because it could take the pixel sizes of an
 earlier run: close the table and run the same steps again, with `catalog`. A later step that is run alone stops, too, until `catalog` has finished:

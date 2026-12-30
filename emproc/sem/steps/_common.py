@@ -15,6 +15,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import json
 import math
 import os
 from pathlib import Path
@@ -45,7 +46,39 @@ def need_table(cfg, step: str, name: str) -> list[dict]:
         old = old_catalogue_text(rows)
         if old:                                   # its pixel sizes may be wrong ones: no picture, no OME-TIFF, no report
             raise StepInputError(old)
+        other = other_settings(cfg, optional_table(cfg, "catalog", "settings.csv"))
+        if other:
+            raise StepInputError(other)
     return rows
+
+
+# Raised by one when a version checks the pixel sizes or reads the metadata in another way, so that a catalogue of the version before is made again.
+CATALOGUE_FORM = 1
+
+
+def catalogue_settings(cfg) -> list[dict]:
+    """Rows of catalog/settings.csv: the settings with which the catalogue is made, as text that can be compared."""
+    values = {"catalogue_form": CATALOGUE_FORM, "sources": [os.path.abspath(s) for s in cfg.sources], "exclude_globs": cfg.exclude_globs}
+    values.update({f"{section}.{key}": v for section in ("catalog", "databar") for key, v in sorted(cfg.sections[section].items())})
+    return [{"setting": k, "value": json.dumps(v, ensure_ascii=False)} for k, v in values.items()]
+
+
+def other_settings(cfg, rows: list[dict] | None) -> str:
+    """'' or the refusal of a catalogue that was made with other settings than those of this run, or by a version before 1.5, which did not write
+    them down (known issues 490, 491). Up to 1.4.2 a later step used it without a word: a changed setting had no effect, and with another source folder
+    the pictures were those of the former one, while report/run_info.json named the present settings."""
+    if rows is None:
+        return ("the catalogue was written by a version before 1.5, which checked the pixel sizes less closely. Nothing is made from it: run all steps "
+                "again (--steps all), with the source files in their place")
+    was, now = ({r["setting"]: r["value"] for r in some} for some in (rows, catalogue_settings(cfg)))
+    if was.get("catalogue_form") != now["catalogue_form"]:
+        return ("the catalogue was written by another version of SEmProc, which checked the pixel sizes in another way. Nothing is made from it: run all "
+                "steps again (--steps all), with the source files in their place")
+    changed = [k for k in now if was.get(k) != now[k]]
+    if not changed:
+        return ""
+    return ("the catalogue was made with other settings than this run has, and they take effect in the step catalog only: "
+            + "; ".join(f"{k} was {was.get(k, 'not written down')}, is {now[k]}" for k in changed) + ". Nothing is made from it: run all steps again (--steps all)")
 
 
 def catalogue_row(micro: dict[str, dict], rid: str) -> dict:

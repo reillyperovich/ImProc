@@ -28,6 +28,7 @@ Outputs (<work_dir>/catalog/)
     missing_fields.csv  (id, field, reason) for every core field left blank
     databar.csv         detector result per micrograph (method, rows, reason)
     reader_notes.csv    reader anomalies (e.g. a key found by only one of the two Zeiss parsers)
+    settings.csv        sources and settings with which the catalogue was made; later steps refuse it when they have others (since 1.5)
     errors.csv          per-file problems (severity error -> the step returns 1)
 Parameters
     HITACHI_TWIN_KEYS below; ID_DIGITS = 12 (id = <vendor>_<first hex digits of the file SHA-256>)
@@ -44,7 +45,7 @@ from pathlib import Path
 import numpy as np
 
 from emproc.sem import databar, drawn_scale, fields, hitachi, pictures, zeiss
-from emproc.sem.steps._common import Errors, read_frame, write_tables
+from emproc.sem.steps._common import Errors, catalogue_settings, read_frame, write_tables
 from emproc.sem.tables import file_sha256, pixel_sha256
 from emproc.outputs import begin, file_key, finish, printable
 
@@ -657,6 +658,7 @@ def run(cfg) -> int:
         print(f"catalog: FAILED: {errors.rows[-1]['message']}")
     write_tables(errors, out_dir, [
         ("files.csv", [{k: f[k] for k in FILE_COLUMNS} for f in sorted(files, key=key)], FILE_COLUMNS),
+        ("settings.csv", catalogue_settings(cfg), ["setting", "value"]),
         ("micrographs.csv", sorted(micro, key=key), fields.MICROGRAPH_COLUMNS),
         ("duplicates.csv", sorted(dup_rows, key=lambda d: (d["set_id"], d["file"])), DUP_COLUMNS),
         ("twins.csv", sorted(twin_rows, key=lambda d: (d["annotated_file"], d["raw_file"])), TWIN_COLUMNS),

@@ -93,6 +93,7 @@ The numbers of the entries never change.
 | 330 | vEmProc `traced` | [One annotated slice, and every second one, are listed](#330-vemproc-one-annotated-slice-and-every-second-one-are-listed) |  | | more rows in `traced_slices.csv` and `traced_slices_summary.csv` |
 | 331 | vEmProc `truez` | [Windows paths are taken apart on every system](#331-vemproc-windows-paths-are-taken-apart-on-every-system) |  | | on Linux and macOS `source_dir`, `src1` and `src2` |
 | 332 | vEmProc `mrc` | [Size and date are those of the file that was read](#332-vemproc-size-and-date-are-those-of-the-file-that-was-read) |  | | `GiB` and `modified` of `mrc_headers.csv` |
+| 333 | SEmProc, steps after `catalog` | [A catalogue made with other settings is refused](#333-semproc-a-catalogue-made-with-other-settings-is-refused) | the later steps end with 1 when `sources`, `exclude_globs` or a setting of `catalog` or `databar` was changed without `catalog`, and with a catalogue of 1.4.2 or earlier | | new table `catalog/settings.csv`; run all steps once after the update |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -710,6 +711,14 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** `WARNING: 1 file(s) have another size than when the step inventory ran, so files can have been added as well`.
 
 **What to do.** Run `inventory` again after files were replaced or added.
+
+### 333. SEmProc,: a catalogue made with other settings is refused
+
+**What changed.** `sources`, `exclude_globs` and the settings of the sections `catalog` and `databar` take effect in the step `catalog` only. When one was changed and only the later steps were run, they used the former catalogue without a word (known issue 490): `on_calibration_mismatch: pixel_size` had no effect although the message had asked for it, with another source folder and the same `work_dir` the pictures were those of the former folder, and `report/run_info.json` named the new settings all the same. `catalog` now writes its settings to `catalog/settings.csv`, and the later steps refuse a catalogue that was made with others. They also refuse one without this table, of 1.4.2 or earlier (known issue 491): this version refuses pixel sizes that 1.4.1 used, and a scale bar with such a size was drawn again with the message `Errors and warnings: none`.
+
+**What you see.** `error: the catalogue was made with other settings than this run has, and they take effect in the step catalog only: catalog.on_calibration_mismatch was "refuse", is "pixel_size". Nothing is made from it: run all steps again (--steps all)`, and exit code 1. The outputs of the run before are left as they are.
+
+**What to do.** After the update run all steps once, with the source folders connected. If you changed a setting of `catalog` or `databar` before and did not run `catalog` again, do so and compare `catalog/micrographs.csv`.
 
 # From 1.4.2 to the version after it
 

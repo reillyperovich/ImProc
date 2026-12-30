@@ -899,6 +899,8 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **485.** vEmProc `traced`, up to 1.4.2: a label image with labels on exactly one slice, or on every second slice, was in no table and in no message (UPGRADING, entry 330).
 - **486.** vEmProc `truez`, up to 1.4.2: on Linux and macOS `src1` and `src2` held whole Windows paths and `source_dir` nothing; and in a volume of fewer than 100 slices a slice spacing too small by one part in the number of slices passed without a word (UPGRADING, entry 331).
 - **487.** vEmProc `mrc`, up to 1.4.2: run alone after a volume was replaced, it gave size and date of the former file beside the grid of the new one (UPGRADING, entry 332).
+- **490.** SEmProc, up to 1.4.2: after a change of `sources`, `exclude_globs` or a setting of `catalog` or `databar`, the later steps run without `catalog` used the former catalogue without a word, and `run_info.json` named the new settings (UPGRADING, entry 333).
+- **491.** SEmProc, trials of 1.5: a catalogue of 1.4.1 was accepted by the later steps, which drew scale bars with pixel sizes that a full run refuses, and the methods text said that the new version had catalogued the files (UPGRADING, entry 333).
 
 ## Fixed for the version after 1.4.2
 
