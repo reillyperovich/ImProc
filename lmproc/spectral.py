@@ -546,9 +546,10 @@ def emission_profile(base, st, win, per_ch, stats_rows, out_dir, acfg, versions,
                 col = an.chan_colour(next(r for r in use if r["channel"] == o["channel"]), i)
                 ax.errorbar(o["band_centre_nm"], o[ycol], xerr=o["band_width_nm"] / 2, yerr=o[ecol], fmt="o",
                             color=col, ms=4, lw=0.9, capsize=2,
-                            mfc="white" if o["band_confidence"] != "exact" else col)
-                ax.annotate(f"ch{o['channel']:02d}" + (f" {o['dye'].replace('Leica/', '')}" if o["dye"] else ""),
-                            (o["band_centre_nm"], o[ycol]), textcoords="offset points", xytext=(4, 4), fontsize=6)
+                            mfc="white" if o["band_confidence"] != "exact" else col,
+                            label=f"ch{o['channel']:02d}" + (f" {o['dye'].replace('Leica/', '')}" if o["dye"] else ""))
+                # the number only: a whole name ran over the next point (known issue 441); the names are in the legend
+                ax.annotate(f"ch{o['channel']:02d}", (o["band_centre_nm"], o[ycol]), textcoords="offset points", xytext=(4, 4), fontsize=6)
             ax.axhline(0, color=an.NEUTRAL, lw=0.5)
             ax.set_xlabel("Detection-band centre (nm); bar = band width")
             ax.set_xlim(*sp["axis_nm"])
@@ -557,6 +558,7 @@ def emission_profile(base, st, win, per_ch, stats_rows, out_dir, acfg, versions,
         axs[1].set_ylabel("Normalised to largest channel mean")
         axs[0].set_title(f"Channel emission profile, n = {n} mask pixels", loc="left")
         axs[1].set_title("Normalised", loc="left")
+        axs[1].legend(loc="upper left", bbox_to_anchor=(1.02, 1.0), fontsize=6)
         if not any(json.loads(o["excitation"] or "[]") for o in out):
             diff_note = " Excitation not recorded in the metadata."
         else:

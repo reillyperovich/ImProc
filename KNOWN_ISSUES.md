@@ -1392,13 +1392,16 @@ Also in 1.4.0 and earlier.
 - Not covered: a file of more than 4 GB, for which ImageJ writes one directory for all planes, and a file with pictures of several sizes. They stay `not compared`.
 - The pixel size of such a file rested on Bio-Formats alone, too. It is read a second time from the TIFF tags now, if the file states it in micrometres. Three of the 4 files do, and both readings agree. The fourth states none.
 
-#### 441. LmProc `analyse`: texts on top of each other in two figures
+#### 441. LmProc `analyse`: texts on top of each other, and lines that look alike, in figures
 
 Also in 1.4.0 and earlier.
 
 - `spectral_windows`: the title was printed over the names of the excitation lines, so that a wavelength such as 405 nm could not be read. Of 447 figures of public files, 208 have such lines. In 42 of these, two sequences used the same line, and their names were printed on the same place.
 - `intensity`: the histogram and the lines of the percentiles went through the numbers of the legend. The colour bar of a picture with a single value read `4` with a small `+1.032e4` above it in place of 10324.
-- Corrected: the title stands above the names, sequences with the same line share one text, names of close lines are moved apart, the legend stands below the axis, and the colour bar gives its values in full.
+- `z_profile`, `t_profile`: two channels of one colour had the same line, so that the legend did not tell them apart (5 of 156 figures of public files). The second line is dashed with open markers now.
+- `emission_profile`: long names of channels ran over the next point and into the second panel. The points have the number of the channel now, and the names are in a legend beside.
+- In the profiles the legend stood on the lines when there was no free place.
+- Corrected: the title stands above the names, sequences with the same line share one text, names of close lines are moved apart, the legends stand below the axis, and the colour bar gives its values in full.
 - The tables beside the figures were right and are the same.
 
 ## Closed in this release

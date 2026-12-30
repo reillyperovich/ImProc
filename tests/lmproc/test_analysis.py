@@ -153,6 +153,25 @@ class TestIntensity(unittest.TestCase):
             an.analyse_series(r, self.cfg, VERSIONS, self.acfg)
         self.assertEqual(seen, [(["10324", "10325"], False, False)] * 2)
 
+    def test_two_channels_of_one_colour_can_be_told_apart(self):
+        """Two lines of a profile had the same colour, line and marker (known issue 441)."""
+        r, _ = self._zstack()
+        r["channels"] = [dict(c, colour="green") for c in r["channels"]] if isinstance(r["channels"], list) else \
+            json.dumps([dict(c, colour="green") for c in json.loads(r["channels"])])
+        real, seen = an.save_figure, []
+
+        def measure(fig, stem, *a, **k):
+            if stem.endswith("_z_profile"):
+                fig.canvas.draw()
+                one, two = fig.axes
+                seen.append(([(li.get_color(), li.get_linestyle(), li.get_markerfacecolor()) for li in one.lines], two.yaxis.label.get_window_extent().overlaps(one.bbox),
+                             one.get_legend().get_window_extent().overlaps(one.bbox)))
+            return real(fig, stem, *a, **k)
+        with mock.patch.object(an, "save_figure", side_effect=measure):
+            an.analyse_series(r, self.cfg, VERSIONS, self.acfg)
+        green = an.OKABE_ITO["green"]
+        self.assertEqual(seen, [([(green, "-", green), (green, "--", "white")], False, False)])
+
     def test_zstack(self):
         r, d = self._zstack()
         res = an.analyse_series(r, self.cfg, VERSIONS, self.acfg)
@@ -448,6 +467,17 @@ class TestSpectral(unittest.TestCase):
         np.testing.assert_allclose(df.band_centre_nm, [525, 625])
         self.assertFalse(df.directly_comparable.any())               # different detectors
         self.assertIn("detector", df.comparability_note.iloc[0])
+        # a long name ran over the next point and into the second panel (known issue 441): the names are in the legend, beside the panels
+        win["channels"][0]["dye"], real, seen = "DAPI (dsDNA bound), a long name of a dye", an.save_figure, []
+
+        def measure(fig, *a, **k):
+            fig.canvas.draw()
+            one, two = fig.axes
+            seen.append(([x.get_text() for x in one.texts], [x.get_text() for x in two.get_legend().get_texts()], two.get_legend().get_window_extent().overlaps(two.bbox)))
+            return real(fig, *a, **k)
+        with mock.patch.object(an, "save_figure", side_effect=measure):
+            spx.emission_profile("ep", None, win, per_ch, stats, out, self.acfg, VERSIONS, {})
+        self.assertEqual(seen, [(["ch00", "ch01"], ["ch00 DAPI (dsDNA bound), a long name of a dye", "ch01"], False)])
         light = '[{"nm": 488.0, "pct": 5.0}]'                        # known issue 435: what the file does not state is not "the same"
         for excitation, exposure, said in ((light, 0.1, "same detector settings and excitation"), ("[]", 0.1, "does not state the excitation setting"),
                                            (light, None, "does not state the gain or the exposure time")):

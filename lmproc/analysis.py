@@ -199,6 +199,14 @@ def chan_colour(ch: dict, k: int = 0) -> str:
     return OKABE_ITO[c] if c in OKABE_ITO and c is not None else seq[k % len(seq)]
 
 
+def line_look(colour: str, drawn: list) -> dict:
+    """How a line of a figure is drawn. A second line of the same colour (two channels of one dye) is dashed with open markers, so that the legend tells them apart
+    (known issue 441). drawn: the colours of the lines before it; the colour is added."""
+    n = drawn.count(colour)
+    drawn.append(colour)
+    return dict(color=colour, ls=("-", "--", ":", "-.")[n % 4], markerfacecolor=colour if n == 0 else "white", markeredgewidth=0.6)
+
+
 def style():
     import matplotlib as mpl
     return mpl.rc_context(STYLE_RC)
@@ -2136,20 +2144,20 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
             notes.append("DeltaT is missing at some time points: there time = time point index x TimeIncrement")
     with style():
         ncol = 2 if axis == "z" else 1
-        fig, axs = plt.subplots(1, ncol, figsize=(3.4 * ncol + 0.4, 2.8), squeeze=False)
-        axs = axs[0]
+        fig, axs = plt.subplots(1, ncol, figsize=(3.4 * ncol + 0.4, 2.8), squeeze=False, gridspec_kw=dict(wspace=0.34))
+        axs, drawn = axs[0], []
         for k, c in enumerate(sorted(per_ch)):
             d = per_ch[c]
             ch = chans[c]
             if "zprof" not in d:
                 continue
             lab = f"ch{c:02d} {ch.get('name') or 'unnamed'}"
-            col = chan_colour(ch, k)
+            look = line_look(chan_colour(ch, k), drawn)
             if axis == "z":
                 pr = d["zprof"]
                 x = [r["z_index"] * (st.px_z if calib else 1) for r in pr]
-                axs[0].plot(x, [r["mean"] for r in pr], color=col, marker="o", ms=2, lw=1, label=lab)
-                axs[1].plot(x, [r["p_hi"] for r in pr], color=col, marker="o", ms=2, lw=1, label=lab)
+                axs[0].plot(x, [r["mean"] for r in pr], marker="o", ms=2, lw=1, **look, label=lab)
+                axs[1].plot(x, [r["p_hi"] for r in pr], marker="o", ms=2, lw=1, **look, label=lab)
                 for xi, r in zip(x, pr):
                     rows.append(dict(series=base, channel=c, name=ch.get("name"), z_index=r["z_index"],
                                      z_um=xi if calib else None, mean=r["mean"],
@@ -2162,7 +2170,7 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
                 b = bgs.get(c) or 0.0
                 ratio_raw = m[-1] / m[0] if m[0] else None
                 ratio_bg = (m[-1] - b) / (m[0] - b) if (m[0] - b) else None
-                axs[0].plot(x, m, color=col, marker="o", ms=2, lw=1,
+                axs[0].plot(x, m, marker="o", ms=2, lw=1, **look,
                             label=f"{lab}: last/first = {ratio_raw:.3g} (raw), {ratio_bg:.3g} (bg-sub.)"
                             if ratio_raw is not None and ratio_bg is not None else lab)
                 for xi, r in zip(x, pr):
@@ -2181,7 +2189,7 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
         for a in axs:
             a.set_xlabel(xlab)
             a.margins(0.04)
-        axs[0].legend(fontsize=6, loc="best")
+        axs[0].legend(loc="upper left", bbox_to_anchor=(0.0, 0.0), borderaxespad=4.6, fontsize=6, ncol=1 if axis == "t" else 1 + (len(axs[0].lines) > 4))   # not on the lines
         n_pix = st.sx * st.sy
         n_not = sum(n_pix * (1 if axis == "z" else st.sz) - r["n_pixels"] for r in rows)       # NaN and infinite ones have no part in a mean
         if n_not:
