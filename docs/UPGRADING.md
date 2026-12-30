@@ -101,6 +101,7 @@ The numbers of the entries never change.
 | 338 | vEmProc `morpho` | [The warnings count every object and every region](#338-vemproc-the-warnings-count-every-object-and-every-region) |  | | read the new lines |
 | 339 | vEmProc `traced`, `inventory`, `mrc`; shared | [Four small numbers and notes](#339-vemproc-four-small-numbers-and-notes) | one count of `traced`, one line of `inventory_summary.csv`, notes of `mrc` | | nothing |
 | 360 | SEmProc `catalog`, `report` | [File names exchanged after the conversion are named](#360-semproc-file-names-exchanged-after-the-conversion-are-named) | `report` ends with 1 when two micrographs exchanged their names after `convert` | | run all steps after you rename source files |
+| 361 | SEmProc; vEmProc `mrc`, `truez` | [A refused step leaves the outputs of the run before as they were](#361-semproc-a-refused-step-leaves-the-outputs-of-the-run-before-as-they-were) |  | | nothing |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -621,7 +622,7 @@ headers only; in 273 public headers without one the two values are equal, and no
 
 **What you see.** `render: ERROR: 1 micrograph(s) of the catalogue are not converted, so this step left them out`, and `1 of 2 rendered`. `report` names in the same way the micrographs that a step has not seen that was run earlier; a step that was never run is not looked at.
 
-**What to do.** Run `convert` and the steps after it, or all steps. To see whether an earlier output folder lacks something, compare the number of rows with status `ok` in `catalog/micrographs.csv` with the first lines of `report/summary.md`, or run `--steps report`.
+**What to do.** Run `convert` and the steps after it, or all steps. To see whether an earlier output folder lacks something, compare the number of rows with status `ok` in `catalog/micrographs.csv` with the first lines of `report/summary.md`, or run all steps (since the change of entry 333, `report` alone refuses a catalogue of an earlier version).
 
 ### 321. SEmProc: text files of equal copies that say different things are named
 
@@ -784,6 +785,16 @@ Two notes were made complete (known issues 499 and 500). When the volumes that a
 **What you see.** `catalog: WARNING: convert/conversion.csv lists 2 micrograph(s) under a former file name ... Run all steps again`, and in `catalog/errors.csv` and `report/summary.md` the former and the present name of each. `report` ends with exit code 1 when the former name now belongs to another micrograph; a plain new name is a warning. A further copy of a file, while the former name still holds it, is neither.
 
 **What to do.** If you ever renamed source files and then repeated only some steps, run all steps again, and check lists that you made from `conversion.csv`.
+
+### 361. SEmProc;: a refused step leaves the outputs of the run before as they were
+
+**What changed.** A step that is refused before it does anything, because the catalogue was made with other settings (entry 333) or because `inventory` had not finished (known issue 305), left a mark in its folder that its last run did not finish. The outputs of the run before were whole and unchanged, but `python -m improc verify` ended with 1 for them, and `report` called them perhaps cut short (known issue 505). The mark is taken away again. One that was there before stays.
+
+The comparison of the settings no longer refuses a catalogue when the patterns of `exclude_globs` stand in another order, when a source folder is reached through a link, or, on Windows, when its path is written with other capital letters (simulated, not run on Windows). A source folder that was moved is still refused.
+
+**What you see.** After a refusal, `verify` and `report` say the same as before it.
+
+**What to do.** Nothing. If a trial version of 1.5 left such a mark, run the step again.
 
 # From 1.4.2 to the version after it
 

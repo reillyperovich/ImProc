@@ -24,6 +24,7 @@ except ImportError:  # run as a script from this folder
 
 import numpy as np  # noqa: E402
 
+from emproc.outputs import begin, unfinished  # noqa: E402
 from emproc.sem import synthetic as synth  # noqa: E402
 from emproc.sem.tables import read_csv  # noqa: E402
 
@@ -71,6 +72,31 @@ class CatalogueOfOtherSettings(Case):
         synth.write_zeiss(self.base / "other" / "b.tif", frame=synth.content(seed=3))
         self.assertEqual(self.steps()[0], 0)
         self.refused("sources was", src=self.base / "other")
+
+    def test_a_refused_step_does_not_mark_the_outputs_as_unfinished(self):
+        """Known issue 505: the refusal changes nothing, and a delivery of the former run is as good as before."""
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps()[0], 0)
+        self.assertEqual(self.steps("render,analyse", exclude_globs=["old/*"])[0], 1)
+        self.assertEqual([str(p) for p in self.work.rglob("*") if p.parent.name == "_unfinished" or p.name == "render.txt"], [])
+        code, text = self.steps("report")
+        self.assertEqual((code, "did not finish" in text + self.text("report/summary.md")), (0, False), text)
+        begin(self.work / "render", "render")                             # a mark that was there before stays
+        self.assertEqual(self.steps("render", exclude_globs=["old/*"])[0], 1)
+        self.assertTrue(unfinished(self.work / "render", "render"))
+
+    def test_the_same_settings_written_in_another_way_are_the_same(self):
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps(exclude_globs=["old/*", "tmp/*"])[0], 0)
+        code, text = self.steps("render,report", exclude_globs=["tmp/*", "old/*", "tmp/*"])
+        self.assertEqual(code, 0, text)
+        link = self.base / "link"
+        try:
+            link.symlink_to(self.src, target_is_directory=True)
+        except OSError:
+            self.skipTest("this system makes no links")
+        code, text = self.steps("render,report", src=link, exclude_globs=["old/*", "tmp/*"])
+        self.assertEqual(code, 0, text)
 
     def test_settings_of_the_later_steps_can_change(self):
         synth.write_zeiss(self.src / "a.tif")

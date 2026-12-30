@@ -42,7 +42,7 @@ import sys
 import time
 import traceback
 
-from emproc.outputs import InUse, begin, finish, hold, release
+from emproc.outputs import InUse, begin, finish, hold, release, unfinished
 from emproc.sem import __version__
 from emproc.sem.config import ConfigError, load_config
 from emproc.sem.steps import STEP_ORDER, StepInputError, load_step
@@ -149,14 +149,16 @@ def run_steps(args, cfg, steps: list[str], argv) -> int:
     for name in steps:
         print(f"\n=== step {name} ===")
         t0 = time.time()
-        old_tables, ended_with = False, ""
+        old_tables, ended_with, marked = False, "", unfinished(cfg.work_dir / name, name)
         try:
             if name != "catalog":                  # catalog writes its own mark, after its inputs are checked
                 begin(cfg.work_dir / name, name)   # stays when the step is stopped by an error (since 1.5)
             code = load_step(name).run(cfg)
             if name != "catalog":
                 finish(cfg.work_dir / name, name)
-        except StepInputError as err:              # a table is missing or of an earlier version: one sentence
+        except StepInputError as err:              # a table is missing or of an earlier version: one sentence, before anything was written
+            if name != "catalog" and not marked:   # so the tables of the run before are as whole as they were (known issue 505)
+                finish(cfg.work_dir / name, name)
             print(f"error: {err}", file=sys.stderr)
             code, ended_with = 1, str(err)
         except Exception as err:                   # report, then go on with the remaining steps, but not without a catalogue
