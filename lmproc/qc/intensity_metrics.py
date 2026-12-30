@@ -285,6 +285,89 @@ def mask_flag(frac: float, eta) -> str:
 
 
 # ------------------------------------------------------------------------------------------------
+# counting plane by plane (KNOWN_ISSUES 259): the same numbers as from the whole stack in memory
+# ------------------------------------------------------------------------------------------------
+BLOCK = 1 << 18              # pixels counted at a time: np.bincount makes 8-byte copies, and small blocks stay in the processor cache
+NEED_NAMED = 1e9             # bytes: an image that needs more is named before its work starts
+
+
+def add_counts(hist: np.ndarray, values: np.ndarray) -> None:
+    """Add the grey values to a histogram with one bin per grey value."""
+    v = values.ravel()
+    for i in range(0, v.size, BLOCK):
+        n = np.bincount(v[i:i + BLOCK])
+        hist[:n.size] += n
+
+
+class ExactMedian:
+    """np.median of float32 values that are never in memory together. They are given twice, in any order and any parts: `first`
+    counts the upper 16 bits of each value, `second` the lower 16 bits of those that share them with a middle value.
+
+    The bits of a float32, read as a whole number, sort like the values (`_order`), so the middle values are found exactly, not
+    to the width of a bin. As in np.median, an even number of values gives the float32 mean of the two in the middle."""
+
+    def __init__(self):
+        self.n = 0
+        self.upper = np.zeros(1 << 16, np.int64)
+        self.lower = {}                                      # upper 16 bits of a middle value -> counts of the lower 16 bits
+
+    @staticmethod
+    def _order(x: np.ndarray) -> np.ndarray:
+        b = x.view(np.uint32)
+        return np.where(b >> 31, ~b, b | np.uint32(1 << 31))
+
+    def first(self, x: np.ndarray) -> None:
+        self.n += x.size
+        self.upper += np.bincount(self._order(x) >> 16, minlength=1 << 16)
+
+    def _ranks(self):
+        return (self.n - 1) // 2, self.n // 2                # the same one twice for an odd number of values
+
+    def between(self) -> None:
+        """After the last `first`: which upper halves the middle values have."""
+        if self.n:
+            cdf = np.cumsum(self.upper)
+            self.lower = {int(np.searchsorted(cdf, r, side="right")): np.zeros(1 << 16, np.int64) for r in self._ranks()}
+
+    def second(self, x: np.ndarray) -> None:
+        o = self._order(x)
+        up = o >> 16
+        for u, counts in self.lower.items():
+            counts += np.bincount(o[up == u] & 0xFFFF, minlength=1 << 16)
+
+    def result(self):
+        if not self.n:
+            return None
+        cdf, mid = np.cumsum(self.upper), []
+        for r in self._ranks():
+            u = int(np.searchsorted(cdf, r, side="right"))
+            if int(self.lower[u].sum()) != int(self.upper[u]):
+                raise RuntimeError("the second reading of the planes gave other pixels than the first")
+            low = int(np.searchsorted(np.cumsum(self.lower[u]), r - (int(cdf[u - 1]) if u else 0), side="right"))
+            o = np.array([u << 16 | low], np.uint32)
+            mid.append((o ^ np.uint32(1 << 31) if o[0] >> 31 else ~o).view(np.float32)[0])
+        return float(np.median(np.array(mid, np.float32)))
+
+
+def ratio_values(parts: dict, wanted):
+    """The pixel-wise ratios of one part of the pixels, as (number in `wanted`, float32 values). parts: {channel: grey values of the
+    same pixels}; wanted: [((channel, background), (channel, background))], numerator first. A pixel counts only where the
+    denominator is above its background."""
+    size = len(next(iter(parts.values())))
+    for i in range(0, size, BLOCK):
+        above = {k: parts[k[0]][i:i + BLOCK].astype(np.float32) - np.float32(k[1]) for k in {k for w in wanted for k in w}}
+        ok = {k: above[k] > 0 for k in {w[1] for w in wanted}}
+        for j, (num, den) in enumerate(wanted):
+            yield j, above[num][ok[den]] / above[den][ok[den]]
+
+
+def memory_need(n_pixels: int, n_fl: int, itemsize: int) -> float:
+    """Bytes that process_item needs at most for an image, beside those of Python itself: per pixel of one plane, two planes of each
+    fluorescence channel (projection, and the values inside the mask) and 24 bytes for the mask. The number of planes does not count."""
+    return n_pixels * (2.0 * n_fl * itemsize + 24)
+
+
+# ------------------------------------------------------------------------------------------------
 # one catalogue item
 # ------------------------------------------------------------------------------------------------
 def source_identity(tif_path: str, stats_csv: str) -> dict:
@@ -396,7 +479,20 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
                 lm_ch.setdefault(int(r.channel), r)
             except (TypeError, ValueError):
                 pass
-        stacks, mips, bgs, hists = {}, {}, {}, {}
+        # the planes are read one at a time and never kept: a stack does not have to fit into memory (KNOWN_ISSUES 259)
+        def plane(z, c, t):
+            a = st.plane(z, c, t)
+            if a.shape != (st.sy, st.sx) or a.dtype != st.dtype:        # a plane unlike the first one: into its form, or an error
+                b = np.empty((st.sy, st.sx), st.dtype)
+                b[...] = a
+                return b
+            return a
+
+        need = memory_need(st.sy * st.sx, sum(c in em and c in lm_ch for c in range(st.nc)), st.dtype.itemsize)
+        if need > NEED_NAMED:                   # before the work: a program that the system ends cannot write a message
+            print(f"{iid}: {st.sx} x {st.sy} pixels, {st.nc} channel(s): needs up to about {need / 1e9:.1f} GB of memory. If the run ends here without "
+                  "a message, use fewer --workers", flush=True)
+        mips, bgs, hists = {}, {}, {}
         meta = {}
         for c in range(st.nc):
             lr = lm_ch.get(c)
@@ -404,15 +500,13 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
             if lr is None:                      # channel skipped by lmproc (e.g. MeanArrivalTime): not an intensity
                 continue
             is_fl = c in em
-            stack = np.empty((npl, st.sy, st.sx), st.dtype)
-            k = 0
+            h_all, h_mip, mip = np.zeros(nbin, np.int64), np.zeros(nbin, np.int64), None
             for t in range(st.st):
                 for z in range(st.sz):
-                    stack[k] = st.plane(z, c, t)
-                    k += 1
-            h_all = np.bincount(stack.ravel(), minlength=nbin).astype(np.int64)
-            mip = stack.max(axis=0) if npl > 1 else stack[0]
-            h_mip = np.bincount(mip.ravel(), minlength=nbin).astype(np.int64)
+                    a = plane(z, c, t)
+                    add_counts(h_all, a)
+                    mip = a.copy() if mip is None else np.maximum(mip, a, out=mip)
+            add_counts(h_mip, mip)
             dc = str(getattr(lr, "detector_class", "unknown"))
             # background: lmproc rule, recomputed from the pixels
             p1_mip = float(np.percentile(mip.ravel(), 1.0, method="inverted_cdf"))
@@ -437,11 +531,10 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
             bg_all = 0.0 if dc == "photon_counting" else float(meta[(c, "all_voxels")]["p1"])
             meta[c] = dict(role=role, detector_class=dc, name=getattr(lr, "name", None), bg=bg, bg_txt=bg_txt, bg_all=bg_all)
             if is_fl:
-                stacks[c], mips[c], bgs[c] = stack, mip, bg
+                mips[c], bgs[c] = mip, bg
                 hists[c] = (h_all, h_mip)
-            del stack
-        res["n_fl_channels"] = len(stacks)
-        if not stacks:
+        res["n_fl_channels"] = len(mips)
+        if not mips:
             res["notes"].append("no classified fluorescence channel (transmitted light only or channels unnamed)")
             res["seconds"] = time.time() - t0
             _write_cache(res, {}, cj, cz)
@@ -451,16 +544,46 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
         nmask = int(mask.sum())
         frac = nmask / mask.size
         res["mask"] = dict(mdiag, mask_n_pixels=nmask, mask_fraction=frac, mask_flag=mask_flag(frac, mdiag.get("mask_eta")),
-                           mask_channels=";".join(str(c) for c in sorted(stacks)),
+                           mask_channels=";".join(str(c) for c in sorted(mips)),
                            mask_definition=f"log1p(gaussian(sum_c max(MIP_c - bg_c, 0), sigma={MASK_SIGMA_PX:g} px)) > Otsu ({MASK_BINS} bins)")
         # ---------------- in-mask statistics, exact histograms -----------------------------------
+        chs = sorted(mips)
+
+        def in_mask(pop):
+            """The grey values inside the mask, {channel: values}, plane by plane: a second (and third) reading of the file."""
+            if pop == "mip" or npl == 1:
+                yield {c: mips[c][mask] for c in chs}
+                return
+            for t in range(st.st):
+                for z in range(st.sz):
+                    yield {c: plane(z, c, t)[mask] for c in chs}
+
+        # every ordered pair of fluorescence channels, with the lmproc background and with that of the population
+        levels = {(c, pop): (bgs[c], meta[c]["bg_all"] if pop == "all_voxels" else bgs[c]) for c in chs for pop in ("all_voxels", "mip")}
+        wanted = {pop: list(dict.fromkeys(((n, levels[n, pop][k]), (d, levels[d, pop][k])) for n in chs for d in chs if n != d for k in (0, 1)))
+                  for pop in ("all_voxels", "mip")}
+        inside, medians = {}, {}
+        for pop in ("all_voxels", "mip"):
+            for c in chs:
+                inside[c, pop] = np.zeros(nbin, np.int64)
+            med = [ExactMedian() for _ in wanted[pop]]
+            for parts in in_mask(pop):
+                for c in chs:
+                    add_counts(inside[c, pop], parts[c])
+                for j, x in ratio_values(parts, wanted[pop]):
+                    med[j].first(x)
+            for m in med:
+                m.between()
+            if any(m.n for m in med):
+                for parts in in_mask(pop):
+                    for j, x in ratio_values(parts, wanted[pop]):
+                        med[j].second(x)
+            medians[pop] = {w: (m.result(), m.n) for w, m in zip(wanted[pop], med)}
         npz = {}
         inmask = {}
-        for c in sorted(stacks):
-            a_m = mips[c][mask]
-            a_v = stacks[c][:, mask] if npl > 1 else a_m
-            for pop, arr, hh in (("all_voxels", a_v, hists[c][0]), ("mip", a_m, hists[c][1])):
-                hm = np.bincount(arr.ravel(), minlength=nbin).astype(np.int64) if arr.size else np.zeros(nbin, np.int64)
+        for c in chs:
+            for pop, hh in (("all_voxels", hists[c][0]), ("mip", hists[c][1])):
+                hm = inside[c, pop]
                 s = hist_stats(hm, (50, 99, 99.9))
                 bg = bgs[c]
                 bgp = meta[c]["bg_all"] if pop == "all_voxels" else bg      # population-consistent background
@@ -499,28 +622,19 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
                 nzw = np.nonzero(hh)[0]                           # whole frame (no mask): sensitivity analysis
                 npz[f"c{c}_{pop}_wv"] = nzw.astype(np.int32)
                 npz[f"c{c}_{pop}_wn"] = hh[nzw]
-                inmask[(c, pop)] = (arr, bg, s.get("mean"), bgp)
+                inmask[(c, pop)] = (s.get("n", 0), bg, s.get("mean"), bgp)
         # ---------------- channel ratios: every ordered pair of fluorescence channels ------------
-        chs = sorted(stacks)
-
-        def _med(vn, vd):
-            ok = vd > 0                                     # pixel-wise ratio only where the denominator is positive
-            nok = int(ok.sum())
-            return (float(np.median(vn[ok] / vd[ok])) if nok else None), nok / vd.size
-
         for pop in ("all_voxels", "mip"):
             for i, a in enumerate(chs):
                 for b in chs[i + 1:]:
-                    xa, bga, ma, bpa = inmask[(a, pop)]
-                    xb, bgb, mb, bpb = inmask[(b, pop)]
-                    if xa.size == 0:
+                    na, bga, ma, bpa = inmask[(a, pop)]
+                    nb, bgb, mb, bpb = inmask[(b, pop)]
+                    if na == 0:
                         continue
-                    fa, fb = xa.astype(np.float32), xb.astype(np.float32)
-                    same = (bpa == bga and bpb == bgb)      # population background equals lmproc background
-                    for num, den, vn, vd, mn, md, bn, bd, pn, pd_ in ((a, b, fa, fb, ma, mb, bga, bgb, bpa, bpb),
-                                                                     (b, a, fb, fa, mb, ma, bgb, bga, bpb, bpa)):
-                        med, vf = _med(vn - np.float32(bn), vd - np.float32(bd))
-                        medp, vfp = (med, vf) if same else _med(vn - np.float32(pn), vd - np.float32(pd_))
+                    for num, den, n, mn, md, bn, bd, pn, pd_ in ((a, b, nb, ma, mb, bga, bgb, bpa, bpb),
+                                                                 (b, a, na, mb, ma, bgb, bga, bpb, bpa)):
+                        (med, k), (medp, kp) = medians[pop][(num, bn), (den, bd)], medians[pop][(num, pn), (den, pd_)]
+                        vf, vfp = k / n, kp / n
                         dm, dmp = md - bd, md - pd_
                         res["ratios"].append(dict(item_id=iid, population=pop, num_channel=num, den_channel=den,
                                                   num_name=em[num].name, den_name=em[den].name,
@@ -531,7 +645,6 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
                                                   ratio_of_means_popbg=((mn - pn) / dmp) if dmp > 0 else None,
                                                   num_mask_popbg_mean=mn - pn, den_mask_popbg_mean=dmp,
                                                   median_pixel_ratio_popbg=medp, pixel_ratio_valid_fraction_popbg=vfp))
-                    del fa, fb
         res["seconds"] = time.time() - t0
         _write_cache(res, npz, cj, cz)
         return res
