@@ -1167,6 +1167,14 @@ Also in 1.4.0 and earlier.
 - Not protected: a network drive without file locks. A `NOTE` says so at the start.
 - Up to 1.4.2: start one run after the other. When two were mixed, run each configuration again without `--force`; what is converted stays.
 
+#### 368. `check_sources`: files behind a link to a folder were left out without a word
+
+Also in 1.4.0 and earlier.
+
+- `python -m lmproc.tools.check_sources` does not follow a link to a folder, and it did not say so. The files behind it were not checked, and the exit code was 0. A link to a folder that is not there was not named either. `catalog` names both.
+- Corrected: `NOT CHECKED` names the link and where it leads, and the exit code is 1. A link to a folder that is looked at anyway is not named.
+- Up to 1.4.2: give the linked folder to the command too.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

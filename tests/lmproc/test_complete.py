@@ -738,6 +738,33 @@ class TestCheckSourcesTool(PathCase):
         self.assertEqual((code, self.tmp in out, "d.lif" in out), (1, False, False), out)
         self.assertEqual(len(os.listdir(os.path.join(self.tmp, "o", "_superseded"))), 1)      # the earlier table
 
+    def test_a_link_that_is_not_followed_is_named(self):
+        """Known issue 368: the files behind it were left out without a word, exit code 0."""
+        src, far = os.path.join(self.tmp, "src"), os.path.join(self.tmp, "far")
+        self.put("src/a.czi", czi())
+        self.put("far/b.lif", lif()[:-10])
+        self.put("src/p.vsi", b"II*\0" + pixels(300))
+        self.put("pix/stack1/frame_t_0.ets", ets())
+        try:
+            os.symlink(os.path.join(self.tmp, "pix"), os.path.join(src, "_p_"), target_is_directory=True)      # read with its .vsi: not named
+            os.symlink(src, os.path.join(src, "back"), target_is_directory=True)                               # looked at anyway: not named
+            self.assertEqual(self.run_tool(src)[0], 0)
+            os.symlink(far, os.path.join(src, "old"), target_is_directory=True)
+        except OSError as e:                                                 # Windows without the privilege
+            self.skipTest(f"a symbolic link cannot be made here: {e}")
+        code, out, _ = self.run_tool(src)
+        self.assertEqual((code, [ln for ln in out.splitlines() if "NOT CHECKED" in ln]),
+                         (1, [f"NOT CHECKED {os.path.join(src, 'old')}: a link to {os.path.realpath(far)}, which is not followed: name that folder too"]))
+        code, out, _ = self.run_tool(src, "--counts")
+        self.assertEqual((code, self.tmp in out, "a link that is not followed" in out), (1, False, True), out)
+        code, out, _ = self.run_tool(src, far)
+        self.assertEqual((code, "NOT CHECKED" in out, "INCOMPLETE" in out), (1, False, True), out)
+        os.rename(far, far + "_2")
+        code, out, _ = self.run_tool(src)
+        self.assertEqual(code, 1)
+        self.assertIn("old: a link to", out)
+        self.assertIn("which is not there", out)
+
     def test_the_table_is_never_written_beside_the_sources(self):
         """Up to 1.4.0 it was, and a table of the user with that name was moved into a new folder _superseded there."""
         whole, notes = self.put("src/deep/a.czi", czi()), self.put("src/deep/notes.csv", b"of the user")

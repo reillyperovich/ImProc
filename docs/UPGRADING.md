@@ -70,6 +70,7 @@ converted again.
 | 249 | LmProc `convert`, `verify` | [A compressed tile with a lost part is named](#249-a-compressed-tile-with-a-lost-part-is-named) | unchanged |  | `not compared` in place of `identical` for such an image, with the reason |
 | 300 | LmProc `catalog` | [Files that are found twice are no duplicates of themselves](#300-files-that-are-found-twice-are-no-duplicates-of-themselves) | unchanged |  | fewer rows in `duplicates.csv` and `catalog_files.csv`; `same-file-through-a-link` in `duplicate_relation` |
 | 301 | LmProc | [A second run with the same `work_dir` is refused](#301-a-second-run-with-the-same-work_dir-is-refused) | 2 for the second run |  | none |
+| 302 | `lmproc.tools.check_sources` | [A link that is not followed is named](#302-a-link-that-is-not-followed-is-named) | 0 → 1 when a folder holds such a link |  | none |
 
 ### 58. Python 3.12
 
@@ -533,6 +534,14 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** `another run is writing to work_dir ...` and exit code 2. Nothing was run.
 
 **What to do.** Start one run after the other. To use several computers or jobs at once, give each run a `work_dir` and a `config_dir` of its own; `output_root` can be the same. For several files at a time in one run there is `--jobs`.
+
+### 302. A link that is not followed is named
+
+**What changed.** The command names each link to a folder that it does not follow, and each link that leads to nothing (known issue 368).
+
+**What you see.** `NOT CHECKED <link>: a link to <folder>, which is not followed: name that folder too`, and exit code 1.
+
+**What to do.** Give the folder behind the link as one more argument.
 
 # From 1.4.1 to 1.4.2
 
