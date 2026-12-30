@@ -164,7 +164,7 @@ def colour_range(row: dict, img: np.ndarray) -> tuple:
     hi = saturation_value(kind, (facts.get("significant_bits") or {}).get("read_back"), stated, top)[0]
     if hi == np.iinfo(kind).max and stated != np.iinfo(kind).bits:
         hi = next((2.0 ** b - 1 for b in (8, 10, 12, 14, 16) if top <= 2 ** b - 1), hi)
-        hi = min(hi, float(np.iinfo(kind).max))              # signed samples hold one bit less (known issue 333)
+        hi = min(hi, float(np.iinfo(kind).max))              # signed samples hold one bit less (known issue 335)
     return float(hi), (RANGE_NATIVE if hi == 255 else f"full range of {int(hi).bit_length()} bits (colour camera)") + unread
 
 

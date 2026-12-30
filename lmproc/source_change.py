@@ -138,7 +138,7 @@ def other_image(info: dict, row: dict) -> str:
 
 
 def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None = None, read: dict | None = None, refused: list | None = None,
-                     said=frozenset()) -> dict:
+                     said=frozenset(), incomplete: list | None = None) -> dict:
     """{(out_folder, out_base): why} for the converted series of `rows` whose source file is not the file that was converted.
 
     The SHA-256 of a file comes from source_hashes.csv while its size and time are the same. Any other file is read once, and added there.
@@ -149,7 +149,7 @@ def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None =
     said: the (out_folder, out_base) that `convert` has gone through in this run: it has named those whose source file cannot be read. The others are named here,
     for example those that --match left out.
     A source file that is incomplete now (lmproc.complete) replaces nothing: `convert` keeps the image that was made of the whole file. A WARNING
-    names these images (known issue 280)."""
+    names these images (known issue 280), and `incomplete` takes their names, <out_folder>/<out_base>."""
     from . import complete
     from .convert import SOURCE_NOT_READ, file_sha256, recorded_sources, source_state
     from .dedupe import check_hash_table, hash_rows, keep_hash_row
@@ -196,6 +196,8 @@ def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None =
             not_read.setdefault(why, []).append(f"{r['out_folder']}/{r['out_base']}")
     for why, names in not_read.items():
         log(not_compared_line(why, names))
+    if incomplete is not None:
+        incomplete += kept
     if kept:
         log(f"WARNING: the source file of {len(kept)} image(s) is another file now, and an incomplete one. The image of the earlier conversion is used: "
             + ", ".join(kept[:20]) + (f", and {len(kept) - 20} more" if len(kept) > 20 else ""))

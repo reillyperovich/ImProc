@@ -974,7 +974,7 @@ class TestEarlierFigures(unittest.TestCase):
         self.step(row)
         lost = os.path.join(self.tmp, FOLDER, "analysis", "x__ch01_intensity.png")
         self.assertIn(lost, self.table("index").file.tolist())
-        for gone in (lost, lost[:-4] + ".pdf"):                              # the combined PDF is made of the PDFs
+        for gone in (lost, lost[:-4] + ".pdf", lost[:-4] + ".csv", lost[:-4] + ".json"):      # the combined PDF is made of the PDFs; known issue 333
             os.remove(gone)
             failed, _, pdfs = self.step(row, combine=True)
             self.assertEqual((failed["combine"], pdfs.status), (1, "not-verified"))

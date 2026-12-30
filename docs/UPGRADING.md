@@ -56,6 +56,7 @@ converted again.
 | 234 | LmProc `render` | [The display range of signed colour pictures](#234-the-display-range-of-signed-colour-pictures) | unchanged |  | such a picture is twice as bright |
 | 235 | LmProc `convert`, `render`, `report` | [Odd pixel sizes are named](#235-odd-pixel-sizes-are-named) | unchanged |  | a new `WARNING`, and its text in `pixel_size_x_note` and in the PNG text |
 | 236 | LmProc `convert` | [Colour snapshots of some widths are not refused any more](#236-colour-snapshots-of-some-widths-are-not-refused-any-more) | 1 → 0 for such a file |  | an image that was missing |
+| 237 | LmProc `analyse`, `qa_full_run` | [Files that are gone are named by the check after a run](#237-files-that-are-gone-are-named-by-the-check-after-a-run) | 0 → 1 for `qa_full_run` when a file is gone, or a source file was cut short |  | `files_beside` in `<base>__analysis.json`; new keys in `qa_summary.json` |
 
 ### 58. Python 3.12
 
@@ -388,7 +389,7 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 
 ### 234. The display range of signed colour pictures
 
-**What changed.** The display range of a colour image with signed samples ends at 32,767 (`int16`) or 127 (`int8`), not at 65,535 or 255 (known issue 333).
+**What changed.** The display range of a colour image with signed samples ends at 32,767 (`int16`) or 127 (`int8`), not at 65,535 or 255 (known issue 335).
 
 **What you see.** `hi` in `display_ranges.csv` is 32767 or 127, and the picture is twice as bright. All other pictures are as before.
 
@@ -409,6 +410,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** A snapshot that had the status `FAILED_VERIFICATION` is converted.
 
 **What to do.** Run `convert` again, then the other steps.
+
+### 237. Files that are gone are named by the check after a run
+
+**What changed.** `<base>__analysis.json` lists the tables and side files beside the figures, and `qa_full_run` asks for every file that `convert`, `analyse` and `--combine` made, and for the source files (known issue 333).
+
+**What you see.** After an update, `WARNING: the analyses of N image(s) were made by a version before 1.5.0, which did not list the tables and side files beside the figures`. These analyses stay valid and are not made again. New lines name what is gone. `qa_summary.json` has the keys `saved_metadata_missing`, `projection_missing`, `combined_pdf_missing`, `source_file_incomplete_now`, `source_files_not_there` and `analysis_of_an_earlier_version_without_file_list`.
+
+**What to do.** Nothing for the `WARNING`: `python -m improc verify <output_root>` compares every file with the manifests, or run `--steps analyse --force` once to have the lists. When a file is gone, do what the line says.
 
 # From 1.4.1 to 1.4.2
 

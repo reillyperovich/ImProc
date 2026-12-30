@@ -634,7 +634,7 @@ differ, the images of the file fail with `run catalog, then this step again` in 
 `report` and `qa_full_run` compare the source files with the SHA-256 in the records, as `convert` does. An image that was made of another file
 than the one that stands under the name now, for example after `sources` was set to another folder with the same file names, gets the
 status `RECORD_OF_ANOTHER_SOURCE`, and one `WARNING` names these images. A source file that is not there, or that was cut short since,
-changes nothing.
+changes no output and no status. `qa_full_run` names both (since 1.5.0): a file that is not there with a note, one that was cut short with a `WARNING` and exit code 1.
 
 **Whose files these are.** An output whose record is the record of another source file or series (a new catalogue gave the
 name to this one) is handled like a changed output: moved to `_superseded/` before the new conversion, with the

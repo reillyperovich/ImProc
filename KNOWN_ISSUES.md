@@ -1044,7 +1044,7 @@ given.
 - Shown with two copies of a public Olympus image, one with twice the pixel size.
 - Up to 1.4.2: compare the sizes yourself for the rows with the relation `same-pixels-different-header` in `duplicates.csv`.
 
-#### 333. LmProc `render`: a bright colour picture with signed 16-bit samples was drawn at half its brightness
+#### 335. LmProc `render`: a bright colour picture with signed 16-bit samples was drawn at half its brightness
 
 - A colour image with samples of the kind `int16`, a highest value from 16,384 to 32,767 and no stated number of bits got the display range 0 to 65,535. A signed sample ends at 32,767, so the picture had half of its brightness. The table gave the range, and the values in the OME-TIFF are right.
 - Corrected: the range ends at the highest value that the kind of sample can hold. For `int8` it is 0 to 127 (was 0 to 255).
@@ -1062,6 +1062,13 @@ given.
 - LAS X fills the rows of a colour picture up to a multiple of 4 bytes. When 3 bytes are added (a width of 1,063 pixels, or any other that leaves 3 when it is divided by 4), `liffile` takes them for one more pixel, and each row is moved against the one before. Bio-Formats reads the picture rightly, so the two disagreed: `FAILED_VERIFICATION`, `1 of 1 plane(s) decode differently in Bio-Formats and liffile`, exit code 1, and no image. Known issue 297 is the case in which liffile refuses the picture.
 - Corrected: such a picture is read by the places of its rows, which its XML states. Shown with a public file (Zenodo 5895076) and with made-up pictures of 16 widths.
 - Up to 1.4.2: set `second_decoder.enabled: false` for this file alone (`--match`), or export the snapshot from LAS X.
+
+#### 333. LmProc `qa_full_run`, `analyse`: files that are gone or empty were not noticed
+
+- `qa_full_run` ended with exit code 0 and no word when one of these files was gone, or was empty: a table or a `.json` beside a figure (`<base>__ch00_intensity.csv`, `__t_profile.csv`, `__spectral_windows.csv`), `<base>.original_metadata.json`, `<base>.proj.npz`, the combined PDF, a source file; or when a source file had been cut short since. `analyse` did not make the missing table again, because `<base>__analysis.json` lists the figures only.
+- Corrected: `<base>__analysis.json` lists these files, too (`files_beside`). `analyse` makes them again, and `qa_full_run` gives the image the status `ANALYSIS_FILES_MISSING`. The other files have a line each and exit code 1. A source file that is not there any more, and a `.proj.npz`, which is computed again, have a line that begins with `note` and do not change the exit code. Shown by taking 40 files, one by one, out of a run on three public files.
+- An analysis of an earlier version has no such list. It stays valid, and one `WARNING` says for which images this was not checked.
+- Up to 1.4.2: `python -m improc verify <output_root>` names each file that is gone or changed.
 
 ## Closed in this release
 

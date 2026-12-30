@@ -1049,6 +1049,17 @@ def listed_outputs(record: dict):
         return None
 
 
+BESIDE = "files_beside"          # key of <base>__analysis.json (since 1.5.0): beside_the_outputs
+
+
+def beside_the_outputs(names, outputs) -> list:
+    """The files that `analyse` wrote for a series and that "outputs" does not list: the tables and the side files (.json) beside its figures. A
+    PDF of a listed PNG is not among them (missing_files asks for it)."""
+    listed = {os.path.basename(str(f).replace("\\", "/")) for f in outputs}
+    pdfs = {os.path.splitext(f)[0] + ".pdf" for f in listed if f.lower().endswith(".png")}
+    return sorted(set(names) - listed - pdfs)
+
+
 def bases_beside(row: dict) -> list:
     """The base names of the conversion records in the folder of this series (and its own): a file <base>__* belongs to
     the longest of them that fits, so that those of X__DECON are not taken for files of X."""
@@ -1222,12 +1233,13 @@ def analysis_record(row: dict, acfg: dict) -> dict:
 
 
 def missing_files(row: dict, acfg: dict, record: dict) -> list:
-    """The files that <base>__analysis.json lists and that are not in the analysis folder, or are empty (0 bytes, as a copy that was
-    stopped leaves them). A figure is listed as its PNG and is there only with its PDF, which the combined PDF is made of."""
+    """The files that <base>__analysis.json lists (outputs and, since 1.5.0, BESIDE) and that are not in the analysis folder, or are empty
+    (0 bytes, as a copy that was stopped leaves them). A figure is listed as its PNG and is there only with its PDF, which the combined PDF is made of."""
     folder = analysis_dir(row, acfg)
     listed = [f for f in listed_outputs(record) or [] if f]
     pdfs = [os.path.splitext(f)[0] + ".pdf" for f in listed if f.lower().endswith(".png")]
-    return [f for f in dict.fromkeys(listed + pdfs)
+    beside = [os.path.basename(str(f)) for f in record.get(BESIDE) or []]
+    return [f for f in dict.fromkeys(listed + pdfs + beside)
             if not os.path.exists(os.path.join(folder, f)) or not os.path.getsize(os.path.join(folder, f))]
 
 
@@ -1776,11 +1788,13 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
 
     note_absent_products(row, acfg, made=[r["file"] for r in idx])
     status = "partial" if errors else "ok"
+    made = product_files(row, acfg)               # all of this run: those of an earlier one were moved away at the start
     summ = dict(common_side, status=status, series=base, out_folder=row.get("out_folder"), **{SCALE_BARS_COUNTED: True},
-                n_outputs=len(idx), outputs=[r["file"] for r in idx], skipped=skipped, errors=errors,
+                n_outputs=len(idx), outputs=[r["file"] for r in idx],
+                **{BESIDE: beside_the_outputs(made, [r["file"] for r in idx])}, skipped=skipped, errors=errors,
                 index=idx, spectral_missing=missing)       # the rows of the tables in reports/ (recorded_rows)
     write_json(summ, os.path.join(out_dir, f"{base}__analysis.json"),      # the next run takes the series as done from here on
-               finished=[os.path.join(out_dir, f) for f in product_files(row, acfg)])
+               finished=[os.path.join(out_dir, f) for f in made])
     return {"index": idx, "skipped": skipped, "spectral_missing": missing, "status": status, "errors": errors}
 
 

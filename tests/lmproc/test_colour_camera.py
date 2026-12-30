@@ -94,7 +94,7 @@ class TestColourCamera(unittest.TestCase):
                                  f"full range of {hi.bit_length()} bits (colour camera)")
 
     def test_signed_samples(self):
-        """Known issue 333: a signed sample of 16 bits ends at 32,767; with a range to 65,535 the picture had half of its brightness."""
+        """Known issue 335: a signed sample of 16 bits ends at 32,767; with a range to 65,535 the picture had half of its brightness."""
         for kind, top, hi in (("int16", 32000, 32767), ("int16", 16384, 32767), ("int16", 16000, 16383), ("int16", 3000, 4095), ("int8", 100, 127)):
             with self.subTest(kind=kind, top=top):
                 a = np.round(GRADIENT * top)
