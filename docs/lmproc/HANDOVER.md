@@ -126,11 +126,11 @@ Read this first. Last updated 2026-12-26.
    | `qc/test_failure_review_flim` | 41 | failure paths of `flim-flags` (`docs/FAILURE_REVIEW.md`, rows L1 to L5); its caches are not used for another decay, another IRF or a decay that is gone, nor a flag of the step `reference` for another lifetime, baseline, treatment or objective |
    | `qc/test_run_manifest` | 35 | run manifests and identical bytes of the QC steps; the caches and documents of a step that was killed; a damaged cache is computed again; a table 04 that lacks the empty cells at its end, and a copy of it or a table 04 that was changed, also while `dup-apply` runs; a step with and without `--out`; `avg-build` for one group |
 
-   `tests/tools` holds 81: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
-   `paper/`, 14 of the comparison of two Bio-Formats releases and of two lock files, 9 of sentences about the installation, 6 of the
+   `tests/tools` holds 82: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
+   `paper/`, 15 of the comparison of two Bio-Formats releases and of two lock files, 9 of sentences about the installation, 6 of the
    README, 4 of `tools/run_tests.py`, 3 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
-6. Whole repository at 1.5.0.dev0, each arm in its own pinned environment: `tests/lmproc` 2,089, `tests/emproc` 626
-   (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 226 (1 skipped), `tests/tools` 81; and the wheel
+6. Whole repository at 1.5.0.dev0, each arm in its own pinned environment: `tests/lmproc` 2,089, `tests/emproc` 647
+   (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 229 (1 skipped), `tests/tools` 82; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 
 ## Validation on real data
