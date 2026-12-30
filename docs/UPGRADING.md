@@ -54,7 +54,7 @@ Known issues 260 and 262. `run.log` has a `WARNING` for each of the first four n
 
 ### 162. LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written
 
-Known issue 261. When the table is write-protected or open in another program, such as Excel, the files are compared all the same, and a `WARNING` names the table. 
+Known issue 261. When the table is write-protected or open in another program, such as Excel, the files are compared all the same, and a `WARNING` names the table.
 This holds for a table that can be read. One that is closed for reading, too, still stops a run over a finished output folder, as in 1.4.1: with `content_hashes.csv` nothing is run (exit code 2), with
 `source_hashes.csv` `convert` and `render` end with a traceback and exit code 1. Give yourself the right to read it, or close the program that locks it, and run the same steps again.
 
@@ -981,7 +981,7 @@ phasor plot that holds photons, and the rows `phasor_summed_decay`, `phasor_fitt
 - `--steps report` alone and `python -m lmproc.tools.qa_full_run` stop when the catalogue gives another place than `output_root` for the images, as `convert`, `render` and `analyse` do since 1.4.0.
 - An OME-TIFF that has another number of bytes than its record says gets the status `OUTPUT_CHANGED` in the tables of `report`, and counts as failed.
 - `qa_full_run` fails when an analysis was refused, when a PNG is empty or in no table of `render` (such as one of an earlier version that could not be replaced because it was open in another program), and when `render` failed for an image.
-- `analyse` makes the figures and tables of an image again when one of them is empty.
+- `analyse` makes the figures and tables of an image again when a file that `<base>__analysis.json` lists is empty. The other tables are not looked at ([known issue 333](../KNOWN_ISSUES.md)).
 - `python -m improc verify` ends with `OK for the files checked; n file(s) NOT CHECKED` when the folder holds files that no manifest lists. The exit code stays 0.
 - `python -m lmproc verify` lists the times of the planes that differ in the other formats as `not compared`, takes a file that holds the number of bits stated by the source as right, and refuses `--source` and `--ome-tiff` that are the same file (exit code 2).
 

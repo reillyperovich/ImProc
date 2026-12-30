@@ -475,6 +475,27 @@ Also in all earlier releases, without a message.
 - What the user sees: `mismatch` in the column `unit_check` of `<base>__flim_lasx_mapstats.csv` for these maps. The status is `ok`. The maps, the lifetimes and their units are right. An image with one plane is not concerned, nor are the maps of the mean lifetime.
 - What to do: nothing for the map itself. Do not take this `mismatch` for a fault of the file.
 
+#### 335. LmProc `render`: a colour picture with signed values can be drawn at half brightness
+
+- What happens: a colour image of a type that can hold negative numbers (`int16`), for which the file states no number of bits, with a highest value from 16,384 to 32,767, is drawn with the range 0 to 65,535. The type ends at 32,767, so the
+  picture is half as bright as it should be; with `int8` the range is always 0 to 255 in place of 0 to 127. Also in 1.4.1. No microscope format is known to write such images; none was among the public files that were run.
+- What the user sees: a dark PNG, and "full range of 16 bits (colour camera)" in `range_source` of `display_ranges.csv` ("native values (colour camera)" with `int8`). The OME-TIFF, the numbers of `analyse` and the scale bar are right.
+- What to do: draw such a picture from the OME-TIFF. Planned: the range ends where the type ends.
+
+#### 334. LmProc `analyse`: a very large colour picture can need more memory than the computer has
+
+- What happens: to count the grey values, NumPy makes a copy of a channel with 8 bytes for each pixel. A public `.czi` picture of 32,534 x 36,252 pixels in 8-bit colour needed 13 to 14 GB, about 12 bytes for each pixel. Also in 1.4.1.
+- What the user sees: the system can end the run without a message; the exit code is 137 on Linux. The images that were converted are right and stay done. The figures and tables of `analyse` are missing for this image and for those after it.
+- What to do: use a computer with more memory, or run `--steps catalog,convert,render,report` without `analyse`; for the other images, `analyse` can be run with `--match` or `--match-base`. Planned: the values are counted in parts.
+
+#### 333. LmProc `qa_full_run`: a table beside a figure, or a source file, can be gone without a word
+
+- What happens: `python -m lmproc.tools.qa_full_run` looks for the files that `<base>__analysis.json` lists, which are the figures and `<base>__intensity_stats.csv`, and for the OME-TIFF and the PNGs. It does not look for the tables with the values of a figure (such as `<base>__ch00_intensity.csv`, `<base>__z_profile.csv`,
+  `<base>__spectral_windows.csv`), the `.json` files beside the figures, the combined PDF, `<base>.original_metadata.json` and `<base>.proj.npz`. `analyse` takes an image as done in the same way, so a later run does not make such a table again. A source file that is gone, or was cut short since the run, is not named either. Also in 1.4.1.
+- What the user sees: exit code 0 when such a file is gone or empty.
+- What to do: run `python -m improc verify <output folder>` too. It names every file of the output folder that is gone or changed, with exit code 1. To make the files again, run `--steps convert,render,analyse --force --match-base "<name of the image>"`; this needs the source file. For source files that were cut short, run
+  `python -m lmproc.tools.check_sources <folder>`. Planned: `qa_full_run` names all of them.
+
 #### 332. LmProc `convert`: a strip at the right edge of a `.vsi` slide can be black where nothing was scanned
 
 - What happens: a slide scan holds no tile for the places that the microscope left out, and the file states a grey value for them. Bio-Formats writes this value into the gaps between tiles, but not into columns of tiles at the right edge of which none was
@@ -694,13 +715,13 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given. ImProc 1.4.1 calculated no pixel size and no scale bar wrongly
-because of them. Images can be concerned by 267 (an archive of 1.2.0 or earlier over which a later version ran just once), and scale bars by 269 (two copies of a file with different pixel sizes).
+because of them. Images can be concerned by 265 (a long `.oir` with an incomplete copy) and 267 (an archive of 1.2.0 or earlier over which a later version ran just once), and scale bars by 269 (two copies of a file with different pixel sizes).
 
 - **259.** `lmproc.qc intensity-metrics`, in all earlier releases: the step kept all planes of an image in memory, with several copies. Five channels of 45 planes with 1,900 x 1,900 pixels took 3.1 to 6.4 GB for
   one image, and by default 12 images are worked on at a time. When the memory was used up, the system could end the step without a message (exit code 137 on Linux). Nothing wrong was written: the tables of such a run were missing. The step
   reads one plane at a time now and took 0.23 to 0.30 GB for the same images. All numbers are the same (entry 160).
 - **260.** LmProc, in 1.3.1 to 1.4.1: when a source file was in its place and could not be read (rights, a network drive, a program that locks it), the images that an earlier run had made of it counted as done, and no message
-  said that nothing had been compared. A `WARNING` names the file, the error and the images now (entry 161).
+  said that nothing had been compared. A `WARNING` names the file, the error and the images now (entry 161). Still open: `convert` and `report` in one run with `--match` name such a file only when `--match` selects it; `report` alone names all.
 - **261.** LmProc `catalog`, in all earlier releases: when `content_hashes.csv` in the work folder could not be written, because it was write-protected or open in another program, files of the same size were not compared, so a copy was
   converted beside its original. The line in `run.log` said "cannot hash" and named the source file, not the table. The files are compared all the same now, and a `WARNING` names the table (entry 162). Still open: a table that is closed for reading, too, stops a run over a finished output folder, as before,
   because the table is compared with the run manifest first.
