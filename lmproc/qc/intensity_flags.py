@@ -27,7 +27,8 @@ Outputs (in <out>, default <qc>/intensity)
     flag_counts.json               counts read back from intensity_flags.csv
 Parameters
     --qc DIR (required), --out DIR, --config YAML: vocabulary.reference_classes and positive_control_class
-    (which reference_class values are references / positive controls), intensity.families_without_exposure_
+    (which reference_class values are references / positive controls), intensity.min_references_above_control
+    (fewer references: at most 'candidate'; default 1, no limit), intensity.families_without_exposure_
     normalisation (channel families whose absolute signal is never exposure-normalised).
 How to run
     python -m lmproc.qc intensity-flags --qc <qc folder> [--config <yaml>]
@@ -86,6 +87,7 @@ FL_CLASSES = ("blue", "cyan", "green", "yellow", "red", "farred")
 REF_CLASSES = ("negative control", "untreated tissue", "unstained, same session")
 POS_CLASS = "positive control (never used as background)"
 NO_CPS_FAMILIES = ("LASX",)
+MIN_REFERENCES = 1           # fewest references for 'above control' (intensity.min_references_above_control); 1 = no limit
 SAT_LIMIT = 0.001            # >= 0.1 % of mask pixels saturated: p99.9 is the saturation value -> image unusable as reference
 MASK_MIN_FRACTION = 0.001    # tissue mask smaller than 0.1 % of the frame: mask failed
 MATCHED, RELAXED = ("A", "B", "C"), ("A-", "B-", "C-")
@@ -339,13 +341,22 @@ def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier:
     return ev
 
 
-def decide(ev: dict, cap: str, opt: dict = PRIMARY) -> tuple:
+def decide(ev: dict, cap: str, opt: dict = PRIMARY, n: int = None) -> tuple:
     """Flag and basis from the evidence. cap = 'above control' (matched tiers) or 'candidate'. Where the ratio to another channel cannot be told
-    because that channel is saturated in the image, 'above control' is not given: a criterion that could have refused it is missing."""
+    because that channel is saturated in the image, 'above control' is not given: a criterion that could have refused it is missing.
+    n: references of the group, when `ev` was made without one of them (leave-one-out)."""
     flag, basis = _decide(ev, cap)
     if flag == "above control" and opt["ratio"] != "off" and any(p.get("saturated") for p in ev.get("pairs", [])):
         return "candidate", basis.replace("; ratio not evaluable", "") + "; ratio not evaluable against a saturated channel of this image"
+    if flag == "above control" and (n or ev["n_ref"]) < MIN_REFERENCES:
+        return "candidate", f"{basis}; only {n or ev['n_ref']} reference image(s), {MIN_REFERENCES} are asked for (intensity.min_references_above_control)"
     return flag, basis
+
+
+def by_chance(n: int) -> float:
+    """Probability that an image without label is brighter than the brightest of n references of the same kind (criterion c1): of n + 1 exchangeable
+    images each is equally often the brightest. Needs no assumption on the distribution."""
+    return 1 / (n + 1)
 
 
 def _decide(ev: dict, cap: str) -> tuple:
@@ -509,7 +520,7 @@ def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
                 out["loo"].append(dict(ref=r["item_id"], n_other=0, flag="not assessable", basis="single reference: leave-one-out impossible", ev=None))
                 continue
             e2 = evaluate(d, r, rest, mode, opt, matched_tier=(cap == "above control"))
-            f2, b2 = decide(e2, cap, opt)
+            f2, b2 = decide(e2, cap, opt, n=len(refs))
             out["loo"].append(dict(ref=r["item_id"], n_other=len(rest), flag=f2, basis=b2, ev=e2))
     return out
 
@@ -523,9 +534,10 @@ def tier_text(t: str) -> str:
 
 
 def bound_note(n: int) -> str:
+    chance = f"an unlabelled image exceeds it by chance with probability 1/{n + 1}"
     if n < 3:
-        return f"bound = control maximum of n = {n} reference image(s): a control maximum, not a statistical limit"
-    return f"bound = control maximum of n = {n} reference images (empirical maximum; no distributional limit claimed)"
+        return f"bound = control maximum of n = {n} reference image(s): a control maximum, not a statistical limit; {chance}"
+    return f"bound = control maximum of n = {n} reference images (empirical maximum; no distributional limit claimed); {chance}"
 
 
 # ------------------------------------------------------------------------------------------------
@@ -583,10 +595,11 @@ def mask_item_ids(texts: pd.Series, ids) -> pd.Series:
 
 def configure(cfg: dict) -> None:
     """Set the vocabulary and the photon-counting families from the configuration (lmproc.qc.config)."""
-    global REF_CLASSES, POS_CLASS, NO_CPS_FAMILIES
+    global REF_CLASSES, POS_CLASS, NO_CPS_FAMILIES, MIN_REFERENCES
     REF_CLASSES = tuple(cfg["vocabulary"]["reference_classes"])
     POS_CLASS = cfg["vocabulary"]["positive_control_class"]
     NO_CPS_FAMILIES = tuple(cfg["intensity"]["families_without_exposure_normalisation"])
+    MIN_REFERENCES = cfg["intensity"]["min_references_above_control"]
 
 
 def flag_item(d: Data, x, opt: dict, loo: bool = False) -> dict:
@@ -827,6 +840,7 @@ def main(argv=None):
             per_expected_channel_flags="; ".join(f"ch{r['E']} {r['E_name']}: {r['flag']}" for r in src["per_channel"]),
             population_item=(b or {}).get("ipop"), population_reference=(b or {}).get("rpop"),
             signal_units={"counts": "counts", "cps": "counts per second (exposure-normalised)", None: None}[(b or {}).get("mode")],
+            c1_probability_by_chance=round(by_chance(b["n_used"]), 4) if b and ev.get("c1") is not None else None,
             item_mask_bgsub_mean=ev.get("signal"), ctrl_max_mask_bgsub_mean=ev.get("ctrl_means_max"), c1_fold_over_ctrl_max=ev.get("c1_fold"),
             c1_mean_above_ctrl=ev.get("c1"),
             ctrl_pooled_p99_9=ev.get("pixel_threshold"), item_fraction_above_p99_9=ev.get("frac_above"),

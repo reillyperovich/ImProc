@@ -526,7 +526,9 @@ definition; the column `absolute_criteria_met` and the alternative `alt_without_
 "borderline". With several expected channels ({n_multi} items) each is evaluated and the item takes the highest class.
 
 **n_control.** `bound_note` states for every assessed item that the bound is the control maximum of n reference images; with n < 3 it says
-explicitly that this is a control maximum, not a statistical limit. No distributional limit is claimed for any n.
+explicitly that this is a control maximum, not a statistical limit. No distributional limit is claimed for any n. Of n + 1 images of the same kind each is
+equally often the brightest, so an image without label meets c1 by chance with probability 1/(n + 1) (column `c1_probability_by_chance`: 0.5, 0.33, 0.25, 0.17 for
+n = 1, 2, 3, 5). With fewer references than `intensity.min_references_above_control` (default 1: no limit) the flag is at most "candidate".
 
 **Derived images.** A cellSens projection or deconvolved copy whose parent is in the catalogue inherits the flag of its parent
 (`inherited_from`); its own evaluation is kept in `own_flag` for information. Derived images are never counted as observations

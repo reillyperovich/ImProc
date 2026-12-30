@@ -167,5 +167,41 @@ class TestShorterExposure(_Case):
         self.assertLessEqual((f.c3_ratio_above_ctrl.astype(str) == "True").sum(), 8)      # up to 1.4.2 all 20
 
 
+class TestFewReferences(_Case):
+    """Known issue 391. Three references and one bright image."""
+
+    def study(self, config=""):
+        rng = np.random.default_rng(3)
+        im = lambda g: rng.poisson(np.stack([100 + DISC * g, 100 + DISC * 60]))
+        for k in range(3):
+            self.s.add(f"R{k}", im(40 + 5 * k))
+        self.s.add("T", im(400), "A same date", ["R0", "R1", "R2"])
+        return self.s.flags(config).loc["T"]
+
+    def test_the_probability_by_chance_stands_beside_the_flag(self):
+        t = self.study()
+        self.assertEqual((t.flag, t.n_control, t.c1_probability_by_chance), ("above control", 3, .25))
+        self.assertIn("by chance with probability 1/4", t.bound_note)
+
+    def test_a_smallest_number_of_references(self):
+        loo = lambda: list(self.s.table("reference_leave_one_out").loo_flag)
+        self.assertEqual(self.study("intensity: {min_references_above_control: 3}\n").flag, "above control")
+        enough = loo()
+        self.reset()
+        t = self.study("intensity: {min_references_above_control: 4}\n")
+        self.assertEqual((t.flag, t.stability), ("candidate", "stable"))
+        self.assertIn("only 3 reference image(s), 4 are asked for", t.reason)
+        self.assertEqual(loo(), [f.replace("above control", "candidate") if f == "above control" else f for f in enough])
+
+    def test_a_setting_that_is_no_number_is_refused(self):
+        from lmproc.qc.config import ConfigError, load_config
+        p = os.path.join(self.top, "x.yaml")
+        for bad in ("0", "2.5", "true", "many"):
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(f"intensity: {{min_references_above_control: {bad}}}\n")
+            with self.assertRaises(ConfigError, msg=bad):
+                load_config(p)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -56,7 +56,9 @@ uninformative.
   absent, not permitted by the tier, or met only on exposure-normalised signal. "not above control" = c3 evaluated and
   not met (also when c1 and c2 are met; such images are "borderline"). "not assessable" with a stated reason otherwise.
 * **Thresholds are control maxima.** With fewer than three references the bound is labelled as a maximum of n images,
-  not a statistical limit. No distributional limit is claimed for any n. A reference that is named twice is one reference,
+  not a statistical limit. No distributional limit is claimed for any n. An image without label is brighter than the brightest of n references with
+  probability 1/(n + 1) (column `c1_probability_by_chance`; 50 %, 33 %, 25 %, 17 % for 1, 2, 3, 5 references), so read `n_control` beside every flag. With
+  `intensity.min_references_above_control` a study sets the fewest references for "above control" (default 1: no limit). A reference that is named twice is one reference,
   and a copy of another usable reference of the list, or an image derived from it, is not counted (since 1.4.1; `references_excluded`).
   A reference that table 04 marks as not assessable is not used either (since 1.4.1).
 * **Checks.** Leave-one-out evaluation of every reference against the other references of its group (false-flag rate
