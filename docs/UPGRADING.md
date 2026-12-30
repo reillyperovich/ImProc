@@ -62,6 +62,7 @@ converted again.
 | 239 | `lmproc.qc flim-flags` | [The spread of the phasor follows the maps of LAS X](#239-the-spread-of-the-phasor-follows-the-maps-of-las-x) | unchanged |  | `ph_px_...` columns where LAS X made the maps again |
 | 240 | `lmproc.qc avg-build`, `avg-summary` | [No averaged document from pictures and numbers of two images](#240-no-averaged-document-from-pictures-and-numbers-of-two-images) | 0 → 1 when a step before was left out |  | no document is written then; the earlier one stays |
 | 242 | LmProc `convert` | [A divided `.czi` without a middle file is refused from its first file too](#242-a-divided-czi-without-a-middle-file-is-refused-from-its-first-file-too) | 0 → 1 when only the first file was converted; else unchanged |  | no image of the first file when a middle file is missing |
+| 243 | LmProc `convert` | [Colour stacks of a `.lif` with filled-up rows are compared](#243-colour-stacks-of-a-lif-with-filled-up-rows-are-compared) | 0 → 1 when a file holds such a stack |  | no image of such a stack; before, one with wrong pixels |
 
 ### 58. Python 3.12
 
@@ -463,6 +464,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `the recording was divided into several files, and 1 of them is not there: <name>`, status `refused (incomplete source file)`, exit code 1.
 
 **What to do.** Copy the missing file beside the others and run `convert` again.
+
+### 243. Colour stacks of a `.lif` with filled-up rows are compared
+
+**What changed.** A colour stack of a `.lif` whose rows are filled up to a multiple of 4 bytes is compared by the second decoder (known issue 359). Bio-Formats 9.0.0 reads it wrongly.
+
+**What you see.** `FAILED_VERIFICATION`, `planes decode differently in Bio-Formats and liffile`, exit code 1. An image of an earlier version stays until it is converted again; `python -m lmproc verify` names it.
+
+**What to do.** Do not use the earlier image. Export the stack from LAS X as TIFF.
 
 # From 1.4.1 to 1.4.2
 

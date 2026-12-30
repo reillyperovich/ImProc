@@ -1082,6 +1082,13 @@ given.
 - Corrected: the first file is refused, too, when a file beside it says that it is a later part of the same recording and a part between them is not there. When only the last files are missing and no number states it, nothing shows it, as before.
 - Up to 1.4.2: when `run.log` refuses one file of a divided recording as incomplete, do not use the images of its other files.
 
+#### 359. LmProc `convert`, Leica `.lif`: Bio-Formats reads a colour stack with filled-up rows wrongly
+
+- LAS X fills the rows of a colour picture up to a multiple of 4 bytes. Bio-Formats 9.0.0 reads a single picture of this kind rightly, but not a stack over Z or time with a width that is no multiple of 4: every plane is wrong. When the stack is the last image in the file, Bio-Formats stops with `newPosition > limit`, and there is no image. When another image follows, it gives wrong pixels. `liffile` refuses such a stack, so up to 1.4.2 it had the status `ok` with the `WARNING` `not compared by the second decoder`.
+- Shown with made-up files. No public file with such a stack is known.
+- Corrected: the second decoder reads such a stack by the places of its rows, which its XML states. It finds the difference, and the image gets `FAILED_VERIFICATION`. The stack cannot be converted: export it from LAS X as TIFF.
+- Up to 1.4.2: look for `stride=` in the `WARNING` lines of `run.log`, and do not use a stack that is named there.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

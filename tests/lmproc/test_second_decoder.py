@@ -30,6 +30,7 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+import itertools
 import json
 import os
 import sys
@@ -148,6 +149,38 @@ class SecondDecodeLif(unittest.TestCase):
                     wrong = a.copy()
                     wrong[4, 3, 1] ^= 1
                     self.assertEqual(V.second_decode_lif(path, info, [(0, 0, 0)], [sha(wrong)])["status"], "MISMATCH")
+
+    @unittest.skipUnless(importlib.util.find_spec("liffile"), "liffile is not installed")
+    def test_colour_stacks_with_bytes_between_their_rows(self):
+        """Known issue 359: Bio-Formats 9.0.0 reads such a stack wrongly when another image follows in the file, and nothing compared it."""
+        import lif_files
+        r = np.random.default_rng(9)
+        with tempfile.TemporaryDirectory() as tmp:
+            for x, over in itertools.product(range(20, 24), ([(3, 3)], [(4, 3)], [(3, 2), (4, 3)], [(4, 2), (3, 3)])):       # (DimID, size), the fastest first
+                row, step = -(-3 * x // 4) * 4, 0
+                a = r.integers(0, 256, (*(n for _, n in reversed(over)), 9, x, 3), np.uint8)
+                stored = np.full((*a.shape[:-2], row), 77, np.uint8)
+                stored[..., :3 * x] = a[..., ::-1].reshape(*a.shape[:-2], 3 * x)
+                dims, step = [(1, x, 3), (2, 9, row)], 9 * row
+                for d, n in over:
+                    dims, step = [*dims, (d, n, step)], step * n
+                xml = ('<Data><Image TextDescription=""><ImageDescription><Channels>' + "".join(
+                    f'<ChannelDescription DataType="0" ChannelTag="{t}" Resolution="8" NameOfMeasuredQuantity="" Min="0" Max="255" Unit="" LUTName="{n}" '
+                    f'IsLUTInverted="0" BytesInc="{b}" BitInc="0"/>' for b, (t, n) in enumerate(((3, "Blue"), (2, "Green"), (1, "Red")))) + "</Channels><Dimensions>" + "".join(
+                    f'<DimensionDescription DimID="{d}" NumberOfElements="{n}" Origin="0" Length="1e-5" Unit="{"s" if d == 4 else "m"}" BitInc="0" BytesInc="{b}"/>'
+                    for d, n, b in dims) + "</Dimensions></ImageDescription></Image></Data>")
+                path = os.path.join(tmp, "stack.lif")
+                lif_files.write_lif(path, [("stack", xml, stored.tobytes()), ("next", xml, stored.tobytes())])
+                sizes = {d: n for d, n in over}
+                info = dict(info_of(size_c=3, rgb=3, pixel_type="uint8", size_z=sizes.get(3, 1), size_t=sizes.get(4, 1)), name="stack", size_x=x, size_y=9)
+                zct = [(z, 0, t) for t in range(sizes.get(4, 1)) for z in range(sizes.get(3, 1))]
+                order = [d for d, _ in reversed(over)]
+                right = [sha(a[tuple({3: z, 4: t}[d] for d in order)]) for z, _, t in zct]
+                with self.subTest(width=x, over=over):
+                    rec = V.second_decode_lif(path, info, zct, right)
+                    self.assertEqual((rec["status"], rec["planes"]), ("identical", len(zct)), rec)
+                    rec = V.second_decode_lif(path, info, zct, [*right[:-1], right[0]])
+                    self.assertEqual((rec["status"], rec["n_mismatched"]), ("MISMATCH", 1), rec)
 
     def test_a_colour_picture_with_bytes_between_its_rows(self):
         """Known issue 297: LAS X fills the rows of a snapshot up to a multiple of 4 bytes, and liffile refuses its sizes ("stride=... % dim.bytes_inc=...")."""
