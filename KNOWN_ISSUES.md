@@ -537,6 +537,13 @@ Also in all earlier releases, without a message.
 - What the user sees: in the table of the fits `quality` "ok" and a lifetime, often at the end of the allowed range (0.01 or 50 ns).
 - What to do: use a fit only when `quality` is "ok" and `valid` is True, and look at the decay as well, because these two are not enough: a lifetime needs a peak that stands out of the background. Do not use lifetimes that sit at a bound.
 
+#### 339. LmProc `catalog`: a Leica `.lif` with certain letters in its settings cannot be opened
+
+- What happens: Bio-Formats (8.0.0 and 9.0.0) keeps only the low byte of each letter in the settings of a `.lif`. A letter whose low byte is that of a quotation mark, of `&` or of `<` breaks them, for example U+F022, which macOS and Samba write for a quotation mark in a folder name, U+4E26 or U+033C. One such letter is enough, also in the path
+  under which LAS X saved the file. Also in 1.4.1. Seen with a public file; with the letters in its path replaced it is converted, and all 171 planes are right.
+- What the user sees: `file_class` `unreadable` with `SAXParseException` in `catalog_files.csv`, and exit code 1. No image of the file is converted. The words "the source file may be incomplete" can stand in front; they are misleading here.
+- What to do: open the file in LAS X, save it under a path and with image names without such letters, and convert the new file (not tried). Other letters beyond Latin-1, such as Greek ones, do not stop the file.
+
 #### 338. `lmproc.qc flim-flags`: three references are always found to agree with three others
 
 - What happens: before `flim-flags` puts two groups of references together (two days, or two laser settings of one day), a permutation test compares them, and they are put together when it finds no difference
