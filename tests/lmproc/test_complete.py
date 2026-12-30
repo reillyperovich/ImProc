@@ -195,6 +195,38 @@ class TestCompleteFiles(unittest.TestCase):
         r = look(bytes(data), ".lsm")
         self.assertEqual((r["outcome"], r["missing_bytes"]), ("incomplete", total - one + longer - len(data)), r)
 
+    def test_bytes_that_are_lost_among_the_pixels(self):
+        """Known issue 360: bytes behind the pixels hid that some of them were gone, and the rest of the picture was moved."""
+        import tifffile
+        end = b"\x2c\0\0\0\xffRAW" + bytes(range(40))
+        whole = lsm() + end
+        with tifffile.TiffFile(io.BytesIO(whole)) as tf:
+            at = max(tf.pages[-1].dataoffsets) + 100
+        self.assertEqual(look(whole, ".lsm")["outcome"], "complete")
+        self.assertEqual(look(lsm() + b"\1" * 48, ".lsm")["outcome"], "complete")                  # another end says nothing
+        for lost in (1, 2, 16, 47, 48, 49, 200):
+            r = look(whole[:at] + whole[at + lost:], ".lsm")
+            self.assertEqual(r["outcome"], "incomplete", lost)
+            self.assertIn(f"{lost} bytes of the file are missing" if lost <= 48 else "the file has", r["reason"])
+
+        def with_list(data, place):                              # the position of the list stands at byte 104
+            return data[:104] + struct.pack("<q", place) + data[112:] + segment(b"ZISRAWATTDIR", b"\0" * 9000)
+        data = czi()
+        whole = with_list(data, len(data))
+        self.assertEqual(look(whole, ".czi")["outcome"], "complete")
+        for place in (len(data) + 2, len(data) + 256, len(data) - 16, len(whole) + 5):
+            r = look(with_list(data, place), ".czi")
+            self.assertEqual(r["outcome"], "incomplete", place)
+            self.assertIn("the list of the attachments", r["reason"])
+        # the usual case: the lists and the metadata before the pixels, and an attachment behind them
+        entry = (b"A1".ljust(12, b"\0") + struct.pack("<qi", len(data) + 32 + 256 + 128, 0)).ljust(128, b"\0")
+        whole = data[:104] + struct.pack("<q", len(data)) + data[112:] + segment(b"ZISRAWATTDIR", struct.pack("<i", 1).ljust(256, b"\0") + entry)
+        self.assertEqual(look(whole + segment(b"ZISRAWATTACH", b"\5" * 300), ".czi")["outcome"], "complete")
+        self.assertIn("3 subblocks", look(whole + segment(b"ZISRAWATTACH", b"\5" * 300), ".czi")["reason"])
+        r = look(whole + segment(b"ZISRAWATTACH", b"\5" * 300)[2:], ".czi")
+        self.assertEqual(r["outcome"], "incomplete")
+        self.assertIn("attachment 1 of 1", r["reason"])
+
     def test_an_lsm_of_4_gib_and_more(self):
         data, size = lsm(pages=3), 2 ** 32 + 5
         _, _, total = co._lsm_directories(io.BytesIO(data), len(data), False, "<")

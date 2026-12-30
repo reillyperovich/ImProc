@@ -1089,6 +1089,14 @@ given.
 - Corrected: the second decoder reads such a stack by the places of its rows, which its XML states. It finds the difference, and the image gets `FAILED_VERIFICATION`. The stack cannot be converted: export it from LAS X as TIFF.
 - Up to 1.4.2: look for `stride=` in the `WARNING` lines of `run.log`, and do not use a stack that is named there.
 
+#### 360. LmProc: a `.czi` or `.lsm` that lost some bytes among its pixels could be taken as whole
+
+- When bytes are missing inside the file, for example after a faulty copy, every pixel behind the gap is moved. LmProc asks whether each part stands where the file names it. In most `.czi` files only the attachments stand behind the last tile, and in many `.lsm` files without compression only 48 bytes that ZEN writes at the end. Neither was looked at. A gap in the last tile of such a `.czi`, or of up to 48 bytes anywhere in the pixels of such an `.lsm`, was not found. The image had the status `ok`, and the second decoder agreed, because both programs read the same moved pixels.
+- Tried with copies of 95 public files from which bytes were taken: 55 of 79 `.czi` and 10 of 16 `.lsm` were taken as whole; none is now. All 116 whole public files are still accepted.
+- Corrected: the attachments must stand where the list in the `.czi` names them, and the 48 bytes where the pixels of the `.lsm` end. Else the file is refused as incomplete.
+- Still not found: a gap in an `.lsm` without these 48 bytes at its end that the positions do not show, bytes that were changed but not lost, and a gap in an `.lsm` with compression that its decoder accepts.
+- Up to 1.4.2: compare the size of each file with the original.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

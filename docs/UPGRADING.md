@@ -63,6 +63,7 @@ converted again.
 | 240 | `lmproc.qc avg-build`, `avg-summary` | [No averaged document from pictures and numbers of two images](#240-no-averaged-document-from-pictures-and-numbers-of-two-images) | 0 → 1 when a step before was left out |  | no document is written then; the earlier one stays |
 | 242 | LmProc `convert` | [A divided `.czi` without a middle file is refused from its first file too](#242-a-divided-czi-without-a-middle-file-is-refused-from-its-first-file-too) | 0 → 1 when only the first file was converted; else unchanged |  | no image of the first file when a middle file is missing |
 | 243 | LmProc `convert` | [Colour stacks of a `.lif` with filled-up rows are compared](#243-colour-stacks-of-a-lif-with-filled-up-rows-are-compared) | 0 → 1 when a file holds such a stack |  | no image of such a stack; before, one with wrong pixels |
+| 244 | LmProc `convert` | [A `.czi` or `.lsm` that lost bytes among its pixels is refused](#244-a-czi-or-lsm-that-lost-bytes-among-its-pixels-is-refused) | 0 → 1 for such a file |  | an earlier image of such a file goes to `_superseded/` |
 
 ### 58. Python 3.12
 
@@ -461,7 +462,7 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 
 **What changed.** The first file of a divided `.czi` recording is refused when a later file is beside it and one between them is missing, also when its metadata do not state the number of planes (known issue 358).
 
-**What you see.** `the recording was divided into several files, and 1 of them is not there: <name>`, status `refused (incomplete source file)`, exit code 1.
+**What you see.** `the recording was divided into several files, and 1 of them is not there: <name>`, status `REFUSED_INCOMPLETE_SOURCE`, exit code 1.
 
 **What to do.** Copy the missing file beside the others and run `convert` again.
 
@@ -469,9 +470,17 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 
 **What changed.** A colour stack of a `.lif` whose rows are filled up to a multiple of 4 bytes is compared by the second decoder (known issue 359). Bio-Formats 9.0.0 reads it wrongly.
 
-**What you see.** `FAILED_VERIFICATION`, `planes decode differently in Bio-Formats and liffile`, exit code 1. An image of an earlier version stays until it is converted again; `python -m lmproc verify` names it.
+**What you see.** `FAILED_VERIFICATION`, `planes decode differently in Bio-Formats and liffile`, exit code 1. An image of an earlier version stays until it is converted again; `python -m lmproc verify` ends with exit code 2 for it, because the two programs do not agree on its source.
 
 **What to do.** Do not use the earlier image. Export the stack from LAS X as TIFF.
+
+### 244. A `.czi` or `.lsm` that lost bytes among its pixels is refused
+
+**What changed.** The check of the source file finds bytes that are missing in the last tile of a `.czi` or among the pixels of an `.lsm` (known issue 360).
+
+**What you see.** `the source file is incomplete: attachment 1 of 3 does not stand at byte ..., where the file names it`, or `... 48 bytes should follow them: 16 bytes of the file are missing`. The status is `REFUSED_INCOMPLETE_SOURCE` and the exit code 1. An image that an earlier version made of the file is set aside at the next `convert`, without `--force`.
+
+**What to do.** Copy the file again from where it was first saved, and compare the two. A `.czi` that lost only its attachments is refused, too: with `convert.on_incomplete_source: convert` it is converted.
 
 # From 1.4.1 to 1.4.2
 
