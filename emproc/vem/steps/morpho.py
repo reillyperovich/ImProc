@@ -28,9 +28,12 @@ Conventions (they change the numbers, so they are fixed here and written to the 
                   measure +8 % on a digitised sphere of radius 20 voxels, while its voxel
                   volume is within 1 % of the analytic value. Where the voxels are not cubes the
                   bias is larger (+22 to +28 % for 4 x 7 x 31 and 10 x 10 x 50 nm) and depends on
-                  the tilt of the surface; the step prints a warning. Areas are therefore comparable
-                  between objects measured the same way, not with areas from a different
-                  estimator. Measure the bias at your own voxel size before quoting an area.
+                  the tilt of the surface; the step prints a warning. It depends on the size, too: spheres of cubic
+                  voxels get -22 % at a radius of 1 voxel, -4 % at 1.5, +1 % at 2, +5 % at 3, +8 % at 5
+                  and +9 % from 10 on, however fine the voxels are; a box along the axes gets -71 % at
+                  1 voxel, -12 % at 5 and -3 % at 20. So areas are comparable only between objects of
+                  like size and shape that were measured the same way, not with areas from another
+                  estimator; objects of fewer than 113 voxels get a warning (since 1.5). Measure the bias at your own voxel size before quoting an area.
 
 Comparison table (morphometrics_comparison.csv)
     made      * decoded voxels of the multi-ROI vs the XML attribute TotalLabelSize (Dragonfly's
@@ -70,9 +73,11 @@ Outputs (<work_dir>/morpho/)
     morphometrics.csv               source ("multi-ROI: <title>", "class ROI" or "object ROI"),
                                     class_name, label, object_id ("class total" or 1..n), voxels,
                                     volume_um3, surface_area_um2, n_objects, z_first, z_last,
-                                    connectivity, surface_convention, voxel_x_nm, voxel_y_nm,
-                                    voxel_z_nm (the voxel size used), tag, source_session (the session
-                                    that was measured); the last five since 1.4.1. A label without a stored
+                                    connectivity, surface_convention, touches_border, voxel_x_nm, voxel_y_nm,
+                                    voxel_z_nm (the voxel size used), tag, source_session (the session that
+                                    was measured); the last five since 1.4.1. touches_border (since 1.5): True when
+                                    the object reaches the first or last voxel of the grid along an axis, so
+                                    that it can go on outside; in a class total, when any object does. A label without a stored
                                     name has an empty class_name; ROIs that share a title have the first
                                     8 characters of their identifier behind it (guid in the table of session-read)
     morphometrics_comparison.csv    quantity, this_code, dragonfly, dragonfly_source, agree, note, tag, source_session
@@ -98,6 +103,7 @@ SLAB = 32
 TABLE_COLUMNS = ["source", "class_name", "label", "object_id", "voxels", "volume_um3", "surface_area_um2",
                  "n_objects", "z_first", "z_last"]
 SIZE_COLUMNS = ["voxel_x_nm", "voxel_y_nm", "voxel_z_nm"]       # the voxel size that the row was computed with
+SMALL_OBJECT = 113       # voxels of a sphere with a radius of 3 voxels: areas of smaller objects are too small (see AREA BIAS)
 UNEQUAL_VOXELS = 1.5     # largest to smallest edge of a voxel above which a warning about the surface areas is printed
 
 
@@ -135,9 +141,15 @@ def label_boxes(volume: np.ndarray) -> dict:
     return {k: box for k, box in enumerate(ndi.find_objects(volume), start=1) if box is not None}
 
 
-def measure(mask: np.ndarray, spacing_um, max_objects: int, base: dict, first_slice: int = 0) -> list[dict]:
+def at_border(corner, shape, grid) -> bool:
+    """True when a box (first voxel, size) reaches the first or the last voxel of the grid along an axis: the object can go on outside."""
+    return any(c <= 0 or c + s >= n for c, s, n in zip(corner, shape, grid))
+
+
+def measure(mask: np.ndarray, spacing_um, max_objects: int, base: dict, first_slice: int = 0, place=None) -> list[dict]:
     """Rows for one class: a 'class total' row and, if few enough, one row per connected object. first_slice: the slice of the image at
-    which the mask begins."""
+    which the mask begins. place: (first voxel of the mask in the grid, size of the grid), both (z, y, x); with it each row says whether the
+    border of the grid may cut the object (touches_border)."""
     from scipy import ndimage as ndi
 
     voxel_um3 = float(np.prod(spacing_um))
@@ -145,18 +157,20 @@ def measure(mask: np.ndarray, spacing_um, max_objects: int, base: dict, first_sl
     if box is None:
         return [dict(base, object_id="class total", voxels=0, volume_um3=0.0, surface_area_um2=0.0, n_objects=0)]
     crop, z0 = mask[box], first_slice + box[0].start
+    touches = lambda sl: {} if place is None else dict(touches_border=at_border([p + s.start for p, s in zip(place[0], sl)], [s.stop - s.start for s in sl], place[1]))
     labels, n = ndi.label(crop, structure=CONNECTIVITY_26)
     voxels = int(crop.sum())
     rows = [dict(base, object_id="class total", voxels=voxels, volume_um3=voxels * voxel_um3,
                  surface_area_um2=surface_area_um2(crop, spacing_um), n_objects=int(n),
-                 z_first=z0, z_last=first_slice + box[0].stop - 1)]
+                 z_first=z0, z_last=first_slice + box[0].stop - 1, **touches(box))]
     if 1 < n <= max_objects:
         sizes = np.bincount(labels.ravel())
         for k, sl in enumerate(ndi.find_objects(labels), start=1):
             obj = labels[sl] == k
             rows.append(dict(base, object_id=k, voxels=int(sizes[k]), volume_um3=int(sizes[k]) * voxel_um3,
                              surface_area_um2=surface_area_um2(obj, spacing_um), n_objects=1,
-                             z_first=z0 + sl[0].start, z_last=z0 + sl[0].stop - 1))
+                             z_first=z0 + sl[0].start, z_last=z0 + sl[0].stop - 1,
+                             **touches([slice(b.start + s.start, b.start + s.stop) for b, s in zip(box, sl)])))
     return rows
 
 
@@ -234,7 +248,8 @@ def run(cfg) -> int:
             t0 = time.time()
             box = boxes.get(place_of.get(k), (slice(0, 0),))      # a name without voxels: nothing to measure
             got = measure(volume[box] == place_of.get(k, -1), spacing_um, max_objects,
-                          dict(source=f"multi-ROI: {o['title']}", class_name=names.get(k, ""), label=k, **size_cells(o)), first_slice=box[0].start)
+                          dict(source=f"multi-ROI: {o['title']}", class_name=names.get(k, ""), label=k, **size_cells(o)), first_slice=box[0].start,
+                          place=([s.start for s in box], (nz, ny, nx)) if len(box) == 3 else None)
             rows += got
             print(f"  label {k} {names.get(k, '')!r}: {got[0]['voxels']} voxels, {got[0]['volume_um3']:.4f} um3, "
                   f"{got[0]['surface_area_um2']:.3f} um2, {got[0]['n_objects']} objects ({time.time() - t0:.0f} s)")
@@ -270,7 +285,7 @@ def run(cfg) -> int:
         sp = tuple(float(v) / 1000.0 for v in r["geom"]["spacing_nm"][::-1])
         mask, corner = caifz.runs_in_box(rb, re_, (rx, ry, rz))
         got = measure(mask, sp, max_objects if kind == "class ROI" else 0,
-                      dict(source=kind, class_name=roi_title, label=1, **size_cells(r)), first_slice=corner[0])
+                      dict(source=kind, class_name=roi_title, label=1, **size_cells(r)), first_slice=corner[0], place=(corner, (rz, ry, rx)))
         rows += got
         print(f"  {kind} {roi_title!r}: {got[0]['voxels']} voxels, {got[0]['volume_um3']:.4f} um3, "
               f"{got[0]['surface_area_um2']:.3f} um2, {got[0]['n_objects']} objects")
@@ -326,10 +341,18 @@ def run(cfg) -> int:
                          dragonfly_source=str(other), agree="NOT COMPARED",
                          note="compare_session not given" if not other else "compare_session not found"))
 
-    table = pd.DataFrame(rows, columns=TABLE_COLUMNS + SIZE_COLUMNS)
+    table = pd.DataFrame(rows, columns=TABLE_COLUMNS + SIZE_COLUMNS + ["touches_border"])
     table["connectivity"] = 26
     table["surface_convention"] = "closed (mask padded with background)"
-    table = table[[c for c in table.columns if c not in SIZE_COLUMNS] + SIZE_COLUMNS].assign(**cfg.session_columns)
+    table = table[[c for c in table.columns if c not in SIZE_COLUMNS + ["touches_border"]] + ["touches_border"] + SIZE_COLUMNS].assign(**cfg.session_columns)
+    single = table[(table.object_id != "class total") | (table.n_objects == 1)]
+    cut, small = single[single.touches_border == True], single[single.voxels < SMALL_OBJECT]      # noqa: E712 (the column can hold empty cells)
+    if len(cut):
+        print(f"WARNING: {len(cut)} of {len(single)} single objects touch the border of the image and can go on outside it: their volumes and areas "
+              "are those of the part inside (column touches_border)")
+    if len(small):
+        print(f"WARNING: {len(small)} of {len(single)} single objects have fewer than {SMALL_OBJECT} voxels: their surface areas are not comparable with "
+              "those of larger objects (a sphere with a radius of 1 voxel gets about 22 % too little, one of 20 voxels 9 % too much)")
     end = cfg.table_suffix
     table.to_csv(out_dir / f"morphometrics{end}.csv", index=False)
     pd.DataFrame(comp).assign(**cfg.session_columns).to_csv(out_dir / f"morphometrics_comparison{end}.csv", index=False)

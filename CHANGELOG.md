@@ -44,6 +44,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc: tables that were made from an earlier save of the session are named, and a session that is saved while a run reads it makes the run fail (known issue 404; UPGRADING, entry 281).
 - SEmProc: a run without `report` names OME-TIFFs and pictures of an earlier run that hold another pixel size than the catalogue (known issue 405; UPGRADING, entry 282).
 - SEmProc: very large pictures of 8 and 16 bits need about a tenth of the memory (known issue 406; UPGRADING, entry 283).
+- SEmProc `analyse`: the stripe index of a constant picture is 0 (known issue 407; UPGRADING, entry 284); the limits of the stripe index, the sharpness and the noise value are documented.
+- vEmProc `morpho`: column `touches_border`, and warnings for objects at the border and for objects too small for their surface area (known issues 409 and 410; UPGRADING, entry 285).
+- vEmProc `mesh` writes nine digits, and `truez` the ratio that the prediction expects (known issue 408; UPGRADING, entry 286).
 - vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
 - vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).

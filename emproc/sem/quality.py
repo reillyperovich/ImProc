@@ -22,14 +22,20 @@ Purpose
                          windows that touch no zero or saturated pixel, and none that is clipped at another level
                          (since 1.5: such pixels are all equal, and the edges of clipped areas are not noise, so the value was
                          too low or too high). Assumes spatially white
-                         noise; scan-correlated noise is underestimated. The grey values are whole
+                         noise; scan-correlated noise is underestimated. With many clipped pixels it is too low, too, because
+                         the windows that are left are the quiet ones: 1 % at 0.2 % clipped, 6 % at 3 %, 21 % at 17 %, 34 % at
+                         35 % (made-up white noise of 10 grey levels). Fine texture is counted as noise. The grey values are whole
                          numbers, so the median is one and sigma goes in steps of 0.247 grey levels: below about
                          1.2 it can be more than 10 % off
       sharpness          variance of the 4-neighbour Laplacian (grey levels^2), and the same divided
-                         by the region's grey-level variance (sharpness_rel)
+                         by the region's grey-level variance (sharpness_rel). Noise adds to it: white noise of standard
+                         deviation s adds 20 s^2, so a noisy blurred picture can have a larger value than a sharp quiet
+                         one. Compare only pictures of like noise
       stripe_index       row-stripe (charging / scan-line) index: row means m, linear trend removed,
                          Hann window, power spectrum P(f) of rfft; index = sum P(f >= STRIPE_FMIN) /
-                         sum P(f > 0) (0..1); stripe_hf_std = std of m minus its 9-row running mean;
+                         sum P(f > 0) (0..1). It is a share, not an amount: noise without any stripes has about 0.8, because
+                         0.8 of the frequencies are >= 0.1. Compare it only between pictures of like content, and read it
+                         with stripe_hf_std; 0 for a constant picture. stripe_hf_std = std of m minus its 9-row running mean;
                          stripe_peak_period_rows = 1 / argmax_f P(f >= STRIPE_FMIN)
       drift              slope of the row means against the row index (grey levels per row) and
                          (mean of bottom 10 % rows - mean of top 10 % rows) / mean of the region
@@ -49,6 +55,7 @@ import numpy as np
 
 STRIPE_FMIN = 0.1
 RUNNING_MEAN_ROWS = 9
+FLAT = 1e-11               # row means this near to a straight line, relative to their size, hold no stripes (the smallest real step, 1/65,536 of a level, is larger)
 PILE_FACTOR, PILE_FRACTION, PILE_PIXELS, PILE_LEVELS = 3.0, 1e-4, 10, 20
 MAD_TO_SIGMA = 1.482602218505602
 
@@ -232,6 +239,8 @@ def stripe(region: np.ndarray) -> dict:
     x = np.arange(n, dtype=np.float64)
     coef = np.polyfit(x, m, 1)
     d = m - np.polyval(coef, x)
+    if np.abs(d).max() <= FLAT * np.abs(m).max():           # constant rows or an even slope: what is left is rounding, not stripes
+        d = np.zeros(n)
     P = np.abs(np.fft.rfft(d * np.hanning(n))) ** 2
     f = np.fft.rfftfreq(n)
     tot = P[1:].sum()
