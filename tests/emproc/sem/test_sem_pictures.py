@@ -121,6 +121,18 @@ class Pictures(PictureCase):
         self.assertIn("2 of the micrographs were stored as JPEG before they were converted", (self.work / "report" / "METHODS_sem.md").read_text(encoding="utf-8"))
         self.assertIn("| stored as JPEG, with loss | 2 |", (self.work / "report" / "summary.md").read_text(encoding="utf-8"))
 
+    def test_a_compression_that_can_lose_grey_values_is_named(self):
+        """Known issue 466: JPEG 2000 inside a TIFF was read without a word; the tag does not say whether it was made with loss."""
+        for name, how in (("two.tif", "jpeg2000"), ("xl.tif", "jpegxl"), ("deflate.tif", "zlib")):
+            with self.subTest(how):
+                tifffile.imwrite(self.put(name), FRAME, photometric="minisblack", metadata=None, compression=how)
+        code, text = self.steps("all")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(sum("which exists with and without loss" in m for m in self.errors()), 2, self.errors())
+        self.assertRegex(text, r"WARNING: 2 TIFF\(s\) stored with a compression that can lose grey values .*two\.tif.*xl\.tif")
+        self.assertEqual({r["source_format"] for r in self.rows().values()}, {"TIFF"})
+        self.assertNotIn("stored as JPEG before", (self.work / "report" / "METHODS_sem.md").read_text(encoding="utf-8"))
+
     def test_a_tiff_marked_as_mirrored_is_named(self):
         """Known issue 468: the mark (tag Orientation) was dropped without a word; the stored pixels are converted as before."""
         for value, said in ((1, 0), (2, 1), (6, 1)):
