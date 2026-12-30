@@ -77,7 +77,7 @@ Known issues 264, 265 and 267.
 
 Known issues 266 and 269. If you copied a methods text into a document, compare it with the new one:
 
-- LmProc `report`: the note on source files whose completeness was not checked gives the possible reasons, and the columns of `conversion_log.csv` that hold the one of each image.
+- LmProc `report`: a new note gives the number of images for which it was not checked whether the source file is complete, the possible reasons, and the columns of `conversion_log.csv` that hold the reason of each image.
 - SEmProc `METHODS_sem.md`: a folder that holds only copies has a paragraph. When the stage was tilted by 1 degree or more, a sentence gives the tilt, and says that lengths along a surface that was tilted with the stage can be up to
   1/cos(tilt) times as long as they measure in the image. The pixel size is the same as before.
 

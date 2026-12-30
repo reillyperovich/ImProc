@@ -686,7 +686,7 @@ because of them, and none is another one now.
 - **266.** SEmProc `METHODS_sem.md`: a folder that holds only copies of files in other folders was missing in the text, and nothing said that the stage had been tilted. Both are named now; no number changed (entry 165).
 - **267.** SEmProc: `errors.csv` named only the first ten of the earlier files that must not be used. It names all of them now (entry 164).
 - **268.** vEmProc `session-index`: `nx`, `ny` and `nz` are the size of the box divided by the voxel size, rounded. When the box is no whole number of voxels, a `WARNING` says so now (entry 166).
-- **269.** LmProc `report`: the methods text said that the completeness of some source files had not been checked, without the reasons. It names them and the columns that hold them (entry 165).
+- **269.** LmProc `report`: the methods text did not say for how many images nobody knows whether the source file is complete. It gives their number, the possible reasons and the columns that hold the reason of each image now (entry 165).
 
 ## Closed in 1.4.1
 
