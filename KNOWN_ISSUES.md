@@ -605,6 +605,12 @@ Also in all earlier releases, without a message.
 - What the user sees: `mismatch` in the column `unit_check` of `<base>__flim_lasx_mapstats.csv` for these maps. The status is `ok`. The maps, the lifetimes and their units are right. An image with one plane is not concerned, nor are the maps of the mean lifetime.
 - What to do: nothing for the map itself. Do not take this `mismatch` for a fault of the file.
 
+#### 400. vEmProc `inventory` and `versions`: one file can be counted as several copies
+
+- What happens: when the configured roots lie inside each other, a file is counted once for each root that leads to it. A link to a file is counted as a copy, too. Also in all earlier releases.
+- What the user sees: `copies` and `copies_outside_backup` in `session_history.csv` say 3, for example, for a session that exists once; `copies_same_name_size` in `inventory.csv` and the lines `ALL ROOTS` are too high in the same way. No message, exit code 0.
+- What to do: **do not delete a file because of these numbers alone.** Check that no root lies inside another one, and compare the checksums of two files before you take one for the copy of the other. Planned: a file is counted once.
+
 #### 338. `lmproc.qc flim-flags`: three references are always found to agree with three others
 
 - What happens: before `flim-flags` puts two groups of references together (two days, or two laser settings of one day), a permutation test compares them, and they are put together when it finds no difference
