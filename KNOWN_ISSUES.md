@@ -1137,6 +1137,16 @@ Also in 1.4.0 and earlier.
 - Corrected: a file is listed once, under the source that comes first, and `run.log` names the source that lies in another one. A link has `same-file-through-a-link` in `duplicate_relation`, and the reason says that it is no second copy. A copy of a `.vsi` or `.oif` whose pixel files are links says how many.
 - Up to 1.4.2: before you delete anything named in `duplicates.csv`, compare `path` and `canonical_copy`, and look whether one of them is a link.
 
+#### 367. LmProc: two runs with one `work_dir` at the same time mixed their tables
+
+Also in 1.4.0 and earlier.
+
+- Two runs that were started with the same `work_dir` both wrote `catalog_series.csv`, `conversion_log.csv` and the other tables. The last one won: a report could hold the images of the other run only. Both ended with exit code 0. The OME-TIFFs and pictures were right.
+- Corrected: the second run is refused with exit code 2 before it writes anything. A run that was killed blocks nobody.
+- Two runs can still write into one `output_root` at the same time when each has a `work_dir` and a `config_dir` of its own.
+- Not protected: a network drive without file locks. A `NOTE` says so at the start.
+- Up to 1.4.2: start one run after the other. When two were mixed, run each configuration again without `--force`; what is converted stays.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

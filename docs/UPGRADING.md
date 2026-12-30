@@ -69,6 +69,7 @@ converted again.
 | 248 | LmProc `analyse` | [A setting that does nothing is named: `z_mode: per_z`](#248-a-setting-that-does-nothing-is-named-z_mode-per_z) | unchanged |  | one more line in `run.log` |
 | 249 | LmProc `convert`, `verify` | [A compressed tile with a lost part is named](#249-a-compressed-tile-with-a-lost-part-is-named) | unchanged |  | `not compared` in place of `identical` for such an image, with the reason |
 | 300 | LmProc `catalog` | [Files that are found twice are no duplicates of themselves](#300-files-that-are-found-twice-are-no-duplicates-of-themselves) | unchanged |  | fewer rows in `duplicates.csv` and `catalog_files.csv`; `same-file-through-a-link` in `duplicate_relation` |
+| 301 | LmProc | [A second run with the same `work_dir` is refused](#301-a-second-run-with-the-same-work_dir-is-refused) | 2 for the second run |  | none |
 
 ### 58. Python 3.12
 
@@ -528,6 +529,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** Fewer rows in `catalog_files.csv` and `duplicates.csv` when sources lie inside each other. The names of the images stay.
 
 **What to do.** When you made a list of files to delete from `duplicates.csv` of an earlier version, make it again.
+
+### 301. A second run with the same `work_dir` is refused
+
+**What changed.** While a run works, another one with the same `work_dir` does not start (known issue 367).
+
+**What you see.** `another run is writing to work_dir ...` and exit code 2. Nothing was run.
+
+**What to do.** Start one run after the other. To use several computers or jobs at once, give each run a `work_dir` and a `config_dir` of its own; `output_root` can be the same. For several files at a time in one run there is `--jobs`.
 
 # From 1.4.1 to 1.4.2
 

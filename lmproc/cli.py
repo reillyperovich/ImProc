@@ -61,8 +61,8 @@ an output path would be longer than 250 characters: the series concerned are hel
 converted, and the run goes on (up to 1.3.1 it stopped); when every series is concerned, the run stops with a message
 that says by how many characters to shorten output_root or analysis.output_root;
 2 = wrong command line (including an invalid --match / --match-base regular
-expression, a negative --limit or a value of IMPROC_IDENTICAL_BYTES other than 0 or 1) or configuration, or the run could not start (work_dir not writable, JVM not
-started); nothing was run. --limit 0, like no --limit, means no limit.
+expression, a negative --limit or a value of IMPROC_IDENTICAL_BYTES other than 0 or 1) or configuration, or the run could not start (work_dir not writable or
+in use by another run, JVM not started); nothing was run. --limit 0, like no --limit, means no limit.
 130 = stopped with Ctrl+C, 5 seconds after it at the latest: what was not finished is not recorded as failed. The last line
 of run.log begins with "run stopped (Ctrl+C"; it is missing when Java was busy for longer than these 5 seconds. After a stop
 while the run manifests were written, that line stands behind "run ended: every requested step ran" or "exit code 1: ...".
@@ -84,7 +84,7 @@ import time
 import pandas as pd
 import yaml
 
-from . import __version__
+from . import __version__, one_run
 from .bf import ends_after_ctrl_c, not_the_tested_bioformats
 from .combine import ALL_SUFFIX
 from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, lp
@@ -261,6 +261,14 @@ def main(argv=None):
     if argv and argv[0] == "verify":              # the step `verify` takes files, not a run configuration
         from .verify_cli import main as verify_main
         return verify_main(argv[1:])
+    held = []                                     # the lock of work_dir (lmproc.one_run)
+    try:
+        return _main(argv, held)
+    finally:
+        one_run.release(held)
+
+
+def _main(argv: list, held: list):
     ap = argparse.ArgumentParser(prog="lmproc", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", required=True,
@@ -298,6 +306,11 @@ def main(argv=None):
         print(f"lmproc: {e}", file=sys.stderr)
         return 2
     wd = cfg["work_dir"]
+    try:                                          # before snapshot_roots, which takes the notes of a run that still works for those of a stopped one
+        held += one_run.hold(wd)
+    except one_run.InUse as e:
+        print(f"lmproc: {e}", file=sys.stderr)
+        return 2
     # provenance: one improc_manifest.json per output root, listing the files this run created or changed
     prov_roots = [wd, cfg.get("output_root"), (cfg.get("analysis") or {}).get("output_root")]
     _prov.start_run(a.config)
@@ -313,9 +326,9 @@ def main(argv=None):
     except OSError as e:
         print(f"lmproc: cannot create work_dir or config_dir: {e}", file=sys.stderr)
         return 2
-    held = tables_in_use(steps, wd)
-    if held:
-        print(f"lmproc: {len(held)} table(s) in {wd} that this run writes cannot be replaced now: {', '.join(held)}. Are they open in another program, for "
+    in_use = tables_in_use(steps, wd)
+    if in_use:
+        print(f"lmproc: {len(in_use)} table(s) in {wd} that this run writes cannot be replaced now: {', '.join(in_use)}. Are they open in another program, for "
               "example a spreadsheet program? Close them and start again. Nothing was run.", file=sys.stderr)
         return 2
     try:
