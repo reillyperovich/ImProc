@@ -419,7 +419,8 @@ text chunk is the ImProc record, one `iTXt` chunk added after writing, since 1.2
 ## 4. analyse
 
 On the valid rows (`emproc/sem/quality.py`): exact histogram (`analysis/<id>__hist.csv`); counts and
-fractions of pixels at the dtype maximum and at 0; noise sigma = 1.4826 · MAD(r) / 6 with r the
+fractions of pixels at the dtype maximum and at 0, and since 1.5 at the values where the picture is clipped (many microscopes clip white at
+254, not 255: `white_level`, `white_fraction`, `black_level`, `black_fraction`); noise sigma = 1.4826 · MAD(r) / 6 with r the
 residual of the kernel [[1,−2,1],[−2,4,−2],[1,−2,1]], over 3 × 3 windows touching no clipped pixel
 (white-noise assumption; scan-correlated noise is underestimated); variance of the 4-neighbour
 Laplacian and that divided by the region variance; stripe index = share of the row-mean power

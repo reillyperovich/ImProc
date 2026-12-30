@@ -211,7 +211,7 @@ def run(cfg) -> int:
                          dragonfly_source=f"XML attribute TotalLabelSize ({tag} session)", agree=int((e - b + 1).sum()) == total_xml, note=""))
         stored = caifz.stored_label_volumes(session, records, o)
         if stored is not None:                            # an independent measurement of the same labels (since 1.5)
-            verdict, equal, n, factor = caifz.compare_label_volumes(stored, np.bincount(lab.astype(np.int64), weights=e - b + 1), o["geom"]["spacing_nm"])
+            verdict, equal, n, factor = caifz.compare_label_volumes(stored, caifz.voxels_per_label(lab, e - b + 1, stored), o["geom"]["spacing_nm"])
             comp.append(dict(quantity=f"labels of multi-ROI '{o['title']}' with the volume that the session stores", this_code=equal, dragonfly=n,
                              dragonfly_source=f"LabelScalars, volume ({tag} session)", agree={"equal": True, "scaled": False}.get(verdict, "CHANGED"),
                              note={"equal": "", "scaled": f"the stored volumes are {factor:.6g} times these: the voxel size was another one when "
@@ -219,17 +219,21 @@ def run(cfg) -> int:
                                  verdict, "the labels were changed after they had been measured, or they are read wrongly")))
             if verdict != "equal":
                 print(f"WARNING: {comp[-1]['quantity']}: {equal} of {n}; {comp[-1]['note']}")
-        volume = caifz.runs_to_volume(b, e, lab, (nz, ny, nx))
+        # The image holds the place 1, 2, 3 ... of each label among those that occur: a label number can be as large as 2147483647, and the
+        # search for the boxes needs memory for every number up to the largest one.
+        numbers, place = np.unique(lab, return_inverse=True)
+        volume = caifz.runs_to_volume(b, e, place + 1, (nz, ny, nx))
+        place_of = {int(v): i for i, v in enumerate(numbers, start=1)}
         # Every label that is in the image, also one without a stored name (up to 1.4.0 such a label was in no table).
-        found = {int(v) for v in np.unique(lab)}
+        found = set(place_of)
         if found - set(names):
             nameless = sorted(found - set(names))
             print(f"WARNING: label(s) {nameless if len(nameless) <= 20 else f'{str(nameless[:20])[:-1]} and {len(nameless) - 20} more]'} have no name in the session: their class_name is empty")
         boxes = label_boxes(volume)
         for k in sorted(found | set(names)):
             t0 = time.time()
-            box = boxes.get(k, (slice(0, 0),))                    # a name without voxels: nothing to measure
-            got = measure(volume[box] == k, spacing_um, max_objects,
+            box = boxes.get(place_of.get(k), (slice(0, 0),))      # a name without voxels: nothing to measure
+            got = measure(volume[box] == place_of.get(k, -1), spacing_um, max_objects,
                           dict(source=f"multi-ROI: {o['title']}", class_name=names.get(k, ""), label=k, **size_cells(o)), first_slice=box[0].start)
             rows += got
             print(f"  label {k} {names.get(k, '')!r}: {got[0]['voxels']} voxels, {got[0]['volume_um3']:.4f} um3, "

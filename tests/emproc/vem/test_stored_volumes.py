@@ -120,7 +120,7 @@ class StoredVolumes(Case):
 class ManyLabels(Case):
     def test_labels_above_32767_are_exported_and_measured(self):
         """Known issue 373. The label numbers of an image of many small objects pass 32767, the limit up to 1.4.2, and 65535."""
-        for top, dtype in ((32767, np.uint16), (32768, np.uint16), (65535, np.uint16), (65536, np.uint32), (90000, np.uint32)):
+        for top, dtype in ((32767, np.uint16), (32768, np.uint16), (65535, np.uint16), (65536, np.uint32), (90000, np.uint32), (2147483647, np.uint32)):
             with self.subTest(top=top):
                 a = label_image().astype(np.uint32)
                 a[a == 3], a[5, 11, 9] = top, top - 1               # at the last voxel, too
@@ -163,6 +163,17 @@ class RegionsOnly(Case):
 
 
 class LabelBoxes(unittest.TestCase):
+    def test_a_large_label_number_needs_no_table_of_its_size(self):
+        """Volumes that the session stores are compared with the same result, whether the numbers above the stored ones have gaps or not."""
+        stored = np.array([0, 3.0, 0, 5.0]) * 1e-27
+        for labels, lengths in (([1, 3, 1], [2, 5, 1]), ([3, 2147483647, 1, 900, 900], [5, 4, 3, 1, 1]), ([], [])):
+            labels, lengths = np.array(labels, dtype=np.uint32), np.array(lengths, dtype=np.int64)
+            voxels = caifz.voxels_per_label(labels, lengths, stored)
+            self.assertLessEqual(len(voxels), len(stored) + 2)
+            verdict, equal, n, _factor = caifz.compare_label_volumes(stored, voxels, (1, 1, 1))
+            self.assertEqual((equal, n), (2 if len(labels) else 0, 2 + len(set(labels.tolist()) - {1, 3})))
+            self.assertEqual(verdict, "equal" if len(labels) == 3 else "changed")
+
     def test_a_label_measured_in_its_box_gives_the_rows_of_the_whole_image(self):
         """morpho looks for all boxes in one pass since 1.5, in place of the whole image once per label."""
         volume = np.zeros((9, 20, 30), dtype=np.uint16)

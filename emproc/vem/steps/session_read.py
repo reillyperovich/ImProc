@@ -350,6 +350,9 @@ def run(cfg) -> int:
     for note in caifz.unequal_sizes(objs):
         print(f"WARNING: {note}")
         check("objects of one grid have one voxel size", "not applicable", "different sizes", "n/a", True, note)
+    for note in caifz.intensity_scales(objs):            # since 1.5
+        print(f"WARNING: {note}")
+        check("images without an intensity scale of their own", "not applicable", "slope or offset", "n/a", True, note)
     # An object whose voxel grid cannot be used is left out, and a failed check unless it is a hidden undo buffer; the others
     # are read (since 1.4.1).
     bad = [caifz.geometry_error(o) for o in objs if caifz.geometry_error(o) and not caifz.is_undo_buffer(o)]
@@ -429,7 +432,7 @@ def run(cfg) -> int:
                     rows.append(dict(base, label=None, name="(empty)", runs=0, voxels=0, z_first=None, z_last=None))
                 stored = caifz.stored_label_volumes(session, records, o) if b.size and not caifz.is_undo_buffer(o) else None
                 if stored is not None:
-                    measured.append((o["title"], *caifz.compare_label_volumes(stored, np.bincount(lab.astype(np.int64), weights=ln),
+                    measured.append((o["title"], *caifz.compare_label_volumes(stored, caifz.voxels_per_label(lab, ln, stored),
                                                                               o["geom"]["spacing_nm"])))
                 for v in np.unique(lab):
                     m = lab == v

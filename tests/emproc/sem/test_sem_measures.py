@@ -221,6 +221,31 @@ class TestQuality(unittest.TestCase):
         g = np.full((20, 30), 65535, np.uint16)
         self.assertEqual(quality.measures(g)["saturated_fraction"], 1.0)
 
+    def test_clipping_at_another_value_than_255(self):
+        """Known issue 378: Zeiss clips white at 254 and draws its lines and text with 255. The fraction of saturated pixels was then nearly 0,
+        and the equal pixels of the clipped areas made the noise value too low."""
+        ramp = np.linspace(60, 300, 1024)[None, :] + np.random.default_rng(1).normal(0, 8, (700, 1024))
+        for low, high in ((0, 255), (0, 254), (70, 254)):
+            with self.subTest(low=low, high=high):
+                f = np.clip(np.rint(ramp), low, high).astype(np.uint8)
+                f[5:9, 100:200] = 255                                       # a line of the scale bar
+                m = quality.measures(f)
+                self.assertEqual((m["white_level"], m["black_level"]), (high, low or None))
+                self.assertEqual(m["white_count"], int(np.count_nonzero(f >= high)))
+                self.assertEqual(m["black_count"], int(np.count_nonzero(f <= low)) if low else 0)
+                self.assertGreater(m["white_fraction"], 0.15)
+                self.assertLess(abs(m["noise_sigma"] - 8) / 8, 0.05)
+        sixteen = quality.measures(np.clip(np.rint(ramp * 16), 0, 4095).astype(np.uint16))      # 12 bits of a camera in 16
+        self.assertEqual((sixteen["white_level"], sixteen["saturated_count"]), (4095, 0))
+
+    def test_no_clipping_level_without_clipped_pixels(self):
+        noise = np.random.default_rng(2).normal(120, 12, (500, 600))
+        for f in (np.rint(noise).astype(np.uint8), np.rint(noise * 200).astype(np.uint16), np.full((40, 50), 254, np.uint8),
+                  np.repeat(np.arange(256, dtype=np.uint8), 100).reshape(160, 160)):
+            m = quality.measures(f)
+            self.assertEqual((m["white_level"], m["white_count"], m["black_level"], m["black_count"]), (None, 0, None, 0))
+        self.assertEqual(quality.clipping_levels(noise), (None, None))
+
     def test_stripe_index_monotonic(self):
         vals = [quality.stripe(synth.striped(a))["stripe_index"] for a in (0.0, 1.0, 2.0, 4.0, 8.0)]
         self.assertTrue(all(b > a for a, b in zip(vals, vals[1:])), vals)
