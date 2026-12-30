@@ -121,7 +121,7 @@ capture the threshold. Flagged statistics are reported, not hidden. An image of 
 first time point, against z = plane index × `PhysicalSizeZ`. Time series: mean over all planes of each time point
 against the OME `Plane DeltaT` of its first plane (the one that was recorded first), or, in a file without `DeltaT`, against time
 point index × `TimeIncrement` (the label of the axis says which); bleaching ratio = last mean / first mean, raw and
-background-subtracted. The times of an `.oir` are those that the microscope wrote into the frames (since 1.4.1).
+background-subtracted. The times of an `.oir` are those that the microscope wrote into the frames (since 1.4.1). Up to 1.4.1 a `.vsi` has no times ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), 106).
 Bio-Formats counts the phases of a `.czi` (axis H, for example of structured illumination) as time points; such an image
 has no T profile and no bleaching ratio (since 1.4.1).
 

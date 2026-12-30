@@ -63,6 +63,10 @@ def main(argv=None):
     repo, data, demo, out = (Path(x).resolve() for x in (a.repo, a.data, a.demo, a.out))
     if out == repo or repo in out.parents:
         raise SystemExit("refused: --out must be outside the clone")
+    bfconvert = shutil.which("bfconvert")
+    if not bfconvert:                                    # before part 1, whose times would be lost
+        raise SystemExit("refused: no bfconvert on the PATH. Part 2 needs the command-line tools of Bio-Formats (conda package "
+                         "bftools), which the environment of ImProc has up to 1.4.0")
     sys.path.insert(0, str(repo))
     import tifffile
     from lmproc import channels as ch
@@ -93,7 +97,6 @@ def main(argv=None):
             shutil.rmtree(base)
         srcp.unlink()
     # ---- the public Leica series with bfconvert (no read-back), planes compared with the hashes LmProc recorded
-    bfconvert = shutil.which("bfconvert")
     for cj in sorted((demo / "lm/run1/out").glob("*/meta/*.conversion.json")):
         d = json.loads(cj.read_text(encoding="utf-8"))
         dst = out / "bfconvert" / (cj.name[:-len(".conversion.json")] + ".ome.tif")

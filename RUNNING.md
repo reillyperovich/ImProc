@@ -79,8 +79,10 @@ Reads Evident cellSens `.vsi`/`.ets`, Leica LAS X `.lif`, `.oif`/`.oib`, `.oir`,
 
 ```bat
 :: 1. once per machine: environment and tests (the Bio-Formats tests use the Java of the environment)
+::    (the third line fetches Bio-Formats once and checks it: docs/INSTALL.md, "Bio-Formats: one command")
 conda env create -f environment-lmproc.yml
 conda activate lmproc
+python -m lmproc.tools.get_bioformats
 python -m unittest discover -s tests/lmproc
 
 :: 2. configure: copy config/lmproc/pipeline.example.yaml outside the repository; fill in
@@ -179,8 +181,8 @@ python -m unittest discover -s tests/tools -t .
 ```
 
 The `tests` workflow (`.github/workflows/tests.yml`) runs these in each arm's pinned environment on Windows, Linux and macOS for every
-pull request. It reports the number of tests run as an annotation and fails if none ran, because the pinned Python
-3.11 reports success when it finds no test.
+pull request. It reports the number of tests run as an annotation and fails if none ran, whatever exit
+code Python gives.
 
 Maintainers also run the private-reference check, `python tools/check_private_refs.py --denylist <file kept outside
 this repository>`, before merging. Its term list is private, so it is not part of the public workflow and contributors

@@ -34,6 +34,12 @@ from test_czi_names import picture, write_czi                                   
 from test_lsm_pixel_size import settings, write_lsm                                # noqa: E402
 
 
+def given_by(release_8, release_9):
+    """What the Bio-Formats of these tests gives as the exposure time of a .czi that is stated in milliseconds: 8.0.0 gives the number as seconds, 9.0.0 the right unit.
+    What ImProc writes is the same with both, because it takes the time from another place of the file."""
+    return release_8 if bf.bf_version()["bioformats"].startswith("8.") else release_9
+
+
 class Interval(unittest.TestCase):
     def test_equal_intervals(self):
         self.assertEqual(interval([0.0, 0.13024, 0.26048, 0.39072])[0], 0.13024)
@@ -136,10 +142,11 @@ class Lsm(unittest.TestCase):
 START, GUID = dt.datetime(2030, 1, 1, 12, 0, 0, 211000, dt.timezone(dt.timedelta(hours=8))), "00000001-0000-4000-8000-000000000000"
 
 
-def write_oir(path, times, scan=2000.0, z=1, dates=None, given=None, whole=None):
+def write_oir(path, times, scan=2000.0, z=1, dates=None, given=None, whole=None, step=0):
     """A time series of 24 x 20 pixels as small as Bio-Formats accepts it. times: when each time point began, in ms (None: the frame does not say
     it); each Z plane begins 0.5 s after the one before. scan: the time of one scan that the settings state (ms). dates: the times that the
     dates of the frames give; given: the numbers of the time points that have frames (all).
+    step: the time between two time points that was set (s; 0: none), which Bio-Formats 9.0.0 takes in place of the time of one scan.
     whole: how many time points the image has (all); of the others half of each plane is there, as when the recording was stopped."""
     def text(xml, kind):
         xml = ('<?xml version="1.0" encoding="ASCII"?>\n' + xml).encode("ascii")
@@ -156,7 +163,7 @@ def write_oir(path, times, scan=2000.0, z=1, dates=None, given=None, whole=None)
                     + "</lsmframe:frameProperties>", 1)
     axes = "".join(f'<commonparam:axis enable="true" paramEnable="true"><commonparam:axis>{a}</commonparam:axis><commonparam:maxSize>{n}'
                    "</commonparam:maxSize><commonparam:startPosition>0</commonparam:startPosition><commonparam:endPosition>1</commonparam:endPosition>"
-                   "<commonparam:step>1</commonparam:step></commonparam:axis>" for a, n in (("ZSTACK", z), ("TIMELAPSE", whole or len(times))))
+                   f"<commonparam:step>{step}</commonparam:step></commonparam:axis>" for a, n in (("ZSTACK", z), ("TIMELAPSE", whole or len(times))))
     parts = []
     for t, at in enumerate(times):
         for k in range(z):
@@ -330,6 +337,11 @@ class Oir(Conversions):
         self.assertEqual(got[0], {(0, 0): 0.0, (0, 1): 10.0, (0, 2): 20.0})
         self.assertEqual(got[1], {"Plane.DeltaT(corrected)": "0, 2, 4 s -> 0, 10, 20 s: the time that the microscope wrote into the first "
                                                                "frame of each time point"})
+        if given_by(False, True):                                               # 9.0.0 knows the time that was set, and not the one that it took
+            got = self.read([0.0, 10000.0, 20800.0], step=10)
+            self.assertEqual(got[0], {(0, 0): 0.0, (0, 1): 10.0, (0, 2): 20.8})
+            self.assertTrue(got[1]["Plane.DeltaT(corrected)"].startswith("0, 10, 20 s -> 0, 10, 20.8 s: "), got[1])
+            self.assertEqual(self.read([0.0, 10000.0, 20000.0], step=10), ({(0, t): 10.0 * t for t in range(3)}, {}))
         got = self.read([500.0, 30500.0], z=3)                                  # from the first time point; all planes of a stack have one time
         self.assertEqual(got[0], {(z, t): 30.0 * t for z in range(3) for t in range(2)})
 
@@ -417,28 +429,28 @@ class Czi(Conversions):
 
     def test_the_time_that_the_file_records_for_the_channel(self):
         why = ": the exposure time that the file records for this channel"
-        self.assertEqual(self.read([100], [100]), ({(0, 0): 0.1}, {"Plane.ExposureTime[C0](corrected)": "100 s -> 0.1 s" + why}))
+        self.assertEqual(self.read([100], [100]), ({(0, 0): 0.1}, given_by({"Plane.ExposureTime[C0](corrected)": "100 s -> 0.1 s" + why}, {})))
         got = self.read([320, 15, 40, 7], [40, 50, 40], planes=(3, 2))          # the settings begin with a track that was switched off
         self.assertEqual(got[0], {(c, t): v for c, v in enumerate((0.04, 0.05, 0.04)) for t in (0, 1)})
         self.assertEqual(got[1], {f"Plane.ExposureTime[C{c}](corrected)": v + why for c, v in
-                                  enumerate(("320 s -> 0.04 s", "15 s -> 0.05 s", "40 s -> 0.04 s"))})
+                                  enumerate(given_by(("320 s -> 0.04 s", "15 s -> 0.05 s", "40 s -> 0.04 s"), ("0.32 s -> 0.04 s", "0.015 s -> 0.05 s")))})
         self.assertEqual(self.read([None, None], [15, 20], own={(1, 0): 20})[0], {(0, 0): None, (1, 0): 0.02})      # in the metadata of the tile
 
     def test_no_time_where_the_file_does_not_prove_it(self):
         for args, kw, right, c, why in (
-                (([100, 50], [100, None]), {}, {(0, 0): 0.1, (1, 0): None}, 1, "50 s: the file records no exposure time for this channel"),
-                (([100, 50], [100, 0]), {}, {(0, 0): 0.1, (1, 0): None}, 1, "50 s: the file records no exposure time for this channel"),
+                (([100, 50], [100, None]), {}, {(0, 0): 0.1, (1, 0): None}, 1, given_by("50", "0.05") + " s: the file records no exposure time for this channel"),
+                (([100, 50], [100, 0]), {}, {(0, 0): 0.1, (1, 0): None}, 1, given_by("50", "0.05") + " s: the file records no exposure time for this channel"),
                 (([100, 50], [100, 50, 50]), dict(planes=(2, 1)), {(0, 0): None, (1, 0): None}, 1,
-                 "50 s: the file records exposure times of 3 channels, and the image has 2"),
+                 given_by("50", "0.05") + " s: the file records exposure times of 3 channels, and the image has 2"),
                 (([100], [100]), dict(planes=(1, 2), own={(0, 1): 30}), {(0, 0): None, (0, 1): None}, 0,
-                 "30, 100 s: the planes of the channel have different exposure times")):
+                 given_by("30, 100", "0.1, 30") + " s: the planes of the channel have different exposure times")):
             with self.subTest(why):
                 got = self.read(*args, **kw)
                 self.assertEqual((got[0], got[1][f"Plane.ExposureTime[C{c}](removed)"]), (right, why))
 
     def test_nothing_to_correct(self):
         self.assertEqual(self.read([None], [100]), ({(0, 0): None}, {}))        # Bio-Formats gives no time: none is added
-        self.assertEqual(self.read([0.1], [100]), ({(0, 0): 0.1}, {}))          # as a release of Bio-Formats that gives seconds
+        self.assertEqual(self.read([given_by(0.1, 100)], [100]), ({(0, 0): 0.1}, {}))          # as a release of Bio-Formats that gives seconds
 
     def test_the_file_cannot_be_read(self):
         path = self.write("a", [100, 50], [100, None])
@@ -452,14 +464,15 @@ class Czi(Conversions):
             self.assertRaisesRegex(ValueError, why, czi_exposures, path)
         with bf.Source(path) as src:                                             # the last one
             self.assertEqual(src.times_corrected[0]["Plane.ExposureTime[C0](removed)"],
-                             "100 s: the exposure times in the file cannot be read (could not convert string to float: 'a while.')")
+                             given_by("100", "0.1") + " s: the exposure times in the file cannot be read (could not convert string to float: 'a while.')")
 
     def test_images_of_an_earlier_version(self):
         self.write("camera", [320, 15, 40], [40, 50])
         self.write("points", [None], [None])
-        self.earlier_version("ExposureTime", "correct_czi", dict(points=[], camera=[320.0, 15.0]), dict(camera=[0.04, 0.05]),
+        wrong = given_by([320.0, 15.0], [0.32, 0.015])
+        self.earlier_version("ExposureTime", "correct_czi", dict(points=[], camera=wrong), dict(camera=[0.04, 0.05]),
                              "exposure times in 1 .czi image(s) of an earlier version", "tables of analyse: NODATE_Xx_camera/camera. Run --steps catalog,convert",
-                             camera="ExposureTime (s) of plane Z 0, C 0, T 0: source 0.04 file 320.0")
+                             camera="ExposureTime (s) of plane Z 0, C 0, T 0: source 0.04 file " + str(wrong[0]))
 
     def timed(self, name, times, axis="T", start="2030-01-01T12:00:00Z"):
         """A .czi of two channels. times: the text for the time in the blocks of each time point, or phase; None: there is none"""
@@ -505,8 +518,9 @@ class Czi(Conversions):
                 return src.series_info(0)["size_t"], [seconds(src.meta.getPlaneDeltaT(0, p)) for p in range(src.meta.getPlaneCount(0))]
         start = "<AcquisitionDateAndTime>2030-01-01T12:00:00Z</AcquisitionDateAndTime>"
         self.assertEqual(read([(1, dict(T=0)), (2, dict(T=1))], "<SizeT>2</SizeT><SizeH>4</SizeH>" + start), (2, [None, None]))       # a calculated image
-        self.assertEqual(read([(3, dict(H=2, T=0)), (4, dict(H=2, T=1))], "<SizeT>2</SizeT>" + start)[0], 6)
-        self.assertEqual(phases(read_heads(os.path.join(self.source, "a.czi")), 6), 3)
+        self.assertEqual(read([(3, dict(H=2, T=0)), (4, dict(H=2, T=1))], "<SizeT>2</SizeT>" + start), given_by((6, [None] * 4 + [5.0] * 2), (2, [None] * 2)))        # 9.0.0 counts from the lowest phase: it is one, and one time is none
+        head = read_heads(os.path.join(self.source, "a.czi"))
+        self.assertEqual([phases(head, points) for points in (6, 2)], [3, 1])
         read([(5, dict(H=0))], "<SizeH>2</SizeH>" + start)
         self.assertEqual(read([(6, dict(H=1))], "<SizeH>2</SizeH>" + start, "a (1).czi", part=1), (2, [5.0, 5.0]))
         os.remove(os.path.join(self.source, "a (1).czi"))
@@ -551,9 +565,9 @@ class Czi(Conversions):
 
     def test_a_copy_that_is_gone(self):
         """Bio-Formats read an exact copy beside the file, too: it is not needed for the times."""
-        shutil.copy(self.write("a", [100], [100]), os.path.join(self.source, "a (1).czi"))
+        shutil.copy(self.write("a", given_by([100], [320]), [100]), os.path.join(self.source, "a (1).czi"))
         with mock.patch("lmproc.plane_times.correct_czi", return_value={}):
-            self.assertEqual(self.run_all("ExposureTime")[1], {"a": [100.0]})
+            self.assertEqual(self.run_all("ExposureTime")[1], {"a": given_by([100.0], [0.32])})
         os.remove(os.path.join(self.source, "a (1).czi"))
         self.assertIn("in 1 .czi image(s) of an earlier version", self.run_all("ExposureTime")[2])
 
