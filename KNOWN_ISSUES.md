@@ -1076,6 +1076,12 @@ given.
 - One case more was made for a test and is not known from a real file: an image with the same bytes in another arrangement (width and height) keeps its earlier picture. Delete the folder `averages/_thumbs/` before the steps then.
 - Up to 1.4.2: after images were converted again, run all steps of `lmproc.qc` in their order.
 
+#### 358. LmProc: a missing middle file of a divided `.czi` recording was not refused from its first file
+
+- When a file between the others was missing, the later files were refused as incomplete, and so was the first file when its metadata state how many time points, positions or tiles the recording has. When they do not state it, the first file looked whole: its image was made without the missing part. The status was `ok`, at most with a `WARNING`.
+- Corrected: the first file is refused, too, when a file beside it says that it is a later part of the same recording and a part between them is not there. When only the last files are missing and no number states it, nothing shows it, as before.
+- Up to 1.4.2: when `run.log` refuses one file of a divided recording as incomplete, do not use the images of its other files.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

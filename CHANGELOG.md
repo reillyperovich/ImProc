@@ -134,6 +134,7 @@ to 64, and from 170.
 - **LmProc `analyse`: a PTU export that came or was replaced after the analysis was not noticed** (known issue 357, UPGRADING entry 241).
 - **`lmproc.qc flim-flags`: the spread of the phasor could be that of earlier maps in the `.lif`** (known issue 119, UPGRADING entry 239).
 - **`lmproc.qc avg-build` and `avg-summary` refuse when a thumbnail or a measurement is of an earlier image** (known issue 121, UPGRADING entry 240). They wrote a document that mixed the two, with the status `ok`.
+- **LmProc `convert`: a divided `.czi` recording without one of its middle files is refused from its first file too** (known issue 358, UPGRADING entry 242).
 
 ## 1.4.2 - unreleased
 

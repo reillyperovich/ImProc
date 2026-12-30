@@ -635,6 +635,21 @@ class Names(unittest.TestCase):
         self.copy(parts[0], "Exp (1).czi")                                                # and no exact copy
         self.assertEqual(part_not_read(parts[0], parts[:1]), "")
 
+    def test_a_missing_file_of_which_the_first_one_says_nothing(self):
+        """Known issue 358: a first file whose metadata state no number of time points looked whole, whatever the files beside it said."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        for t in (0, 1, 2, 3):
+            write_czi(os.path.join(d, f"Exp ({t}).czi" if t else "Exp.czi"), [(picture(t), {"T": t})], part=t, recording=b"\1\2")
+        write_czi(os.path.join(d, "Alone.czi"), [(picture(9), {})])
+        write_czi(os.path.join(d, "Alone (2).czi"), [(picture(8), {})], part=2, recording=b"\7")        # of another recording
+        first = os.path.join(d, "Exp.czi")
+        for p in (first, os.path.join(d, "Alone.czi")):
+            self.assertEqual(missing_parts(p), ("", ""))
+        os.remove(os.path.join(d, "Exp (2).czi"))
+        self.assertEqual(missing_parts(first)[0], "the recording was divided into several files, and 1 of them is not there: Exp (2).czi")
+        self.assertEqual(missing_parts(os.path.join(d, "Alone.czi")), ("", ""))
+
     def test_a_later_file_with_two_spaces_before_its_number(self):
         """Known issue 351: Bio-Formats reads "Exp.czi" without "Exp  (1).czi". The image was "ok" with one of three time points."""
         parts = [self.put(n, [(picture(k), {"T": k})], part=k) for k, n in enumerate(("Exp.czi", "Exp  (1).czi", "Exp  (2).czi"))]
