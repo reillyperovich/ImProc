@@ -68,7 +68,7 @@ SLAB = 32                  # slices per piece of the marching-cubes surface (mem
 
 
 def _digits(value):
-    """Nine digits that count, whatever the size: with three decimals the surface of a 40 nm vesicle, 0.00565 um2, was written as 0.006."""
+    """Nine digits that count, whatever the size: with three decimals the surface of a 42 nm vesicle, 0.00554 um2, was written as 0.006."""
     return value if value is None or not np.isfinite(value) else float(f"{value:.9g}")
 
 
