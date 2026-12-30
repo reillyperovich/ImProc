@@ -131,6 +131,7 @@ to 64, and from 170.
 - **LmProc `convert`: a good colour snapshot in a `.lif` was refused when its width leaves 3 after a division by 4** (known issue 355, UPGRADING entry 236).
 - **LmProc `qa_full_run` and `analyse` did not notice that a table beside a figure, the saved metadata, a combined PDF or a source file was gone, empty or cut short** (known issue 333, UPGRADING entry 237).
 - **LmProc `catalog`: one file name that is not UTF-8 text ended the whole step** (known issue 356, UPGRADING entry 238). The file is named, and the others are converted.
+- **LmProc `analyse`: a PTU export that came or was replaced after the analysis was not noticed** (known issue 357, UPGRADING entry 241).
 
 ## 1.4.2 - unreleased
 

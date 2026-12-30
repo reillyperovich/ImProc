@@ -1198,7 +1198,8 @@ def bins_that_grow(row: dict, acfg: dict, record: dict) -> bool:
 
 
 def drawn_otherwise(row: dict, acfg: dict, record: dict) -> str:
-    """Why a figure of this record is wrong or shows another display range than the PNGs (known issue 185), in words; else ""."""
+    """Why a figure of this record is wrong, shows another display range than the PNGs (known issue 185), or lifetimes of another PTU export, in
+    words; else ""."""
     out = []
     if any("__t_profile." in f for f in listed_outputs(record) or []):
         entry = _f(row.get("lif_entry"))
@@ -1218,7 +1219,29 @@ def drawn_otherwise(row: dict, acfg: dict, record: dict) -> str:
         out.append("the histogram of its 32-bit whole numbers has bins that are not whole numbers wide")
     if panels := panels_of_another_range(row, acfg, record):
         out.append(panels)
+    if export := another_export(row, acfg, record):
+        out.append(export)
     return "; ".join(out)
+
+
+def another_export(row: dict, acfg: dict, record: dict) -> str:
+    """Whether a PTU export was put into its folder or replaced after the lifetimes of this record were fitted (known issue 357), in words; else "".
+    An export that is gone changes nothing (fitted_from_an_export), and an analysis of an earlier version does not say which one was there."""
+    from . import flim
+    for f in listed_outputs(record) or []:
+        if not f.endswith("__flim_summary.json"):
+            continue
+        summary = side_file(analysis_dir(row, acfg), f)
+        if flim.EXPORT_USED not in summary:
+            continue
+        was = summary[flim.EXPORT_USED]
+        try:
+            now = flim.export_there(str(row["path"]), str(summary["image_path"]), flim.settings(acfg.get("flim") or {}), was)
+        except (OSError, KeyError):                   # it cannot be read at this moment
+            continue
+        if now and now["sha256"] != (was or {}).get("sha256"):
+            return f"the PTU export {now['name']} was " + ("replaced" if was else "put into its folder") + " after its lifetimes were fitted"
+    return ""
 
 
 def scale_bar_of(folder: str, figure: str):
@@ -1318,7 +1341,7 @@ def why_again(row: dict, acfg: dict) -> str:
             STATUS_OF_AN_EARLIER_READING: why_an_earlier_reading(record),
             STATUS_IN_FALSE_COLOURS: "version 1.4.0 or earlier drew its image panel, which has no scale bar, in false colours and not in "
                                      "grey (known issue 139)",
-            STATUS_DRAWN_OTHERWISE: f"{detail} (known issue 185 or 242, or a setting of render was changed)",
+            STATUS_DRAWN_OTHERWISE: f"{detail} (known issue 185, 242 or 357, or a setting of render was changed)",
             STATUS_FILES_MISSING: f"files that its record lists are gone: {detail}",
             STATUS_UNREADABLE: "its record cannot be read",
             "ok": "its OME-TIFF is not the file that was analysed"}.get(status, f"its last analysis has the status {status}")

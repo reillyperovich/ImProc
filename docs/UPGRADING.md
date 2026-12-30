@@ -58,6 +58,7 @@ converted again.
 | 236 | LmProc `convert` | [Colour snapshots of some widths are not refused any more](#236-colour-snapshots-of-some-widths-are-not-refused-any-more) | 1 → 0 for such a file |  | an image that was missing |
 | 237 | LmProc `analyse`, `qa_full_run` | [Files that are gone are named by the check after a run](#237-files-that-are-gone-are-named-by-the-check-after-a-run) | 0 → 1 for `qa_full_run` when a file is gone, or a source file was cut short |  | `files_beside` in `<base>__analysis.json`; new keys in `qa_summary.json` |
 | 238 | LmProc `catalog` | [File names that are not UTF-8 text](#238-file-names-that-are-not-utf-8-text) | stays 1, but the other images are converted |  | rows in `access_denied.csv` and `excluded_paths.csv` |
+| 241 | LmProc `analyse` | [A new PTU export is noticed](#241-a-new-ptu-export-is-noticed) | unchanged |  | new lifetimes for an image whose export changed; `ptu_export` in `<base>__flim_summary.json` |
 
 ### 58. Python 3.12
 
@@ -427,6 +428,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `denied: .../Gr\xf6sse.czi  [its name is not UTF-8 text, so no table can hold it: rename it, and run catalog again]`. The line on what could not be read says `folder(s) or file(s)` now.
 
 **What to do.** Rename the file or the folder, and run `catalog` again.
+
+### 241. A new PTU export is noticed
+
+**What changed.** An image is analysed again when its PTU export was put into its folder, or replaced, after the lifetimes were fitted (known issue 357).
+
+**What you see.** `the PTU export <name> was replaced after its lifetimes were fitted ...: analysed again` in `run.log`. The first run after the update sees no change for the images that an earlier version analysed.
+
+**What to do.** When an export was changed before the update, run `--steps analyse --force` with `--match` for its image.
 
 # From 1.4.1 to 1.4.2
 

@@ -491,8 +491,8 @@ Also in 1.3.1 and earlier.
 - What happens: `analyse` compares its figures with the image and its conversion, not with the settings. After a change of the
   background, of the percentiles or of the FLIM fit, new images have the new setting, and the others keep the earlier one. In the same way, the label
   in the annotation of an OME-TIFF (`construct_annotation`) stays that of the conversion after a change under `constructs`; the tables
-  of `report`, the PNGs and the cover of a combined PDF have the new one. A PTU export that is put into its folder, or replaced, after the
-  analysis is not noticed either: the lifetimes of the stored decay, or of the earlier export, stay.
+  of `report`, the PNGs and the cover of a combined PDF have the new one. For a PTU export that came or was
+  replaced later, see 357.
 - Changed in 1.4.1: changed percentiles or display groups under `render:` make the figures again, without `--force`.
 - What the user sees: since 1.4.1, one `WARNING analyse` in `run.log` names the images and the settings under `analysis:` and `render:` that differ; for the other cases above, nothing. The status stays `ok` and the exit code 0. Each `<figure>.json` states the settings that it was made with
   (`analysis_config`; for the FLIM figures `flim_config`), and `<base>__intensity_stats.csv` states the background (column
@@ -1083,6 +1083,13 @@ given.
 - On Linux, an archive that was packed on an old Windows system can give file names whose letters with accents are no UTF-8 text. One such name, also that of a file that is no image, ended `catalog` with a `UnicodeEncodeError` that named no file, and no image was converted.
 - Corrected: an image file or a folder with such a name is left out and named, with `\xf6` in place of the letter, in `run.log` and `access_denied.csv` (exit code 1). Any other file with such a name is listed in `excluded_paths.csv`. All other images are converted.
 - Up to 1.4.2: rename the file (`convmv` does it for a whole folder), or name its folder in `exclude_paths`.
+
+#### 357. LmProc `analyse`, FLIM: a PTU export that came or was replaced after the analysis was not noticed
+
+- With `analysis.flim.ptu.search_dirs`, the lifetimes of a Leica FLIM image can be fitted from the photons of a PTU export. When the export was put into its folder, or replaced, after the first `analyse`, the image was `already analysed`. The lifetimes of the decay that LAS X stored, or of the earlier export, stayed, with exit code 0 and no word.
+- Corrected: `<base>__flim_summary.json` holds the name, the size and the SHA-256 of the export. With another one, the image is analysed again.
+- An export that is gone changes nothing, as before.
+- Up to 1.4.2, and for analyses made by these versions: run `--steps analyse --force --match` for the image after a change of its export.
 
 ## Closed in this release
 

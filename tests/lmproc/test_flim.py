@@ -656,8 +656,9 @@ class TestStoredDecays(unittest.TestCase):
             name = F.settings({})["ptu"]["name_pattern"].format(image_path_safe="scan_FLIM", lif_stem="a")
             with open(os.path.join(d, name), "wb") as fh:
                 fh.write(b"not a PTU file")
-            records, _ = self._run("ptu", d, search_dirs=[d])
+            records, summary = self._run("ptu", d, search_dirs=[d])
             self.assertFalse(os.path.exists(os.path.join(d, "a__flim_fits.csv")))
+            self.assertEqual((summary["ptu_export"]["name"], summary["ptu_export"]["bytes"]), (name, 14))      # so it is not tried again at every run
             self.assertIn("could not be used", [r for r in records if r.get("skipped")][0]["skipped"])
 
     def test_the_phasor_of_every_pixel_from_the_photons_of_an_export(self):

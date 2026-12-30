@@ -1743,6 +1743,21 @@ def find_ptu_export(lif_path, image_path, fc_all) -> str | None:
     return None
 
 
+EXPORT_USED = "ptu_export"       # key of <base>__flim_summary.json (since 1.5.0): export_there
+
+
+def export_there(lif_path, image_path, fc_all, known: dict | None = None) -> dict | None:
+    """What identifies the PTU export of this acquisition that is there now: name, bytes, mtime_ns and sha256; None when there is none, or
+    `fit.source` does not use one. known: what an earlier call gave; while bytes and mtime_ns are the same, the file is not read again."""
+    path = find_ptu_export(lif_path, image_path, fc_all) if fc_all["fit"]["source"] in ("auto", "ptu") else None
+    if path is None:
+        return None
+    from .dedupe import file_sha256
+    st = os.stat(path)
+    now = dict(name=os.path.basename(path), bytes=st.st_size, mtime_ns=st.st_mtime_ns)
+    return known if known and all(known.get(k) == v for k, v in now.items()) else dict(now, sha256=file_sha256(path))
+
+
 # ---------------------------------------------------------------------------
 # provenance, figure style, I/O
 # ---------------------------------------------------------------------------
@@ -2239,6 +2254,10 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
         ph_set = lasx_phasor_settings(fd)
         # raw per-pixel source (PTU export) if configured and present
         raw_src, raw_acc, raw_note = None, None, ""
+        try:
+            export = export_there(lif_path, image_path, fc)      # before it is read; also one that cannot be used
+        except OSError:
+            export = None                         # so the next run looks at it again
         if fc["fit"]["source"] in ("auto", "ptu"):
             pth = find_ptu_export(lif_path, image_path, fc)
             if pth:
@@ -2259,7 +2278,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
         summary = {"lif_path": lif_path, "image_path": image_path, "base": base, "calibration_um_per_px": cal,
                    "calibration_source": cal_src, "frequency_hz": freq_hz, "tcspc_resolution_s": flim.tcspc_resolution,
                    "raw_format": ra.get("Format"), "decay_source_note": raw_note, "detectors": dets,
-                   "detection_windows_nm": windows, "recorded_laser_lines": lasers, "lasx_phasor_settings": ph_set,
+                   EXPORT_USED: export, "detection_windows_nm": windows, "recorded_laser_lines": lasers, "lasx_phasor_settings": ph_set,
                    "channels": {}}
         fit_rows, lasx_rows, mapstat_rows, phasor_rows, curve_rows = [], [], [], [], []
         skip_recs = []          # channels without own fit/phasor, with the reason (-> analysis_skipped.csv)
