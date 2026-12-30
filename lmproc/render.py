@@ -608,7 +608,8 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
     pngs, skipped = [], []
     common = {"Source": row["path"], "Series": str(row["series"]), "OME-TIFF": row["out_tif"],
               "Software": f"lmproc {versions.get('lmproc')} (git {versions.get('git_commit')})",
-              "PixelSize_um": f"{px * binf:.6g}" if px else "unknown",
+              "PixelSize_um": f"{px * binf:.6g}" if px else "unknown",             # X; Y apart since known issue 298
+              "PixelSize_y_um": f"{py * binf:.6g}" if py else "unknown",
               "PixelSize_source": f"{px_src} ({px_src_txt})",
               "PixelSize_check": f"{size_check}: {size_note}",
               "Construct": _text_or_empty(row.get("construct")),

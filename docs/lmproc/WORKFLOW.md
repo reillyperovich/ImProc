@@ -911,7 +911,7 @@ PNG block-averaging factor (X because the bar is horizontal). A difference of X 
 `anisotropy_tolerance` (0.1 %) is recorded in `scale_bars.csv`. When they differ by more than 1 %, the bar holds along X only: its label then reads `5 µm (X)` where that fits, in PNGs and figures, `run.log` has a warning
 with the names, and both sizes are in `scale_bars.csv`. The value comes from the one function that also sets the value the read-backs compare
 (`lmproc.verify.pixel_sizes_written`, saved by `convert` in `proj.npz`); its source (`bioformats`, `bioformats_corrected` (a `.czi`, `.ims` or
-`.nd2`, since 1.4.1), `vendor`, `vendor_on_mismatch` or `none`; `not recorded` for a projection converted by 1.1.0 or earlier) is in the PNG text (`PixelSize_source`,
+`.nd2`, since 1.4.1), `vendor`, `vendor_on_mismatch` or `none`; `not recorded` for a projection converted by 1.1.0 or earlier) is in the PNG text (`PixelSize_source`, beside `PixelSize_um` for X and `PixelSize_y_um` for Y,
 `ScaleBar_calibration`) and in the column `physical_size_x_source` of `scale_bars.csv` and `scale_bar_missing.csv`. Since 1.4.1 the PNG text `PixelSize_check` and the column `pixel_size_x_check` say whether a second reading of the source file
 confirmed the value: `confirmed`, `NOT COMPARED`, `no pixel size`, `replaced`, `MISMATCH` or `not recorded`, in the PNG with the reason. Length: the value m × 10ⁿ µm (m in `allowed_mantissas`, default 1, 2, 5) closest to `target_fraction`
 (0.15) of the image width, at most `max_fraction` (0.30) of the width and at least `min_px` (8) pixels. Thickness

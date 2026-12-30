@@ -1009,6 +1009,12 @@ given.
 - Corrected: such a picture of one plane is read by the places of its rows, which its XML states, and compared. Shown with a public file (Zenodo 3896128): identical.
 - With 1.4.1: nothing. The images are converted, and the end of `convert` counts them as decoded by Bio-Formats alone.
 
+#### 298. LmProc `render`: the text in a PNG gave the pixel size in X only
+
+- `PixelSize_um` holds the size in X. For an image with another size in Y, the label of the scale bar and `run.log` said so, but a program that reads the text of the PNG did not see it.
+- Corrected: a second key, `PixelSize_y_um`. `PixelSize_um` is as it was.
+- With 1.4.1: take the size in Y from the OME-TIFF or from `catalog_series.csv`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

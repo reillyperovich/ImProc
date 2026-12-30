@@ -92,6 +92,7 @@ to 64, and from 170.
 - **LmProc `convert`: a crash of the JPEG XR library costs one file, not the run, with one job, too** (known issue 257; UPGRADING, entry 185). Tests: `tests/lmproc/test_convert_jobs.py`.
 - `crosscheck_lif` without Java or Bio-Formats says so in one line, with exit code 2 (known issue 296). Tests: `tests/lmproc/test_core_failure_reporting.py`.
 - **LmProc: colour snapshots in a `.lif` whose rows are filled up with bytes are compared by the second decoder** (known issue 297). Tests: `tests/lmproc/test_second_decoder.py`.
+- LmProc `render`: the text of a PNG holds the pixel size in Y, too (`PixelSize_y_um`; known issue 298). Tests: `tests/lmproc/test_readback_metadata.py`.
 
 ### Fixed
 - LmProc `analyse`, FLIM: the phasor of every pixel works with phasorpy 0.8 and later too (known issue 113), so the pip extra `flim` no
