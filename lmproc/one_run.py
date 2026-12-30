@@ -10,7 +10,8 @@ exit code 0.
     release(held)             end it: the lock file is deleted, and `_unfinished` when nothing else is in it
 
 The lock belongs to the operating system: it ends with the process, however that ends, so a run that was killed blocks nobody. Two runs with a work_dir and a
-config_dir of their own can write into one output_root at the same time.
+config_dir of their own can write into one output_root at the same time when no two of their files get the same output name: a run knows only the names of its
+own catalogue (known issue 462).
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """

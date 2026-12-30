@@ -1015,7 +1015,7 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 
 **What you see.** `another run is writing to work_dir ...` and exit code 2. Nothing was run.
 
-**What to do.** Start one run after the other. To use several computers or jobs at once, give each run a `work_dir` and a `config_dir` of its own; `output_root` can be the same. For several files at a time in one run there is `--jobs`.
+**What to do.** Start one run after the other. To use several computers or jobs at once, give each run a `work_dir` and a `config_dir` of its own. `output_root` can be the same only when no two files of the runs have the same session and name: one of the two images would replace the other (known issue 462). For several files at a time in one run there is `--jobs`.
 
 ### 302. A link that is not followed is named
 

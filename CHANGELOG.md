@@ -65,6 +65,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `convert`: a `.lif` image whose block of pixels is shorter than its sizes need is refused. Before, its rest held pixels of the next image and the second reader agreed (known issue 450). UPGRADING entry 316. Tests in `tests/lmproc/test_second_decoder.py`.
 - LmProc `catalog`: of two files with the same pixels and other channel names, dyes or colours, the one that is left out is named with the difference (known issue 452). UPGRADING entry 317. Tests in `tests/lmproc/test_catalog_formats.py`.
 - LmProc `analyse`, FLIM: a PTU export that is there and cannot be read is named, is tried again when `ptufile` was installed since then, and is read when photons lie in one bin more than the laser period holds (known issue 458). A decay without a valid model is not called `selected` any more (known issue 459). UPGRADING entry 318. Tests in `tests/lmproc/test_flim.py`.
+- LmProc `convert`: a `WARNING` when an image is replaced by that of another source file with the same output name, as two runs with one `output_root` can do (known issue 462). Test in `tests/lmproc/test_source_state.py`.
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).

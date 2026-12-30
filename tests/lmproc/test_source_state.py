@@ -608,6 +608,29 @@ class TestReplacedSource(SourceCase):
         self.assertIn("ok 1, failed 0, already done 2", self.summary(logs))
         self.assertIn(cv.RESUME_SOURCE_CHANGED, self.lines(logs, f"NOT ACCEPTED AS DONE {FOLDER}/a_01")[0])
 
+    def test_another_file_with_the_same_output_name(self):
+        """Two runs, each with a catalogue of its own, and one output_root: the second image replaced the first without a WARNING (known issue 462)."""
+        root = os.path.join(self.tmp, "one")
+        rows = [dict(r, root=os.path.join(self.tmp, "src"), rel=os.path.basename(r["path"])) for r in self.rows(root)]
+        self.assertEqual(self.run_convert(name="one", rows=rows)[0], 0)
+        first, second = self.src("a.czi"), os.path.join(self.tmp, "src", "disk2", "a.czi")
+        self.put(os.path.join("disk2", "a.czi"), tc.czi(7))
+        other = [dict(r, path=second) if r["path"] == first else r for r in rows]
+        _, logs, _ = self.run_convert(name="one", rows=other)
+        self.assertIn(f"{cv.TWO_SOURCES}: {first};", self.lines(logs, f"NOT ACCEPTED AS DONE {FOLDER}/a_01")[0])
+        said = self.lines(logs, "WARNING ")
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn(f"two source files have this output name, {first} and {second}. The image", said[0])
+        os.remove(second)                                                             # and a file that was moved and saved again is one file
+        self.put(os.path.join("disk2", "a.czi"), tc.czi(8))
+        os.remove(first)
+        r = self.record(root, "a_01")
+        r["source"], r["source_used_files_sha256"] = first, {first: "0" * 64}
+        with open(os.path.join(root, FOLDER, "meta", "a_01.conversion.json"), "w", encoding="utf8") as fh:
+            json.dump(r, fh)
+        _, logs, _ = self.run_convert(name="one", rows=other)
+        self.assertEqual((len(self.lines(logs, "NOT ACCEPTED")), self.lines(logs, "WARNING ")), (1, []))
+
     def test_a_record_of_windows_and_a_source_that_was_cut_short(self):
         self.put("a.czi", self.whole["a.czi"][:-30])                                  # as 1.3.0 converted it
         root, rows = self.windows_archive()

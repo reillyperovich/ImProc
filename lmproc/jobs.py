@@ -280,6 +280,10 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         except OSError as e:
             where = f"could not be moved to _superseded/ ({e!r})"[:300]
         log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; converted again, the present file {where}")
+        if cv.TWO_SOURCES in why:
+            log(f"WARNING {r['out_folder']}/{r['out_base']}: two source files have this output name, {why.rpartition(cv.TWO_SOURCES + ': ')[2]} and {r['path']}. The image of "
+                "the first is replaced by that of the second. When both are wanted, put both folders into `sources` of one run, which gives them two names, or give each run an "
+                "output_root of its own")
         if why.startswith((RESUME_PIXEL_SIZE, RESUME_IN_DOUBT, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_OTHER_NAMES, RESUME_NEW_PART, RESUME_SETTING)):
             move_pictures(r)                      # they show the fault; now, because the new conversion can fail or be stopped
 

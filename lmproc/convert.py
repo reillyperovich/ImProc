@@ -1499,7 +1499,8 @@ def source_state(row: dict, known, digest) -> tuple:
             not_read = text if not_read is None or there and not not_read.startswith(SOURCE_NOT_READ) else not_read
             continue
         if got != want:
-            return "changed", f"{RESUME_SOURCE_CHANGED}: {path} has SHA-256 {got}, the record has {want}"
+            two = os.path.normcase(was) != os.path.normcase(path) and os.path.isfile(was)          # another file, not a later state of this one (known issue 462)
+            return "changed", f"{RESUME_SOURCE_CHANGED}: {path} has SHA-256 {got}, the record has {want}" + (f", {TWO_SOURCES}: {was}" if two else "")
     return ("not compared", not_read) if not_read else ("same", "")
 
 
@@ -1508,6 +1509,7 @@ SOURCE_NOT_READ = "a source file is there but cannot be read"           # source
 OUTPUT_NOT_READ = "the OME-TIFF or its projection cannot be read"      # output_changed: nothing was compared
 RESUME_CHANGED = "the output is not the file that was verified"
 RESUME_SOURCE_CHANGED = "the source file is not the file that was converted"
+TWO_SOURCES = "of another file that is still there"
 RESUME_OTHER_SERIES = "the record belongs to a different source or series"
 RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
 RESUME_PROJECTION = "the projection (proj.npz) is not the file that was written with the output"

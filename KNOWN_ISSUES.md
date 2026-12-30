@@ -1288,7 +1288,7 @@ Also in 1.4.0 and earlier.
 
 - Two runs that were started with the same `work_dir` both wrote `catalog_series.csv`, `conversion_log.csv` and the other tables. The last one won: a report could hold the images of the other run only. Both ended with exit code 0. The OME-TIFFs and pictures were right.
 - Corrected: the second run is refused with exit code 2 before it writes anything. A run that was killed blocks nobody.
-- Two runs can still write into one `output_root` at the same time when each has a `work_dir` and a `config_dir` of its own.
+- Two runs can still write into one `output_root` at the same time when each has a `work_dir` and a `config_dir` of its own, and no two of their files have the same session and name (known issue 462).
 - Not protected: a network drive without file locks. A `NOTE` says so at the start.
 - Up to 1.4.2: start one run after the other. When two were mixed, run each configuration again without `--force`; what is converted stays.
 
@@ -1486,6 +1486,14 @@ Also in 1.4.0 and earlier.
 - When every model breaks a validity rule, the numbers in the figure and in the summary are those of the refused model with the lowest AIC. The figure called it `selected`, the quality could be `ok`, and nothing else said so but one sentence of the caption. In a made-up decay with a wide instrument response (standard deviation 1.2 ns, the fit allows 1.0) the lifetime was 1.3 ns for 2.0 ns.
 - Corrected: the figure says `not valid, lowest AIC` and `[NO VALID MODEL]`, `selection_reason` gives the reason, and `run.log` has a `WARNING`. The numbers and the quality are the same as before.
 - Up to 1.4.2: such a decay has no row with `selected` True in `<base>__flim_fits.csv`.
+
+#### 462. LmProc: two runs with one `output_root` could replace images of each other
+
+Also in 1.4.0 and earlier.
+
+- LmProc gives two files of the same session and name two output names, but only within one catalogue. Two runs with a `work_dir` each and one `output_root` know nothing of each other. When both have, for example, `roots/img001.lsm` of the same day, the second run moved the first image to `_superseded/` and put its own in the place. The exit code was 0, and the log said that the source file was changed.
+- Corrected: a `WARNING` names both source files when the first one is still there. The documents said that `output_root` can be the same for two runs; they name this condition now.
+- **What to do:** put both folders into `sources` of one run, or give each run an `output_root` of its own. An image that was replaced is in `_superseded/` of its folder.
 
 ## Closed in this release
 
