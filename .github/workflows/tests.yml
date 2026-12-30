@@ -11,6 +11,7 @@
 #           python -m unittest discover -s tests/lmproc -v        (lmproc environment)
 #           python -m unittest discover -s tests/emproc -t . -v   (emproc environment)
 #           python -m unittest discover -s tests/improc -t . -v ; python -m unittest discover -s tests/tools -t . -v
+#           Faster, the same tests: python tools/run_tests.py tests/lmproc   (as this workflow runs the tests of an arm)
 #           Coverage (settings in .coveragerc): python -m pip install --no-deps coverage==7.18.0 ;
 #           set COVERAGE_FILE to a path outside the clone ; run each suite as python -m coverage run -m unittest ... ;
 #           then python -m coverage combine ; python -m coverage report
@@ -102,23 +103,18 @@ jobs:
             python tools/compare_lock.py "$LOCK" "env-${{ matrix.arm }}-${{ matrix.os }}-ci.txt" --ignore coverage --notice "environment ${{ matrix.arm }} on ${{ matrix.os }}"
           fi
 
-      - name: Unit tests of the arm
+      - name: Unit tests of the arm, several test files at a time
         if: steps.present.outputs.yes == 'true'
         run: |
-          # tests/<x> that is a package (has __init__.py) is discovered from the repository root (-t .)
-          if [ -f "tests/${{ matrix.arm }}/__init__.py" ]; then TOP="-t ."; else TOP=""; fi
+          # tools/run_tests.py: each test file in a process of its own, one process for each core (4 at most; the macOS
+          # runner has 3). It lists the tests as `unittest discover` does and fails if one of them did not run, or if there is
+          # none. Its notice has the number of tests and the SHA-256 of the table of results (test, tab, result).
+          # The step ends with a test, not the exit builtin: in a login shell (bash -l) on Linux runners, `exit` makes bash
+          # read ~/.bash_logout, whose clear_console returns 1 without a console and fails the step
           set +e
-          python -m coverage run -m unittest discover -s tests/${{ matrix.arm }} $TOP -v > "ut.txt" 2>&1
+          python -m coverage run tools/run_tests.py tests/${{ matrix.arm }}
           status=$?
           set -e
-          cat ut.txt
-          n=$(grep -Eo '^Ran [0-9]+ tests?' ut.txt | grep -Eo '[0-9]+' | tail -1)
-          s=$(grep -Eo 'skipped=[0-9]+' ut.txt | grep -Eo '[0-9]+' | tail -1)
-          echo "::notice title=tests/${{ matrix.arm }}::Ran ${n:-0} tests, skipped ${s:-0}, unittest exit $status"
-          # `coverage run` or another version of Python could exit 0 when no test is found: refuse that
-          if [ "${n:-0}" -eq 0 ]; then echo "::error title=tests/${{ matrix.arm }}::no tests discovered"; exit 1; fi
-          # end with a test, not the exit builtin: in a login shell (bash -l) on Linux runners, `exit` makes bash
-          # read ~/.bash_logout, whose clear_console returns 1 without a console and fails the step
           [ "$status" -eq 0 ]
 
       - name: Unit tests of the provenance package
