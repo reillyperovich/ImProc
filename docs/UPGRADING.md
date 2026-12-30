@@ -21,7 +21,7 @@ The numbers of the entries never change.
 Both environments change, LmProc reads vendor files with a newer Bio-Formats, and `convert` decodes the Zeiss and Olympus formats a
 second time (entry 63). **Make new environments, and in the LmProc
 environment run `python -m lmproc.tools.get_bioformats` once** (entries 58 and 59). No setting was added, removed or renamed, so a
-configuration file of 1.4.1 is accepted as it is. An archive of an earlier version is continued: what is done and unchanged is not
+configuration file of 1.4.2 is accepted as it is. An archive of an earlier version is continued: what is done and unchanged is not
 converted again.
 
 | # | Arm | Change | Exit code | Output names | Result |
@@ -39,8 +39,8 @@ converted again.
 **What changed.** Both environments have Python 3.12.16, where they had 3.11.18, and the Python package needs 3.12 or newer. The
 packages that read `.czi`, `.oif` and `.oib` without Bio-Formats, which `convert` uses now (entry 63), do not run on 3.11.
 
-**What you see.** `pip install` with Python 3.11 ends with `requires a different Python` or takes ImProc 1.4.1. A clone of the
-new version still starts in an environment of 1.4.1, but it reads the files with Bio-Formats 8.0.0 and says so in a `WARNING`
+**What you see.** `pip install` with Python 3.11 ends with `requires a different Python` or takes ImProc 1.4.2 or an earlier version. A clone of the
+new version still starts in an environment of 1.4.2 or earlier, but it reads the files with Bio-Formats 8.0.0 and says so in a `WARNING`
 (entry 59).
 
 **What to do.** Make the environments again under a new name, and keep the old ones until you have compared a run:
@@ -66,7 +66,7 @@ more; no step of ImProc uses them.
 **What you see.**
 - Without the command, `lmproc` ends with exit code 2 and names the command. Nothing is run.
 - `versions` in `run_config.used.yaml` has the new key `bioformats_jar_sha256`.
-- With another Bio-Formats file than the tested one, which `LMPROC_BF_JAR` or an environment of 1.4.0 can give, each run of `lmproc`
+- With another Bio-Formats file than the tested one, which `LMPROC_BF_JAR` or an environment of 1.4.2 or earlier can give, each run of `lmproc`
   prints a line `WARNING` with the release that it uses, and so do `lmproc verify`, `python -m improc quickstart` and
   `lmproc.tools.crosscheck_lif`. The run goes on. When the file is of another release than 9.0.0, an `.ims` series is accepted only
   when a second decoder compared it (entry 60).
@@ -106,11 +106,11 @@ install `bftools` into an environment of its own.
   series of which **every** plane is zeros fails all the same. With the key set to `true` it is accepted when h5py finds the same zeros
   in the file.
 
-**What to do.** Nothing for an archive: 1.4.0 and earlier used Bio-Formats 8.0.0, which does not have the fault. **If you ran ImProc
-1.3.1 or earlier with a Bio-Formats from 8.1.0 to 9.0.0 of your own** (`LMPROC_BF_JAR`), or 1.4.0 or 1.4.1 with such a release and `second_decoder.enabled: false`, look at `bioformats` in the records
+**What to do.** Nothing for an archive: 1.4.2 and earlier used Bio-Formats 8.0.0, which does not have the fault. **If you ran ImProc
+1.3.1 or earlier with a Bio-Formats from 8.1.0 to 9.0.0 of your own** (`LMPROC_BF_JAR`), or 1.4.0 to 1.4.2 with such a release and `second_decoder.enabled: false`, look at `bioformats` in the records
 (`meta/<base>.conversion.json`) of your `.ims` files (the line `WARNING convert: N .ims file(s) are ok without the second decode ...` counts
 them), and convert those again: `--steps catalog,convert --match "[.]ims$" --force`, then
-`--steps render,analyse,report`. This helps for a file in LZ4 too, which 1.4.0 cannot convert again (entry 73), but for the two exceptions above. When a series fails for its planes of zeros, the reason says
+`--steps render,analyse,report`. This helps for a file in LZ4 too, which 1.4.2 and earlier cannot convert again (entry 73), but for the two exceptions above. When a series fails for its planes of zeros, the reason says
 why h5py could not compare it; a missing package is the usual one (`pip install h5py hdf5plugin`).
 
 ### 61. What Bio-Formats 9.0.0 reads differently
@@ -162,7 +162,7 @@ edge, where nothing was scanned** (known issue 332). If you see one in its PNG, 
 **What changed.** In the LmProc environment `tifffile` is 2026.12.12 (it was 2026.3.3) and `imagecodecs` 2026.11.11 (2026.3.6),
 because `czifile`, `oiffile` and `oirfile` need them. These three and `hdf5plugin` are new, and `bftools` is gone (entry 59). The other
 packages that the `.yml` file names have the same versions as before, and in the emproc environment only Python changed. An
-installation with pip takes the newest package that fits, for example phasorpy 0.13 where the environment has 0.7 (the limit of 1.4.0 and 1.4.1, known
+installation with pip takes the newest package that fits, for example phasorpy 0.13 where the environment has 0.7 (the limit of 1.4.0 to 1.4.2, known
 issue 113, is gone; that of zarr, 111, stays). The tests of LmProc
 pass with those too (on 2026-12-25).
 
@@ -195,7 +195,7 @@ and in the pip extra `bioformats`.
   for planes that were recorded at several places, for a `.czi` that Bio-Formats puts together with the other parts of its recording or
   with an exact copy (every other `.czi` that it confuses because of the names is refused, entry 71), and for an `.oif` whose planes are in the folder of another one. The `WARNING` is now also given for a series that fails, where it was left out.
 - `not compared` with the reason, also in a line `note:` or `WARNING` of `run.log`, for a file that the second reader cannot decode and
-  for the label and the preview of a slide; and in an environment without these packages, such as one of 1.4.1 (`czifile is not installed ...`). A line at the end of `convert` counts the files
+  for the label and the preview of a slide; and in an environment without these packages, such as one of 1.4.2 or earlier (`czifile is not installed ...`). A line at the end of `convert` counts the files
   that were not compared for this reason, or because an earlier version converted them, and gives the command that does it.
 - `convert` takes longer: the source is decoded twice.
 

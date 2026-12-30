@@ -4,7 +4,7 @@
 lmproc.tools.get_bioformats -- fetch the release of Bio-Formats that this version of ImProc was tested with.
 
 Purpose
-    LmProc reads vendor files with Bio-Formats, a Java library in one file, bioformats_package.jar. Up to ImProc 1.4.0 the
+    LmProc reads vendor files with Bio-Formats, a Java library in one file, bioformats_package.jar. Up to ImProc 1.4.2 the
     conda package `bftools` brought it. The conda channels hold no release after 8.1.1, so this command fetches the file that
     the Open Microscopy Environment publishes, checks it, and puts it where LmProc looks first. It works in the same way on
     Windows, Linux and macOS, in a conda environment and in a Python virtual environment.
