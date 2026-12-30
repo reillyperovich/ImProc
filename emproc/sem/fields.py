@@ -50,8 +50,10 @@ Purpose
       * Hitachi Vacuum blank = high vacuum; a number = variable pressure, chamber_pressure_pa = it.
       * Hitachi StagePositionX/Y/Z numbers: TODO nm assumed (undocumented); StagePositionT/R,
         RasterRotation have no unit -> unit_unknown (raw value kept in metadata_long.csv).
-      * Hitachi Date is MM/DD/YYYY (TODO: confirm against Hitachi documentation); a first field
-        above 12 is a format_unknown.
+      * Hitachi Date is MM/DD/YYYY: 11 of 16 public instruments have a day above 12 in the second place, and for a 12th the authors
+        name the day (doi 10.5281/zenodo.24407607); three can be either. A first field above 12 is a format_unknown. One TM3000 writes DD-MM-YYYY (not read):
+        tabletop microscopes follow the setting of Windows. Where one microscope has a first field above 12, its other dates
+        with "/" are left blank, too (ambiguous:Date, since 1.5).
     Calibration cross-check: pixel size x columns (rows) against the stored field width (height);
     calibration_check = mismatch if they differ by more than the tolerance (configuration key
     catalog.calibration_tolerance, default CALIBRATION_TOLERANCE = 0.005 = 0.5 %; the value used is written
@@ -456,7 +458,7 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
     unit; Hitachi: keys as written). tolerance: relative difference above which the calibration
     cross-check reads mismatch (catalog.calibration_tolerance). Returns (values, missing) where
     missing is a sorted list of (field, reason) with reason absent | empty | unit_unknown:<key> |
-    format_unknown:<key> | not_recorded_by_vendor | not_applicable:<why>.
+    format_unknown:<key> | ambiguous:<key> | not_recorded_by_vendor | not_applicable:<why>.
     """
     out: dict = {f: None for f in METADATA_FIELDS}
     out["pixel_size_source_key"] = None
@@ -833,7 +835,7 @@ def old_catalogue_text(rows: list[dict]) -> str:
 
 
 def missing_column(missing: list[tuple[str, str]]) -> str:
-    """Text of the micrographs.csv missing_fields cell: field names, or unit_/format_unknown codes.
+    """Text of the micrographs.csv missing_fields cell: field names, or unit_unknown, format_unknown and ambiguous codes.
 
     not_recorded_by_vendor and not_applicable entries are left out of the cell (they are listed in
     missing_fields.csv).
@@ -842,5 +844,5 @@ def missing_column(missing: list[tuple[str, str]]) -> str:
     for field, reason in missing:
         if reason.startswith(("not_recorded", "not_applicable")):
             continue
-        items.append(reason if reason.startswith(("unit_unknown", "format_unknown")) else field)
+        items.append(reason if reason.startswith(("unit_unknown", "format_unknown", "ambiguous")) else field)
     return ";".join(sorted(set(items)))

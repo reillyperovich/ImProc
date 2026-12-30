@@ -10,7 +10,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.
 - Steps: catalog, convert, render, analyse, report (WORKFLOW.md).
 - Readers: Zeiss SmartSEM CZ_SEM tag (tifffile parser plus an independent raw parser) and Hitachi
   `[SemImageFile]` sidecars (line by line, split at the first `=`).
-- Tests: `tests/emproc/sem/` — 260, offline, synthetic data only
+- Tests: `tests/emproc/sem/` — 261, offline, synthetic data only
   (`python -m unittest discover -s tests/emproc/sem -t . -v`).
 - Real-data validation is done outside this repository; only generic conclusions are recorded
   here. 0.1.0 was validated on real micrographs of both vendor families: Zeiss SmartSEM
@@ -36,7 +36,8 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.
 ## Assumptions marked TODO (to confirm with vendor documentation or validation)
 
 1. Hitachi `StagePositionX/Y/Z` numbers are taken as nm.
-2. Hitachi `Date` is taken as MM/DD/YYYY (a first field > 12 is reported as format_unknown).
+2. Hitachi `Date` is taken as MM/DD/YYYY, as 12 of 16 public instruments write it for certain (a first field > 12 is reported as format_unknown, and the
+   other dates of that microscope as ambiguous). One TM3000 writes DD-MM-YYYY, which is not read.
 3. Hitachi `StagePositionT/R`, `RasterRotation` have no documented unit and are reported as
    unit_unknown (raw value kept).
 4. Hitachi line/frame averaging, dwell and noise-reduction mode: the keys `ScanSpeed`,

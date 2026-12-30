@@ -206,6 +206,22 @@ class Pictures(PictureCase):
         code, text = self.steps()
         self.assertEqual((code, self.rows()["a.bmp"]["calibration_check"]), (0, "ok"), text)
 
+    def test_dates_of_a_microscope_that_writes_the_day_first(self):
+        """Known issue 426: 21/01/2015 was left empty, and 06/01/2015 of the same microscope was read as 1 June."""
+        def put(name, date, serial):
+            text = synth.sidecar_text(name, {**S4800, "Date": date, "SerialNumber": serial}, drop=("FOV",))
+            self.put(name, synth.content(rows=960, cols=1280, seed=int(date[:2]) + int(serial[0])), text)
+        put("a.bmp", "21/01/2015", "1-01")
+        put("b.bmp", "06/01/2015", "1-01")
+        put("c.bmp", "06/01/2015", "2-02")                                  # of another microscope: read as before
+        code, screen = self.steps("catalog")
+        self.assertEqual(code, 0, screen)
+        self.assertEqual({k: r["date"] for k, r in self.rows().items()}, {"a.bmp": "", "b.bmp": "", "c.bmp": "2015-06-01"})
+        told = [m for m in self.errors() if "day or the month" in m]
+        self.assertEqual(len(told), 1, self.errors())
+        self.assertIn("Date=06/01/2015", told[0])
+        self.assertIn("ambiguous:Date", (self.work / "catalog" / "missing_fields.csv").read_text(encoding="utf-8"))
+
     def test_a_text_file_of_another_form_gives_the_true_reason(self):
         """Known issue 423: the text of a transmission microscope names its picture, in the key "File name"."""
         text = synth.sidecar_text("a.tif", S4800)

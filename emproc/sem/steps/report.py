@@ -83,12 +83,14 @@ def in_gas(row: dict) -> bool:
 def dates_missing(rows: list[dict]) -> str:
     """'' or the note on the micrographs without a date, for the methods text."""
     none = [r for r in rows if not r["date"]]
-    unread = [r for r in none if any(m.startswith(("format_unknown:Date", "format_unknown:ap_date"))
+    unread = [r for r in none if any(m.startswith(("format_unknown:Date", "format_unknown:ap_date", "ambiguous:Date"))
                                      for m in (r.get("missing_fields") or "").split(";"))]
     # Hitachi dates are read as month/day/year; one that cannot be so (25/03/2023) puts the others in doubt, too
     odd = len(none) < len(rows) and any("format_unknown:Date" in (r.get("missing_fields") or "").split(";") for r in unread)
     parts = [f"date not read for {len(unread)}"] if unread else []
     parts += [f"date not recorded for {len(none) - len(unread)}"] if len(none) > len(unread) else []
+    if any("ambiguous:Date" in (r.get("missing_fields") or "").split(";") for r in unread):           # since 1.5: none of them is read
+        return f" ({'; '.join(parts)}; the microscope writes the day first)"
     parts += ["one that is not month/day/year was found: check the order of day and month here"] if odd else []
     return f" ({'; '.join(parts)})" if parts else ""
 

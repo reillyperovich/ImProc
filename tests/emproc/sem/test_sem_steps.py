@@ -501,14 +501,15 @@ class TestReadOnlyAndFailures(unittest.TestCase):
     def test_methods_text_names_dates_that_were_not_read(self):
         with tempfile.TemporaryDirectory() as d:
             for case, dates, text in (
-                    ("day_first", ("12/03/2023", "25/03/2023", "26/03/2023"), " on 2023-12-03 (date not read for 2; one that "
+                    ("day_first", ("12/03/2023", "25/03/2023", "26/03/2023"), " (date not read for 3; the microscope writes the day first)."),    # 12/03/2023 was 2023-12-03 up to 1.4.2 (426)
+                    ("two_microscopes", ("12/03/2023", "25/03/2023"), " on 2023-12-03 (date not read for 1; one that "
                      "is not month/day/year was found: check the order of day and month here)."),
                     ("one_empty", ("07/25/2023", ""), " on 2023-07-25 (date not recorded for 1)."),
                     ("none_read", ("25-07-2023", "26-07-2023"), " (date not read for 2)."),
                     ("all_read", ("07/25/2023", "07/26/2023"), " between 2023-07-25 and 2023-07-26.")):
                 src, w = Path(d) / case, Path(d) / f"w_{case}"
                 for i, date in enumerate(dates):
-                    synth.write_hitachi(src, f"a_{i}", seed=i, overrides={"Date": date})
+                    synth.write_hitachi(src, f"a_{i}", seed=i, overrides={"Date": date, **({"SerialNumber": f"1-{i}"} if case == "two_microscopes" else {})})
                 cfg = H.write_config(Path(d) / "c.yaml", [src], w)
                 self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog,report"])[0], 0)
                 self.assertIn(text, (w / "report" / "METHODS_sem.md").read_text(encoding="utf-8"))

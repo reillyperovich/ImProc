@@ -36,6 +36,7 @@ The numbers of the entries never change.
 | 203 | vEmProc `session-read`, `morpho` | [Stored volumes of the labels are compared](#203-vemproc-stored-volumes-of-the-labels-are-compared) | 0 → 1 when they all differ by one factor | | new rows |
 | 204 | SEmProc `catalog`, `report` | [The model of the microscope is taken from its second entry](#204-semproc-the-model-of-the-microscope-is-taken-from-its-second-entry) | | `instrument` of some Zeiss pictures | run `catalog` and `report` again if the methods text says "instrument model not recorded" |
 | 205 | SEmProc `catalog`, `report` | [Dates of German and French microscopes are read](#205-semproc-dates-of-german-and-french-microscopes-are-read) | | `date` of some Zeiss pictures | run `catalog` and `report` again if the methods text says "date not read" |
+| 206 | SEmProc `catalog` | [No date where a Hitachi microscope writes the day first](#206-semproc-no-date-where-a-hitachi-microscope-writes-the-day-first) | | `date` of such pictures; reason `ambiguous:Date` in `missing_fields.csv` | none |
 | 250 | vEmProc, steps that read a Dragonfly session | [Objects of one grid with different voxel sizes are named](#250-vemproc-objects-of-one-grid-with-different-voxel-sizes-are-named) | | | a `WARNING`, and a row in the table of checks |
 | 251 | vEmProc `mrc`, `truez` | [8-bit volumes with a minimum below 0 are read as signed](#251-vemproc-8-bit-volumes-with-a-minimum-below-0-are-read-as-signed) | | | `voxel_mode`; the noise of such a volume in `truez` |
 | 252 | SEmProc `catalog`, `report` | [micrographs taken with tilt correction are named](#252-semproc-micrographs-taken-with-tilt-correction-are-named) | | | two more columns in `micrographs.csv`; a `WARNING`; the methods text |
@@ -210,6 +211,14 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 **What you see.** 18 of 575 public Zeiss pictures have a date now and had none; no other date changed. The month `Jui` alone, which can be June or July, is still not read.
 
 **What to do.** If your methods text has the words "date not read", run `--steps catalog,report` again.
+
+### 206. SEmProc: no date where a Hitachi microscope writes the day first
+
+**What changed.** SEmProc reads the `Date` of a Hitachi text file as month/day/year, which is right for 12 of 16 public instruments and probable for three more. A tabletop microscope writes the date as its Windows is set, so the day can come first. `21/01/2015` was then left blank, but `06/01/2015` of the same microscope was read as 1 June without a word (known issue 426). Now, where a microscope (`SerialNumber`) has one date whose first number is above 12, its other dates are left blank as well, with a warning.
+
+**What you see.** `the first number of Date=06/01/2015 can be the day or the month: other text files of this microscope (SerialNumber) have the day first. No date is used`. None of the 745 public Hitachi text files changes. If all pictures of a run were taken on the first twelve days of a month, nothing in the files shows the order, and the month is still taken first.
+
+**What to do.** If your Hitachi microscope writes the day first, take the dates from the text files.
 
 ### 250. vEmProc: objects of one grid with different voxel sizes are named
 

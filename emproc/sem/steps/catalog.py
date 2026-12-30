@@ -38,6 +38,7 @@ from __future__ import annotations
 import fnmatch
 import logging
 import os
+import re
 from pathlib import Path
 
 import numpy as np
@@ -435,6 +436,18 @@ def _sidecars_disagree(group: list[dict]) -> str:
             + "): no pixel size is used. Keep the sidecar that belongs to the image")
 
 
+def _day_first(cands: list[dict]) -> set[str]:
+    """Serial numbers of the Hitachi microscopes with a date such as 21/01/2015. A TM3000 writes the date as its Windows is set, and a
+    date such as 06/01/2015 of the same microscope is then 6 January, not 1 June (known issue 426)."""
+    found = set()
+    for c in cands:
+        values = hitachi.entry_map(c["sidecar"]["entries"]) if c["sidecar"] else {}
+        date = re.fullmatch(r"(\d{1,2})/(\d{1,2})/\d{4}", (values.get("Date") or "").strip())
+        if date and int(date[1]) > 12 >= int(date[2]) and values.get("SerialNumber"):
+            found.add(values["SerialNumber"].strip())
+    return found
+
+
 def run(cfg) -> int:
     """Run the catalog step (see module header); 0 = no failed item, 1 otherwise."""
     out_dir = cfg.out_dir("catalog")
@@ -456,6 +469,7 @@ def run(cfg) -> int:
     micro, meta_rows, missing_rows, db_rows, note_rows, dup_rows = [], [], [], [], [], []
     hitachi_info: dict[tuple, dict] = {}
     used_patterns: set = set()
+    day_first = _day_first(cands)
     for set_no, (sha, group) in enumerate(groups.items(), start=1):
         rep = group[0]
         rid, seen = ids[sha], {}
@@ -481,6 +495,13 @@ def run(cfg) -> int:
             row.update(status="failed", message=msg[:300])
             micro.append(row)
             continue
+        if info.get("date") and rep["vendor"] == "hitachi" and info.get("serial_raw") in day_first:
+            stored = info["values"]["Date"].strip()
+            if int(stored.split("/")[0]) != int(stored.split("/")[1]):          # 05/05/2015 is the same day in both orders
+                info["date"] = None
+                info["missing"] = sorted(info["missing"] + [("date", "ambiguous:Date")])
+                errors.add(r["file"], f"the first number of Date={stored} can be the day or the month: other text files of this microscope "
+                                      "(SerialNumber) have the day first. No date is used", "warning", id_=rid)
         for k in fields.METADATA_FIELDS + ["averaging_applied", "pixel_time_us", "stage_tilt_stored", "serial_raw", "pixel_size_source_key", "calibration_check", "calibration_rel_diff",
                                            "pixel_size_header_nm", "pixel_size_field_width_nm", "calibration_decision",
                                            "calibration_tolerance", "pixel_size_scaling", "calibration_basis",
