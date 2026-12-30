@@ -90,6 +90,8 @@ def run(cfg) -> int:
     obj = obj.drop_duplicates()
     obj.assign(**cfg.session_columns).to_csv(out / f"session_index_objects{end}.csv", index=False)
     print(f"objects with geometry: {len(rows)} in {len(obj)} rows (unique titles {obj.title.nunique()})")
+    if caifz.nothing_to_read(classes):
+        print(f"WARNING: {caifz.nothing_to_read(classes)}")
     if len(rows) > len(obj):
         print(f"{len(rows) - len(obj)} object(s) share title and grid with another one: column objects")
     print("The voxel sizes are listed as stored; session-read, morpho and mesh compare them with the second value of the file.")

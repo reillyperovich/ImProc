@@ -72,6 +72,7 @@ The numbers of the entries never change.
 | 295 | SEmProc `catalog`, `report` | [A Zeiss probe current below 1 pA is not given](#295-semproc-a-zeiss-probe-current-below-1-pa-is-not-given) | | `probe_current_a` of such pictures is empty; methods text | the same |
 | 296 | SEmProc `catalog` | [The drawn scale is looked for in the data bar alone](#296-semproc-the-drawn-scale-is-looked-for-in-the-data-bar-alone) | | the columns `drawn_scale_...` of some Zeiss pictures | none |
 | 297 | vEmProc `session-index` | [The class table counts the objects of the file](#297-vemproc-the-class-table-counts-the-objects-of-the-file) | | `distinct_objects` in `session_index_classes.csv`; rows can be added or go | run the step again |
+| 298 | vEmProc `session-index`, `session-read` | [A file with nothing that can be read is named](#298-vemproc-a-file-with-nothing-that-can-be-read-is-named) | | one more row in `reader_validation_<tag>.csv` for such a file | none |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -521,6 +522,14 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** Of 25 public sessions and object files, 16 had a wrong number of images, ROIs or multi-ROIs in this table. One listed 13 images where the file holds 1, another 2 where it holds 43, and several object files had an empty table. The new numbers equal the objects that an XML parser finds. Classes such as `CxvLookupTable` and `CxvArrayDouble` have higher numbers than before, because their objects are seldom referred to.
 
 **What to do.** If you used numbers from `session_index_classes.csv`, run `--steps session-index` again. `session_index_objects.csv` and the tables of `session-read`, `morpho` and the other steps never used these counts and do not change.
+
+### 298. vEmProc: a file with nothing that can be read is named
+
+**What changed.** vEmProc reads three kinds of objects of a Dragonfly file: images (`CxvChannel`), ROIs (`CxvVolume_ROI`) and multi-ROIs (`CxvLabeledMultiROI`). A file with none of them, such as the exported vector field of an orientation analysis, gave empty tables, and the step ended with "ok" and no reason (known issue 422). Now both steps print a `WARNING` that names the classes in the file.
+
+**What you see.** For example: `WARNING: the file holds no image, ROI or multi-ROI, the only objects that are read here; it holds CxvVectorField: nothing was decoded`. The step still ends with "ok", because nothing in the file is damaged. Files with at least one of the three kinds give the same output as before.
+
+**What to do.** Nothing. If you expected an image or a segmentation, export that object from Dragonfly.
 
 # From 1.4.2 to the version after it
 

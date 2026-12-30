@@ -878,6 +878,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **419.** SEmProc `catalog` and `report`, in all earlier releases: a Zeiss probe current of `0.1 pA`, which was not measured, was given in the table and in the methods text (UPGRADING, entry 295).
 - **420.** SEmProc `catalog`, since the drawn scale of Zeiss pictures is measured (after 1.4.2): the rows of the picture below the data bar were searched for it, too, so that some scales were not compared (UPGRADING, entry 296).
 - **421.** vEmProc `session-index`, up to 1.4.2: `session_index_classes.csv` counted references to objects, also to deleted ones, in place of the objects of the file; an object that nothing refers to, or whose identifier is not 32 digits long, was not counted (UPGRADING, entry 297).
+- **422.** vEmProc `session-index` and `session-read`, up to 1.4.2: a Dragonfly file without any image, ROI or multi-ROI, such as an exported vector field, gave empty tables with "ok" and no reason (UPGRADING, entry 298).
 
 ## Fixed for the version after 1.4.2
 
