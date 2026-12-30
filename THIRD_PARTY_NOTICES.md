@@ -31,7 +31,7 @@ established from these sources is marked **not verified**.
 * **What it is.** Bio-Formats 9.0.0 is the Java library that reads vendor light-microscopy formats (Leica `.lif`,
   Evident/Olympus cellSens `.vsi`/`.ets`, and others) and supplies the OME-XML model. ImProc uses the file
   `bioformats_package.jar` of its release page, <https://github.com/ome/bioformats/releases/tag/v9.0.0> (52,385,751 bytes,
-  SHA-256 `3bcb9913d433d1afe7c5b4954ab709d2f323f2f605982d30987d017e73a6e4fb`). Up to ImProc 1.4.0 it was the file of the
+  SHA-256 `3bcb9913d433d1afe7c5b4954ab709d2f323f2f605982d30987d017e73a6e4fb`). Up to ImProc 1.4.2 it was the file of the
   conda package bftools 8.0.0 (bioconda).
 * **Licence: GPL-2.0-or-later.** Verified as follows. (X) `bioformats_package.jar` (jar manifest Implementation-Version
   9.0.0, build 8683f316a394f145f567bf7078de9f5c6309c894) bundles the GPL `formats-gpl` component. The readers ImProc relies on
