@@ -66,6 +66,7 @@ The numbers of the entries never change.
 | 289 | SEmProc `catalog`, `report` | [0 kV and a scan rotation that is off are left blank](#289-semproc-0-kv-and-a-scan-rotation-that-is-off-are-left-blank) | | `accelerating_voltage_kv`, `scan_rotation_deg`, `stage_x_mm`, `stage_y_mm`, `probe_current_a` of such pictures | none |
 | 290 | SEmProc `report` | [A Hitachi stage tilt is named](#290-semproc-a-hitachi-stage-tilt-is-named) | | methods text; new column `stage_tilt_stored` | none |
 | 291 | SEmProc `catalog`, `report` | [The landing energy with tandem deceleration](#291-semproc-the-landing-energy-with-tandem-deceleration) | | `landing_energy_kv` of Zeiss pictures with tandem deceleration | none |
+| 292 | SEmProc `catalog`, `convert` | [Colours in the data bar do not refuse a picture](#292-semproc-colours-in-the-data-bar-do-not-refuse-a-picture) | 1 → 0 for a folder with such a picture | a picture that was missing; a note in `reader_notes.csv` | the same |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -104,7 +105,7 @@ With `catalog.on_calibration_mismatch: field_width`, a field of view that gives 
 
 **What changed.**
 
-- JPEG and BMP pictures with their text file are read, with Pillow, and so are TIFF, JPEG and BMP pictures that are stored in colour when red, green and blue are equal in every pixel (known issue 310). One coloured pixel refuses the picture. In 77 public pictures of this kind (68 JPEG, 9 BMP) every pixel was grey, and the pixel size agreed with the magnification. A second decoder gives the same pixels for the BMP pictures, and for the JPEG pictures grey values that differ by 1 at most.
+- JPEG and BMP pictures with their text file are read, with Pillow, and so are TIFF, JPEG and BMP pictures that are stored in colour when red, green and blue are equal in every pixel (known issue 310). One coloured pixel outside the data bar (entry 292) refuses the picture. In 77 public pictures of this kind (68 JPEG, 9 BMP) every pixel was grey, and the pixel size agreed with the magnification. A second decoder gives the same pixels for the BMP pictures, and for the JPEG pictures grey values that differ by 1 at most.
 - The text files of the S-3600N name their picture with `FileName`; it is used where `ImageName` is missing.
 - `PixelSize=16,60` is read as 16.60 when the picture is of a model whose field width is known and the magnification gives the same size within 5 % (known issue 312). `pixel_size_source_key` says `PixelSize (decimal comma)`. The check with the tolerance of the settings follows as for every size, so a size that is more than 0.5 % off is used with the warning `NOT CHECKED`.
 - A file whose name is not UTF-8 text (Linux) is an error if it is a picture or a text file, else a warning, and the others are read (known issue 311).
@@ -467,6 +468,14 @@ accelerating voltage stood alone in the methods text although the electrons met 
 headers only; in 273 public headers without one the two values are equal, and nothing changes.
 
 **What to do.** If you use tandem deceleration, run `catalog` and `report` again and compare the landing energy with the information bar of a picture.
+
+### 292. SEmProc: colours in the data bar do not refuse a picture
+
+**What changed.** The microscope software can draw a green scale line or a coloured logo into its data bar, and then saves the whole picture in colour. SEmProc refused such a picture with `a colour image: N of M pixels are not grey` and advised to use the file "as the microscope software wrote it", which it was (known issue 416). Now it is read when every coloured pixel lies in the rows of an opaque data bar that SEmProc finds. The coloured pixels get their luminance; red, green and blue are equal in all others, so no value of the micrograph changes. One coloured pixel above the bar still refuses the picture.
+
+**What you see.** The picture is in all tables, with a note in `catalog/reader_notes.csv` that gives the number of coloured pixels and the first row of the data bar.
+
+**What to do.** Run `--steps all` over a folder with such failed items.
 
 # From 1.4.2 to the version after it
 
