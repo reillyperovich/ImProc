@@ -904,6 +904,13 @@ given.
 - Corrected: a `WARNING` names these images. See [docs/UPGRADING.md](docs/UPGRADING.md), entry 180.
 - With 1.4.1: run `catalog` too, which names files that cannot be read, and incomplete ones.
 
+#### 281. LmProc: a picture that could not be read, and a record that could not be written, were forgotten by the next run
+
+- When an image is made again, its former pictures are moved to `png/_superseded/`. One that could not be read at that moment (no permission, or held by another program) counted as a file of somebody else: it stayed in `png/` under its name, with the former pixels and scale bar, and no line named it.
+- When an earlier image has a wrong pixel size and its source file is gone, its record is marked. On a full disk the former record was moved aside and the new one could not be written, so the image had no record, and only this one run named its size.
+- Corrected: such a picture is named in the `WARNING` on files that could not be moved, and the former record stays until the new one is whole.
+- With 1.4.1: after a run with a message on a full disk or on missing permission, correct that and run the same steps with `--force`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

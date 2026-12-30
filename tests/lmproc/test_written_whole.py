@@ -97,5 +97,51 @@ class TestNoPartOfAFile(unittest.TestCase):
         self.assertIn("conversion_log.csv", os.listdir(os.path.join(cfg["work_dir"], "reports")))
 
 
+class TestOutputsThatCannotBeHandled(unittest.TestCase):
+    """Known issue 281: two places where an error of the disk made the next run forget something that is wrong."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.png, self.meta = (os.path.join(d.name, "s", x) for x in ("png", "meta"))
+        for x in (self.png, self.meta):
+            os.makedirs(x)
+        self.row = dict(out_png_dir=self.png, out_base="a", out_tif=os.path.join(d.name, "s", "tif", "a.ome.tif"))
+
+    def test_a_picture_that_cannot_be_read_is_named(self):
+        from PIL import Image
+
+        from lmproc import render
+        for name in ("a__one.png", "a__two.png"):
+            render.save_png(os.path.join(self.png, name), np.zeros((4, 4, 3), np.uint8), {"OME-TIFF": self.row["out_tif"]})
+        with open(os.path.join(self.png, "a__no_picture.png"), "wb") as fh:
+            fh.write(b"text")
+        os.mkdir(os.path.join(self.png, "a__folder.png"))
+        real = Image.open
+
+        def opened(path, *a):
+            if str(path).endswith("a__two.png"):
+                raise PermissionError(13, "Permission denied", path)
+            return real(path, *a)
+        with mock.patch.object(Image, "open", opened):
+            self.assertEqual(render.EarlierPngs().set_aside(self.row), (1, ["a__two.png"]))
+        self.assertEqual(sorted(os.listdir(self.png)), ["_superseded", "a__folder.png", "a__no_picture.png", "a__two.png"])
+
+    def test_the_record_stays_when_the_new_one_cannot_be_written(self):
+        import json
+
+        from lmproc import convert as cv
+        path = os.path.join(self.meta, "a.conversion.json")
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump({"status": "ok", "source_series": 0}, fh)
+        with mock.patch.object(cv.json, "dump", side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError):
+            cv.record_wrong_pixel_size(self.row, "why")
+        self.assertEqual(os.listdir(self.meta), ["a.conversion.json"])
+        cv.record_wrong_pixel_size(self.row, "why")
+        with open(path, encoding="utf8") as fh:
+            self.assertEqual(json.load(fh), {"status": cv.STATUS_WRONG_PIXEL_SIZE, "status_before": "ok", "status_reason": "why", "source_series": 0})
+        self.assertEqual(sorted(os.listdir(self.meta)), ["_superseded", "a.conversion.json"])
+
+
 if __name__ == "__main__":
     unittest.main()

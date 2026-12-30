@@ -83,6 +83,7 @@ SCALE BAR (every PNG; lmproc.scalebar, config render.scale_bar)
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -472,12 +473,15 @@ def save_png(path, arr, text: dict):
 
 
 def made_of(path: str) -> str:
-    """The file name of the OME-TIFF from which `render` made a PNG, by the text in it; "" for any other file."""
+    """The file name of the OME-TIFF from which `render` made a PNG, by the text in it; "" for any other file.
+    Raises OSError when the system does not let it be read (no permission, or held by another program): it can be one of an image."""
     limit, Image.MAX_IMAGE_PIXELS = Image.MAX_IMAGE_PIXELS, None              # its own PNGs, of any size (max_png_px); only the text is read
     try:
         with Image.open(path) as im:
             of = str(im.info.get("OME-TIFF") or "")
-    except (OSError, SyntaxError, ValueError):               # no PNG that can be read: not known to be of an image
+    except (OSError, SyntaxError, ValueError) as e:          # no whole PNG: not known to be of an image
+        if getattr(e, "errno", None) and not isinstance(e, (FileNotFoundError, IsADirectoryError)):      # an error of the system, not of the content (known issue 281)
+            raise
         return ""
     finally:
         Image.MAX_IMAGE_PIXELS = limit
@@ -512,15 +516,15 @@ class EarlierPngs:
         n, held = 0, []
         for f in self._names[folder]:
             p = nm.lp(os.path.join(folder, f))
-            if not of_this_series(f, p):
-                continue
             try:
-                n += move_aside(p) is not None
+                if of_this_series(f, p):
+                    n += move_aside(p) is not None
             except OSError:                       # on Windows, a file that another program holds open
                 held.append(f)
         for f, p in self._aside[folder].items():
-            if f not in self._names[folder] and of_this_series(f, nm.lp(p)):
-                note_absent(os.path.join(folder, f), p)
+            with contextlib.suppress(OSError):    # one that cannot be read is not noted
+                if f not in self._names[folder] and of_this_series(f, nm.lp(p)):
+                    note_absent(os.path.join(folder, f), p)
         return n, held
 
 

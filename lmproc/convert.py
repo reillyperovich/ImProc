@@ -1564,8 +1564,10 @@ def record_wrong_pixel_size(row: dict, why: str) -> None:
         new[k] = STATUS_WRONG_PIXEL_SIZE if k == "status" else v
         if k == "status":
             new.update(status_before=v, status_reason=why)
-    move_aside(path)
-    write_json_atomic(path, new, [], indent=1, default=str)
+    with written_whole(path, []) as tmp:
+        with open(tmp, "w", encoding="utf8") as fh:
+            json.dump(new, fh, indent=1, default=str)
+        move_aside(path)                          # only now: on a full disk the record stays, and the next run names the size, too (known issue 281)
 
 
 def recorded_bar_size_check(row: dict) -> tuple | None:
