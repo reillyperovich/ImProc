@@ -930,6 +930,12 @@ given.
 - Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 181.
 - With 1.4.1: use names with a letter, for example `t01` and `t1`.
 
+#### 285. LmProc `analyse`: the caption of a Z or time profile gave the number of all pixels, also when pixels without a number were left out
+
+- In a floating-point image, pixels that hold no finite number (NaN) have no part in a mean. The profile was right, and so was the column `n_pixels` of its table, but the text in the figure and `n_pixels_per_plane` in its JSON file gave width times height.
+- Corrected: the text, the notes of `analysis_index.csv` and `n_pixels_without_a_number` in the JSON file say how many pixels were left out.
+- With 1.4.1: take the number from the column `n_pixels` of the table.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

@@ -130,6 +130,10 @@ class TestTheNumbersOfAnalyse(unittest.TestCase):
                         got, kept = table(name), [p[np.isfinite(p)].astype(np.float64) for p in planes]
                         self.assertEqual(got.n_pixels.tolist(), [k.size for k in kept], name)
                         np.testing.assert_allclose(got["mean"], [k.mean() for k in kept], rtol=1e-6, err_msg=name)
+                        with open(os.path.join(an.analysis_dir(row, acfg), f"f__{name}.json"), encoding="utf8") as fh:
+                            side, left_out = json.load(fh), sum(p.size - k.size for p, k in zip(planes, kept))
+                        self.assertEqual((side["n_pixels_per_plane"], side["n_pixels_without_a_number"]), (RAMP.size, left_out))        # known issue 285
+                        self.assertIn(f"{left_out} pixels of all planes and channels hold no finite number", " ".join(side["notes"]))
 
 
     def test_the_mean_in_the_mask_with_an_infinite_pixel(self):

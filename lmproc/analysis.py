@@ -2123,6 +2123,9 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
             a.margins(0.04)
         axs[0].legend(fontsize=6, loc="best")
         n_pix = st.sx * st.sy
+        n_not = sum(n_pix * (1 if axis == "z" else st.sz) - r["n_pixels"] for r in rows)       # NaN and infinite ones have no part in a mean
+        if n_not:
+            notes.append(f"{n_not} pixels of all planes and channels hold no finite number and are left out (column n_pixels of the table)")
         desc = (f"{base}: {'z' if axis == 'z' else 't'}-profile per channel, n = {n_pix} pixels per plane. "
                 + " ".join(notes))
         stem = os.path.join(out_dir, f"{base}__{axis}_profile")
@@ -2131,7 +2134,8 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
     csvp = write_csv(pd.DataFrame(rows), stem + ".csv")
     write_json(dict(common_side, figure=files, csv=csvp, kind=f"{axis}_profile", calibrated_axis=calib,
                     notes=notes, pixel_size_z_um=st.px_z, time_increment_s=st.time_increment_s,
-                    percentile_method="inverted_cdf (exact)", n_pixels_per_plane=n_pix), stem + ".json")
+                    percentile_method="inverted_cdf (exact)", n_pixels_per_plane=n_pix, **({"n_pixels_without_a_number": n_not} if n_not else {})),
+               stem + ".json")
     return [dict(series=base, file=files[1], kind=f"{axis}_profile", channel="all", scale_bar_um="",
                  notes="line plot (no image panel)" + ("; " + "; ".join(notes) if notes else ""))]
 
