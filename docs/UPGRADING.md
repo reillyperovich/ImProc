@@ -221,7 +221,7 @@ public `.oir` files whose heads were read, all agree with their head but one, wh
 
 Less memory for `lmproc.qc intensity-metrics`, and messages where there were none or where they were wrong. No image that 1.4.1 converted rightly, no pixel size, scale bar, measured value
 or file name changes, no setting was added, removed or renamed, and the environment is the one of 1.4.1. Outputs of 1.4.1 are taken as done.
-Only in an archive of 1.2.0 or earlier, images can be made again one run earlier than with 1.4.1 (entry 167), and a long `.oir` that was held for a copy of an incomplete one is converted now (entry 169).
+Only in an archive of 1.2.0 or earlier, images can be made again one run earlier than with 1.4.1 (entry 167), and a long `.oir` that was held for a copy of an incomplete one is converted now (entry 169). A `.czi` or `.lsm` that lost bytes among its pixels is refused now (entry 210).
 
 | # | Arm | Change | Exit code | Output names | Result |
 |---|---|---|---|---|---|
@@ -235,6 +235,7 @@ Only in an archive of 1.2.0 or earlier, images can be made again one run earlier
 | 167 | LmProc `convert` | [An archive of 1.2.0 or earlier: all questions in the first run](#167-lmproc-convert-an-archive-of-120-or-earlier-all-questions-in-the-first-run) | 0 → 1 in the first run when such an image cannot be converted again | | images that 1.4.1 made again in the second run are made again in the first |
 | 168 | LmProc `catalog` | [Copies with another pixel size are named](#168-lmproc-catalog-copies-with-another-pixel-size-are-named) | | | a new `WARNING`, and its text in `duplicate_check` |
 | 169 | LmProc `catalog`, `convert` | [Long `.oir` recordings are compared with all their files](#169-long-oir-recordings-are-compared-with-all-their-files) | | one more image, with names of its own, for a recording that was held for a copy | the whole recording is converted |
+| 210 | LmProc `convert`, `check_sources` | [A `.czi` or `.lsm` that lost bytes among its pixels is refused](#210-a-czi-or-lsm-that-lost-bytes-among-its-pixels-is-refused) | 0 → 1 for such a file | | no image is made of it, and one that an earlier version made is set aside |
 
 ### 160. `lmproc.qc intensity-metrics`: one plane at a time in memory
 
@@ -257,7 +258,7 @@ Known issues 260 and 262. `run.log` has a `WARNING` for each of the first four n
 
 ### 162. LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written
 
-Known issue 261. When the table is write-protected or open in another program, such as Excel, the files are compared all the same, and a `WARNING` names the table. 
+Known issue 261. When the table is write-protected or open in another program, such as Excel, the files are compared all the same, and a `WARNING` names the table.
 This holds for a table that can be read. One that is closed for reading, too, still stops a run over a finished output folder, as in 1.4.1: with `content_hashes.csv` nothing is run (exit code 2), with
 `source_hashes.csv` `convert` and `render` end with a traceback and exit code 1. Give yourself the right to read it, or close the program that locks it, and run the same steps again.
 
@@ -320,6 +321,14 @@ Known issue 265. An `.oir` that goes on in files `<name>_00001`, `<name>_00002` 
   `convert` asks for `catalog` when one of these files changed since `catalog`.
 - What to do: copy the incomplete recording again, or add it to `exclude_files`, then run all steps. Do not use the image of the incomplete one: it has black rows, black planes or fewer planes, and its status is `ok` (after 1.4.2, `convert` refuses one that has a file that was cut short, and names missing planes and rows in a `WARNING`: entries 63 and 64). The images made of a file before it came into
   `exclude_files` stay in the output folder.
+
+### 210. A `.czi` or `.lsm` that lost bytes among its pixels is refused
+
+Known issue 336. The check of the source file finds bytes that are missing in the last tile of a `.czi`, or among the pixels of an uncompressed `.lsm`.
+
+- What you see: `the source file is incomplete: attachment 1 of 3 does not stand at byte ..., where the file names it`, or `... 48 bytes should follow them: 16 bytes of the file are missing`. The status is `REFUSED_INCOMPLETE_SOURCE` and the exit code 1. An image that an earlier version made of the file is moved to `_superseded/` by the
+  next `convert`, without `--force`.
+- What to do: copy the file again from where it was first saved, and compare the two. A `.czi` that lost only its attachments is refused, too: with `convert.on_incomplete_source: convert` it is converted.
 
 # From 1.4.0 to 1.4.1
 
@@ -1184,7 +1193,7 @@ phasor plot that holds photons, and the rows `phasor_summed_decay`, `phasor_fitt
 - `--steps report` alone and `python -m lmproc.tools.qa_full_run` stop when the catalogue gives another place than `output_root` for the images, as `convert`, `render` and `analyse` do since 1.4.0.
 - An OME-TIFF that has another number of bytes than its record says gets the status `OUTPUT_CHANGED` in the tables of `report`, and counts as failed.
 - `qa_full_run` fails when an analysis was refused, when a PNG is empty or in no table of `render` (such as one of an earlier version that could not be replaced because it was open in another program), and when `render` failed for an image.
-- `analyse` makes the figures and tables of an image again when one of them is empty.
+- `analyse` makes the figures and tables of an image again when a file that `<base>__analysis.json` lists is empty. The other tables are not looked at ([known issue 333](../KNOWN_ISSUES.md)).
 - `python -m improc verify` ends with `OK for the files checked; n file(s) NOT CHECKED` when the folder holds files that no manifest lists. The exit code stays 0.
 - `python -m lmproc verify` lists the times of the planes that differ in the other formats as `not compared`, takes a file that holds the number of bits stated by the source as right, and refuses `--source` and `--ome-tiff` that are the same file (exit code 2).
 
