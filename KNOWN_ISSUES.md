@@ -1044,6 +1044,12 @@ given.
 - Shown with two copies of a public Olympus image, one with twice the pixel size.
 - Up to 1.4.2: compare the sizes yourself for the rows with the relation `same-pixels-different-header` in `duplicates.csv`.
 
+#### 334. LmProc `analyse`: a very large colour picture needed several times its size in memory
+
+- `analyse` read each plane of a colour picture in one piece and copied each colour. A picture of 24,000 x 24,000 pixels (1.7 GB) ended the process on a computer with 5 GB free.
+- Corrected: the values are counted tile by tile, with the same result. The same picture needs 0.2 GB now.
+- Up to 1.4.2: run `analyse` for this picture alone (`--match-base`) on a computer with more memory: about five times the size of the uncompressed picture.
+
 #### 335. LmProc `render`: a bright colour picture with signed 16-bit samples was drawn at half its brightness
 
 - A colour image with samples of the kind `int16`, a highest value from 16,384 to 32,767 and no stated number of bits got the display range 0 to 65,535. A signed sample ends at 32,767, so the picture had half of its brightness. The table gave the range, and the values in the OME-TIFF are right.

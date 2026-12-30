@@ -382,6 +382,19 @@ class OmeStack:
         a = self.pages[self.map[(z, c, t)]].asarray()
         return a.astype(a.dtype.newbyteorder("="), copy=False)
 
+    def parts(self, z: int, c: int, t: int):
+        """The same plane in parts, for what needs each value and not its place: the tiles, [y, x, sample], of a colour picture that is stored in
+        tiles; else the plane in one piece. A colour photo of a whole slide does not fit into the memory (known issue 334)."""
+        page = self.pages[self.map[(z, c, t)]]
+        page = getattr(page, "aspage", lambda: page)()       # a frame has no positions of its own
+        if not (page.is_tiled and page.samplesperpixel > 1 and page.planarconfig == 1 and page.shape == (self.sy, self.sx, page.samplesperpixel)):
+            yield self.plane(z, c, t)
+            return
+        for data, (*_, y, x, _), _ in page.segments(maxworkers=1, buffersize=1 << 26):      # one after the other: with more, many are held at once
+            h, w = min(page.tilelength, self.sy - y), min(page.tilewidth, self.sx - x)
+            a = np.zeros((h, w, page.samplesperpixel), self.dtype) + page.nodata if data is None else data[0, :h, :w]
+            yield a.astype(self.dtype, copy=False)
+
     def close(self):
         self.tf.close()
 
@@ -2158,9 +2171,9 @@ def _rgb_pass(st: OmeStack, c: int) -> dict:
     hs = [Hist(st.dtype) for _ in range(st.spp)]
     for t in range(st.st):
         for z in range(st.sz):
-            a = st.plane(z, c, t)
-            for s in range(st.spp):
-                hs[s].add(a[..., s])
+            for a in st.parts(z, c, t):
+                for s in range(st.spp):
+                    hs[s].add(a[..., s])
     return {"rgb_hists": hs}
 
 

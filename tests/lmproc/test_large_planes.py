@@ -7,6 +7,7 @@ What is tested (made-up pixels):
   - Projector gives the same numbers, bit for bit, for bands of any height as for bands of whole bins, which were asked for up to 1.4.2: random
     sizes, types, colour planes, NaN, time points and factors;
   - rows that are missing between two bands are an error, not a wrong picture;
+  - `analyse` counts the values of a colour picture tile by tile, with the same result (known issue 334);
   - a tiled image with Bio-Formats (when it is installed): the same planes and projections with bands of one row of tiles as with those of 1.4.2.
 
     python -m unittest discover -s tests/lmproc -p test_large_planes.py -v      (repository root, env lmproc)
@@ -21,10 +22,12 @@ import unittest
 from unittest import mock
 
 import numpy as np
+import tifffile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
+from lmproc import analysis as an  # noqa: E402
 from lmproc import channels as ch  # noqa: E402
 from lmproc import convert as cv  # noqa: E402
 from test_readback_metadata import RENDER_CFG, series_row  # noqa: E402
@@ -57,6 +60,37 @@ class TestRowsAtOnce(unittest.TestCase):
             self.assertEqual(n % tile, 0)
             self.assertLessEqual(n, math.lcm(tile, f))
             self.assertTrue(n == tile or n * row <= cv.READ_BYTES)
+
+
+class TestColourPictureInParts(unittest.TestCase):
+    def test_the_tiles_hold_each_value_once(self):
+        """Known issue 334: `analyse` counts the values of a colour picture tile by tile, and not in the whole plane. The same counts for random
+        sizes, tiles, types and planes; the plane as a whole where it is not stored in tiles."""
+        rng = np.random.default_rng(334)
+        with tempfile.TemporaryDirectory() as tmp:
+            for k in range(60):
+                n, h, w = int(rng.integers(1, 4)), int(rng.integers(1, 150)), int(rng.integers(1, 150))
+                tile = [None, (16, 16), (32, 64), (64, 16)][k % 4]
+                dtype = [np.uint8, np.uint16, np.int16, np.float32][int(rng.integers(4))]
+                a = rng.integers(0, 120, (n, h, w, 3)).astype(dtype)
+                path = os.path.join(tmp, f"{k}.ome.tif")
+                tifffile.imwrite(path, a, photometric="rgb", tile=tile, compression=[None, "zlib"][k // 4 % 2], ome=True, metadata=dict(axes="ZYXS"),
+                                 byteorder="<>"[k // 8 % 2])
+                st = an.OmeStack(path)
+                try:
+                    self.assertTrue(st.is_rgb)
+                    for z in range(n):
+                        parts = list(st.parts(z, 0, 0))
+                        self.assertEqual(len(parts), 1 if tile is None else -(-h // tile[0]) * -(-w // tile[1]))
+                        self.assertEqual({p.dtype for p in parts}, {st.plane(z, 0, 0).dtype})
+                    got = an._rgb_pass(st, 0)["rgb_hists"]
+                finally:
+                    st.close()
+                for s, hist in enumerate(got):
+                    whole = an.Hist(a.dtype)
+                    whole.add(a[..., s])
+                    self.assertEqual((hist.n, hist.stats([1, 50, 99])["percentiles"], hist.highest()),
+                                     (whole.n, whole.stats([1, 50, 99])["percentiles"], whole.highest()))
 
 
 class TestProjectorInParts(unittest.TestCase):
