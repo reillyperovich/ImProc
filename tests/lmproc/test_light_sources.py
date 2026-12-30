@@ -14,9 +14,10 @@ OME = ("<OME xmlns='http://www.openmicroscopy.org/Schemas/OME/2016-06'><Instrume
        "Type='uint8' SizeX='4' SizeY='4' SizeZ='1' SizeC='{2}' SizeT='1'>{1}<MetadataOnly/></Pixels></Image></OME>")
 
 
-def oir_text(*channels, lines=(405, 488, 561)):
+def oir_text(*channels, lines=(405, 488, 561), off=()):
     return ("<imageProperties><imageInfo><phase>" + "".join(CHANNEL.format(*c) for c in channels) + "</phase></imageInfo><lasers>"
-            + "".join(f"<laser><wavelength>{x}</wavelength></laser>" for x in lines) + "</lasers></imageProperties>")
+            + "".join(f"<laser><wavelength>{x}</wavelength></laser>" for x in lines) + "</lasers>"
+            + "".join(f"<mainLaser laserDataId='{c[3]}'><transmissivity>{0.0 if c[0] in off else 1.9}</transmissivity></mainLaser>" for c in channels) + "</imageProperties>")
 
 
 def source(path, lasers, channels):
@@ -52,6 +53,10 @@ class TestLight(unittest.TestCase):
                 changes = ls.correct_light(src)
                 self.assertEqual(self.waves(src), want)
                 self.assertEqual(bool(changes), ome[0][0] != "")
+        with mock.patch.object(ls, "settings", return_value=oir_text(*file, off=["CH3"])):                 # a laser that the channel names and that was off
+            src = source("a.oir", [], given)
+            ls.correct_light(src)
+            self.assertEqual(self.waves(src), [(405.0, None), (None, None)])
         with mock.patch.object(ls, "settings", side_effect=ValueError("it does not begin as an .oir file")):
             src = source("a.oir", [], given)
             self.assertIn("does not begin", ls.correct_light(src)[0]["Channel[0].ExcitationWavelength(removed)"])

@@ -3,7 +3,8 @@ The light in the OME metadata of an .oir, .lsm, .oib or .oif, put right where Bi
 
 .oir  Bio-Formats writes the two edges of the detection band of a channel as its excitation and its emission wavelength: 430 and 470 nm for a
       channel that was excited at 405 nm and detected from 430 to 470 nm (known issue 560). The file names the laser of each channel
-      (imageInfo/phase/channel/laserDataId, "LD405_..."; its wavelength is in the list of lasers). That is taken as ExcitationWavelength, and the
+      (imageInfo/phase/channel/laserDataId, "LD405_..."; its wavelength is in the list of lasers) and how much of each one passed
+      (mainLaser/transmissivity): one that was off is not taken. The laser is taken as ExcitationWavelength, and the
       EmissionWavelength is taken out: a band is no single wavelength. When the channels of the file cannot be matched with those of the image,
       both are taken out.
 .lsm  Bio-Formats gives the wavelengths of the light that was used to the lasers of the microscope in turn, so that a laser named "Diode 405-30"
@@ -33,13 +34,14 @@ def oir_channels(path: str) -> list:
     try:
         root = ET.fromstring(settings(str(path)))
         lines = {int(v) for e in every(root, "wavelength") if (v := number(e.text)) and v == int(v)}
+        on = {e.get("laserDataId") for e in every(root, "mainLaser") if (number(values(e).get("transmissivity")) or 0) > 0}
         out = []
         for phase in every(first(root, "imageInfo"), "phase"):
             for c in every(phase, "channel"):
                 stated = {k: v for e in c.iter() for k, v in values(e).items() if v}
                 m = re.match(r"LD(\d{3,4})_", stated.get("laserDataId", ""))
                 out.append(dict(name=stated.get("name", ""), begin_nm=number(stated.get("startWavelength")), end_nm=number(stated.get("endWavelength")),
-                                laser_nm=float(m[1]) if m and int(m[1]) in lines else None))
+                                laser_nm=float(m[1]) if m and int(m[1]) in lines and stated["laserDataId"] in on else None))
         return out
     except (ET.ParseError, TypeError, struct.error) as e:
         raise ValueError(f"the settings in the file cannot be read ({type(e).__name__})") from e
@@ -102,7 +104,7 @@ def _oir(src, s: int) -> dict:
         if laser != light:
             m.setChannelExcitationWavelength(None if laser is None else Length(Double(laser), UNITS.NANOMETER), s, c)
             changes[f"Channel[{c}].ExcitationWavelength({'removed' if laser is None else 'corrected'})"] = (
-                (f"{light:g} nm" if light else "none") + (f" -> {laser:g} nm: the laser of the channel" if laser else f": {why or 'the file names no laser of the channel'}")
+                (f"{light:g} nm" if light else "none") + (f" -> {laser:g} nm: the laser of the channel" if laser else f": {why or 'the file names no laser of the channel that was on'}")
                 + "; Bio-Formats gives the first edge of the detection band")
         if end is not None:
             m.setChannelEmissionWavelength(None, s, c)
