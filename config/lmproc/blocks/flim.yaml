@@ -61,7 +61,7 @@ flim:
     #   gaussian = Gaussian, centre t0 and s.d. sigma fitted;
     #   emg      = that Gaussian convolved with a one-sided exponential tail
     #              tau_irf (fitted) - the diffusion tail of HyD detectors.
-    # The satellite peak (below) has its own amplitude ratio and position but
+    # The satellite peak (above) has its own amplitude ratio and position but
     # shares the IRF shape.
     irf_models: [gaussian, emg]
     tau_irf_seed_ns: 0.1
@@ -86,17 +86,17 @@ flim:
     tau_bounds_ns: [0.01, 50.0]
     background: true                 # constant background b (photons/bin), fitted, >= 0
     bin_nodes: 4                     # Gauss-Legendre nodes per TCSPC bin (bin integral)
-    fit_window_ns: null              # [start, end] in ns of the TCSPC window, or null = all bins
+    fit_window_ns: null              # [start, end] in ns of the TCSPC window, or null = all bins (not for the tail fit)
     estimator: poisson_mle           # Poisson maximum likelihood (the only estimator implemented)
     n_starts: 6                      # log-spaced tau seed grid size (tau_mean/10 .. x10)
     max_starts: 10                   # cap on seed combinations (evenly thinned, deterministic)
-    max_iter: 400                    # per optimiser run
+    max_iter: 400                    # per run of L-BFGS-B and of the joint refinement (not of Nelder-Mead)
     rel_tol: 1.0e-9                  # LM polish stop: NLL decrease < rel_tol x |NLL|
     criterion: aic                   # aic | bic | aicc
     delta_criterion_min: 10.0        # a more complex model must lower the criterion by >= this
     min_amplitude_z: 2.0             # each alpha_i / SE(alpha_i) must be >= this (multi-exp)
     min_tau_ratio: 1.15              # tau_{i+1} / tau_i >= this, else components degenerate
-    bound_rtol: 0.01                 # tau or sigma within 1 % of a bound -> invalid
+    bound_rtol: 0.01                 # tau, sigma or tau_irf within 1 % of a bound -> invalid
     min_photons: 10000               # fewer photons in the decay -> 'poor'
     chi2_red_range: [0.8, 1.5]       # reduced Pearson chi2 outside -> 'poor'
     # Sub-bin rule: any fitted component with
@@ -116,15 +116,16 @@ flim:
     # when chi2_red > 1, else = SE). Not configurable.
 
   phasor:
-    harmonic: 1                      # at the laser repetition frequency (80 MHz); the only value: another one is refused
-    median_size: 3                   # phasorpy phasor_filter_median, size x size
+    harmonic: 1                      # at the laser repetition frequency (read from the file); the only value: another one is refused
+    median_size: 3                   # lmproc.flim.median_of_lit, size x size, pixels without photons left out
     median_repeat: 1
     min_photons_per_pixel: 20        # after filtering (phasorpy phasor_threshold mean_min)
     # Subtract the fitted background (photons/bin) from the summed decay before
     # its phasor is computed (per-pixel phasors: no background subtraction).
     subtract_background_summed: true
-    # Calibration WITHOUT a reference dye: divide by the phasor of the fitted
-    # Gaussian IRF passed through the identical binning (docs/lmproc/FLIM_METHODS.md).
+    # Calibration WITHOUT a reference dye: divide by the phasor of the IRF of the
+    # selected fit (Gaussian or EMG, whatever the name of the value says) passed
+    # through the identical binning (docs/lmproc/FLIM_METHODS.md).
     calibration: fitted_gaussian_irf
     # LAS X 'Phasor Real/Imaginary' are used per pixel only if their
     # photon-weighted mean equals the raw phasor of the stored decay within this.
