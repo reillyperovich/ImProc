@@ -263,6 +263,7 @@ def run(cfg) -> int:
 
     # sparse whole-slice labels (training slices): multi-ROIs occupying isolated slices
     thin = []                                                 # 2 or 3 slices: neither rule applies
+    pairs = []                                                # labels on two neighbouring slices: drawn on two slices, or an object two slices thick
     filled = []                                               # most slices of the range are labelled, but not all: no choice of slices either
     pieces = []                                               # thick pieces with gaps between them: a shape, not a choice of slices
     for o in [o for o in objs if o["cls"] == caifz.CLASS_MULTIROI and not caifz.is_undo_buffer(o)]:
@@ -278,6 +279,8 @@ def run(cfg) -> int:
         zs = np.nonzero(occ)[0]
         single = len(zs) == 1 or not (np.diff(zs) == 1).any()  # no two labelled slices touch, however near they are (known issue 485)
         if occupancy(zs) >= sparse and not single:
+            if len(zs) == 2:
+                pairs.append(f"{o['title']!r} ({zs[0]} and {zs[1]})")
             if len(zs) < zs[-1] - zs[0] + 1:
                 filled.append(o["title"])
             continue
@@ -342,6 +345,9 @@ def run(cfg) -> int:
     if filled:
         print(f"{len(filled)} multi-ROI(s) with gaps along z fill {sparse:g} or more of their slices, and some of these touch, so they are not taken for annotated "
               f"slices and are in no table: {', '.join(map(repr, filled[:10]))}" + (f" and {len(filled) - 10} more" if len(filled) > 10 else ""))
+    if pairs:
+        print(f"{len(pairs)} multi-ROI(s) have labels on two neighbouring slices only. The file does not say whether two slices were annotated or an object is two "
+              f"slices thick, so they are in no table (slices counted from 0): {', '.join(pairs[:10])}" + (f" and {len(pairs) - 10} more" if len(pairs) > 10 else ""))
     if thick_undo:
         print(f"the state before the last edit of {len(thick_undo)} ROI(s) has gaps along z, but thick pieces and not single slices, so it is not taken for "
               f"what was drawn: {', '.join(map(repr, thick_undo[:10]))}" + (f" and {len(thick_undo) - 10} more" if len(thick_undo) > 10 else "")

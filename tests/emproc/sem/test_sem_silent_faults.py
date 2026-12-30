@@ -338,7 +338,7 @@ class NamedInTheTexts(Case):
         rows = {Path(r["file"]).stem: r for r in read_csv(self.work / "catalog" / "micrographs.csv")}
         self.assertEqual({n: r["tilt_correction"] for n, r in rows.items()}, {"on": "true", "german": "true", "small": "true", "steep": "true", "off": "false", "aus": "false"})
         text = (self.work / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
-        self.assertIn("3 micrographs were taken with the tilt correction of the microscope; the pixel size holds in X", text)
+        self.assertIn("3 micrographs were taken with the tilt correction of the microscope (36 degrees; the angle of 1 is not known); the pixel size holds in X", text)
         self.assertIn("The stage was tilted by 54 degrees for 3 micrographs", text)
         self.assertNotIn("unless the microscope corrected", text)
 

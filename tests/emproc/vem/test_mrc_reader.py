@@ -572,6 +572,38 @@ class SessionReadControls(unittest.TestCase):
                     self.assertEqual(self.regions(f"wrong_{seed}", contrast, exchanged=True, seed=seed)[0], 1)
                     self.assertEqual(self.regions(f"right_{seed}", contrast, seed=seed)[0], 0)
 
+    def edges(self, name, image, rois=(), multis=(), exchanged=False):
+        """Exit code and layout controls of a session with these uint8 arrays."""
+        turn = (lambda m: np.ascontiguousarray(m.transpose(0, 2, 1)).reshape(m.shape)) if exchanged else (lambda m: m)
+        path = synth.write_objects(self.base / f"{name}.ORSSession", channels=[("em", np.clip(image, 1, 255).astype(np.uint8))],
+                                   rois=[(n, turn(m)) for n, m in rois], multis=[(n, turn(m), t) for n, m, t in multis])
+        code, console = run_quiet(session_read.run, Config({"work_dir": str(self.base / name), "session": {"path": str(path), "tag": "t"}, "session_read": {}}))
+        return code, console
+
+    def test_an_edge_shading_or_scan_lines_fail_no_right_session(self):
+        """Known issue 541: with x and y exchanged a row becomes a column, and lies on the bright edge."""
+        z, y, x = np.mgrid[:4, :150, :200]
+        for seed in range(4):
+            rng = np.random.default_rng(seed)
+            tissue = ndi.gaussian_filter(rng.normal(size=z.shape), (1, 3, 3))
+            tissue = 128 + 20 * tissue / tissue.std() + rng.normal(0, 6, z.shape)
+            cells = [(f"cell {i}", (y - cy) ** 2 + (x - cx) ** 2 <= 400) for i, (cy, cx) in enumerate([(75, 100), (60, 45), (90, 150)])]
+            standing_out = tissue + 40 * np.any([m for _n, m in cells], axis=0)
+            low = [(f"v{i}", (y - 145) ** 2 + (x - rng.integers(6, 175)) ** 2 <= 16) for i in range(20)]
+            wall = np.where(y < 75, 1, 2).astype(np.uint8)
+            lines = 128 + rng.normal(0, 20, z.shape) + rng.normal(0, 10, (4, 150, 1))
+            for name, image, more in (("resin", np.where(x >= 184, 235, tissue), dict(rois=[("layer", y >= 140)])),
+                                      ("padding", np.where(x >= 190, 1, tissue), dict(rois=[("layer", y >= 140)])),
+                                      ("many", np.where(x >= 186, 235, tissue + 20 * np.any([m for _n, m in cells], axis=0)), dict(rois=cells + low)),
+                                      ("shading", tissue + 40 * x / 200, dict(multis=[("L", wall, {1: "a", 2: "b"})])),
+                                      ("lines", lines, {})):
+                with self.subTest(seed=seed, name=name):
+                    code, console = self.edges(f"{name}_{seed}", image, **more)
+                    self.assertEqual(code, 0, console)
+            for name, image in (("wrong", standing_out), ("wrong_resin", np.where(x >= 184, 235, standing_out))):
+                with self.subTest(seed=seed, name=name):
+                    self.assertEqual(self.edges(f"{name}_{seed}", image, rois=cells, exchanged=True)[0], 1)
+
     def test_exchanged_regions_in_an_image_of_more_than_256_columns_fail(self):
         """The limit is calculated on a reduced image: a first version gave a larger one, and hardly any wrong order failed."""
         for exchanged in (True, False):

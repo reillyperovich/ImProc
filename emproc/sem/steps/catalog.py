@@ -524,7 +524,11 @@ def run(cfg) -> int:
     used_patterns: set = set()
     day_first = _day_first(cands)
     for set_no, (sha, group) in enumerate(groups.items(), start=1):
-        rep = group[0]
+        rep = next((c for c in group if not c.get("unclear")), group[0])      # a copy with mixed-up text files does not stand for a right one (known issue 542)
+        for c in group:
+            if c is not rep and c.get("unclear") and not rep.get("unclear"):
+                errors.add(c["rec"]["file"], f"{c['unclear']}. It is a byte-identical copy of {rep['rec']['file']}, which is read in its place", "warning", id_=ids[sha])
+        group = [rep] + [c for c in group if c is not rep]
         rid, seen = ids[sha], {}
         for i, c in enumerate(group):
             c["rec"]["id"] = rid
@@ -573,7 +577,8 @@ def run(cfg) -> int:
                                             if info["frame_note"] else ""), id_=rid)
             info["missing"] = sorted(info["missing"] + [("pixel_size_x_nm", "refused:calibration_mismatch"),
                                                         ("pixel_size_y_nm", "refused:calibration_mismatch")])
-        disagree = _sidecars_disagree(group)
+        clear = [c for c in group if not c.get("unclear")]
+        disagree = _sidecars_disagree(clear)
         if disagree:
             row.update(pixel_size_x_nm=None, pixel_size_y_nm=None, calibration_decision="refused_sidecars")
             errors.add(r["file"], disagree, id_=rid)
@@ -584,7 +589,7 @@ def run(cfg) -> int:
                                   f"({row['pixel_size_x_nm']:g} nm) holds only if the image was "
                        + ("resized, not cropped" if row["calibration_decision"] == "field_width" else
                           "cropped, not resized"), "warning", id_=rid)
-        differ = _copies_say(group)
+        differ = _copies_say(clear)
         if differ:
             errors.add(r["file"], differ, "warning", id_=rid)
         refused = fields.apply_drawn_scale(row, info["drawn_scale"], policy)

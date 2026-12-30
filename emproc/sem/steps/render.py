@@ -33,7 +33,7 @@ import numpy as np
 
 from emproc.sem import databar, png
 from improc import provenance as _prov   # provenance record in the PNGs (docs/PROVENANCE.md)
-from emproc.sem.steps._common import (Errors, catalogue_row, need_table, not_converted, read_converted, rel_to, same_size, set_aside_earlier,
+from emproc.sem.steps._common import (Errors, catalogue_row, need_table, not_converted, note_version, read_converted, rel_to, same_size, set_aside_earlier,
                                        warn_replaced_sources, write_tables)
 from emproc.sem.tables import num
 
@@ -124,4 +124,5 @@ def run(cfg) -> int:
     write_tables(errors, out_dir, [("display_ranges.csv", sorted(disp, key=lambda d: d["id"]), DISPLAY_COLUMNS),
                                    ("scale_bars.csv", sorted(bars, key=lambda d: d["id"]), BAR_COLUMNS)])
     print(f"render: {sum(r['status'] == 'ok' for r in disp)} of {len(disp) + missing} rendered")
+    note_version(cfg.step_dir("render"))
     return 1 if errors.failed else 0

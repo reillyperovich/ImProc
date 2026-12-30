@@ -93,6 +93,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc `session-read`: the layout control of regions measures what chance gives in the image, and names the image (known issue 507; UPGRADING, entry 363).
 - SEmProc: pairs with copies, vacuum settings of tabletop microscopes, two sentences of the methods text, and the verdict of `calibration_agreement` are corrected (known issue 508; UPGRADING, entry 364).
 - vEmProc: `versions` does not call files copies that it could not read, and `inventory` fails for them (known issue 540; UPGRADING, entry 365).
+- vEmProc `session-read`: bright or dark edges, shading and scan lines neither fail a right session nor hide a wrong order of x and y (known issue 541; UPGRADING, entry 366).
+- SEmProc: `report` refuses files of two versions, counts pictures that were left out, and `catalog` prefers the copy with the right text file (known issue 542; UPGRADING, entry 367).
 - vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
 - vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).

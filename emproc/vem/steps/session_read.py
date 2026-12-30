@@ -109,6 +109,9 @@ CHANCE_SD = 4.0                # standard errors that the value of a wrong order
 ALIKE_CORRELATION = 0.02       # correlations of both orders that are so near say nothing
 CHANCE_CONTRAST = 0.05         # inside minus outside, as a share of the standard deviation of the image; its square for the explained variance
 ALIKE = 0.10                   # relative, for the two controls with labels
+LEFT_BY_LINES = 1 / 3            # of the value of the swapped order: less than this is left when whole rows and columns made it
+HIDDEN = 1.5                    # times the limit of chance: a wrong order that the image as it is does not show must stand out more
+LINE_OUTSIDE = 0.1              # share of a line that must lie outside a region for a median without the region
 MOST_TOGETHER = 100            # regions that are judged together when one alone does not decide
 CHECK_COLUMNS = ["check", "kind", "value", "expected", "passed", "note"]
 EXPORT_KINDS = {caifz.CLASS_CHANNEL: "channel", caifz.CLASS_ROI: "roi", caifz.CLASS_MULTIROI: "multiroi"}
@@ -177,7 +180,7 @@ def chance_contrast(image: np.ndarray, begin: np.ndarray, end: np.ndarray, side:
     contrast over all places in the plane to which it can be shifted. The texture of the image and the size of the region enter by themselves. The
     grey levels inside and outside are first set to one mean, so that a region that does stand out does not count as chance. Known
     issue 507: up to 1.4.2 no such limit, then a fixed share of the standard deviation, which small regions pass by luck.
-    Calculated on at most `most` slices, reduced to at most `side` columns; fewer slices give a larger value, never a smaller one."""
+    Calculated on at most `most` slices, reduced to at most `side` columns; in an image of even texture fewer slices give a larger value."""
     nz, ny, nx = image.shape
     box, (z0, x0, y0) = caifz.runs_in_box(begin, end, (ny, nx, nz))
     box = box.transpose(0, 2, 1)
@@ -204,6 +207,34 @@ def chance_contrast(image: np.ndarray, begin: np.ndarray, end: np.ndarray, side:
     summed = sum(np.fft.irfft2(np.conj(np.fft.rfft2(m)) * np.fft.rfft2(g), s=(rows, cols)) for g, m in zip(grey, mask))
     n_in = sum(m.sum() for m in mask)
     return float(summed.std()) * (1 / n_in + 1 / max(1.0, len(slices) * ny * nx - n_in))
+
+
+class Levelled:
+    """An image without what whole rows and whole columns have in common: each slice minus the median of each row, then of each column. A bright edge
+    of resin, the black padding of an aligned stack, shading and scan lines go; cells and texture stay. In the wrong order of x and y a row of the
+    image becomes a column, so such lines and edges can make that order look better by themselves (known issue 541). Slice by slice, when it is asked for."""
+
+    def __init__(self, image, begin=None, end=None):
+        """begin, end: the runs of a region. As it lies with x and y exchanged, it does not count in the medians of lines that also have an outside: a
+        large region would else be taken for a line itself."""
+        self.image, self.shape, self.box = image, image.shape, None
+        if begin is not None:
+            nz, ny, nx = image.shape
+            box, (self.z0, self.x0, self.y0) = caifz.runs_in_box(begin, end, (ny, nx, nz))
+            self.box = box.transpose(0, 2, 1)
+
+    def __getitem__(self, z):                              # IndexError after the last slice ends a loop over the slices
+        plane = self.image[z].astype(np.float64)
+        inside = np.zeros(plane.shape, dtype=bool)
+        if self.box is not None and 0 <= z - self.z0 < len(self.box):
+            inside[self.y0:self.y0 + self.box.shape[1], self.x0:self.x0 + self.box.shape[2]] = self.box[z - self.z0]
+        for axis in (1, 0):
+            use = ~(inside & (np.count_nonzero(~inside, axis=axis, keepdims=True) >= LINE_OUTSIDE * plane.shape[axis]))
+            if use.all():
+                plane -= np.median(plane, axis=axis, keepdims=True)
+            else:
+                plane -= np.nanmedian(np.where(use, plane, np.nan), axis=axis, keepdims=True)
+        return plane
 
 
 def joined(runs: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
@@ -363,13 +394,28 @@ def run(cfg) -> int:
         checks.append(dict(check=name, kind=kind, value=value, expected=expected, passed=bool(passed), note=note))
         print(f"  [{'ok ' if passed else 'FAIL'}] ({kind}) {name}: {value} (expected {expected}) {note}")
 
-    def control(name, assumed, swapped, text, expected, passed, note="", chance=0.0, alike=0.0):
+    def control(name, assumed, swapped, text, expected, passed, note="", chance=0.0, alike=0.0, levelled=None):
         """A layout control: it fails when the swapped order fits better than the assumed one. An assumed order that fits
         better, but by less than expected, decides nothing and is no failure (since 1.4.1): a region in the middle of the
         volume lies partly on itself after x and y are exchanged, so its swapped value is not near zero. Nor does a swapped order decide
         that fits better by no more than `alike` (an image nearly as high as wide) or that is itself within `chance`, what noise alone
-        gives (since 1.5): which of the two is larger is then a matter of luck."""
-        if passed or abs(swapped) > max(chance, abs(assumed) + alike):
+        gives (since 1.5): which of the two is larger is then a matter of luck. `levelled`, a function, gives (assumed, swapped, chance, alike) of the
+        image without its lines and edges (class Levelled): a control does not fail when most of the value of the swapped order goes with them
+        and the swapped order is no better there; it does fail when only they hide that the swapped order is better (known issue 541)."""
+        def swapped_is_better(assumed, swapped, chance, alike):
+            return abs(swapped) > max(chance, abs(assumed) + alike)
+
+        better, by_lines = swapped_is_better(assumed, swapped, chance, alike), False
+        if not passed and abs(swapped) > abs(assumed) and levelled is not None:
+            flat = levelled()
+            if better:                                      # a large region in a small image keeps its contrast, and is no matter of lines
+                by_lines = not swapped_is_better(*flat) and abs(flat[1]) < LEFT_BY_LINES * abs(swapped)
+            else:                                           # an edge or shading also hides a wrong order
+                better = swapped_is_better(*flat) and abs(flat[1]) > HIDDEN * flat[2]
+        if by_lines:
+            check(name, "not applicable", text.format(assumed, swapped), "n/a", True, f"{note + ': ' if note else ''}not decisive: the swapped order fits "
+                  "better only because whole rows or columns of the image differ (an edge, shading or scan lines); without them it does not")
+        elif passed or better:
             check(name, "control", text.format(assumed, swapped), expected, passed, note)
         else:
             check(name, "not applicable", text.format(assumed, swapped), "n/a", True,
@@ -488,8 +534,15 @@ def run(cfg) -> int:
         else:
             alt = img.reshape(nz, nx, ny)[nz // 2]     # control: x and y swapped
             c_slow = ncorr(alt[1:], alt[:-1])
+
+            def without_lines(s=s, chance=CHANCE_SD / np.sqrt(s.size)):
+                flat = Levelled(s[None])[0]
+                turned = flat.reshape(nx, ny)
+                both = [ncorr(a[1:], a[:-1]) for a in (flat, turned)]
+                return *(v if np.isfinite(v) else 0.0 for v in both), chance, ALIKE_CORRELATION
             control(f"channel '{o['title']}' y-neighbour correlation vs swapped layout", cy, c_slow, "{:.3f} vs {:.3f}",
-                    "assumed >= swapped + 0.2", cy >= c_slow + 0.2, note, chance=CHANCE_SD / np.sqrt(s.size), alike=ALIKE_CORRELATION)
+                    "assumed >= swapped + 0.2", cy >= c_slow + 0.2, note, chance=CHANCE_SD / np.sqrt(s.size), alike=ALIKE_CORRELATION,
+                    levelled=without_lines)
         if nz > 1 and (nx, ny, nz) not in images:
             images[(nx, ny, nz)], image_title[(nx, ny, nz)] = img, o["title"]
 
@@ -566,14 +619,20 @@ def run(cfg) -> int:
     def inside_minus_outside(what, grid, b, e, note):
         """One control: the contrast of a region in the assumed and in the exchanged order. False when it has no inside or no outside."""
         nonlocal undecided
-        img = images[grid]
-        both = [contrast(img, b, e, swapped) for swapped in (False, True)]
-        if None in both:
+
+        def measured_on(img):
+            """(assumed, swapped, chance, alike) on this image, or None."""
+            both = [contrast(img, b, e, swapped) for swapped in (False, True)]
+            if None in both:
+                return None
+            return both[0][0], both[1][0], max(CHANCE_CONTRAST * both[1][1], CHANCE_SD * chance_contrast(img, b, e)), ALIKE * abs(both[0][0])
+        found = measured_on(images[grid])
+        if found is None:
             return False
-        diffs, spread = [d for d, _spread in both], both[1][1]
+        *diffs, chance, alike = found
         control(f"{what} grey level inside minus outside, assumed vs swapped", *diffs, "{:+.2f} vs {:+.2f}",
                 "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0, f"{note}, in image '{image_title[grid]}'",
-                chance=max(CHANCE_CONTRAST * spread, CHANCE_SD * chance_contrast(img, b, e)), alike=ALIKE * abs(diffs[0]))
+                chance=chance, alike=alike, levelled=lambda: measured_on(Levelled(images[grid], b, e)))
         undecided = undecided or checks[-1]["kind"] != "control"
         return True
 
@@ -611,10 +670,14 @@ def run(cfg) -> int:
         nx, ny, nz = o["geom"]["n"]
         b, e, lab = caifz.read_caifz_multiroi_runs(session, records, o)
         img = images[(nx, ny, nz)]
-        eta = [eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, ny, nx))),
-               eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, nx, ny)).transpose(0, 2, 1))]
+
+        def explained(img):
+            eta = [eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, ny, nx))),
+                   eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, nx, ny)).transpose(0, 2, 1))]
+            return *eta, CHANCE_CONTRAST ** 2, ALIKE * eta[0]
+        *eta, chance, alike = explained(img)
         control(f"multi-ROI '{o['title']}' image variance explained by labels, assumed vs swapped", *eta, "{:.4f} vs {:.4f}",
-                "assumed >= 3 x swapped", eta[0] >= 3 * eta[1], chance=CHANCE_CONTRAST ** 2, alike=ALIKE * eta[0])
+                "assumed >= 3 x swapped", eta[0] >= 3 * eta[1], chance=chance, alike=alike, levelled=lambda: explained(Levelled(img)))
     else:
         check("multi-ROIs: image variance explained by labels, assumed vs swapped", "not applicable", "not made", "n/a", True,
               f"no multi-ROI that labels every voxel of an image channel of two or more slices with nx != ny ({square})")

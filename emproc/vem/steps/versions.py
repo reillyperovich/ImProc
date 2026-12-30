@@ -145,6 +145,8 @@ def run(cfg) -> int:
                       "or their ends differ): each has a row of its own")
     itself = set(files.key[~files.link.astype(bool)])
     listed = files[~(files.link.astype(bool) & files.key.isin(itself))]       # a link with another name is no further version of the file that is listed, too
+    shown = listed[listed.link.astype(bool)].drop_duplicates("key").index      # links alone, of several names, to one file outside the roots: one version
+    listed = listed[~listed.link.astype(bool) | listed.index.isin(shown)]
     for (name, size, _content), g in listed.groupby(["name", "bytes", "content"]):
         # One path for each file: not a link where the file itself was found, too, and one outside the backup folders if there is one.
         # The header is read from a copy outside the backup folders if one exists.

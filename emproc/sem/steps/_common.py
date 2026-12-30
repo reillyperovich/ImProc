@@ -22,12 +22,13 @@ from pathlib import Path
 
 import numpy as np
 
-from emproc.sem import pictures
+from emproc.sem import __version__, pictures
 from emproc.sem.fields import names_text, old_catalogue_text
 from emproc.sem.steps import StepInputError
 from emproc.sem.tables import file_sha256, read_csv, write_csv
 from emproc.outputs import move_aside, unfinished
 
+MADE_BY = "made_by.csv"
 ERROR_COLUMNS = ["step", "file", "id", "severity", "message"]
 
 
@@ -81,13 +82,25 @@ def other_settings(cfg, rows: list[dict] | None) -> str:
             + "; ".join(f"{k} was {was.get(k, 'not written down')}, is {now[k]}" for k in changed) + ". Nothing is made from it: run all steps again (--steps all)")
 
 
+def note_version(folder) -> None:
+    """Write down which version made the files of convert, render or analyse; the methods text names it (known issue 542)."""
+    write_csv(Path(folder) / MADE_BY, [{"tool": "emproc.sem", "version": __version__}], ["tool", "version"])
+
+
+def made_by(cfg, step: str) -> str:
+    """The version that made the files of a step."""
+    rows = optional_table(cfg, step, MADE_BY)
+    return rows[0]["version"] if rows else "before 1.5"
+
+
 def _alike(key: str, value: str | None):
-    """A setting in a form in which two ways to write the same thing are equal: the order of the patterns of exclude_globs, and, on Windows,
+    """A setting in a form in which two ways to write the same thing are equal: the order of the patterns of exclude_globs and of the
+    encodings (the encoding follows from the bytes of a file, known issue 542), and, on Windows,
     capital letters in the path of a source folder (known issue 505). A link was followed when the catalogue was made: it can lead elsewhere now. Another place of the same files is not found out here: catalog must read them."""
-    if value is None or key not in ("sources", "exclude_globs"):
+    if value is None or key not in ("sources", "exclude_globs", "catalog.sidecar_encodings"):
         return value
     values = json.loads(value)
-    return sorted(set(values)) if key == "exclude_globs" else [os.path.normcase(s) for s in values]
+    return sorted({str(v).lower() for v in values} if key != "exclude_globs" else set(values)) if key != "sources" else [os.path.normcase(s) for s in values]
 
 
 def catalogue_row(micro: dict[str, dict], rid: str) -> dict:
