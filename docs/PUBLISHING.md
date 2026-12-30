@@ -89,8 +89,10 @@ token: nothing secret is stored in GitHub. PyPI and TestPyPI are separate sites 
 
 ### A new version
 
-1. Merge the release commit (version in `pyproject.toml`, `lmproc`, `lmproc.qc`, `emproc` and `improc`,
-   CITATION.cff, CHANGELOG.md, and the version in the links of README.md and `pyproject.toml`).
+1. Merge the release commit. It carries the version in `pyproject.toml`, `lmproc`, `lmproc.qc`, `emproc`, `improc`, CITATION.cff and
+   CHANGELOG.md; in the links of README.md and `pyproject.toml`; in the commands and sentences of README.md, INSTALL.md and
+   `pyproject.toml` that say which version to install or to cite; and at the head of the READMEs and handovers of the arms.
+   The tests of `tests/tools` check the first of these places and the links, not the commands and the sentences.
 2. Optional dry run: the workflow by hand with ref `main` and index `testpypi`. TestPyPI, like PyPI, accepts
    each version only once.
 3. Create the tag `v<version>` and publish the GitHub release (not as a pre-release). Publishing the release

@@ -20,8 +20,8 @@ Other Dragonfly versions, and objects whose intensity slope and offset differ fr
 
 | Bytes | Content | Status |
 |---|---|---|
-| 0-7 | ASCII `CAIFZ` followed by three NUL bytes | VERIFIED |
-| 8-11 | four ASCII digits: the build number of the writing application | VERIFIED for `1619`, `1627`, `2063` |
+| 0-4 | ASCII `CAIFZ` | VERIFIED |
+| 5-11 | the build number of the writing application in ASCII digits, at the end of the field, with NUL bytes before it. The reader takes bytes 8-11 only, so build 12473 is listed as `2473` | VERIFIED for `1601`, `1613`, `1619`, `1627`, `2063` and `12473` |
 | 12-19 | little-endian uint64: length of the XML block | VERIFIED |
 | 20 ... | XML object index, then NUL padding up to the stored length | VERIFIED |
 | after the XML | binary records, back to back, to the last byte of the file | VERIFIED |
@@ -72,7 +72,8 @@ large buffer).
 The step `session-read` tests this layout on every file with controls in which x and y are swapped: the correlation
 between neighbouring image rows, the grey-level contrast of a region against its surroundings, and the image variance
 explained by a label image. Each is made for the assumed layout and for the swapped one, and fails when the swapped one fits
-better; since 1.4.1 one that is not clearly higher for the assumed layout is a row `not applicable` ("not decisive"). The three need an
+better; since 1.4.1 one that is not clearly higher for the assumed layout is a row
+`not applicable` ("not decisive"). The three need an
 image with more columns than rows, or fewer: on a square image x and y cannot be told apart by them. Since 1.4.1 a control that
 could not be made is a row `not applicable` with the reason, and a file without a decisive control gets a `WARNING`.
 
@@ -140,7 +141,7 @@ Records in order: `UserInfo`; `TreeData` x 7; `Labels`; `BeginInt`; `EndInt`; `L
 ## 8. Other objects (not decoded)
 
 - Standalone arrays of doubles, integers, strings and booleans appear to be label-property tables. What Dragonfly uses
-  them for is UNKNOWN. No per-label measurement values were found in the files examined.
+  them for is UNKNOWN. The measures of the labels of a label image lie in its own `LabelScalars` (section 7).
 - Large arrays of floats may be surface meshes. NOT EXAMINED.
 - Undo buffers: an object titled `undoROI<identifier of the edited object><class>` holds the state of that object before
   its last edit. The step `traced` uses this to recover slices drawn by hand before an interpolation.
@@ -152,7 +153,7 @@ Records in order: `UserInfo`; `TreeData` x 7; `Labels`; `BeginInt`; `EndInt`; `L
 |---|---|---|---|
 | Stored totals and tree structure | `session-read` | the run table of every label image against the XML | orientation |
 | Layout controls with swapped axes | `session-read` | x fastest, z slowest | flips |
-| Same content in two encodings | `session-read` on two sessions | label image against separately stored regions | anything outside the reader |
+| Same content in two encodings | `morpho` with `compare_session` | label image against separately stored regions | anything outside the reader |
 | Surface mesh exported from Dragonfly | `mesh` | voxel count, voxel size, grid origin (5 % in volume, one voxel in place) | orientation; which label the surface is from |
 | Export made inside Dragonfly | `export-compare` | everything, voxel for voxel | Dragonfly versions other than the one compared |
 

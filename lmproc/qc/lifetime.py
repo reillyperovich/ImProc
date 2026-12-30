@@ -958,7 +958,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     ev["value_caveat"] = ev.apply(_cav, axis=1)
     ev = ev.sort_values(["item_id", "flim_channel"]).reset_index(drop=True)
     write_csv(ev, os.path.join(out_dir, "flim_evidence_per_channel.csv"),
-              "STEP 1: one row per FLIM acquisition x detector channel; lifetimes in ns; see FLIM_FLAG_METHODS.md")
+              "STEP 1: one row per FLIM acquisition x detector channel; lifetimes in ns; see docs/lmproc/qc/METHODS.md of ImProc, section 4")
     write_csv(pl.sort_values(["item_id", "flim_channel", "line_nm"]), os.path.join(out_dir, "flim_pulse_resolved_per_line.csv"),
               "STEP 1 (long form): pulse-resolved lifetime and model phasor per acquisition x detector x excitation line")
     log(f"[evidence] wrote flim_evidence_per_channel.csv ({len(ev)} rows) and flim_pulse_resolved_per_line.csv ({len(pl)} rows)")

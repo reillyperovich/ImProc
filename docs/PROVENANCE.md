@@ -277,7 +277,7 @@ against the newest manifest that lists it:
   move. What a stopped run had made again and noted is CHANGED until the next run in that folder begins, which writes the
   manifest of the stopped one (`stopped`, above). What it had not noted yet, the PNGs of a `render` that was stopped or the
   tables of `report`, for example, is CHANGED until that step has run to its end. A line `NOTE` says so when there are notes
-  of a run below the folder: it was stopped, or it goes on. The OME-TIFF and the record of a series are always looked for.
+  of a run below the folder: it was stopped, or it goes on. The OME-TIFF and the record of a series of LmProc are always looked for.
   When such a file is there again and no run says that it made it, somebody has put it back: its listed content is accepted, and another one
   is CHANGED, also after later runs, until a run makes the file again (`--force`). A run lists a file that it finds in no manifest
   only when none lists it, not even as moved aside.
@@ -491,7 +491,8 @@ the absolute path of the source file or of the output, with every folder name in
   `spectral_missing.csv`, `worked_up_images.csv` and `qa_combined_pdfs.csv`, also where a copy lies in `reports/`, and
   `reports/summary.json`. The tables of `qa_full_run` in `reports/`, such as `qa_scale_bars.csv`, and `qa_summary.json`. The table that `lmproc.tools.check_sources --out` writes.
 * LmProc, beside the images: every OME-TIFF (the comment annotation `lmproc/provenance`), every PNG of `render` (the text chunks
-  `Source` and `OME-TIFF`), `*.conversion.json`, `*__analysis.json`, `*_intensity.json`, `*__rgb_histogram.json`,
+  `Source` and `OME-TIFF`), `*.conversion.json`, `*__analysis.json`, `*_intensity.json`, `*__z_profile.json`, `*__t_profile.json`,
+  `*__rgb_histogram.json`, `*__emission_profile.json`,
   `*__spectral_windows.json` and `*__flim_summary.json` (`lif_path`). **Every combined PDF (`*__analysis_ALL.pdf`): its cover prints the path of the source file.**
 * `lmproc.qc`: the table of the items (`*_control_assignment*.csv`, also the copy that `dup-apply` keeps), `review_key*_UNBLINDED.csv`, `flim_flags.csv` and the other FLIM tables, `_cache/`.
 * SEmProc: the tables in `catalog/` and `convert/`, `errors.csv` of every step, and `acquisition_table.csv`, `run_info.json` and `summary.md` in `report/`.

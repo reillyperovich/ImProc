@@ -129,8 +129,8 @@ voxel-for-voxel check from the repository root:
 python -m emproc.vem --config <your pipeline.yaml> --steps export-compare
 ```
 
-It writes `reader_vs_export_<tag>.csv` with one row per exported object (column `result`:
-`identical`, `different`, `not matched`, `runtime-only (not compared)` or `export failed (not compared)`) and prints every object
+It writes `reader_vs_export_<tag>.csv` with one row per exported object (column `result`: `identical`, `different`, `not matched`, `runtime-only (not compared)`,
+`export failed (not compared)` or `written by this reader (not compared)`) and prints every exported object
 that is not identical. Exit code 0 means at least one object was compared and every compared
 object is voxel-identical; runtime-only objects do not count. Exit code 1 means a difference, an
 unmatched stored object, an object the macro failed to export, or nothing compared (the last two: `NOT VERIFIED`).
