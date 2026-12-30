@@ -539,8 +539,9 @@ class EarlierPngs:
             try:
                 if of_this_series(f, p):
                     n += move_aside(p) is not None
-            except OSError:                       # on Windows, a file that another program holds open
-                held.append(f)
+            except OSError:                       # on Windows, a file that another program holds open, and also every folder
+                if not os.path.isdir(p):
+                    held.append(f)
         for f, p in self._aside[folder].items():
             with contextlib.suppress(OSError):    # it lies in _superseded/, where nobody takes it for a current one
                 if f not in self._names[folder] and of_this_series(f, nm.lp(p)):
