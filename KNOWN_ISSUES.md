@@ -1371,6 +1371,17 @@ Also in 1.4.0 and earlier.
 - Corrected: a `WARNING` in `run.log`, the column `selection_reason` and the caption name the better model, by how much its criterion is lower, its lifetimes, and why it was refused. The choice of the model and the quality are the same as before.
 - Up to 1.4.2: in `<base>__flim_fits.csv`, compare the `aic` of the selected fit with those of the fits whose `valid` is False. A difference of 10 or more in favour of the latter is such a case. It was found in one of four public recordings.
 
+#### 439. LmProc: a `.lif` image with a letter beyond Latin-1 in its name had channels without names and colours, and no lifetimes
+
+Also in 1.4.0 and earlier.
+
+- Such a letter is a typographic apostrophe (`H2B’mCherry`) or a Greek letter. Bio-Formats gives other characters for it, so LmProc did not find the image in the file by its name (see Validation status below, and 18 of 623 public `.lif` files there).
+- What was wrong: the detectors, dyes and colours that the file states were not used. Mostly the channels had the role `UNKNOWN` and all PNGs were grey, although the file states red and blue. There was no `<base>__spectral_windows.csv`, no lifetimes of a FLIM image (`analysis_skipped.csv` said so), no search for the same image in another `.lif`, and an image that LAS X calculated was converted as if it were an acquisition. The column `rule` said `lif-xml-mismatch`.
+- When only the letter tells two images of a file apart (`ΔrecA` and `recA`), both had the channels, the pixel comparison or the lifetimes of `recA`, or the conversion of one of them failed.
+- The pixels, the pixel size and the scale bars were right.
+- Corrected: the names in the file are spelled as Bio-Formats spells them before they are compared. A name with a tab or a line break is still not found.
+- Up to 1.4.2: give the images names with Latin letters in LAS X, or look up the channels there.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
@@ -2341,11 +2352,11 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   is written and verified without notice unless another check finds it. Leica `.lif` and Nikon `.nd2` sources are
   decoded a second time, by `liffile` and `nd2` (since 1.4.0 also Imaris `.ims`, by `h5py`, and after 1.4.2
   Zeiss `.czi` and `.lsm` and Olympus `.oib` and `.oif`, by `czifile`, `tifffile` and `oiffile`, and `.oir`, by ImProc's own code); for every other
-  format the pixels rest on Bio-Formats alone. A `.lif` image whose name has a letter beyond Latin-1 (a Greek one, a
-  typographic apostrophe) or a line break is not found by its name, because Bio-Formats gives it other characters: its second decode is
+  format the pixels rest on Bio-Formats alone. A `.lif` image whose name has a line break or a tab is not found by its name, because Bio-Formats gives
+  it other characters; up to 1.4.2 the same held for a letter beyond Latin-1 (a Greek one, a typographic apostrophe; known issue 439). Its second decode is
   `not compared`, its pixel size is compared by the place of the image in the file (since 1.4.1), there is no `<base>__spectral_windows.csv` for it, and its channels have a role and a
   colour only when the file states a dye that LmProc knows. The conversion record, `spectral_missing.csv` and the column `rule` of
-  `channel_table.csv` (`lif-xml-mismatch`) say so. When only such a letter tells it from another image of the file (`ΔrecA` and
+  `channel_table.csv` (`lif-xml-mismatch`) say so. Up to 1.4.2, when only such a letter tells it from another image of the file (`ΔrecA` and
   `recA`), it can be compared with the other one, and its conversion then fails. In 18 of 623 public `.lif` files such a letter, a typographic apostrophe, is in the
   names of 390 images, and Bio-Formats (8.0.0 to 9.0.0) gave each of them wrongly. A new name in LAS X, with Latin letters only, avoids all this.
 - After 1.4.2 the decoder is Bio-Formats 9.0.0, and what is said here of 8.0.0 holds for it. Every plane of

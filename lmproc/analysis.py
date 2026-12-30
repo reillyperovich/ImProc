@@ -1865,7 +1865,7 @@ def flim_images_of(lif_path: str, name: str, occurrence: int = 0) -> list:
         paths = [im.path for im in images]
         hit = nm.resolve_image(paths, name, occurrence)
         if hit is None:
-            n_same = sum(1 for p in paths if nm.name_key(p) == nm.name_key(name))
+            n_same = len(nm.images_named(paths, name))
             raise nm.NotFound(nm.not_found_reason(name, occurrence, n_same, os.path.basename(lif_path)))
         me = images[hit[0]]
         parents = xml_image_parents(images, getattr(lf, "xml_element", None))

@@ -130,7 +130,7 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
         paths = [im.path for im in images]
         hit = nm.resolve_image(paths, name, occurrence)          # one name resolver (lmproc.naming)
         if hit is None:                                           # never another image of the same name
-            n_same = sum(1 for p in paths if nm.name_key(p) == nm.name_key(name))
+            n_same = len(nm.images_named(paths, name))
             reason = nm.not_found_reason(name, occurrence, n_same, os.path.basename(lif_path))
             return dict(channels=[], lasers=[], meta={}, not_found=reason,
                         missing=[dict(channel="", field="all", reason=reason)])
