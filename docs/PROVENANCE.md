@@ -343,10 +343,6 @@ Windows and macOS put into a folder (`Thumbs.db`, `desktop.ini`, `.DS_Store`) ar
 NOT CHECKED: 8 file(s) that no manifest below this folder lists: 2030_01_01_Ab_test/meta/a.conversion.json, 2030_01_01_Ab_test/meta/a.original_metadata.json, 2030_01_01_Ab_test/meta/a.proj.npz, ... (made by a run that was stopped or by a tool that writes no manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one; or the folder _superseded/ is not there, which holds the manifests of earlier runs)
 ```
 
-A folder that is gone with its manifest leaves no trace: vEmProc writes one manifest per step folder and none above them, so when the whole folder
-`morpho/` was deleted or not copied, the result is `OK` with one manifest less. Compare the number of manifests in the last line with the number of
-steps that ran.
-
 A step of vEmProc or SEmProc that did not end well has a line of its own (since 1.5), although its files match: their hashes were
 taken from what the step left. The words are those of `step_status`, and `NOT FINISHED` for a step whose mark in `_unfinished/` is still
 there. For SEmProc the newest run that names a step decides. For vEmProc it is the newest manifest of the step, and an earlier one as long
