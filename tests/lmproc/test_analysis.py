@@ -32,6 +32,7 @@ None of these tests needs Java.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -345,6 +346,27 @@ class FakeLif:
 
     def __exit__(self, *a):
         return False
+
+
+class TestWavelengths(unittest.TestCase):
+    def test_wavelengths_in_nanometres_whatever_their_unit(self):
+        """Excitation 488 nm and emission 525 nm, written in each unit; without a unit OME means nm; without a value there is none."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for k, (unit, times) in enumerate(((None, 1), ("nm", 1), ("\u00b5m", 1e-3), ("\u00c5", 10), ("m", 1e-9))):
+                with self.subTest(unit=unit):
+                    path = os.path.join(tmp, f"{k}.ome.tif")
+                    channel = dict(ExcitationWavelength=[488 * times] * 2, EmissionWavelength=[525 * times] * 2)
+                    if unit:
+                        channel.update(ExcitationWavelengthUnit=[unit] * 2, EmissionWavelengthUnit=[unit] * 2)
+                    write_ome(path, np.zeros((2, 8, 8), np.uint16), "CYX", Channel=channel)
+                    with contextlib.closing(an.OmeStack(path)) as s:
+                        got = [(c["excitation_nm"], c["emission_nm"]) for c in s.channels]
+                    self.assertEqual(len(got), 2)
+                    np.testing.assert_allclose(got, [(488, 525)] * 2, rtol=1e-9)
+            path = os.path.join(tmp, "none.ome.tif")
+            write_ome(path, np.zeros((2, 8, 8), np.uint16), "CYX")
+            with contextlib.closing(an.OmeStack(path)) as s:
+                self.assertEqual([(c["excitation_nm"], c["emission_nm"]) for c in s.channels], [(None, None)] * 2)
 
 
 class TestSpectral(unittest.TestCase):
