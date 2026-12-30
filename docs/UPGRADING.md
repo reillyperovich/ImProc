@@ -95,7 +95,7 @@ Known issue 268. `nx`, `ny` and `nz` in `session_index_objects.csv` are rounded,
 ### 167. LmProc `convert`: an archive of 1.2.0 or earlier: all questions in the first run
 
 Known issue 267. The records of these versions hold no SHA-256 of the OME-TIFF. The first run of a later version takes it from the manifest of the run that converted the image (entries 19 and 50). Up to 1.4.1 it then took the image as done without
-the other questions of [From 1.4.0 to 1.4.1](#from-140-to-141) and earlier parts: times, projections, names and pixels that can be wrong. The next run asked them. The pixel size was compared in the first run, too.
+the other questions of [From 1.4.0 to 1.4.1](#from-140-to-141) and earlier parts: times, projections, names and pixels that can be wrong. The next run asked them. The pixel size is no part of this fault: the first run compared it, too, and made an image with a wrong one again.
 
 - What you see: `NOT ACCEPTED AS DONE` with the reason, and the image is made again, in the first run. Images without such a fault are `ACCEPTED AS DONE`, as before.
 - What to do: if a version from 1.3.0 to 1.4.1 ran only once over an archive of 1.2.0 or earlier, run all steps once more.

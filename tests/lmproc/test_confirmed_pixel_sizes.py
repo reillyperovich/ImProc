@@ -291,6 +291,38 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertEqual((set(bars.physical_size_x_um), set(bars.pixel_size_x_check)), ({5.0}, {V.SIZE_REPLACED}))
         self.assertIn("already done 1", self.lmproc("convert", second_reading(5.0))[1])            # once only
 
+    def test_a_wrong_size_in_an_archive_of_1_2_0_is_found_by_the_first_run(self):
+        """Such a record holds no SHA-256 of the OME-TIFF; the first run takes it from the manifest of the run that converted the image. It compares the
+        pixel size all the same, also in 1.4.1, where this run asked the other questions of a re-run not yet (KNOWN_ISSUES 267)."""
+        for name, stated in (("wrong_1_2_0", 5.0), ("right_1_2_0", 0.5)):                 # the image has 0.5 um
+            with self.subTest(name):
+                self.archive(name, policy="vendor")
+                self.assertEqual(self.lmproc("convert", {})[0], 0)                       # nothing compared
+                record = cv.record_path(self.row)
+                with open(record, encoding="utf8") as fh:
+                    rec = json.load(fh)
+                del rec["output_sha256"]                                                # as 1.2.0 wrote it
+                with open(record, "w", encoding="utf8") as fh:
+                    json.dump(rec, fh)
+                manifest = os.path.join(self.cfg["output_root"], "improc_manifest.json")
+                with open(manifest, encoding="utf8") as fh:
+                    m = json.load(fh)
+                m["run"]["created_utc"] = "2020-01-01T00:00:00+00:00"                    # the conversion of a test takes less than a second
+                entry = next(e for e in m["files"] if e["path"].endswith(os.path.basename(record)))
+                entry.update(sha256=cv.file_sha256(record), size=os.path.getsize(record))
+                with open(manifest, "w", encoding="utf8") as fh:
+                    json.dump(m, fh)
+                code, log = self.lmproc("convert", second_reading(stated))
+                self.assertEqual(code, 0, log)
+                said = [x.split("  ")[-1] for x in log.splitlines() if "ACCEPTED AS DONE" in x]
+                self.assertEqual(len(said), 1, log)
+                if stated == 0.5:
+                    self.assertNotIn("NOT ACCEPTED", said[0])
+                    self.assertIn(cv.RESUME_ADOPTED, said[0])                             # this path was taken
+                else:
+                    self.assertIn(f"NOT ACCEPTED AS DONE {self.row['out_folder']}/{self.row['out_base']}: {cv.RESUME_PIXEL_SIZE}: X 0.5 um, stated 5 um", said[0])
+                self.assertTrue(V._same_size(self.written(), stated))
+
     def test_no_bar_is_drawn_by_a_catalogue_of_an_earlier_version(self):
         """Known issue 192: `render` alone drew the wrong bar of an earlier version again, on the photo of a whole slide for example."""
         photo = {"vendor_pixel_size": {"source": "test", "convention": "per pixel", "no_length": dict.fromkeys("xyz", PICTURE),
