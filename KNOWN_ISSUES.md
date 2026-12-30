@@ -628,6 +628,54 @@ Also in all earlier releases, without a message.
 - What the user sees: the rows "group mean 95% bootstrap CI low" and "... high", and those of the references, in the table of each averaged document (`n_images` stands beside them).
 - What to do: do not quote this interval for fewer than 20 images. Show the single values with their median and range, which are in the same table, or calculate a t interval of the logarithms. The means and medians are right.
 
+#### 574. `lmproc.qc flim-flags`: with a detector switched off, a lifetime can stand at another detector
+
+- What happens: channel 1 of the FLIM tables is taken for the detector `HyD NDD 1`, channel 2 for `HyD NDD 2`. In a made-up study in which NDD 1 was off, NDD 2 got the decay of NDD 3: 3.0 ns in place of 1.0 ns. No real file of this kind was at hand. Also in all earlier releases.
+- What the user sees: no message; `channel_mapping_method` says that the detectors agree.
+- What to do: compare the columns `channel` and `detector` of `<base>__flim_fits.csv`. Where channel 1 is not `HyD NDD 1`, do not use the FLIM flags of the image.
+
+#### 575. `lmproc.qc flim-flags`: bin width and pulse rate are not compared with the file
+
+- What happens: the step uses `flim.tcspc_bin_ns` and `flim.rep_rate_mhz` of the configuration, by default 0.09697 ns and 80 MHz. For made-up decays with bins of twice this width it counted twice the photons, so images passed the limit of 10,000 photons without having them; with narrower bins or 40 MHz good images were refused. The lifetimes were right. Also in all earlier releases.
+- What the user sees: no message.
+- What to do: compare `tcspc_resolution_s` and `frequency_hz` in `<base>__flim_summary.json` with your configuration, and set the right values.
+
+#### 576. `lmproc.qc avg-build`: Z profile of a stack below its background
+
+- What happens: the background is taken from the projection. When all planes of a weak stack lie below it, the profile is divided by 1e-9, and the page shows values of about -4 billion for a profile whose highest value should be 1. Seen with a public `.vsi`. Also in all earlier releases.
+- What the user sees: an axis with `1e9` on the page of the Z profiles.
+- What to do: do not use this panel.
+
+#### 577. `lmproc.qc`: documents with the flags of before when `consolidate` was left out
+
+- What happens: after a new `intensity-flags`, the steps `avg-thumbnails`, `avg-build` and `avg-summary` run without `consolidate` and show the flags of before. Also in all earlier releases.
+- What the user sees: no message.
+- What to do: run `consolidate` and the `avg-` steps after each change of flags or visual scores.
+
+#### 578. `lmproc.qc flim-flags`: a second laser line beside 1045 nm is dropped
+
+- What happens: of two lines the first is kept, and the image is called single-line, also when both excite. Its mean lifetime then mixes two dyes. Shown with a made-up study. Also in all earlier releases.
+- What the user sees: one line in `excitation_config`, two in table 03.
+- What to do: do not use the lifetime flags of images with two lines beside 1045 nm.
+
+#### 579. LmProc `report`: sentences of the methods text that do not hold for every run
+
+- What happens: the text says that emission wavelengths were re-assigned for every `.vsi`, and that FLIM channels were preserved for every `.lif`. It calls the PNGs of time series projections over T, although half of them show the first time point. After a changed setting it describes other scale bars than those in the pictures. It does not name files that could not be read. Also in all earlier releases.
+- What the user sees: these sentences in `METHODS_batch_conversion.md`.
+- What to do: take out what was not done, and name the files of `catalog_files.csv` that have an error.
+
+#### 580. LmProc `catalog`: an excluded folder in another spelling is converted
+
+- What happens: with `sources` on a drive letter and `exclude_paths` with the name of the share, or the other way round, nothing is excluded. The same with a link. Also in all earlier releases.
+- What the user sees: no message; the folder is missing in `excluded_paths.csv`.
+- What to do: write both in the same way, and look for each excluded folder in `excluded_paths.csv`.
+
+#### 581. LmProc `catalog`: output names lose signs that name a condition
+
+- What happens: output names hold only the letters A to Z, digits and `. _ + -`, and do not begin or end with `-`. So `-Auxin/Image1` becomes `Auxin__Image1`, beside `+Auxin__Image1`; `10 µM` becomes `10_M`, and `Δatg5` becomes `atg5`. Also in all earlier releases.
+- What the user sees: no message. `source_relpath` in `worked_up_images.csv` has the true name.
+- What to do: compare the two names before you use such an image in a figure. In new folders write `minus` for a leading minus, and `uM` for µM.
+
 #### 473. LmProc `catalog`: an image can be filed under the name of another session folder
 
 - What happens: when a session folder has a date in its name and an image in it was recorded on another day, the image gets the name of the one folder that is named for that day. This is meant for images that lie in the wrong folder. It also happens to the later days of a time course, to images recorded after midnight, and to folders whose dates have the month first:
