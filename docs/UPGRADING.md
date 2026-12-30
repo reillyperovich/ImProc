@@ -866,7 +866,7 @@ With several images on one grid the control uses the first in the file; the row 
 
 The control now looks at the image a second time, without the median of each row and column. It does not fail when most of the advantage of the exchanged order goes with them. The other way round, it fails when only an edge or shading hides that the exchanged order fits better.
 
-In made-up sessions, 0 of 360 right ones without decisive regions failed, and 120 of 120 with exchanged round regions did. Exchanged regions that follow whole rows, such as a level layer, or two label classes one above the other, are not found any more: they look like a right session with a bright edge (known issue 545). The readers of the file did not change.
+In made-up sessions, 0 of 360 right ones without decisive regions failed, and 120 of 120 with exchanged regions did. The readers of the file did not change.
 
 **What you see.** Rows `not applicable` with `the swapped order fits better only because whole rows or columns of the image differ`.
 
@@ -889,11 +889,12 @@ In made-up sessions, 0 of 360 right ones without decisive regions failed, and 12
 
 ### 368. SEmProc: pictures without a text file are named, and a control that decides nothing says so
 
-**What changed.** Four faults (known issue 544).
+**What changed.** Five points (known issue 544).
 
 - The methods text of SEmProc did not name TIFF, JPEG and BMP files beside the described micrographs that have no metadata of a microscope and no text file. Perhaps a text file was lost. A sentence counts them now. PNG exports of Hitachi pictures and the `._` files that macOS writes on some drives are not counted (versions after 1.4.2 counted them as not described).
 - `report` compares the versions that made the OME-TIFFs, pictures and measured values with the version that made the catalogue, and the methods text names that one. Before, it took the version that ran `report`.
 - `session-read` gives a `WARNING` when it looked at regions or a label image and none decided whether x and y are in the right order, although the image did.
+- `session-read` also compares the outlines of the regions in both orders: read in the wrong one, a region falls into thin strips. This finds an exchange of x and y for layers across the image, too, which have no grey value of their own once the median of each row is taken away. In made-up sessions with such layers, 180 of 180 exchanged ones failed and 0 of 180 right ones.
 - The second look of `session-read`, without the lines and edges of an image, takes at most 32 slices. It could be slow for large volumes (version after 1.4.2 only).
 
 **What you see.** The sentence `N further picture files of this folder have no metadata of a microscope and no text file`, and the `WARNING`.

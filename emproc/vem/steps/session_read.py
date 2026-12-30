@@ -113,6 +113,7 @@ LEFT_BY_LINES = 1 / 3            # of the value of the swapped order: less than 
 HIDDEN = 1.5                    # times the limit of chance: a wrong order that the image as it is does not show must stand out more
 SECOND_LOOK = 32                # slices at most in the look without lines and edges, which is slow
 LINE_OUTSIDE = 0.1              # share of a line that must lie outside a region for a median without the region
+STRIPS = 2.0                    # times the borders of the other order: the regions fall into strips
 MOST_TOGETHER = 100            # regions that are judged together when one alone does not decide
 CHECK_COLUMNS = ["check", "kind", "value", "expected", "passed", "note"]
 EXPORT_KINDS = {caifz.CLASS_CHANNEL: "channel", caifz.CLASS_ROI: "roi", caifz.CLASS_MULTIROI: "multiroi"}
@@ -238,6 +239,35 @@ class Levelled:
             else:
                 plane -= np.nanmedian(np.where(use, plane, np.nan), axis=axis, keepdims=True)
         return plane
+
+
+def borders(plane: np.ndarray) -> np.ndarray:
+    """Neighbouring pixels in a plane that differ: their number, and the same as lines across the whole plane (one level border is 1, however wide it is)."""
+    down, across = np.count_nonzero(plane[1:] != plane[:-1]), np.count_nonzero(plane[:, 1:] != plane[:, :-1])
+    return np.array([down + across, down / plane.shape[1] + across / plane.shape[0]], dtype=float)
+
+
+def shape_of_region(shape, begin, end, most: int = 32) -> tuple[float, float]:
+    """Borders of a region in the assumed order of x and y over those in the exchanged one. Read in the wrong order, a region falls into thin strips and
+    has many more borders, whatever the grey values are (known issue 545). Far below 1: the assumed order is right; far above 1: the exchanged one. Two
+    ways to count, the smaller ratio first: a level layer in a wide image, or small regions, mislead one of them, but not both."""
+    nz, ny, nx = shape
+    total = [np.zeros(2), np.zeros(2)]
+    for swapped in (False, True):
+        box, (_z0, y0, x0) = caifz.runs_in_box(begin, end, (ny, nx, nz) if swapped else (nx, ny, nz))
+        slices = [z for z in range(len(box)) if box[z].any()]
+        for z in slices[::max(1, -(-len(slices) // most))]:
+            plane = np.zeros((nx, ny) if swapped else (ny, nx), dtype=bool)      # not the box alone: the border of the image is none of the region
+            plane[y0:y0 + box.shape[1], x0:x0 + box.shape[2]] = box[z]
+            total[swapped] += borders(plane)
+    return ratios(*total)
+
+
+def ratios(assumed: np.ndarray, swapped: np.ndarray) -> tuple[float, float]:
+    """(smaller, larger) ratio of the two counts of borders(); 1, 1 when there is no border."""
+    if not assumed.any() or not swapped.any():
+        return 1.0, 1.0
+    return float((assumed / swapped).min()), float((assumed / swapped).max())
 
 
 def joined(runs: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
@@ -391,20 +421,23 @@ def run(cfg) -> int:
     n_controls = cfg.get("session_read", "label_controls", 3)
     controls_mode = cfg.get("session_read", "controls", "enforce")
     checks: list[dict] = []
+    by_shape = False                                       # the shape of a region or label image spoke for the assumed order
     rows: list[dict] = []
 
     def check(name, kind, value, expected, passed, note=""):
         checks.append(dict(check=name, kind=kind, value=value, expected=expected, passed=bool(passed), note=note))
         print(f"  [{'ok ' if passed else 'FAIL'}] ({kind}) {name}: {value} (expected {expected}) {note}")
 
-    def control(name, assumed, swapped, text, expected, passed, note="", chance=0.0, alike=0.0, levelled=None):
+    def control(name, assumed, swapped, text, expected, passed, note="", chance=0.0, alike=0.0, levelled=None, shape=None):
         """A layout control: it fails when the swapped order fits better than the assumed one. An assumed order that fits
         better, but by less than expected, decides nothing and is no failure (since 1.4.1): a region in the middle of the
         volume lies partly on itself after x and y are exchanged, so its swapped value is not near zero. Nor does a swapped order decide
         that fits better by no more than `alike` (an image nearly as high as wide) or that is itself within `chance`, what noise alone
         gives (since 1.5): which of the two is larger is then a matter of luck. `levelled`, a function, gives (assumed, swapped, chance, alike) of the
         image without its lines and edges (class Levelled): a control does not fail when most of the value of the swapped order goes with them
-        and the swapped order is no better there; it does fail when only they hide that the swapped order is better (known issue 541)."""
+        and the swapped order is no better there; it does fail when only they hide that the swapped order is better (known issue 541). `shape`, a function, gives the borders of the regions in the assumed order over
+        those in the swapped one: a control that has not passed fails when they fall into strips in the assumed order, whatever the grey values (known issue 545)."""
+        nonlocal by_shape
         def swapped_is_better(assumed, swapped, chance, alike):
             return abs(swapped) > max(chance, abs(assumed) + alike)
 
@@ -415,7 +448,12 @@ def run(cfg) -> int:
                 by_lines = not swapped_is_better(*flat) and abs(flat[1]) < LEFT_BY_LINES * abs(swapped)
             else:                                           # an edge or shading also hides a wrong order
                 better = swapped_is_better(*flat) and abs(flat[1]) > HIDDEN * flat[2]
-        if by_lines:
+        least, largest = shape() if shape is not None and not passed else (1.0, 1.0)
+        by_shape = by_shape or largest < 1 / STRIPS
+        if least > STRIPS:
+            check(name, "control", text.format(assumed, swapped), expected, False, f"{note + ': ' if note else ''}read in the assumed order of x and y it falls into "
+                  f"strips: {least:.3g} times the borders of the swapped order")
+        elif by_lines:
             check(name, "not applicable", text.format(assumed, swapped), "n/a", True, f"{note + ': ' if note else ''}not decisive: the swapped order fits "
                   "better only because whole rows or columns of the image differ (an edge, shading or scan lines); without them it does not")
         elif passed or better:
@@ -635,7 +673,8 @@ def run(cfg) -> int:
         *diffs, chance, alike = found
         control(f"{what} grey level inside minus outside, assumed vs swapped", *diffs, "{:+.2f} vs {:+.2f}",
                 "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0, f"{note}, in image '{image_title[grid]}'",
-                chance=chance, alike=alike, levelled=lambda: measured_on(Levelled(images[grid], b, e), SECOND_LOOK))
+                chance=chance, alike=alike, levelled=lambda: measured_on(Levelled(images[grid], b, e), SECOND_LOOK),
+                shape=lambda: shape_of_region(images[grid].shape, b, e))
         undecided = undecided or checks[-1]["kind"] != "control"
         return True
 
@@ -679,15 +718,20 @@ def run(cfg) -> int:
                    eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, nx, ny)).transpose(0, 2, 1)[::step])]
             return *eta, CHANCE_CONTRAST ** 2, ALIKE * eta[0]
         *eta, chance, alike = explained(img)
+        def shape_of_labels():
+            step = -(-nz // SECOND_LOOK)
+            one, other = (sum(map(borders, caifz.runs_to_volume(b, e, lab, grid)[::step])) for grid in ((nz, ny, nx), (nz, nx, ny)))
+            return ratios(one, other)
         control(f"multi-ROI '{o['title']}' image variance explained by labels, assumed vs swapped", *eta, "{:.4f} vs {:.4f}",
-                "assumed >= 3 x swapped", eta[0] >= 3 * eta[1], chance=chance, alike=alike, levelled=lambda: explained(Levelled(img[::-(-nz // SECOND_LOOK)]), -(-nz // SECOND_LOOK)))
+                "assumed >= 3 x swapped", eta[0] >= 3 * eta[1], chance=chance, alike=alike, levelled=lambda: explained(Levelled(img[::-(-nz // SECOND_LOOK)]), -(-nz // SECOND_LOOK)),
+                shape=shape_of_labels)
     else:
         check("multi-ROIs: image variance explained by labels, assumed vs swapped", "not applicable", "not made", "n/a", True,
               f"no multi-ROI that labels every voxel of an image channel of two or more slices with nx != ny ({square})")
     if not any(c["kind"] == "control" for c in checks):
         print("WARNING: no layout control could be made on this session, or none was decisive (rows 'not applicable' of the validation table say why): "
               "that x and y are read in the right order was not tested on it")
-    elif (tried or full) and not any(c["kind"] == "control" for c in checks[first_label:]):       # known issue 544
+    elif (tried or full) and not by_shape and not any(c["kind"] == "control" for c in checks[first_label:]):       # known issue 544
         print("WARNING: no layout control of a region or label image was decisive (rows 'not applicable' of the validation table say why): that x and y of the "
               "regions are read in the right order was tested on the image only")
 

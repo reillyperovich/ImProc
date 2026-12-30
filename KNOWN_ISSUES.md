@@ -675,10 +675,11 @@ Also in all earlier releases, without a message.
 - `render`: when the number of columns cannot be divided by `downsample`, `bar_fraction` relates the bar to the reduced picture, whose last column stands for fewer pixels, and `field_width_display_um` to the source columns. The two differ by less than one reduced column (0.24994 and 0.25006 in a trial).
   The bar and its label are not affected.
 
-#### 545. vEmProc `session-read`: regions along whole rows cannot show an exchange of x and y
+#### 545. vEmProc `session-read`: cases in which the layout control decides nothing or wrongly
 
-A level layer across the image, or two label classes one above the other, that were stored with x and y exchanged look like a right session with a bright edge, so the layout control does not fail. Nor does it for a region that lies on a bright edge of the image when it is read in the wrong order. No file that stores its
-regions in this way is known. Until fixed: if the `WARNING` says that no control of a region was decisive, lay one exported region over the image and look.
+- Two label classes of like grey value, and a dark corner of a turned stack or a bright, charged spot that by chance lies on one of them in the exchanged order: 15 of 60 made-up right sessions of this kind, with classes of equal grey value, failed. No voxel is read wrongly. Until fixed: `session_read.controls: report` when only this row fails and the row of the image passed.
+- A region of level stripes with a regular distance can have fewer borders in the wrong order than in the right one, so a right session could fail. This was calculated for single planes and not seen in a file.
+- In an image that is nearly as wide as high, or for very small regions without a grey value of their own, an exchange of x and y is not found. A `WARNING` says so when no region was decisive.
 
 #### 543. vEmProc: two cases that the files do not settle
 
