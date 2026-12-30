@@ -483,8 +483,8 @@ Also in 1.3.1 and earlier.
 
 Also in 1.4.0 and earlier.
 
-- What happens: for `.lif`, `.nd2` and `.ims`, a second program decodes each plane, independent of Bio-Formats. It cannot do so for every image: a FLIM histogram, images of the same name that cannot be told apart, a file that the second program cannot
-  open, or a package that is not installed. Such an image is converted all the same, with the status `ok` and exit code 0. Its pixels rest on Bio-Formats alone, as those of all other formats do.
+- What happens: for every format but `.vsi`, a second program decodes each plane, independent of Bio-Formats (up to 1.4.2 only for `.lif`, `.nd2` and `.ims`). It cannot do so for every image: a FLIM histogram, images of the same name that cannot be told apart, a file that the
+  second program cannot open, or a package that is not installed. Such an image is converted all the same, with the status `ok` and exit code 0. Its pixels rest on Bio-Formats alone, as those of every `.vsi` do.
   A damaged `.nd2` of another kind than the one that 1.4.1 refuses can still keep Bio-Formats busy, also for ever. LmProc does not end this by itself.
   A single number in the configuration is checked for its type, but not for its size: `tiff.zlib_level: 99` is not refused before the run starts.
   A linked folder inside a source folder is named, but not searched. When it leads to a folder that is under `sources` or excluded anyway, it stands only in `excluded_paths.csv`, and the exit code stays 0.
