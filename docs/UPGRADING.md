@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 320) and, for SEmProc and
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 321) and, for SEmProc and
   vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and 250 to 291). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169, 210 and 211). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
@@ -547,6 +547,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 318 | LmProc `analyse` (FLIM) | [Photon exports that cannot be read, and decays without a valid model](#318-photon-exports-that-cannot-be-read-and-decays-without-a-valid-model) |  |  | new `WARNING`s; other words in the figure, the caption and `selection_reason` for a decay without a valid model; an export with one bin more than the laser period is read |
 | 319 | LmProc `catalog`, `report` | [Images filed under the name of another folder are in the table of dates](#319-images-filed-under-the-name-of-another-folder-are-in-the-table-of-dates) |  |  | new rows and the column `filed_under` in `folder_date_issues.csv` |
 | 320 | LmProc `catalog`, `report` | [A converted copy is known by its content](#320-a-converted-copy-is-known-by-its-content) |  |  | `converted_copy` is empty where only the name was equal; a new `WARNING` |
+| 321 | LmProc `analyse` | [The excitation lines of a `.czi` are those of the light](#321-the-excitation-lines-of-a-czi-are-those-of-the-light) |  |  | other excitation lines and values for `.czi`, or none; a new column `vendor_excitation_nm` |
 
 ### 58. Python 3.12
 
@@ -1170,6 +1171,14 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** Fewer entries in this column, and a `WARNING` with the `.vsi` and `.oif` files that hold no pixels and have no copy.
 
 **What to do.** Look for the pixels of these files where they were first saved. Do not rely on this column in tables of 1.4.2 and earlier.
+
+### 321. The excitation lines of a `.czi` are those of the light
+
+**What changed.** For a `.czi`, the excitation in `<base>__spectral_windows` was the best wavelength of the dye. It is that of the laser or the lamp now, as the file states it (known issue 475).
+
+**What you see.** For example 405 nm in place of 353 nm for DAPI on a confocal microscope. No line, and a row in `spectral_missing.csv`, when the file does not state the light. The column `laser` says where the value comes from.
+
+**What to do.** Figures of an earlier version stay until their image is analysed again: `--steps analyse --force`. Correct excitation wavelengths of `.czi` images that you took from them.
 
 # From 1.4.1 to 1.4.2
 

@@ -632,12 +632,6 @@ Also in all earlier releases, without a message.
 - What the user sees: another experiment in the name of the output folder, of the pictures and in the tables. Since 1.4.2 a `WARNING` of `catalog` names the images and both folders; 1.4.1 and earlier say nothing. Since 1.5 `folder_date_issues.csv` has a row `FILED_UNDER_OTHER_FOLDER` for them, too. The column `name_session_rule` of `catalog_series.csv` begins with `folder-named-for-date`, and `source_relpath` in `worked_up_images.csv` has the true folder.
 - What to do: read the `WARNING`, or look for `folder-named-for-date` in `catalog_series.csv`. Where the image belongs to its own folder, take the date out of the name of that folder, or put the images of each day into a folder with that date, and run all steps again.
 
-#### 475. LmProc `analyse`: the excitation of a widefield `.czi` can be that of the dye, not of the light that was used
-
-- What happens: ZEN writes the best wavelength of the dye into the field that LmProc reads, and the light source into another one. In a public file the figure and `spectral_windows.csv` say 353 and 650 nm; the light was 385 nm (370 to 400) and 625 nm (615 to 648). In 11 of 23 public files with both fields the value lies outside the band of the light. Also in 1.4.1.
-- What the user sees: these wavelengths under the title "excitation lines ... recorded at acquisition".
-- What to do: for widefield images take the excitation from the light source or filter set that ZEN shows.
-
 #### 476. `lmproc.qc consolidate`: a visual score for an unknown `item_id` is dropped
 
 - What happens: the scores are joined to `04_control_assignment.csv` by `item_id`. A score whose `item_id` is not there disappears. This happens when a spreadsheet saves `001` as `1`. In a made-up study the summary said "0 of 3 treated images show a clear, structured signal", where all three had this score. Also in all earlier releases.
@@ -1596,6 +1590,15 @@ Also in 1.4.0 and earlier.
 - `missing_pixel_data.csv` lists the `.vsi` and `.oif` files whose folder of pixels is missing, and names a converted copy in the column `converted_copy`. Any converted file of the same name was taken, in any folder. cellSens names files `Image_01.vsi` in every session, so a lost recording could have the copy of another day beside it. No line of `run.log` named the file. The same holds for the files that cannot be read, in `catalog_files.csv` and in the table of `report`.
 - Corrected: a copy is the canonical copy of the file, the file at the same place of the same session folder, or a file of the same name with the same content (for a file that broke off: with the same beginning, at least 64 KiB). A `WARNING` names the files without pixels of which there is no copy.
 - **What to do:** run `catalog` and `report` again, and look at `missing_pixel_data.csv` before you delete an original or a backup.
+
+#### 475. LmProc `analyse`: the excitation of a `.czi` was that of the dye, not of the light
+
+Also in 1.4.0 and earlier.
+
+- ZEN writes the best wavelength of the dye into the field `ExcitationWavelength`, and the light into other fields. LmProc drew the first one as an excitation line "recorded at acquisition": 353 nm where a laser of 405 nm or a lamp of 385 nm was used. In 158 public `.czi` files, 283 channels state both; in 148 of them the two differ by more than 2 nm, for confocal and for widefield images.
+- What the user sees: a wrong line in the figure `<base>__spectral_windows`, and wrong values in the columns `excitation` and `wavelength_nm` of its `.csv`. Pictures, intensities and the OME-TIFF are not concerned; the OME-TIFF has the value that Bio-Formats gives, which is that of the dye.
+- Corrected: the lines are those of the light that the file states for each channel. When it states none, no line is drawn and `spectral_missing.csv` says why. The value of the dye is in the new column `vendor_excitation_nm`.
+- **What to do:** do not take an excitation wavelength of a `.czi` from a figure of 1.4.2 or earlier, nor from the OME-TIFF. Run `--steps analyse --force`, or look at the light source in ZEN.
 
 ## Closed in this release
 

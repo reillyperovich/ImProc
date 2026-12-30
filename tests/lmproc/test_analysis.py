@@ -766,6 +766,36 @@ class ColoursOfTheSpectralWindows(unittest.TestCase):
         for r in reasons:
             self.assertTrue(r.endswith("the bands that a file of this format can state are not read for this table"), r)
 
+    def test_the_excitation_of_a_czi_is_the_light_and_not_the_best_wavelength_of_the_dye(self):
+        """Known issue 475: ZEN writes 353 nm (the dye) where a laser of 405 nm or a lamp of 385 nm was used, and the figure drew 353 nm as recorded at acquisition."""
+        from test_czi_names import write_czi
+
+        def source(*nm):
+            return "<LightSourcesSettings>" + "".join(f"<LightSourceSettings><Wavelength>{x}</Wavelength></LightSourceSettings>" for x in nm) + "</LightSourcesSettings>"
+        lamp = "<IlluminationWavelength><SinglePeak>385</SinglePeak><Ranges>370-400</Ranges></IlluminationWavelength>"
+        channels = [("353", source("405.00000000000006")), ("653", source(640, 405)), ("353", source("n/a") + lamp), ("493", ""), ("", source(488)), ("", "")]
+        xml = "".join(f"<Channel Id='Channel:{k}'>{f'<ExcitationWavelength>{ex}</ExcitationWavelength>' if ex else ''}{light}</Channel>" for k, (ex, light) in enumerate(channels))
+        st = mock.Mock(channels=[dict(excitation_nm=float(ex)) if ex else {} for ex, _ in channels], planes={})
+        chans = [dict(name=f"c{k}", role="FL") for k in range(len(channels))]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "a.czi")
+            write_czi(path, [(np.zeros((4, 4), np.uint16), {"C": k}) for k in range(len(channels))], info=f"<Image><Dimensions><Channels>{xml}</Channels></Dimensions></Image>")
+            win = spx.detection_windows(dict(path=path), st, chans, {})
+            self.assertEqual([[x["nm"] for x in json.loads(c["excitation"])] for c in win["channels"]], [[405.0], [405.0, 640.0], [385.0], [], [488.0], []])
+            self.assertEqual([c["vendor_excitation_nm"] for c in win["channels"]], [353.0, 653.0, 353.0, 493.0, None, None])
+            self.assertEqual([(x["wavelength_nm"], x["sequence"], x["laser"]) for x in win["lasers"]],
+                             [(405.0, 0, "czi LightSourceSettings"), (405.0, 1, "czi LightSourceSettings"), (640.0, 1, "czi LightSourceSettings"),
+                              (385.0, 2, "czi IlluminationWavelength (370-400 nm)"), (488.0, 4, "czi LightSourceSettings")])
+            self.assertEqual({m["channel"]: m["reason"] for m in win["missing"] if m["field"] == "excitation"},
+                             {3: "the source file does not state the light; its ExcitationWavelength (493 nm) can be the best wavelength of the dye and is not shown as the light",
+                              5: "no OME ExcitationWavelength"})
+            for bad, why in ((dict(path=os.path.join(tmp, "gone.czi")), "cannot be read"), (dict(path=path), "names 6 channel(s) and the image has 1")):
+                win = spx.detection_windows(bad, st, chans[:1], {})
+                self.assertEqual(win["lasers"], [])
+                self.assertIn(why, [m["reason"] for m in win["missing"] if m["field"] == "excitation"][0])
+        win = spx.detection_windows(dict(path="a.nd2"), st, chans[:1], {})                 # the other formats are as before
+        self.assertEqual([(x["wavelength_nm"], x["laser"]) for x in win["lasers"]], [(353.0, "OME ExcitationWavelength")])
+
 
 if __name__ == "__main__":
     unittest.main()

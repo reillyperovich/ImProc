@@ -49,6 +49,7 @@ import os
 import re
 import struct
 import time
+import xml.etree.ElementTree as ET
 
 TIMES = "AcquisitionDateAndTime", "CreationDate"     # what tells one recording from another, the better one first
 PLACE = b"X", b"Y", b"M"                             # the axes that say where a tile is; M is its number
@@ -67,6 +68,37 @@ def metadata_xml(f, at: int, size: int) -> str:
     n = struct.unpack("<i", f.read(4))[0]
     f.seek(at + 32 + 256)
     return f.read(max(0, n)).decode("utf-8", "replace")
+
+
+def channel_elements(path: str) -> list:
+    """The elements <Channel> of the image in the metadata of a .czi, in the order of the channels. ValueError when the file is not whole or its metadata cannot be read."""
+    with open(path, "rb") as f:
+        head = f.read(112)
+        if not head.startswith(b"ZISRAWFILE") or len(head) < 112:
+            raise ValueError("not a whole .czi file")
+        xml = metadata_xml(f, struct.unpack_from("<q", head, 92)[0], os.path.getsize(path))
+    try:
+        return ET.fromstring(xml.strip("\0 \r\n")).findall("Metadata/Information/Image/Dimensions/Channels/Channel")
+    except ET.ParseError as e:
+        raise ValueError(f"the metadata are no XML: {e}") from e
+
+
+def light_of_channels(path: str) -> list:
+    """For each channel of a .czi: ([wavelengths of the light in nm], where the file states them), or ([], ""). ZEN writes the best wavelength of the dye into
+    ExcitationWavelength, which Bio-Formats passes on: 353 nm where a laser of 405 nm or a lamp of 385 nm was used (known issue 475). The light is in the settings of the light
+    sources (lasers) and, for lamps with several colours, in IlluminationWavelength."""
+    def number(text):
+        try:
+            x = round(float(text), 2)                            # 488.00000000000006
+        except (TypeError, ValueError):
+            return None
+        return x if 0 < x < 1e5 else None
+    out = []
+    for c in channel_elements(path):
+        lasers = sorted({x for e in c.iterfind("LightSourcesSettings/LightSourceSettings/Wavelength") if (x := number(e.text))})
+        peak, ranges = number(c.findtext("IlluminationWavelength/SinglePeak")), (c.findtext("IlluminationWavelength/Ranges") or "").strip()
+        out.append((lasers, "czi LightSourceSettings") if lasers else ([peak], "czi IlluminationWavelength" + (f" ({ranges} nm)" if ranges else "")) if peak else ([], ""))
+    return out
 
 
 def entries(f, directory: int):
