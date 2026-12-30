@@ -1149,9 +1149,9 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 
 **What changed.** A PTU export that is there and cannot be read is named (known issue 458). When no model of a decay is valid, the figure, the table and the log say so, in place of `selected` (known issue 459).
 
-**What you see.** `WARNING analyse <image>: the PTU export <file> could not be used (ImportError: ptufile is required ...)`, or `no model of <channel> is valid`. The figure has `[NO VALID MODEL]` in its title. The numbers are the same as before in both cases.
+**What you see.** `WARNING analyse <image>: the PTU export <file> could not be used (ImportError: ptufile is required ...)`, or `no model of <channel> is valid`. The figure has `[NO VALID MODEL]` in its title. The numbers are the same as before in both cases. They change for an export with one bin more than the laser period: it could not be read before, and now the lifetimes come from its photons in place of the decay that LAS X stored.
 
-**What to do.** Install `ptufile` when you want the lifetimes from the exports, and run `analyse` again: it makes these images again by itself. Do not use the lifetimes of a decay without a valid model.
+**What to do.** Install `ptufile` when you want the lifetimes from the exports, and run `analyse` again: it makes these images again by itself. An image that 1.4.2 or earlier analysed with `ptufile` installed is not made again by itself: when `decay_source` in its `<base>__flim_fits.csv` does not begin with `raw per-pixel histograms` although there is an export, run `--steps analyse --match <part of the name> --force`. Do not use the lifetimes of a decay without a valid model.
 
 # From 1.4.1 to 1.4.2
 
