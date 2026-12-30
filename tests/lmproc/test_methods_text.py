@@ -35,7 +35,7 @@ from lmproc import report as rp  # noqa: E402
 from test_core_failure_reporting import VERSIONS, converted_row, template_cfg, write_catalog, stand_in, write_record  # noqa: E402
 
 OWN = dict(range_source="own percentiles", percentiles="[1.0, 99.99]", role="FL")
-PLAIN = "a linear display range per channel set to the 1.0th-99.99th percentile for fluorescence and the 0.5th-99.5th percentile for " \
+PLAIN = "a linear display range per channel set to the 1.0th-99.99th percentile for fluorescence and for channels whose kind is not known, and the 0.5th-99.5th percentile for " \
         "transmitted light; channel colours"
 
 
@@ -120,9 +120,29 @@ class MethodsText(unittest.TestCase):
                                           dict(OWN, png="4.png", range_source="reference"),
                                           dict(png="5.png", role=None, percentiles=None, range_source="native values (colour camera)")])
         text = self.text()
-        for words in ("1.0th-99.99th (1 PNGs) or 30.0th-60.0th (1 PNGs) percentile for fluorescence", "in 1 PNGs to that of the reference "
+        for words in ("1.0th-99.99th (1 PNGs) or 30.0th-60.0th (1 PNGs) percentile for fluorescence and for channels whose kind is not known", "in 1 PNGs to that of the reference "
                       "image of their display group", "in 1 PNGs to the fixed grey values", "in 1 PNGs of colour cameras to all grey values"):
             self.assertIn(words, text)
+
+    def test_a_sentence_stands_only_where_it_was_done(self):
+        """KNOWN_ISSUES 579: sentences on cellSens emission wavelengths and FLIM channels stood for every .vsi and .lif, projections were all over T,
+        and scale bars were described by the settings of now."""
+        self.archive(("a", "ok", 6, 1))
+        self.table("scale_bars.csv", [dict(base="a", png="1.png", scale_bar_um=50.0, target_fraction=0.15)])
+        self.table("display_ranges.csv", [dict(OWN, png="1.png", variant="merge__t0"), dict(OWN, png="2.png", variant="merge__Tmax"), dict(OWN, png="3.png", variant="merge__Tmax")])
+        self.cfg["render"]["scale_bar"].update(target_fraction=0.29)
+        text = self.text()
+        self.assertIn("the value closest to 15% of the image width", text)
+        self.assertIn("for time series, 2 PNGs also over T and 1 of the first time point", text)
+        self.cfg["render"]["scale_bar"].update(allowed_mantissas=[1, 2.5])
+        self.assertIn("whose length (see scale_bars.csv, the value closest to 15%", self.text())
+        both = {".vsi": 1, ".lif": 1}
+        for n in (0, 1):
+            said = " ".join(rp.methods_text({**self.summary, "source_formats_of_series_converted_ok": both, "images_with_cellsens_emission_moved": n, "images_with_flim_channels": n,
+                                             "file_classes": {"unreadable": 13 * n, "derived_tif": n}}, self.cfg).split())
+            for words in ("were re-assigned to the fluorescence channels", "FLIM-derived Leica channels", "13 image files were left out, because they could not be read",
+                          "ImProc takes every .tif for a picture that was exported before"):
+                self.assertEqual(words in said, bool(n), words)
 
     def test_display_ranges_that_no_table_holds_are_not_taken_from_the_settings(self):
         self.archive(("a", "ok", 6, 1))

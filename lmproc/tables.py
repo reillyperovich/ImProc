@@ -36,7 +36,7 @@ _not_used: set = set()                            # (run id, path) of tables tha
 
 
 # the tables that a step replaces, "reports/*": every one there. Not those with which a run goes on when they are held:
-# source_hashes.csv, content_hashes.csv, earlier_images.csv and sessions.csv (catalog.write_sessions)
+# source_hashes.csv, content_hashes.csv and earlier_images.csv
 _WRITES = {"catalog": ("access_denied.csv", "excluded_paths.csv", "catalog_files.csv", "catalog_series.csv", "derived_not_reprocessed.csv",
                        "missing_pixel_data.csv", "duplicates.csv", "folder_date_issues.csv", "path_too_long.csv"),
            "convert": ("source_checks.csv",),
@@ -45,18 +45,20 @@ _WRITES = {"catalog": ("access_denied.csv", "excluded_paths.csv", "catalog_files
            "report": ("reports/*",)}
 
 
-def tables_in_use(steps, work_dir: str) -> list:
+def tables_in_use(steps, work_dir: str, config_dir: str | None = None) -> list:
     """The tables of `work_dir` that these steps replace and that another program holds, so that they cannot be replaced: on Windows, a
     table that is open in a spreadsheet program. Asked before anything starts: up to 1.4.1 the run ended with a traceback when it
     came to write the table, sometimes after hours (known issue 288). A file is renamed to its own name, which changes nothing and
-    which the system refuses for such a file."""
+    which the system refuses for such a file. sessions.csv of `config_dir`, and the two texts of `report`, are among them (known issue 582)."""
     names = dict.fromkeys(n for s in steps for n in _WRITES.get("analyse" if s == "analyze" else s, ()))
     folder = os.path.join(work_dir, "reports")
     if names.pop("reports/*", 0) is None and os.path.isdir(folder):
-        names.update(dict.fromkeys(f"reports/{f}" for f in sorted(os.listdir(folder)) if f.endswith(".csv")))
+        names.update(dict.fromkeys(f"reports/{f}" for f in sorted(os.listdir(folder)) if f.endswith(".csv") or f in ("METHODS_batch_conversion.md", "summary.json")))
     held = []
+    if config_dir and "catalog" in steps:
+        names["sessions.csv"] = None
     for n in names:
-        p = os.path.join(work_dir, *n.split("/"))
+        p = os.path.join(config_dir if n == "sessions.csv" else work_dir, *n.split("/"))
         try:
             if os.path.isfile(p):
                 os.rename(p, p)

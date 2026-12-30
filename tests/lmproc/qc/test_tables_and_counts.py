@@ -402,6 +402,24 @@ class TestChecksThatFailed(Base):
             self.assertIn("X2 in table 04, parent_item: '' then, 'X1' now", guards.flags_of_other_tables(d, step, d)[0])
             write()
 
+    def test_documents_of_flags_that_consolidate_has_not_joined_are_refused(self):
+        """KNOWN_ISSUES 577: new intensity flags without a new consolidate gave documents with the old ones."""
+        self.steps("intensity-flags", "intensity-report", "consolidate")
+        self.steps("avg-thumbnails")
+        self.cell(schema.T04, "IT-05", "control_items", "IT-01;IT-02")
+        self.steps("intensity-flags", "intensity-report")
+        for step in ("avg-thumbnails", "avg-build", "avg-summary"):
+            self.assertIn("refused: intensity/intensity_flags.csv changed after consolidate joined them", self.steps(step, rc=1))
+        self.steps("consolidate", "avg-thumbnails")
+        os.remove(os.path.join(self.qc, "inputs_of_consolidate.csv"))              # consolidated by an earlier version
+        self.steps("avg-thumbnails")
+
+    def test_a_date_in_the_form_of_a_spreadsheet_is_named(self):
+        """KNOWN_ISSUES 578: the / of 1/1/2000 made a folder of the name of a document."""
+        self.assertNotIn("acq_date is not written as YYYY-MM-DD", self.steps("validate"))
+        self.cell(schema.T04, "IT-05", "acq_date", "1/1/2000")
+        self.assertIn("acq_date is not written as YYYY-MM-DD for 1 item(s) (a spreadsheet can write dates in another form): IT-05: 1/1/2000", self.steps("validate"))
+
     def test_missing_and_repeated_rows_are_found(self):
         self.steps("intensity-flags", "intensity-report")
         for name, change, what in (("per_image_channel_ratios.csv", lambda t: t[t.item_id != "IT-05"], "without a row: IT-05/"),

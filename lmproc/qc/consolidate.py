@@ -149,6 +149,7 @@ def main(argv=None):
     if refusal:
         print(refusal, file=sys.stderr); return 1
     print(note)
+    from lmproc.qc.guards import joined_tables
     CA = pd.read_csv(os.path.join(QC, "04_control_assignment.csv"), low_memory=False, dtype=ID_DTYPES)
     IF = pd.read_csv(os.path.join(QC, "intensity", "intensity_flags.csv"), low_memory=False, dtype=ID_DTYPES)
     refusal = tables_of_flim(QC, CA)
@@ -158,6 +159,7 @@ def main(argv=None):
         if note: print(note)
     if refusal:
         print(refusal, file=sys.stderr); return 1
+    joined = joined_tables(QC)                                   # as they are now, with the tables without rows that tables_of_flim writes
     FF = pd.read_csv(os.path.join(QC, "flim", "flim_flags.csv"), comment="#", low_memory=False, dtype=ID_DTYPES)
     FS = pd.read_csv(os.path.join(QC, "flim", "flim_flags_sensitivity.csv"), comment="#", low_memory=False,
                      dtype=ID_DTYPES)
@@ -220,6 +222,8 @@ def main(argv=None):
                 "visual_score", "visual_note", "visual_basis", "visual_round", "visual_code", "evidence_summary_posthoc", "evidence_summary_note", "credit"]
     TF = T[[c for c in out_cols if c in T.columns]].sort_values("item_id").reset_index(drop=True)
     assert len(TF) == len(CA) and TF.item_id.is_unique
+    from lmproc.qc.guards import write_joined_tables
+    write_joined_tables(QC, joined)                              # before the table, so that a run that is stopped here is seen
     TF.to_csv(os.path.join(QC, "treatment_flags.csv"), index=False)
 
     # ---- per-date summary of the independent treated images ----

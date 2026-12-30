@@ -130,6 +130,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `convert`: the objective in the OME-TIFF of a `.vsi` is no longer the name of a mirror or filter (known issue 571; UPGRADING, entry 397).
 - LmProc `catalog`: when a `.czi` cannot be read, the next copy with the same content is converted in its place (known issue 573; UPGRADING, entry 398).
 - LmProc `render` says when an image of a display group is in another folder now, and that its pictures are not on the range of the group (known issue 570; UPGRADING, entry 100).
+- LmProc `catalog` names recordings whose first file is missing, and source files whose path is too long for Windows; both were passed over (known issue 572; UPGRADING, entry 399).
+- LmProc `convert` starts at most 31 worker processes on Windows; with 32 or more no file was converted (known issue 532).
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).
@@ -246,6 +248,11 @@ to 64, and from 170.
   (known issue 472; UPGRADING, entry 220).
 - `lmproc.qc consolidate`: a visual score of an item that is not in table 04 is refused, not dropped (known issue 476, UPGRADING entry 460). Tests in `tests/lmproc/qc/test_tables_and_counts.py`.
 - `lmproc.qc`: flags that were made before a change in table 03 or 04 are refused (known issue 477, UPGRADING entry 461).
+- `lmproc.qc flim-flags`: a decay belongs to the detector that the file names (known issue 574), and another bin width or pulse rate than that of the configuration is refused (575; UPGRADING, entry 380).
+- `lmproc.qc avg-build`: no Z profile of a stack below its background (known issue 576). The `avg-` steps stop when `consolidate` was left out (577), and two laser lines beside 1045 nm and dates with `/` are handled (578; UPGRADING, entry 381).
+- LmProc `report`: the methods text says a thing only where it was done, and names the files that could not be read (known issue 579; UPGRADING, entry 382).
+- LmProc `catalog`: `exclude_paths` holds for another spelling of the same folder (known issue 580), and a `WARNING` names images whose output name loses a sign such as a leading minus, µ or a Greek letter (581; UPGRADING, entry 383).
+- LmProc on Windows: a `sessions.csv` that is open in another program is found before the run starts (known issue 582; UPGRADING, entry 384).
 - `lmproc.qc avg-build`: the lifetime baseline leaves out references that are not assessable (known issue 479, UPGRADING entry 462); documents of no present group are named, and two channels of one image in one 10 nm step of the emission profile stay apart (known issues 480 and 482, UPGRADING entry 463).
 - `lmproc.qc review-select`: round 2 says how many references it has (known issue 481, UPGRADING entry 464).
 - `lmproc.qc`: images that were not converted are in no count, FLIM references without a date, and sentences and counts of the summary (known issue 483, UPGRADING entry 465).
