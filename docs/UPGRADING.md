@@ -562,11 +562,11 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 347 | LmProc `convert` | [An image without its stored projection is converted again](#347-an-image-without-its-stored-projection-is-converted-again) |  |  | none, if no file in `meta/` was deleted |
 | 348 | LmProc `analyse` | [Long lifetimes with few photons are fitted from a second start](#348-long-lifetimes-with-few-photons-are-fitted-from-a-second-start) |  |  | `<base>__flim_fits.csv` and what is made from it, only for decays whose first start was noise |
 | 390 | LmProc `convert` and `analyse` | [The light of `.oir`, `.lsm` and `.oib` images](#390-the-light-of-oir-lsm-and-oib-images) |  |  | wavelengths in the OME-XML of `.oir`, `.lsm`, `.oib` and `.oif` images; `<base>__spectral_windows.*` of `.oir` images; no pixel, picture or intensity |
-| 395 | LmProc | [The times of `.lif` images](#395-the-times-of-lif-images) |  |  | metadata only |
+| 391 | LmProc | [Places of a mosaic without a tile are named](#391-places-of-a-mosaic-without-a-tile-are-named) |  |  | a WARNING and a column |
 | 392 | LmProc | [PTU exports of a repeated scan](#392-ptu-exports-of-a-repeated-scan) |  |  | **other lifetimes** |
 | 393 | LmProc | [No mean lifetimes from a LAS X fit that was not made](#393-no-mean-lifetimes-from-a-las-x-fit-that-was-not-made) |  |  | rows are gone |
-| 391 | LmProc | [Places of a mosaic without a tile are named](#391-places-of-a-mosaic-without-a-tile-are-named) |  |  | a WARNING and a column |
 | 394 | LmProc | [No detection band for a wavelength scan](#394-no-detection-band-for-a-wavelength-scan) |  |  | a band is missing |
+| 395 | LmProc | [The times of `.lif` images](#395-the-times-of-lif-images) |  |  | metadata only |
 | 396 | LmProc | [Tables of the light of `.czi` and `.oir` are made again](#396-tables-of-the-light-of-czi-and-oir-are-made-again) |  |  | tables and figures are made again |
 
 ### 58. Python 3.12
@@ -1300,11 +1300,11 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 
 **What to do.** `analyse` makes the tables and figures of `.oir` images again by itself (entry 396). The OME-TIFFs get the right values with `--steps convert` and the same options; do this when a program reads the wavelengths from them.
 
-### 395. The times of `.lif` images
+### 391. Places of a mosaic without a tile are named
 
-**What changed.** Each tile of a `.lif` tile scan has its own date and times in the OME-TIFF, and no longer those of the first tile (known issue 566). The time between two time points (`TimeIncrement`) of a `.lif` time series is the one that passed, and no longer the one that was set; there is none when the time points are not at equal intervals (known issue 567). Names and folders stay.
+**What changed.** For a mosaic with places that no tile covers, `analyse` writes a WARNING, a row in `analysis_skipped.csv` and the column `pixels_in_no_tile_per_plane` in `<name>__intensity_stats.csv` (known issue 562). All other tables have the columns they had. The statistics are the same as before: they count these places.
 
-**What to do.** Nothing, when you do not use these times. `convert` names the time series of an earlier version that have another time than their planes. To make the OME-TIFFs again, run `--steps catalog,convert --match "[.](lif)$" --force`, then the other steps.
+**What to do.** Do not compare the means of such mosaics with those of other images. Crop the image first.
 
 ### 392. PTU exports of a repeated scan
 
@@ -1318,17 +1318,17 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 
 **What to do.** Nothing for new images. If you took a mean lifetime from this table, check the column that says whether LAS X marks the parameters as valid: if none is, the value is no result.
 
-### 391. Places of a mosaic without a tile are named
-
-**What changed.** For a mosaic with places that no tile covers, `analyse` writes a WARNING, a row in `analysis_skipped.csv` and the column `pixels_in_no_tile_per_plane` in `<name>__intensity_stats.csv` (known issue 562). All other tables have the columns they had. The statistics are the same as before: they count these places.
-
-**What to do.** Do not compare the means of such mosaics with those of other images. Crop the image first.
-
 ### 394. No detection band for a wavelength scan
 
 **What changed.** `<name>__spectral_windows.csv` and its figure have no detection band for a `.lif` wavelength scan, and say why (known issue 565).
 
 **What to do.** For images of an earlier version run `--steps analyse,report --match "[.](lif)$" --force`, or do not use the band.
+
+### 395. The times of `.lif` images
+
+**What changed.** Each tile of a `.lif` tile scan has its own date and times in the OME-TIFF, and no longer those of the first tile (known issue 566). The time between two time points (`TimeIncrement`) of a `.lif` time series is the one that passed, and no longer the one that was set; there is none when the time points are not at equal intervals (known issue 567). Names and folders stay.
+
+**What to do.** Nothing, when you do not use these times. `convert` names the time series of an earlier version that have another time than their planes. To make the OME-TIFFs again, run `--steps catalog,convert --match "[.](lif)$" --force`, then the other steps.
 
 ### 396. Tables of the light of `.czi` and `.oir` are made again
 
