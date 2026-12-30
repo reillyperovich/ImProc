@@ -59,6 +59,9 @@ class InUse(Exception):
     """Another run is writing to the same outputs."""
 
 
+NO_LOCKS = {getattr(errno, name) for name in ("ENOLCK", "ENOSYS", "ENOTSUP", "EOPNOTSUPP") if hasattr(errno, name)}
+
+
 def _lock(fh) -> None:
     """Lock an open file without waiting. The operating system takes the lock away when the process ends, however it ends, so a run that was killed
     blocks nobody. BlockingIOError: another process holds it; any other OSError: this drive has no locks."""
@@ -97,8 +100,9 @@ def hold(places) -> list:
             except OSError as err:
                 if fh:
                     fh.close()
-                # A run that ends at this moment takes the folder away (FileExistsError: between two looks at it; PermissionError: Windows)
-                if isinstance(err, (FileNotFoundError, FileExistsError, PermissionError)) and attempt < 99:
+                # A run that ends at this moment takes the folder away (FileNotFoundError, FileExistsError: between two looks at it; PermissionError: Windows;
+                # another error on macOS). Only a drive that says that it has no locks is not asked again.
+                if err.errno not in NO_LOCKS and attempt < 99:
                     time.sleep(0.01)
                     continue
                 print(f"NOTE: {folder} cannot be locked ({err}): do not start a second run into the same work_dir before this one has ended")
