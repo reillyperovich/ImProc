@@ -348,6 +348,38 @@ class FakeLif:
         return False
 
 
+class TestOmeStack(unittest.TestCase):
+    def test_every_unit_of_length_and_time(self):
+        """2 of each unit, in micrometres and in seconds; the values are written out, not taken from the module."""
+        lengths = {"pm": 2e-6, "\u00c5": 2e-4, "nm": 2e-3, "\u00b5m": 2, "mm": 2e3, "cm": 2e4, "dm": 2e5, "m": 2e6}
+        times = {"ps": 2e-12, "ns": 2e-9, "\u00b5s": 2e-6, "ms": 2e-3, "s": 2, "min": 120, "h": 7200, "d": 172800}
+        with tempfile.TemporaryDirectory() as tmp:
+            for (length, um), (time, s) in zip(lengths.items(), times.items()):
+                with self.subTest(length=length, time=time):
+                    path = os.path.join(tmp, "a.ome.tif")
+                    write_ome(path, np.zeros((2, 8, 8), np.uint16), "TYX", PhysicalSizeX=2, PhysicalSizeXUnit=length, PhysicalSizeY=2, PhysicalSizeYUnit=length,
+                              TimeIncrement=2, TimeIncrementUnit=time)
+                    with contextlib.closing(an.OmeStack(path)) as st:
+                        np.testing.assert_allclose((st.px_x, st.px_y, st.time_increment_s), (um, um, s), rtol=1e-12)
+
+    def test_planes_in_another_order_than_the_pages(self):
+        """One TiffData for each plane says which page it is; the pages of this file stand the other way round."""
+        import tifffile
+        planes = [(z, c) for z in range(3) for c in range(2)]
+        xml = ('<?xml version="1.0" encoding="UTF-8"?><OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06"><Image ID="Image:0"><Pixels ID="Pixels:0" '
+               'DimensionOrder="XYCZT" Type="uint16" SizeX="8" SizeY="8" SizeZ="3" SizeC="2" SizeT="1"><Channel ID="Channel:0:0" SamplesPerPixel="1"/>'
+               '<Channel ID="Channel:0:1" SamplesPerPixel="1"/>%s</Pixels></Image></OME>')
+        with tempfile.TemporaryDirectory() as tmp:
+            for count in (' PlaneCount="1"', ""):                      # 1 is also what a TiffData without the number means
+                with self.subTest(count=count):
+                    path = os.path.join(tmp, "a.ome.tif")
+                    entries = "".join(f'<TiffData IFD="{5 - k}" FirstZ="{z}" FirstC="{c}" FirstT="0"{count}/>' for k, (z, c) in enumerate(planes))
+                    pages = np.array([np.full((8, 8), 10 * z + c, np.uint16) for z, c in reversed(planes)])
+                    tifffile.imwrite(path, pages, description=xml % entries, metadata=None, photometric="minisblack")
+                    with contextlib.closing(an.OmeStack(path)) as st:
+                        self.assertEqual([int(st.plane(z, c, 0)[0, 0]) for z, c in planes], [10 * z + c for z, c in planes])
+
+
 class TestWavelengths(unittest.TestCase):
     def test_wavelengths_in_nanometres_whatever_their_unit(self):
         """Excitation 488 nm and emission 525 nm, written in each unit; without a unit OME means nm; without a value there is none."""
