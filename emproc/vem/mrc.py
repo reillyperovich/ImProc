@@ -285,6 +285,8 @@ def read_mrc_header(path: str | os.PathLike) -> dict:
     notes = [voxel_size_note(f), second_size_note(vox_nm[:2], second)]
     if os.path.splitext(path)[1].lower() in TILT_SERIES and f["nz"] > 1 and "image stack" not in notes[0]:
         notes.append("a tilt series by its ending: Z counts the images, its value is no distance")
+    elif str(path).lower().endswith(".mrcs") and f["nz"] > 1 and "Z value" not in notes[0]:                  # known issue 501
+        notes.append("an image stack by its ending: Z counts the images, its value is no distance")
     return dict(nx=f["nx"], ny=f["ny"], nz=f["nz"], mode=f["mode"],
                 voxel_x_nm=vox_nm[0], voxel_y_nm=vox_nm[1], voxel_z_nm=vox_nm[2],
                 ext_header_bytes=f["nsymbt"], has_map_stamp=(h[208:212] == b"MAP "),

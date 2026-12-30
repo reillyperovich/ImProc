@@ -102,8 +102,8 @@ identical; image-processing keys (ImgEnhance, EdgeEnhance, NoiseRejection, …) 
 source_index, relpath, folder, n_vendor_keys, metadata_parser, metadata_encoding,
 pixel_size_source_key, calibration_check, calibration_rel_diff, pixel_size_header_nm,
 pixel_size_field_width_nm, calibration_decision, status, message, calibration_tolerance,
-pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scale_um, drawn_scale_check, sidecar_file, sidecar_sha256, tilt_correction, tilt_correction_deg, averaging_applied, pixel_time_us, stage_tilt_stored`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
-`calibration_basis` since 1.4.1, `source_format` (TIFF, JPEG, BMP or `TIFF with JPEG`) and the last ten since 1.5).
+pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scale_um, drawn_scale_check, sidecar_file, sidecar_sha256, tilt_correction, tilt_correction_deg, averaging_applied, pixel_time_us, stage_tilt_stored, beam_deceleration`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
+`calibration_basis` since 1.4.1, `source_format` (TIFF, JPEG, BMP or `TIFF with JPEG`) and the last eleven since 1.5; `beam_deceleration` is `true` or blank).
 
 | field | Zeiss key (unit as stored) | Hitachi key (documented unit) |
 |---|---|---|
@@ -117,12 +117,12 @@ pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scal
 | landing_energy_kv | `ap_landing_energy`, only if `dp_stage_bias_high` (beam deceleration) is On, or (since 1.5) `dp_tandem_deceleration`, a second switch of newer microscopes, | blank: not recorded (TODO), or since 1.5 `not_applicable` where `DecelerationVoltage` is 0 and `ambiguous` where it is another number |
 | working_distance_mm | `ap_wd` | `WorkingDistance` (`NNN um`) |
 | detector / detector_b / mixing | `dp_detector_channel` / `dp_implied_detector` / `dp_mixing` | `SignalName` / `SubSignalName` / not recorded |
-| vacuum_mode / chamber_pressure_pa | `dp_vac_mode` / `ap_chamber_pressure` | `Vacuum` blank = `high vacuum`; number (Pa) = `variable pressure` |
+| vacuum_mode / chamber_pressure_pa | `dp_vac_mode` / `ap_chamber_pressure` | `Vacuum` blank = `high vacuum`; number (Pa) = `variable pressure`; since 1.5 `High` and `Low` = `high vacuum` and `low vacuum`, without a pressure |
 | probe_current_a | `ap_iprobe`; since 1.5 blank (`placeholder:ap_iprobe`) for `200.0 nA` and for less than 1 pA, which are no measured values (see below) | `ProbeCurrent` (unit in the value) |
 | dwell_time_ns | `dp_dwell_time` as stored: 50 or 100 ns whatever the scan speed, NOT the time per pixel (see below) | `DwellTime` (unit in the value; number only = unit_unknown) |
 | line / frame averaging, noise_reduction_mode | `ap_line_average_count`, `ap_frame_average_count`, `dp_noise_reduction` | not recorded (TODO: ScanSpeed, TotalFrameNumber) |
 | averaging_applied (since 1.5) | `line N`, `frame N` or `none`, from `dp_noise_reduction` and the count that belongs to it | not recorded |
-| pixel_time_us (since 1.5) | an upper limit: `ap_line_time` / columns of the raster, × N for a frame mode; without a line time `ap_frame_time` / pixels; blank where the two differ by more than 10 %, or one has a unit that is not known | not recorded |
+| pixel_time_us (since 1.5) | an upper limit: `ap_line_time` / columns of the raster, × N for a frame mode; without a line time `ap_frame_time` (its upper end, because it is rounded: 1.95 min for `1.9 Mins`) / pixels; blank where the two differ by more than 10 %, or one has a unit that is not known | not recorded |
 | scan_rotation_deg | `ap_scanrotation`; since 1.5 blank (`not_applicable:dp_scan_rot`) for an angle that is stored while the rotation is off | `RasterRotation` (no unit: unit_unknown) |
 | stage_x/y/z_mm | `ap_stage_at_x/y/z` | `StagePositionX/Y/Z` (TODO: nm assumed; X and Y of 0 with the others blank are no position, since 1.5) |
 | stage_tilt / rotation_deg | `ap_stage_at_t` / `ap_stage_at_r` | `StagePositionT` / `R` (no unit: unit_unknown; since 1.5 the number of `StagePositionT` stands in `stage_tilt_stored`) |
@@ -211,7 +211,7 @@ contradicts the pixel size: no size is taken from the magnification. The same ho
 **Steps that are run apart** (since 1.4.1). `render` stops for a micrograph whose OME-TIFF holds another pixel size than
 `micrographs.csv` (catalog was run again, convert was not), and `report` ends with exit code 1 when the table, the
 OME-TIFF and the scale bar do not hold one size. `convert`, `render` and `analyse` move the files of an earlier run that they
-did not make again to `_superseded/` and name them in `errors.csv` (since 1.5; nothing is deleted). An OME-TIFF or a PNG gets its name when it is whole, and the OME-TIFF when both readers have found it right. After a `catalog` of a version before 1.4.1, the steps `convert`, `render`, `analyse`
+did not make again to `_superseded/` and name them in `errors.csv` (since 1.5; nothing is deleted). An OME-TIFF or a PNG gets its name when it is whole, and the OME-TIFF when both readers have found it right. After a `catalog` of a version before 1.5, or with other values of `sources`, `exclude_globs`, `catalog` or `databar` than the run has (`catalog/settings.csv`), the steps `convert`, `render`, `analyse`
 and `report` stop with exit code 1: run all steps again, so that every pixel size is checked. When `catalog` itself cannot finish, for example because
 one of its tables is open in Excel, no later step of that run starts (`NOT RUN` in the last line, exit code 1), because it could take the pixel sizes of an
 earlier run: close the table and run the same steps again, with `catalog`. A later step that is run alone stops, too, until `catalog` has finished:
@@ -465,7 +465,7 @@ amplitude. These are descriptive, not calibrated, measures.
 `METHODS_sem.md` (one generated paragraph per source folder: instrument, kV, landing energy if
 used, WD, detector, vacuum/pressure, probe current, an upper limit of the time per pixel and the averaging that took effect (since 1.5; before, the stored dwell time and both counts), noise-reduction mode,
 magnification, frame size and pixel size as ranges, data bars, conversion; "not recorded" where the
-metadata hold no value; since 1.4.2 also a stage tilt of 1 degree or more, and a paragraph for a folder that holds only copies; "not used" where the values in the file contradict each other) and `run_info.json` (versions, configuration SHA-256, steps, code commit
+metadata hold no value; since 1.4.2 also a stage tilt of 1 degree or more, and a paragraph for a folder that holds only copies; since 1.5 the copies in a folder with other pictures and the number of different pictures; "not used" where the values in the file contradict each other) and `run_info.json` (versions, configuration SHA-256, steps, code commit
 read from `.git` when available, timestamp; since 1.2.0 also `calibration_tolerance` and
 `on_calibration_mismatch`).
 

@@ -115,6 +115,15 @@ class StoredVolumes(Case):
     def test_one_label_alone_shows_no_common_factor(self):
         verdict = caifz.compare_label_volumes(np.array([0, 2e-27]), np.array([0, 1.0]), (1, 1, 1))
         self.assertEqual(verdict[0], "changed")                            # an edited label looks the same
+        path = self.data / "one.ORSSession"
+        node = synth._multiroi("labels", (label_image() == 1).astype(np.uint8), {1: "a"}, np.random.default_rng(1))[0]
+        volume = np.count_nonzero(label_image() == 1) * float(np.prod(self.spacing(node))) * 1e-27
+        node.children[next(i for i, c in enumerate(node.children) if c.tag == "LabelScalars")] = scalars([0.0, 8 * volume])
+        synth.write_nodes(path, [node])
+        code, text = self.steps("session-read,morpho", session={"path": str(path), "tag": "t"}, session_read={"label_controls": 1},
+                                morpho={"multiroi_title": "labels", "class_roi_titles": [], "object_roi_prefixes": [], "max_objects": 5})
+        self.assertEqual(code, 0, text)                                    # both readings are named, in both steps
+        self.assertEqual(text.count("or they are read wrongly, or the voxel size was another one (the stored volumes are 8 times these"), 2, text)
 
 
 class ManyLabels(Case):

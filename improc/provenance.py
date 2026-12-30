@@ -2034,7 +2034,8 @@ These values are the same in two runs of one version:
   repository     "{REPOSITORY}"
   license        "{LICENSE}"
   schema         "{SCHEMA}"
-  conversion_id  (conversions only) SHA-256 of the source's SHA-256, the series and the version
+  conversion_id  (conversions only) SHA-256 of the source's SHA-256 (of every file of a source made of several,
+                 such as a Hitachi micrograph with its text file), the series and the version
 
 Recorded in the run block of every manifest and, by default, also at the end of the embedded record:
   run_id         random UUID4, new for every command-line run
@@ -2059,8 +2060,8 @@ Where it is written:
   n_files (how many files are listed), classes (what "data" and "run-record" mean), files, and for each file
   embedded (whether the record is in the file, or why not); embedding_enabled (whether embedding was on),
   statement (the above in two sentences), replaces (the manifest of the run before, now in _superseded/; since 1.4.1),
-  of vEmProc and SEmProc step_status (how each step ended; since 1.5)
-  and, of a stopped run, listed_utc (when its manifest was written).
+  of vEmProc and SEmProc step_status (how each step of the run ended; since 1.5: the tables of a step that failed or did
+  not finish can be incomplete) and, of a stopped run, listed_utc (when its manifest was written).
   PNG: iTXt chunk "{PNG_KEYWORD}". OME-TIFF: OME-XML MapAnnotation, Namespace "{SCHEMA}".
   PDF: document information key {PDF_INFO_KEY} and XMP (incremental update).
   Check a delivered folder: python -m improc verify <manifest or folder>

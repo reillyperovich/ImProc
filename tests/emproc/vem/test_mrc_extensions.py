@@ -68,6 +68,8 @@ class MrcExtensions(unittest.TestCase):
         for r in hd.values():
             self.assertEqual((r["nx"], r["ny"], r["nz"], r["voxel_x_nm"]), (4, 3, 2, 1.5))
             self.assertTrue(bool(r["complete"]))
+        for name, r in hd.items():                                      # known issue 501: only .st, .ali and .preali were named
+            self.assertEqual("an image stack by its ending" in str(r["voxel_size_note"]), name == "c.mrcs", name)
 
     def test_map_of_another_format_is_listed_as_skipped_and_is_no_failure(self):
         code, hd, skipped = self.run_steps({"a.mrc": mrc_bytes(), "other.map": b"not an MRC file at all" * 100,

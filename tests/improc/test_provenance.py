@@ -388,8 +388,9 @@ class TestInstallId(IsolatedConfig):
         before = pv.snapshot_roots([out], "lmproc", "render")               # the next run writes its manifest
         docs = [json.loads((out / pv.MANIFEST_NAME).read_text(encoding="utf-8"))]
         (out / "b.csv").write_text("b", encoding="utf-8")
-        pv.write_run_manifests([out], before, "lmproc", "render")
+        pv.write_run_manifests([out], before, "lmproc", "render", status={out: {"render": "ok"}})
         docs.append(json.loads((out / pv.MANIFEST_NAME).read_text(encoding="utf-8")))
+        self.assertIn("step_status", docs[1])                               # known issue 501: not in --explain
         self.assertTrue(docs[0]["stopped"])
         self.assertEqual(docs[0]["run"]["settings_sha256"], pv.config_sha256({"0": {"a": 1}}))
         self.assertNotIn("settings_sha256", docs[1]["run"])

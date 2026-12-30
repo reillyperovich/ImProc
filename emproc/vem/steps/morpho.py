@@ -27,7 +27,7 @@ Conventions (they change the numbers, so they are fixed here and written to the 
     AREA BIAS     marching cubes on a binary mask overestimates smooth surfaces: the unit tests
                   measure +8 % on a digitised sphere of radius 20 voxels, while its voxel
                   volume is within 1 % of the analytic value. Where the voxels are not cubes the
-                  bias is larger (+22 to +28 % for 4 x 7 x 31 and 10 x 10 x 50 nm) and depends on
+                  bias is larger (+24 % for 4 x 7 x 31 and +21 % for 10 x 10 x 50 nm) and depends on
                   the tilt of the surface; the step prints a warning. It depends on the size, too: spheres of cubic
                   voxels get -22 % at a radius of 1 voxel, -5 % at 1.5, +1 % at 2, +5 % at 3, +8 % at 5
                   and +9 % from 10 on, however fine the voxels are; a box along the axes gets -71 % at
@@ -147,8 +147,8 @@ def at_border(corner, shape, grid) -> bool:
     return any(c <= 0 or c + s >= n for c, s, n in zip(corner, shape, grid))
 
 
-def measure(mask: np.ndarray, spacing_um, max_objects: int, base: dict, first_slice: int = 0, place=None) -> list[dict]:
-    """Rows for one class: a 'class total' row and, if few enough, one row per connected object. first_slice: the slice of the image at
+def measure(mask: np.ndarray, spacing_um, max_objects: int | None, base: dict, first_slice: int = 0, place=None) -> list[dict]:
+    """Rows for one class: a 'class total' row and, if few enough, one row per connected object (max_objects None: the mask is one object, whatever its pieces). first_slice: the slice of the image at
     which the mask begins. place: (first voxel of the mask in the grid, size of the grid), both (z, y, x); with it each row says whether the
     border of the grid may cut the object (touches_border)."""
     from scipy import ndimage as ndi
@@ -164,8 +164,11 @@ def measure(mask: np.ndarray, spacing_um, max_objects: int, base: dict, first_sl
     rows = [dict(base, object_id="class total", voxels=voxels, volume_um3=voxels * voxel_um3,
                  surface_area_um2=surface_area_um2(crop, spacing_um), n_objects=int(n),
                  z_first=z0, z_last=first_slice + box[0].stop - 1, **touches(box))]
-    if 1 < n <= max_objects:
-        sizes = np.bincount(labels.ravel())
+    sizes = np.bincount(labels.ravel())
+    if max_objects is not None and n > max(max_objects, 1):                       # too many for rows of their own: counted here for the warnings (known issue 499)
+        rows[0].update(_objects=int(n), _small=int(np.count_nonzero(sizes[1:] < SMALL_OBJECT)), _cut=sum(
+            touches([slice(b.start + s.start, b.start + s.stop) for b, s in zip(box, sl)]).get("touches_border", False) for sl in ndi.find_objects(labels)))
+    elif n > 1 and max_objects is not None:
         for k, sl in enumerate(ndi.find_objects(labels), start=1):
             obj = labels[sl] == k
             rows.append(dict(base, object_id=k, voxels=int(sizes[k]), volume_um3=int(sizes[k]) * voxel_um3,
@@ -208,12 +211,13 @@ def run(cfg) -> int:
     print("\n".join(caifz.voxel_size_lines([q for q in objs if q["cls"] in (caifz.CLASS_MULTIROI, caifz.CLASS_ROI)
                                             and not caifz.is_undo_buffer(q)]) + caifz.large_grid_lines(objs)
                     + [f"WARNING: {note}" for note in caifz.unequal_sizes(objs)]))
-    measured = [o["geom"]["spacing_nm"] for o in final] or [
-        r["geom"]["spacing_nm"] for r in objs if r["cls"] == caifz.CLASS_ROI and not caifz.is_undo_buffer(r) and r["geom"]
-        and (r["title"] in cfg.require("morpho", "class_roi_titles") or (prefixes and (r["title"] or "").startswith(prefixes)))]
-    if any(max(v) > UNEQUAL_VOXELS * min(v) for v in measured):
+    regions = [r for r in objs if r["cls"] == caifz.CLASS_ROI and not caifz.is_undo_buffer(r) and r["geom"]
+               and (r["title"] in cfg.require("morpho", "class_roi_titles") or (prefixes and (r["title"] or "").startswith(prefixes)))]
+    for line in caifz.own_grid_lines(final + regions, objs):
+        print(line)
+    if any(max(v) > UNEQUAL_VOXELS * min(v) for v in (o["geom"]["spacing_nm"] for o in final + regions)):
         print("WARNING: the voxels are not cubes, and the areas of curved or tilted surfaces are then too large: for spheres by "
-              "about 11 % at 10 x 10 x 16 nm and 22 to 28 % at 10 x 10 x 50 and 4 x 7 x 31 nm (cubic voxels: about 8 %)")
+              "about 10 % at 10 x 10 x 16 nm, 21 % at 10 x 10 x 50 nm and 24 % at 4 x 7 x 31 nm (cubic voxels: 8 to 9 %)")
     names = {}
     if title:
         o = final[0]
@@ -231,7 +235,7 @@ def run(cfg) -> int:
                              dragonfly_source=f"LabelScalars, volume ({tag} session)", agree={"equal": True, "scaled": False}.get(verdict, "CHANGED"),
                              note={"equal": "", "scaled": f"the stored volumes are {factor:.6g} times these: the voxel size was another one when "
                                                           "they were measured, or it is read wrongly"}.get(
-                                 verdict, "the labels were changed after they had been measured, or they are read wrongly")))
+                                 verdict, caifz.CHANGED_LABELS.partition(": ")[2] + (caifz.ONE_FACTOR.format(factor) if abs(factor - 1) > 1e-6 else ""))))
             if verdict != "equal":
                 print(f"WARNING: {comp[-1]['quantity']}: {equal} of {n}; {comp[-1]['note']}")
         # The image holds the place 1, 2, 3 ... of each label among those that occur: a label number can be as large as 2147483647, and the
@@ -285,7 +289,7 @@ def run(cfg) -> int:
         rx, ry, rz = r["geom"]["n"]
         sp = tuple(float(v) / 1000.0 for v in r["geom"]["spacing_nm"][::-1])
         mask, corner = caifz.runs_in_box(rb, re_, (rx, ry, rz))
-        got = measure(mask, sp, max_objects if kind == "class ROI" else 0,
+        got = measure(mask, sp, max_objects if kind == "class ROI" else None,
                       dict(source=kind, class_name=roi_title, label=1, **size_cells(r)), first_slice=corner[0], place=(corner, (rz, ry, rx)))
         rows += got
         print(f"  {kind} {roi_title!r}: {got[0]['voxels']} voxels, {got[0]['volume_um3']:.4f} um3, "
@@ -342,17 +346,23 @@ def run(cfg) -> int:
                          dragonfly_source=str(other), agree="NOT COMPARED",
                          note="compare_session not given" if not other else "compare_session not found"))
 
+    many = [r for r in rows if "_objects" in r]
     table = pd.DataFrame(rows, columns=TABLE_COLUMNS + SIZE_COLUMNS + ["touches_border"])
     table["connectivity"] = 26
     table["surface_convention"] = "closed (mask padded with background)"
     table = table[[c for c in table.columns if c not in SIZE_COLUMNS + ["touches_border"]] + ["touches_border"] + SIZE_COLUMNS].assign(**cfg.session_columns)
-    single = table[(table.object_id != "class total") | (table.n_objects == 1)]
+    one = [r["object_id"] != "class total" or r["n_objects"] == 1 or (r["source"] == "object ROI" and r["voxels"] > 0) for r in rows]
+    single = table[np.array(one, dtype=bool)]
     cut, small = single[single.touches_border == True], single[single.voxels < SMALL_OBJECT]      # noqa: E712 (the column can hold empty cells)
-    if len(cut):
-        print(f"WARNING: {len(cut)} of {len(single)} single objects touch the border of the image and can go on outside it: their volumes and areas "
+    n_single, n_cut, n_small = (len(some) + sum(r[k] for r in many) for some, k in ((single, "_objects"), (cut, "_cut"), (small, "_small")))
+    if many:
+        print(f"{len(many)} class(es) hold more objects than morpho.max_objects ({max_objects}), so their objects have no rows of their own and are only counted: "
+              + ", ".join(f"{r['class_name'] or 'label ' + str(r['label'])!r} ({r['_objects']})" for r in many[:10]) + (f" and {len(many) - 10} more" if len(many) > 10 else ""))
+    if n_cut:
+        print(f"WARNING: {n_cut} of {n_single} single objects touch the border of the image and can go on outside it: their volumes and areas "
               "are those of the part inside (column touches_border)")
-    if len(small):
-        print(f"WARNING: {len(small)} of {len(single)} single objects have fewer than {SMALL_OBJECT} voxels: their surface areas are not comparable with "
+    if n_small:
+        print(f"WARNING: {n_small} of {n_single} single objects have fewer than {SMALL_OBJECT} voxels: their surface areas are not comparable with "
               "those of larger objects (in cubic voxels a sphere with a radius of 1 voxel gets about 22 % too little, one of 20 voxels 9 % too much; in flat "
               "voxels the area of a small object can be far too small or far too large)")
     end = cfg.table_suffix

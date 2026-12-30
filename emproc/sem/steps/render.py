@@ -62,7 +62,7 @@ def run(cfg) -> int:
     png_dir.mkdir(exist_ok=True)
     errors = Errors("render")
     warn_replaced_sources(cfg, errors, conv, micro)
-    missing = not_converted(errors, conv, micro)
+    missing = not_converted(cfg, errors, conv, micro)
     disp, bars = [], []
     fr = tuple(cfg.get("render", "scale_bar_fraction"))
     series = tuple(cfg.get("render", "series"))

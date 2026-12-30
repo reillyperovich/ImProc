@@ -15,6 +15,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import json
 import math
 import os
 from pathlib import Path
@@ -45,7 +46,39 @@ def need_table(cfg, step: str, name: str) -> list[dict]:
         old = old_catalogue_text(rows)
         if old:                                   # its pixel sizes may be wrong ones: no picture, no OME-TIFF, no report
             raise StepInputError(old)
+        other = other_settings(cfg, optional_table(cfg, "catalog", "settings.csv"))
+        if other:
+            raise StepInputError(other)
     return rows
+
+
+# Raised by one when a version checks the pixel sizes or reads the metadata in another way, so that a catalogue of the version before is made again.
+CATALOGUE_FORM = 1
+
+
+def catalogue_settings(cfg) -> list[dict]:
+    """Rows of catalog/settings.csv: the settings with which the catalogue is made, as text that can be compared."""
+    values = {"catalogue_form": CATALOGUE_FORM, "sources": [os.path.abspath(s) for s in cfg.sources], "exclude_globs": cfg.exclude_globs}
+    values.update({f"{section}.{key}": v for section in ("catalog", "databar") for key, v in sorted(cfg.sections[section].items())})
+    return [{"setting": k, "value": json.dumps(v, ensure_ascii=False)} for k, v in values.items()]
+
+
+def other_settings(cfg, rows: list[dict] | None) -> str:
+    """'' or the refusal of a catalogue that was made with other settings than those of this run, or by a version before 1.5, which did not write
+    them down (known issues 490, 491). Up to 1.4.2 a later step used it without a word: a changed setting had no effect, and with another source folder
+    the pictures were those of the former one, while report/run_info.json named the present settings."""
+    if rows is None:
+        return ("the catalogue was written by a version before 1.5, which checked the pixel sizes less closely. Nothing is made from it: run all steps "
+                "again (--steps all), with the source files in their place")
+    was, now = ({r["setting"]: r["value"] for r in some} for some in (rows, catalogue_settings(cfg)))
+    if was.get("catalogue_form") != now["catalogue_form"]:
+        return ("the catalogue was written by another version of SEmProc, which checked the pixel sizes in another way. Nothing is made from it: run all "
+                "steps again (--steps all), with the source files in their place")
+    changed = [k for k in now if was.get(k) != now[k]]
+    if not changed:
+        return ""
+    return ("the catalogue was made with other settings than this run has, and they take effect in the step catalog only: "
+            + "; ".join(f"{k} was {was.get(k, 'not written down')}, is {now[k]}" for k in changed) + ". Nothing is made from it: run all steps again (--steps all)")
 
 
 def catalogue_row(micro: dict[str, dict], rid: str) -> dict:
@@ -123,6 +156,26 @@ def other_text_file(c: dict, m: dict) -> bool:
     return bool(c.get("sidecar_sha256") and m.get("sidecar_sha256") and c["sidecar_sha256"] != m["sidecar_sha256"])
 
 
+def former_names(conv: list[dict] | None, micro, files: list[dict]) -> list[dict]:
+    """Rows of an error table for the micrographs that convert/conversion.csv lists under a name that the picture has no more, because files were
+    renamed, moved or exchanged after the conversion and convert was not run again. The identifier goes with the content, so the pictures are right;
+    but two files that had exchanged their names stood under each other's sample in that table (up to 1.4.2 without a word, known issue 504)."""
+    now, owner, out = {}, {f["file"]: f["id"] for f in files if f.get("id")}, []
+    for f in files:
+        now.setdefault(f.get("id"), set()).add(f["file"])
+    by_id = {m["id"]: m for m in micro}
+    for c in conv or []:
+        m, was = by_id.get(c["id"]), c.get("source_file")
+        if not m or not was or c["status"] != "ok" or was in now.get(c["id"], ()):
+            continue
+        taken = owner.get(was)
+        out.append({"severity": "error" if taken else "warning", "id": m["id"], "file": m["file"], "message":
+                    f"convert/conversion.csv lists this micrograph under its former name {was}"
+                    + (f", which is now the name of another one ({taken}): two samples can be exchanged in that table" if taken else "")
+                    + ". Run all steps again"})
+    return out
+
+
 def warn_replaced_sources(cfg, errors, conv: list[dict], micro: dict[str, dict]) -> None:
     """For a step that runs without convert: name the converted images whose source file is another one now, because what the step makes shows
     the former image. A source that cannot be read (a drive that is not connected) is no fault: one line. Since 1.5."""
@@ -157,9 +210,19 @@ def warn_replaced_sources(cfg, errors, conv: list[dict], micro: dict[str, dict])
               f"converted: {names_text(unread)}")
 
 
-def not_converted(errors, conv: list[dict], micro: dict[str, dict]) -> int:
+def not_converted(cfg, errors, conv: list[dict], micro: dict[str, dict]) -> int:
     """Number of micrographs of the catalogue that conversion.csv does not name: they were added after convert had run, or convert was
-    stopped. Each is an error, because the step makes nothing of them; up to 1.4.2 it left them out without a word (known issue 463)."""
+    stopped. Each is an error, because the step makes nothing of them; up to 1.4.2 it left them out without a word (known issue 463). So are those
+    that convert could not convert in an earlier run (known issue 494)."""
+    if "convert" not in getattr(cfg, "requested_steps", ()):          # else convert has named them in this run
+        failed = [micro[c["id"]] for c in conv if c["status"] != "ok" and c["id"] in micro]
+        for m in failed:
+            errors.add(m["file"], "not converted: convert failed for this micrograph (reason in convert/errors.csv), so this step made nothing of it", id_=m["id"])
+        if failed:
+            print(f"{errors.step}: ERROR: convert failed for {len(failed)} micrograph(s), so this step left them out (reasons in convert/errors.csv): "
+                  f"{names_text(failed)}")
+    else:
+        failed = []
     known = {c["id"] for c in conv}
     new = [m for i, m in micro.items() if m["status"] == "ok" and i not in known]
     for m in new:
@@ -167,7 +230,7 @@ def not_converted(errors, conv: list[dict], micro: dict[str, dict]) -> int:
     if new:
         print(f"{errors.step}: ERROR: {len(new)} micrograph(s) of the catalogue are not converted, so this step left them out. Run convert and the steps "
               f"after it: {names_text(new)}")
-    return len(new)
+    return len(new) + len(failed)
 
 
 def write_tables(errors, out_dir: Path, tables: list) -> None:

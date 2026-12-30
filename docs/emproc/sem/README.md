@@ -56,14 +56,14 @@ python -m emproc.sem --config <...> --steps catalog,convert
 Exit codes: `0` every requested step succeeded; `1` at least one item failed (see the
 `errors.csv` of each step and `report/summary.md`), `catalog` could not finish, for example because one of its tables is
 open in Excel (then no later step runs, the reason is on the screen only, and those two are still of the earlier run), no micrograph was found, `work_dir` holds the catalogue of a version
-before 1.4.1 and `catalog` was not run (both since 1.4.1), or the run manifest could not be written (since 1.2.0);
+before 1.5 or made with other settings, and `catalog` was not run (since 1.4.1, with other settings since 1.5), or the run manifest could not be written (since 1.2.0);
 `2` command line or configuration refused, or another run is writing to the same `work_dir` (since 1.5; nothing was run).
 
 Sources are only read. Every output is under `work_dir`:
 
 ```
 <work_dir>/catalog/   files.csv micrographs.csv duplicates.csv twins.csv metadata_long.csv
-                      missing_fields.csv databar.csv reader_notes.csv errors.csv
+                      missing_fields.csv databar.csv reader_notes.csv settings.csv errors.csv
 <work_dir>/convert/   tif/<id>.ome.tif conversion.csv errors.csv
 <work_dir>/render/    png/<id>__valid.png png/<id>__frame.png display_ranges.csv scale_bars.csv errors.csv
 <work_dir>/analyse/   analysis/<id>__hist.csv image_quality.csv errors.csv

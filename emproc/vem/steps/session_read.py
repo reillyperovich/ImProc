@@ -487,6 +487,8 @@ def run(cfg) -> int:
                     rows.append(dict(base, label=v, name=names[v], runs=0, voxels=0, z_first=None, z_last=None))
         except Exception as err:
             (roi_fail if o["cls"] == caifz.CLASS_ROI else multi_fail).append(f"{o['title']}: {type(err).__name__}: {err}")
+    for line in caifz.own_grid_lines([o for o in rois + multis if not caifz.is_undo_buffer(o)], objs):
+        print(line)
     print(f"decoded {len(rois)} ROIs and {len(multis)} multi-ROIs in {time.time() - t0:.1f} s")
     check("ROIs passing the run-table checks", "hard", len(rois) - len(roi_fail), len(rois), not roi_fail, "; ".join(roi_fail)[:200])
     check("multi-ROIs passing the tree / TotalLabelSize checks", "hard", len(multis) - len(multi_fail), len(multis),
@@ -505,8 +507,7 @@ def run(cfg) -> int:
     for title, verdict, equal, n, factor in measured:
         name, value = f"multi-ROI '{title}' volumes of its labels as the session stores them", f"{equal} of {n} labels"
         if verdict == "changed":
-            check(name, "not applicable", value, "n/a", True, "the others differ, and not by one factor: the labels were changed after they had been "
-                  "measured, or they are read wrongly")
+            check(name, "not applicable", value, "n/a", True, caifz.CHANGED_LABELS + (caifz.ONE_FACTOR.format(factor) if abs(factor - 1) > 1e-6 else ""))
             print(f"WARNING: the volumes that the session stores for multi-ROI '{title}' are those of the decoded voxels for {equal} of {n} labels only")
         else:
             check(name, "control", value, f"{n} of {n} labels", verdict == "equal", "voxels x voxel volume" if verdict == "equal" else

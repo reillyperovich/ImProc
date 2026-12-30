@@ -30,7 +30,7 @@ actual temperature) in the same tag. Bio-Formats 8.0.0 (LEOReader) was seen to r
 
 ### Hitachi SU8700 FE-SEM (Hitachi SEM software)
 
-**Formats (read by SEmProc).** Each image (TIFF; BMP/JPEG exports are possible but not yet read) has a sidecar text
+**Formats (read by SEmProc).** Each image (TIFF; since 1.5 also BMP and JPEG) has a sidecar text
 file of the same stem, UTF-16 with a byte-order mark, starting `[SemImageFile]`, about 85 `Key=Value` lines. Parse it
 line by line and split at the first `=`. `PixelSize` is in nm, `MicronMarker` is the scale-bar length in nm, `FOV`
 is the field width with its unit, `Vacuum` is the chamber pressure without a unit (Pa assumed; empty in high vacuum).

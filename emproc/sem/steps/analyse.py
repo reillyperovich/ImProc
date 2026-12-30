@@ -41,7 +41,7 @@ def run(cfg) -> int:
     hist_dir.mkdir(exist_ok=True)
     errors = Errors("analyse")
     warn_replaced_sources(cfg, errors, conv, micro)
-    missing = not_converted(errors, conv, micro)
+    missing = not_converted(cfg, errors, conv, micro)
     rows = []
     for c in conv:
         if c["status"] != "ok":

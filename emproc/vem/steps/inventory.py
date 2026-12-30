@@ -96,7 +96,7 @@ def run(cfg) -> int:
     summary = [dict(scope=r, files=len(g), GiB=gib(g.bytes.sum()),       # since 1.4.1 also a root that is empty or missing
                     unreadable_folders=sum(within(p, printable(r)) for p in err.path.astype(str)))
                for r in sorted(set(roots)) for g in [inv[inv.root == r]]]
-    uniq = inv.drop_duplicates(["name", "bytes"])
+    uniq = once.drop_duplicates(["name", "bytes"])
     summary.append(dict(scope="ALL ROOTS", files=len(once), GiB=gib(once.bytes.sum()), unreadable_folders=len(err)))
     summary.append(dict(scope="ALL ROOTS, unique by name+size", files=len(uniq), GiB=gib(uniq.bytes.sum()),
                         unreadable_folders=len(err)))

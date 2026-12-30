@@ -306,6 +306,26 @@ class MacroStandInTests(unittest.TestCase):
         for obj in (labelled, image):
             np.testing.assert_array_equal(tifffile.imread(self.out / two[obj.title]["output_file"]), obj.array)
 
+    def test_the_file_of_a_former_name_does_not_stay_beside_the_new_one(self):
+        """Known issue 497: the name of a file holds the title and the place of the object in the list."""
+        by_title = {o.title: o for o in install_stand_in(self.scene)}
+        mod, one = self._run()
+        image, former = by_title["image 1"], one["image 1"]["output_file"]
+        guid = image.getGUID()
+        image.getGUID, image.title, image.spacing = (lambda: guid), "image renamed", (7e-9, 7e-9, 9e-9)
+        stray = self.out / "roi_009_of_another_session_0123ABCD.tif"
+        for path in (stray, self.out / "mine.tif"):
+            path.write_bytes((self.out / former).read_bytes())
+        _mod, two = self._run()
+        self.assertEqual({p.name for p in self.out.glob("*.tif")}, {r["output_file"] for r in two.values() if r["output_file"]} | {stray.name, "mine.tif"})
+        self.assertEqual([p.name.partition("__")[2] for p in (self.out / "_superseded").iterdir()], [former])
+        log = (self.out / mod.LOG_NAME).read_text(encoding="utf-8")
+        self.assertIn(f"1 file(s) of an earlier run hold objects of this run under another name; they are now in _superseded/: {former}", log)
+        self.assertIn(f"WARNING: 1 TIFF(s) in the folder are not of this run and in no row of export_manifest.csv; look what they are before you use them: {stray.name}", log)
+        _mod, three = self._run(TITLE_MUST_CONTAIN="class_b")                          # an export in parts: nothing of the rest is moved
+        self.assertEqual(len(list((self.out / "_superseded").iterdir())), 1)
+        self.assertEqual(three["class_b ROI"]["status"], "skipped (file exists)")
+
     def test_a_second_run_that_is_stopped_keeps_the_rows_of_the_first(self):
         """Known issue 484."""
         mod, _rows = self._run()
