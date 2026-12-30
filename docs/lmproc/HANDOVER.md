@@ -20,8 +20,8 @@ Read this first. Last updated 2026-12-26.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 1,684 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,443 for the core package and 241 for `lmproc.qc`.
+5. Tests: 1,892 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,651 for the core package and 241 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -44,18 +44,18 @@ Read this first. Last updated 2026-12-26.
    | `test_bf_locate` | 34 | where the Bio-Formats jar and the JVM are taken from: only inside the environment that runs the pipeline unless `LMPROC_BF_JAR` / `LMPROC_JVM` name another |
    | `test_get_bioformats` | 18 | the command that fetches Bio-Formats: only the tested file is installed; lost connections, a full disk, a copy from another computer, `--check`; the `WARNING` of a run with another file; the documents name the same release |
    | `test_second_decoder` | 47 | the second, independent decode of `.lif` and `.nd2` sources and its use by `convert` and `crosscheck_lif` |
-   | `test_second_decoder_ims` | 60 | the second decode of `.ims` sources with h5py, on small HDF5 files built by the test, and its use by `convert`, also with another release of Bio-Formats; planes of zeros and the cache of the Imaris reader of Bio-Formats; the pixel size of every series against the length that the file states, in its unit; the commands of README.md and RUNNING.md, word for word, on one folder with a filled-in copy of the template |
+   | `test_second_decoder_ims` | 63 | the second decode of `.ims` sources with h5py, on small HDF5 files built by the test, and its use by `convert`, also with another release of Bio-Formats; planes of zeros and the cache of the Imaris reader of Bio-Formats; the pixel size of every series against the length that the file states, in its unit; the commands of README.md and RUNNING.md, word for word, on one folder with a filled-in copy of the template |
    | `test_names_and_leftovers` | 64 | files under an output name that belong to another source file or series, or to an earlier image: none is used, also not in a combined PDF, and what is not made again is moved to `_superseded/`; an `analyse` that was stopped leaves no `ok` and no gap in the tables |
    | `test_verify` | 43 | the step `verify`: an existing OME-TIFF, written by any converter, checked against its source |
    | `test_display_groups` | 29 | renders of a set of images on one stated display range |
    | `test_identical_bytes` | 15 | two runs on one synthetic source: identical data outputs with `--identical-bytes`, run keys in every record without it |
-   | `test_second_decoder_vendors` | 163 | the second decode of `.czi`, `.lsm`, `.oib`, `.oif` and `.oir`, on small files that `vendor_files.py` writes, with the packages czifile and oiffile where they are installed and with stand-ins (`vendor_stand_ins.py`), and the reader of `.oir` against oirfile where that is installed; with Java, the same files converted by `convert` |
+   | `test_second_decoder_vendors` | 165 | the second decode of `.czi`, `.lsm`, `.oib`, `.oif` and `.oir`, on small files that `vendor_files.py` writes, with the packages czifile and oiffile where they are installed and with stand-ins (`vendor_stand_ins.py`), and the reader of `.oir` against oirfile where that is installed; with Java, the same files converted by `convert` |
    | `test_failure_review` | 4 | findings of the failure-path review (`docs/FAILURE_REVIEW.md`, rows D1 and S1) |
    | `test_flim_interpretation` | 3 | the FLIM documents and report text say what the fitted lifetimes are |
    | `test_convert_jobs` | 19 | `convert` with worker processes (`--jobs`): the same outputs, tables and log order as one job, one writer, a worker that fails, ends or is killed fails only its file and the next run converts the rest, a projection waits for its parent file |
    | `test_convert_heap_retry` | 18 | the Java heap of `convert`: the warning before the series of a file, one more attempt after the file is opened again, the message and the record of a series that fails again |
-   | `test_complete` | 38 | the check for incomplete source files, on small files built by the test, cut at every length or with more bytes behind them, and the command `check_sources` |
-   | `test_source_state` | 47 | `convert` with an incomplete, a replaced or a missing source file; the place of a file that failed a check |
+   | `test_complete` | 42 | the check for incomplete source files, on small files built by the test, cut at every length or with more bytes behind them, and the command `check_sources` |
+   | `test_source_state` | 53 | `convert` with an incomplete, a replaced or a missing source file; the place of a file that failed a check |
    | `test_planes_of_zeros` | 6 | images of which some planes hold nothing but zeros: named at the end of `convert` and in `source_check_note`, from the records of earlier versions too |
    | `test_czi_names` | 31 | `.czi` files that Bio-Formats exchanges or joins because of their names: refused, unless they are parts of one recording or a file with an exact copy that changes nothing; a part whose number a copy has taken; the images of an earlier version that `convert` names |
    | `test_czi_tiles` | 11 | `.czi` files whose planes are not numbered from 0, and `.czi` mosaics of which Bio-Formats gives one tile only: refused; a single tile that moves, tiles that are images of their own, and files with a pyramid are read; the images of an earlier version that `convert` names |

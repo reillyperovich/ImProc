@@ -245,7 +245,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    and is still listed with status `NODATE`; only dated images take part in the `FOLDER_DATE_MISMATCH` check.
    Since 1.4.1 every run names the undated series that it does not convert in a `NOT CONVERTED` line of `run.log`; the exit code does not count them,
    because `undated.action: hold` asks for it.
-   Bio-Formats gives no date for an `.ims` of Imaris 5.5 (HDF5) nor for a Nikon `.nd2` (none of 4 public ones), so a folder of
+   Bio-Formats gives no date for an `.ims` of Imaris 5.5 (HDF5) nor for a Nikon `.nd2` (8.0.0 and 9.0.0; none of 11 public ones), so a folder of
    such files needs this setting. The `.nd2` holds its date, but LmProc does not read it yet.
 6. **Output folder names** `YYYY_MM_DD_<Org>_<description>`. The organism code is proposed from path tokens with the
    vocabulary of `naming.organisms` (`Mx` = tokens of more than one code, `Xx` = none) and confirmed by a person in

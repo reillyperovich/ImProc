@@ -31,7 +31,7 @@ to 64.
   file. 9.0.0 has corrected one part of each fault itself (the unit of an exposure time of the settings; the interval that was set for an `.oir`): the
   record then lists no correction where there was one. It counts the phases of a `.czi` (axis H) from the lowest one in the file and not from 0, and
   so does ImProc now, so that two time points of a file with one phase are not taken for phases.
-- `tests/lmproc/test_second_decoder_vendors.py`: 164 tests on small files with known pixels, which `vendor_files.py` writes in these
+- `tests/lmproc/test_second_decoder_vendors.py`: 165 tests on small files with known pixels, which `vendor_files.py` writes in these
   formats; with Java they are converted with Bio-Formats too.
 - **`python -m lmproc.tools.get_bioformats`** fetches Bio-Formats from the release page of its authors, checks its size and its
   SHA-256 against those in `lmproc/bf.py` (`BIOFORMATS`), and puts it into the environment that runs it, in the same way on
