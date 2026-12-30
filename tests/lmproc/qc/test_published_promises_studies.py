@@ -337,15 +337,20 @@ class TestPredictionRegion(Lifetimes):
 class TestChoiceOfTheBaseline(Lifetimes):
     def test_other_settings_of_the_same_line(self):
         """METHODS.md, section 4: "same date, other configuration of the same line if the configurations agree". References with 5 % and
-        with 9 % of the laser power, a treated image with 40 %; and one with 9 %, which has references of its own."""
-        for other, agree in ((1.003, True), (1.6, False)):
-            with self.subTest(agree=agree):
+        with 9 % of the laser power, a treated image with 40 %; and one with 9 %, which has references of its own. The second have another
+        phasor and lifetime, or only one of the two: both have to agree."""
+        for name, phasor, tau, agree in (("the same", 1.003, 1.003, True), ("both", 1.6, 1.6, False), ("lifetime", 1.003, 1.6, False), ("phasor", 1.6, 1.003, False)):
+            with self.subTest(differs=name):
                 low, high = [f"L-{k}" for k in range(4)], [f"H-{k}" for k in range(4)]
-                self.study({**self.references(low, 1.0), **self.references(high, other, power=9.0), "F-40": dict(tau=2.5, power=40.0), "F-9": dict(tau=2.5, power=9.0)})
+                nines = self.references(high, phasor, power=9.0)
+                for k, item in enumerate(high):
+                    nines[item]["tau"] = tau + 0.01 * k
+                self.study({**self.references(low, 1.0), **nines, "F-40": dict(tau=2.5, power=40.0), "F-9": dict(tau=2.5, power=9.0)})
                 self.flim("all")
                 tests = read(self.out, "flim_baseline_pooling_tests.csv")
                 tests = tests[tests.layer == "pulse-resolved"]
                 self.assertEqual((len(tests), tests.agree_at_alpha.tolist()), (1, [agree]))
+                self.assertEqual(((tests.phasor_p < .05).tolist(), (tests.tau_p < .05).tolist()), ([phasor == 1.6], [tau == 1.6]))
                 s = self.shift()
                 self.assertEqual((s.baseline_match["F-9"], sorted(s.baseline_members["F-9"].split(";"))), ("same date, same excitation configuration", high))
                 if agree:
