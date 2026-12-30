@@ -5,8 +5,9 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.1: read [From 1.4.1 to the version after it](#from-141-to-the-version-after-it) (entries 58 to 64). These changes
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64). These changes
   are not released yet.
+- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entry 76 and those after it). It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
@@ -15,7 +16,7 @@ tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What 
 
 The numbers of the entries never change.
 
-# From 1.4.1 to the version after it
+# From 1.4.2 to the version after it
 
 Both environments change, LmProc reads vendor files with a newer Bio-Formats, and `convert` decodes the Zeiss and Olympus formats a
 second time (entry 63). **Make new environments, and in the LmProc
@@ -213,6 +214,110 @@ from `python -m lmproc.tools.check_sources`. When the numbers of the further fil
 public `.oir` files whose heads were read, all agree with their head but one, which was not closed.
 
 **What to do.** Copy the file again from the microscope computer, with all its further files, and run `convert`.
+
+# From 1.4.1 to 1.4.2
+
+Less memory for `lmproc.qc intensity-metrics`, and messages where there were none or where they were wrong. No image that 1.4.1 converted rightly, no pixel size, scale bar, measured value
+or file name changes, no setting was added, removed or renamed, and the environment is the one of 1.4.1. Outputs of 1.4.1 are taken as done.
+Only in an archive of 1.2.0 or earlier, images can be made again one run earlier than with 1.4.1 (entry 167), and a long `.oir` that was held for a copy of an incomplete one is converted now (entry 169).
+
+| # | Arm | Change | Exit code | Output names | Result |
+|---|---|---|---|---|---|
+| 160 | `lmproc.qc` `intensity-metrics` | [One plane at a time in memory](#160-lmprocqc-intensity-metrics-one-plane-at-a-time-in-memory) | | | the same numbers |
+| 161 | LmProc `convert`, `render` and the steps after them | [Files that cannot be read are named](#161-lmproc-files-that-cannot-be-read-are-named) | | | new `WARNING` lines; a longer `range_source` where the number of bits is not known |
+| 162 | LmProc `catalog`, `convert` | [Copies are found although `content_hashes.csv` cannot be written](#162-lmproc-catalog-copies-are-found-although-content_hashescsv-cannot-be-written) | | | a copy that was converted beside its original is a duplicate |
+| 163 | LmProc | [Words of messages, and `crosscheck_lif`](#163-lmproc-words-of-messages-and-crosscheck_lif) | 1 → 2 with `crosscheck_lif` without Java or Bio-Formats | | other texts in `run.log` and in columns with a reason |
+| 164 | SEmProc | [`errors.csv` first, and steps that failed in `summary.md`](#164-semproc-errorscsv-first-and-steps-that-failed-in-summarymd) | | | more lines in `errors.csv` and `summary.md` |
+| 165 | LmProc and SEmProc `report` | [Methods texts](#165-methods-texts-of-lmproc-and-semproc) | | | more sentences |
+| 166 | vEmProc `session-index` | [A box that is no whole number of voxels is named](#166-vemproc-session-index-a-box-that-is-no-whole-number-of-voxels-is-named) | | | a new `WARNING` |
+| 167 | LmProc `convert` | [An archive of 1.2.0 or earlier: all questions in the first run](#167-lmproc-convert-an-archive-of-120-or-earlier-all-questions-in-the-first-run) | 0 → 1 in the first run when such an image cannot be converted again | | images that 1.4.1 made again in the second run are made again in the first |
+| 168 | LmProc `catalog` | [Copies with another pixel size are named](#168-lmproc-catalog-copies-with-another-pixel-size-are-named) | | | a new `WARNING`, and its text in `duplicate_check` |
+| 169 | LmProc `catalog`, `convert` | [Long `.oir` recordings are compared with all their files](#169-long-oir-recordings-are-compared-with-all-their-files) | | one more image, with names of its own, for a recording that was held for a copy | the whole recording is converted |
+
+### 160. `lmproc.qc intensity-metrics`: one plane at a time in memory
+
+Known issue 259.
+
+- What you see: the step needs a fraction of the memory. In a test with 5 channels of 45 planes, 1,900 x 1,900 pixels, 16 bits, and one worker it took 0.23 to 0.30 GB, where 1.4.1 took 3.1 to 6.4 GB. An
+  image that can need more than 1 GB is named before it is read, with the need: "`<image>`: X x Y pixels, N channel(s): needs up to about G GB of memory". If the run ends after such a line without a message, use fewer `--workers`.
+- The numbers are the same, to the last digit: 4,400 random images gave the same result in both versions (about 7 % of them the same refusal). To repeat it: [tools/compare_intensity_metrics.py](../tools/compare_intensity_metrics.py) says how.
+- What to do: nothing. Tables of 1.4.1 stay as they are.
+
+### 161. LmProc: files that cannot be read are named
+
+Known issues 260 and 262. `run.log` has a `WARNING` for each of the first four now:
+
+- A source file is in its place and cannot be read: whether it is still the file that was converted is not known, and its images are taken as they are, as before. Make the file readable and run the same steps once more.
+- The conversion record of an image in the output folders that the catalogue does not hold cannot be read. Do not use the image before its source file was converted again.
+- A run manifest of the output folder cannot be read, so records and images that somebody changed may not be found. If there is a copy of the manifest, put it back.
+- PNGs of an earlier run cannot be read, so what they show is not known.
+- `original_metadata.json` of a colour picture of more than 8 bits cannot be read: no line in `run.log`, but `range_source` in `display_ranges.csv` says that the number of bits is not known.
+
+### 162. LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written
+
+Known issue 261. When the table is write-protected or open in another program, such as Excel, the files are compared all the same, and a `WARNING` names the table. 
+This holds for a table that can be read. One that is closed for reading, too, still stops a run over a finished output folder, as in 1.4.1: with `content_hashes.csv` nothing is run (exit code 2), with
+`source_hashes.csv` `convert` and `render` end with a traceback and exit code 1. Give yourself the right to read it, or close the program that locks it, and run the same steps again.
+
+- What you see: a file that is a copy of another one has the class `duplicate` in `catalog_files.csv`, where an earlier version, in this case only, converted it beside its original.
+- What to do: close the table. If `run.log` of an earlier run has the words "cannot hash", run `catalog` again and look at `duplicates.csv`.
+
+### 163. LmProc: words of messages, and `crosscheck_lif`
+
+Known issue 263. Only for programs that read these texts:
+
+- "ImProc refuses it" in place of "Bio-Formats cannot open it", for a file that Bio-Formats opens but reads wrongly; where the file is also cut short, its reason in `catalog_files.csv` no longer gives the words of ImProc as those of "Bio-Formats:".
+- "none belongs to occurrence 2 of that name" in place of "for occurrence 1", for an image of a `.lif` that liffile does not have.
+- The message for a path that is too long names one more way out: a short link to the whole folder.
+- `python -m lmproc.tools.crosscheck_lif` without Java or Bio-Formats says so in one line and ends with exit code 2. It was a traceback, with exit code 1.
+
+### 164. SEmProc: `errors.csv` first, and steps that failed in `summary.md`
+
+Known issue 264.
+
+- `errors.csv` is the first table that a step writes. When another table cannot be written, because it is open in another program, the step ends with `FAILED` as before, and `errors.csv` is the one of this run.
+- `errors.csv` names every earlier file that must not be used, not only the first ten. The screen shows ten.
+- `summary.md` lists each step of the run that ended with `FAILED`, with its error. When `catalog` itself cannot finish, no later step runs, `report` neither: `summary.md` is then still that of the earlier run, and only the screen and the
+  exit code 1 show the failure.
+- What to do: nothing, unless a run of an earlier version ended with exit code 1 while a table was open: run its steps again, with `catalog`.
+
+### 165. Methods texts of LmProc and SEmProc
+
+Known issue 266. If you copied a methods text into a document, compare it with the new one:
+
+- LmProc `report`: a new note gives the number of images for which it was not checked whether the source file is complete, the possible reasons, and the columns of `conversion_log.csv` that hold the reason of each image.
+- SEmProc `METHODS_sem.md`: a folder that holds only copies has a paragraph. When the stage was tilted by 1 degree or more, a sentence gives the tilt, and says that lengths along a surface that was tilted with the stage can be up to
+  1/cos(tilt) times as long as they measure in the image. The pixel size is the same as before.
+
+### 166. vEmProc `session-index`: a box that is no whole number of voxels is named
+
+Known issue 268. `nx`, `ny` and `nz` in `session_index_objects.csv` are rounded, as before; a `WARNING` names the objects of which the box is more than 0.01 voxels from a whole number.
+
+### 167. LmProc `convert`: an archive of 1.2.0 or earlier: all questions in the first run
+
+Known issue 267. The records of these versions hold no SHA-256 of the OME-TIFF. The first run of a later version takes it from the manifest of the run that converted the image (entries 19 and 50). Up to 1.4.1 it then took the image as done without
+the other questions of [From 1.4.0 to 1.4.1](#from-140-to-141) and earlier parts: times, projections, names and pixels that can be wrong. The next run asked them. The pixel size was compared in the first run, too.
+
+- What you see: `NOT ACCEPTED AS DONE` with the reason, and the image is made again, in the first run. Images without such a fault are `ACCEPTED AS DONE`, as before.
+- What to do: if a version from 1.3.0 to 1.4.1 ran only once over an archive of 1.2.0 or earlier, run all steps once more.
+
+### 168. LmProc `catalog`: copies with another pixel size are named
+
+Known issue 269. Two files with the same pixels count as copies, also when they state different pixel sizes. One of them is converted, as before, with the size that it states.
+
+- What you see: `WARNING <file> series N is not converted: same pixels, but another pixel size than <other file> series M, which is converted: X 0.17 um here, 0.76 um there`. The same text stands in `duplicate_check` of
+  `catalog_series.csv` and in `duplicates.csv`.
+- What to do: find out which size is right. When it is that of the file that was not converted, add the other file to `exclude_files` and run `--steps catalog,convert`, then the other steps. The images made of the file that is excluded now stay in the output folder: do not use them. For `.vsi` and `.oif` files with the relation
+  `same-pixels-different-header` in `duplicates.csv` the sizes are not compared: look at them yourself if one of the files was calibrated again.
+
+### 169. Long `.oir` recordings are compared with all their files
+
+Known issue 265. An `.oir` that goes on in files `<name>_00001`, `<name>_00002` and so on counts as a copy of another one only when all these files are equal, too.
+
+- What you see: a recording that `duplicates.csv` held for a copy, although its further files are not the same, is converted. `WARNING: 2 .oir recordings begin with the same file, but the files in which they go on ... are not the same` names both.
+  `convert` asks for `catalog` when one of these files changed since `catalog`.
+- What to do: copy the incomplete recording again, or add it to `exclude_files`, then run all steps. Do not use the image of the incomplete one: it has black rows, black planes or fewer planes, and its status is `ok` (after 1.4.2, `convert` refuses one that has a file that was cut short, and names missing planes and rows in a `WARNING`: entries 63 and 64). The images made of a file before it came into
+  `exclude_files` stay in the output folder.
 
 # From 1.4.0 to 1.4.1
 
@@ -2083,13 +2188,13 @@ with the Bio-Formats of the environment files, and then `--steps render,analyse,
 
 **For a file packed with LZ4 this does not help in 1.4.0.** 8.0.0 cannot open the file: `catalog` calls it `unreadable`, the exit code is 1, no line
 `WARNING` names the earlier output, and that stays as it is, with status `ok`. Do not use it. Move its files out of the archive, or convert the
-file again with the version after 1.4.1, where the same command gives the right planes, or refuses the file (known issue 91).
+file again with the version after 1.4.2, where the same command gives the right planes, or refuses the file (known issue 91).
 
 From now on, use the Bio-Formats of the environment files. For files packed with LZ4, which 8.0.0 cannot open, `pip install
 hdf5plugin` in the lmproc environment lets the second decoder read the image itself. With `second_decoder.enabled: false` these series are
 accepted, each with a `WARNING`: then look at every image.
 
-**After 1.4.1** the tested release is 9.0.0. The environment files do not hold it: `python -m lmproc.tools.get_bioformats` fetches it, ImProc
+**After 1.4.2** the tested release is 9.0.0. The environment files do not hold it: `python -m lmproc.tools.get_bioformats` fetches it, ImProc
 switches off the part of it that gives the zeros, and the environment has `hdf5plugin`. The rule of this entry then concerns every other release,
 8.0.0 too (entries 59 and 60). With `second_decoder.enabled: false` a series of which every plane is zeros is refused as well.
 

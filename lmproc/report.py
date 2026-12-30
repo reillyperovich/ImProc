@@ -670,6 +670,9 @@ reason ({_n(s, 'pngs_without_scale_bar')} PNGs).""")
                    f"zeros ({n_look[0]}), were not closed by the program that recorded them ({n_look[1]}) or are incomplete "
                    f"or cannot be read as they are ({n_look[2]}). Planes can be missing or wrong in them: compare these files with the originals, or the "
                    "images with the software of the microscope (columns source_check and source_check_note of conversion_log.csv).\n" if any(n_look) else "")
+    n_unknown = int(src.get("not_checked") or 0) + int(src.get("not_recorded") or 0)
+    source_line += (f"\nNote: whether the source file is complete was not checked for {n_unknown} of the {s['series_converted_ok']} verified OME-TIFFs: ImProc does not "
+                    "know the structure of the file, could not read it, or the image is of an earlier version (columns source_check and source_check_note of conversion_log.csv).\n" if n_unknown else "")
     n_moved = int(s.get("from_mosaics_with_moved_channels_of_series_converted_ok") or 0)
     source_line += (f"\nTODO: {n_moved} of the {s['series_converted_ok']} verified OME-TIFFs come from `.czi` files with a mosaic whose tiles do not begin at the same "
                     "place in all channels, Z positions or time points. Bio-Formats draws them from one corner, so that these planes lie some pixels beside "

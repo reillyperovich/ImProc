@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_cli_strict import filled  # noqa: E402
 from test_failed_conversions import java_missing, series_row  # noqa: E402
 
-from improc import cli as improc_cli  # noqa: E402
+from improc import cli as improc_cli, provenance as pv  # noqa: E402
 from lmproc import channels as ch, cli  # noqa: E402
 from lmproc import convert as cv  # noqa: E402
 from lmproc import verify as V  # noqa: E402
@@ -575,6 +575,19 @@ class ThroughTheCommandLine(unittest.TestCase):
             with contextlib.redirect_stdout(out):
                 self.assertEqual(improc_cli.main(["verify", self.cfg["output_root"]]), 1)
             self.assertRegex(out.getvalue(), r"CHANGED\s+run-record\s+\S+conversion[.]json")
+
+    def test_a_manifest_that_cannot_be_read_is_named(self):
+        """Up to 1.4.1 it counted as one that lists nothing, so the warning on edited records was lost without a word (KNOWN_ISSUES 262)."""
+        self.archive("manifest_cut")
+        said = "WARNING convert: a run manifest of the output folder cannot be read"
+        self.assertNotIn(said, self.lmproc("convert", {})[1])
+        manifest = os.path.join(self.cfg["output_root"], pv.MANIFEST_NAME)
+        with open(manifest, "r+", encoding="utf8") as fh:
+            fh.truncate(100)
+        code, log = self.lmproc("convert", {})
+        self.assertEqual(code, 0)
+        self.assertEqual(log.count(said), 1, log)
+        self.assertRegex(log, re.escape(said) + ".*" + re.escape(f"{pv.MANIFEST_NAME} cannot be read"))
 
     def test_an_image_that_a_later_run_could_not_compare_goes_on_being_named(self):
         """1.4.1 noted for an image of 1.4.0 that nothing could confirm its size, and then took this note for a comparison: once the source file was away, no step named the image."""
