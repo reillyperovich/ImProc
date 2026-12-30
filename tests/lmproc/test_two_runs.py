@@ -112,6 +112,34 @@ class TwoRuns(unittest.TestCase):
             self.assertEqual(one_run.hold(self.wd), [])
         self.assertIn("do not start a second run with it", err.getvalue())
 
+    def test_never_two_at_once(self):
+        """Six processes take and give back one work_dir as fast as they can: never two at once, and never a hold without a lock."""
+        code = ("import os, sys, time\n"
+                "from lmproc import one_run\n"
+                "wd, seen, end = sys.argv[1], [0, 0, 0], time.time() + 3\n"
+                "while time.time() < end:\n"
+                "    try:\n"
+                "        held = one_run.hold(wd)\n"
+                "    except one_run.InUse:\n"
+                "        continue\n"
+                "    seen[0] += 1\n"
+                "    seen[1] += not held\n"
+                "    try:\n"
+                "        os.close(os.open(wd + '.mark', os.O_CREAT | os.O_EXCL))\n"
+                "    except FileExistsError:\n"
+                "        seen[2] += 1\n"
+                "    while os.path.exists(wd + '.mark'):\n"          # Windows: a virus scanner can hold it for a moment
+                "        try:\n"
+                "            os.unlink(wd + '.mark')\n"
+                "        except OSError:\n"
+                "            time.sleep(0.01)\n"
+                "    one_run.release(held)\n"
+                "print(*seen)\n")
+        ps = [subprocess.Popen([sys.executable, "-c", code, self.wd], stdout=subprocess.PIPE, text=True, cwd=REPO) for _ in range(6)]
+        n = [[int(v) for v in p.communicate(timeout=120)[0].split()] for p in ps]
+        self.assertGreater(sum(v[0] for v in n), 0)
+        self.assertEqual([sum(v[k] for v in n) for k in (1, 2)], [0, 0], "holds without a lock, two at once")
+
     def test_a_drive_without_locks_is_named_and_the_run_goes_on(self):
         for error, said in ((OSError(95, "Operation not supported"), True), (PermissionError(13, "denied"), True)):
             err = io.StringIO()

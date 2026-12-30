@@ -6,7 +6,7 @@ Up to 1.4.2 two runs with one work_dir wrote the same tables: the last one won, 
 exit code 0.
 
     held = hold(work_dir)     lock <work_dir>/_unfinished/lmproc.lock. Raises InUse when another run holds it. A drive without locks, or a folder that cannot
-                              be made, gives an empty list, and in the first case a NOTE: such a run is not protected.
+                              be made, gives an empty list and a NOTE: such a run is not protected.
     release(held)             end it: the lock file is deleted, and `_unfinished` when nothing else is in it
 
 The lock belongs to the operating system: it ends with the process, however that ends, so a run that was killed blocks nobody. Two runs with a work_dir and a
@@ -48,18 +48,13 @@ def _lock(fh) -> None:
 
 def hold(work_dir: str) -> list:
     path = lp(os.path.join(work_dir, NOTES_DIR, "lmproc.lock"))
-    why = "it changed at each attempt"
-    for attempt in range(20):
+    why = "it was deleted at each attempt"
+    for attempt in range(100):                               # one second at most
+        if attempt:
+            time.sleep(0.01)
         fh = None
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-        except (FileExistsError, FileNotFoundError) as err:  # another run deleted the folder between two steps of makedirs: once more
-            why = err
-            time.sleep(0.01)
-            continue
-        except OSError:                                      # the run says so itself, when it makes work_dir
-            return []
-        try:
             fh = open(path, "a+b")
             _lock(fh)
             if os.path.samestat(os.fstat(fh.fileno()), os.stat(path)):
@@ -69,17 +64,14 @@ def hold(work_dir: str) -> list:
             fh.close()
             raise InUse(f"another run is writing to work_dir {work_dir} at this moment. Two runs at once would mix their tables. Wait until it has ended, or give "
                         "this one a work_dir and a config_dir of its own. Nothing was run") from None
-        except FileNotFoundError:                            # deleted between two of these lines: once more
-            if fh:
-                fh.close()
         except OSError as err:
+            why = err
             if fh:
                 fh.close()
-            if isinstance(err, PermissionError) and attempt < 19:        # Windows: it is being deleted at this moment
-                time.sleep(0.01)
-                continue
-            why = err
-            break
+            # Another run deletes the file and the folder when it ends. Between two steps of the lines above this gives FileNotFoundError or FileExistsError
+            # (makedirs), and PermissionError on Windows: once more. Anything else stays as it is.
+            if not isinstance(err, (FileNotFoundError, FileExistsError, PermissionError)):
+                break
     print(f"lmproc: NOTE: work_dir {work_dir} cannot be locked ({why}): do not start a second run with it before this one has ended", file=sys.stderr)
     return []
 
