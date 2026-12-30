@@ -813,6 +813,7 @@ What a user of 1.4.1 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **311.** SEmProc on Linux, in all earlier releases: one file name that is not UTF-8 text, also of a file that is no picture, stopped `catalog` with `UnicodeEncodeError`. The file is named now and the others are read (UPGRADING, entry 194).
 - **312.** SEmProc, in all earlier releases: `PixelSize=16,60`, as a computer with a decimal comma writes it, gave no pixel size and no scale bar, with a warning. It is read where the magnification fits (UPGRADING, entry 194).
 - **313.** SEmProc, in all earlier releases: a Hitachi picture that was enlarged or made smaller to the size in its text file, or replaced by another one under its name, had the status `ok` and a wrong scale bar, because the text file agrees with itself. One of 227 public pictures has a bar that is 2.2 % wrong by it. The scale that the microscope drew into the picture is measured now, and a pixel size that contradicts it is refused (UPGRADING, entry 195). What this check cannot see is said there.
+- **314.** SEmProc, in all earlier releases: when the text file of a Hitachi picture, or only the header of a Zeiss picture, was changed after `catalog`, `convert` run alone wrote the pixel size and the vendor keys of the former one, with status `ok`; and an OME-TIFF with another pixel size had the same identifier. `convert` refuses such a picture now, `render` and `analyse` name it, and the identifier holds the text file (UPGRADING, entry 196).
 
 ## Fixed for the version after 1.4.1
 

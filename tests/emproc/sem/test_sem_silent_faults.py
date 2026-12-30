@@ -4,12 +4,13 @@
 tests/emproc/sem/test_sem_silent_faults.py -- runs that said nothing, or "ok", although something was wrong.
 
 Purpose
-    Each test repeats one fault of 1.4.1 (known issues 300 to 304) and asks for a plain word, a refusal or the right number:
+    Each test repeats one fault of 1.4.1 (known issues 300 to 304, 314) and asks for a plain word, a refusal or the right number:
     300  catalog.on_calibration_mismatch: field_width took a stored field of view of any length ("12.7 m", the micro sign lost);
     301  calibration_rel_diff read 0 where the magnification confirmed the size, because the size was compared with itself;
     302  after a `catalog` that did not finish, a later step run alone took the tables as they were;
     303  `convert` with a metadata_long.csv that was cut short wrote OME-TIFFs without a part of the vendor keys, status ok;
-    304  `render` or `analyse` alone, after a source file was replaced, showed the former picture without a word.
+    304  `render` or `analyse` alone, after a source file was replaced, showed the former picture without a word;
+    314  a text file (Hitachi) or a header (Zeiss) that changed after `catalog` was not noticed by `convert`.
 How to run
     python -m unittest tests.emproc.sem.test_sem_silent_faults        (synthetic files only)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -26,6 +27,7 @@ try:
 except ImportError:  # run as a script from this folder
     import _helpers as H  # type: ignore
 
+from improc import provenance  # noqa: E402
 from emproc.sem import fields, hitachi, synthetic as synth  # noqa: E402
 from emproc.sem.steps import catalog as catalog_step  # noqa: E402
 from emproc.sem.tables import read_csv  # noqa: E402
@@ -150,6 +152,42 @@ class ReplacedSource(Case):
                 self.assertIn("a.tif", text)
                 self.assertEqual(code, 0, text)
                 self.assertIn("a.tif", (self.work / step / "errors.csv").read_text(encoding="utf-8"))
+
+    def change_text_file(self):
+        """The text file gets another pixel size and magnification; the image keeps every byte."""
+        path = self.src / "h.txt"
+        synth.write_sidecar(path, synth.sidecar_text("h.tif", {**S4800, "PixelSize": "19.84375", "Magnification": "5000"}, drop=("FOV",)))
+
+    def test_a_changed_text_file_is_a_changed_source(self):
+        """Known issue 314: only the image was compared, so `convert` alone wrote the pixel size of the former text file, with status ok."""
+        synth.write_hitachi(self.src, "h", frame=synth.content(rows=960, cols=1280), overrides={**S4800, "FOV": ""})
+        self.assertEqual(self.steps()[0], 0)
+        first, = read_csv(self.work / "convert" / "conversion.csv")
+        ident = self.identifier()
+        self.change_text_file()
+        for step in ("render", "analyse"):
+            self.assertIn(f"{step}: WARNING: 1 source file(s) are not the ones that were converted", self.steps(step)[1])
+        code, text = self.steps("convert")
+        row, = read_csv(self.work / "convert" / "conversion.csv")
+        self.assertEqual((code, row["status"]), (1, "failed"), text)
+        self.assertIn("h.txt changed since catalog", row["message"])
+        self.assertEqual(self.steps()[0], 0)                                     # all steps again: the new size, and another conversion
+        row, = read_csv(self.work / "convert" / "conversion.csv")
+        self.assertEqual((first["physical_size_x_um"], row["physical_size_x_um"]), ("0.009921875", "0.01984375"))
+        self.assertNotEqual(self.identifier(), ident)
+
+    def identifier(self):
+        path, = (self.work / "convert" / "tif").glob("*.tif")
+        return provenance.read_tiff(path)["conversion_id"]
+
+    def test_a_zeiss_header_that_changed_is_a_changed_source(self):
+        """The same pixels with another tag: the description named the SHA-256 of a file that was not read."""
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps("catalog")[0], 0)
+        synth.write_zeiss(self.src / "a.tif", tag=synth.czsem_bytes({"SV_USER_TEXT": "another text"}))
+        code, text = self.steps("convert")
+        self.assertEqual(code, 1, text)
+        self.assertIn("a.tif changed since catalog", read_csv(self.work / "convert" / "conversion.csv")[0]["message"])
 
     def test_a_source_that_is_not_there_is_not_called_replaced(self):
         synth.write_zeiss(self.src / "a.tif")

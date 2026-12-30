@@ -113,6 +113,7 @@ EXTRA_FIELDS = [
     "pixel_size_header_nm", "pixel_size_field_width_nm", "calibration_decision",
     "status", "message", "calibration_tolerance", "pixel_size_scaling",
     "calibration_basis", "source_format", "drawn_scale_px", "drawn_scale_um", "drawn_scale_check",
+    "sidecar_file", "sidecar_sha256",
 ]
 MICROGRAPH_COLUMNS = CORE_FIELDS + EXTRA_FIELDS
 

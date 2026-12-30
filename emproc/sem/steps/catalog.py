@@ -434,6 +434,8 @@ def run(cfg) -> int:
                    duplicate_of=";".join(c["rec"]["file"] for c in group[1:]))
         notes: list[str] = []
         try:
+            if rep["sidecar"]:                          # the later steps compare it with this one, as they do with the image
+                row.update(sidecar_file=rep["sidecar_file"], sidecar_sha256=file_sha256(rep["sidecar_file"]))
             info = _read_one(rep, cfg, notes)
         except Exception as err:
             msg = f"{type(err).__name__}: {err}"

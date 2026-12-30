@@ -35,7 +35,7 @@ import os
 
 from emproc.sem import ometiff
 from improc import provenance as _prov   # provenance record in the OME-XML (docs/PROVENANCE.md)
-from emproc.sem.steps._common import Errors, need_table, read_frame, rel_to, set_aside_earlier
+from emproc.sem.steps._common import Errors, changed_sources, need_table, read_frame, rel_to, set_aside_earlier
 from emproc.sem.tables import file_sha256, num, pixel_sha256, write_csv
 
 COLUMNS = ["id", "source_file", "out_file", "rows", "cols", "dtype", "pixel_sha256_source",
@@ -77,6 +77,10 @@ def run(cfg) -> int:
             frame = read_frame(m["file"])
             if pixel_sha256(frame) != m["pixel_sha256"]:
                 raise ValueError("source pixels differ from the catalogued pixel SHA-256 (file changed since catalog)")
+            changed = changed_sources(m)                # same pixels, other metadata: up to 1.4.1 the size of the former file was written
+            if changed:
+                raise ValueError(f"{' and '.join(changed)} changed since catalog: the pixel size and the vendor keys of the catalogue are those of "
+                                 "the former file. Run all steps again")
             if write_meta and len(by_id.get(rid, [])) != int(m["n_vendor_keys"]):
                 raise ValueError(f"catalog/metadata_long.csv holds {len(by_id.get(rid, []))} vendor keys of this image, and "
                                  f"catalog/micrographs.csv counts {m['n_vendor_keys']}: the table was cut short or edited. Run all steps again")
@@ -87,13 +91,17 @@ def run(cfg) -> int:
             pairs = map_pairs(by_id.get(rid, [])) if write_meta else None
             out = tif_dir / f"{rid}.ome.tif"
             # provenance record (run keys unless --identical-bytes) with the conversion identifier
-            # of this source file (improc.provenance.conversion_id: its SHA-256, series 0, the version)
+            # of this source (improc.provenance.conversion_id: the SHA-256 of the image and, since 1.5, of its text file, which holds the
+            # pixel size; series 0; the version)
             rec = _prov.record("sem", "convert",
-                               conversion_id=_prov.conversion_id({os.path.basename(m["file"]): m["sha256"]}, 0))
+                               conversion_id=_prov.conversion_id(
+                                   {os.path.basename(f): sha for f, sha in ((m["file"], m["sha256"]), (m.get("sidecar_file"), m.get("sidecar_sha256")))
+                                    if f and sha}, 0))
             with _prov.written_whole(out) as tmp:       # it takes its name when it was read back and found right
                 w = ometiff.write(tmp, frame, name=rid, px_um=px_um, channel_name=m["detector"] or "SEM",
                                   pairs=pairs, databar=bar, compression=cfg.get("convert", "compression"),
                                   description=f"SEM micrograph {rid}; vendor {m['vendor']}; source file SHA-256 {m['sha256']}"
+                                              + (f"; text file SHA-256 {m['sidecar_sha256']}" if m.get("sidecar_sha256") else "")
                                               + ("; the source is a JPEG, stored with loss" if m.get("source_format") == "JPEG" else ""),
                                   record=rec)
                 v = ometiff.verify(tmp, m["pixel_sha256"], px_um)

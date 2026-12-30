@@ -110,6 +110,13 @@ def set_aside_earlier(errors, folder: Path, pattern: str, written: set, what: st
             print(f"{folder.parent.name}: WARNING: {text}{names_text(some)}")
 
 
+def changed_sources(m: dict) -> list[str]:
+    """Names of the files of one micrograph (the image, and the text file of a Hitachi image) that are not the ones that catalog read.
+    OSError when one cannot be read. A catalogue of 1.4.1 has no SHA-256 of the text file: only the image is compared."""
+    pairs = [(m["file"], m["sha256"]), (m.get("sidecar_file"), m.get("sidecar_sha256"))]
+    return [os.path.basename(f) for f, sha in pairs if f and sha and file_sha256(f) != sha]
+
+
 def warn_replaced_sources(cfg, errors, conv: list[dict], micro: dict[str, dict]) -> None:
     """For a step that runs without convert: name the converted images whose source file is another one now, because what the step makes shows
     the former image. A source that cannot be read (a drive that is not connected) is no fault: one line. Since 1.5."""
@@ -121,13 +128,13 @@ def warn_replaced_sources(cfg, errors, conv: list[dict], micro: dict[str, dict])
         if c["status"] != "ok" or not m:
             continue
         try:
-            same = file_sha256(m["file"]) == m["sha256"]
+            same = not changed_sources(m)
         except OSError:
             unread.append(m)
             continue
         if not same:
             replaced.append(m)
-            errors.add(m["file"], "the source file is not the one that was converted: this step used the former image. Run all steps again",
+            errors.add(m["file"], "the source file (or its text file) is not the one that was converted: this step used the former one. Run all steps again",
                        "warning", id_=m["id"])
     if replaced:
         print(f"{errors.step}: WARNING: {len(replaced)} source file(s) are not the ones that were converted; this step used the former images. "

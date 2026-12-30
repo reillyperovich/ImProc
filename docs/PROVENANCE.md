@@ -65,7 +65,7 @@ says why. They come in this order; then, by default, the four keys of the run bl
 | `repository` | `"https://github.com/reillyperovich/ImProc"` | constant |
 | `license` | `"Apache-2.0"` (licence of the code) | constant |
 | `schema` | `"improc-provenance/2"` | constant |
-| `conversion_id` | conversions only (LmProc `convert`, SEmProc `convert`): SHA-256 of the canonical JSON of the SHA-256 of each source file (by file name), the series and the version | derived from the bytes of the source, the series and the version only |
+| `conversion_id` | conversions only (LmProc `convert`, SEmProc `convert`): SHA-256 of the canonical JSON of the SHA-256 of each source file (by file name; for a Hitachi micrograph the image and, since 1.5, its text file), the series and the version | derived from the bytes of the source, the series and the version only |
 
 Deliberately absent: anything that identifies the machine or the person (see Guarantees), file contents,
 data values, the configuration itself, file paths, and (since 1.2.0) anything that differs between two runs other

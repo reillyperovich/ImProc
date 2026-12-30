@@ -13,6 +13,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc `convert`, `render`, `analyse`: OME-TIFFs, PNGs and histograms of an earlier run that are not made again are moved to `_superseded/` (known issue 206), and OME-TIFFs and PNGs are written under a temporary name first (UPGRADING, entry 193).
 - SEmProc `catalog`: one file name that is not UTF-8 text does not stop the step (known issue 311), and a Hitachi pixel size with a decimal comma is read where the magnification fits (312; UPGRADING, entry 194).
 - SEmProc `catalog`: a pixel size that contradicts the scale in the Hitachi picture is refused (new module `emproc/sem/drawn_scale.py`; known issue 313; UPGRADING, entry 195).
+- SEmProc `convert`: a Hitachi text file or a Zeiss header that was changed after `catalog` is found, and the text file is part of the `conversion_id` (known issue 314; UPGRADING, entry 196).
 
 ### Added
 - vEmProc and SEmProc: `step_status` in `improc_manifest.json` says how each step ended, and a step that did not finish leaves a mark in `_unfinished/` (known issue 309; UPGRADING, entry 192).
