@@ -82,6 +82,7 @@ import numpy as np
 from . import analysis as an
 from . import naming as nm
 from .czi_names import light_of_channels
+from .light_sources import oir_light
 
 
 # ---------------------------------------------------------------------------
@@ -338,7 +339,7 @@ def czi_light(path: str, n: int) -> tuple:
 
 
 def ome_windows(st, chans: list, light=None, no_light: str = "") -> dict:
-    """light: for a .czi, the light of each channel (czi_light); None for the other formats, whose OME ExcitationWavelength is taken."""
+    """light: for a .czi or .oir, the light of each channel (czi_light, light_sources.oir_light); None for the other formats, whose OME ExcitationWavelength is taken."""
     out, missing, lasers = [], [], []
     for k, ch in enumerate(chans):
         oc = st.channels[k] if k < len(st.channels) else {}
@@ -375,6 +376,8 @@ def detection_windows(row: dict, st, chans: list, acfg: dict, lif_occurrence: in
         return cellsens_windows(row, st, chans, acfg)
     if ext == ".czi":
         return ome_windows(st, chans, *czi_light(row["path"], len(chans)))
+    if ext == ".oir":                                          # not those of the OME-TIFF: one of an earlier version has the edges of the bands (known issue 560)
+        return ome_windows(st, chans, *oir_light(row["path"], len(chans)))
     return ome_windows(st, chans)
 
 

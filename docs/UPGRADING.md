@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 319 and 340 to 348) and, for SEmProc and
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 319, 340 to 348 and 390 to 399) and, for SEmProc and
   vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and 250 to 291). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169, 210 and 211). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
@@ -561,6 +561,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 465 | `lmproc.qc` | [Counts and sentences of the quality control](#465-counts-and-sentences-of-the-quality-control) | `flim-flags`: 1 → 0 when one reference has no date |  | other counts and sentences |
 | 347 | LmProc `convert` | [An image without its stored projection is converted again](#347-an-image-without-its-stored-projection-is-converted-again) |  |  | none, if no file in `meta/` was deleted |
 | 348 | LmProc `analyse` | [Long lifetimes with few photons are fitted from a second start](#348-long-lifetimes-with-few-photons-are-fitted-from-a-second-start) |  |  | `<base>__flim_fits.csv` and what is made from it, only for decays whose first start was noise |
+| 390 | LmProc `convert` and `analyse` | [The light of `.oir`, `.lsm` and `.oib` images](#390-the-light-of-oir-lsm-and-oib-images) |  |  | wavelengths in the OME-XML of `.oir`, `.lsm`, `.oib` and `.oif` images; `<base>__spectral_windows.*` of `.oir` images; no pixel, picture or intensity |
 
 ### 58. Python 3.12
 
@@ -1286,6 +1287,12 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What changed.** The fit has a second start for the time of the laser pulse when the steepest step of the decay is not where the decay rises (known issue 531). Its result is taken only when its curve is clearly better; all other fits are the same to the last digit.
 
 **What to do.** Repeat `analyse` with `--force` for images whose fits are called `poor` and whose lifetime may be longer than about 8 ns at 80 MHz.
+
+### 390. The light of `.oir`, `.lsm` and `.oib` images
+
+**What changed.** The excitation wavelength of an `.oir` channel is its laser and no longer the first edge of the detection band (known issue 560). The lasers of an `.lsm` have the wavelength that their name states, and a channel of an `.oib` or `.oif` no longer refers to a laser of another wavelength (known issue 561).
+
+**What to do.** For `.oir` images run `--steps analyse,report --match "[.](oir)$" --force`: the tables and figures are right then. The OME-TIFFs get the right values with `--steps convert` and the same options; do this when a program reads the wavelengths from them.
 
 # From 1.4.1 to 1.4.2
 

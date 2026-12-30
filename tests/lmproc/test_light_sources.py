@@ -1,0 +1,88 @@
+"""The light in the OME metadata of .oir, .lsm and .oib files (lmproc/light_sources.py; known issues 560 and 561). Made-up settings in the form of public files.
+Run: python -m unittest tests/lmproc/test_light_sources.py      Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060"""
+import os
+import sys
+import types
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from lmproc import bf, light_sources as ls, spectral  # noqa: E402
+
+CHANNEL = "<channel id='{0}'><name>{0}</name><detection><startWavelength>{1}</startWavelength><endWavelength>{2}</endWavelength></detection><laserDataId>{3}</laserDataId></channel>"
+OME = ("<OME xmlns='http://www.openmicroscopy.org/Schemas/OME/2016-06'><Instrument ID='Instrument:0'>{0}</Instrument><Image ID='Image:0'><Pixels ID='Pixels:0' DimensionOrder='XYCZT' "
+       "Type='uint8' SizeX='4' SizeY='4' SizeZ='1' SizeC='{2}' SizeT='1'>{1}<MetadataOnly/></Pixels></Image></OME>")
+
+
+def oir_text(*channels, lines=(405, 488, 561)):
+    return ("<imageProperties><imageInfo><phase>" + "".join(CHANNEL.format(*c) for c in channels) + "</phase></imageInfo><lasers>"
+            + "".join(f"<laser><wavelength>{x}</wavelength></laser>" for x in lines) + "</lasers></imageProperties>")
+
+
+def source(path, lasers, channels):
+    """A stand-in for lmproc.bf.Source with real OME metadata. lasers: [(name, nm)]; channels: the attributes and the content of each one."""
+    from loci.common.services import ServiceFactory
+    from loci.formats.services import OMEXMLService
+    xml = OME.format("".join(f"<Laser ID='LightSource:0:{k}'" + (f" Model='{m}'" if m else "") + (f" Wavelength='{w}'" if w else "") + "/>" for k, (m, w) in enumerate(lasers)),
+                     "".join(f"<Channel ID='Channel:0:{k}' SamplesPerPixel='1' {a}>{x}</Channel>" for k, (a, x) in enumerate(channels)), len(channels))
+    meta = ServiceFactory().getInstance(OMEXMLService).createOMEXMLMetadata(xml)
+    return types.SimpleNamespace(path=path, series_count=1, meta=meta)
+
+
+class TestLight(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        bf.start_jvm("2g")
+
+    def waves(self, src):
+        return [(ls.nm(src.meta.getChannelExcitationWavelength(0, c)), ls.nm(src.meta.getChannelEmissionWavelength(0, c))) for c in range(int(src.meta.getChannelCount(0)))]
+
+    def test_an_oir_gets_its_lasers_in_place_of_the_edges_of_the_band(self):
+        file = [("CH1", 430, 470, "LD405_65792Imaging_main_phase_1"), ("CH3", 570, 620, "LD561_65796Imaging_main_phase_1")]
+        given = [("ExcitationWavelength='430' EmissionWavelength='470'", ""), ("ExcitationWavelength='570' EmissionWavelength='620'", "")]
+        cases = [(file, given, [(405.0, None), (561.0, None)]),
+                 (file[:1], given, [(None, None)] * 2),                                    # other channels than the image: nothing is known
+                 (file[::-1], given, [(None, None)] * 2),
+                 ([file[0], ("CH3", 570, 620, "Lamp")], given, [(405.0, None), (None, None)]),
+                 ([file[0], ("CH3", 570, 620, "LD999_1x")], given, [(405.0, None), (None, None)]),      # not in the list of lasers
+                 (file, [("", ""), ("", "")], [(None, None)] * 2)]
+        for stated, ome, want in cases:
+            with self.subTest(stated=stated), mock.patch.object(ls, "settings", return_value=oir_text(*stated)):
+                src = source("a.oir", [], ome)
+                changes = ls.correct_light(src)
+                self.assertEqual(self.waves(src), want)
+                self.assertEqual(bool(changes), ome[0][0] != "")
+        with mock.patch.object(ls, "settings", side_effect=ValueError("it does not begin as an .oir file")):
+            src = source("a.oir", [], given)
+            self.assertIn("does not begin", ls.correct_light(src)[0]["Channel[0].ExcitationWavelength(removed)"])
+            self.assertEqual(self.waves(src), [(None, None)] * 2)
+
+    def test_the_table_of_an_oir_shows_the_laser_also_for_an_ome_tiff_of_an_earlier_version(self):
+        st = types.SimpleNamespace(channels=[dict(excitation_nm=430.0, emission_nm=470.0)], planes={})
+        with mock.patch.object(ls, "settings", return_value=oir_text(("CH1", 430, 470, "LD405_1"))):
+            w = spectral.detection_windows(dict(path="a.oir"), st, [dict(name="CH1", role="FL")], {})
+            self.assertEqual([(x["wavelength_nm"], x["laser"]) for x in w["lasers"]], [(405.0, ls.FROM)])
+            w = spectral.detection_windows(dict(path="a.oir"), st, [dict(name="CH1", role="FL")] * 2, {})
+        self.assertEqual(w["lasers"], [])
+        self.assertIn("names 1 channel(s) and the image has 2", str(w["missing"]))
+
+    def test_the_lasers_of_an_lsm_have_the_wavelength_of_their_names(self):
+        lasers = [("HeNe633", 405), ("Diode 405-30", 633), ("ArgonRemote", 488), ("DPSS 561-10", 561), ("HeNe594", None)]
+        src = source("a.lsm", lasers, [("", "")])
+        changes = ls.correct_light(src)[0]
+        got = [ls.nm(src.meta.getRoot().getInstrument(0).getLightSource(k).getWavelength()) for k in range(5)]
+        self.assertEqual(got, [633.0, 405.0, None, 561.0, None])
+        self.assertEqual(changes["Instrument[0].Laser[1].Wavelength(corrected)"], "633 nm -> 405 nm: the name of the laser states it (Diode 405-30)")
+        self.assertEqual(len(changes), 3)
+        self.assertEqual([ls.line_in_the_name(x) for x in ("Argon/2", "Diode 405/488", "", "InTune 2000", "Chameleon")], [None] * 5)
+
+    def test_a_channel_of_an_oib_refers_to_no_laser_of_another_wavelength(self):
+        src = source("a.oib", [("", 405), ("", 473)], [(f"ExcitationWavelength='{x}'", f"<LightSourceSettings ID='LightSource:0:{k}' Wavelength='{x}'/>") for k, x in enumerate((405, 543))])
+        self.assertEqual(ls.correct_light(src), {0: {"Channel[1].LightSourceSettings(removed)": "LightSource:0:1 is a laser of 473 nm, and the channel was excited at 543 nm"}})
+        used = [src.meta.getRoot().getImage(0).getPixels().getChannel(c).getLightSourceSettings() for c in range(2)]
+        self.assertEqual([x is None for x in used], [False, True])
+        self.assertEqual([w for w, _ in self.waves(src)], [405.0, 543.0])
+
+
+if __name__ == "__main__":
+    unittest.main()

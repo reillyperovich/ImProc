@@ -626,6 +626,10 @@ class Source:
         if str(path).lower().endswith((".czi", ".oif", ".oib", ".oir", ".lsm", ".nd2")):
             from .plane_times import correct_times
             self.times_corrected = correct_times(self)           # corrects self.meta
+        self.light_corrected = {}
+        if str(path).lower().endswith((".oir", ".lsm", ".oib", ".oif")):
+            from .light_sources import correct_light
+            self.light_corrected = correct_light(self)           # corrects self.meta
 
     def _remove_pixel_size(self) -> str:
         """Bio-Formats (8.0.0 and 9.0.0) does not look at the unit of an Imaris .ims and gives the size of its pixels in micrometres.

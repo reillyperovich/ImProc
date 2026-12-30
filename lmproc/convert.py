@@ -994,6 +994,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     if getattr(src, "pixel_size_corrections", None):         # an .ims or .nd2 (lmproc/pixel_size_corrections.py)
         filled.update(src.pixel_size_corrections.get(s, {}))
     filled.update((getattr(src, "times_corrected", None) or {}).get(s, {}))          # an .oif, .oib, .oir, .lsm, .czi or .nd2 (lmproc/plane_times.py)
+    filled.update((getattr(src, "light_corrected", None) or {}).get(s, {}))          # an .oir, .lsm, .oib or .oif (lmproc/light_sources.py)
     # check of the pixel size against the vendor metadata (lmproc/verify.py, check_pixel_size): the Bio-Formats value
     # against the value the catalogue read from the vendor metadata. On a mismatch, convert.on_pixel_size_mismatch
     # decides: refuse (default; the result is not verified), ome (the Bio-Formats value stays) or vendor (the vendor
@@ -1336,7 +1337,7 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
     source series, so a series is never counted as done because another series once wrote a file under the same
     output name), its status is "ok", and the output has the size and the SHA-256 that the record holds
     ("output_bytes", "output_sha256"). The whole output is read for the digest on every re-run. The projection that
-    `render` draws from must have the SHA-256 of the record too (projection_changed), when there is one.
+    `render` draws from must be there and have the SHA-256 of the record too (projection_changed).
 
     A record without "output_sha256" (written by 1.2.0 or earlier) cannot show that the file is unchanged, so the
     series is not done and is converted again, with one exception when output_root is given: the manifest of the

@@ -1707,6 +1707,23 @@ Also in 1.4.1 and earlier.
 
 Up to 1.4.2: run `--steps analyse --force` after such a change.
 
+#### 560. LmProc: the edges of the detection band of an `.oir` stood as its excitation and emission wavelengths
+
+Also in 1.4.1 and earlier.
+
+For an `.oir`, Bio-Formats (8.0.0 and 9.0.0) can give the first edge of the detection band as `ExcitationWavelength` and the last one as `EmissionWavelength`: 430 and 470 nm for a channel excited at 405 nm. LmProc wrote them into the OME-TIFF, listed 430 nm as `excitation_line` in `<base>__spectral_windows.csv` and drew it in the figure. No microscope had this line. Now the excitation is the laser that the file names for the channel, and the emission wavelength is left out, because a band is no single wavelength. The record names both changes under `enriched`, and `metadata_corrections.csv` lists them. The table of `analyse` takes the lasers from the `.oir` itself, so it is right for an OME-TIFF of an earlier version, too.
+
+**Up to 1.4.2:** take the wavelengths of the lasers from `<Laser>` in the OME-XML or from the software of the microscope, not from these columns.
+
+#### 561. LmProc `convert`: lasers with the wavelength of another laser in the OME-XML of `.lsm` and `.oib`
+
+Also in 1.4.1 and earlier.
+
+- `.lsm`: Bio-Formats (8.0.0 and 9.0.0) gives the wavelengths of the light that was used to the lasers of the microscope in turn. A laser named `Diode 405-30` had 633 nm, and `HeNe633` 405 nm. Now a laser has the wavelength that its name states, and none when the name states no single line (`Argon/2`).
+- `.oib` and `.oif`: a channel could refer to a laser of another wavelength (excited at 635 nm, laser of 488 nm). The wavelength of the channel is right; the reference is left out now.
+
+The tables and figures of LmProc did not use these values. **Up to 1.4.2:** do not take a laser of these formats from `<Laser>` in the OME-XML.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
