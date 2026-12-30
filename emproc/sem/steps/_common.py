@@ -88,10 +88,9 @@ def warn_earlier_files(errors, folder: Path, pattern: str, written: set, what: s
     old = [{"file": p.name} for p in sorted(folder.glob(pattern)) if p.name not in written]
     if old:
         text = (f"{len(old)} {what} in {folder.parent.name}/{folder.name} are of an earlier run and were not made again. "
-                f"Their pixel size was not checked: do not use them. They have no row with status ok in {table}: "
-                f"{names_text(old)}")
-        errors.add(folder, text, "warning")
-        print(f"{folder.parent.name}: WARNING: {text}")
+                f"Their pixel size was not checked: do not use them. They have no row with status ok in {table}: ")
+        errors.add(folder, text + names_text(old, len(old)), "warning")        # the table names all (up to 1.4.1 ten of them), the screen ten
+        print(f"{folder.parent.name}: WARNING: {text}{names_text(old)}")
 
 
 def stamp(path: Path) -> tuple | None:
@@ -120,6 +119,21 @@ def remove_begun(errors, begun: dict, source: str, rid: str) -> bool:
             errors.add(source, f"{path.name} could not be removed ({type(why).__name__}): do not use it", id_=rid)
             gone = False
     return gone
+
+
+def write_tables(errors, out_dir: Path, tables: list) -> None:
+    """Write errors.csv, then the other tables of a step, (name, rows, columns). errors.csv is the first, because it names what must not be used, and a
+    table that cannot be written (open in another program, full disk) ends the step: up to 1.4.1 errors.csv was the last one and stayed that of the
+    earlier run. When errors.csv itself cannot be written, the others are written all the same before the step ends with that error."""
+    held = None
+    try:
+        errors.write(out_dir / "errors.csv")
+    except OSError as err:
+        held = err
+    for name, rows, columns in tables:
+        write_csv(out_dir / name, rows, columns)
+    if held is not None:
+        raise held
 
 
 def rel_to(path: Path, root: Path) -> str:

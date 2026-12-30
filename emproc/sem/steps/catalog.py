@@ -43,8 +43,8 @@ from pathlib import Path
 import numpy as np
 
 from emproc.sem import databar, fields, hitachi, zeiss
-from emproc.sem.steps._common import Errors, read_frame
-from emproc.sem.tables import file_sha256, pixel_sha256, write_csv
+from emproc.sem.steps._common import Errors, read_frame, write_tables
+from emproc.sem.tables import file_sha256, pixel_sha256
 
 TIFF_EXT = {".tif", ".tiff"}
 SIDECAR_EXT = {".txt"}
@@ -521,19 +521,20 @@ def run(cfg) -> int:
             by_id[ann["id"]]["twin_of"] = raw["id"]
             by_id[raw["id"]]["twin_of"] = ann["id"]
     key = lambda d: (d["source_index"], d["relpath"])  # noqa: E731
-    write_csv(out_dir / "files.csv", sorted(files, key=key), FILE_COLUMNS)
-    write_csv(out_dir / "micrographs.csv", sorted(micro, key=key), fields.MICROGRAPH_COLUMNS)
-    write_csv(out_dir / "duplicates.csv", sorted(dup_rows, key=lambda d: (d["set_id"], d["file"])), DUP_COLUMNS)
-    write_csv(out_dir / "twins.csv", sorted(twin_rows, key=lambda d: (d["annotated_file"], d["raw_file"])), TWIN_COLUMNS)
-    write_csv(out_dir / "metadata_long.csv", sorted(meta_rows, key=lambda d: (d["id"], d["order"])), META_COLUMNS)
-    write_csv(out_dir / "missing_fields.csv", sorted(missing_rows, key=lambda d: (d["id"], d["field"])), MISSING_COLUMNS)
-    write_csv(out_dir / "databar.csv", sorted(db_rows, key=lambda d: d["id"]), DATABAR_COLUMNS)
-    write_csv(out_dir / "reader_notes.csv", sorted(note_rows, key=lambda d: (d["id"], d["note"])), NOTE_COLUMNS)
     if not micro:                                     # up to 1.4.0: exit code 0 and "Errors and warnings: none"
         errors.add("", f"no micrograph was found among the {len(files)} file(s) of the source folders: a Zeiss TIFF has the tag "
                    "CZ_SEM, a Hitachi image a text file with [SemImageFile] beside it (column kind of files.csv)")
         print(f"catalog: FAILED: {errors.rows[-1]['message']}")
-    errors.write(out_dir / "errors.csv")
+    write_tables(errors, out_dir, [
+        ("files.csv", sorted(files, key=key), FILE_COLUMNS),
+        ("micrographs.csv", sorted(micro, key=key), fields.MICROGRAPH_COLUMNS),
+        ("duplicates.csv", sorted(dup_rows, key=lambda d: (d["set_id"], d["file"])), DUP_COLUMNS),
+        ("twins.csv", sorted(twin_rows, key=lambda d: (d["annotated_file"], d["raw_file"])), TWIN_COLUMNS),
+        ("metadata_long.csv", sorted(meta_rows, key=lambda d: (d["id"], d["order"])), META_COLUMNS),
+        ("missing_fields.csv", sorted(missing_rows, key=lambda d: (d["id"], d["field"])), MISSING_COLUMNS),
+        ("databar.csv", sorted(db_rows, key=lambda d: d["id"]), DATABAR_COLUMNS),
+        ("reader_notes.csv", sorted(note_rows, key=lambda d: (d["id"], d["note"])), NOTE_COLUMNS),
+    ])
     n_ok = sum(1 for m in micro if m["status"] == "ok")
     print(f"catalog: {len(files)} files, {len(cands)} micrograph files, {len(micro)} unique "
           f"({n_ok} read), {len(twin_rows)} twin candidates, "

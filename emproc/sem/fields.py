@@ -338,7 +338,7 @@ def second_field_width_um(vendor: str, values_by_key: dict[str, str], px: float 
         return width, "PixelSize x DataSize"
     if photo and model in HITACHI_PHOTO_WIDTH_OF_MODEL and abs(width - photo) / photo > max(HITACHI_CONTRADICTION, tolerance):
         return photo, f"{photo_mm:g} {PHOTO_WIDTH} {model}"
-    return None, ("no readable FOV in the sidecar, and no Magnification" if photo is None else
+    return None, ("no readable FOV in the sidecar, and no readable Magnification" if photo is None else
                   f"no readable FOV in the sidecar, and PixelSize x DataSize is {width / photo:.4g} times {photo_mm:g} mm / Magnification"
                   + ("" if model in HITACHI_PHOTO_WIDTH_OF_MODEL else f", a rule not tested for the model {model or '(not named)'}"))
 
@@ -555,7 +555,7 @@ def apply_calibration_policy(values: dict, policy: str) -> str | None:
             f"{values['calibration_rel_diff']:.2%}: treated as uncalibrated (no physical pixel size, no scale bar). "
             + ("The width and the height give different pixel sizes, so field_width cannot be used; pixel_size holds if the image "
                "was only cropped (its data bar cut off, for example)" if both else
-               "The file stores no field width, and no pixel size is taken from the magnification, so field_width cannot be used; pixel_size "
+               "The file holds no field width that can be read, and no pixel size is taken from the magnification, so field_width cannot be used; pixel_size "
                "holds if the bar in the picture agrees with the header" if from_magnification else
                "State which value holds with catalog.on_calibration_mismatch: field_width or pixel_size")
             + (f" (but {split_basis(values)[1]})" if split_basis(values)[1] else ""))
