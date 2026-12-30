@@ -605,6 +605,14 @@ Also in all earlier releases, without a message.
 - What the user sees: `mismatch` in the column `unit_check` of `<base>__flim_lasx_mapstats.csv` for these maps. The status is `ok`. The maps, the lifetimes and their units are right. An image with one plane is not concerned, nor are the maps of the mean lifetime.
 - What to do: nothing for the map itself. Do not take this `mismatch` for a fault of the file.
 
+#### 411. SEmProc `report`: the methods text can state acquisition values that do not describe the picture
+
+- What happens: `METHODS_sem.md` and the tables give some values as the microscope stored them, although they were not in use or were never measured. Zeiss: (a) the line and the frame averaging are both given, but only the one of the noise-reduction mode was used. (b) The dwell time of 50 or 100 ns is stored at every scan speed and is not the
+  time per pixel. (c) A probe current of exactly 200 nA is no measured value: 10 of 25 instruments in public files write it in every picture, and it is above the largest probe current in the data sheets of SUPRA and ULTRA. (d) 0 kV means that the picture was saved with the high voltage off, and `scan_rotation_deg` holds an angle also when the
+  rotation was off. Hitachi: the text does not say that the stage was tilted, because the sidecar file stores the tilt without a unit. Also in 1.4.1.
+- What the user sees: the values in `METHODS_sem.md`, with no message and exit code 0. Pixel sizes, scale bars and pictures are right.
+- What to do: in a text that is already written, take out the dwell time, a probe current of 200 nA and the averaging that does not belong to `noise_reduction_mode`. Look up `dp_scan_rot` (is the rotation on?) and `StagePositionT` (tilt) in `metadata_long.csv`.
+
 #### 400. vEmProc `inventory` and `versions`: one file can be counted as several copies
 
 - What happens: when the configured roots lie inside each other, a file is counted once for each root that leads to it. A link to a file is counted as a copy, too. Also in all earlier releases.
@@ -682,6 +690,13 @@ Also in all earlier releases, without a message.
   The interval of the ratio of two medians held it in 92 % or more. Also in all earlier releases that have this step.
 - What the user sees: the rows "group mean 95% bootstrap CI low" and "... high", and those of the references, in the table of each averaged document (`n_images` stands beside them).
 - What to do: do not quote this interval for fewer than 20 images. Show the single values with their median and range, which are in the same table, or calculate a t interval of the logarithms. The means and medians are right.
+
+#### 339. LmProc `catalog`: a Leica `.lif` with certain letters in its settings cannot be opened
+
+- What happens: Bio-Formats (8.0.0 and 9.0.0) keeps only the low byte of each letter in the settings of a `.lif`. A letter whose low byte is that of a quotation mark, of `&` or of `<` breaks them, for example U+F022, which macOS and Samba write for a quotation mark in a folder name, U+4E26 or U+033C. One such letter is enough, also in the path
+  under which LAS X saved the file. Also in 1.4.1. Seen with a public file; with the letters in its path replaced it is converted, and all 171 planes are right.
+- What the user sees: `file_class` `unreadable` with `SAXParseException` in `catalog_files.csv`, and exit code 1. No image of the file is converted. The words "the source file may be incomplete" can stand in front; they are misleading here.
+- What to do: open the file in LAS X, save it under a path and with image names without such letters, and convert the new file (not tried). Other letters beyond Latin-1, such as Greek ones, do not stop the file.
 
 #### 338. `lmproc.qc flim-flags`: three references are always found to agree with three others
 
