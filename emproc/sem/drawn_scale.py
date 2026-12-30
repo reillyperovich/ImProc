@@ -57,7 +57,8 @@ def _line(frame: np.ndarray, bar: dict) -> int | None:
     """Pixels between the strokes at the two ends of the scale of SmartSEM in the information bar, or None unless there is exactly one."""
     if not bar.get("present") or bar.get("first_row") is None:
         return None
-    region = frame[bar["first_row"]:].astype(np.float64)
+    last = bar.get("band_last_row")                      # SmartSEM can leave rows of the picture below the bar: they are not looked at (known issue 420)
+    region = frame[bar["first_row"]:None if last is None else last + 1].astype(np.float64)
     values, counts = np.unique(region, return_counts=True)
     if len(values) < 2:
         return None

@@ -70,6 +70,7 @@ The numbers of the entries never change.
 | 293 | SEmProc `catalog` | [A hole of zeros in a picture file is named](#293-semproc-a-hole-of-zeros-in-a-picture-file-is-named) | | a `WARNING` in `errors.csv` | none |
 | 294 | vEmProc `mrc` | [A voxel size that is the number of voxels is named](#294-vemproc-mrc-a-voxel-size-that-is-the-number-of-voxels-is-named) | | a new text in `voxel_size_note`, and a `WARNING` | none |
 | 295 | SEmProc `catalog`, `report` | [A Zeiss probe current below 1 pA is not given](#295-semproc-a-zeiss-probe-current-below-1-pa-is-not-given) | | `probe_current_a` of such pictures is empty; methods text | the same |
+| 296 | SEmProc `catalog` | [The drawn scale is looked for in the data bar alone](#296-semproc-the-drawn-scale-is-looked-for-in-the-data-bar-alone) | | the columns `drawn_scale_...` of some Zeiss pictures | none |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -503,6 +504,14 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** An empty `probe_current_a`, the reason `placeholder:ap_iprobe` in `missing_fields.csv`, and no probe current in the methods text.
 
 **What to do.** Remove a probe current below 1 pA from a methods text that you have used.
+
+### 296. SEmProc: the drawn scale is looked for in the data bar alone
+
+**What changed.** SmartSEM can leave rows of the picture below its data bar. SEmProc searched them for the drawn scale, too. A shape like a scale there made two, and with two none is measured; if the scale itself was not found, the shape would have been taken for it (known issue 420). Now the search ends with the last row of the bar.
+
+**What you see.** Of 666 public Zeiss pictures, 520 are compared with their drawn scale, 508 before. All 12 new ones agree with the pixel size; no other result changed.
+
+**What to do.** Nothing. After `--steps catalog` the columns `drawn_scale_px`, `drawn_scale_um` and `drawn_scale_check` are filled for more pictures.
 
 # From 1.4.2 to the version after it
 
