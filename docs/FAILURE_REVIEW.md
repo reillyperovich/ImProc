@@ -53,12 +53,12 @@ Exit code, message and output are given as the user sees them in 1.1.0 (column "
 | L3 | `lmproc.qc.lifetime.step_shift`, `step_reference` | An expected channel that no FLIM detector recorded | `shift` wrote no row for it; `reference` stopped with `IndexError` | Both write a row that names the channel and says it was not recorded by a FLIM detector | Fixed; same test file |
 | L4 | `lmproc.qc.lifetime.step_shift` | No reference subgroup large enough for the leave-one-out check | Stopped with `KeyError 'layer'` | The table is written with its columns and no rows; the log says why | Fixed; same test file |
 | L5 | `lmproc.qc.lifetime.step_evidence`, `step_shift` | No row holds a value of a lifetime column (no `__flim_fits.csv` in the run); no value compared with a baseline (a run without reference acquisitions) | `baseline`, `shift` and `reference` stopped with `KeyError` | The columns are written as NA (logged); every row of `flim_shift_vs_baseline.csv` says why in `status` | Fixed; same test file |
-| F1 | `lmproc.flim.analyse_lif_flim` | `fit.source: ptu` ("require a PTU export") without a usable PTU export | The decay LAS X stored in the XML is fitted instead; `decay_source` of `__flim_fits.csv` and `decay_source_note` of `__flim_summary.json` say so; no row in `analysis_skipped.csv`; exit 0 | Fixed since 1.4.0: nothing is fitted, and each channel is in `analysis_skipped.csv` with the reason (`tests/lmproc/test_flim.py`, `TestPtuRequired`, which runs `analyse_lif_flim` on a stand-in for the `.lif`) | KI 23 |
+| F1 | `lmproc.flim.analyse_lif_flim` | `fit.source: ptu` ("require a PTU export") without a usable PTU export | The decay LAS X stored in the XML is fitted instead; `decay_source` of `__flim_fits.csv` and `decay_source_note` of `__flim_summary.json` say so; no row in `analysis_skipped.csv`; exit 0 | Fixed since 1.4.0: nothing is fitted, and each channel is in `analysis_skipped.csv` with the reason (`tests/lmproc/test_flim.py`, `test_without_an_export_nothing_is_fitted_and_the_channel_is_listed`, which runs `analyse_lif_flim` on a stand-in for the `.lif`) | KI 23 |
 
 ## Read, with no finding
 
-- `emproc/sem/zeiss.py`: `has_cz_sem` returns `False` on any error, but only the tests call it; the catalogue
-  classifies files itself and records an error row. A tag shorter than declared is dropped by tifffile before
+- `emproc/sem/zeiss.py`: `has_cz_sem` returns `False` on any error. The catalogue classifies files itself and records
+  an error row; since 1.5 it asks `has_cz_sem` only about a TIFF whose name has another ending, which it then leaves out with a warning. A tag shorter than declared is dropped by tifffile before
   `read_tag_bytes` runs (see H1b).
 - `emproc/sem/hitachi.py`: anomalies go to `reader_notes.csv`; a sidecar without its image is a warning; a key
   that occurs twice keeps its first value and the anomaly says so.
@@ -75,7 +75,8 @@ Exit code, message and output are given as the user sees them in 1.1.0 (column "
   into each record.
 - `lmproc/dedupe.py` (apart from D1): `payload_bytes` counts a member it cannot size as 0 bytes, documented;
   such a member can then not take part in a size collision, with the same outcome as D1 (the container is kept).
-  A damaged hash cache stops the catalogue.
+  A damaged hash cache stopped the catalogue; now a row that is not complete is passed over and its file is read again
+  (KI 78).
 - `lmproc/spectral.py` (apart from S1): for cellSens and OME sources, every value not found is a row of the table
   of missing metadata; `emission_profile` refusals are skipped rows with a reason.
 - `lmproc/qc/references.py`: an anchor not found ends with exit code 1 (or is marked `unverified` with
@@ -96,8 +97,9 @@ Exit code, message and output are given as the user sees them in 1.1.0 (column "
 
 ## Noticed, not a failure path
 
-`lmproc/qc/lifetime.py` cites `FLIM_FLAG_METHODS.md` in the header of `flim_evidence_per_channel.csv`; no file
-of that name exists (the methods are in `docs/lmproc/qc/METHODS.md`). Not changed here.
+`lmproc/qc/lifetime.py` cites `FLIM_FLAG_METHODS.md` in the description of `step_sensitivity`; no file of that name
+exists (the methods are in `docs/lmproc/qc/METHODS.md`). Up to its correction the header of
+`flim_evidence_per_channel.csv` cited it, too.
 
 ## Not checked
 
