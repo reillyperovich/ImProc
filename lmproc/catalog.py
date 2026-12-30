@@ -324,6 +324,10 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
                     size = os.path.getsize(p)
                 except OSError:
                     size = -1
+                    if len(os.path.abspath(p)) > LONGEST_PATH and not os.path.islink(p):         # known issue 572
+                        denied.append(dict(path=p, winerror=None, errno=None, error=f"the path has {len(os.path.abspath(p))} characters, and this computer cannot open one of "
+                                           f"more than {LONGEST_PATH}: copy the folder to a place with a shorter path"))
+                        continue
                     # a link to nothing is among the files, also one that led to a folder (of a drive that is not connected). One with
                     # the ending of an image file is unreadable below; .name: the lock files of some editors
                     if os.path.islink(p) and not f.startswith(".") and os.path.splitext(f)[1].lower() not in VENDOR_EXT | TIF_EXT:
@@ -348,6 +352,45 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
 def vsi_pixel_dir(path: str) -> str:
     stem = os.path.splitext(os.path.basename(path))[0]
     return os.path.join(os.path.dirname(path), f"_{stem}_")
+
+
+def file_without_its_first(path: str) -> str:
+    """The .vsi, .oif or .oir that a file of pixels belongs to and that is not there; "" when it is there, or `path` is no such file (known issue 572).
+    Without it nothing can be read: the header stands in it."""
+    folder, name = os.path.split(path)
+    if name.lower().endswith(".ets"):
+        while os.path.dirname(folder) != folder:
+            folder, d = os.path.split(folder)
+            if len(d) > 2 and d.startswith("_") and d.endswith("_"):
+                first = os.path.join(folder, d[1:-1] + ".vsi")
+                return "" if os.path.exists(first) or os.path.exists(first[:-4] + ".VSI") else first
+        return ""
+    m = re.fullmatch(r"(.+)_[0-9]{5}", name)
+    if not m:
+        first = oif_companion_of(path)
+        return "" if not first or os.path.exists(first) else first
+    first = os.path.join(folder, m[1] + ".oir")
+    if os.path.exists(first) or os.path.exists(first[:-4] + ".OIR"):
+        return ""
+    try:
+        with open(path, "rb") as fh:
+            return first if fh.read(16) == b"OLYMPUSRAWFORMAT" else ""
+    except OSError:                                # what cannot be read is named elsewhere
+        return ""
+
+
+def name_files_without_their_first(df: pd.DataFrame, log=print) -> None:
+    """The reason of such files, and one WARNING for each recording."""
+    lost = {}
+    for i, r in df[df.ext.isin([".ets", ""]) | (df.file_class == "sidecar") & (df.ext != ".lifext")].iterrows():
+        first = file_without_its_first(r.path)
+        if first:
+            df.at[i, "file_class"], df.at[i, "reason"] = "sidecar", f"a file of {os.path.basename(first)}, which is not there: nothing was read"
+            lost.setdefault(first, []).append(r.path)
+    if lost:
+        log(f"WARNING: {len(lost)} recording(s) are not converted, because their first file is not there and the files with their pixels cannot be read without it: "
+            + ", ".join(f"{first} ({len(paths)} file(s))" for first, paths in sorted(lost.items())[:10]) + (f" and {len(lost) - 10} more" if len(lost) > 10 else "")
+            + ". Copy it from where it was first saved (catalog_files.csv)")
 
 
 def dir_bytes(d: str) -> int:
@@ -396,6 +439,7 @@ def container_class(stem: str, ext: str, cfg: dict) -> str:
 PIXEL_CLASSES = ("raw", "deconvolved", "cs_projection", "header_only")
 SAME_PIXELS = "same-pixels-different-header"      # duplicate_relation
 SAME_CONTENT = "same-content"
+LONGEST_PATH = 259                                # characters; Windows opens no file with a longer path, unless it was set up for them
 SAME_FILE = "same-file-through-a-link"            # duplicate_relation: no second copy
 
 
@@ -463,6 +507,7 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
             df.at[i, "file_class"], df.at[i, "reason"] = "sidecar", "cellSens pixel file (read via its .vsi)"
         elif r.ext == ".lifext":
             df.at[i, "file_class"], df.at[i, "reason"] = "sidecar", f"LAS X extension file of {stem}.lif"
+    name_files_without_their_first(df, log)
     if (df.reason == OIF_OFF).any():
         log(f"{(df.reason == OIF_OFF).sum()} .oif file(s) were left out: {OIF_OFF} (catalog_files.csv names them)")
     not_read = df[df.reason == NOT_READ].ext.value_counts()

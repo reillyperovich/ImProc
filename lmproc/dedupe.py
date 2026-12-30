@@ -481,8 +481,10 @@ def find_pixel_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_csv:
     sizes = {}
     for r in cand.itertuples():
         fs = pixel_only_files(r.path)
-        if fs:
-            sizes[r.path] = sum(os.path.getsize(f) for f in fs)
+        try:
+            sizes.update({r.path: sum(os.path.getsize(f) for f in fs)} if fs else {})
+        except OSError as e:                       # a path that is too long for Windows (known issue 572): the image is refused by the catalogue
+            log(f"  pixel dedupe: {r.path}: a pixel file cannot be opened: {e!r}"[:300])
     ser = pd.Series(sizes, dtype="int64")
     vc = ser.value_counts()
     coll = ser[ser.isin(vc[vc > 1].index)]

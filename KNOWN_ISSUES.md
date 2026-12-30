@@ -1784,6 +1784,15 @@ Also in 1.4.1 and earlier. The folder of an image changes with its date (UPGRADI
 
 Now a WARNING names the earlier and the present name of each image, and says that the pictures are not those of the group. **Up to 1.4.2:** when `render` says that members of display groups were not rendered, compare the names in the configuration with the column `out_folder` of `catalog_series.csv`.
 
+#### 572. LmProc `catalog`: files with pixels that cannot be read were passed over
+
+Also in 1.4.1 and earlier. **An image can be missing.** Two cases:
+
+- The first file of a recording is not there (the `.oir` of `name_00001`, the `.oif` of a folder `name.oif.files`, the `.vsi` of a folder `_name_`). Nothing named it, and for two of them `catalog_files.csv` said that the pixels were read.
+- On Windows, a file whose path has more than 259 characters is listed and cannot be opened. For the pixel files of a `.vsi` no message came from `catalog`.
+
+Now a WARNING names each recording without its first file, and a path that is too long is in `access_denied.csv` with its length, with exit code 1; the `.vsi` or `.oif` that it belongs to is refused. **Up to 1.4.2:** compare the number of recordings with that in `catalog_series.csv`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

@@ -116,6 +116,60 @@ class TestOneFileInTwoPlaces(Case):
         self.assertIn("1 of its 2 files are the same files, reached through a link: they are no second copy", dup.reason.iloc[0])
 
 
+class TestFilesWithoutTheirFirst(Case):
+    """Known issue 572: the files with the pixels of an .oir, .oif or .vsi whose first file is not there were passed over, and the reason said that they were read."""
+
+    def classes(self):
+        self.logs.clear()
+        self.denied = []
+        return cat.classify_files(cat.walk_sources([self.src], [], denied=self.denied), self.cfg, log=self.log).set_index("rel")
+
+    def test_they_are_named(self):
+        part = b"OLYMPUSRAWFORMAT" + bytes(90)
+        for name in ("whole.oir", "whole_00001", "lost_00001", "lost_00002"):
+            self.file(self.src, name, data=part + name.encode())
+        self.file(self.src, "notes_00001"), self.file(self.src, "loose.ets")                              # another file, and one in no folder of a .vsi
+        for head, below in (("whole.vsi", "_whole_/stack1/frame_t.ets"), ("lost.vsi", "_lost_/stack1/frame_t.ets"), ("whole.oif", "whole.oif.files/s_C001.tif"),
+                            ("lost.oif", "lost.oif.files/s_C001.tif")):
+            self.file(self.src, *below.split("/"))
+            if head.startswith("whole"):
+                self.file(self.src, head)
+        f = self.classes()
+        named = {rel.replace(os.sep, "/"): r.reason for rel, r in f.iterrows() if "is not there: nothing was read" in r.reason}
+        self.assertEqual(sorted(named), ["_lost_/stack1/frame_t.ets", "lost.oif.files/s_C001.tif", "lost_00001", "lost_00002"])
+        self.assertEqual(named["lost_00002"], "a file of lost.oir, which is not there: nothing was read")
+        self.assertEqual({f.file_class[x] for x in ("lost_00001", "lost_00002")}, {"sidecar"})
+        said = self.said("WARNING: 3 recording(s) are not converted", os.path.join(self.src, "lost.oir") + " (2 file(s))", os.path.join(self.src, "lost.vsi") + " (1 file(s))")
+        self.assertEqual(len(said), 1)
+        for first in ("lost.oir", "lost.vsi", "lost.oif"):
+            self.file(self.src, first)
+        self.assertFalse([x for x in self.classes().reason if "nothing was read" in x] + self.said("recording(s) are not converted"))
+
+    def test_a_path_that_is_too_long_is_said(self):
+        """On Windows a file with a path of 260 characters is listed and cannot be opened: its size was -1, and its image was missing without a word."""
+        self.file(self.src, "a.vsi")
+        try:
+            long = self.file(self.src, "_a_", "x" * 120, "y" * 120, "frame_t.ets")
+        except OSError as e:
+            self.skipTest(f"this computer cannot make such a file: {e}")
+        self.assertGreater(len(long), cat.LONGEST_PATH)
+        self.file(self.src, "b.oif"), self.file(self.src, "b.oif.files", "x" * 120, "y" * 120, "s_C001.tif")
+        self.assertEqual((len(self.classes()), self.denied), (4, []))                                     # this computer opens it
+        real = os.path.getsize
+
+        def size(p):
+            if len(os.fspath(p)) > cat.LONGEST_PATH:
+                raise FileNotFoundError(2, "The system cannot find the path specified", p)
+            return real(p)
+        with mock.patch("os.path.getsize", size):
+            self.assertEqual(sorted(self.classes().index), ["a.vsi", "b.oif"])
+            self.assertIn(f"the path has {len(long)} characters, and this computer cannot open one of more than 259", self.denied[0]["error"])
+            given, res = self.catalog()
+        self.assertEqual((given, res["n_unreadable"], len(res["denied"])), ([], 2, 2))                     # not the small preview picture of the .vsi either
+        for name, below in (("a.vsi", "frame_t.ets"), ("b.oif", "s_C001.tif")):
+            self.assertEqual(len(self.said("UNREADABLE", name, "a folder of its pixel files cannot be read", below)), 1)
+
+
 class TestFolders(Case):
     def test_a_source_inside_output_root(self):
         self.file(self.src, "loose.lif")
