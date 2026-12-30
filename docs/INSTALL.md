@@ -59,7 +59,7 @@ Java and no Bio-Formats. The last line fetches Bio-Formats, once for each new en
 
 ### Bio-Formats: one command
 
-LmProc reads vendor files with Bio-Formats 9.0.0, one Java file, `bioformats_package.jar` (52 MB). Up to ImProc 1.4.0 the
+LmProc reads vendor files with Bio-Formats 9.0.0, one Java file, `bioformats_package.jar` (52 MB). Up to ImProc 1.4.2 the
 conda package `bftools` brought Bio-Formats 8.0.0. On 2026-12-25 the conda channels bioconda and ome had no release after
 8.1.1, and those have
 faults that 9.0.0 does not (UPGRADING, entry 59), so ImProc has a command for it:
@@ -184,7 +184,7 @@ LmProc looks for the jar and the JVM in this order (see `lmproc/bf.py`):
 2. Fixed places inside the environment of the Python that runs ImProc (`sys.prefix`), nowhere else, in this
    order; the first that exists is used.
    - Jar: `share/bioformats-9.0.0/bioformats_package.jar`, where `python -m lmproc.tools.get_bioformats` puts the tested
-     file. Then the places of an environment that was made for ImProc 1.4.0 or earlier: `bin/bioformats_package.jar` (where
+     file. Then the places of an environment that was made for ImProc 1.4.2 or earlier: `bin/bioformats_package.jar` (where
      every bioconda build of `bftools` puts it, on Windows too), `Library/bin/bioformats_package.jar` and
      `share/bftools*/bioformats_package.jar`. A run with a jar of these places prints a `WARNING`, because it is another
      release than the tested one.

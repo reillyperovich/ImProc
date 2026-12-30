@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+The tree has the version number 1.5.0.dev0, so that a record made with it is not taken for one of a release.
+
 Not released, and not a part of 1.4.2. What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), entries 58
 to 64, and from 170.
 
@@ -124,7 +126,7 @@ to 64, and from 170.
 
 ## 1.4.2 - unreleased
 
-No pixel size, scale bar, measured value or file name differs from 1.4.1. Images are made again only in an archive of 1.2.0 or earlier (known issue 267), and one can be added for a long `.oir` (known issue 265).
+No pixel size, scale bar, measured value or file name differs from 1.4.1. Images are made again only in an archive of 1.2.0 or earlier (known issue 267), and one can be added for a long `.oir` (known issue 265). A `.czi` or `.lsm` that lost bytes among its pixels is refused (known issue 336).
 
 ### Added
 - Zenodo DOI of version 1.4.1, [10.5281/zenodo.25694278](https://doi.org/10.5281/zenodo.25694278), listed under `identifiers` in
@@ -144,6 +146,7 @@ No pixel size, scale bar, measured value or file name differs from 1.4.1. Images
   need them run, and the same job runs in the pull request of a release, without an upload.
 
 ### Fixed
+- LmProc `convert`: a `.czi` or `.lsm` that had lost some bytes in the middle of its pixels could be converted with shifted pixels and the status `ok`. It is refused as incomplete (known issue 336; UPGRADING, entry 210).
 - LmProc `catalog`: a long `.oir` could be taken for the copy of an incomplete one, because the files in which it goes on (`<name>_00001`) were not compared (known issue 265; UPGRADING, entry 169).
 - LmProc `convert`: the first run over an archive of 1.2.0 or earlier took images as done that the next run made again, because their times, projections, names or pixels can be wrong (known issue 267; UPGRADING, entry 167).
 - LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written (known issue 261; UPGRADING, entry 162). One that cannot be read at all still stops a run over a finished output folder.
