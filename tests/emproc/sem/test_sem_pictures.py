@@ -140,6 +140,14 @@ class Pictures(PictureCase):
         data[40 * 4096:56 * 4096] = bytes(16 * 4096)
         hole.write_bytes(data)
         self.assertEqual((pictures.zero_hole(whole), pictures.zero_hole(hole)), (None, (40 * 4096, 16 * 4096)))
+        deep = self.put("deep.tif", frame.astype(np.uint16))                        # 16 bits: every second byte is zero
+        self.assertIsNone(pictures.zero_hole(deep))
+        data = bytearray(deep.read_bytes())
+        data[40 * 4096:41 * 4096] = bytes(4096)
+        deep.write_bytes(data)
+        self.assertEqual(pictures.zero_hole(deep), (40 * 4096, 4096))
+        deep.unlink()
+        deep.with_suffix(".txt").unlink()
         code, text = self.steps()
         self.assertEqual(code, 0, text)
         named = [m for m in self.errors() if "such a hole" in m]
@@ -157,11 +165,15 @@ class Pictures(PictureCase):
         for name, frame in (("area.tif", area), ("last.tif", last)):
             with self.subTest(name):
                 self.assertIsNone(pictures.zero_hole(self.put(name, frame)))
-        path = self.src / "rows.tif"
-        tifffile.imwrite(path, blocks, metadata=None, align=4096)
-        with tifffile.TiffFile(path) as tif:
-            self.assertEqual(tif.pages.first.dataoffsets[0] % 4096, 0)
-        self.assertIsNone(pictures.zero_hole(path))
+        half = np.full((40, 8192), 9, np.uint8)
+        half[10:20, 4096:] = 0
+        for name, frame in (("rows.tif", blocks), ("half.tif", half)):
+            with self.subTest(name):
+                path = self.src / name
+                tifffile.imwrite(path, frame, metadata=None, align=4096)
+                with tifffile.TiffFile(path) as tif:
+                    self.assertEqual(tif.pages.first.dataoffsets[0] % 4096, 0)
+                self.assertIsNone(pictures.zero_hole(path))
 
     def test_files_that_are_cut_short_turned_or_of_another_kind_are_refused(self):
         exif = Image.Exif()
