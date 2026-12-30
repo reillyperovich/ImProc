@@ -966,6 +966,12 @@ given.
 - Corrected: the hash is known, so it is used, and a WARNING names the table that cannot be written. A later run reads the files again.
 - With 1.4.1: close the table, and run `catalog` again. Rows of `catalog_files.csv` with "duplicate check not done" show the files.
 
+#### 291. LmProc QC: an acquisition with several FLIM images counted as one without a fit
+
+- `analyse` gives each FLIM image of such a series files of its own, `<image>__<FLIM image>__flim_*` (known issue 153). `lmproc.qc flim-flags evidence` looks for `<image>__flim_*` only. The rows of the acquisition had no lifetime and said "no selected reconvolution fit", without a message.
+- Corrected: a WARNING names the acquisition and its FLIM images, and the column `own_model` says that none of them was read. They are still not evaluated: a row of table 04 stands for one image.
+- With 1.4.1: look for files `<image>__*__flim_summary.json` in the analysis folder.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0
