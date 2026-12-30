@@ -5,8 +5,8 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 220, 230 to 249 and 300 to 319, 340 to 347 and 460 to 465) and, for SEmProc and
-  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 209, 250 to 299 and 320 to 339). These changes are not released yet.
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 220, 230 to 249 and 300 to 319, 340 to 348 and 460 to 465) and, for SEmProc and
+  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 209, 250 to 299, 320 to 339 and 360 to 364). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169, 210 and 211). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167), and the image of a damaged `.czi` or `.lsm` is set aside (entry 210).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
@@ -789,7 +789,7 @@ Two notes were made complete (known issues 499 and 500). When the volumes that a
 
 **What to do.** If you ever renamed source files and then repeated only some steps, run all steps again, and check lists that you made from `conversion.csv`.
 
-### 361. SEmProc;: a refused step leaves the outputs of the run before as they were
+### 361. SEmProc: a refused step leaves the outputs of the run before as they were
 
 **What changed.** A step that is refused before it does anything, because the catalogue was made with other settings (entry 333) or because `inventory` had not finished (known issue 305), left a mark in its folder that its last run did not finish. The outputs of the run before were whole and unchanged, but `python -m improc verify` ended with 1 for them, and `report` called them perhaps cut short (known issue 505). The mark is taken away again. One that was there before stays.
 
