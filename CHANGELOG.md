@@ -84,6 +84,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `convert`: the time between two time points of a `.lif` time series (`TimeIncrement`) is the one that passed, not the one that was set (known issue 567; UPGRADING, entry 395).
 - LmProc `analyse`: **the frames of a PTU export are added before the mask of the photons is applied.** Each frame was compared with it, so dim pixels were missing in the fit (known issue 563; UPGRADING, entry 392).
 - LmProc `analyse`: no mean lifetime is derived from the start values of a LAS X fit that was never made (known issue 564; UPGRADING, entry 393).
+- LmProc `analyse` names the places of a mosaic that no tile covers, which the statistics count as measured (known issue 562; UPGRADING, entry 391).
+- LmProc `analyse`: a wavelength scan of a `.lif` no longer has the detection band of one of its steps (known issue 565; UPGRADING, entry 394).
+- LmProc `analyse` makes the tables of `.czi` and `.oir` images again whose excitation line an earlier version took from the OME metadata (known issue 569; UPGRADING, entry 396).
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).

@@ -142,6 +142,9 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
         im = images[hit[0]]
         xe = im.xml_element
         props = channel_props_of(xe)
+        # known issue 565: the settings hold one window, the last one
+        moves = (f"a wavelength scan of {im.sizes['\u03bb']} steps: the detection window is another one at each step, and the setting holds one of them only"
+                 if "\u03bb" in getattr(im, "dims", ()) else "")
         main, seqs = _hw(xe)
         multi = len(seqs) > 1
         # most files of LAS X 3 and older write no sequence beside a channel: then it is that of its detector (KNOWN_ISSUES 102)
@@ -203,6 +206,8 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
             if s is not None:
                 lasers_all[s] = lz
             dye = p.get("DyeName") or (det.get("DyeName") if det is not None else "") or ch.get("dye") or ""
+            if band is not None and moves:
+                band, bsrc = None, moves
             rec = dict(channel=k, name=ch.get("name"), role=ch.get("role"), colour=ch.get("colour"), dye=dye,
                        detector=p.get("DetectorName"), detector_type=None if det is None else det.get("Type"),
                        scan_type=None if det is None else det.get("ScanType"),

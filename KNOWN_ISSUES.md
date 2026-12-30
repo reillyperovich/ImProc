@@ -1748,6 +1748,24 @@ Also in 1.4.1 and earlier. LAS X keeps the start values of a fit that nobody mad
 
 Now no value is derived when LAS X marks no parameter as valid and its chi-square is 0. **Up to 1.4.2:** do not use the derived rows of a channel whose parameters all have `valid` 0.
 
+#### 562. LmProc `analyse`: places of a mosaic that no tile covers were counted as measured, and nothing said so
+
+Also in 1.4.1 and earlier. Bio-Formats fills the places between the tiles of a mosaic with one value. Means, percentiles, histograms and the background of `analyse` count them.
+
+The numbers stay, but now a WARNING, `analysis_skipped.csv` and a column in `intensity_stats` give the number of these pixels. It is known only where the second decoder of `convert` compared the image. **Up to 1.4.2:** look at the image; `pixels_in_no_block` in the conversion record has the number.
+
+#### 565. LmProc `analyse`: one detection band for a whole wavelength scan of a `.lif`
+
+Also in 1.4.1 and earlier. In a wavelength scan the detection band moves at each step, and the settings in the file hold one of them only. The table and the figure of the spectral windows gave this one for the image.
+
+Now the band is missing, with the reason. **Up to 1.4.2:** do not use the band of a wavelength scan.
+
+#### 569. LmProc `analyse`: wrong excitation lines of an earlier version stayed in the tables of `.czi` and `.oir`
+
+In the versions after 1.4.1 that correct known issues 475 and 560 and are not released. After an update the tables of an earlier run were kept, and nothing said that their excitation line can be the best wavelength of the dye or the edge of a band.
+
+Now such a table is made again.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

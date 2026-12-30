@@ -136,6 +136,29 @@ class TestIntensity(unittest.TestCase):
                   SignificantBits=12, Channel={"Name": ["GFP", "mCh"]})
         return r, d
 
+    def test_places_of_a_mosaic_without_a_tile_are_named(self):
+        """Known issue 562: they were counted as measured pixels, without a word."""
+        r, _ = self._zstack()
+        for facts, want in (({}, None), ({"pixels_in_no_block": 512}, 512)):
+            said = []
+            with mock.patch("lmproc.convert.recorded_conversion", return_value=("ok", {"verification": {"second_decoder": facts}})):
+                res = an.analyse_series(r, self.cfg, VERSIONS, self.acfg, log=said.append)
+            table = pd.read_csv(os.path.join(an.analysis_dir(r, self.acfg), "zs__intensity_stats.csv"))
+            self.assertEqual(table[an.NO_TILE].tolist() if an.NO_TILE in table else None, want and [want] * len(table))
+            text = "512 of the 5,120 pixels of a plane (10 %)"
+            self.assertEqual([text in x for x in said if "WARNING" in x and "no tile" in x], [True] if want else [])
+            self.assertEqual([text in x["reason"] for x in res["skipped"] if "without a tile" in x["kind"]], [True] if want else [])
+
+    def test_the_excitation_of_an_earlier_version_is_read_again(self):
+        """Known issue 569: tables with the best wavelength of the dye as the light stayed without a word."""
+        folder = an.analysis_dir(row_for(self.tmp, "x"), self.acfg)
+        os.makedirs(folder, exist_ok=True)
+        bits = {"inputs": {an.STATED_BITS: 16}, an.SCALE_BARS_COUNTED: True}
+        for ext, laser, again in ((".czi", "OME ExcitationWavelength", True), (".oir", "OME ExcitationWavelength", True), (".oir", "laser of the channel in the .oir", False),
+                                  (".oib", "OME ExcitationWavelength", False)):
+            pd.DataFrame([dict(record="detection_band", laser=None), dict(record="excitation_line", laser=laser)]).to_csv(os.path.join(folder, "x__spectral_windows.csv"), index=False)
+            self.assertEqual(an.of_an_earlier_reading(row_for(self.tmp, "x", "raw/x" + ext), self.acfg, bits), again, (ext, laser))
+
     def test_the_histogram_does_not_go_through_its_legend(self):
         """The legend stands below the axis and its title, and the colour bar gives its two values in full (known issue 441)."""
         r, _ = self._zstack()
@@ -395,6 +418,16 @@ class TestSpectral(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.cfg = base_cfg(self.tmp)
         self.acfg = an.settings(self.cfg, REPO)
+
+    def test_a_wavelength_scan_has_no_single_band(self):
+        """Known issue 565: the last of 29 windows stood in the table as the exact band of the channel."""
+        import liffile
+        lif = FakeLif(lif_xml())
+        lif.images[0].dims, lif.images[0].sizes = ("\u03bb", "Y", "X"), {"\u03bb": 29, "Y": 4, "X": 4}
+        with mock.patch.object(liffile, "LifFile", lambda p: lif):
+            w = spx.lif_windows("fake.lif", "img", 0, [dict(index=0, name="Trans PMT", role="TL"), dict(index=1, name="HyD S 2", role="FL")], self.acfg)
+        self.assertEqual([(c["band_begin_nm"], c["band_confidence"]) for c in w["channels"]], [(None, "not_applicable"), (None, "missing")])
+        self.assertIn("a wavelength scan of 29 steps", [m for m in w["missing"] if m["field"] == "detection_band"][0]["reason"])
 
     def test_lif_bands(self):
         import liffile

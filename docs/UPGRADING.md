@@ -565,6 +565,9 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 395 | LmProc | [The times of `.lif` images](#395-the-times-of-lif-images) |  |  | metadata only |
 | 392 | LmProc | [PTU exports of a repeated scan](#392-ptu-exports-of-a-repeated-scan) |  |  | **other lifetimes** |
 | 393 | LmProc | [No mean lifetimes from a LAS X fit that was not made](#393-no-mean-lifetimes-from-a-las-x-fit-that-was-not-made) |  |  | rows are gone |
+| 391 | LmProc | [Places of a mosaic without a tile are named](#391-places-of-a-mosaic-without-a-tile-are-named) |  |  | a WARNING and a column |
+| 394 | LmProc | [No detection band for a wavelength scan](#394-no-detection-band-for-a-wavelength-scan) |  |  | a band is missing |
+| 396 | LmProc | [Tables of the light of `.czi` and `.oir` are made again](#396-tables-of-the-light-of-czi-and-oir-are-made-again) |  |  | tables and figures are made again |
 
 ### 58. Python 3.12
 
@@ -1314,6 +1317,24 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What changed.** `<name>__flim_lasx_fitparams.csv` has no derived mean lifetimes for a channel for which LAS X holds start values only (known issue 564).
 
 **What to do.** Nothing for new images. If you took a mean lifetime from this table, check the column that says whether LAS X marks the parameters as valid: if none is, the value is no result.
+
+### 391. Places of a mosaic without a tile are named
+
+**What changed.** For a mosaic with places that no tile covers, `analyse` writes a WARNING, a row in `analysis_skipped.csv` and the column `pixels_in_no_tile_per_plane` in `<name>__intensity_stats.csv` (known issue 562). All other tables have the columns they had. The statistics are the same as before: they count these places.
+
+**What to do.** Do not compare the means of such mosaics with those of other images. Crop the image first.
+
+### 394. No detection band for a wavelength scan
+
+**What changed.** `<name>__spectral_windows.csv` and its figure have no detection band for a `.lif` wavelength scan, and say why (known issue 565).
+
+**What to do.** For images of an earlier version run `--steps analyse,report --match "[.](lif)$" --force`, or do not use the band.
+
+### 396. Tables of the light of `.czi` and `.oir` are made again
+
+**What changed.** `analyse` makes the tables of a `.czi` or `.oir` image of an earlier version again when their excitation line comes from the OME metadata (known issue 569). The lines can be others than before (known issues 475 and 560).
+
+**What to do.** Nothing. The first run takes longer.
 
 # From 1.4.1 to 1.4.2
 
