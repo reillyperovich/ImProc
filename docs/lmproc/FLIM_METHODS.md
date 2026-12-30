@@ -33,7 +33,12 @@ analysis results of LAS X are child images of that element.
   permitted, and lmproc does not attempt it. Per-pixel raw analysis needs a PicoQuant PTU export from LAS X FLIM/FCS
   (*Export Raw Data*). `flim.ptu.search_dirs` points lmproc at such exports (file name pattern `ptu.name_pattern`,
   reader: the optional package `ptufile`). An export that is there and cannot be read,
-  for example because `ptufile` is not installed, gets a `WARNING` (known issue 458). The PTU path has been tested on synthetic data only.
+  for example because `ptufile` is not installed, gets a `WARNING` (known issue 458). The PTU path was run from start to end with one
+  public pair of a `.lif` and its export (`ptufile` 2026.11.18, 528 bins); all other tests use made-up data. Photons in a bin
+  after the end of the laser period are left out: 5 of 14,910,768 in that pair. **The stored decay and the export are not the
+  same set of photons**: in that pair LAS X stored 9,602,617 photons, 36 % fewer than the export holds, and the fits with one
+  lifetime gave 4.60 and 4.85 ns (both with the quality `poor`). The cause was not looked for. Do not mix the two
+  sources in one comparison; `decay_source` in the tables says which one was used.
 * **What LAS X stores and lmproc reads (read-only):**
   * per channel, the whole-image TCSPC decay histogram (`FlimData/LifetimeDecays/RawDataFrequency`, integer photons
     per bin; bin centres `RawDataStartTime + k·RawDataTimeStep`; `Period`), the LAS X fit model and its parameters with

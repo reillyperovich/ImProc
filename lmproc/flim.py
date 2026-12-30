@@ -1678,8 +1678,8 @@ class PtuHistogramSource(HistogramSource):
     PicoQuant PTU exported from LAS X FLIM/FCS ('Export Raw Data'), decoded
     with ptufile (optional dependency; not in the pinned environment).
     Decodes one channel at a time, frames integrated
-    (frame=-1); a PTU with a Z/T axis is treated as Z. UNTESTED on real
-    Stellaris exports.
+    (frame=-1); a PTU with a Z/T axis is treated as Z. Tested on one public
+    export of LAS X (a single plane), else on made-up data only.
     """
 
     def __init__(self, path):

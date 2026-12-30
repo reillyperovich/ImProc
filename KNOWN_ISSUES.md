@@ -1490,7 +1490,7 @@ Also in 1.4.0 and earlier.
 - An export in which photons lie in one time bin more than the laser period holds could not be read at all (529 for 528 bins in a public export of LAS X).
 - Corrected: a `WARNING` names the export and the reason, the image is analysed again once a `ptufile` is there that was not there before, and the bins are those of the laser period.
 - Up to 1.4.2: look at `decay_source` in `<base>__flim_fits.csv`. It begins with `raw per-pixel histograms` when an export was used.
-- Not tested: a whole run with a real export and `ptufile`. The bins were tested with made-up exports.
+- A whole run with one public pair (a `.lif` and its export of 14,910,768 photons, `ptufile` 2026.11.18) reads the export with 528 bins and exit code 0; without `ptufile` the `WARNING` names the export and the stored decay is fitted. 5 photons in the bin after the laser period are left out.
 
 #### 459. LmProc `analyse`, FLIM: the best of the refused models was called `selected`
 
