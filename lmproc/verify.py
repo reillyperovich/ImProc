@@ -795,7 +795,7 @@ def lif_image_for_series(images: list, info: dict, uid: str | None = None, occur
     key = nm.name_key(info.get("name"))
     n = sum(1 for p in paths if nm.name_key(p) == key)
     return None, "none", (f"no liffile image with UniqueID {uid!r}, and {n} image(s) with the path "
-                          f"{info.get('name')!r} for occurrence {occurrence}")
+                          f"{info.get('name')!r}: none belongs to occurrence {int(occurrence) + 1} of that name")
 
 
 def lif_axes_as_bioformats(dims) -> dict:

@@ -934,7 +934,11 @@ class TestReportColumns(unittest.TestCase):
             with open(os.path.join(cfg["work_dir"], "reports", "METHODS_batch_conversion.md"), encoding="utf-8") as fh:
                 self.assertIn("TODO: 3 of the 5 verified OME-TIFFs come from source files that end in zeros (2), were not "
                               "closed by the program that recorded them (0) or are incomplete or cannot be read as they are (1).", fh.read())
-            self.assertNotIn("end in zeros", rp.methods_text({**s, "source_check_of_series_converted_ok": {"complete": 5}}, cfg))
+            whole = rp.methods_text({**s, "source_check_of_series_converted_ok": {"complete": 5}}, cfg)
+            self.assertNotIn("end in zeros", whole)
+            self.assertNotIn("was not checked for", whole)
+            self.assertIn("Note: whether the source file is complete was not checked for 3 of the 5 verified OME-TIFFs",            # since 1.4.2
+                          rp.methods_text({**s, "source_check_of_series_converted_ok": {"complete": 2, "not_checked": 2, "not_recorded": 1}}, cfg))
             t = pd.read_csv(os.path.join(cfg["work_dir"], "reports", "conversion_log.csv"), keep_default_na=False)
             self.assertEqual({r.image: (r.source_check, r.source_check_note) for r in t.itertuples()},
                              {"whole": ("complete", ""), "part": ("incomplete", "30 bytes missing"),

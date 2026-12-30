@@ -1431,8 +1431,8 @@ def source_state(row: dict, known, digest) -> tuple:
     change (source_hashes.csv), or None; digest(path) reads the file. A file is read only when no earlier digest
     fits, so an archive that nobody touched, or that was moved with its times, costs no reading. Every recorded file
     is looked at: "changed" when one that can be read differs, also beside one that is not there. "not compared":
-    the record holds no digest, or a file is not there now and no other differs; such a series is taken as done, as
-    before."""
+    the record holds no digest, or a file is not there now, or cannot be read (the text begins with SOURCE_NOT_READ), and no
+    other differs; such a series is taken as done, as before."""
     recorded = recorded_sources(row)
     if not recorded:
         return "not compared", "the record holds no SHA-256 of the source"
@@ -1442,13 +1442,16 @@ def source_state(row: dict, known, digest) -> tuple:
             st = os.stat(path)
             got = known(path, st.st_size, st.st_mtime) or known(was, st.st_size, st.st_mtime) or digest(path)
         except OSError as e:
-            not_read = not_read or f"{path}: {e.strerror or e}"
+            there = not isinstance(e, (FileNotFoundError, NotADirectoryError)) and os.path.lexists(path)
+            text = f"{SOURCE_NOT_READ}: " * there + f"{path}: {e.strerror or e}"
+            not_read = text if not_read is None or there and not not_read.startswith(SOURCE_NOT_READ) else not_read
             continue
         if got != want:
             return "changed", f"{RESUME_SOURCE_CHANGED}: {path} has SHA-256 {got}, the record has {want}"
     return ("not compared", not_read) if not_read else ("same", "")
 
 
+SOURCE_NOT_READ = "a source file is there but cannot be read"           # source_state: not compared, and no file that is away
 # reasons of resume_state that the command line reports: an output with an "ok" record that is not accepted
 OUTPUT_NOT_READ = "the OME-TIFF or its projection cannot be read"      # output_changed: nothing was compared
 RESUME_CHANGED = "the output is not the file that was verified"
@@ -1670,7 +1673,7 @@ def note_compared_sizes(rows: list, version: str) -> int:
 COMPARED_LATER = "pixel_size_compared_later"      # key of the conversion record: note_compared_sizes
 
 
-def outside_the_catalogue(output_root: str, rows: list) -> tuple:
+def outside_the_catalogue(output_root: str, rows: list, no_record: list | None = None) -> tuple:
     """(not_compared, wrong, moved, unread, interval, without_part): names of converted images that lie in the output folders and that the present catalogue does not hold as a
     series to convert, because their source file is not there any more or the image has another name or folder now. `catalog` reads
     source files only, so nothing in the run compares these images with anything. `not_compared`: an earlier version than
@@ -1685,7 +1688,7 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
     their time points than their planes give (KNOWN_ISSUES 152), which their OME-TIFF alone shows. `without_part`: images of a later file of a divided
     .czi, which was read without a file that is beside it now, the first one as a rule (not in `not_compared`): (name, whether an image of now was made
     of the same files and more). The image of the whole recording has the name of the first file. It can be missing: not converted yet, or refused because another
-    file is not there. rows: the whole catalogue."""
+    file is not there. rows: the whole catalogue. no_record: a list that receives the names of the images whose conversion record cannot be read."""
     from .czi_names import parts_not_read
     from .report import STATUS_NOT_RUN, conversion_status
 
@@ -1764,6 +1767,8 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
                     same = [renamed] if renamed else same
                 renewed = bool(same) and same[0][1] == "ok"
             except (OSError, ValueError, AttributeError, TypeError):
+                if no_record is not None:
+                    no_record.append(f"{folder}/{base}")
                 continue
             if status == STATUS_WRONG_PIXEL_SIZE:
                 wrong.append(f"{folder}/{base}")
@@ -1877,7 +1882,8 @@ def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = 
             per[x.split("/", 1)[0]] = per.get(x.split("/", 1)[0], 0) + 1
         return "in the folders " + ", ".join(f"{k} ({n})" for k, n in per.items())
 
-    old, wrong, moved, unread, interval, without_part = outside_the_catalogue(output_root, rows)
+    no_record = []
+    old, wrong, moved, unread, interval, without_part = outside_the_catalogue(output_root, rows, no_record)
     why = ("the catalogue does not hold them, because their source file is not in the folders of 'sources' or cannot be read, or they have another "
            "name or folder now")
     lines = []
@@ -1889,6 +1895,10 @@ def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = 
         lines.append(f"WARNING convert: the pixel size of {len(old)} image(s) that an earlier version converted was not compared with anything: "
                      f"{why}. Their pixel sizes and scale bars can be wrong although their records say ok (UPGRADING.md, \"From 1.4.0 to 1.4.1\"). Put "
                      f"the source files back and run all steps, or compare a scale bar with the software of the microscope: {names(old)}")
+    if no_record:
+        lines.append(f"WARNING convert: the conversion record of {len(no_record)} image(s) in the output folders that the catalogue does not hold cannot be read "
+                     "(meta/<name>.conversion.json is damaged, or closed to this user). Nothing says whether they were verified, nor whether their pixel size was "
+                     f"compared: do not use them before their source files were converted again: {names(no_record)}")
     if unread:
         lines.append(f"WARNING convert: {len(unread)} image(s) that an earlier version converted were not compared with anything: their source file is "
                      "there, but the catalogue has no image of it. This Bio-Formats cannot read it, or a setting leaves it out: see the columns file_class and "

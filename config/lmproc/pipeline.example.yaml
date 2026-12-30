@@ -58,6 +58,7 @@ timezone: '<iana-time-zone>'
 # File classes that are converted (see lmproc/catalog.py).
 include_classes: [raw, deconvolved, cs_projection]
 # Stem suffixes written by cellSens deconvolution ("5 Adv. MLE" etc.); longest first is safest.
+# Required: write [] when there are none.
 deconvolved_suffixes: ['_5ADVMLE', '_deconvo', '_deconv', '_decon', '_CI', '_ADVMLE']
 
 # Java heap for Bio-Formats. convert builds the metadata of each series from the OME-XML of the whole source

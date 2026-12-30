@@ -508,17 +508,19 @@ def why_not_opened(path: str, error: Exception, log) -> str:
     from .bf import OtherRecording
     from .jobs import check_source
     said = str(error) if isinstance(error, (OtherRecording, UnfilledFile)) else ""        # what is wrong and what to do: not cut
+    # who refused it: Bio-Formats opens the file of an OtherRecording, but would give another picture than the one asked for
+    who = ("it was not opened" if isinstance(error, UnfilledFile) else "ImProc refuses it" if said else "Bio-Formats cannot open it")
     found = check_source(path)
     if found["outcome"] == complete.INCOMPLETE:
         why = complete.why_not(found["reason"])
-        log(f"INCOMPLETE {path}: {found['reason']}. {'It was not opened' if isinstance(error, UnfilledFile) else 'Bio-Formats cannot open it'}"
+        log(f"INCOMPLETE {path}: {found['reason']}. {who[0].upper() + who[1:]}"
             + ("" if complete.ANOTHER_COPY in found["reason"] else ". Copy the file again from where it was first saved"))
     elif found["outcome"] in complete.TO_LOOK_AT:
         why = f"the source file may be incomplete: {found['warning']}"
-        log(f"WARNING {path}: Bio-Formats cannot open it, and {found['warning']}")
+        log(f"WARNING {path}: {who}, and {found['warning']}")
     else:
         return said or repr(error)[:300]
-    return f"{why}; {said}" if isinstance(error, UnfilledFile) else f"{why}; Bio-Formats: {said or repr(error)[:200]}"
+    return f"{why}; {said}" if said else f"{why}; Bio-Formats: {repr(error)[:200]}"
 
 
 @contextlib.contextmanager

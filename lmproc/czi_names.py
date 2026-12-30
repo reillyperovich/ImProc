@@ -409,7 +409,7 @@ def _what_is_missing(heads: list, first: str, later: str, names=()) -> tuple:
     fewer = [len(its) < len(scenes[s]) for s, planes in numbers.items() if len(scenes[s]) > 1 for its in planes.values()]
     if any(fewer):
         look.append(f"in {sum(fewer):,} of the {len(fewer):,} planes of its mosaics tiles are missing that other planes of the scene have: they are black "
-                    "there. The recording was stopped, or a file of it is missing")
+                    "there (white in a colour picture). The recording was stopped, or a file of it is missing")
     planes = {}                                                  # of each scene: its planes, as (channel, Z, time point)
     for plane in {plane for h in heads for plane in h["tiles"]}:
         at = dict(plane)
