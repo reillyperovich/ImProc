@@ -35,7 +35,7 @@ Purpose
                          Hann window, power spectrum P(f) of rfft; index = sum P(f >= STRIPE_FMIN) /
                          sum P(f > 0) (0..1). It is a share, not an amount: noise without any stripes has about 0.8, because
                          0.8 of the frequencies are >= 0.1. Compare it only between pictures of like content, and read it
-                         with stripe_hf_std; 0 for a constant picture. stripe_hf_std = std of m minus its 9-row running mean;
+                         with stripe_hf_std; 0 for a constant picture. stripe_hf_std = std of m (trend removed) minus its 9-row running mean;
                          stripe_peak_period_rows = 1 / argmax_f P(f >= STRIPE_FMIN)
       drift              slope of the row means against the row index (grey levels per row) and
                          (mean of bottom 10 % rows - mean of top 10 % rows) / mean of the region

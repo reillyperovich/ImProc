@@ -10,7 +10,7 @@ sources (read-only) ─► catalog ─► convert ─► render
 ```
 
 Every table is written by `emproc.sem.tables`: UTF-8, LF, header row, rows sorted, floats as
-`format(v, ".10g")`, booleans `true`/`false`, empty cell = no value. Paths inside `work_dir` are
+`format(v, ".10g")` (the grey values of a 64-bit float picture in `__hist.csv` with all digits), booleans `true`/`false`, empty cell = no value. Paths inside `work_dir` are
 relative to it; source paths are absolute. The only files with a timestamp are
 `report/run_info.json` and the run manifest `improc_manifest.json` (run id and start time; see
 `docs/PROVENANCE.md`). Since 1.2.0 the OME-TIFFs and PNGs also carry the ImProc provenance record (tool, version,
@@ -36,6 +36,7 @@ files that a sidecar names. A SmartSEM picture with another ending or none is no
 | `hitachi_sidecar` | `.txt` whose first non-empty line is `[SemImageFile]` and whose `ImageName` (or `FileName`) exists in the same folder |
 | `hitachi_image` | the image named by such a sidecar (`ImageName`, or `FileName` in the files of the S-3600N): TIFF, and JPEG and BMP since 1.5 |
 | `hitachi_sidecar_orphan` | sidecar whose image is absent, or a text of another form that is not read, such as that of the HF5000 (warning; the note says which) |
+| `hitachi_sidecar_unreadable` | sidecar whose text cannot be read, for example in an encoding that `catalog.sidecar_encodings` does not allow (error in `errors.csv`, exit code 1) |
 | `text_unreadable` | `.txt` that cannot be opened, so it may be a sidecar that was not recognised (warning in `errors.csv`) |
 | `zeiss_tag_unreadable` | TIFF whose tag 34118 tifffile could not read and dropped (for example a value beyond the end of a truncated file); the tifffile message is in `note` (warning in `errors.csv`) |
 | `tiff_other`, `tiff_unreadable`, `other` | everything else (`tiff_unreadable`, and a TIFF, JPEG or BMP whose own sidecar names another image: warning in `errors.csv`) |
@@ -72,8 +73,8 @@ with a line in `reader_notes.csv`: the grey values are kept, the colours are not
 `duplicate_of` does not name it; a file that two sources hold is listed once (both since 1.5). Different
 files with identical pixels (pixel SHA-256) are listed as `kind pixels` sets but not merged.
 
-**Pixel SHA-256** = SHA-256 of `"<dtype>|<rows>x<cols>|"` followed by the C-order little-endian
-pixel bytes, so it does not depend on the container.
+**Pixel SHA-256** = SHA-256 of `"<dtype>|<rows>x<cols>|"` (dtype in the short form of numpy: `|u1` for 8 bits,
+`<u2` for 16 bits) followed by the C-order little-endian pixel bytes, so it does not depend on the container.
 
 **Twins (Hitachi).** `<stem>.tif` and `<stem>_raw.tif` in the same folder are paired when the 20
 acquisition keys of `HITACHI_TWIN_KEYS` (instrument, serial, date, time, size, pixel size, kV, WD,
@@ -87,8 +88,8 @@ identical; image-processing keys (ImgEnhance, EdgeEnhance, NoiseRejection, …) 
   `Label = value[ unit]` (dates and times are written `Label: value`), CRLF, cp1252, final NUL.
   tifffile's parser (`TiffFile.sem_metadata`) and an independent raw parser both run; the raw
   parser keeps each value exactly as written. tifffile treats any all-upper-case line as a key, so it
-  loses keys whose label line is upper case (e.g. `TEST 1.8V = 1.80 V`) and drops two-token units
-  (`1.00 K X`); such disagreements are written to `reader_notes.csv`. If tifffile's parser fails,
+  loses keys whose label line is upper case (e.g. `TEST 1.8V = 1.80 V`); a key or label in which the two parsers
+  differ is written to `reader_notes.csv`. It keeps a value with a two-token unit (`1.00 K X`) as text, without a note. If tifffile's parser fails,
   the raw parser is used alone (`metadata_parser = raw`).
 - Hitachi (`emproc/sem/hitachi.py`): encoding from the BOM (UTF-16 / UTF-8), else UTF-16-LE if
   every other byte is NUL, else UTF-8 then cp1252, restricted to `catalog.sidecar_encodings`.
@@ -106,14 +107,14 @@ pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scal
 
 | field | Zeiss key (unit as stored) | Hitachi key (documented unit) |
 |---|---|---|
-| instrument / serial (+ `serial_raw` verbatim) | `sv_serial_number`: serial = `NN-NN` or ten digits at the end, instrument = the text before it (since 1.4.1); any other value is split at the LAST `-`; no `-` → instrument blank (format_unknown), serial = whole value | `InstructName` / `SerialNumber` |
+| instrument / serial (+ `serial_raw` verbatim) | `sv_serial_number`: serial = `NN-NN` or ten digits at the end, instrument = the text before it (since 1.4.1); any other value is split at the LAST `-`; no `-` → instrument blank (format_unknown), serial = whole value. Since 1.5 an instrument that is blank after this is taken from `dp_sem` | `InstructName` / `SerialNumber` |
 | software_version | `sv_version` | `SemVersion` |
 | date / time | `ap_date` (`DD Mon YYYY`) / `ap_time` | `Date` (MM/DD/YYYY; blank where the same microscope writes the day first) / `Time` |
 | pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster: the pixel size of the stored image is then that value × 1024 / columns (e.g. 5.825 nm on a 512-column frame = 11.65 nm), and `pixel_size_scaling` reads `ap_pixel_size x 1024 / <columns>`. The columns are those of the raster that the header names (`dp_image_store`), not of the frame, so a cropped copy is noticed (since 1.4.1). Since 1.2.0; 1.1.0 used the value as stored, so the cross-check reported `mismatch` on any frame not 1024 wide (`KNOWN_ISSUES.md` 12). Since 1.5 the fourth unnamed value (`_unnamed_03`, metres for 1024 columns) replaces an `ap_image_pixel_size` that is the same with too few digits, and is the size of a header without names (`not_checked`) | `PixelSize` (nm), never scaled |
 | field_width_um / height | `ap_width` / `ap_height` | `FOV` (unit in the value) / not recorded |
 | magnification | `ap_mag` (`X`, `K X`) | `Magnification` |
 | accelerating_voltage_kv | `ap_actualkv`; since 1.5 blank (`beam_off:ap_actualkv`) for 0 kV: the picture was saved after the high voltage had been switched off | `AcceleratingVoltage` (`NNN Volt`) |
-| landing_energy_kv | `ap_landing_energy`, only if `dp_stage_bias_high` (beam deceleration) is On, or (since 1.5) `dp_tandem_deceleration`, a second switch of newer microscopes, | not recorded (TODO) |
+| landing_energy_kv | `ap_landing_energy`, only if `dp_stage_bias_high` (beam deceleration) is On, or (since 1.5) `dp_tandem_deceleration`, a second switch of newer microscopes, | blank: not recorded (TODO), or since 1.5 `not_applicable` where `DecelerationVoltage` is 0 and `ambiguous` where it is another number |
 | working_distance_mm | `ap_wd` | `WorkingDistance` (`NNN um`) |
 | detector / detector_b / mixing | `dp_detector_channel` / `dp_implied_detector` / `dp_mixing` | `SignalName` / `SubSignalName` / not recorded |
 | vacuum_mode / chamber_pressure_pa | `dp_vac_mode` / `ap_chamber_pressure` | `Vacuum` blank = `high vacuum`; number (Pa) = `variable pressure` |
@@ -125,7 +126,7 @@ pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scal
 | scan_rotation_deg | `ap_scanrotation`; since 1.5 blank (`not_applicable:dp_scan_rot`) for an angle that is stored while the rotation is off | `RasterRotation` (no unit: unit_unknown) |
 | stage_x/y/z_mm | `ap_stage_at_x/y/z` | `StagePositionX/Y/Z` (TODO: nm assumed; X and Y of 0 with the others blank are no position, since 1.5) |
 | stage_tilt / rotation_deg | `ap_stage_at_t` / `ap_stage_at_r` | `StagePositionT` / `R` (no unit: unit_unknown; since 1.5 the number of `StagePositionT` stands in `stage_tilt_stored`) |
-| tilt_correction / tilt_correction_deg (since 1.5) | `dp_tilt_correction` (`On`, `Off`; German `Ein`, `Aus`) / `ap_tilt_angle`, which is filled in when the correction is off, too | not recorded |
+| tilt_correction / tilt_correction_deg (since 1.5) | `dp_tilt_correction` (`On`, `Off`; German `Ein`, `Aus`) / `ap_tilt_angle`, which is filled in when the correction is off, too | `TiltCompensation`: 0 = `false`, another number = blank (`ambiguous`); not recorded without this key / blank |
 | cryo_stage_fitted / set_c / actual_c | `dp_cryo_stage_fitted`; `ap_cryo_stage_set_t` / `_actual_t` only if fitted | not recorded |
 | user_text / sample_id / operator_text | `sv_user_text` / `sv_sample_id` / `sv_operator` | `Comment` / `SampleName` / `UserName` |
 
@@ -153,8 +154,8 @@ the field name. `missing_fields.csv` gives every blank field of a micrograph tha
 `missing_fields` column leaves out the last two. The fields of a micrograph with the status `failed` are all blank, and `message` gives the reason. **The pixel size is never derived from the
 magnification.** Calibration cross-check: pixel size × columns (rows) against the stored field
 width (height); `calibration_check = mismatch` above the tolerance, `ok` at or below it, `not_checked` when the
-file holds no second value. The column `calibration_basis` names the second value. Where no field width is stored
-it is, since 1.4.1:
+file holds no second value. The column `calibration_basis` names the second value. Where neither a field width
+nor a field height is stored it is, since 1.4.1:
 
 * Zeiss: the fourth unnamed value of the tag (metres per pixel of a 1024-column raster) × 1024, or `ap_pixel_size` × 1024;
 * Hitachi: `PixelSize` × the columns of `DataSize`, which must be 127 mm / `Magnification` (164 mm for the TM3000), the
@@ -167,7 +168,7 @@ it is, since 1.4.1:
   `not_checked`: other instruments of the model TM3000 have 162 and 170 mm.
 
 A frame whose columns differ from the raster that the header names was cropped or resized after it was saved: it reads
-`mismatch`. Where only the rows differ and no field height is stored, it reads `not_checked`: the data bar may have been
+`mismatch` when its width then differs from the field width by more than the tolerance. Where only the rows differ and no field height is stored, it reads `not_checked`: the data bar may have been
 cut off (the size is right) or the picture squeezed (it is right for X only). So does a Zeiss image whose header says
 that it was made with the ion beam (`DP_FIB_IMAGING` is not `SEM`): no public file was found that shows whether `AP_IMAGE_PIXEL_SIZE` or `AP_FIB_PIXEL_SIZE`
 belongs to the pixels of such an image. The warning, the refusal and the methods text name it. A pixel size of zero, below zero, or outside 1 pm to 1 mm is no pixel size. An `ok` cannot show that a
@@ -338,12 +339,12 @@ none. Real-data validation is done outside this repository.
 For every `ok` micrograph: re-reads the source frame and checks its pixel SHA-256 against the
 catalogue; writes `tif/<id>.ome.tif` with tifffile — the full stored frame, same dtype, zlib (or
 no) compression; OME-XML (2016-06) with `PhysicalSizeX/Y` in µm copied from the vendor pixel size
-(omitted when there is none), every vendor key as `<M K="key">label = value</M>` in one
+(omitted when there is none), every vendor key as `<M K="key">label = value</M>` (the value alone for Hitachi and for unnamed values) in one
 MapAnnotation (namespace `emproc.sem/vendor-metadata`), the ImProc record in a second MapAnnotation
 (namespace `improc-provenance/2`, since 1.2.0), the data bar as ROI `Rectangle` (X 0,
 Y first row, full width, rows to the bottom). The XML is UTF-8 with literal non-ASCII characters
-(see below); XML-forbidden control characters are replaced by U+FFFD and counted. No UUID or date
-is written. Read-back check with two readers, tifffile (which also wrote the file) and Pillow (since 1.4.1; it shares no
+(see below); XML-forbidden control characters are replaced by U+FFFD and counted. No UUID attribute
+and no acquisition date of OME is written; the ImProc record holds the run id and start time, unless `--identical-bytes` is given. Read-back check with two readers, tifffile (which also wrote the file) and Pillow (since 1.4.1; it shares no
 code with tifffile): pixel SHA-256 (columns `pixel_sha256_readback` and `pixel_sha256_readback_2`) and physical size (same
 text). Pillow holds the pixel types uint8, uint16, int16, int32 and float32; for any other type the second column is empty and
 a warning says so. With tifffile also: OME recognised, entry count of
@@ -410,10 +411,10 @@ Not done: XSD validation of the OME-XML (no validator in the environment).
 not used, and the micrograph is `failed` (since 1.4.0).
 
 From the OME-TIFF: `png/<id>__valid.png` = the valid rows at their stored grey levels. An 8- or 16-bit
-frame keeps its values and bit depth: there is no display stretch, so brightness and contrast are those
+frame of unsigned whole numbers keeps its values and bit depth: there is no display stretch, so brightness and contrast are those
 the instrument stored (since 1.2.0; until then the valid rows were mapped linearly to 0–255 between their
 0.1 and 99.9 percentiles, which also made the noise of a frame with a narrow grey range more visible).
-Only a frame of another dtype (float, for example), which has no stored grey scale a PNG can hold, is
+Only a frame of another dtype (float or signed 16-bit, for example), which has no stored grey scale a PNG can hold, is
 still mapped linearly to 0–255 between those percentiles (numpy linear). `display_ranges.csv` records per
 PNG the column `mapping` (`stored grey levels` or `linear between display_low and display_high`) and the
 grey values shown as black and white (`display_low`, `display_high`: 0 and the dtype maximum for stored
@@ -434,7 +435,7 @@ dots of the specimen at this place can be taken for a scale; the bar is then at 
 in both cases. `scale_bars.csv` records L, label, pixels, the length the drawn bar represents and its
 rounding error (also in words, column `reason`, above 1 %), the place of the bar (column `place`: `bottom right`,
 `top right`, or empty without a bar), and the outcome of the cross-check. No pixel size → no bar (recorded). `png/<id>__frame.png` = the full frame
-unchanged (8- or 16-bit greyscale PNG). PNGs are written by SEmProc (zlib level 6, no time chunk; the only
+unchanged (8- or 16-bit greyscale PNG; not written for a frame of another dtype, column `message` of `display_ranges.csv`). PNGs are written by SEmProc (zlib level 6, no time chunk; the only
 text chunk is the ImProc record, one `iTXt` chunk added after writing, since 1.2.0).
 
 ## 4. analyse
@@ -450,8 +451,8 @@ noise of 10 grey levels; fine texture is counted as noise); variance of the 4-ne
 Laplacian and that divided by the region variance (`sharpness_laplacian_var`, `sharpness_rel`; white noise of standard deviation
 s adds 20 s² to the first, so a noisy blurred picture can have a larger value than a sharp quiet one: compare only pictures of
 like noise); stripe index = share of the row-mean power
-spectrum (linear trend removed, Hann window) at ≥ 0.1 cycles/row, with the standard deviation of
-the row means minus their 9-row running mean and the peak period (the index is a share, not an amount: noise without any
+spectrum (linear trend removed, Hann window, constant term left out) at ≥ 0.1 cycles/row, with the standard deviation of
+the row means without their linear trend minus the 9-row running mean of these (the first and the last value repeated at the ends) and the peak period (the index is a share, not an amount: noise without any
 stripes has about 0.8, because 0.8 of the frequencies are above the limit, and the same stripes give a small index on a picture
 with much content; compare it only between pictures of like content, and read it with `stripe_hf_std`); drift = slope of the row means
 and (bottom 10 % − top 10 %) / mean. Validated on synthetic ground truth only: noise sigma within
