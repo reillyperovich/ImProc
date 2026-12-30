@@ -94,6 +94,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `convert` starts at most 31 worker processes on Windows; with 32 or more no file was converted (known issue 532).
 - LmProc: an `.oif` or `.oib` channel has no excitation line of a laser that was off (known issue 593; UPGRADING, entry 400).
 - LmProc `analyse` shows no single laser line for an excitation scan of a `.lif` (known issue 594).
+- LmProc `analyse`: a PTU export with another number of channels than the acquisition has detectors is not used; lifetimes could stand under the wrong detector (known issue 595; UPGRADING, entry 401).
+- `lmproc.tools.qa_full_run` names each FLIM channel without a valid model (known issue 596).
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).

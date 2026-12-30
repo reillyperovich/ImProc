@@ -577,6 +577,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 398 | LmProc | [A copy of a `.czi` takes the place of one that cannot be read](#398-a-copy-of-a-czi-takes-the-place-of-one-that-cannot-be-read) |  | new images | an image more |
 | 399 | LmProc `catalog` | [Pixel files that cannot be read are named](#399-pixel-files-that-cannot-be-read-are-named) | 1 for a path that is too long |  | messages |
 | 400 | LmProc | [No excitation line of a laser that was off (`.oif`, `.oib`)](#400-no-excitation-line-of-a-laser-that-was-off-oif-oib) | no | no | yes |
+| 401 | LmProc | [A PTU export must have as many channels as the acquisition has detectors](#401-a-ptu-export-must-have-as-many-channels-as-the-acquisition-has-detectors) | no | no | yes |
 
 ### 58. Python 3.12
 
@@ -1408,6 +1409,12 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What changed.** A channel of an `.oif` or `.oib` has no excitation wavelength when the file says that no laser of this wavelength was on (known issue 593).
 
 **What to do.** `--steps convert,analyse --force --match "[.]oi[fb]$"` makes the OME-TIFFs, tables and figures of these images again. Images whose lasers were on do not change.
+
+### 401. A PTU export must have as many channels as the acquisition has detectors
+
+**What changed.** Otherwise it is not used, because nobody can tell which channel belongs to which detector (known issue 595).
+
+**What to do.** Look for the `WARNING` in `run.log`. The stored decay is fitted in its place, or nothing with `fit.source: ptu`.
 
 # From 1.4.1 to 1.4.2
 

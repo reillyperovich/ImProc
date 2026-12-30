@@ -871,6 +871,14 @@ class TestStoredDecays(unittest.TestCase):
                 self.assertEqual(acc["decay_all"][0].sum(), 440)
                 self.assertIn(said, src.description)
 
+    def test_an_export_with_another_number_of_channels_is_refused(self):
+        """ptufile leaves out a detector without photons at either end, and the next one took its place (known issue 595)."""
+        ptu = mock.Mock(dims=("T", "Y", "X", "C", "H"), shape=(1, 4, 5, 1, 13), number_bins_in_period=12, frequency=FREQ, tcspc_resolution=STEP)
+        with self.with_ptufile(mock.Mock(PtuFile=lambda path: ptu, __version__="1")):
+            self.assertEqual([F.PtuHistogramSource("x.ptu", 1, n).sizes["C"] for n in (None, 1)], [1, 1])
+            with self.assertRaisesRegex(ValueError, "photons in 1 channel.s. and the acquisition has 2 detector"):
+                F.PtuHistogramSource("x.ptu", 1, 2)
+
     def test_without_a_valid_model_every_place_says_so(self):
         """The best of the refused models was called `selected` in the figure, with the quality `ok` (known issue 459)."""
         import pandas as pd

@@ -1881,6 +1881,20 @@ Now such a wavelength is taken out, and `metadata_corrections.csv` names the las
 
 Also in 1.4.1 and earlier. In an excitation scan (axis Λ) the laser is another one at each step, and the settings hold one of them. The table and the figure showed it as the line of the whole scan. Now they show none, and `spectral_missing.csv` says why. Shown with a public file whose axis was changed; no public excitation scan with a wrong line is known.
 
+#### 595. LmProc `analyse`, FLIM: a PTU export in which a detector has no photon
+
+Also in 1.4.1 and earlier. `ptufile` leaves out the channels before the first and after the last one with photons. The next detector took the place of a dark one: its lifetime stood in figures under the wrong detector, and the analysis ended with an `IndexError`.
+
+Now an export with another number of channels than the acquisition has detectors is not used, and a `WARNING` says so. With `fit.source: auto` the decay that LAS X stored is fitted. Shown with made-up files. **Up to 1.4.2:** do not use the FLIM figures of an acquisition whose analysis ended with this error.
+
+#### 596. `lmproc.tools.qa_full_run`: a channel without a valid model could be missing in the table
+
+Also in 1.4.1 and earlier. When the tail fit of a channel worked, or another channel was fitted, `flim_fit_summary.csv` did not say that no reconvolution model of the channel was valid. Now each such channel has a row `NOT FITTED` with the reason, and `qa_summary.json` lists them under `flim_channels_not_fitted`.
+
+#### 597. LmProc `analyse`, FLIM: the apparent lifetimes of the phasor are not exact when the bins do not fill the laser period
+
+Not corrected; also in 1.4.1 and earlier. The phasor is divided by that of the instrument response, which is exact only over a whole period. Calculated without noise for 80 MHz and 128 bins of 97 ps, where 0.9 of a bin is missing: 4.0 ns gives 4.03 ns by phase (+0.8 %), and 8.0 ns gives 8.44 ns (+5.5 %). With a pulse late in the window it is more: 4.14 and 9.08 ns. This concerns `tau_phase_ns`, `tau_modulation_ns` and the phasor plots and maps. The fitted lifetimes are not concerned: use these.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
