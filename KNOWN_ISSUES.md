@@ -443,18 +443,6 @@ Also in 1.3.1 and earlier.
   a file in an output folder of ImProc. The file does not say which of the two views shows the sample as it lay on the microscope: before
   you report a direction of rotation, check it with a sample of which you know it.
 
-#### 119. `lmproc.qc flim-flags`: the spread of the phasor can be that of earlier maps in a `.lif`
-
-Found by the review before the release of 1.4.0. Also in 1.3.1 and earlier.
-
-- What happens: the centroid and the spread of the phasor of the single pixels (the columns `ph_px_..._recomputed`, `ph_px_sd_G`,
-  `ph_px_sd_S` and `ph_px_cov_GS` of `flim_evidence_per_channel.csv`) are kept in `_cache_perpixel_phasor_spread.csv` while the fitted
-  response of the instrument (IRF) of the image is the same. When LAS X has made the phasor maps in the `.lif` again, with another filter
-  for example, and the stored decay is the same, so is the IRF, and the values of the earlier maps stay. When the maps were made for
-  the first time, the note that the `.lif` has none stays.
-- What the user sees: nothing; the exit code is 0. No lifetime, flag or figure uses these values.
-- What to do: after such work in LAS X, run all steps of `lmproc`, then `python -m lmproc.qc flim-flags all` with `--recompute-pixel-spread`.
-
 #### 120. LmProc: a file that is changed while a run still goes on can be listed as right
 
 Found by the review before the release of 1.4.0. Also in 1.3.1 and earlier. Two rare cases were made for a test:
@@ -1090,6 +1078,12 @@ given.
 - Corrected: `<base>__flim_summary.json` holds the name, the size and the SHA-256 of the export. With another one, the image is analysed again.
 - An export that is gone changes nothing, as before.
 - Up to 1.4.2, and for analyses made by these versions: run `--steps analyse --force --match` for the image after a change of its export.
+
+#### 119. `lmproc.qc flim-flags`: the spread of the phasor could be that of earlier maps in a `.lif`
+
+- The centroid and the spread of the phasor of the single pixels (`ph_px_..._recomputed`, `ph_px_sd_G`, `ph_px_sd_S`, `ph_px_cov_GS` in `flim_evidence_per_channel.csv`) are kept in a cache while the fitted response of the instrument is the same. When LAS X had made the phasor maps in the `.lif` again, with another filter for example, the values of the earlier maps stayed. No lifetime, flag or figure uses these values.
+- Corrected: the cache holds the SHA-256 of the `.lif` that was analysed, and the maps are read again when it is another one.
+- Up to 1.4.2: run `python -m lmproc.qc flim-flags all` with `--recompute-pixel-spread` after such work in LAS X.
 
 ## Closed in this release
 

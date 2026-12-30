@@ -239,6 +239,33 @@ class TestCachesOfAnEarlierAnalyse(unittest.TestCase):
     def assertCalibratedWith(self, phase, r):
         self.assertAlmostEqual(np.arctan2(r.ph_px_S_recomputed, r.ph_px_G_recomputed), np.arctan2(0.3, 0.5) - phase, places=6)
 
+    def test_phasor_maps_that_las_x_made_again(self):
+        """Known issue 119: with the same decay the IRF is the same, and the spread of the earlier maps stayed without a word."""
+        lif = os.path.join(self.d, "source.lif")
+        with open(self.base + "__flim_summary.json", encoding="utf-8") as fh:
+            summary = dict(json.load(fh), lif_path=lif)
+        with open(self.base + "__flim_summary.json", "w", encoding="utf-8") as fh:
+            json.dump(summary, fh)
+
+        def analysed(sha):
+            with open(self.base + "__analysis.json", "w", encoding="utf-8") as fh:
+                json.dump(dict(inputs=dict(source_sha256={lif: sha})), fh)
+        self.assertEqual(self.evidence()[0][1], True)                          # the maps are read for the first time
+        cache = os.path.join(self.out, "_cache_perpixel_phasor_spread.csv")
+        analysed("a" * 64)                                                    # the cache does not say which .lif it was
+        self.assertFalse(self.evidence()[0][1])                               # the .lif is not there: the spread stays
+        with open(lif, "wb"):
+            pass
+        again, row, text = self.evidence()
+        self.assertTrue(again[1])
+        self.assertIn("can be that of earlier phasor maps", text)
+        self.assertNotIn("ph_px_source_sha256", row.index)                    # the tables have no new column
+        self.assertEqual(set(pd.read_csv(cache, comment="#").px_source_sha256), {"a" * 64})
+        self.assertFalse(self.evidence()[0][1])                               # nothing changed
+        analysed("b" * 64)
+        self.assertTrue(self.evidence()[0][1])
+        self.assertFalse(self.evidence()[0][1])
+
     def test_an_acquisition_with_several_flim_images_is_named(self):
         """Known issue 291: `analyse` names their files <image>__<FLIM image>__flim_*. The step read none of them, and the acquisition
         looked like one without a fit. One called img_F-01__x beside it is an acquisition of its own."""

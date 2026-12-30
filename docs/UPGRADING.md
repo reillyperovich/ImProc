@@ -59,6 +59,7 @@ converted again.
 | 237 | LmProc `analyse`, `qa_full_run` | [Files that are gone are named by the check after a run](#237-files-that-are-gone-are-named-by-the-check-after-a-run) | 0 → 1 for `qa_full_run` when a file is gone, or a source file was cut short |  | `files_beside` in `<base>__analysis.json`; new keys in `qa_summary.json` |
 | 238 | LmProc `catalog` | [File names that are not UTF-8 text](#238-file-names-that-are-not-utf-8-text) | stays 1, but the other images are converted |  | rows in `access_denied.csv` and `excluded_paths.csv` |
 | 241 | LmProc `analyse` | [A new PTU export is noticed](#241-a-new-ptu-export-is-noticed) | unchanged |  | new lifetimes for an image whose export changed; `ptu_export` in `<base>__flim_summary.json` |
+| 239 | `lmproc.qc flim-flags` | [The spread of the phasor follows the maps of LAS X](#239-the-spread-of-the-phasor-follows-the-maps-of-las-x) | unchanged |  | `ph_px_...` columns where LAS X made the maps again |
 
 ### 58. Python 3.12
 
@@ -436,6 +437,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `the PTU export <name> was replaced after its lifetimes were fitted ...: analysed again` in `run.log`. The first run after the update sees no change for the images that an earlier version analysed.
 
 **What to do.** When an export was changed before the update, run `--steps analyse --force` with `--match` for its image.
+
+### 239. The spread of the phasor follows the maps of LAS X
+
+**What changed.** `flim-flags` reads the phasor maps of an acquisition again when its `.lif` is another file than the one the cached spread was read from (known issue 119).
+
+**What you see.** At the first run after the update: `the per-pixel spread of N acquisition(s) can be that of earlier phasor maps ...: they are read again`, once, because the cache of an earlier version does not say which file it was. When the `.lif` is not there, the cached values stay.
+
+**What to do.** Nothing. Run `analyse` first after work in LAS X, as before.
 
 # From 1.4.1 to 1.4.2
 

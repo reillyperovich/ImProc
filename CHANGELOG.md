@@ -132,6 +132,7 @@ to 64, and from 170.
 - **LmProc `qa_full_run` and `analyse` did not notice that a table beside a figure, the saved metadata, a combined PDF or a source file was gone, empty or cut short** (known issue 333, UPGRADING entry 237).
 - **LmProc `catalog`: one file name that is not UTF-8 text ended the whole step** (known issue 356, UPGRADING entry 238). The file is named, and the others are converted.
 - **LmProc `analyse`: a PTU export that came or was replaced after the analysis was not noticed** (known issue 357, UPGRADING entry 241).
+- **`lmproc.qc flim-flags`: the spread of the phasor could be that of earlier maps in the `.lif`** (known issue 119, UPGRADING entry 239).
 
 ## 1.4.2 - unreleased
 
