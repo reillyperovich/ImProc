@@ -2,7 +2,7 @@
 # Copyright 2026 Reilly J. Perovich
 """The times of the planes (OME: Plane.DeltaT) of Olympus .oir images, and the time between two time points (OME: Pixels.TimeIncrement) of Olympus
 .oif and .oib and of Zeiss .lsm images, put right with the times that the microscope wrote. And the exposure times (OME: Plane.ExposureTime) of
-Zeiss .czi images, and times of their planes that are no times.
+Zeiss .czi and Nikon .nd2 images, and times of the planes of a .czi that are no times.
 
 Bio-Formats (8.0.0) gives another number than the time that passed:
   - a time series of an .oir gets the time that one scan needs as the time between two time points, also when the microscope waited in between
@@ -43,15 +43,22 @@ times can come from two clocks or two time zones, and those between the planes a
 phases (axis H): Bio-Formats gives them as time points, and they can have one time.
 The time between two time points (TimeIncrement) comes from another place in the file and stays.
 
+Exposure times of an .nd2: Bio-Formats (8.0.0 and 9.0.0) collects the numbers that it finds in the settings and gives them to the channels in turn. When a laser
+scanner recorded several channels in one scan, the first channel gets the time that was set, the second one the time that the scan took, and the others get
+that, too, or none (6 s, 5.8 s, none for three channels of one scan of 5.8 s). The file records the setting of each channel (PicturePlanes, SampleIndex): the exposure in the text of this setting when
+a camera wrote one, else its ExposureTime. That is taken here. When the setting states neither, the value of Bio-Formats stays, but not when it differs between channels of
+one setting.
+
 Usage:   changes = correct_times(src)        src: lmproc.bf.Source; corrects src.meta. {series: {OME field: what was changed}}
          times = czi_exposures(path)         [the exposure time of each channel in seconds, or None] that a .czi records. ValueError as below
+         times = nd2_exposures(path)         [(number of the setting, exposure time in seconds or None)] of each channel of an .nd2. ValueError as below
          times = oir_times(files, n)         the times of the n time points of an .oir and its further files, in seconds. ValueError: they are not
                                              known; the text says why
          no_czi_times(times, path)           why the times {(z, c, t): seconds} of the planes of this .czi are no times; "" when they can be
          another_interval(xml, n)            whether an OME-XML text gives another time between its time points than its planes
          other_times(ome_tiff, src, s)       [(OME field, plane, time in src, time in the file, outcome)] for DeltaT and ExposureTime: the first
                                              plane in an OME-TIFF of series s that has another time than in src (a FAIL for DeltaT of an .oir and
-                                             ExposureTime of a .czi, whose times are proved, and for DeltaT of a .czi that is no time (no_czi_times)
+                                             ExposureTime of a .czi or of a corrected .nd2, whose times are proved, and for DeltaT of a .czi that is no time (no_czi_times)
                                              and that src has not; else "not compared", with both values, also for a time that was taken
                                              out of src), and the
                                              number of planes for which the file, unlike src, states none (OME does not ask for them); [] when
@@ -84,6 +91,8 @@ def correct_times(src) -> dict:
         return correct_oir(src)
     if str(src.path).lower().endswith(".czi"):
         return correct_czi(src)
+    if str(src.path).lower().endswith(".nd2"):
+        return correct_nd2(src)
     from java.lang import Double
     from ome.units import UNITS
     from ome.units.quantity import Time
@@ -238,6 +247,8 @@ def other_times(ome_tiff: str, src, s: int) -> list:
     """See the head of this module."""
     import tifffile
     judged = {".oir": "DeltaT", ".czi": "ExposureTime"}.get(os.path.splitext(str(src.path))[1].lower())
+    if str(src.path).lower().endswith(".nd2") and s in src.times_corrected:           # the file proves the ones that were corrected
+        judged = "ExposureTime"
     try:
         with tifffile.TiffFile(ome_tiff) as tf:
             xml = tf.ome_metadata or "<OME/>"
@@ -390,6 +401,80 @@ def correct_czi(src) -> dict:
                 f"{before}: {no}" if now is None else f"{before} -> {shown([now])}: the exposure time that the file records for this channel")
         if changes:
             out.setdefault(s, {}).update(changes)
+    src.reader.setSeries(0)
+    return out
+
+
+def nd2_exposures(path: str) -> list:
+    """See the head of this module."""
+    import nd2
+
+    def rows(v):
+        return list(v.values()) if isinstance(v, dict) else list(v or [])
+    try:
+        with nd2.ND2File(path) as f:
+            facts = f.unstructured_metadata()
+        planes = next(facts[k] for k in facts if k.startswith("ImageMetadataSeq"))["SLxPictureMetadata"]["PicturePlanes"]
+        settings, out = rows(planes.get("SampleSetting")), []
+        for plane in rows(planes.get("PlaneNew") or planes.get("Plane")):
+            k = int(plane.get("SampleIndex") or 0)
+            text = re.findall(r"^\s*Exposure:\s*(.*?)\s*$", str(settings[k].get("SpecSettings") or ""), re.M)
+            if text:                                                    # a camera: the time that was set; ExposureTime can be that of another channel
+                m = re.fullmatch(r"([\d.]+)\s*(s|ms|[\u00b5\u03bcu]s)", text[0]) if len(set(text)) == 1 else None
+                time = round(float(m[1]) * {"s": 1.0, "ms": 1e-3}.get(m[2], 1e-6), 12) if m else None
+            else:
+                time = float(settings[k].get("ExposureTime") or 0) / 1e3
+            out.append((k, time if time and 0 < time < float("inf") else None))
+        return out
+    except Exception as e:                                              # an old .nd2, a TIFF file with this name, a damaged one
+        raise ValueError(f"the settings of the channels cannot be read ({type(e).__name__})") from e
+
+
+def nd2_right(given: dict, recorded: list) -> dict:
+    """{channel: (exposure time in seconds or None, why)} for the channels whose time has to change. given: {channel: the time of Bio-Formats or None}."""
+    out = {}
+    if len(recorded) != len(given):
+        return out
+    for c, (setting, now) in enumerate(recorded):
+        others = {given[k] for k, (n, _) in enumerate(recorded) if n == setting}
+        if now is not None:
+            if given[c] is None and others == {None} or given[c] is not None and math.isclose(given[c], now, rel_tol=1e-4):
+                continue                                                # none was given to any of them: it stays so
+            out[c] = now, "the exposure time in the setting of this channel"
+        elif len(others) > 1 and given[c] is not None:
+            out[c] = None, "the channel was recorded in one scan with others, which got another time or none"
+    return out
+
+
+def correct_nd2(src) -> dict:
+    """correct_times for an .nd2: the exposure times."""
+    from java.lang import Double
+    from ome.units import UNITS
+    from ome.units.quantity import Time
+    out, m, recorded = {}, src.meta, None
+    for s in range(src.series_count):
+        src.reader.setSeries(s)
+        given = [seconds(m.getPlaneExposureTime(s, p)) for p in range(int(m.getPlaneCount(s)))]
+        if not any(v is not None for v in given):
+            continue
+        if recorded is None:
+            try:
+                recorded = nd2_exposures(str(src.path))
+            except ValueError:
+                recorded = []
+        channel = [int(src.reader.getZCTCoords(p)[1]) for p in range(len(given))]
+        first = {c: next(v for v, k in zip(given, channel) if k == c) for c in sorted(set(channel))}
+        changes = {}
+        for c, (now, why) in nd2_right(first, recorded).items():
+            was = {v for v, k in zip(given, channel) if k == c}
+            if len(was) > 1:                                            # times that change during the recording: not known here
+                continue
+            for p, k in enumerate(channel):
+                if k == c:
+                    m.setPlaneExposureTime(None if now is None else Time(Double(now), UNITS.SECOND), s, p)
+            changes[f"Plane.ExposureTime[C{c}]({'removed' if now is None else 'corrected'})"] = f"{shown([*was])}" + (f": {why}" if now is None else f" -> {shown([now])}: {why}")
+        if changes:
+            out[s] = changes
     src.reader.setSeries(0)
     return out
 

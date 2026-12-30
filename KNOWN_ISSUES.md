@@ -1415,6 +1415,18 @@ Also in 1.4.0 and earlier.
 - Not changed: which files the bands are read from. These are `.vsi`, and `.lif` files in which each channel names its detector. Read other bands in the program of the vendor.
 - No band and no wavelength that was given is concerned.
 
+#### 451. LmProc `convert`: exposure times of `.nd2` images at another channel, or none
+
+Also in 1.4.0 and earlier.
+
+- When a laser scanner recorded several channels in one scan, Bio-Formats (8.0.0 and 9.0.0) gives the first channel the time that was set, the second one the time that the scan took, and the others this time or none: 6 s, 5.795 s and none for three channels that all have 5.795 s. LmProc wrote these into the OME-TIFF (`Plane.ExposureTime`) and into `exposure_s` of `spectral_windows.csv`.
+- With one channel, the time that was set stood there in place of the time that the scan took (1 s for 1.046 s).
+- 6 of 54 images of public `.nd2` files have such a value. In the others, mostly from cameras, the times are right.
+- Corrected: the time is the one that the file records in the setting of the channel. The record names each change under `enriched`. `convert` names the images of an earlier version, and `lmproc verify` fails for them.
+- When the setting states no time, the value of Bio-Formats stays; it is left out when it differs between the channels of one scan.
+- Pixels, pixel sizes and pictures are not concerned. A comparison of channels by `emission_profile` can be: it looks at the exposure times.
+- Up to 1.4.2: read the exposure times in the program of the vendor.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

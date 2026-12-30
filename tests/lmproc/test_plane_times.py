@@ -572,5 +572,67 @@ class Czi(Conversions):
         self.assertIn("in 1 .czi image(s) of an earlier version", self.run_all("ExposureTime")[2])
 
 
+class Nd2(unittest.TestCase):
+    """The exposure times of an .nd2 (known issue 451). No program here writes an .nd2, so the metadata that nd2 gives are made up, in the form of public files."""
+    CAMERA = "\r\nBinning: 1x1\r\nExposure: {}\r\nReadout Mode: Global"
+
+    def recorded(self, index, *settings):
+        """nd2_exposures of a file whose channels have these numbers of settings; settings: (text, ExposureTime in ms)"""
+        planes = dict(Plane={f"a{k}": dict(SampleIndex=i) for k, i in enumerate(index)},
+                      SampleSetting={f"a{k}": dict(SpecSettings=text, ExposureTime=ms) for k, (text, ms) in enumerate(settings)})
+        file = mock.MagicMock()
+        file.__enter__.return_value.unstructured_metadata.return_value = {"other": 1, "ImageMetadataSeqLV|0": dict(SLxPictureMetadata=dict(PicturePlanes=planes))}
+        with mock.patch("nd2.ND2File", return_value=file):
+            return plane_times.nd2_exposures("a.nd2")
+
+    def test_what_the_file_records(self):
+        scan = "{Scan Speed}: 0.5\r\n"
+        self.assertEqual(self.recorded([0, 0, 0], (scan, 5795.5)), [(0, 5.7955)] * 3)
+        self.assertEqual(self.recorded([0, 0], (scan, -1.0)), [(0, None)] * 2)
+        # a camera: the ExposureTime of the first setting was that of the last channel in a public file
+        self.assertEqual(self.recorded([0, 1, 2], (self.CAMERA.format("200 ms"), 40.0), (self.CAMERA.format("1.5 s"), 1500.0), (self.CAMERA.format("50 \u00b5s"), 40.0)),
+                         [(0, 0.2), (1, 1.5), (2, 5e-5)])
+        self.assertEqual(self.recorded([0], (self.CAMERA.format("Multi"), 40.0)), [(0, None)])
+        with self.assertRaisesRegex(ValueError, "cannot be read"):
+            self.recorded([1], (scan, 5.0))                             # a setting that is not there
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "a.nd2")
+            open(path, "wb").write(b"no nd2")
+            self.assertRaisesRegex(ValueError, "cannot be read", plane_times.nd2_exposures, path)
+
+    def test_the_channels_that_change(self):
+        def right(given, recorded):
+            return {c: v for c, (v, _) in plane_times.nd2_right(dict(enumerate(given)), recorded).items()}
+        self.assertEqual(right([6.0, 5.8, None], [(0, 5.8)] * 3), {0: 5.8, 2: 5.8})
+        self.assertEqual(right([0.2, 0.1], [(0, 0.2), (1, 0.1)]), {})
+        self.assertEqual(right([0.2, 0.1], [(0, 0.1), (1, 0.2)]), {0: 0.1, 1: 0.2})
+        self.assertEqual(right([6.0, 5.8, None], [(0, None)] * 3), {0: None, 1: None})        # one scan, and not known which is right
+        self.assertEqual(right([0.07], [(0, None)]), {})
+        self.assertEqual(right([None, None], [(0, 5.8)] * 2), {})
+        self.assertEqual(right([6.0, 5.8], [(0, 5.8)] * 3), {})                                # the image has other channels than the file
+
+    def test_the_times_in_the_metadata(self):
+        bf.start_jvm("2g")
+        from java.lang import Double
+        from ome.units import UNITS
+        from ome.units.quantity import Time
+        place = [(z, c, 0) for z in range(2) for c in range(3)]
+        times = {p: Time(Double(v), UNITS.SECOND) if v else None for p, v in enumerate([6.0, 5.8, None] * 2)}
+
+        class Meta:
+            def getPlaneCount(self, s): return len(place)
+            def getPlaneExposureTime(self, s, p): return times[p]
+            def setPlaneExposureTime(self, v, s, p): times[p] = v
+        src = mock.Mock(path="a.nd2", series_count=1, meta=Meta())
+        src.reader.getZCTCoords = lambda p: place[p]
+        with mock.patch.object(plane_times, "nd2_exposures", return_value=[(0, 5.8)] * 3):
+            changes = plane_times.correct_times(src)
+        self.assertEqual([seconds(times[p]) for p in range(6)], [5.8] * 6)
+        self.assertEqual(changes, {0: {"Plane.ExposureTime[C0](corrected)": "6 s -> 5.8 s: the exposure time in the setting of this channel",
+                                       "Plane.ExposureTime[C2](corrected)": "none s -> 5.8 s: the exposure time in the setting of this channel"}})
+        with mock.patch.object(plane_times, "nd2_exposures", side_effect=ValueError):
+            self.assertEqual(plane_times.correct_times(src), {})
+
+
 if __name__ == "__main__":
     unittest.main()

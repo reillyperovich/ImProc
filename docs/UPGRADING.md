@@ -540,6 +540,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 311 | LmProc `convert`, `verify` | [TIFF files with the ending `.nd2` are compared by a second decoder](#311-tiff-files-with-the-ending-nd2-are-compared-by-a-second-decoder) | 1 when the second decoder finds other pixels |  | `identical` in place of `not compared` for such files |
 | 312 | LmProc | [Texts in the figures of `analyse` no longer cover each other](#312-texts-in-the-figures-of-analyse-no-longer-cover-each-other) |  |  | figures `intensity`, `spectral_windows`, `z_profile`, `t_profile` and `emission_profile` |
 | 313 | LmProc `analyse` | [Bands and laser lines that were not read are no longer called absent](#313-bands-and-laser-lines-that-were-not-read-are-no-longer-called-absent) |  |  | other texts in `spectral_windows`, `emission_profile` and `spectral_missing.csv` |
+| 314 | LmProc `convert`, `verify` | [Exposure times of `.nd2` images are those of the file](#314-exposure-times-of-nd2-images-are-those-of-the-file) | `verify`: 1 for an image of an earlier version with a wrong exposure time |  | other `Plane.ExposureTime` and `exposure_s` for `.nd2` images of laser scanners |
 
 ### 58. Python 3.12
 
@@ -1107,6 +1108,14 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** Other sentences in new figures and in new rows of the table. All values are the same.
 
 **What to do.** If you took a band for not recorded because of an earlier figure, look at the file in the program of the vendor. A script that looks for the old sentences needs the new ones. Figures of an earlier version stay until their image is analysed again; `--steps analyse --force` draws them new.
+
+### 314. Exposure times of `.nd2` images are those of the file
+
+**What changed.** The exposure time of a channel is taken from the setting that the file records for it (known issue 451).
+
+**What you see.** `convert` names the `.nd2` images of an earlier version that have other times in a `WARNING`. They are not converted again by themselves.
+
+**What to do.** When you use exposure times of `.nd2` images, run `--steps catalog,convert --match "[.]nd2$" --force`, and then the other steps. The pixels do not change.
 
 # From 1.4.1 to 1.4.2
 

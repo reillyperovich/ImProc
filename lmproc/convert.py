@@ -993,7 +993,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         filled.update(src.czi_pixel_sizes.changes.get(s, {}))
     if getattr(src, "pixel_size_corrections", None):         # an .ims or .nd2 (lmproc/pixel_size_corrections.py)
         filled.update(src.pixel_size_corrections.get(s, {}))
-    filled.update((getattr(src, "times_corrected", None) or {}).get(s, {}))          # an .oif, .oib, .oir, .lsm or .czi (lmproc/plane_times.py)
+    filled.update((getattr(src, "times_corrected", None) or {}).get(s, {}))          # an .oif, .oib, .oir, .lsm, .czi or .nd2 (lmproc/plane_times.py)
     # check of the pixel size against the vendor metadata (lmproc/verify.py, check_pixel_size): the Bio-Formats value
     # against the value the catalogue read from the vendor metadata. On a mismatch, convert.on_pixel_size_mismatch
     # decides: refuse (default; the result is not verified), ome (the Bio-Formats value stays) or vendor (the vendor
@@ -2119,25 +2119,31 @@ def another_interval_in(tif: str, info: dict) -> bool:
 def other_times_in_file(row: dict) -> bool:
     """True for a converted series that has other times than its source file states, or times that the file does not prove, because an earlier version
     wrote those of Bio-Formats: a time series of an .oir without the pauses between two scans (KNOWN_ISSUES 105), or a .czi with wrong exposure times
-    (KNOWN_ISSUES 93, 104). False when the source file is not there: nothing can be compared then. Or an .oif or .oib with another time between
+    (KNOWN_ISSUES 93, 104), or an .nd2 with an exposure time at another channel (KNOWN_ISSUES 451). False when the source file is not there: nothing can be compared then. Or an .oif or .oib with another time between
     its time points than the times of its own planes give (KNOWN_ISSUES 152); no source file is needed for that."""
     import struct
     import tifffile
-    from .plane_times import czi_exposures, oir_times, same, times_in
+    from .plane_times import czi_exposures, nd2_exposures, nd2_right, oir_times, same, times_in
     status, rec = recorded_conversion(row)
     if str(row["path"]).lower().endswith((".oif", ".oib")):
         return status == "ok" and another_interval_in(row["out_tif"], rec if rec.get("series_info") else row)
-    czi = str(row["path"]).lower().endswith(".czi")
-    files = [row["path"]] if czi else list(recorded_sources(row)) or [row["path"]]
+    czi, nikon = (str(row["path"]).lower().endswith(e) for e in (".czi", ".nd2"))
+    files = [row["path"]] if czi or nikon else list(recorded_sources(row)) or [row["path"]]
     n = int((rec.get("series_info") or row).get("size_t") or 0)
-    if (status != "ok" or not (czi or n > 1) or any(k.startswith(("Plane.DeltaT", "Plane.ExposureTime")) for k in rec.get("enriched") or {})
+    if (status != "ok" or not (czi or nikon or n > 1) or any(k.startswith(("Plane.DeltaT", "Plane.ExposureTime")) for k in rec.get("enriched") or {})
             or not all(map(os.path.exists, files))):
         return False
     try:
         with tifffile.TiffFile(lp(row["out_tif"])) as tf:
-            times = times_in(tf.ome_metadata or "<OME/>", "ExposureTime" if czi else "DeltaT")
+            times = times_in(tf.ome_metadata or "<OME/>", "ExposureTime" if czi or nikon else "DeltaT")
         if not times:
             return False
+        if nikon:
+            try:
+                recorded = nd2_exposures(row["path"])
+            except ValueError:
+                return False
+            return bool(nd2_right({c: times.get((0, c, 0)) for c in range(int((rec.get("series_info") or row).get("size_c") or 0))}, recorded))
         try:
             right = czi_exposures(row["path"]) if czi else oir_times(files, n)
         except (TypeError, ValueError, struct.error):                               # the file does not prove its times
