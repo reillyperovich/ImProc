@@ -644,7 +644,7 @@ def apply_calibration_policy(values: dict, policy: str) -> str | None:
             + (f" (but {split_basis(values)[1]})" if split_basis(values)[1] else ""))
 
 
-def apply_drawn_scale(values: dict, scale: tuple[int, str] | None, policy: str) -> str | None:
+def apply_drawn_scale(values: dict, scale: tuple[int, str, float] | None, policy: str) -> str | None:
     """Compare the size that is passed on with the scale that the microscope drew into the picture (emproc.sem.drawn_scale; since 1.5).
     Changes `values`; returns the message of a refusal, else None. A contradiction refuses the size: up to 1.4.1 such a picture had the status ok
     and a wrong bar. With the policy pixel_size the size stays, with a warning. An agreement changes nothing: it is told in unchecked_text."""
@@ -652,10 +652,10 @@ def apply_drawn_scale(values: dict, scale: tuple[int, str] | None, policy: str) 
     size = px or values.get("pixel_size_header_nm")
     if scale is None or not size:
         return None
-    pixels, kind = scale
-    length, _near, _off, agrees = drawn_scale.check(pixels, size)
+    pixels, kind, allowed = scale
+    length, _near, _off, agrees = drawn_scale.check(pixels, size, allowed)
     values.update(drawn_scale_px=pixels, drawn_scale_um=length, drawn_scale_check="agrees" if agrees else "contradicts",
-                  scale_text=drawn_scale.text(pixels, kind, size))
+                  scale_text=drawn_scale.text(pixels, kind, size, allowed))
     if agrees or not px:
         return None
     values["calibration_check"] = "scale_mismatch"

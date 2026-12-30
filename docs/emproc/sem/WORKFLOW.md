@@ -160,8 +160,8 @@ every row: `pixel_size_header_nm` (the header key, scaled as above for `ap_pixel
 `pixel_size_field_width_nm` (field width, or the second value in its place, / columns). The label of the data
 bar is not read: that needs text recognition, which is not a dependency (TODO).
 
-**The scale in a Hitachi picture** (since 1.5, `emproc/sem/drawn_scale.py`). Its pixels times the pixel size must be near 1, 2, 3, 4 or 5 times a
-power of ten (within 1 %, or 4 pixels if that is more). If not, `calibration_check` reads `scale_mismatch`, and the size is refused
+**The scale in the picture** (since 1.5, `emproc/sem/drawn_scale.py`; Hitachi, and Zeiss pictures with an information bar). Its pixels times the pixel size must be near 1, 2, 3, 4 or 5 times a
+power of ten (within 1 %, or 4 pixels if that is more; Zeiss: 1.5 pixels for each 1,024 columns). If not, `calibration_check` reads `scale_mismatch`, and the size is refused
 (`refused_drawn_scale`, exit code 1) unless `pixel_size` was chosen for the file. **It can contradict, not confirm:** a wrong factor of 2, 2.5, 5 or 10 passes, so
 `drawn_scale_check = agrees` never turns `not_checked` into `ok`.
 

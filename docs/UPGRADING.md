@@ -43,6 +43,7 @@ The numbers of the entries never change.
 | 256 | vEmProc `truez` | [clipped slices are named](#256-vemproc-truez-slices-with-clipped-pixels-are-named) | | | column `fraction_at_254_255`; a `WARNING` |
 | 257 | SEmProc `analyse` | [clipping at other values than 0 and 255](#257-semproc-analyse-clipping-at-other-values-than-0-and-255) | | | six columns more in `image_quality.csv`; another `noise_sigma` for pictures clipped at another value |
 | 258 | vEmProc `traced` | [calls that nothing could test are named](#258-vemproc-traced-calls-that-nothing-could-test-are-named) | | | a `WARNING` |
+| 259 | SEmProc `catalog` | [The scale in a Zeiss picture can contradict the pixel size](#259-semproc-the-scale-in-a-zeiss-picture-can-contradict-the-pixel-size) | 0 → 1 for a picture whose scale contradicts its header | | no scale bar for such a picture; `drawn_scale_*` columns filled for Zeiss pictures |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -94,7 +95,7 @@ With `catalog.on_calibration_mismatch: field_width`, a field of view that gives 
 
 **What changed.** Most Hitachi microscopes draw a scale into the picture: eleven strokes, or a black bar (TM3000). Its length is 1, 2, 3, 4 or 5 times a power of ten. `catalog` measures its pixels and multiplies them with the pixel size. When the product is more than 1 % (or 4 pixels, if that is more) away from every such length, the pixel size of the text file does not belong to this picture, and it is refused: no pixel size, no scale bar, exit code 1 (known issue 313). Of 227 public pictures, 219 have a scale that is found; 218 agree within 0.55 %, and one is 2.2 % off, which its label confirms.
 
-**What this check does not show.** An agreement is no proof. A factor between two such lengths (2, 2.5, 5, 10 and others) is not seen, and the label is not read. So an agreement never makes a size `ok`: a size that nothing else confirms stays `not_checked`, and its warning only adds what was seen. Pictures without such a scale, those of the S-3600N, and all Zeiss pictures are not measured.
+**What this check does not show.** An agreement is no proof. A factor between two such lengths (2, 2.5, 5, 10 and others) is not seen, and the label is not read. So an agreement never makes a size `ok`: a size that nothing else confirms stays `not_checked`, and its warning only adds what was seen. Pictures without such a scale, and those of the S-3600N, are not measured. Zeiss pictures: entry 259.
 
 **What you see.** The new last columns `drawn_scale_px`, `drawn_scale_um` and `drawn_scale_check` (`agrees`, `contradicts` or empty) in `micrographs.csv`; `calibration_check` = `scale_mismatch` and `calibration_decision` = `refused_drawn_scale` for a refused picture. Pixel sizes and scale bars of the others do not change.
 
@@ -233,6 +234,20 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 **What you see.** The tables and exit codes are the same as before.
 
 **What to do.** Use such calls only for objects that you know to be traced on slices along z.
+
+### 259. SEmProc: the scale in a Zeiss picture can contradict the pixel size
+**What changed.** SmartSEM draws a line with a stroke at each end into the information bar. `catalog` measures it and compares it as in entry
+195: its length must be near 1, 2, 3, 4 or 5 times a power of ten (within 1.5 pixels for each 1,024 columns, at least 1.5). Up to 1.4.1 only
+the header was compared with itself, so a picture that was cut and enlarged back to its first raster got `ok` and a wrong scale bar.
+
+**What you see.** `drawn_scale_px`, `drawn_scale_um` and `drawn_scale_check` for Zeiss pictures. A contradiction gives `scale_mismatch`,
+`refused_drawn_scale`, no pixel size and exit code 1. A picture that was already refused, because its header and its columns disagree
+(`refused_mismatch`), stays refused; a warning says whether the scale in the picture speaks for the pixel size of the header. In 298 public
+Zeiss pictures (258 with an information bar that was found) the line was found in 253, and all 253 agree; no pixel size changed. Of 250 copies that
+were enlarged on purpose, 210 were refused, 11 passed because the new length was near another round length, and in 29 the line was not found.
+
+**What to do.** Look at a refused picture and take the one that the microscope saved. If you know that the pixel size is right, choose it for
+that file (`catalog.on_calibration_mismatch_of`). An agreement is no proof: see entry 195. A picture without an information bar is not measured.
 
 # From 1.4.2 to the version after it
 

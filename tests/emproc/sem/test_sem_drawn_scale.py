@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
 """
-tests/emproc/sem/test_sem_drawn_scale.py -- the scale that a Hitachi microscope drew into the picture as a check of the pixel size.
+tests/emproc/sem/test_sem_drawn_scale.py -- the scale that the microscope drew into the picture as a check of the pixel size.
 
 Purpose
     Up to 1.4.1 a picture that was enlarged back to its first raster, or replaced by another one, kept the status ok and got a wrong scale bar
-    (known issue 313): text file and frame agree, and only the picture shows it. The tests ask that
+    (known issue 313): text file and frame agree, and only the picture shows it. The same holds for the header of a Zeiss picture (known issue 380). The tests ask that
       * both kinds of scale (eleven strokes; the black bar of the TM3000) are measured to the pixel;
       * a right picture reads as before, a wrong one is refused with exit code 1, and never "ok";
       * an agreement does not turn "not_checked" into "ok";
+      * the line in the information bar of SmartSEM is measured whatever its thickness and colour, and only when it is the only one;
       * the choice for single files (catalog.on_calibration_mismatch_of) holds for these only, and a pattern without a file is named.
 How to run
     python -m unittest tests.emproc.sem.test_sem_drawn_scale        (synthetic files only)
@@ -59,6 +60,21 @@ def tm3000(length_nm=10000.0, size_nm=21.35):
     return frame, n
 
 
+def smartsem(length_nm=500.0, thick=1, ends=0, ink=0, rows=768, cols=1024, first=690, size_nm=12.5, bars=1):
+    """A SmartSEM-like picture whose information bar holds the line with a stroke at each end; ends: rows by which the strokes are rounded."""
+    frame = synth.add_smartsem_zone(synth.content(rows=rows, cols=cols, seed=3), first, 60, below=rows - first - 60)
+    frame[first + 5:first + 55, cols // 2 - 20:] = 243                 # no text here
+    n = round(length_nm / size_nm)
+    for k in range(bars):
+        x, y = cols // 2 + 20 + 200 * k, first + 30
+        frame[y:y + thick, x:x + n + thick] = ink
+        for at in (x, x + n):
+            frame[y - 9:y + thick + 9, at:at + thick] = ink
+            if ends:
+                frame[[*range(y - 9, y - 9 + ends), *range(y + thick + 9 - ends, y + thick + 9)], at] = 243
+    return frame, n
+
+
 class Measure(unittest.TestCase):
     def test_strokes_and_block_to_the_pixel(self):
         for make, kind in ((strokes, "strokes"), (tm3000, "block")):
@@ -67,6 +83,25 @@ class Measure(unittest.TestCase):
                 got = drawn_scale.measure(frame, databar.detect(frame))
                 self.assertEqual(got[1], kind)
                 self.assertLessEqual(abs(got[0] - n), 1)
+
+    def test_the_line_of_smartsem(self):
+        for kw in ({}, {"thick": 2}, {"thick": 4, "ends": 1}, {"ink": 120}, {"length_nm": 3000.0}, {"thick": 3, "ends": 1, "ink": 90}):
+            with self.subTest(**kw):
+                frame, n = smartsem(**kw)
+                for view in (frame, 255 - frame, frame.astype(np.uint16) * 257):
+                    bar = {"present": True, "first_row": 690}
+                    pixels, kind, allowed = drawn_scale.measure(view, bar, "zeiss")
+                    self.assertEqual((pixels, kind, allowed), (n, "line", 1.5))
+                self.assertIsNone(drawn_scale.measure(frame, {"present": False, "first_row": None}, "zeiss"))
+
+    def test_two_lines_or_none_are_not_measured(self):
+        bar = {"present": True, "first_row": 690}
+        for bars in (0, 2):
+            self.assertIsNone(drawn_scale.measure(smartsem(bars=bars)[0], bar, "zeiss"))
+        flat = np.full((768, 1024), 243, np.uint8)
+        self.assertIsNone(drawn_scale.measure(flat, bar, "zeiss"))
+        flat[700:740, 600:640] = 0                                      # a block is no line with strokes
+        self.assertIsNone(drawn_scale.measure(flat, bar, "zeiss"))
 
     def test_nothing_where_nothing_was_drawn(self):
         for frame in (synth.content(rows=960, cols=1280), np.zeros((960, 1280), np.uint8), np.full((40, 30), 7, np.uint8)):
@@ -118,6 +153,39 @@ class Runs(Case):
         self.assertIn("It should be a round length", errors[0]["message"])
         methods = (self.work / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
         self.assertIn("the scale that the microscope had drawn into the picture contradicted the pixel size", methods)
+
+    # ---------------------------------------------------------------- Zeiss (known issue 380)
+    HEADER = {"DP_IMAGE_STORE": "1024 * 768", "AP_WIDTH": "12.80 \u00b5m", "AP_HEIGHT": "9.600 \u00b5m", "AP_PIXEL_SIZE": "12.50 nm"}
+
+    def zeiss(self, name, frame, **values):
+        tag = synth.czsem_bytes({**self.HEADER, **values}, unnamed=("0", "0", "0", "1.250000e-08", "1.000000e+02"))
+        synth.write_zeiss(self.src / name, frame, tag=tag)
+
+    def test_an_enlarged_zeiss_picture_is_refused(self):
+        frame, n = smartsem(thick=2)
+        for order in (Image.NEAREST, Image.BICUBIC):
+            with self.subTest(order):
+                self.zeiss("right.tif", frame)
+                self.zeiss("enlarged.tif", np.asarray(Image.fromarray(frame[154:, 205:]).resize((1024, 768), order)))
+                code, text = self.steps()
+                self.assertEqual(code, 1, text)
+                good, bad = self.rows()["right.tif"], self.rows()["enlarged.tif"]
+                self.assertEqual((good["calibration_check"], good["calibration_decision"], good["drawn_scale_check"], good["drawn_scale_px"],
+                                  good["pixel_size_x_nm"], good["message"]), ("ok", "vendor", "agrees", str(n), "12.5", ""))
+                self.assertEqual((bad["calibration_check"], bad["calibration_decision"], bad["drawn_scale_check"], bad["pixel_size_x_nm"]),
+                                 ("scale_mismatch", "refused_drawn_scale", "contradicts", ""))
+                errors = [e for e in read_csv(self.work / "catalog" / "errors.csv") if e["severity"] == "error"]
+                self.assertEqual([e["id"] for e in errors], [bad["id"]])
+                self.assertIn("line in the information bar", errors[0]["message"])
+
+    def test_a_crop_stays_refused_and_the_picture_speaks_for_a_choice(self):
+        """SmartSEM's picture cut to 1000 columns: header size and field width disagree. The scale helps the person, it decides nothing."""
+        self.zeiss("crop.tif", smartsem()[0][:, 24:])
+        code, text = self.steps()
+        row = self.rows()["crop.tif"]
+        self.assertEqual((code, row["calibration_decision"], row["drawn_scale_check"], row["pixel_size_x_nm"]), (1, "refused_mismatch", "agrees", ""), text)
+        said = [e["message"] for e in read_csv(self.work / "catalog" / "errors.csv") if e["severity"] == "warning"]
+        self.assertTrue(any("speaks for the pixel size of the header" in m for m in said), said)
 
     def test_the_choice_for_single_files(self):
         self.put("a.tif", self.enlarged(), S4800)
