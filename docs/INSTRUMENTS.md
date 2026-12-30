@@ -4,7 +4,7 @@ What the readers of ImProc expect from each instrument family, its acquisition s
 The code was written and tested against files from the instrument models named below; other models of the same
 vendor software usually write the same formats, but this is not guaranteed. Per-acquisition settings (objective,
 laser power, dwell time, pixel or voxel size) always come from each file's own metadata, never from this page or
-from a default. Unconfirmed items are marked `TODO`.
+from a default. An unconfirmed item is marked `TODO`; at present there is none.
 
 ## 1. Electron microscopy
 
