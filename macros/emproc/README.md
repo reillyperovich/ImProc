@@ -81,7 +81,8 @@ step `export-compare` of the vEmProc command line (`python -m emproc.vem`).
    a temporary channel and deleted it again; not saving guarantees the session file is unchanged.
 7. It is safe to run the macro again into the same folder, so an interrupted export can be resumed: a file is left
    as it is (`SKIP_EXISTING = True`) when the manifest of the run before has the same object with the same grid,
-   voxel size, label names and number of voxels of every label, and, for an image, when the file holds the same values. Its counts are kept in the manifest. Any other file is written again. Up to 1.4.2 every existing file
+   voxel size, label names and number of voxels of every label, and, for an image, when the file holds the same values. Its counts are kept in the manifest. Any other file is written again.
+   Since 1.5 an export in parts keeps the rows of the earlier parts, and an object that could not be exported keeps its row with `ERROR` until a later run exports it. Up to 1.4.2 every existing file
    was left, also with a voxel size that was corrected in Dragonfly afterwards, and the counts of the first run were lost.
    After painting or erasing, export into a new folder: a change that keeps the number of voxels of every label, such as an object that was moved, is not seen.
 
@@ -125,7 +126,7 @@ version (an `AttributeError` or `TypeError` naming the method), and an array tha
 fix once the exact message is known.
 
 An export into a folder that holds an earlier one: a file that holds an object of this run under a former name goes to `_superseded/`
-(since 1.5), and other TIFFs with the names of the macro that are in no row of `export_manifest.csv` are named in `export_log.txt`.
+(since 1.5), and other TIFFs with the names of the macro that are in no row of `export_manifest.csv` are named in `export_log.txt`: look what they are before you use them.
 
 ### After a successful export
 
