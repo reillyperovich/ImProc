@@ -475,6 +475,13 @@ Also in all earlier releases, without a message.
 - What the user sees: `mismatch` in the column `unit_check` of `<base>__flim_lasx_mapstats.csv` for these maps. The status is `ok`. The maps, the lifetimes and their units are right. An image with one plane is not concerned, nor are the maps of the mean lifetime.
 - What to do: nothing for the map itself. Do not take this `mismatch` for a fault of the file.
 
+#### 336. LmProc `convert`: a `.lsm` that lost a few bytes in the middle is converted with shifted pixels
+
+- What happens: many `.lsm` files (10 of 16 public ones) hold 48 more bytes behind their last pixels. When up to 48 bytes are missing in the middle of an uncompressed file, all pixels still seem to be there, and those behind the gap are read from the wrong place. With 49 missing bytes the file is refused as incomplete. Also in 1.4.1.
+  This is a case of the damage in the middle of a file that no check finds ([docs/lmproc/WORKFLOW.md](docs/lmproc/WORKFLOW.md), section 3.2). It was seen only in files that were damaged on purpose; a copy that stops early loses its end, and that is found.
+- What the user sees: the status `ok` and exit code 0. The picture is shifted sideways from one line on, or has wrong grey values.
+- What to do: for a file that was copied in an unusual way, compare its size with that of the original. Planned: such a file is refused.
+
 #### 335. LmProc `render`: a colour picture with signed values can be drawn at half brightness
 
 - What happens: a colour image of a type that can hold negative numbers (`int16`), for which the file states no number of bits, with a highest value from 16,384 to 32,767, is drawn with the range 0 to 65,535. The type ends at 32,767, so the
