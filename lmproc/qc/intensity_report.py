@@ -494,7 +494,9 @@ Let E be the expected channel, x the in-mask background-subtracted value.
   recorded on both sides the ratio is formed from counts per second (identical to the raw ratio when exposures are equal). Comparison
   level of a pair: "matched" (both channels strictly matched), "exposure-normalised", or "raw, settings differ". In tiers A, B, C pairs
   at the level "raw, settings differ" are not used. A pair is not evaluable when the item's denominator mean is not positive; a reference
-  does not contribute to a pair when its ratio is not positive or its other channel is saturated.
+  does not contribute to a pair when its ratio is not positive or its other channel is saturated. When the other channel of the item itself is
+  saturated (at least 0.1 % of the pixels analysed), its ratio is an upper limit: at or below the references it counts as not met; above them the pair
+  is not evaluable, the flag is at most "candidate", and the column `notes` names the channel.
 
 **What each tier permits.**
 
@@ -643,7 +645,8 @@ Verification against lmproc, maximum absolute deviation per statistic:
    number of planes; all-voxel means fall with out-of-focus planes. Stack-with-stack comparisons do not correct for different depths.
 6. **Background.** The lmproc background is an image percentile, not a measured dark level; in a frame without empty background it is
    tissue signal, and the background-subtracted signal is then under-estimated. For deconvolved data it is an intensity floor.
-7. **Saturation.** A saturated item is still evaluated (its signal is a lower bound, noted); a saturated reference is excluded.
+7. **Saturation.** An item saturated in its expected channel is still evaluated (its signal is a lower bound, noted); a saturated reference is excluded;
+   a saturated other channel of an item: section 5, c3.
 8. **8-bit photon-counting data.** Grey values are few; ties at the pooled p99.9 can make the largest reference fraction above it small.
 9. **Ratios.** Other channels are not guaranteed to be free of the treatment's signal (bleed-through) beyond the table-04 `secondary_channels`;
    a second fluorophore or stain in another channel changes the ratio in either direction.

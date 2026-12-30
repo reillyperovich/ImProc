@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+tests/lmproc/qc/test_flags_against_chance.py -- intensity-flags on made-up images without any label: what must not lift a flag.
+
+Purpose
+    Known issues 391, 392, 393 and 395. Every image is made from one rule with a fixed seed, so the right answer is known.
+How to run
+    python -m unittest tests.lmproc.qc.test_flags_against_chance -v          (from the repository folder, about 1 minute)
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+import numpy as np
+import pandas as pd
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.abspath(os.path.join(HERE, "..", "..", ".."))]
+import qc_synth  # noqa: E402
+
+YY, XX = np.mgrid[:64, :64]
+DISC = (YY - 32) ** 2 + (XX - 32) ** 2 < 450
+
+
+class Study:
+    """The study of qc_synth with other images: add() takes the pixels (C, Y, X), a tier (None: a reference), and the exposure time of each channel."""
+
+    def __init__(self, top):
+        self.top, self.items = top, []
+
+    def add(self, iid, pixels, tier=None, refs=(), exposure=0.1, saturation=65535.0):
+        n = len(pixels)
+        self.items.append(dict(iid=iid, a=np.asarray(pixels, np.uint16), tier=tier, refs=list(refs), sat=saturation,
+                               exposure=[exposure] * n if np.isscalar(exposure) else list(exposure)))
+
+    def write(self):
+        import tifffile
+        qc, adir = os.path.join(self.top, "qc"), os.path.join(self.top, "analysis")
+        os.makedirs(qc, exist_ok=True)
+        os.makedirs(adir, exist_ok=True)
+        t01, t03, t04 = [], [], []
+        for i in self.items:
+            iid, a, name = i["iid"], i["a"], f"img_{i['iid']}"
+            tif, ref = os.path.join(self.top, name + ".ome.tif"), i["tier"] is None
+            tifffile.imwrite(tif, a, photometric="minisblack", metadata={"axes": "CYX"}, ome=True)
+            rows = []
+            for c, cls in enumerate(("green", "red")[:len(a)]):
+                st = dict(qc_synth.lmproc_stats(a[c]), saturation_value=i["sat"], saturated_n=int((a[c] >= i["sat"]).sum()))
+                rows += [dict(channel=c, population=p, role="FL", detector_class="camera", name=cls + "x", background_method="m", **st) for p in ("all_voxels", "mip")]
+                t03.append(dict(item_id=iid, acq_date="2000-01-01", session_folder="S1", channel=c, name=cls + "x", em_class=cls, exposure_s=i["exposure"][c],
+                                sig_strict=f"{cls}|{i['exposure'][c]}", sig_relaxed=cls, excitation="[]", detector="camera", gain=1, objective="o"))
+            pd.DataFrame(rows).to_csv(os.path.join(adir, name + "__intensity_stats.csv"), index=False)
+            t01.append(dict(item_id=iid, ome_tiff_relpath=os.path.relpath(tif, self.top), pixel_size_um_xyz="0.5;0.5;1", raw_rel=f"raw/{name}.vsi"))
+            t04.append(dict(item_id=iid, acq_date="2000-01-01", session_folder="S1", image_name=name, organism="orgA", instrument="ins", ch_family="SpinSR_SD",
+                            series_class="raw", parent_item=np.nan, unit_role="independent observation (raw acquisition)", treatment="untreated" if ref else "construct-A",
+                            reference_class=qc_synth.REF_CLASS if ref else np.nan, expected_colour=np.nan if ref else "green", expected_channels=np.nan if ref else "0",
+                            secondary_channels=np.nan, channel_map_status="reference (no expected fluorophore channel)" if ref else "resolved", fl_classes="green;red", flim="n",
+                            flim_no_stored_decay=False, assessability="assessable", objective="o", control_tier=np.nan if ref else i["tier"], n_control=len(i["refs"]),
+                            control_items=";".join(i["refs"]) or np.nan, tif_path=tif, analysis_dir=adir))
+        for name, rows in (("01_sheet_catalogue_reconciliation", t01), ("03_acquisition_settings_per_channel", t03), ("04_control_assignment", t04)):
+            pd.DataFrame(rows).to_csv(os.path.join(qc, name + ".csv"), index=False)
+
+    def flags(self, config=""):
+        self.write()
+        cfg = os.path.join(self.top, "c.yaml")
+        with open(cfg, "w", encoding="utf-8") as fh:
+            fh.write(config)
+        from lmproc.qc import intensity_flags, intensity_metrics
+        qc = os.path.join(self.top, "qc")
+        for step, args in ((intensity_metrics.main, ["--qc", qc, "--workers", "1"]), (intensity_flags.main, ["--qc", qc, "--config", cfg])):
+            code = step(args)
+            assert not code, code
+        self.out = os.path.join(qc, "intensity")
+        return self.table("intensity_flags").set_index("item_id")
+
+    def table(self, name):
+        return pd.read_csv(os.path.join(self.out, name + ".csv"))
+
+
+class _Case(unittest.TestCase):
+    def setUp(self):
+        self.top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.top, True)
+        self.s = Study(self.top)
+
+
+class TestSaturatedOtherChannel(_Case):
+    """Known issue 395. References 1 : 7.4; the image is 1.5 times as thick, with the same ratio, or labelled."""
+
+    def study(self, green, cut):
+        rng = np.random.default_rng(4)
+        im = lambda g, f: np.minimum(rng.poisson(np.stack([100 + DISC * 500 * f * g, 100 + DISC * 3700 * f])), cut)
+        for k, f in enumerate((.95, 1, .9)):
+            self.s.add(f"R{k}", im(1, f), saturation=float(cut))
+        self.s.add("T", im(green, 1.5), "A same date", ["R0", "R1", "R2"], saturation=float(cut))
+        return self.s.flags().loc["T"]
+
+    def test_not_saturated(self):
+        t = self.study(1, 65535)
+        self.assertEqual((t.flag, t.c3_ratio_above_ctrl), ("not above control", False))
+
+    def test_saturated_and_above_is_no_evidence(self):
+        t = self.study(1, 4095)
+        self.assertEqual(t.flag, "candidate")                       # up to 1.4.2 'above control', 'stable'
+        self.assertTrue(pd.isna(t.c3_ratio_above_ctrl))
+        self.assertIn("saturated channel", t.reason)
+        self.assertIn("other channel redx saturated in", t.notes)
+
+    def test_saturated_and_not_above_stays_a_result(self):
+        t = self.study(.5, 4095)                                    # the true ratio is lower still
+        self.assertEqual((t.flag, t.c3_ratio_above_ctrl), ("not above control", False))
+
+
+if __name__ == "__main__":
+    unittest.main()

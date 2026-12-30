@@ -57,6 +57,8 @@ RULES IMPLEMENTED (full text: INTENSITY_METHODS.md)
     decision         ratio evaluated and not met                      -> 'not above control'
                      ratio met, matched absolute met                  -> 'above control'
                      ratio met, otherwise                             -> 'candidate'
+                     ratio above the references, but the other channel of the image is saturated: that ratio is not used,
+                                                                      -> at most 'candidate' (after 1.4.2)
                      ratio not evaluable: matched absolute met        -> 'above control'
                                           normalised absolute met     -> 'candidate'
                                           absolute not met            -> 'not above control'
@@ -310,6 +312,10 @@ def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier:
                           ref_items=[u[0] for u in used], ref_ratio_min=min(u[1] for u in used), ref_ratio_max=max(u[1] for u in used),
                           target_ratio=used[int(np.argmin(folds))][2], ratio_units="/".join(sorted(set(u[3] for u in used))),
                           above=None if fold is None else bool(fold > 1)))
+        # other channel of THIS image saturated (known issue 395): its mean is too low, so the ratio is an upper limit of the true one. Not above the
+        # references: stays so. Above them: says nothing, and the pair is not evaluable, as it is for a reference with such a channel.
+        if to["sat"] >= SAT_LIMIT and pairs[-1]["above"]:
+            pairs[-1].update(above=None, saturated=to["sat"])
     ev["pairs"] = pairs
     evalp = [p for p in pairs if p["above"] is not None]
     if evalp and opt["ratio"] != "off":
@@ -322,8 +328,16 @@ def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier:
     return ev
 
 
-def decide(ev: dict, cap: str) -> tuple:
-    """Flag and basis from the evidence. cap = 'above control' (matched tiers) or 'candidate'."""
+def decide(ev: dict, cap: str, opt: dict = PRIMARY) -> tuple:
+    """Flag and basis from the evidence. cap = 'above control' (matched tiers) or 'candidate'. Where the ratio to another channel cannot be told
+    because that channel is saturated in the image, 'above control' is not given: a criterion that could have refused it is missing."""
+    flag, basis = _decide(ev, cap)
+    if flag == "above control" and opt["ratio"] != "off" and any(p.get("saturated") for p in ev.get("pairs", [])):
+        return "candidate", basis.replace("; ratio not evaluable", "") + "; ratio not evaluable against a saturated channel of this image"
+    return flag, basis
+
+
+def _decide(ev: dict, cap: str) -> tuple:
     a, r, mode = ev["abs_ok"], ev["c3"], ev["mode"]
     if a is None and r is None:
         return "not assessable", "no criterion evaluable"
@@ -467,7 +481,9 @@ def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
         return out
     ev = evaluate(d, tgt, refs, mode, opt, matched_tier=(cap == "above control"))
     out["ev"] = ev
-    out["flag"], out["basis"] = decide(ev, cap)
+    out["flag"], out["basis"] = decide(ev, cap, opt)
+    out["notes"] += [f"other channel {d.acq_by[iid].loc[p['other_channel'], 'name']} saturated in {p['saturated'] * 100:.3g} % of the pixels: the ratio to it is an upper limit and is not used"
+                     for p in ev["pairs"] if p.get("saturated")]
     if out["flag"] == "not assessable":
         why_abs = ("tier D (settings differ)" if tier == "D" else "no reference with like-for-like geometry" if not like
                    else "exposure not known on both sides" if tier in RELAXED else "no absolute criterion")
@@ -482,7 +498,7 @@ def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
                 out["loo"].append(dict(ref=r["item_id"], n_other=0, flag="not assessable", basis="single reference: leave-one-out impossible", ev=None))
                 continue
             e2 = evaluate(d, r, rest, mode, opt, matched_tier=(cap == "above control"))
-            f2, b2 = decide(e2, cap)
+            f2, b2 = decide(e2, cap, opt)
             out["loo"].append(dict(ref=r["item_id"], n_other=len(rest), flag=f2, basis=b2, ev=e2))
     return out
 
