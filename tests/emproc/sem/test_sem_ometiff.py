@@ -14,12 +14,11 @@ Covered (offline, no Java)
       missing TiffData, a dangling ROIRef and text that is not XML;
     * identical bytes when written twice.
 Optional (skipped unless the environment variable EMPROC_SEM_SHOWINF names a program that behaves
-    like Bio-Formats' showinf, from bftools 8.0.0)
+    like Bio-Formats' showinf)
     * showinf -nopix reports the OME-TIFF format for every variant above. This check needs Java and
       is run manually; see docs/emproc/sem/WORKFLOW.md (section convert).
-      On Windows the conda bftools package ships only the POSIX shell script <env>/bin/showinf,
-      which cmd.exe cannot run, so point the variable at a one-line .bat that calls the jar's
-      loci.formats.tools.ImageInfo instead. WORKFLOW.md gives that file verbatim.
+      Point the variable at a small script that calls loci.formats.tools.ImageInfo of
+      bioformats_package.jar. WORKFLOW.md gives that file for Windows and for Linux.
 How to run (repository root)
     python -m unittest discover -s tests/emproc/sem -t tests/emproc -v
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060

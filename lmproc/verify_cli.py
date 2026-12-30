@@ -42,7 +42,7 @@ REFERENCE
     vendor metadata where Bio-Formats has none (catalogue rules for some formats) are not used by this step.
     Since 1.4.1 the planes of a .lif, .nd2 or .ims are compared with those of the second decoder of `convert` first; when they
     differ, the source is refused, because a file with the same planes would not hold the image (KNOWN_ISSUES 176).
-    Four exceptions. Bio-Formats 8.0.0 can give a wrong pixel size (KNOWN_ISSUES 64, 65, 128, 146, 147): where it differs
+    Four exceptions. Bio-Formats can give a wrong pixel size (KNOWN_ISSUES 64, 65, 128, 146, 147): where it differs
     from the one that `catalog` reads in the file without Bio-Formats, the stated size is expected (expected_pixel_sizes).
     An image that has the size of Bio-Formats on an axis that is no length, or for which the file states none, fails
     (rows_of_sizes_not_given; KNOWN_ISSUES 127, 132, 133). Bio-Formats can give
@@ -470,7 +470,7 @@ def expected_pixel_sizes(source: str, src, info: dict) -> tuple:
     """(sizes, check, rows): the pixel size per axis that the file must hold (as lmproc.verify.pixel_sizes_written gives
     it). It is the one that Bio-Formats gives for the source. It is compared with the second reading that `catalog` makes of the
     source (lmproc.catalog.stated_pixel_size), as `convert` does (check: lmproc.verify.check_pixel_size), and where the two differ
-    the stated one is expected, with a row of the table that says so: Bio-Formats 8.0.0 can give a wrong one (KNOWN_ISSUES 64, 65,
+    the stated one is expected, with a row of the table that says so: Bio-Formats can give a wrong one (KNOWN_ISSUES 64, 65,
     128, 146, 147). An axis that is no length, or for which the source states none, has no expected size."""
     from .catalog import stated_pixel_size
     sizes, rows = V.pixel_sizes_written(info), []                        # no vendor value fills an empty field
@@ -538,8 +538,10 @@ def second_reading(source: str, src, info: dict, zct: list, hashes: list) -> dic
     occurrence, n = 0, src.series_count or None            # .nd2: a series for each position of the file
     if ext == ".lif":                                      # found by its name and place among the images of this name
         occurrence, n = V.lif_series_occurrence(src, info["series"])
-    second = V.second_decoder_check(source, ext, info, zct, hashes, None, occurrence, n_series=n)
-    return V.ims_without_second_reader(second, bf_version().get("bioformats"), True) if ext == ".ims" else second
+    # imaris_cache and the release: an .ims that h5py did not compare is refused where Bio-Formats can give zeros (KNOWN_ISSUES 90, 91)
+    return V.second_decoder_check(source, ext, info, zct, hashes, None, occurrence, n_series=n, imaris_cache=src.imaris_cache,
+                                  bioformats=bf_version().get("bioformats"),
+                                  source_facts=src.second_decode_facts() if hasattr(src, "second_decode_facts") else None)
 
 
 def verify_file(source: str, series: int, ome_tiff: str) -> dict:
@@ -773,9 +775,12 @@ def main(argv=None) -> int:
     before = _prov.snapshot_roots([out])
     started = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     try:
-        from .bf import bf_version, start_jvm
+        from .bf import bf_version, not_the_tested_bioformats, start_jvm
         start_jvm(a.jvm_heap)
         versions = {"lmproc": __version__, "python": sys.version.split()[0], **bf_version()}
+        other_release = not_the_tested_bioformats(versions)
+        if other_release:
+            print(f"lmproc verify: WARNING: {other_release}", file=sys.stderr)
         import tifffile
         versions["tifffile"] = tifffile.__version__
     except Exception as e:
@@ -793,6 +798,9 @@ def main(argv=None) -> int:
     manifests = _prov.write_run_manifests([out], before, "lmproc", "verify", lambda *_: True)      # it moves its earlier files aside
     if rec["status"] != "refused":
         failed = [r for r in rec["rows"] if r["outcome"].startswith("FAIL")]
+        second = rec["source_second_decoder"]
+        if second.get("warning"):                          # blocks or planes of an .ims that the file does not hold
+            print(f"lmproc verify: WARNING: {second['warning']}", file=sys.stderr)
         print(("VERIFIED" if rec["exit_code"] == EXIT_VERIFIED else "NOT VERIFIED") +
               f": {rec['checked_file']} against {rec['source']} series {rec['source_series']}; "
               f"{len(rec['rows'])} checks, {len(failed)} failed; record {paths[0]}")
@@ -801,7 +809,6 @@ def main(argv=None) -> int:
         if rec["source_check"]["warning"]:
             found = rec["source_check"]["warning"]
             print(f"  WARNING the source: {found}" + ("" if found.startswith(MOVED) else ". Compare it with the file that the microscope saved"))
-        second = rec["source_second_decoder"]
         if not second["passed"]:                           # which formats have a second decoder: docs/lmproc/WORKFLOW.md, section 3.2, step 3 (e)
             print(f"  pixels of the source: NOT CONFIRMED: they rest on Bio-Formats alone: {second['reason']}")
         for r in rec["rows"]:

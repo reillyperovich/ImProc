@@ -780,10 +780,11 @@ def lif_structure(path: str, cfg: dict | None = None) -> dict:
 
 # LAS X stores, per dimension of an image, its number of elements and the physical length from the first to the
 # last element ("Length", with "Unit"). The size of one pixel is therefore length / (N - 1): the convention of
-# Bio-Formats since 5.3.3 (LIFReader, `physicalLen /= (len - 1)`, checked in the source of version 8.0.0) and of
+# Bio-Formats since 5.3.3 (LIFReader, `physicalLen /= (len - 1)`, checked in the source of version 8.0.0; 9.0.0
+# gives the same sizes for the public .lif files) and of
 # liffile (LifDimension.length: "Physical length from first to last element"; coordinates by linspace with
 # N points). Bio-Formats' option leicalif.old_physical_size uses length / N instead.
-# Which dimension gives the image Y also follows Bio-Formats 8.0.0 (LIFReader): X is DimID 1; Y is the first of
+# Which dimension gives the image Y also follows Bio-Formats (LIFReader, 8.0.0 and 9.0.0): X is DimID 1; Y is the first of
 # DimID 2 (Y), 3 (Z) and 4 (T) in the order the description lists them ("XZ scan - swap Y and Z", "XT scan - swap
 # Y and T"). Measured on the public file xz-example.lif (readlif test artifacts, 2026-12-12): for its three XZ
 # scans, the image Y that Bio-Formats gives equals the Z dimension's length / (N - 1).
@@ -904,7 +905,7 @@ def vsi_enrichment(info: dict, smd: dict) -> dict:
     """Vendor values for OME fields Bio-Formats left empty (cellSens), and the vendor pixel size for the check of the
     pixel size against the vendor metadata (key "vendor_pixel_size"; lmproc.verify.check_pixel_size; since after
     1.1.0). `smd` is Bio-Formats' original metadata of the series: the "Calibration" entry is read by Bio-Formats
-    (CellSensReader), from the numbers that in Bio-Formats 8.0.0 also set its pixel size. Bio-Formats does not look at the unit of
+    (CellSensReader), from the numbers that in Bio-Formats also set its pixel size. Bio-Formats does not look at the unit of
     the entry and takes the number for micrometres; the unit is read here (since 1.4.1)."""
     e = {}
     cal = _VSI_NUMBER.findall(smd.get("Calibration") or "")

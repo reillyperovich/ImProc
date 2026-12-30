@@ -19,7 +19,7 @@ document what was done and what was not. Each task is a named step.
 | Step | What it does | Main output |
 |---|---|---|
 | `catalog` | Classifies every file; finds duplicates by content; reads dimensions, pixel sizes, channel roles and colours and acquisition dates from the vendor metadata; proposes output folder names for a person to confirm | `catalog_files.csv`, `catalog_series.csv`, `<config_dir>/sessions.csv`, duplicate, exclusion and date-issue tables |
-| `convert` | Writes each series as a zlib-compressed OME-TIFF with the vendor metadata that Bio-Formats returns; verifies every plane by SHA-256 with tifffile and Bio-Formats and the OME-XML against the schema; for `.lif`, `.nd2` and `.ims`, decodes every source plane a second time with liffile, nd2 or h5py, which must agree; for every format, compares the pixel size with a second reading of the file (since 1.4.1; `.lif`, `.vsi` and `.ims` before; `convert.on_pixel_size_mismatch`) | `tif/<base>.ome.tif`, `meta/<base>.conversion.json`, `meta/<base>.original_metadata.json`, `meta/<base>.proj.npz` |
+| `convert` | Writes each series as a zlib-compressed OME-TIFF with the vendor metadata that Bio-Formats returns; verifies every plane by SHA-256 with tifffile and Bio-Formats and the OME-XML against the schema; for `.lif`, `.nd2`, `.ims` and, after 1.4.1, `.czi`, `.lsm`, `.oib`, `.oif` and `.oir`, decodes every source plane a second time with another reader (liffile, nd2, h5py, czifile, tifffile, oiffile; `.oir`: its own code), which must agree; for every format, compares the pixel size with a second reading of the file (since 1.4.1; `.lif`, `.vsi` and `.ims` before; `convert.on_pixel_size_mismatch`) | `tif/<base>.ome.tif`, `meta/<base>.conversion.json`, `meta/<base>.original_metadata.json`, `meta/<base>.proj.npz` |
 | `render` | Linear-range PNGs of the projections: merges and single channels, with a calibrated scale bar on every PNG whose image states a pixel size and has room for the bar | `png/<base>__<variant>.png`, `display_ranges.csv`, `scale_bars.csv`, `scale_bar_missing.csv` |
 | `analyse` | Intensity statistics and figures, detection windows and coarse emission profile, FLIM (LAS X maps, decay-curve fits, phasor); then `combine`: one PDF per micrograph | `analysis/<base>__<kind>.{pdf,png,csv,json}`, `analysis_ALL/<base>__analysis_ALL.pdf`, `reports/analysis_index.csv` |
 | `report` | Tables of everything that was converted, skipped, corrected or duplicated, and a generated methods paragraph | `reports/conversion_log.csv`, `worked_up_images.csv`, `worked_up_images_not_ok.csv`, `channel_table.csv`, `metadata_corrections.csv`, `summary.json`, `METHODS_batch_conversion.md` |
@@ -67,7 +67,7 @@ Current state and roadmap: [docs/lmproc/HANDOVER.md](../docs/lmproc/HANDOVER.md)
 | Sources are read-only | source folders are only read; `output_root` is excluded from the scan; outputs go under `output_root`, `work_dir` and `config_dir` only |
 | Lossless conversion, proven | the SHA-256 of every plane, taken as Bio-Formats decodes it, must equal the SHA-256 of the same plane read back from the OME-TIFF by tifffile and by Bio-Formats; dtype and values are never changed. Both read-backs also compare the channel names and the pixel sizes with what was written (since 1.1.0) |
 | Vendor metadata kept | every vendor key/value that Bio-Formats returns is stored as OME `OriginalMetadata` and in `<base>.original_metadata.json`; some entries of lists are lost in Bio-Formats (known issue 103) |
-| Metadata corrections are explicit | empty OME fields are filled from vendor keys, non-empty fields are not overwritten, with two corrections of what Bio-Formats 8.0.0 gives to the wrong channel: the cellSens emission wavelengths (shifted by one channel when a transmitted-light channel comes first; applied only when the channel counts match) and, since 1.4.0, the dye names and excitation wavelengths of confocal `.lif` images; since 1.4.1 also pixel sizes, dates and times that are not those of the file; a pixel size in the unit "pixel", which is no length, is taken out, and the general image name `macro image` of cellSens is replaced; every change is listed in `metadata_corrections.csv` |
+| Metadata corrections are explicit | empty OME fields are filled from vendor keys, non-empty fields are not overwritten, with two corrections of what Bio-Formats gives to the wrong channel: the cellSens emission wavelengths (shifted by one channel when a transmitted-light channel comes first; applied only when the channel counts match) and, since 1.4.0, the dye names and excitation wavelengths of confocal `.lif` images; since 1.4.1 also pixel sizes, dates and times that are not those of the file; a pixel size in the unit "pixel", which is no length, is taken out, and the general image name `macro image` of cellSens is replaced; every change is listed in `metadata_corrections.csv` |
 | Valid OME | the OME-XML is validated against the OME schema before a file is accepted |
 | Failures cannot pass as good | a file that fails a check is put into `tif/_failed/`; a source file that is shorter than its own tables say is not converted (`.lif`, `.lsm`, `.czi`, `.nd2`, `.vsi`, `.ims`, `.oir`, `.oif`; not every damage is found, see `docs/lmproc/WORKFLOW.md`, "Incomplete source files"); an output, a PNG or a figure that belongs to another source file or series than its name now stands for is never used |
 | Resumable | verified series and analysed series are skipped on a re-run unless `--force`; a converted series is skipped only while its OME-TIFF has the size and the SHA-256 that its `conversion.json` holds and its source files were not replaced, otherwise it is named in the log and converted again (a record of 1.2.0 or earlier, which holds no SHA-256, is accepted only against the run manifest of the run that converted it, see `docs/lmproc/WORKFLOW.md`, "Re-run"); files that would be replaced are moved to `_superseded/` |
@@ -80,12 +80,14 @@ Current state and roadmap: [docs/lmproc/HANDOVER.md](../docs/lmproc/HANDOVER.md)
 ```bat
 conda env create -f environment-lmproc.yml
 conda activate lmproc
+python -m lmproc.tools.get_bioformats
 python -m unittest discover -s tests/lmproc
 ```
 
-All commands are run from the repository root. The tests (1,684: 1,443 for the core package, 241 for `lmproc.qc`) use
+All commands are run from the repository root. The tests use
 synthetic inputs that they generate themselves; no microscope data are needed. The Bio-Formats round-trip tests need
-Java and the Bio-Formats jar from the environment and are skipped without them. `lmproc/bf.py` finds both at
+Java, which the environment file brings, and the Bio-Formats file, which the third line fetches; they are skipped
+without them. `lmproc/bf.py` finds both at
 fixed places in the conda environment whose Python runs (never in another environment); the environment variables
 `LMPROC_BF_JAR` and `LMPROC_JVM` point it elsewhere (`docs/INSTALL.md`, "Java and Bio-Formats for a pip
 installation").
@@ -136,7 +138,9 @@ repository root in that case (`set PYTHONPATH=%CD%` in `cmd`, `$env:PYTHONPATH =
    that the run selected; without them, the series the run did not select are counted as not ok, named as not run
    (no conversion record), and the exit code is 1.
 4. Read the exit code, `<work_dir>/run.log` and `<work_dir>/reports/`: 0 = every requested step ran and no series failed
-   (a series that no second decoder compared passes; `run.log` counts those apart); 1 = at least one series failed (counts
+   (a series that no second decoder compared passes, except an `.ims` with planes of zeros or with LZ4, or that another
+   release of Bio-Formats than 9.0.0 read; with `second_decoder.enabled: false` these give a `WARNING`, but an `.ims` of which every
+   plane is zeros is refused; `run.log` counts the series that were not compared apart); 1 = at least one series failed (counts
    per step in `run.log`; the series are listed in `conversion_log.csv` and `analysis_skipped.csv`) or an exception
    stopped the run; 130 = stopped with Ctrl+C, and `run.log` has no last line `run ended: ...` or `exit code 1: ...` then
    (unless it was stopped after the last step, while it wrote the run manifests); what was not finished is not recorded as

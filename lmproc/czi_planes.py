@@ -2,7 +2,7 @@
 # Copyright 2026 Reilly J. Perovich
 """Zeiss .czi of which Bio-Formats gives black, empty, cut, moved or exchanged images without a message.
 
-A .czi has a list of its blocks: which part of which plane each of them holds, and at which size. Bio-Formats (8.0.0, ZeissCZIReader) works out from
+A .czi has a list of its blocks: which part of which plane each of them holds, and at which size. Bio-Formats (8.0.0 and 9.0.0, ZeissCZIReader) works out from
 this list how many images and planes there are, how large they are and which block belongs where. For rare files it does so wrongly (KNOWN_ISSUES
 110 and 174), and every later check compares with this reading. Here the list is read a second time without Bio-Formats, and compared with the place
 that Bio-Formats has given to each block. No pixel is read. A file is refused when
@@ -37,7 +37,11 @@ from collections import namedtuple
 
 from .czi_names import entries, is_czi
 
-DRAWS_AS = "8.0.0"                           # the release of Bio-Formats whose choice of the corner of a mosaic is repeated here
+# How a release of Bio-Formats finds the full size of a smaller copy, whose corner it takes for a mosaic: it goes back from image to image while this is
+# true for the widths of the image before and of this one (ZeissCZIReader.openBytes in 8.0.0, getBaseResolution in 9.0.0, which also asks for a ratio
+# that rounds to 2 or more). Of another release nothing is known, and this fault is then left to the second decoder of `convert`.
+GOES_BACK = {"8.0.0": lambda before, here: before > here,
+             "9.0.0": lambda before, here: before > here and 2 * before >= 3 * here}
 DECODED = {0, 1, 2, 4, 5, 6, 104, 504}       # the ways to store pixels that ZeissCZIReader decodes; of any other it shows the first stored bytes as the image
 FEW = 10                                     # planes of a mosaic that begin less than this part of a tile apart are read, with a warning (lmproc.czi_names)
 JPEG_XR, CAMERA, COLOUR = 4, 104, {3, 4, 8, 9}                              # two of these ways; the types of pixels that are blue, green, red
@@ -135,7 +139,7 @@ def _repeated(path: str) -> bool:
 def places(reader) -> tuple:
     """What Bio-Formats made of the blocks: ([GIVEN, ...], [(width, height, planes, how many sizes of it follow, this one included) of each image and
     of its smaller copies, or None for a picture of the label or of the slide], whether tiles are put together, how many planes it takes
-    from the rows of one block, or 0, whether the corner of a mosaic is the one of `corners`)."""
+    from the rows of one block, or 0, the release of Bio-Formats, for GOES_BACK)."""
     from loci.formats import FormatTools
     czi = reader.getReader()
     core = [None if c.thumbnail else (int(c.sizeX), int(c.sizeY), int(c.imageCount), int(c.resolutionCount)) for c in czi.getCoreMetadataList()]
@@ -144,7 +148,7 @@ def places(reader) -> tuple:
                    int(b.row), int(b.x), int(b.y)) for b in _hidden(czi, "planes")]
     first, rows = czi.getCoreMetadataList()[0], int(_hidden(czi, "scanDim"))
     scan = 1 < rows == int(first.imageCount) // max(1, int(first.sizeC) * int(_hidden(czi, "phases"))) and len(given) != int(first.imageCount)
-    return given, core, bool(_hidden(czi, "prestitched")), rows if scan else 0, str(FormatTools.VERSION) == DRAWS_AS
+    return given, core, bool(_hidden(czi, "prestitched")), rows if scan else 0, str(FormatTools.VERSION)
 
 
 def _hidden(czi, name: str):
@@ -157,7 +161,7 @@ def _hidden(czi, name: str):
         raise AttributeError(name) from e
 
 
-def compare(listed: dict, given: list, core: list, stitched: bool, rows: int, known: bool, cut: bool = False) -> str:
+def compare(listed: dict, given: list, core: list, stitched: bool, rows: int, release: str, cut: bool = False) -> str:
     """What is wrong, or "". listed: {(file, place): blocks_in}; cut: only those that are left of a file that was cut short; the others: places()."""
     def where(axes):                                                 # the plane of a block: all but its place in X and Y and its number in a mosaic
         return tuple(sorted((a, v[0]) for a, v in axes.items() if a not in "XYM" and v[0]))
@@ -199,7 +203,7 @@ def compare(listed: dict, given: list, core: list, stitched: bool, rows: int, kn
     if wrong:
         return wrong
     exact = set() if any(small for small, *_ in listed.values()) else {i for i, _ in images} - {b.image for b in given if listed[b.file, b.place][3]}
-    wrong = outside(images, given, core, stitched, known, exact)
+    wrong = outside(images, given, core, stitched, release, exact)
     if wrong:
         return wrong
     scenes, i = {}, 0
@@ -249,7 +253,7 @@ def drawn(listed: dict, images: dict, given: list, core: list, stitched: bool) -
         if any(kind in COLOUR for _, kind, *_ in bs) and len({way == JPEG_XR for *_, way, _ in bs}) > 1:
             return "its colour tiles are stored in several ways, and Bio-Formats exchanges red and blue in some of them"
         if any(other for _, _, other, _, _ in bs) and (any(size != (width, height) for *_, size in bs) or len({b.plane for b, *_ in bs}) < len(bs)):
-            return "it holds an image that is stored larger than it is (PALM), and Bio-Formats does not use the stored size for every image: rows are displaced"
+            return "it holds an image that is stored larger than it is (PALM), and Bio-Formats does not use the stored size for every image: rows are displaced, or the image is cut or hides another"
         begin = {}
         for b, *_ in bs:
             if stitched and (b.w, b.h) != (width, height):
@@ -262,20 +266,20 @@ def drawn(listed: dict, images: dict, given: list, core: list, stitched: bool) -
     return ""
 
 
-def outside(images: dict, given: list, core: list, stitched: bool, known: bool, exact: set) -> str:
+def outside(images: dict, given: list, core: list, stitched: bool, release: str, exact: set) -> str:
     """Whether a block lies outside its image, as ZeissCZIReader.openBytes draws it: "" or what is wrong. exact: the images that must be as large as
     their tiles reach. With smaller copies Bio-Formats takes the rounded size of a copy, which is a little larger, and nothing is lost."""
     corner, reach = {}, {}
     for b in given:
         x, y = corner.get((b.image, b.plane), (b.x, b.y))
         corner[b.image, b.plane] = min(x, b.x), min(y, b.y)
-    copies = any(b.level for b in given)
+    copies, goes_back = any(b.level for b in given), GOES_BACK.get(release, GOES_BACK["8.0.0"])
     for (i, p), bs in sorted(images.items()):
         width, height = core[i][:2]
         base = i
-        while copies and base > 0 and core[base - 1][0] > core[base][0]:              # it looks for the full size of a smaller copy so, and can end
+        while copies and base > 0 and goes_back(core[base - 1][0], core[base][0]):              # it looks for the full size of a smaller copy so, and can end
             base -= 1                                                                 # in the scene before
-        if base != i and not known:
+        if base != i and release not in GOES_BACK:
             continue
         moved = set()
         for b in bs:
