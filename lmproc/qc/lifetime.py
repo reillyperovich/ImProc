@@ -1272,6 +1272,9 @@ def choose_baselines(reg, layer, det, band, exc, obj, date, cfg, minor=False):
         return cands, "other dates: date-specific baselines disagree or are untested; the shift must exceed every one" + same
     if len(cands) == 1:
         return cands, "other date: one date-specific baseline" + same
+    if any(ok(v) for v in e["sub"].values()):       # large enough, and not used: only groups of this date get here (minor pulses apart)
+        return [], ("no matched baseline (the reference groups with other excitation configurations disagree with each other, or could not be tested; see "
+                    "flim_baseline_pooling_tests.csv)")
     return [], f"no matched baseline (reference group(s) for this band and excitation have n < {MIN_N_BASELINE} usable acquisitions)"
 
 NO_DISPERSION = "not assessable: the dispersion of the baseline cannot be estimated (its phasors are identical or lie on a line)"
