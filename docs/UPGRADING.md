@@ -569,6 +569,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 395 | LmProc | [The times of `.lif` images](#395-the-times-of-lif-images) |  |  | metadata only |
 | 396 | LmProc | [Tables of the light of `.czi` and `.oir` are made again](#396-tables-of-the-light-of-czi-and-oir-are-made-again) |  |  | tables and figures are made again |
 | 397 | LmProc | [The objective of a `.vsi`](#397-the-objective-of-a-vsi) |  |  | metadata only |
+| 398 | LmProc | [A copy of a `.czi` takes the place of one that cannot be read](#398-a-copy-of-a-czi-takes-the-place-of-one-that-cannot-be-read) |  | new images | an image more |
 
 ### 58. Python 3.12
 
@@ -1342,6 +1343,12 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What changed.** The name of the objective in the OME-TIFF of a `.vsi` is the objective, and no longer another part of the light path (known issue 571).
 
 **What to do.** Nothing, when you do not read `<Objective Model>`. To make the OME-TIFFs again, run `--steps catalog,convert --match "[.](vsi)$" --force`, then the other steps.
+
+### 398. A copy of a `.czi` takes the place of one that cannot be read
+
+**What changed.** When a `.czi` cannot be read and a copy with the same content is there under another name or in another folder, the copy is converted (known issue 573).
+
+**What to do.** Nothing. After the first `catalog`, images can be there that were missing. The file that cannot be read is still named, and the exit code is 1.
 
 # From 1.4.1 to 1.4.2
 

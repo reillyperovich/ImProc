@@ -12,6 +12,7 @@ What is tested, with small .vsi files that are made here and a stand-in for Bio-
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import os
+import re
 import shutil
 import sys
 import unittest
@@ -78,6 +79,25 @@ class CutCopies(Case):
             self.assertIn("canonical rule: shortest path; pixel files identical", got["much_longer.vsi"].reason)
             self.opened("a.vsi", "bbbb.vsi")
             self.assertEqual(self.order, ["a.vsi", "bbbb.vsi", "much_longer.vsi"])
+
+    def test_a_copy_of_a_czi_that_cannot_be_read_under_its_name(self):
+        """The same bytes under another name were left out as its duplicate, so the image was in no output (known issue 573)."""
+        a, b, c = [self.file(self.src, folder, name, data=b"ZISRAWFILE" + bytes(3000)) for folder, name in
+                   (("a", "x (high resolution).czi"), ("copies", "x high resolution.czi"), ("copies", "x high resolution, once more.czi"))]
+        for ext, order, classes in ((".czi", [a, b], ["unreadable", "raw", "duplicate"]), (".lsm", [a], ["unreadable", "duplicate", "duplicate"])):
+            with self.subTest(ext=ext), mock.patch.object(dd, "is_incomplete", return_value=False):
+                files, opened = cat.classify_files(cat.walk_sources([self.src], []), self.cfg, log=self.log), []
+                files["ext"] = ext                                                                       # the name matters for a .czi only
+                for i, x in cat.containers_to_open(files, self.cfg, self.log):
+                    opened.append(x.path)
+                    files.at[i, "file_class"] = "unreadable" if x.path == a else files.at[i, "file_class"]
+                got = files.set_index("path")
+                self.assertEqual((opened, [got.file_class[p] for p in (a, b, c)]), (order, classes))
+                self.assertEqual(got.canonical_copy[c], b if ext == ".czi" else a)
+                if ext == ".czi":
+                    self.assertEqual((got.canonical_copy[b], got.duplicate_relation[b]), ("", ""))
+                    self.assertEqual(got.reason[b], f"taken in place of {a}, which has the same content and gives no image")
+                    self.assertRegex(got.reason[c], "^same content as " + re.escape(b) + r" \(raw, 3010 B; canonical rule: shortest path\)")
 
     def test_a_cut_vsi_alone_is_named(self):
         """Bio-Formats gives its overview only; the class was `header_only`, which is for a .vsi without its folder, and the exit code 0."""

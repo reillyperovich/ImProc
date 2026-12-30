@@ -1772,6 +1772,12 @@ Also in 1.4.1 and earlier. cellSens writes the objective and the filters and mir
 
 Now it is the first name, as in the table of `analyse`, and `metadata_corrections.csv` has a row. **Up to 1.4.2:** take the objective from `<name>__spectral_windows.json`.
 
+#### 573. LmProc `catalog`: a good copy of a `.czi` was left out as the duplicate of one that could not be read
+
+Also in 1.4.1 and earlier. **An image can be missing.** Whether a `.czi` can be read depends on its name and on the files beside it too. When the copy that was chosen could not be read (`... (high resolution).czi` beside a file without the brackets), another copy with the same bytes and a good name was left out as its duplicate. `catalog` named the unreadable file, but not that a good copy was there.
+
+Now the next copy is opened in its place, as known issue 209 did for copies with another header. **Up to 1.4.2:** look in `catalog_files.csv` for a duplicate whose `canonical_copy` is `unreadable`, and take the unreadable file out of the source folder.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
