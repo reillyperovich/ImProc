@@ -19,8 +19,8 @@ Read this first. Last updated 2026-12-23.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 1,701 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,454 for the core package and 247 for `lmproc.qc`.
+5. Tests: 1,702 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,455 for the core package and 247 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -35,7 +35,7 @@ Read this first. Last updated 2026-12-23.
    | `test_cli_strict` | 10 | unknown configuration keys and step names refused (exit code 2), exit code 1 when a series failed |
    | `test_combine` | 7 | combined PDF, and what its cover says (skipped without pypdf) |
    | `test_qa_no_flim` | 13 | `qa_full_run` on a run without FLIM, or whose FLIM acquisitions have no decay to fit; two output folders that hold a series of one name; figures that are gone or not in the table, a record that cannot be read |
-   | `test_core_failure_reporting` | 81 | failures that must not pass silently: output-name collisions, a series that failed in `analyse`, `crosscheck_lif` and `qa_full_run` exit codes, damaged or partial tables, resume after an interrupted run |
+   | `test_core_failure_reporting` | 82 | failures that must not pass silently: output-name collisions, a series that failed in `analyse`, `crosscheck_lif` and `qa_full_run` exit codes, damaged or partial tables, resume after an interrupted run |
    | `test_installed_layout` | 5 | a run started from an installed package without a clone: the installed template, the placeholder refusal, the installed analysis block, the clone's own files first |
    | `test_failed_conversions` | 19 | a failed or unverified conversion is never rendered or reported as verified; unnamed channels; a moved archive is not reconverted; the tools refuse to write into the repository |
    | `test_readback_metadata` | 57 | metadata in the two read-backs (1.1.0): a pixel size that reads back with another value or not at all, a renamed channel, OME-XML that cannot be parsed; names and sizes are compared as parsed XML; a conversion still passes and a doubled pixel size is rejected by both readers |
@@ -110,7 +110,7 @@ Read this first. Last updated 2026-12-23.
 
    `tests/tools` holds 54: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README, 3 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
-6. Whole repository at 1.4.2, each arm in its own pinned environment: `tests/lmproc` 1,701, `tests/emproc` 465
+6. Whole repository at 1.4.2, each arm in its own pinned environment: `tests/lmproc` 1,702, `tests/emproc` 465
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 216 (1 skipped), `tests/tools` 54; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 

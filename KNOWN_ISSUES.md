@@ -666,8 +666,8 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
-sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given. No image, pixel size, scale bar or file name of 1.4.1 was wrong
-because of them, and none is another one now.
+sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given. No pixel size, scale bar or file name of 1.4.1 was wrong
+because of them. Images can be concerned by 267 only: in an archive of 1.2.0 or earlier over which a later version ran just once.
 
 - **259.** `lmproc.qc intensity-metrics`, in all earlier releases: the step kept all planes of an image in memory, with several copies. Five channels of 45 planes with 1,900 x 1,900 pixels took 3.1 to 6.4 GB for
   one image, and by default 12 images are worked on at a time. When the memory was used up, the system could end the step without a message (exit code 137 on Linux). Nothing wrong was written: the tables of such a run were missing. The step
@@ -682,10 +682,12 @@ because of them, and none is another one now.
 - **263.** LmProc, words: `run.log` and `catalog_files.csv` said "Bio-Formats cannot open it" of a file that ImProc itself refuses; the reason for a `.lif` image that liffile does not have counted its occurrences from 0;
   and `python -m lmproc.tools.crosscheck_lif` ended with a traceback where Java or Bio-Formats was missing (entry 163).
 - **264.** SEmProc `catalog`, `convert`, `render` and `analyse`, in all earlier releases: `errors.csv` was written after the other tables. When one of them could not be written, for example because it was open in Excel, `errors.csv` stayed that of the
-  earlier run, without the files that must not be used. It is the first one now (entry 164).
+  earlier run, without the files that must not be used. It is the first one now, and it names all of these files, not only the first ten (entry 164).
 - **265.** SEmProc `report`, in all earlier releases: when a step had ended with `FAILED`, `summary.md` could still say "Errors and warnings: none". The exit code and `run.log` were right. The step and its error are listed now, unless `catalog` itself could not finish: then `report` does not run, and `summary.md` stays that of the earlier run (entry 164).
 - **266.** SEmProc `METHODS_sem.md`: a folder that holds only copies of files in other folders was missing in the text, and nothing said that the stage had been tilted. Both are named now; no number changed (entry 165).
-- **267.** SEmProc: `errors.csv` named only the first ten of the earlier files that must not be used. It names all of them now (entry 164).
+- **267.** LmProc `convert`, up to 1.4.1, in an archive of 1.2.0 or earlier: such a record holds no SHA-256 of the OME-TIFF, and the first run took it from the run manifest (`ACCEPTED AS DONE`) and asked nothing else. So images that the version itself calls wrong,
+  for example `.lsm` with a time that is 5 hours late, projections cut at zero, or pixels in doubt, had the status `ok` after this run, and only the next one made them again. Pixel sizes were compared in the first run, too.
+  All questions are asked in the first run now (entry 167). Whether you are concerned: run `convert` once more; `NOT ACCEPTED AS DONE` in `run.log` names each image that is made again.
 - **268.** vEmProc `session-index`: `nx`, `ny` and `nz` are the size of the box divided by the voxel size, rounded. When the box is no whole number of voxels, a `WARNING` says so now (entry 166).
 - **269.** LmProc `report`: the methods text did not say for how many images nobody knows whether the source file is complete. It gives their number, the possible reasons and the columns that hold the reason of each image now (entry 165).
 

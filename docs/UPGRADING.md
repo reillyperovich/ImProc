@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 166). There is nothing that has to be made again.
+- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 167). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
@@ -18,6 +18,7 @@ The numbers of the entries never change.
 
 Less memory for `lmproc.qc intensity-metrics`, and messages where there were none or where they were wrong. No image, pixel size, scale bar, measured value
 or file name changes, no setting was added, removed or renamed, and the environment is the one of 1.4.1. Outputs of 1.4.1 are taken as done.
+Only in an archive of 1.2.0 or earlier, images can be made again one run earlier than with 1.4.1 (entry 167).
 
 | # | Arm | Change | Exit code | Output names | Result |
 |---|---|---|---|---|---|
@@ -28,6 +29,7 @@ or file name changes, no setting was added, removed or renamed, and the environm
 | 164 | SEmProc | [`errors.csv` first, and steps that failed in `summary.md`](#164-semproc-errorscsv-first-and-steps-that-failed-in-summarymd) | | | more lines in `errors.csv` and `summary.md` |
 | 165 | LmProc and SEmProc `report` | [Methods texts](#165-methods-texts-of-lmproc-and-semproc) | | | more sentences |
 | 166 | vEmProc `session-index` | [A box that is no whole number of voxels is named](#166-vemproc-session-index-a-box-that-is-no-whole-number-of-voxels-is-named) | | | a new `WARNING` |
+| 167 | LmProc `convert` | [An archive of 1.2.0 or earlier: all questions in the first run](#167-lmproc-convert-an-archive-of-120-or-earlier-all-questions-in-the-first-run) | 0 → 1 in the first run when such an image cannot be converted again | | images that 1.4.1 made again in the second run are made again in the first |
 
 ### 160. `lmproc.qc intensity-metrics`: one plane at a time in memory
 
@@ -68,7 +70,7 @@ Known issue 263. Only for programs that read these texts:
 
 ### 164. SEmProc: `errors.csv` first, and steps that failed in `summary.md`
 
-Known issues 264, 265 and 267.
+Known issues 264 and 265.
 
 - `errors.csv` is the first table that a step writes. When another table cannot be written, because it is open in another program, the step ends with `FAILED` as before, and `errors.csv` is the one of this run.
 - `errors.csv` names every earlier file that must not be used, not only the first ten. The screen shows ten.
@@ -87,6 +89,14 @@ Known issues 266 and 269. If you copied a methods text into a document, compare 
 ### 166. vEmProc `session-index`: a box that is no whole number of voxels is named
 
 Known issue 268. `nx`, `ny` and `nz` in `session_index_objects.csv` are rounded, as before; a `WARNING` names the objects of which the box is more than 0.01 voxels from a whole number.
+
+### 167. LmProc `convert`: an archive of 1.2.0 or earlier: all questions in the first run
+
+Known issue 267. The records of these versions hold no SHA-256 of the OME-TIFF. The first run of a later version takes it from the manifest of the run that converted the image (entries 19 and 50). Up to 1.4.1 it then took the image as done without
+the other questions of [From 1.4.0 to 1.4.1](#from-140-to-141) and earlier parts: times, projections, names and pixels that can be wrong. The next run asked them. The pixel size was compared in the first run, too.
+
+- What you see: `NOT ACCEPTED AS DONE` with the reason, and the image is made again, in the first run. Images without such a fault are `ACCEPTED AS DONE`, as before.
+- What to do: if a version from 1.3.0 to 1.4.1 ran only once over an archive of 1.2.0 or earlier, run all steps once more.
 
 # From 1.4.0 to 1.4.1
 

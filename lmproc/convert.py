@@ -1296,7 +1296,7 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
     run that converted the series lists the OME-TIFF with its SHA-256 (manifest_evidence), and the file has that
     size and that SHA-256 now. Then the digest is written into the record ("output_sha256", and
     "output_sha256_from", which names the manifest; the record as it was is moved to _superseded/) and the series
-    is done; the reason starts with RESUME_ADOPTED and the command line logs it. Size alone is never accepted.
+    is done, unless one of the other questions says no; the reason starts with RESUME_ADOPTED and the command line logs it. Size alone is never accepted.
     The reason names what was found; the command line logs it whenever an output with an "ok" record is not
     accepted."""
     meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
@@ -1347,10 +1347,13 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
                              "size and that SHA-256 when it was read again at recorded_utc.")
             move_aside(rp)                                   # the record as it was written is kept
             write_json_atomic(rp, new, [], indent=1, default=str)
-            return True, f"{RESUME_ADOPTED} {ev['manifest']} (run {ev['run_id']})"
-        got = file_sha256_remembered(row["out_tif"])          # for the manifest, when no earlier one lists the file
-        if got != want.lower():
-            return False, f"{RESUME_CHANGED}: SHA-256 {got}, the record has {want}"
+            r, taken = new, f"{RESUME_ADOPTED} {ev['manifest']} (run {ev['run_id']})"
+            # the questions below hold for this record, too: up to 1.4.1 only the next run asked them (KNOWN_ISSUES 267)
+        else:
+            taken = "verified output unchanged (size and SHA-256 as recorded)"
+            got = file_sha256_remembered(row["out_tif"])      # for the manifest, when no earlier one lists the file
+            if got != want.lower():
+                return False, f"{RESUME_CHANGED}: SHA-256 {got}, the record has {want}"
         proj = series_records(meta_dir, row["out_base"])[2]
         why = projection_changed(r, file_sha256_now(proj)) if os.path.exists(lp(proj)) else ""
         if why:
@@ -1367,7 +1370,7 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
             return False, RESUME_LATE_DATE
         if czi_has_no_times(r, row):
             return False, RESUME_NO_TIMES
-        return True, "verified output unchanged (size and SHA-256 as recorded)"
+        return True, taken
     except Exception as e:
         return False, f"the record or the output could not be read ({e!r})"
 

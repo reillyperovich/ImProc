@@ -5,7 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## 1.4.2 - unreleased
 
-No image, pixel size, scale bar, measured value or file name differs from 1.4.1.
+No pixel size, scale bar, measured value or file name differs from 1.4.1. Images are made again only in an archive of 1.2.0 or earlier (first entry under "Fixed").
 
 ### Added
 - Zenodo DOI of version 1.4.1, [10.5281/zenodo.25694278](https://doi.org/10.5281/zenodo.25694278), listed under `identifiers` in
@@ -24,8 +24,9 @@ No image, pixel size, scale bar, measured value or file name differs from 1.4.1.
   need them run, and the same job runs in the pull request of a release, without an upload.
 
 ### Fixed
+- LmProc `convert`: the first run over an archive of 1.2.0 or earlier took images as done that the next run made again, because their times, projections, names or pixels can be wrong (known issue 267; UPGRADING, entry 167).
 - LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written (known issue 261; UPGRADING, entry 162). One that cannot be read at all still stops a run over a finished output folder.
-- SEmProc: `errors.csv` is written before the other tables of a step and names every file that must not be used (known issues 264 and 267; UPGRADING, entry 164).
+- SEmProc: `errors.csv` is written before the other tables of a step and names every file that must not be used (known issue 264; UPGRADING, entry 164).
 - KNOWN_ISSUES 256 says what 1.4.0 did with two or more jobs.
 
 ## 1.4.1 - 2026-12-27
