@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 308) and, for SEmProc and
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 210, 220, 230 to 249 and 300 to 312) and, for SEmProc and
   vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and 250 to 291). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
@@ -1112,6 +1112,18 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 
 **What to do.** Compare the file with the one that the microscope saved, and copy it again. Do not measure in these planes.
 
+### 220. What a check of a folder cannot see is said
+
+**What changed.** `python -m improc verify <folder>` names the step folders of vEmProc that it found a manifest in, and the steps that the same
+runs were asked for and that have none. A step folder that is gone takes its manifest with it, so `verify` cannot call it missing. It also names links to
+folders, which it does not follow. `tools/compare_bioformats.py` ends with exit code 2, as its documentation says, when a file or folder is not there, and when neither
+folder holds a result; before, it ended with 1 and with 0 (known issue 472).
+
+**What you see.** A line `NOTE: vEmProc writes one manifest into each step folder. Checked here: ...`, and `NOT CHECKED: N link(s) to folders`. The exit code of
+`verify` is as before.
+
+**What to do.** Compare the names in the note with the steps that you ran. Check a linked folder with a command of its own.
+
 ### 300. Files that are found twice are no duplicates of themselves
 
 **What changed.** A file in a source that lies in another source is listed once, and a link to a file is not called a copy (known issue 366).
@@ -1235,6 +1247,7 @@ Only in an archive of 1.2.0 or earlier, images can be made again one run earlier
 | 168 | LmProc `catalog` | [Copies with another pixel size are named](#168-lmproc-catalog-copies-with-another-pixel-size-are-named) | | | a new `WARNING`, and its text in `duplicate_check` |
 | 169 | LmProc `catalog`, `convert` | [Long `.oir` recordings are compared with all their files](#169-long-oir-recordings-are-compared-with-all-their-files) | | one more image, with names of its own, for a recording that was held for a copy | the whole recording is converted |
 | 210 | LmProc `convert`, `check_sources` | [A `.czi` or `.lsm` that lost bytes among its pixels is refused](#210-a-czi-or-lsm-that-lost-bytes-among-its-pixels-is-refused) | 0 → 1 for such a file | | no image is made of it, and one that an earlier version made is set aside |
+| 220 | `improc verify`; `tools/compare_bioformats.py` | [What a check of a folder cannot see is said](#220-what-a-check-of-a-folder-cannot-see-is-said) | tool: 1 → 2 for a file that is not there, 0 → 2 for two folders without a result |  | new lines `NOTE` and `NOT CHECKED` in the output of `verify` |
 
 ### 160. `lmproc.qc intensity-metrics`: one plane at a time in memory
 

@@ -1495,11 +1495,12 @@ def manifests_below(folder, strict: bool = False) -> list[Path]:
     return sorted(found)
 
 
-def files_in_no_manifest(folder, manifests, notes=None) -> list[Path]:
+def files_in_no_manifest(folder, manifests, notes=None, links=None) -> list[Path]:
     """The files below `folder` that none of these manifests lists: what a run made that was stopped, or what somebody put
     there. Not looked at: manifests, the folders SKIP_DIRS and temporary files, which no manifest lists, and the files that
     Windows and macOS put into a folder to show it. None for a folder inside `_superseded/`. notes: a list that gets the
-    folders in which a run left notes (note_finished)."""
+    folders in which a run left notes (note_finished). links: a list that gets the links to folders: they are not followed, so what
+    lies behind one is in no list (known issue 472)."""
     def key(f):
         return os.path.normcase(os.path.abspath(f))
     listed = {key(os.path.join(manifest_base(m), e["path"])) for m in manifests for e in manifest_entries(m)[1]}
@@ -1517,6 +1518,8 @@ def files_in_no_manifest(folder, manifests, notes=None) -> list[Path]:
                         todo.append(p)
                     elif e.name == NOTES_DIR and notes is not None and _notes_in(here):
                         notes.append(Path(here))
+                elif links is not None and e.is_symlink() and e.is_dir():
+                    links.append(Path(p))
                 elif not (_skipped((e.name,)) or e.name.lower() in SYSTEM_FILES or key(p) in listed) and e.is_file():
                     out.append(Path(p))
     return sorted(out)

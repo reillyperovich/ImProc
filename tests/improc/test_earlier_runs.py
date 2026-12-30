@@ -23,7 +23,8 @@ Covered (offline, synthetic files written by the tests; standard library + numpy
     * `improc verify` says how many files no manifest lists, and that a run was stopped, with its exit code unchanged; not
       counted: `_superseded/`, `_staging/`, `_unfinished/`, manifests, temporary files and the files that Windows and macOS put
       into a folder;
-    * savez leaves no file that was cut short.
+    * savez leaves no file that was cut short;
+    * `improc verify` names the step folders of vEmProc that it found, the steps without one, and links to folders (KNOWN_ISSUES 472).
 How to run (repository root; either environment)
     python -m unittest discover -s tests/improc -t . -v
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
@@ -1181,6 +1182,55 @@ class TestSavez(Case):
                     self.assertEqual(z["a"].tolist(), [1])
             else:
                 pv.savez(p, a=np.array([1]))
+
+
+class WhatNoManifestCanTell(Case):
+    """A step folder of vEmProc that is gone with its manifest, and links to folders (known issue 472)."""
+
+    def vem_run(self, steps: str, folders) -> None:
+        roots = [self.out / f for f in folders]
+        pv.start_run(None)
+        before = pv.snapshot_roots(roots)
+        for r in roots:
+            self.write(r, {"t.csv": steps.encode()})
+        self.assertEqual(len(pv.write_run_manifests(roots, before, "vem", steps)), len(roots))
+
+    def verify(self, target=None):
+        with contextlib.redirect_stdout(io.StringIO()) as said, contextlib.redirect_stderr(said):
+            code = icli.main(["verify", str(target or self.out)])
+        return code, said.getvalue()
+
+    def test_a_step_folder_that_is_gone(self):
+        self.vem_run("inventory,session-read,morpho", ["inventory", "session_read"])          # morpho: not in the configuration
+        self.vem_run("mrc", ["mrc"])
+        code, said = self.verify()
+        self.assertEqual(code, 0, said)
+        self.assertIn("Checked here: inventory, mrc, session_read. ", said)
+        self.assertIn("asked for morpho, too, which has no manifest here", said)
+        shutil.rmtree(self.out / "session_read")
+        code, said = self.verify()
+        self.assertEqual(code, 0, said)
+        self.assertIn("Checked here: inventory, mrc. ", said)
+        self.assertIn("asked for morpho, session_read, too, which have no manifest here", said)
+        self.assertNotIn("NOTE", self.verify(self.out / "mrc")[1])                            # one step folder alone
+
+    def test_other_commands_have_no_such_note(self):
+        pv.start_run(None)
+        before = pv.snapshot_roots([self.out])
+        self.write(self.out, {IMAGE: b"image"})
+        pv.write_run_manifests([self.out], before, "lmproc", "convert,render")
+        self.assertEqual((self.verify()[0], "NOTE" in self.verify()[1]), (0, False))
+
+    def test_a_link_to_a_folder_is_named(self):
+        self.vem_run("mrc", ["mrc"])
+        self.write(self.dir / "elsewhere", {"x.csv": b"x"})
+        try:
+            os.symlink(self.dir / "elsewhere", self.out / "mrc" / "linked", target_is_directory=True)
+        except OSError as err:
+            self.skipTest(f"no links here: {err}")
+        code, said = self.verify()
+        self.assertEqual(code, 0, said)
+        self.assertIn("NOT CHECKED: 1 link(s) to folders, which are not followed: mrc/linked", said)
 
 
 if __name__ == "__main__":

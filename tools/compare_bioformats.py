@@ -29,7 +29,7 @@ Output
     read: one <name>.json per file. compare: a summary, and with --csv one row per file and kind of difference: file, format,
     what, how many, example_old, example_new.
 Exit codes: 0 the results are the same (read: every file has a result, also when that is an error); 1 something differs;
-    2 wrong use.
+    2 wrong use: a file, folder or jar that is not there, or two folders without a result.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import argparse
@@ -50,6 +50,12 @@ MAX_READ = 256 * 2 ** 20                                                    # a 
 
 
 # ---------------------------------------------------------------- read
+def wrong_use(text: str) -> SystemExit:
+    """The end of a command that was not used rightly: the reason on stderr, and exit code 2 (known issue 472)."""
+    print(f"compare_bioformats: {text}", file=sys.stderr)
+    return SystemExit(2)
+
+
 def source_files(paths: list) -> list:
     """[(name of the result, path)] of the files, and of the vendor files in the folders; the largest first."""
     found = {}
@@ -58,7 +64,7 @@ def source_files(paths: list) -> list:
             found[os.path.abspath(top)] = os.path.basename(top)
             continue
         if not os.path.isdir(top):
-            raise SystemExit(f"compare_bioformats: no file or folder {top}")
+            raise wrong_use(f"no file or folder {top}")
         for folder, _, names in os.walk(top):
             for name in names:
                 if name.lower().endswith(VENDOR):
@@ -67,7 +73,7 @@ def source_files(paths: list) -> list:
     names = collections.Counter(found.values())
     twice = [n for n, k in names.items() if k > 1]
     if twice:
-        raise SystemExit(f"compare_bioformats: two files would have the result {twice[0]}; give one folder that holds both")
+        raise wrong_use(f"two files would have the result {twice[0]}; give one folder that holds both")
     return [(name.replace(os.sep, "__") + ".json", path)
             for path, name in sorted(found.items(), key=lambda f: (-os.path.getsize(f[0]), f[1]))]
 
@@ -141,9 +147,9 @@ def read_file(path: str) -> dict:
 def read(jar: str, out: str, paths: list, heap: str, part: str) -> int:
     m = re.fullmatch(r"(\d+)/(\d+)", part)
     if not m or not 1 <= int(m[1]) <= int(m[2]):
-        raise SystemExit("compare_bioformats: --part is K/N with K from 1 to N")
+        raise wrong_use("--part is K/N with K from 1 to N")
     if not os.path.isfile(jar):
-        raise SystemExit(f"compare_bioformats: no file {jar}")
+        raise wrong_use(f"no file {jar}")
     files = source_files(paths)[int(m[1]) - 1::int(m[2])]
     import jpype
     import jpype.imports  # noqa: F401  (makes `from loci...` work)
@@ -162,7 +168,7 @@ def read(jar: str, out: str, paths: list, heap: str, part: str) -> int:
             there = json.loads(Path(target).read_text(encoding="utf8"))
             for key, value in this.items():
                 if there.get(key, value) != value:
-                    raise SystemExit(f"compare_bioformats: {target} is a result of another file of Bio-Formats ({key} {there[key]}, "
+                    raise wrong_use(f"{target} is a result of another file of Bio-Formats ({key} {there[key]}, "
                                      f"not {value}): take one folder for each")
             kept += 1
             continue
@@ -238,6 +244,8 @@ def differences(old: dict, new: dict) -> list:
 
 def compare(old_dir: str, new_dir: str, table: str | None) -> int:
     names = [{n for n in os.listdir(d) if n.endswith(".json")} for d in (old_dir, new_dir)]
+    if not names[0] and not names[1]:                    # nothing against nothing is not "the same"
+        raise wrong_use(f"no result (*.json) of `read` in {old_dir} and {new_dir}")
     alone = sorted(names[0] ^ names[1])
     total, kinds, out = collections.Counter(), collections.defaultdict(set), []
     releases = [set(), set()]
@@ -261,7 +269,7 @@ def compare(old_dir: str, new_dir: str, table: str | None) -> int:
             out.append((name[:-5], fmt, what, n, str(a)[:300], str(b)[:300]))
     for d, found in zip((old_dir, new_dir), releases):
         if len(found) > 1:
-            raise SystemExit(f"compare_bioformats: {d} holds results of more than one file of Bio-Formats: {sorted(found)}")
+            raise wrong_use(f"{d} holds results of more than one file of Bio-Formats: {sorted(found)}")
     print("Bio-Formats " + " against ".join(next(iter(found))[0] if found else "?" for found in releases))
     if releases[0] == releases[1] and releases[0]:
         print("WARNING: both folders hold the results of one and the same Bio-Formats")
@@ -294,7 +302,7 @@ def main(argv: list | None = None) -> int:
         return read(a.jar, a.out, a.files, a.heap, a.part)
     for d in (a.old, a.new):
         if not os.path.isdir(d):
-            raise SystemExit(f"compare_bioformats: no folder {d}")
+            raise wrong_use(f"no folder {d}")
     return compare(a.old, a.new, a.csv)
 
 

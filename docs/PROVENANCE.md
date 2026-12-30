@@ -287,6 +287,9 @@ against the newest manifest that lists it:
   none. When the file lies in the `_superseded/` folder beside its place with the listed SHA-256, the line says so:
   `(a later run moved it to ...)`. A copy that the manifests list as moved by the run that wrote the file, or by an
   earlier one, is an earlier file with the same bytes and is not named.
+* What no manifest can tell: vEmProc writes one manifest into each step folder and none above them, so a step folder that is gone takes its manifest
+  with it. A line `NOTE` names the step folders that were checked, and the steps that the same runs were asked for and that have no manifest here (gone, or
+  skipped because the configuration has no such section); the exit code does not change. Links to folders are not followed, and a line `NOT CHECKED` names them (both since 1.5).
 * Paths are resolved against the output folder of their own manifest, so a file of `work_dir` and a file of
   `output_root` with the same relative path are two files, each checked once.
 * Which manifest is newer: a current manifest is newer than every superseded one. The superseded manifests are ordered

@@ -403,6 +403,25 @@ def as_last_written(folder: Path) -> set:
     return {key for key, said in found.items() if said == {"same"}}
 
 
+def steps_without_folder(target, manifests) -> tuple[list[str], list[str]]:
+    """(step folders of vEmProc with a manifest below target, step folders that the same runs were asked for and that have none).
+
+    vEmProc writes one manifest into each step folder and none above them, so a step folder that is gone takes its manifest with it.
+    What is left to see is the list of steps in the manifests beside it ("step" of the record). A step whose section the configuration
+    does not have is in that list too, and has no folder: so this is a hint, and no difference (known issue 472)."""
+    here, asked = set(), set()
+    for m in manifests:
+        record = pv.manifest_entries(m)[0].get("record") or {}
+        base = pv.manifest_base(m)
+        if record.get("arm") == "vem" and base != Path(target):         # a step folder that is given alone says nothing about others
+            here.add(base)
+            asked |= {base.parent / s.strip().replace("-", "_") for s in str(record.get("step") or "").split(",") if s.strip()}
+
+    def names(folders):
+        return sorted(f.relative_to(target).as_posix() for f in folders)
+    return names(here), names(asked - here)
+
+
 def verify(args) -> int:
     """`python -m improc verify`: 0 all files match (but for run.log, source_hashes.csv and run_config.used.yaml, which a
     later command may change: improc.provenance.RUN_RECORDS_REWRITTEN) and none is missing; 1 a difference; 2 nothing to check
@@ -516,7 +535,16 @@ def verify(args) -> int:
     if os.path.isdir(pv.long_path(str(target))):   # no manifest, nothing to compare with: said, and no difference
         notes: list = []
         every = find_manifests(target, True)[0]
-        alone = pv.files_in_no_manifest(target, every, notes)
+        alone = pv.files_in_no_manifest(target, every, notes, links := [])
+        steps, gone = steps_without_folder(target, every)
+        if steps:
+            print(f"NOTE: vEmProc writes one manifest into each step folder. Checked here: {', '.join(steps)}. A step folder that is not there "
+                  "takes its manifest with it, so compare these names with the steps that you ran"
+                  + (f". The same runs were asked for {', '.join(gone)}, too, which {'have' if len(gone) > 1 else 'has'} no manifest here: "
+                     "gone, or skipped because the configuration has no such section" if gone else ""))
+        if links:
+            print(f"NOT CHECKED: {len(links)} link(s) to folders, which are not followed: "
+                  + ", ".join(f.relative_to(target).as_posix() for f in links[:3]) + (", ..." if len(links) > 3 else ""))
         for folder in notes:
             print(f"NOTE: a run in {display_path(folder)} was stopped, or goes on. Until the same steps have run again there, to "
                   "their end, files that it made again can be given above as CHANGED or MISSING")

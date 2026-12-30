@@ -183,6 +183,8 @@ to 64, and from 170.
 - **LmProc QC `review-sheets` names an image that is not the one that was measured** (known issue 350; UPGRADING, entry 230). Tests: `tests/lmproc/qc/test_pipeline.py`.
 
 ### Fixed
+- `improc verify` names the step folders of vEmProc that it checked and the steps without one, and links to folders, which it does not follow;
+  `tools/compare_bioformats.py` ends with exit code 2 for wrong use and for two folders without a result (known issue 472; UPGRADING, entry 220).
 - LmProc `analyse`, FLIM: the phasor of every pixel works with phasorpy 0.8 and later too (known issue 113), so the pip extra `flim` no
   longer has the upper limit of 1.4.0. The results are the same as with 0.7, which the environment file keeps.
 - **LmProc: Bio-Formats 8.1.0 to 9.0.0 returns zeros for an `.ims` image of more than one Z plane that is stored in blocks of
