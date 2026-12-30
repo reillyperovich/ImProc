@@ -569,6 +569,14 @@ Also in all earlier releases, without a message.
 - What to do: look for such rows, and compare `tau_mean_a_ns` with `tau_mean_b_ns` and the phasor means beside them. Where they differ by more than the references of one group do, do not use the flags of the images that were compared with
   the pooled baseline. Record more references: four or more in each group, and better one group of its own for each day and laser setting. The images, the lifetimes and the other tables are right.
 
+#### 436. Olympus `.vsi`: colour slides compressed with JPEG 2000 with loss come out about 0.7 grey levels too bright
+
+- What happens: Bio-Formats decodes colour tiles of 8 bits that were compressed with JPEG 2000 with loss 0.65 to 0.78 grey levels (of 255) too bright in the mean. Measured on made-up pictures whose original is known; the decoder OpenJPEG gives
+  the right mean (0.00). Colour tiles of 16 bits are 0.7 to 1 of 65,535 too bright. Grey tiles, and compression without loss, are not concerned. Also in all earlier releases.
+- What the user sees: `second_decoder` is `not compared` for such an image, with the reason that the two decoders round differently (after 1.4.2; up to 1.4.2 `.vsi` images had no second decoder).
+- What to do: nothing for pictures and measurements of size: the compression itself changes single pixels by more. Do not compare the mean brightness of such slides with that of slides of another compression, or decoded by other software,
+  when a difference below one grey level matters.
+
 ### vEmProc (volume EM)
 
 #### 187. vEmProc: what a step cannot find out by itself
@@ -1130,7 +1138,7 @@ Also in 1.4.0 and earlier.
 - For a `.vsi` there was no second decoder. Its images had `not compared` in the column `second_decoder` and the status `ok`, and the list of images decoded by Bio-Formats alone did not name them. A fault of Bio-Formats in such a file could not be noticed.
 - Corrected: ImProc reads the tiles of the `.ets` files itself, and every plane must be the same.
 - Up to 1.4.2: compare a few planes with cellSens. What was compared when this was written is in `docs/lmproc/WORKFLOW.md`, section 3.2; no fault of Bio-Formats was found in those files.
-- JPEG 2000 with loss: the two decoders round differently, by one grey value in 0.5 % of the pixels of a public slide. The standard allows it. Such an image is `not compared`, with this reason, when no pixel differs by more than 3 with 8 bits or 8 with 16 bits, and fails otherwise.
+- JPEG 2000 with loss: the two decoders round differently, by one grey value in 0.5 % of the pixels of a public slide. The standard allows it. For colour the difference has one direction (entry 436). Such an image is `not compared`, with this reason, when no pixel differs by more than 3 with 8 bits or 8 with 16 bits, and fails otherwise.
 - Not found: a mistake that both readers make, because there is no public description of the format, and a fault of the JPEG library, which both can share.
 
 #### 364. LmProc `analyse`: `analysis.flim.fit.z_mode: per_z` does nothing
