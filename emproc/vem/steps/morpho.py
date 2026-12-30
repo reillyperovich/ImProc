@@ -29,7 +29,7 @@ Conventions (they change the numbers, so they are fixed here and written to the 
                   volume is within 1 % of the analytic value. Where the voxels are not cubes the
                   bias is larger (+22 to +28 % for 4 x 7 x 31 and 10 x 10 x 50 nm) and depends on
                   the tilt of the surface; the step prints a warning. It depends on the size, too: spheres of cubic
-                  voxels get -22 % at a radius of 1 voxel, -4 % at 1.5, +1 % at 2, +5 % at 3, +8 % at 5
+                  voxels get -22 % at a radius of 1 voxel, -5 % at 1.5, +1 % at 2, +5 % at 3, +8 % at 5
                   and +9 % from 10 on, however fine the voxels are; a box along the axes gets -71 % at
                   1 voxel, -12 % at 5 and -3 % at 20. In flat voxels a small object is off in both directions (1 x 1 x 5, radius 1:
                   -50 % to more than +100 %). So areas are comparable only between objects of

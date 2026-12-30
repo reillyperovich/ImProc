@@ -41,6 +41,8 @@ explained by a comment in the template. `work_dir` receives one sub-folder per s
 | A step fails or reports a failed hard check | The failure is printed, the remaining steps still run; exit code 1 |
 | A checking step had nothing to compare (`export-compare` without an export, or with files that `session-read` wrote itself) | Shown as `NOT VERIFIED` in the summary; exit code 1. A check that compared nothing is never reported as a success |
 | A run manifest (`improc_manifest.json`) cannot be written into a step folder | The reason is printed; exit code 1 (since 1.2.0) |
+| Another run is writing the tables of one of the steps | Refused before the first step starts; exit code 2 (since 1.5) |
+| The session file was changed while the run read it | `FAILED`, because the tables can describe two states of the session; exit code 1 (since 1.5) |
 | Every step that ran succeeded (steps skipped under `--steps all` do not count) and at least one step ran | Exit code 0 |
 
 `--session <file>` and `--tag <name>` replace `session.path` and `session.tag` for one run, so the same configuration
@@ -54,7 +56,8 @@ last 1 MiB and of the path, no folder name). A run with a tag that stands for an
 computed (exit code 2), and asks for a `--tag`; so two session files of one name keep their tables apart. A session that was
 moved, or saved again at its place, is the same session. When `session.path` in the configuration is changed, the tables of the
 new session replace those of the old one, as before, and a `NOTE` says so. A tag that no file name can hold, such as `5/12`, or
-that begins with `summary`, `comparison` or `detector_validation` with `--tag` (names of other tables), is refused too. After each step the elapsed time and the peak memory of the process
+that is `summary`, `comparison` or `detector_validation`, or begins with one of them and `_`, with `--tag` (names of other
+tables), is refused too. After each step the elapsed time and the peak memory of the process
 are printed (measured values).
 
 ## 3. Steps
@@ -69,7 +72,7 @@ are printed (measured values).
   not UTF-8 text.
 - **`mrc`**: reads the fixed header of every MRC volume listed by `inventory`: dimensions, mode, voxel size, and whether
   the file is complete. Files named `.mrc` are always read. Files named `.map` or `.mrcs` are read when their header
-  carries the `MAP ` stamp of MRC2014 (since 1.1.0; earlier versions left them out), and since 1.5 also `.rec`, `.st`, `.ali` and `.preali` files with this stamp or that of the
+  carries the `MAP ` stamp of MRC2014 (since 1.1.0; earlier versions left them out; since 1.5 the stamp of the program IMOD is enough), and since 1.5 also `.rec`, `.st`, `.ali` and `.preali` files with this stamp or that of the
   program IMOD; one without a stamp is another format
   that shares the extension, is listed in `mrc_skipped_not_mrc.csv` and is not a failure. Volumes written by the acquisition software hold unsigned 8-bit data under mode 0, have a blank
   map stamp, and carry placeholder minimum, maximum and mean values; statistics must be computed from the voxels.
@@ -84,12 +87,15 @@ are printed (measured values).
   its flag for signed bytes (since 1.4.1), or, without this stamp, gives a minimum from -128 to -1 (since 1.5), are they read as signed. In the second case the first, the middle and the last slice must lie within the minimum and maximum of the header; if not, the volume is read as unsigned and a `WARNING` names it. A run without `mrc.crosscheck: true` moves the
   `mrc_crosscheck.csv` of an earlier run to `mrc/_superseded/` (both since 1.4.1). It reads the same header, so it shows that the header was read right, not that the voxel size in
   it is right.
-  An MRC header holds its voxel size once: `mrc` lists what the file says and nothing in the file can confirm it. Since
+  An MRC header holds its voxel size once: `mrc` lists what the file says, and nothing in most files can confirm it. Only an
+  extended header of the type FEI1 or FEI2 holds the pixel size in X and Y of the first image once more. Since 1.5 it is listed in
+  `second_pixel_size_nm`, and a `WARNING` names a file in which the two differ by more than 1 %. Since
   1.4.1 the column `voxel_size_note` and a `WARNING` name the headers whose size is no size: a cell or grid sampling of
   zero, below zero or not a number (the size is then empty, earlier 0.0), 1 Angstrom on every axis (written by programs
   that do not know the size), a size outside 0.01 nm to 0.1 mm, an image stack (its Z value is no distance), and axes
   stored in another order. Since 1.5 also: X and Y that differ, and a grid sampling of 1 on every axis with several sections (some tilt series
-  look like this, and then Z is no distance). A header whose sampling is larger than its grid is that of a part cut out of a larger volume, and its size is
+  look like this, and then Z is no distance), tilt series by their endings (`.st`, `.ali`, `.preali`), and a size that is
+  the number of voxels of the grid. A header whose sampling is larger than its grid is that of a part cut out of a larger volume, and its size is
   right; a program that bins a volume and leaves the sampling as it was gives the same picture, and `mrc` cannot tell the two apart. The exit code does not change.
   Some programs reserve the full size of a file before they copy it. A copy that was stopped then has the right size and
   zeros at its end. Since 1.4.1 the column `zero_slices_at_end` and a `WARNING` name such a volume; an aligned volume can
@@ -108,7 +114,8 @@ are printed (measured values).
   virtual spacing was about twice the milled one or more. Wide steps are named more often than narrow ones, so with irregular
   milling and a coarse virtual spacing the median is still an upper estimate.
   Since 1.4.1 the step fails when the slice spacing of the MRC header and of the sidecar differ by more than 1 % (the
-  distance is compared without its sign, for a stack whose Z falls), when a slice holds only zeros (a stopped copy; the
+  distance is compared without its sign, for a stack whose Z falls; a header that spreads nz - 1 distances over nz slices agrees,
+  too, so with 20 slices a value 5 % below that of the sidecar passes), when a slice holds only zeros (a stopped copy; the
   slices are named), and when `truez.margin_px` leaves nothing of the region that is valid in all slices. Bytes that IMOD
   stored as signed are read as value + 128, as IMOD shows them.
   If more than 1 % of the pixels inside the valid region are zero in any slice (zero padding left in the crop), the
@@ -140,8 +147,8 @@ runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own
   hard check is written to the validation table and gives exit code 1. A failed layout control gives exit code 1 under
   `session_read.controls: enforce` (the default since 1.2.0) and is reported only under `report` (the
   behaviour of 1.1.0). Since 1.4.1 a layout control fails only when the exchanged order of x and y fits better than the assumed
-  one. Where the assumed order fits better, but by less than the control asks for, the row is `not applicable` with the note
-  "not decisive": a bright region in the middle of a volume lies partly on itself after the exchange, and failed right sessions
+  one (since 1.5: by more than chance gives). Where the assumed order fits better, but by less than the control asks for,
+  the row is `not applicable` with the note "not decisive": a bright region in the middle of a volume lies partly on itself after the exchange, and failed right sessions
   before. With `session_read.export_titles` set, the
   named objects are also written as TIFF to `<work_dir>/session_read/export_<tag>/`, in the layout used by the
   Dragonfly export macro. Since 1.4.1 every file is read back with two readers (tifffile and Pillow) and compared with
@@ -165,7 +172,8 @@ runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own
   `export failed (not compared)` with the macro's error, and while any exist the step is `NOT VERIFIED` (exit code 1).
   Without an export (no `export_manifest.csv`) the step is `NOT VERIFIED`. Files that `session-read` wrote
   (`session_read.export_titles`) are listed as `written by this reader (not compared)` since 1.4.1: comparing the reader with
-  itself verifies nothing, and with no other file the step is `NOT VERIFIED`.
+  itself verifies nothing, and with no other file the step is `NOT VERIFIED`. Objects of the session without an exported file have the
+  result `not in the export (not compared)` since 1.5; they do not change the exit code.
 - **`morpho`**: voxel count, volume and number of connected components for every label of a chosen label image, for
   chosen regions, and per object where the number of objects is small. A surface area from marching cubes is included
   and is labelled as such: it is about 9 % too large for smooth surfaces and need not agree with other software (more so where the
@@ -188,7 +196,8 @@ runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own
   `traced_slices_detector_validation.csv` instead of being left out without a word. Since 1.4.1 this holds for a frame
   on a grid tilted against z too, and a session with images of different slices gets a `WARNING` that says which image the
   slice numbers belong to; so do objects whose slice numbers count from a cropped grid of their own, and label images of
-  2 or 3 slices, which are in no table. A slice inside an object that has an empty slice on one side only is now
+  2 or 3 slices, which get no rows (since 1.5 the validation table names them). A slice inside an object that has an empty
+  slice on one side only is now
   `uncertain` (earlier `yes`): it can be interpolated and its neighbour erased afterwards. Since 1.5 an undo buffer or a label image with gaps along z
   is direct evidence only when its slices stand alone (pieces of at most 2 slices on average), not when it consists of thick pieces.
 - **`versions`**: lists the distinct saved versions of a session found under the source folders (same name and size, and
@@ -217,7 +226,8 @@ runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own
 
 All outputs are CSV tables (and optional TIFF exports) under `<work_dir>/<step name with underscores>/`. Nothing is
 written outside `work_dir`, and nothing into the repository. Give a `work_dir` of its own: a `work_dir` that is the folder of a session is accepted, and the
-folders of the steps then lie beside that file. `<tag>` is `session.tag` or `--tag`. With `--session` or
+folders of the steps then lie beside that file. `<tag>` is `session.tag` or `--tag`, for `export-compare`
+`export_compare.tag` (`dragonfly_export` when it is not given). With `--session` or
 `--tag` the names of `session-index`, `export-compare`, `morpho`, `traced` and `mesh` end in `_<tag>` too (since 1.4.1).
 
 | Step | Folder under `work_dir` | Files |
@@ -247,9 +257,9 @@ time of each source file, in local time. The
 TIFF exports of `session-read` keep the export macro's description and do not carry the record (shown in the
 manifest). See [`docs/PROVENANCE.md`](../../PROVENANCE.md).
 
-`mrc` and `truez` read the table written by `inventory` (or the table named by their key `inventory_csv`). Empty inputs
-give empty tables, not an error; `mrc` ends `NOT VERIFIED` (exit code 1) when the inventory lists no MRC file (since 1.5). The columns of every table are listed in the header of the step's
-module (`emproc/vem/steps/<step>.py`).
+`mrc` and `truez` read the table written by `inventory` (or the table named by their key `inventory_csv`). An empty
+inventory gives empty tables; `mrc` is then `NOT VERIFIED` (exit code 1, since 1.5). The columns of every table are listed
+in the header of the step's module (`emproc/vem/steps/<step>.py`); the tables of `session-read` have `tag` and `source_session` besides.
 
 ## 5. Limits
 
@@ -266,7 +276,7 @@ module (`emproc/vem/steps/<step>.py`).
 
   | Radius (voxels across the slice) | 1 | 1.5 | 2 | 3 | 5 | 10 | 20 | 40 |
   |---|---|---|---|---|---|---|---|---|
-  | voxels 1 x 1 x 1 | −22 ± 18 % | −4 ± 9 % | +1 ± 4 % | +5 ± 2 % | +8 ± 1 % | +8 % | +9 % | +9 % |
+  | voxels 1 x 1 x 1 | −22 ± 18 % | −5 ± 9 % | +1 ± 4 % | +5 ± 2 % | +8 ± 1 % | +8 % | +9 % | +9 % |
   | voxels 1 x 1 x 2 | −33 ± 30 % | −13 ± 12 % | −2 ± 9 % | +6 ± 4 % | +10 ± 3 % | +12 % | +12 % | +12 % |
   | voxels 1 x 1 x 5 | +45 ± 63 % | +25 ± 46 % | +8 ± 38 % | +1 ± 13 % | +14 ± 6 % | +20 % | +21 % | +21 % |
 

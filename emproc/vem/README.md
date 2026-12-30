@@ -73,13 +73,13 @@ repository root in that case (`set PYTHONPATH=%CD%` in `cmd`, `$env:PYTHONPATH =
    With `--steps all`, a step whose configuration section is absent is skipped with a message; a step named
    explicitly in `--steps` whose section is absent is a configuration error (exit code 2, nothing runs). A misspelt
    section or key, a placeholder
-   left in the template, or a `work_dir` inside the repository stops the run before any step starts.
+   left in the section of a step that is to run, or a `work_dir` inside the repository stops the run before any step starts.
 3. Read the exit code: 0 = every step that ran succeeded and at least one step ran; 1 = at least one step failed,
    a check compared nothing (`NOT VERIFIED`; the other steps still ran), or no step ran; 2 = wrong command line or configuration. Each step
    writes its tables to `<work_dir>/<step name with underscores>/` (file names: `docs/emproc/vem/WORKFLOW.md`,
    section 4), with `improc_manifest.json` listing each file and its SHA-256 (`docs/PROVENANCE.md`).
-4. Memory: a session whose label images have about 0.66 billion voxels needed about 14.3 GiB (`session-read`,
-   `morpho`, `traced`).
+4. Memory: a session whose label images have about 0.66 billion voxels needed about 14.3 GiB up to 1.4.2 (`session-read`,
+   `morpho`, `traced`); 1.5 needs less.
 
 ## Before every pull request
 

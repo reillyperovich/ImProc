@@ -61,7 +61,7 @@ Read this first. Last updated 2026-12-23.
   real labels they were 0.03 % below to 2.2 % above Dragonfly's printed values (the classic case table reproduces the
   two largest differences), and 18 % above for one label whose printed value excluded an enclosed label. Volumes and
   voxel counts agree exactly.
-- Memory: about 14.3 GiB peak on a session whose label images have about 0.66 billion voxels (`session-read`,
+- Memory: up to 1.4.2 about 14.3 GiB peak (less since 1.5) on a session whose label images have about 0.66 billion voxels (`session-read`,
   `morpho`, `traced`).
 - `morpho` does not yet take a mesh as a second surface estimate; `mesh` compares enclosed volume and bounding box only.
 - `pip install .` builds the package (`pyproject.toml`, distribution `improc-microscopy`) with the configuration
