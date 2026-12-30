@@ -161,6 +161,25 @@ class TestTypedWords(Base):
                 self.assertIn("'IT-04 ', write 'IT-04'", txt)
             Path(self.qc, table).write_bytes(before)
 
+    def test_a_score_of_an_item_that_is_not_in_table_04_is_not_lost(self):
+        """KNOWN_ISSUES 476: ids 001, 002 that a spreadsheet saved as 1, 2 in the table of scores: the scores were dropped without a word."""
+        for name in (schema.T04, schema.T03, V1, V1.replace("review_", "review_round2_"), "01_sheet_catalogue_reconciliation.csv", *(f"intensity/{n}" for n in ("per_image_channel_metrics.csv", "per_image_channel_ratios.csv", "per_image_mask.csv"))):
+            t = self.table(name, keep_default_na=False)
+            for c in ("item_id", "control_items"):
+                if c in t:
+                    t[c] = t[c].str.replace("IT-0", "00")
+            t.to_csv(os.path.join(self.qc, name), index=False)
+        shutil.rmtree(os.path.join(self.qc, "intensity", "_cache"))
+        self.steps("intensity-metrics", "intensity-flags", "intensity-report", "validate", "consolidate")
+        self.assertEqual(self.table("treatment_flags.csv").set_index("item_id").visual_score["004"], "S")
+        t = self.table(V1)
+        t["item_id"] = t.item_id.str.lstrip("0")
+        t.to_csv(os.path.join(self.qc, V1), index=False)
+        for step in ("validate", "consolidate"):
+            self.assertIn(f"{len(t)} score(s) of an item that is not in {schema.T04}, so the score would be lost: 1 (row 2)", self.steps(step, rc=1))
+        t.assign(item_id=[None, *("00" + t.item_id[1:])]).to_csv(os.path.join(self.qc, V1), index=False)
+        self.assertIn("1 score(s) of an item that is not in 04_control_assignment.csv, so the score would be lost: (empty) (row 2)", self.steps("consolidate", rc=1))
+
     def test_a_word_of_the_configuration_in_another_case_is_refused(self):
         self.cfg = qc_synth.write_config(self.d, flim=dict(reference_rules={"construct-A": dict(mode="none")}))
         self.cell(schema.T04, "IT-04", "ch_family", "LasX")

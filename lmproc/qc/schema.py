@@ -352,6 +352,16 @@ def word_problems(tabs: dict, steps) -> list:
                for x in _ids(v) if x not in items and x.strip().lower() in near]
         if bad:
             out.append((name, f"column {col}, {len(bad)} item id(s) typed in another way than in item_id of {T04}: {_examples(bad)}"))
+    # a score that belongs to no item (001 that a spreadsheet saved as 1) was dropped by consolidate without a word: the image was "not reviewed"
+    # and lost its evidence (known issue 476)
+    for name in _SCORE_TABLES if items else ():
+        df = tabs.get(name)
+        if df is None or "item_id" not in df.columns or not _read_by(name, "item_id", steps):
+            continue
+        bad = [f"{'(empty)' if i != i else i} (row {n})" for n, i in enumerate(df["item_id"], start=2) if i != i or (str(i) not in items and str(i).strip().lower() not in near)]
+        if bad:
+            out.append((name, f"column item_id, {len(bad)} score(s) of an item that is not in {T04}, so the score would be lost: {_examples(bad)}. "
+                              "Correct the id (a spreadsheet can save 001 as 1), or delete the row when the item was taken out of the study"))
     return out
 
 
