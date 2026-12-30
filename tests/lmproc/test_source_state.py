@@ -343,6 +343,7 @@ class TestSuspectSource(SourceCase):
         said = self.lines(logs, f"SET ASIDE {FOLDER}/b_01: ")
         self.assertEqual(len(said), 1, logs)
         self.assertIn("this output is not the file that was verified", said[0])
+        self.assertTrue(said[0].endswith("it is now in _superseded/"), said[0])      # known issue 448: "PNGs ... are still in png/", and then they were moved
         self.assertEqual(self.record(root, "b_01")["status"], cv.STATUS_REFUSED_SUSPECT)
         self.assertEqual(len(self.aside(root, "b_01")), 1)
         self.assertEqual(self.record(root, "b_02")["status"], "ok")
