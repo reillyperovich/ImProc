@@ -121,6 +121,9 @@ def block_reduce(a: np.ndarray, k: int) -> np.ndarray:
     """Mean over k x k blocks; the last partial row/column blocks average the pixels they have."""
     if k <= 1:
         return a.astype(np.float64)
+    band = max(1, 512 // k) * k                             # whole blocks; for the memory only, each block is computed by itself (since 1.5)
+    if a.shape[0] > band:
+        return np.concatenate([block_reduce(a[r:r + band], k) for r in range(0, a.shape[0], band)])
     r = np.add.reduceat(a.astype(np.float64), np.arange(0, a.shape[0], k), axis=0)
     r = np.add.reduceat(r, np.arange(0, a.shape[1], k), axis=1)
     nr = np.diff(np.append(np.arange(0, a.shape[0], k), a.shape[0]))
@@ -158,7 +161,7 @@ def render_valid(region: np.ndarray, lo: float | None, hi: float | None, px_nm: 
     """
     k = max(1, math.ceil(max(region.shape) / max_px))
     if region.dtype in STORED_DTYPES:
-        img, mapping = to_stored(block_reduce(region, k), region.dtype), MAPPING_STORED
+        img, mapping = region.copy() if k == 1 else to_stored(block_reduce(region, k), region.dtype), MAPPING_STORED
     else:
         if lo is None or hi is None:
             raise ValueError(f"a {region.dtype} region needs display limits lo and hi")
@@ -180,8 +183,10 @@ def render_valid(region: np.ndarray, lo: float | None, hi: float | None, px_nm: 
                  bar_label=bar_label(L), bar_px=bar_px, bar_fraction=L / width_nm,
                  bar_drawn_length_nm=bar_px * dpx, bar_rel_error=(bar_px * dpx - L) / L, in_range=in_range)
     s = max(1, int(round(min(h, w) / 400)))
+    if w > 2 * h:                                      # a wide, low picture is shown at its width: a label for that, of 1/14 of the rows at most
+        s = max(s, min(int(round(w / 640)), h // 200))
     label = text_mask(facts["bar_label"], s)
-    thick = max(2, int(round(h * 0.012)))
+    thick = max(2, int(round(min(h, w) * 0.012)))      # up to 1.4.1 of h: on a very upright picture the bar was thicker than long
     pad, margin = 2 * s, max(4, int(round(0.02 * w)))
     box_w = max(bar_px, label.shape[1]) + 2 * pad
     box_h = label.shape[0] + thick + 3 * pad

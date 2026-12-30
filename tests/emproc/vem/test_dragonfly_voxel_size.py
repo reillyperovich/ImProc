@@ -164,11 +164,60 @@ class RegionAbove32Bits(unittest.TestCase):
         path, _begin = self.session((3, 1050))
         self.assertEqual(caifz.large_grid_lines(caifz.load_session(path)[2]), [])
 
-    def test_label_image_with_64_bit_limits_is_refused(self):
-        element = ET.fromstring('<CxvLabeledMultiROI TotalLabelSize="5"><LabelData><LLBeginInt/></LabelData></CxvLabeledMultiROI>')
-        entry = dict(obj=element, title="labels", cls=caifz.CLASS_MULTIROI, geom=dict(n=self.N), rec={})
-        with self.assertRaisesRegex(ValueError, "'labels' lies on a grid of more than 2.32 voxels"):
-            caifz.read_caifz_multiroi_runs("unused", [], entry)
+
+class LabelImageAbove31Bits(unittest.TestCase):
+    """Runs that reach voxel 2**31 lie in LLBeginInt and LLEndInt; BeginInt and EndInt hold minus their place there."""
+    N = (2048, 2048, 1100)                          # 4.6e9 voxels: slices from 512 on lie above 2**31, from 1024 on above 2**32
+
+    def read(self, slices, change=None, drop=()):
+        """Two labels, 50 runs of 100 voxels in each slice. change(long_begin, long_end, begin, end) may spoil the
+        tables, drop names records to leave out. Returns (begins, labels, what the reader gives)."""
+        nx, ny, _nz = self.N
+        begin = np.concatenate([z * nx * ny + 500 + nx * np.arange(50) for z in slices]).astype(np.int64)
+        label = np.arange(begin.size) % 2 + 1
+        tree = synth.build_run_tree(begin, begin + 99, label, np.random.default_rng(3))
+        b, e = tree["begin"].copy(), tree["end"].copy()
+        far = np.flatnonzero(e >= 2 ** 31)          # freed nodes too: they keep old references
+        place = np.random.default_rng(4).permutation(far.size) + 1
+        long_begin, long_end = np.zeros((2, far.size + 5), dtype="<u8")      # place 0 is not used; spare places at the end
+        long_begin[place], long_end[place] = b[far], e[far]
+        b[far] = e[far] = 2 ** 32 - place
+        if change:
+            change(long_begin, long_end, b, e)
+        node = synth.Node
+        records = {"Labels": synth._u32(tree["label"]), "BeginInt": synth._u32(b), "EndInt": synth._u32(e),
+                   "LLBeginInt": long_begin.tobytes(), "LLEndInt": long_end.tobytes()}
+        tree_records = [[synth._u32(tree[k])] for k in ("parent", "left", "right", "next", "prev")]
+        tree_records += [[tree["colour"].tobytes()], [synth._u32(tree["free_stack"])]]
+        data = node("LabelData", children=[node("TreeData", {"Root": tree["root"], "IntervalCount": begin.size}, records=tree_records)]
+                    + [node(k, records=[] if k in drop else [[v]]) for k, v in records.items()])
+        element = node("CxvLabeledMultiROI", {"GUID": synth.guid_of("labels") + "CxvLabeledMultiROI", "isRepresentable": "true",
+                                              "TotalLabelSize": begin.size * 100, "LabelCount": 2},
+                       children=synth._common("CxvLabeledMultiROI", "labels") + [synth._geometry(self.N), data])
+        path = Path(tempfile.mkdtemp(prefix="vemproc_test_")) / "s.ORSSession"
+        synth.write_nodes(path, [element])
+        _idx, records, objs = caifz.load_session(path)
+        return begin, label, caifz.read_caifz_multiroi_runs(path, records, objs[0])
+
+    def test_runs_of_both_tables(self):
+        for slices in ((3, 7), (510, 511, 512, 513), (600, 700), (3, 600, 1023, 1024, 1099)):     # below, across, above 2**31 and 2**32
+            with self.subTest(slices=slices):
+                begin, label, got = self.read(slices)
+                for truth, found in zip((begin, begin + 99, label), got):
+                    np.testing.assert_array_equal(found, truth)
+
+    def test_tables_that_do_not_fit_are_refused(self):
+        def one_number(lb, le, b, e):
+            e[e >= 2 ** 31] -= 1                    # begin and end of a node name two places
+        def outside(lb, le, b, e):
+            b[b >= 2 ** 31] = e[e >= 2 ** 31] = 2 ** 32 - lb.size
+        def longer(lb, le, b, e):
+            le[1:-4] += 1                           # each run one voxel longer than the file's own voxel count says
+        for change, words in ((one_number, "do not name one place"), (outside, "name places that"), (longer, "")):
+            with self.subTest(change=change.__name__), self.assertRaisesRegex(ValueError, words):
+                self.read((3, 600, 1050), change)
+        with self.assertRaisesRegex(ValueError, "which hold no record"):
+            self.read((3, 600), drop=("LLBeginInt",))
 
 
 class Steps(unittest.TestCase):

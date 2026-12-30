@@ -10,7 +10,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.
 - Steps: catalog, convert, render, analyse, report (WORKFLOW.md).
 - Readers: Zeiss SmartSEM CZ_SEM tag (tifffile parser plus an independent raw parser) and Hitachi
   `[SemImageFile]` sidecars (line by line, split at the first `=`).
-- Tests: `tests/emproc/sem/` — 190, offline, synthetic data only
+- Tests: `tests/emproc/sem/` — 253, offline, synthetic data only
   (`python -m unittest discover -s tests/emproc/sem -t . -v`).
 - Real-data validation is done outside this repository; only generic conclusions are recorded
   here. 0.1.0 was validated on real micrographs of both vendor families: Zeiss SmartSEM
@@ -49,7 +49,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.
    serial = the whole value.
 7. Zeiss pixels and Hitachi pixels are square (each stores one pixel size).
 8. Zeiss line/frame averaging counts are reported as stored; whether they took effect depends on
-   the noise-reduction mode, reported beside them.
+   the noise-reduction mode, reported beside them; since 1.5 `averaging_applied` names the one that did.
 9. Data-bar thresholds (WORKFLOW.md, method `row_stats_v2`) are fixed from the layouts described
    there and tested on synthetic frames. Fix 1 (after the 0.1.0 validation) added the framed_panel rule (SmartSEM zone
    anchored on its dark frame lines, for content clipped to the panel or line value directly
@@ -61,8 +61,8 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.
 - Cryo-SEM: the Zeiss cryo fields (`dp_cryo_stage_fitted`, `ap_cryo_stage_set_t`,
   `ap_cryo_stage_actual_t`) are read and reported, but untested on real cryo data; Hitachi
   cryo-stage keys are unknown.
-- Hitachi BMP/JPEG images are recognised and reported as failed items (no reader yet).
-- RGB / multi-sample frames and multi-frame TIFFs are not converted (multi-frame TIFFs are listed, with a warning).
+- Hitachi JPEG and BMP pictures are read since 1.5 (`emproc/sem/pictures.py`); damage inside a JPEG that is not cut short cannot be seen.
+- RGB / multi-sample frames with colour and multi-frame TIFFs are not converted (multi-frame TIFFs are listed, with a warning).
 - OME-XML is not validated against the XSD (no validator in the pinned environment). The offline
   tests check its structure (`ometiff.check_structure`); Bio-Formats acceptance (OMETiffReader,
   PhysicalSizeX/Y = vendor pixel size) is a manual / optional check (WORKFLOW.md, convert). The
@@ -83,6 +83,6 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.
 1. External validation on real data (both vendors): reader agreement, data-bar rows on
    annotated vs `_raw` twins, conversion read-back — record only generic conclusions here.
 2. Cryo-SEM: real cryo micrographs to test the cryo fields; add Hitachi cryo keys when known.
-3. Hitachi BMP/JPEG reader (needs a dependency decision).
+3. (Done in 1.5: Hitachi JPEG and BMP, with Pillow.)
 4. Resolve the TODO assumptions above with vendor documentation.
 5. Optional: OME-XML schema validation in the tests; Zeiss multi-frame hand-over to vEmProc.

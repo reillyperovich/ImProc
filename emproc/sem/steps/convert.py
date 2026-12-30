@@ -35,7 +35,7 @@ import os
 
 from emproc.sem import ometiff
 from improc import provenance as _prov   # provenance record in the OME-XML (docs/PROVENANCE.md)
-from emproc.sem.steps._common import Errors, need_table, read_frame, rel_to, remove_begun, stamp, warn_earlier_files, write_tables
+from emproc.sem.steps._common import Errors, changed_sources, need_table, read_frame, rel_to, set_aside_earlier, write_tables
 from emproc.sem.tables import file_sha256, num, pixel_sha256
 
 COLUMNS = ["id", "source_file", "out_file", "rows", "cols", "dtype", "pixel_sha256_source",
@@ -73,11 +73,17 @@ def run(cfg) -> int:
         rid = m["id"]
         row = {"id": rid, "source_file": m["file"], "rows": m["rows"], "cols": m["cols"], "dtype": m["dtype"],
                "pixel_sha256_source": m["pixel_sha256"], "status": "failed", "message": ""}
-        begun = {}                                      # the OME-TIFF, once this run is about to write it
         try:
             frame = read_frame(m["file"])
             if pixel_sha256(frame) != m["pixel_sha256"]:
                 raise ValueError("source pixels differ from the catalogued pixel SHA-256 (file changed since catalog)")
+            changed = changed_sources(m)                # same pixels, other metadata: up to 1.4.1 the size of the former file was written
+            if changed:
+                raise ValueError(f"{' and '.join(changed)} changed since catalog: the pixel size and the vendor keys of the catalogue are those of "
+                                 "the former file. Run all steps again")
+            if write_meta and len(by_id.get(rid, [])) != int(m["n_vendor_keys"]):
+                raise ValueError(f"catalog/metadata_long.csv holds {len(by_id.get(rid, []))} vendor keys of this image, and "
+                                 f"catalog/micrographs.csv counts {m['n_vendor_keys']}: the table was cut short or edited. Run all steps again")
             px_nm = num(m["pixel_size_x_nm"])
             px_um = px_nm / 1000.0 if px_nm else None
             first = int(m["databar_first_row"]) if m["databar_present"] == "true" else None
@@ -85,40 +91,45 @@ def run(cfg) -> int:
             pairs = map_pairs(by_id.get(rid, [])) if write_meta else None
             out = tif_dir / f"{rid}.ome.tif"
             # provenance record (run keys unless --identical-bytes) with the conversion identifier
-            # of this source file (improc.provenance.conversion_id: its SHA-256, series 0, the version)
+            # of this source (improc.provenance.conversion_id: the SHA-256 of the image and, since 1.5, of its text file, which holds the
+            # pixel size; series 0; the version)
             rec = _prov.record("sem", "convert",
-                               conversion_id=_prov.conversion_id({os.path.basename(m["file"]): m["sha256"]}, 0))
-            begun = {out: stamp(out)}
-            w = ometiff.write(out, frame, name=rid, px_um=px_um, channel_name=m["detector"] or "SEM",
-                              pairs=pairs, databar=bar, compression=cfg.get("convert", "compression"),
-                              description=f"SEM micrograph {rid}; vendor {m['vendor']}; source file SHA-256 {m['sha256']}",
-                              record=rec)
-            v = ometiff.verify(out, m["pixel_sha256"], px_um)
-            row.update(out_file=rel_to(out, cfg.work_dir), pixel_sha256_readback=v["pixel_sha256"],
-                       pixel_sha256_readback_2=v["second_sha256"],
-                       pixel_match=v["pixel_match"], physical_size_x_um=px_um,
-                       readback_physical_size_x_um=v["physical_size_x_um"],
-                       readback_physical_size_y_um=v["physical_size_y_um"], physical_match=v["physical_match"],
-                       calibration=m.get("calibration_decision") or ("vendor" if px_um else "missing"),
-                       n_vendor_keys=len(by_id.get(rid, [])),
-                       n_map_entries=v["n_map_entries"], databar_roi=bar is not None,
-                       xml_replaced_chars=w["xml_replaced_chars"],
-                       ome_structure="ok" if not v["structure_problems"] else "; ".join(v["structure_problems"]),
-                       out_sha256=file_sha256(out))
-            problems = []
-            if not v["pixel_match"]:
-                problems.append("read-back pixel SHA-256 differs from the source")
-            if not v["physical_match"]:
-                problems.append("read-back physical pixel size differs")
-            if v["structure_problems"]:
-                problems.append("OME-XML structure: " + "; ".join(v["structure_problems"]))
-            problems += v["second_problems"]
-            if not v["is_ome"]:
-                problems.append("tifffile does not recognise the output as OME-TIFF")
-            if write_meta and v["n_map_entries"] != len(pairs):
-                problems.append("MapAnnotation entry count differs from the vendor key count")
-            if problems:
-                raise ValueError("; ".join(problems))
+                               conversion_id=_prov.conversion_id(
+                                   {os.path.basename(f): sha for f, sha in ((m["file"], m["sha256"]), (m.get("sidecar_file"), m.get("sidecar_sha256")))
+                                    if f and sha}, 0))
+            with _prov.written_whole(out) as tmp:       # it takes its name when it was read back and found right
+                w = ometiff.write(tmp, frame, name=rid, px_um=px_um, channel_name=m["detector"] or "SEM",
+                                  pairs=pairs, databar=bar, compression=cfg.get("convert", "compression"),
+                                  description=f"SEM micrograph {rid}; vendor {m['vendor']}; source file SHA-256 {m['sha256']}"
+                                              + (f"; text file SHA-256 {m['sidecar_sha256']}" if m.get("sidecar_sha256") else "")
+                                              + ("; the source is a JPEG, stored with loss" if m.get("source_format") == "JPEG" else ""),
+                                  record=rec)
+                v = ometiff.verify(tmp, m["pixel_sha256"], px_um)
+                row.update(out_file=rel_to(out, cfg.work_dir), pixel_sha256_readback=v["pixel_sha256"],
+                           pixel_sha256_readback_2=v["second_sha256"],
+                           pixel_match=v["pixel_match"], physical_size_x_um=px_um,
+                           readback_physical_size_x_um=v["physical_size_x_um"],
+                           readback_physical_size_y_um=v["physical_size_y_um"], physical_match=v["physical_match"],
+                           calibration=m.get("calibration_decision") or ("vendor" if px_um else "missing"),
+                           n_vendor_keys=len(by_id.get(rid, [])),
+                           n_map_entries=v["n_map_entries"], databar_roi=bar is not None,
+                           xml_replaced_chars=w["xml_replaced_chars"],
+                           ome_structure="ok" if not v["structure_problems"] else "; ".join(v["structure_problems"]),
+                           out_sha256=file_sha256(tmp))
+                problems = []
+                if not v["pixel_match"]:
+                    problems.append("read-back pixel SHA-256 differs from the source")
+                if not v["physical_match"]:
+                    problems.append("read-back physical pixel size differs")
+                if v["structure_problems"]:
+                    problems.append("OME-XML structure: " + "; ".join(v["structure_problems"]))
+                problems += v["second_problems"]
+                if not v["is_ome"]:
+                    problems.append("tifffile does not recognise the output as OME-TIFF")
+                if write_meta and v["n_map_entries"] != len(pairs):
+                    problems.append("MapAnnotation entry count differs from the vendor key count")
+                if problems:
+                    raise ValueError("; ".join(problems))
             row["status"] = "ok"
             if w["xml_replaced_chars"]:
                 row["message"] = f"{w['xml_replaced_chars']} XML-forbidden characters replaced by U+FFFD"
@@ -129,10 +140,9 @@ def run(cfg) -> int:
             msg = f"{type(err).__name__}: {err}"
             row["message"] = msg[:300]
             errors.add(m["file"], msg, id_=rid)
-            if begun and remove_begun(errors, begun, m["file"], rid):
-                row["out_file"] = ""
+            row["out_file"] = ""
         rows.append(row)
-    warn_earlier_files(errors, tif_dir, "*.ome.tif", {f"{r['id']}.ome.tif" for r in rows if r["status"] == "ok"},
+    set_aside_earlier(errors, tif_dir, "*.ome.tif", {f"{r['id']}.ome.tif" for r in rows if r["status"] == "ok"},
                        "OME-TIFFs", "conversion.csv")
     write_tables(errors, out_dir, [("conversion.csv", sorted(rows, key=lambda d: d["id"]), COLUMNS)])
     good = [r for r in rows if r["status"] == "ok"]

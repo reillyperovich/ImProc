@@ -10,7 +10,7 @@ two-dimensional SEM arm is SEmProc
 | Planned content of this arm | State |
 |---|---|
 | Reading FIB-SEM stacks and MRC volumes with their voxel size, which is a per-run value and is never assumed | MRC headers and volumes of modes 0, 1, 2 and 6 in either byte order (since 1.2.0; 1.1.0: 8-bit, little-endian), with an optional cross-check of each header by a second reader (of the same bytes: it finds a fault of the reader, not of the file), and the depth-resampling sidecar: done. Raw slice stacks: not yet |
-| An open-source reader for Dragonfly session files, so segmentation results can be regenerated without Dragonfly, and macros that export from Dragonfly | Reader (`CAIFZ` container; the older `ORSZ` is not read): done, and voxel-identical to Dragonfly 2027.1's own export on every stored object of one real session. Export macro: done, run inside Dragonfly 2027.1 |
+| An open-source reader for Dragonfly session files, so segmentation results can be regenerated without Dragonfly, and macros that export from Dragonfly | Reader (`CAIFZ` container; since 1.5 the older `ORSZ` and `ORSD`, too): done, and voxel-identical to Dragonfly 2027.1's own export on every stored object of one real session. Export macro: done, run inside Dragonfly 2027.1 |
 | Denoising and segmentation evaluation | Protocol written ([DENOISING_EVALUATION.md](../../docs/emproc/vem/DENOISING_EVALUATION.md)); no step implements it yet |
 | Morphometrics (volumes, surface areas, contact sites) with stated voxel size | Volumes, connected components and marching-cubes surface areas: done. Contact sites: not yet |
 

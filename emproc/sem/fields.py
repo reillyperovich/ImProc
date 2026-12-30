@@ -25,11 +25,26 @@ Purpose
         number 47-38; up to 1.4.0 it was split at the LAST '-' into "Crossbeam 340-47" and "38". Any other value is
         still split there. A value without '-' leaves instrument blank (format_unknown:sv_serial_number) and serial =
         the whole value.
-      * Zeiss landing_energy_kv only when "Beam deceleration" (dp_stage_bias_high) is On; cryo stage
+      * Zeiss landing_energy_kv only when "Beam deceleration" (dp_stage_bias_high) is On, or (since 1.5) "Tandem
+        deceleration" (dp_tandem_deceleration). No public picture with either was found; without them the landing energy equals the
+        accelerating voltage in 273 of 273 public headers. Cryo stage
         temperatures only when "Cryo stage fitted" is Yes (otherwise not_applicable).
-      * Zeiss line/frame averaging counts are reported as stored; whether they took effect depends
-        on noise_reduction_mode (reported beside them).
+      * Zeiss line/frame averaging counts are reported as stored. SmartSEM keeps both, but only the one of the
+        noise_reduction_mode took effect; averaging_applied names it (since 1.5). In 312 public headers the frame time is that
+        of the lines alone in the line and pixel modes, whatever the frame count is, and N times as long in the frame modes.
+      * Zeiss dp_dwell_time (dwell_time_ns) is 100 ns or 50 ns in every public header, at scan speeds from 1 to 12, so it is not the time
+        that the beam spends on a pixel. pixel_time_us is an upper limit of it (since 1.5; the line time contains the fly-back and, with dp_mains_sync, waiting for the mains, up to 53 % more in public pictures): line time / columns of the raster (all passes of a line together),
+        times the frames in a frame mode, confirmed by the frame time; empty where the two are more than 10 % apart.
+      * Zeiss ap_iprobe "200.0 nA" is no measured probe current (since 1.5): every picture of 10 of 25 instruments, 110 of 312 public headers, holds exactly this number, at 1 to
+        20 kV and with every aperture, and instruments of one model have 240 pA with the same voltage and aperture when it is computed. The largest probe
+        current in the data sheets of SUPRA and ULTRA is 20 or 100 nA. Why it is written is not known. probe_current_a is left blank (placeholder:ap_iprobe).
+      * Zeiss ap_actualkv 0 is the state after the high voltage was switched off, not that of the picture: blank (beam_off:ap_actualkv, since 1.5).
+      * Zeiss ap_scanrotation keeps its angle when the scan rotation is off (dp_scan_rot; 23 of 312 public headers): blank then
+        (not_applicable:dp_scan_rot, since 1.5).
       * Hitachi pixels are square (one PixelSize key): pixel_size_y_nm = pixel_size_x_nm.
+      * Hitachi StagePositionT without a unit is kept in stage_tilt_stored (since 1.5), so that the methods text can name it.
+      * Hitachi StagePositionX and Y of 0 with blank Z, T and R (a tabletop microscope without a motor stage), and a probe current of 0 are
+        no values: blank (placeholder:<key>, since 1.5).
       * Hitachi Vacuum blank = high vacuum; a number = variable pressure, chamber_pressure_pa = it.
       * Hitachi StagePositionX/Y/Z numbers: TODO nm assumed (undocumented); StagePositionT/R,
         RasterRotation have no unit -> unit_unknown (raw value kept in metadata_long.csv).
@@ -48,6 +63,9 @@ Purpose
         HITACHI_PHOTO_WIDTH_OF_MODEL (since 1.4.1). For one of these, values that are more than HITACHI_CONTRADICTION
         (5 %) apart read mismatch. A smaller difference reads not_checked: the three TM3000 of the public files have
         162, 164 and 170 mm. For another model it is not known whether 127 mm is right: not_checked, too.
+    A SmartSEM header may write "Image Pixel Size" with too few digits ("0.9 nm" for 0.918 nm). Where the size reads mismatch for that reason
+    alone (unrounded_size), the fourth unnamed value is used, and checked against the field width like any size (since 1.5).
+    A SmartSEM header without any name gives the fourth value, too, and reads not_checked (since 1.5).
     A frame whose columns differ from the raster that the header names (dp_image_store, DataSize) was cropped or
     resized after it was saved, so its pixel size reads mismatch. An ap_pixel_size in a header that names no raster
     is never ok (not_checked for 512, 1024, 2048, ... columns, no size for any other number). When none of these values exists the row reads
@@ -75,12 +93,13 @@ from __future__ import annotations
 import math
 import re
 
-from emproc.sem import units
+from emproc.sem import drawn_scale, units
 from emproc.sem.zeiss import split_value
 
 CALIBRATION_TOLERANCE = 0.005
 RASTER_OF_AP_PIXEL_SIZE = 1024
 UNNAMED_PIXEL_SIZE_KEY = "_unnamed_03"      # fourth unnamed line of the CZ_SEM tag: metres, 1024-pixel raster
+UNNAMED_PIXEL_SIZE_AGAIN = "_unnamed_11"    # the same value once more
 PIXEL_SIZE_RANGE_NM = (1e-3, 1e6)           # 1 pm to 1 mm; anything else is no pixel size of an SEM image
 HITACHI_PHOTO_WIDTH_MM = 127.0              # width of the photograph for which Hitachi defines the magnification
 # InstructName -> the width measured in public files (127.0 mm within 0.06 %; TM3000: one instrument has 163.97 to 164.10 mm)
@@ -112,7 +131,9 @@ EXTRA_FIELDS = [
     "metadata_encoding", "pixel_size_source_key", "calibration_check", "calibration_rel_diff",
     "pixel_size_header_nm", "pixel_size_field_width_nm", "calibration_decision",
     "status", "message", "calibration_tolerance", "pixel_size_scaling",
-    "calibration_basis",
+    "calibration_basis", "source_format", "drawn_scale_px", "drawn_scale_um", "drawn_scale_check",
+    "sidecar_file", "sidecar_sha256", "tilt_correction", "tilt_correction_deg",
+    "averaging_applied", "pixel_time_us", "stage_tilt_stored",
 ]
 MICROGRAPH_COLUMNS = CORE_FIELDS + EXTRA_FIELDS
 
@@ -124,7 +145,7 @@ METADATA_FIELDS = [
     "probe_current_a", "dwell_time_ns", "line_averaging", "frame_averaging", "noise_reduction_mode",
     "scan_rotation_deg", "stage_x_mm", "stage_y_mm", "stage_z_mm", "stage_tilt_deg", "stage_rotation_deg",
     "cryo_stage_fitted", "cryo_stage_set_c", "cryo_stage_actual_c", "user_text", "sample_id",
-    "operator_text",
+    "operator_text", "tilt_correction", "tilt_correction_deg",
 ]
 
 # field -> (key or keys tried in order, kind, quantity, target unit). kind: number | text | bool | count
@@ -158,6 +179,8 @@ ZEISS_MAP: dict[str, tuple] = {
     "user_text": ("sv_user_text", "text"),
     "sample_id": ("sv_sample_id", "text"),
     "operator_text": ("sv_operator", "text"),
+    "tilt_correction": ("dp_tilt_correction", "bool"),
+    "tilt_correction_deg": ("ap_tilt_angle", "number", "angle", "deg"),        # filled in too when the correction is off
 }
 ZEISS_SERIAL = re.compile(r"(.*\S)\s*-\s*(\d\d-\d\d|\d{10})")      # the two forms of the serial number in SmartSEM files
 ZEISS_SPECIAL = {"instrument": "sv_serial_number", "serial": "sv_serial_number", "date": "ap_date",
@@ -188,12 +211,42 @@ HITACHI_MAP: dict[str, tuple] = {
     "operator_text": ("UserName", "text"),
 }
 HITACHI_NOT_RECORDED = ["field_height_um", "landing_energy_kv", "mixing", "line_averaging", "frame_averaging",
-                        "noise_reduction_mode", "cryo_stage_fitted", "cryo_stage_set_c", "cryo_stage_actual_c"]
+                        "noise_reduction_mode", "cryo_stage_fitted", "cryo_stage_set_c", "cryo_stage_actual_c",
+                        "tilt_correction", "tilt_correction_deg"]
 
 _MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep",
                                        "oct", "nov", "dec"], start=1)}
-_TRUE = {"on", "yes", "true"}
-_FALSE = {"off", "no", "false"}
+NO_PROBE_CURRENT_A = 2e-7                                # "200.0 nA" of SmartSEM: see the module header
+_TRUE = {"on", "yes", "true", "ein", "ja"}               # SmartSEM writes them in the language of its user interface
+_FALSE = {"off", "no", "false", "aus", "nein"}
+
+
+def _seconds(text: str | None) -> float | None:
+    """A time of SmartSEM ("23.65 ms", "36.4 Secs", "1.2  Mins") in seconds, or None."""
+    number, unit = split_value(text or "")
+    factor = {"ns": 1e-9, "µs": 1e-6, "us": 1e-6, "ms": 1e-3, "s": 1.0, "sec": 1.0, "secs": 1.0, "min": 60.0, "mins": 60.0,
+              "hr": 3600.0, "hrs": 3600.0, "hour": 3600.0, "hours": 3600.0}.get((unit or "").strip().lower())
+    return float(number) * factor if number is not None and factor else None
+
+
+def scan_facts(values_by_key: dict[str, str], line_count, frame_count, raster) -> tuple[str | None, float | None]:
+    """(averaging that took effect: "line 12", "frame 50", "none" or None; time in us that the beam spent on a pixel in all passes) of a
+    SmartSEM header. See "Conventional choices" in the module header for the evidence."""
+    mode = (values_by_key.get("dp_noise_reduction") or "").strip().lower()
+    kind = next((k for k in ("line", "frame", "pixel") if mode.startswith(k)), None)
+    count = {"line": line_count, "frame": frame_count}.get(kind)
+    if mode.startswith("frame int") and "busy" in mode:     # saved before the frames were complete: ap_frame_int_count (1, 13, 155) is 0 once they are
+        return None, None
+    applied = "none" if kind == "pixel" else f"{kind} {count}" if kind and count else None
+    if not raster or applied is None:
+        return applied, None
+    cols, rows = raster
+    passes = count if kind == "frame" else 1
+    line, frame = _seconds(values_by_key.get("ap_line_time")), _seconds(values_by_key.get("ap_frame_time"))
+    if line and frame and abs(line * rows * passes / frame - 1) > 0.1:         # the two readings contradict each other
+        return applied, None
+    total = line * passes / cols if line else frame / (cols * rows) if frame else None
+    return applied, total * 1e6 if total else None
 
 
 def _bool(text: str) -> bool | None:
@@ -333,14 +386,57 @@ def second_field_width_um(vendor: str, values_by_key: dict[str, str], px: float 
     photo_mm = HITACHI_PHOTO_WIDTH_OF_MODEL.get(model, HITACHI_PHOTO_WIDTH_MM)
     photo = photo_mm * 1000.0 / mag if mag > 0 else None
     if photo and abs(width - photo) / photo <= tolerance:
-        return width, f"PixelSize x DataSize = {photo_mm:g} mm / Magnification"
+        # The width of the magnification, so that calibration_rel_diff is the real difference (up to 1.4.1 the size was compared
+        # with itself: 0). Of a frame that was cropped or resized it is the width of PixelSize x DataSize: that is a mismatch, and
+        # no size is taken from a magnification (apply_calibration_policy).
+        return photo if raster_cols == cols else width, f"PixelSize x DataSize = {photo_mm:g} mm / Magnification"
     if raster_cols != cols:                        # cropped or resized: a mismatch, whatever the magnification says
         return width, "PixelSize x DataSize"
     if photo and model in HITACHI_PHOTO_WIDTH_OF_MODEL and abs(width - photo) / photo > max(HITACHI_CONTRADICTION, tolerance):
         return photo, f"{photo_mm:g} {PHOTO_WIDTH} {model}"
-    return None, ("no readable FOV in the sidecar, and no readable Magnification" if photo is None else
+    said = (values_by_key.get("Magnification") or "").strip()
+    return None, ("no readable FOV in the sidecar, and " + (f"the Magnification {said!r} cannot be read" if said and number is None or mag == 0 and unit
+                                                            else "no readable Magnification") if photo is None else
                   f"no readable FOV in the sidecar, and PixelSize x DataSize is {width / photo:.4g} times {photo_mm:g} mm / Magnification"
                   + ("" if model in HITACHI_PHOTO_WIDTH_OF_MODEL else f", a rule not tested for the model {model or '(not named)'}"))
+
+
+def decimal_comma(values_by_key: dict[str, str]) -> str | None:
+    """PixelSize of a Hitachi sidecar such as "16,60" with a point, or None. The software writes the comma of the computer's language. It could
+    also part thousands, so it is read as a decimal sign only where the magnification of a model whose photograph width was measured gives the
+    same size within HITACHI_CONTRADICTION; read the other way, the size would be 10 to 1000 times another one."""
+    raw, raster = (values_by_key.get("PixelSize") or "").strip(), stored_raster("hitachi", values_by_key)
+    photo_mm = HITACHI_PHOTO_WIDTH_OF_MODEL.get((values_by_key.get("InstructName") or "").strip())
+    mag = (values_by_key.get("Magnification") or "").strip()
+    if not re.fullmatch(r"\d+,\d+", raw) or not raster or not photo_mm or not re.fullmatch(r"\d+(\.\d+)?", mag) or not float(mag):
+        return None
+    size, expected = raw.replace(",", "."), photo_mm * 1e6 / float(mag) / raster[0]
+    return size if abs(float(size) - expected) <= HITACHI_CONTRADICTION * expected else None
+
+
+def smartsem_fourth_value(values_by_key: dict[str, str]) -> float | None:
+    """The fourth unnamed value of the tag in nm (pixel size on a 1024-pixel raster, 7 digits), or None. SmartSEM writes it a second time as the
+    twelfth value; without this repetition the lines are not those of the known layout."""
+    first, second = (split_value(values_by_key.get(k) or "") for k in (UNNAMED_PIXEL_SIZE_KEY, UNNAMED_PIXEL_SIZE_AGAIN))
+    if first[0] is None or first != second or first[1]:
+        return None
+    nm = float(units.to_decimal(first[0])) * 1e9
+    return nm if PIXEL_SIZE_RANGE_NM[0] <= nm <= PIXEL_SIZE_RANGE_NM[1] else None
+
+
+def unrounded_size(values_by_key: dict[str, str], px: float, cols: int, rows: int, width_um: float | None, height_um: float | None,
+                   tolerance: float) -> float | None:
+    """The size in nm with all its digits where ap_image_pixel_size is it with too few ("0.9 nm" for 0.918 nm), else None. Both must hold: the
+    fourth unnamed value for the stored raster lies within half of the last digit written, and it agrees with the stored field width
+    (and height, where there is one) within the tolerance."""
+    fourth = smartsem_fourth_value(values_by_key)
+    number, unit = split_value(values_by_key.get("ap_image_pixel_size") or "")
+    if fourth is None or number is None or not width_um or re.search("[eE]", number):
+        return None
+    fine = fourth * RASTER_OF_AP_PIXEL_SIZE / cols
+    half_digit = units.convert("0.5", unit, "length", "nm") * 10.0 ** -len(number.partition(".")[2])
+    near = [abs(fine * n / 1000.0 - um) / um <= tolerance for n, um in ((cols, width_um), (rows, height_um)) if um]
+    return fine if all(near) and abs(fine - px) <= half_digit * (1 + 1e-6) else None
 
 
 def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
@@ -379,6 +475,7 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
         _special("date", "ap_date", values_by_key, _zeiss_date, out, codes)
         _special("time", "ap_time", values_by_key, _time, out, codes)
         decel = _bool(values_by_key.get("dp_stage_bias_high", ""))
+        decel = True if _bool(values_by_key.get("dp_tandem_deceleration", "")) else decel      # a second switch of newer microscopes (since 1.5)
         if decel:
             le = values_by_key.get("ap_landing_energy")
             if le is None or not le.strip():
@@ -397,7 +494,12 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
                 out[f] = None
                 codes[f] = "not_applicable:cryo_stage_not_fitted"
     elif vendor == "hitachi":
+        with_point = decimal_comma(values_by_key)
+        if with_point:
+            values_by_key = {**values_by_key, "PixelSize": with_point}
         _apply_map(HITACHI_MAP, values_by_key, vendor, out, codes)
+        if with_point:
+            out["pixel_size_source_key"] = "PixelSize (decimal comma)"
         out["serial_raw"] = values_by_key.get("SerialNumber", "").strip() or None
         _special("date", "Date", values_by_key, _hitachi_date, out, codes)
         _special("time", "Time", values_by_key, _time, out, codes)
@@ -447,6 +549,25 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
         else:
             out["pixel_size_x_nm"] = out["pixel_size_x_nm"] * RASTER_OF_AP_PIXEL_SIZE / n
             out["pixel_size_scaling"] = f"ap_pixel_size x {RASTER_OF_AP_PIXEL_SIZE} / {n}"
+    nameless, rounded = False, ""
+    if vendor == "zeiss" and cols:
+        if out["pixel_size_source_key"] is None and all(k.startswith("_unnamed_") for k in values_by_key):
+            # A header of unnamed values only (since 1.5; up to 1.4.1 such a picture had no size). Nothing in it can confirm the value.
+            fourth = smartsem_fourth_value(values_by_key)
+            if fourth is not None and cols % SMARTSEM_RASTER_STEP == 0:
+                nameless = True
+                out["pixel_size_x_nm"], out["pixel_size_source_key"] = fourth * RASTER_OF_AP_PIXEL_SIZE / cols, UNNAMED_PIXEL_SIZE_KEY
+                out["pixel_size_scaling"] = f"{UNNAMED_PIXEL_SIZE_KEY} x {RASTER_OF_AP_PIXEL_SIZE} / {cols}"
+                codes.pop("pixel_size_x_nm", None)
+        elif out["pixel_size_source_key"] == "ap_image_pixel_size" and out["pixel_size_x_nm"] is not None and raster_cols == cols:
+            px, width, height = out["pixel_size_x_nm"], out.get("field_width_um"), out.get("field_height_um")
+            if width and abs(px * cols / 1000.0 - width) / width > tolerance:
+                fine = unrounded_size(values_by_key, px, cols, rows, width, height, tolerance)
+                if fine is not None:
+                    out["pixel_size_x_nm"], out["pixel_size_source_key"] = fine, UNNAMED_PIXEL_SIZE_KEY
+                    out["pixel_size_scaling"] = f"{UNNAMED_PIXEL_SIZE_KEY} x {RASTER_OF_AP_PIXEL_SIZE} / {cols}"
+                    rounded = (f"; the size is the fourth unnamed value of the tag, of which ap_image_pixel_size "
+                               f"({values_by_key['ap_image_pixel_size'].strip()}) is the same with fewer digits")
     # Square pixels: both vendors store one pixel size.
     out["pixel_size_y_nm"] = out["pixel_size_x_nm"]
     if out["pixel_size_x_nm"] is None:
@@ -454,7 +575,7 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
     # Calibration cross-check against the stored field width / height, or the second value of the header.
     px = out["pixel_size_x_nm"]
     width, height = out.get("field_width_um"), out.get("field_height_um")
-    basis = " and ".join(t for t, v in (("stored field width", width), ("stored field height", height)) if v)
+    basis = " and ".join(t for t, v in (("stored field width", width), ("stored field height", height)) if v) + rounded
     if not basis:
         width, basis = second_field_width_um(vendor, values_by_key, px, raster_cols, cols, tolerance)
     diffs = []
@@ -463,7 +584,11 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
     if px is not None and height and rows:
         diffs.append(abs(px * rows / 1000.0 - height) / height)
     out["calibration_tolerance"] = tolerance
-    if diffs:
+    if nameless:
+        out["calibration_rel_diff"], out["calibration_check"] = None, "not_checked"
+        width, basis = None, ("the header holds values without names; the size is its fourth value, which SmartSEM defines for 1024 columns, "
+                              f"and {cols} columns are taken as the whole raster")
+    elif diffs:
         out["calibration_rel_diff"] = max(diffs)
         out["calibration_check"] = "mismatch" if max(diffs) > tolerance else "ok"
         if assumed_raster and out["calibration_check"] == "ok":
@@ -503,6 +628,28 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
     else:
         out["pixel_size_field_width_nm"] = None
     out["calibration_decision"] = "vendor" if px is not None else "missing"
+    out["averaging_applied"] = out["pixel_time_us"] = out["stage_tilt_stored"] = None
+    if out.get("probe_current_a") == 0:                     # no picture is made without a current: the value was not filled in
+        out["probe_current_a"] = None
+        codes["probe_current_a"] = f"placeholder:{'ap_iprobe' if vendor == 'zeiss' else 'ProbeCurrent'}"
+    if vendor == "hitachi":
+        if codes.get("stage_tilt_deg", "").startswith("unit_unknown"):       # said in the methods text with these words, not taken as degrees
+            number, _unit = split_value(values_by_key["StagePositionT"])
+            out["stage_tilt_stored"] = float(number)
+        if out.get("stage_x_mm") == out.get("stage_y_mm") == 0 and not any((values_by_key.get(f"StagePosition{k}") or "").strip() for k in "ZTR"):
+            for f in ("stage_x_mm", "stage_y_mm"):          # tabletop microscopes without a motor stage write 0 for X and Y and nothing for the rest
+                out[f], codes[f] = None, "placeholder:StagePosition" + f[6].upper()
+    if vendor == "zeiss":
+        if out.get("probe_current_a") is not None and math.isclose(out["probe_current_a"], NO_PROBE_CURRENT_A, rel_tol=1e-9):
+            out["probe_current_a"] = None
+            codes["probe_current_a"] = "placeholder:ap_iprobe"
+        if out.get("accelerating_voltage_kv") == 0:
+            out["accelerating_voltage_kv"] = None           # saved after the high voltage was switched off
+            codes["accelerating_voltage_kv"] = "beam_off:ap_actualkv"
+        if out.get("scan_rotation_deg") and _bool(values_by_key.get("dp_scan_rot") or "") is False:
+            out["scan_rotation_deg"] = None                 # SmartSEM keeps the angle when the rotation is switched off
+            codes["scan_rotation_deg"] = "not_applicable:dp_scan_rot"
+        out["averaging_applied"], out["pixel_time_us"] = scan_facts(values_by_key, out.get("line_averaging"), out.get("frame_averaging"), raster)
     missing = sorted((f, r) for f, r in codes.items())
     return out, missing
 
@@ -543,7 +690,9 @@ def apply_calibration_policy(values: dict, policy: str) -> str | None:
     height = height * 1000.0 / values["rows"] if height and values.get("rows") else None
     both = width and height and abs(width - height) / height > values["calibration_tolerance"]
     from_magnification = PHOTO_WIDTH in str(values.get("calibration_basis"))
-    if policy == "field_width" and width and not both and not from_magnification:
+    # "12.7 m" for a lost micro sign: pixels of 9.9 mm. Up to 1.4.1 such a width was taken, and the bar read 2000 mm.
+    impossible = bool(width) and not PIXEL_SIZE_RANGE_NM[0] <= width <= PIXEL_SIZE_RANGE_NM[1]
+    if policy == "field_width" and width and not both and not from_magnification and not impossible:
         values["pixel_size_x_nm"] = values["pixel_size_y_nm"] = width
         values["calibration_decision"] = "field_width"
         return None
@@ -557,8 +706,35 @@ def apply_calibration_policy(values: dict, policy: str) -> str | None:
                "was only cropped (its data bar cut off, for example)" if both else
                "The file holds no field width that can be read, and no pixel size is taken from the magnification, so field_width cannot be used; pixel_size "
                "holds if the bar in the picture agrees with the header" if from_magnification else
+               f"{width:g} nm is no pixel size of an SEM image (1 pm to 1 mm), so the stored field width is wrong and field_width cannot be "
+               "used; pixel_size holds if the bar in the picture agrees with the header" if impossible else
                "State which value holds with catalog.on_calibration_mismatch: field_width or pixel_size")
             + (f" (but {split_basis(values)[1]})" if split_basis(values)[1] else ""))
+
+
+def apply_drawn_scale(values: dict, scale: tuple[int, str, float] | None, policy: str) -> str | None:
+    """Compare the size that is passed on with the scale that the microscope drew into the picture (emproc.sem.drawn_scale; since 1.5).
+    Changes `values`; returns the message of a refusal, else None. A contradiction refuses the size: up to 1.4.1 such a picture had the status ok
+    and a wrong bar. With the policy pixel_size the size stays, with a warning. An agreement changes nothing: it is told in unchecked_text."""
+    px = values.get("pixel_size_x_nm")
+    size = px or values.get("pixel_size_header_nm")
+    if scale is None or not size:
+        return None
+    pixels, kind, allowed = scale
+    length, _near, _off, agrees = drawn_scale.check(pixels, size, allowed)
+    values.update(drawn_scale_px=pixels, drawn_scale_um=length, drawn_scale_check="agrees" if agrees else "contradicts",
+                  scale_text=drawn_scale.text(pixels, kind, size, allowed))
+    if agrees or not px:
+        return None
+    values["calibration_check"] = "scale_mismatch"
+    if policy == "pixel_size":
+        values["calibration_decision"] = "pixel_size_accepted"
+        return None
+    values["pixel_size_x_nm"] = values["pixel_size_y_nm"] = None
+    values["calibration_decision"] = "refused_drawn_scale"
+    return (f"{values['scale_text']}. So the pixel size of the file does not belong to this picture (enlarged, made smaller, or another picture "
+            "under the same name), or lines of the specimen were taken for the scale: treated as uncalibrated (no physical pixel size, no scale "
+            "bar). Read the label in the picture; if the pixel size holds, say so for this file with catalog.on_calibration_mismatch_of")
 
 
 def unchecked_text(values: dict) -> str:
@@ -569,6 +745,9 @@ def unchecked_text(values: dict) -> str:
         return ""
     if px is None:
         return f"no usable pixel size ({values.get('calibration_basis')}): no physical pixel size and no scale bar"
+    if values.get("calibration_check") == "scale_mismatch":
+        return (f"pixel size {px:g} nm CONTRADICTED by the picture: {values['scale_text']}. It is used all the same, as chosen with "
+                "catalog.on_calibration_mismatch: pixel_size")
     if str(values.get("calibration_decision")) in CHOSEN_DECISIONS:
         return (f"the header states {values['pixel_size_header_nm']:g} nm, and the field width implies "
                 f"{values['pixel_size_field_width_nm']:g} nm: {px:g} nm is used, as chosen with catalog.on_calibration_mismatch"
@@ -576,7 +755,9 @@ def unchecked_text(values: dict) -> str:
     if values.get("calibration_check") != "not_checked":
         return ""
     return (f"pixel size {px:g} nm NOT CHECKED: {values.get('calibration_basis') or 'no second value in the file'}. It is "
-            "used all the same; compare the scale bar with the data bar of the picture before measuring")
+            "used all the same; compare the scale bar with the data bar of the picture before measuring"
+            + (f". Seen in the picture: {values['scale_text']}; that does not exclude a factor of 2, 2.5, 5 or 10"
+               if values.get("scale_text") else ""))
 
 
 def names_text(rows: list[dict], most: int = 10) -> str:
@@ -604,7 +785,28 @@ def calibration_lines(rows: list[dict]) -> list[str]:
             (missing, "{n} image(s) have no usable pixel size: no scale bar")):
         if group:
             out.append(f"WARNING: {what.format(n=len(group))} (reasons in catalog/errors.csv): {names_text(group)}")
+    seen = sum(1 for r in read if r.get("drawn_scale_check"))
+    if read:
+        out.append(f"the scale that the microscope drew into the picture was compared with the pixel size in {seen} of {len(read)} image(s)"
+                   + ("" if seen == len(read) else "; in the others none was measured, so there the picture confirms nothing (column drawn_scale_check)"))
     return out
+
+
+def tilt_correction_text(row: dict) -> str:
+    """'' or what a micrograph taken with the tilt correction of the microscope needs to be told (known issue 372). The correction scans Y in
+    steps that are smaller by the cosine of its angle, so that a surface tilted by that angle is shown without foreshortening. The one pixel
+    size of the header then holds in X, and in Y along such a surface only. A factor within the calibration tolerance is not named."""
+    if row.get("tilt_correction") not in (True, "true") or not row.get("pixel_size_x_nm"):
+        return ""
+    start = "taken with the tilt correction of the microscope on"
+    angle = row.get("tilt_correction_deg")
+    if angle in (None, "") or not abs(float(angle)) < 90:       # no surface is seen from 90 degrees on
+        return f"{start}, and the header gives no usable angle: the pixel size holds in X; the scale in Y is not known"
+    factor = math.cos(math.radians(float(angle)))
+    if 1 - factor <= CALIBRATION_TOLERANCE:
+        return ""
+    return (f"{start} ({abs(float(angle)):g} degrees): the pixel size holds in X, and in Y only along a surface that is tilted by this angle "
+            f"against the plane across the beam. Lengths in Y across the beam are {factor:.4g} times what the pixel size gives")
 
 
 def old_catalogue_text(rows: list[dict]) -> str:

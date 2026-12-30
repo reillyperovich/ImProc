@@ -1,0 +1,195 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+tests/emproc/sem/test_sem_pictures.py -- Hitachi pictures that are no plain grey TIFF (emproc.sem.pictures), and text files of other forms.
+
+Purpose
+    Up to 1.4.1 a micrograph that the microscope software saved as JPEG or BMP, or as a colour TIFF with three equal channels, was a failed item
+    (known issue 310). The tests ask that
+      * JPEG, BMP and grey colour TIFF are read, with the grey values that are stored, and end in an OME-TIFF with the right size;
+      * nothing is made grey that is not: one coloured pixel refuses the image;
+      * a file that is cut short, turned by its Exif entry, or of another kind is refused;
+      * the text file of the S-3600N (FileName) is paired, and a pixel size with a decimal comma is read only when the magnification fits.
+How to run
+    python -m unittest tests.emproc.sem.test_sem_pictures        (synthetic files only)
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+from __future__ import annotations
+
+import os
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+import tifffile
+from PIL import Image
+
+try:
+    from . import _helpers as H  # noqa: F401  (puts the repository on the path)
+    from .test_sem_silent_faults import Case, S4800, hitachi_fields
+except ImportError:  # run as a script from this folder
+    import _helpers as H  # type: ignore  # noqa: F401
+    from test_sem_silent_faults import Case, S4800, hitachi_fields  # type: ignore
+
+from emproc.sem import pictures, synthetic as synth  # noqa: E402
+from emproc.sem.tables import read_csv  # noqa: E402
+
+FRAME = synth.content(rows=960, cols=1280, seed=3)
+
+
+class PictureCase(Case):
+    def put(self, name, frame=FRAME, sidecar=None, **save):
+        """An image with its Hitachi text file."""
+        self.src.mkdir(parents=True, exist_ok=True)
+        path = self.src / name
+        if name.endswith(".tif"):
+            tifffile.imwrite(path, frame, metadata=None, **save)
+        else:
+            Image.fromarray(frame).save(path, **save)
+        text = synth.sidecar_text(name, S4800, drop=("FOV",)) if sidecar is None else sidecar
+        synth.write_sidecar(path.with_suffix(".txt"), text)
+        return path
+
+    def rows(self):
+        return {r["relpath"]: r for r in read_csv(self.work / "catalog" / "micrographs.csv")}
+
+    def converted(self, name):
+        return tifffile.imread(self.work / "convert" / "tif" / f"{self.rows()[name]['id']}.ome.tif")
+
+    def errors(self):
+        return [e["message"] for e in read_csv(self.work / "catalog" / "errors.csv")]
+
+
+class Pictures(PictureCase):
+    def test_bmp_and_grey_colour_tiff_keep_every_value(self):
+        rgb = np.stack([FRAME] * 3, axis=-1)
+        self.put("grey.bmp")
+        self.put("colour.bmp", rgb)
+        self.put("contig.tif", np.stack([FRAME[::-1]] * 3, axis=-1), photometric="rgb")
+        self.put("planes.tif", np.stack([FRAME[:, ::-1]] * 3), photometric="rgb", planarconfig="separate")
+        code, text = self.steps()
+        self.assertEqual(code, 0, text)
+        want = {"grey.bmp": FRAME, "colour.bmp": FRAME, "contig.tif": FRAME[::-1], "planes.tif": FRAME[:, ::-1]}
+        for name, frame in want.items():
+            with self.subTest(name):
+                row = self.rows()[name]
+                self.assertEqual((row["status"], row["calibration_check"], row["pixel_size_x_nm"]), ("ok", "ok", "9.921875"))
+                self.assertEqual(row["source_format"], "BMP" if name.endswith("bmp") else "TIFF")
+                np.testing.assert_array_equal(self.converted(name), frame)
+
+    def test_bmp_with_a_colour_table_gives_the_grey_that_is_shown(self):
+        """The stored numbers are places in the table: a table that runs from white to black would give the negative."""
+        im = Image.fromarray(255 - FRAME).convert("P")
+        im.putdata((255 - FRAME).ravel().tolist())
+        im.putpalette([v for i in range(256) for v in (255 - i,) * 3])
+        self.src.mkdir(parents=True)
+        im.save(self.src / "t.bmp")
+        np.testing.assert_array_equal(pictures.read(self.src / "t.bmp"), FRAME)
+
+    def test_jpeg_is_read_and_named_as_stored_with_loss(self):
+        smooth = np.add.outer(np.arange(960) // 8, np.arange(1280) // 12).astype(np.uint8)
+        path = self.put("j.jpg", np.stack([smooth] * 3, axis=-1), quality=95)
+        code, text = self.steps()
+        self.assertEqual(code, 0, text)
+        out, row = self.converted("j.jpg"), self.rows()["j.jpg"]
+        self.assertEqual((row["source_format"], row["calibration_check"]), ("JPEG", "ok"))
+        np.testing.assert_array_equal(out, np.asarray(Image.open(path))[..., 0])          # what the file holds
+        self.assertLessEqual(int(np.abs(out.astype(int) - smooth).max()), 3)              # and close to what was saved
+        notes = [n["note"] for n in read_csv(self.work / "catalog" / "reader_notes.csv")]
+        self.assertTrue(any("stored as JPEG, with loss" in n for n in notes), notes)
+        with tifffile.TiffFile(self.work / "convert" / "tif" / f"{row['id']}.ome.tif") as tif:
+            self.assertIn("the source is a JPEG, stored with loss", tif.ome_metadata)
+
+    def test_one_coloured_pixel_refuses_the_image(self):
+        rgb = np.stack([FRAME] * 3, axis=-1)
+        rgb[5, 7] = (255, 0, 0)
+        self.put("mark.bmp", rgb)
+        self.put("mark2.tif", rgb, photometric="rgb")
+        code, _text = self.steps()
+        self.assertEqual((code, {r["status"] for r in self.rows().values()}), (1, {"failed"}))
+        self.assertEqual(sum("1 of 1228800 pixels are not grey" in m for m in self.errors()), 2, self.errors())
+
+    def test_files_that_are_cut_short_turned_or_of_another_kind_are_refused(self):
+        exif = Image.Exif()
+        exif[pictures.ORIENTATION] = 6
+        turned = self.put("turned.jpg", exif=exif.tobytes())
+        cut = {}
+        for name in ("cut1.jpg", "cut2.bmp"):
+            p = self.put(name)
+            p.write_bytes(p.read_bytes()[:p.stat().st_size // 2])
+            cut[name] = p
+        png = self.put("other.png")
+        for p, words in ((turned, "turned or mirrored"), *((p, "truncated") for p in cut.values())):
+            with self.subTest(p.name), self.assertRaisesRegex((ValueError, OSError), words):
+                pictures.read(p)
+        code, _text = self.steps()
+        self.assertEqual((code, {r["status"] for r in self.rows().values()}, len(self.rows())), (1, {"failed"}, 4))
+        self.assertTrue(any("image format .png is not supported" in m for m in self.errors()), (png, self.errors()))
+
+    def test_the_limit_on_the_number_of_pixels_is_that_of_improc(self):
+        self.put("big.bmp")
+        with mock.patch.object(Image, "MAX_IMAGE_PIXELS", 1000):                          # Pillow alone would refuse it
+            self.assertEqual(pictures.read(self.src / "big.bmp").shape, (960, 1280))
+            self.assertEqual(Image.MAX_IMAGE_PIXELS, 1000)
+        with mock.patch.object(pictures, "MAX_PIXELS", 1000), self.assertRaisesRegex(ValueError, "larger than any micrograph"):
+            pictures.read(self.src / "big.bmp")
+
+    def test_filename_in_the_place_of_imagename(self):
+        """The S-3600N writes FileName, and no ImageName."""
+        self.put("a.bmp", sidecar=synth.sidecar_text("a.bmp", S4800, drop=("FOV",)).replace("ImageName=", "FileName="))
+        code, text = self.steps()
+        self.assertEqual((code, self.rows()["a.bmp"]["calibration_check"]), (0, "ok"), text)
+
+    def test_a_picture_whose_text_file_names_another_one_is_named(self):
+        """JPEG and BMP files were left out without a word, a TIFF with a warning. A copy beside the named image is no loss."""
+        self.put("a.jpg", sidecar=synth.sidecar_text("elsewhere.jpg", S4800))
+        self.put("b.bmp")
+        Image.fromarray(FRAME).save(self.src / "b.jpg")
+        code, text = self.steps("catalog")
+        self.assertEqual((code, list(self.rows())), (0, ["b.bmp"]), text)
+        self.assertEqual([m for m in self.errors() if m.startswith("left out")],
+                         ["left out (no OME-TIFF, no picture): the sidecar with its name, a.txt, names another image or none (ImageName), and "
+                          "no other sidecar names this one"])
+        notes = {f["relpath"]: f["note"] for f in read_csv(self.work / "catalog" / "files.csv")}
+        self.assertEqual(notes["b.jpg"], "a copy in another format: its sidecar names b.bmp")
+
+
+class NamesThatAreNotUtf8(PictureCase):
+    """Known issue 311, on Linux: one name with the byte of a Windows code page stopped the whole step with UnicodeEncodeError."""
+
+    def test_the_others_are_read_and_the_file_is_named(self):
+        self.put("good.bmp")
+        for name in (b"gr\xfcn.tif", b"notes \xb5m.doc"):
+            try:
+                with open(os.path.join(os.fsencode(self.src), name), "wb") as fh:
+                    fh.write(b"x")
+            except (OSError, UnicodeDecodeError):
+                self.skipTest("this file system holds no name that is not UTF-8")
+        code, text = self.steps()
+        self.assertEqual((code, self.rows()["good.bmp"]["status"]), (1, "ok"), text)
+        errors = [(e["severity"], Path(e["file"]).name) for e in read_csv(self.work / "catalog" / "errors.csv")]
+        self.assertEqual(errors, [("error", "gr\\udcfcn.tif"), ("warning", "notes \\udcb5m.doc")])
+        self.assertIn("2 file(s) not read, because the name is not UTF-8 text", text)
+
+
+class DecimalComma(unittest.TestCase):
+    """Public TM3000 files hold PixelSize=16,60 (a computer with a decimal comma). Up to 1.4.1: no size, no bar."""
+
+    def test_read_only_where_the_magnification_fits(self):
+        tm = {"InstructName": "TM3000", "DataSize": "1280x1100", "Magnification": "8000"}
+        for size, over, want in (("16,02", {}, (16.02, "ok")),                             # 164 mm / 8000 / 1280 = 16.016 nm
+                                 ("16,60", {}, (16.6, "not_checked")),                     # 3.6 % off: used, with a warning
+                                 ("1,602", {}, (None, "not_checked")), ("16,602", {"Magnification": "8"}, (None, "not_checked")),
+                                 ("16,02", {"Magnification": "80000"}, (None, "not_checked")),
+                                 ("16,02", {"InstructName": "X-1"}, (None, "not_checked")),
+                                 ("16,02", {"Magnification": ""}, (None, "not_checked"))):
+            with self.subTest(size=size, **over):
+                v = hitachi_fields(rows=1100, PixelSize=size, **{**tm, **over})
+                self.assertEqual((v["pixel_size_x_nm"], v["calibration_check"]), want)
+                if want[0]:
+                    self.assertEqual(v["pixel_size_source_key"], "PixelSize (decimal comma)")
+
+
+if __name__ == "__main__":
+    unittest.main()

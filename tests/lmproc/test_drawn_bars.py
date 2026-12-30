@@ -627,7 +627,11 @@ class TestAnalysedFigures(InAFolder):
                 for kind, (label, _, panels) in self.maps(name, series=series, maps=maps, series_um=0.2, map_um=0.2 * f).items():
                     self.assertGreaterEqual(len(panels), 1, kind)
                     for bar, ruler in panels:
-                        self.right(label, bar, ruler, n * 0.2 * f, 2.5 / (ruler / n), f"{name} {kind}")
+                        # The bar is a whole number of pixels of the map (33 for 33.3 of 0.6 um), and the figure shows such a pixel with
+                        # `enlarged` pixels: half of one, and one pixel of the figure for the reading. How the edges fall depends on the
+                        # settings of matplotlib, which other tests in the same process change: alone, this test read 92 of 337, not of 336.
+                        enlarged = ruler / n
+                        self.right(label, bar, ruler, n * 0.2 * f, 0.501 * enlarged + 1 - 0.501, f"{name} {kind}")
 
     def test_the_combined_pdf(self):
         """The bars on the pages of <base>__analysis_ALL.pdf, the file that is printed: of the image and of the FLIM maps."""

@@ -37,20 +37,26 @@ Outputs (<work_dir>/truez/)
                                   too large. Wide steps are named more often than narrow ones, so with
                                   irregular milling and a coarse virtual spacing the median is an upper estimate
     noise_vs_blend.csv            per virtual slice: virtual_slice, w, predicted_factor, sigma,
-                                  src1, src2
+                                  src1, src2, fraction_at_254_255 (since 1.5: part of the pixels of the crop
+                                  at 254 or 255; the noise of a slice with many of them is too low)
     noise_regimes.csv             per noise regime: first_slice, last_slice, n, sigma_median,
                                   spearman_rho, p_value, sigma_near_half_blend, n_half,
-                                  sigma_near_pure, n_pure, ratio_half_to_pure
+                                  sigma_near_pure, n_pure, ratio_half_to_pure, ratio_predicted (since 1.5: the same ratio of the
+                                  predicted factors; compare with this one, not with 0.707, because the two groups
+                                  hold more than exact halves and pure slices: about 0.75); a piece shorter
+                                  than 15 slices has the first four only (since 1.5)
 Method notes
     Valid crop: the acquisition field of view can change during a run and the software pads
     with zeros; zero padding would bias any noise estimate, so the largest window that is
     non-zero in every slice is used, shrunk by margin_px. The largest fraction of zero pixels
     inside that crop over all slices must not exceed ZERO_FRACTION_MAX (1 %); above it the
     crop still holds padding (or clipped pixels), the noise estimates are biased, and the
-    step returns 1 (FAILED) after the tables are written.
+    step returns 1 (FAILED) after the tables are written. Pixels at 255, or at 254, where many microscopes clip white, are clipped, too: they lower the noise value of
+    their slice. Slices with more than WHITE_FRACTION_MAX (1 %) of them get a WARNING (since 1.5); the exit code stays,
+    because bright objects such as resin edges or metal can reach it in a good image.
     Regimes: acquisition settings can change during a run, giving step changes in noise level.
     The series is split where the 9-slice running median jumps by more than regime_step times
-    the overall median; pieces shorter than 15 slices (transitions) are not analysed.
+    the overall median; pieces shorter than 15 slices (transitions) are not analysed; they are named on the screen.
     "Near half blend" means predicted factor < 0.78, "near pure" > 0.95.
 How to run
     python -m emproc.vem --config <yaml> --steps inventory,truez
@@ -73,8 +79,9 @@ SUMMARY_COLUMNS = ["xml", "n_virtual_slices", "n_physical_files", "virtual_dz_nm
                    "n_physical_dz_left_out"]
 DZ_TOLERANCE = 0.01        # largest relative difference between the slice spacing of the MRC header and of the sidecar
 ZERO_FRACTION_MAX = 0.01   # largest zero-pixel fraction inside the crop of any slice that counts as "no padding"
+WHITE_FRACTION_MAX = 0.01  # largest fraction of pixels at 254 or 255 inside the crop of a slice that is not named
 REGIME_COLUMNS = ["first_slice", "last_slice", "n", "sigma_median", "spearman_rho", "p_value",
-                  "sigma_near_half_blend", "n_half", "sigma_near_pure", "n_pure"]
+                  "sigma_near_half_blend", "n_half", "sigma_near_pure", "n_pure", "ratio_predicted"]
 
 
 def summarise_xmls(inv: pd.DataFrame, extra=()) -> pd.DataFrame:
@@ -179,24 +186,33 @@ def run(cfg) -> int:
         raise ValueError(f"nothing to measure: the last {empty} of {nz} virtual slices hold only zeros (slices {nz - empty} to {nz - 1}, "
                          "counted from 0): the copy may have been stopped")
     pred = np.sqrt(ip["w"] ** 2 + (1.0 - ip["w"]) ** 2)
-    sigma = np.empty(nz)
+    sigma, white = np.empty(nz), np.empty(nz)
     zero_frac = 0.0
     for z in range(nz):
         crop = np.asarray(vol[z, ysl, xsl])
         zero_frac = max(zero_frac, float((crop == 0).mean()))
+        white[z] = float((crop >= 254).mean())
         sigma[z] = noise_sigma(crop)
     print(f"largest zero fraction inside the crop: {zero_frac:.4f} (must be ~0)")
+    clipped = np.flatnonzero(white > WHITE_FRACTION_MAX)
+    if len(clipped):
+        print(f"WARNING: more than {WHITE_FRACTION_MAX:.0%} of the pixels inside the crop are 254 or 255, the values at which white is clipped, in {len(clipped)} of {nz} slices "
+              f"(up to {white.max():.1%}; slices {', '.join(map(str, clipped[:10]))}{', ...' if len(clipped) > 10 else ''}, counted from 0): their "
+              "noise values are too low, and a step in the noise can be a step in the brightness")
     pd.DataFrame(dict(virtual_slice=np.arange(nz), w=ip["w"], predicted_factor=pred, sigma=sigma,
-                      src1=ip["src1"], src2=ip["src2"])).to_csv(out / "noise_vs_blend.csv", index=False)
+                      src1=ip["src1"], src2=ip["src2"], fraction_at_254_255=np.round(white, 6))).to_csv(out / "noise_vs_blend.csv", index=False)
 
     # Regimes: split where the 9-slice running median jumps by more than `step` (relative).
     med = pd.Series(sigma).rolling(9, center=True, min_periods=1).median().to_numpy()
     cuts = [0] + (np.flatnonzero(np.abs(np.diff(med)) > step * np.median(med)) + 1).tolist() + [nz]
-    rows = []
+    rows, short = [], []
     for a, b in zip(cuts[:-1], cuts[1:]):
-        if b - a < 15:          # transition slices between regimes are not analysed
+        if b - a < 15:          # transition slices between regimes are not analysed; their row holds the number of slices only (since 1.5)
+            short.append((a, b - 1))
+            rows.append(dict(first_slice=a, last_slice=b - 1, n=b - a, sigma_median=round(float(np.median(sigma[a:b])), 2)))
             continue
         rho, p = spearmanr(pred[a:b], sigma[a:b])
+        f = pred[a:b]
         half = sigma[a:b][pred[a:b] < 0.78]     # close to a 50/50 blend
         pure = sigma[a:b][pred[a:b] > 0.95]     # close to a single physical slice
         rows.append(dict(first_slice=a, last_slice=b - 1, n=b - a, sigma_median=round(float(np.median(sigma[a:b])), 2),
@@ -204,11 +220,15 @@ def run(cfg) -> int:
                          sigma_near_half_blend=round(float(np.median(half)), 2) if len(half) else np.nan,
                          n_half=len(half),
                          sigma_near_pure=round(float(np.median(pure)), 2) if len(pure) else np.nan,
-                         n_pure=len(pure)))
+                         n_pure=len(pure),
+                         ratio_predicted=round(float(np.median(f[f < 0.78]) / np.median(f[f > 0.95])), 2) if len(half) and len(pure) else np.nan))
     reg = pd.DataFrame(rows, columns=REGIME_COLUMNS)
-    reg["ratio_half_to_pure"] = (reg.sigma_near_half_blend / reg.sigma_near_pure).round(2)
+    reg.insert(len(REGIME_COLUMNS) - 1, "ratio_half_to_pure", (reg.sigma_near_half_blend / reg.sigma_near_pure).round(2))
     reg.to_csv(out / "noise_regimes.csv", index=False)
     print(reg.to_string(index=False))
+    if short:
+        print(f"not analysed, because the piece is shorter than 15 slices: {sum(b - a + 1 for a, b in short)} of {nz} slices ("
+              + ", ".join(f"{a} to {b}" for a, b in short[:10]) + (f" and {len(short) - 10} more pieces" if len(short) > 10 else "") + ")")
     print(f"wrote z_interpolation_summary.csv, noise_vs_blend.csv and noise_regimes.csv in {out}")
     if zero_frac > ZERO_FRACTION_MAX:
         print(f"FAILED: largest zero fraction inside the crop {zero_frac:.4f} exceeds {ZERO_FRACTION_MAX}: the crop "

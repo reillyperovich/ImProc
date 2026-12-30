@@ -664,6 +664,24 @@ class TestTheReferenceOfAnEarlierFit(unittest.TestCase):
         self.assertEqual(t.index[t.flag_differs_between_settings].tolist(), ["F-01"])
 
 
+class TestReasonWithoutABaseline(unittest.TestCase):
+    def test_large_groups_of_one_day_that_disagree_are_not_called_too_small(self):
+        """Known issue 363: the reason said "n < 3 usable acquisitions" of two groups with four references each."""
+        key, n = ("P", "HyD", "500-550", "920 nm", "20x"), lifetime.MIN_N_BASELINE
+
+        def reason(size, agree):
+            a, b = ("id a", pd.DataFrame(dict(tau=[1.0] * size))), ("id b", pd.DataFrame(dict(tau=[1.6] * size)))
+            entry = dict(sub={("d1", "a"): a, ("d1", "b"): b}, subr={("d1", "a"): a, ("d1", "b"): b}, date={"d1": ("all", pd.concat([a[1], b[1]]))},
+                         pooled=None, pooled_allowed=False, date_cfg_agree={"d1": agree}, one_cfg=set())
+            return lifetime.choose_baselines({key: entry}, *key, "d1", "c")
+        found, why = reason(n + 1, False)
+        self.assertEqual(found, [])
+        self.assertIn("disagree with each other, or could not be tested", why)
+        self.assertTrue(why.startswith("no matched baseline"))
+        self.assertIn(f"n < {n} usable", reason(n - 1, False)[1])
+        self.assertEqual(len(reason(n + 1, True)[0]), 1)
+
+
 class TestL3L4L5ShiftAndReference(unittest.TestCase):
     """One treated acquisition, no reference acquisition, no __flim_fits.csv; expected channels 0 (recorded by
     HyD NDD 1) and 3 (recorded by no FLIM detector)."""

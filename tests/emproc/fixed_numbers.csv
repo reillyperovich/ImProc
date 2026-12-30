@@ -1,0 +1,1372 @@
+# Fixed numbers of the analysis, written with ImProc 1.5.0.dev0; see tests/fixed_numbers.py. Do not change by hand.
+# Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+table,row,column,value
+sem catalog/micrographs,,rows,6
+sem catalog/micrographs,hitachi/hv_0002.tif,rows,256
+sem catalog/micrographs,hitachi/hv_0002.tif,cols,320
+sem catalog/micrographs,hitachi/hv_0002.tif,pixel_size_x_nm,12.5
+sem catalog/micrographs,hitachi/hv_0002.tif,pixel_size_y_nm,12.5
+sem catalog/micrographs,hitachi/hv_0002.tif,field_width_um,4
+sem catalog/micrographs,hitachi/hv_0002.tif,field_height_um,
+sem catalog/micrographs,hitachi/hv_0002.tif,magnification,10000
+sem catalog/micrographs,hitachi/hv_0002.tif,accelerating_voltage_kv,5
+sem catalog/micrographs,hitachi/hv_0002.tif,working_distance_mm,8.1
+sem catalog/micrographs,hitachi/hv_0002.tif,mixing,
+sem catalog/micrographs,hitachi/hv_0002.tif,chamber_pressure_pa,
+sem catalog/micrographs,hitachi/hv_0002.tif,probe_current_a,3e-11
+sem catalog/micrographs,hitachi/hv_0002.tif,dwell_time_ns,
+sem catalog/micrographs,hitachi/hv_0002.tif,line_averaging,
+sem catalog/micrographs,hitachi/hv_0002.tif,frame_averaging,
+sem catalog/micrographs,hitachi/hv_0002.tif,scan_rotation_deg,
+sem catalog/micrographs,hitachi/hv_0002.tif,stage_x_mm,12.345
+sem catalog/micrographs,hitachi/hv_0002.tif,stage_y_mm,6.5
+sem catalog/micrographs,hitachi/hv_0002.tif,stage_z_mm,8.1
+sem catalog/micrographs,hitachi/hv_0002.tif,stage_tilt_deg,
+sem catalog/micrographs,hitachi/hv_0002.tif,stage_rotation_deg,
+sem catalog/micrographs,hitachi/hv_0002.tif,cryo_stage_fitted,
+sem catalog/micrographs,hitachi/hv_0002.tif,databar_present,false
+sem catalog/micrographs,hitachi/hv_0002.tif,databar_first_row,
+sem catalog/micrographs,hitachi/hv_0002.tif,databar_rows,0
+sem catalog/micrographs,hitachi/hv_0002.tif,valid_rows,256
+sem catalog/micrographs,hitachi/hv_0002.tif,source_index,0
+sem catalog/micrographs,hitachi/hv_0002.tif,calibration_rel_diff,0
+sem catalog/micrographs,hitachi/hv_0002.tif,pixel_size_header_nm,12.5
+sem catalog/micrographs,hitachi/hv_0002.tif,pixel_size_field_width_nm,12.5
+sem catalog/micrographs,hitachi/hv_0002.tif,status,ok
+sem catalog/micrographs,hitachi/hv_0002.tif,calibration_tolerance,0.005
+sem catalog/micrographs,hitachi/hv_0002.tif,tilt_correction,
+sem catalog/micrographs,hitachi/hv_0002.tif,tilt_correction_deg,
+sem catalog/micrographs,hitachi/hv_0002.tif,stage_tilt_stored,0
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,rows,256
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,cols,320
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,pixel_size_x_nm,12.5
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,pixel_size_y_nm,12.5
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,field_width_um,4
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,field_height_um,
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,magnification,10000
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,accelerating_voltage_kv,5
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,working_distance_mm,8.1
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,mixing,
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,chamber_pressure_pa,
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,probe_current_a,3e-11
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,dwell_time_ns,
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,line_averaging,
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,frame_averaging,
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,scan_rotation_deg,
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,stage_x_mm,12.345
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,stage_y_mm,6.5
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,stage_z_mm,8.1
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,stage_tilt_deg,
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,stage_rotation_deg,
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,cryo_stage_fitted,
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,databar_present,false
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,databar_first_row,
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,databar_rows,0
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,valid_rows,256
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,source_index,0
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,calibration_rel_diff,0
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,pixel_size_header_nm,12.5
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,pixel_size_field_width_nm,12.5
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,status,ok
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,calibration_tolerance,0.005
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,tilt_correction,
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,tilt_correction_deg,
+sem catalog/micrographs,hitachi/hv_0002_raw.tif,stage_tilt_stored,0
+sem catalog/micrographs,hitachi/vp_0001.tif,rows,256
+sem catalog/micrographs,hitachi/vp_0001.tif,cols,320
+sem catalog/micrographs,hitachi/vp_0001.tif,pixel_size_x_nm,12.5
+sem catalog/micrographs,hitachi/vp_0001.tif,pixel_size_y_nm,12.5
+sem catalog/micrographs,hitachi/vp_0001.tif,field_width_um,4
+sem catalog/micrographs,hitachi/vp_0001.tif,field_height_um,
+sem catalog/micrographs,hitachi/vp_0001.tif,magnification,10000
+sem catalog/micrographs,hitachi/vp_0001.tif,accelerating_voltage_kv,5
+sem catalog/micrographs,hitachi/vp_0001.tif,working_distance_mm,8.1
+sem catalog/micrographs,hitachi/vp_0001.tif,mixing,
+sem catalog/micrographs,hitachi/vp_0001.tif,chamber_pressure_pa,50
+sem catalog/micrographs,hitachi/vp_0001.tif,probe_current_a,3e-11
+sem catalog/micrographs,hitachi/vp_0001.tif,dwell_time_ns,
+sem catalog/micrographs,hitachi/vp_0001.tif,line_averaging,
+sem catalog/micrographs,hitachi/vp_0001.tif,frame_averaging,
+sem catalog/micrographs,hitachi/vp_0001.tif,scan_rotation_deg,
+sem catalog/micrographs,hitachi/vp_0001.tif,stage_x_mm,12.345
+sem catalog/micrographs,hitachi/vp_0001.tif,stage_y_mm,6.5
+sem catalog/micrographs,hitachi/vp_0001.tif,stage_z_mm,8.1
+sem catalog/micrographs,hitachi/vp_0001.tif,stage_tilt_deg,
+sem catalog/micrographs,hitachi/vp_0001.tif,stage_rotation_deg,
+sem catalog/micrographs,hitachi/vp_0001.tif,cryo_stage_fitted,
+sem catalog/micrographs,hitachi/vp_0001.tif,databar_present,true
+sem catalog/micrographs,hitachi/vp_0001.tif,databar_first_row,226
+sem catalog/micrographs,hitachi/vp_0001.tif,databar_rows,30
+sem catalog/micrographs,hitachi/vp_0001.tif,valid_rows,226
+sem catalog/micrographs,hitachi/vp_0001.tif,source_index,0
+sem catalog/micrographs,hitachi/vp_0001.tif,calibration_rel_diff,0
+sem catalog/micrographs,hitachi/vp_0001.tif,pixel_size_header_nm,12.5
+sem catalog/micrographs,hitachi/vp_0001.tif,pixel_size_field_width_nm,12.5
+sem catalog/micrographs,hitachi/vp_0001.tif,status,ok
+sem catalog/micrographs,hitachi/vp_0001.tif,calibration_tolerance,0.005
+sem catalog/micrographs,hitachi/vp_0001.tif,tilt_correction,
+sem catalog/micrographs,hitachi/vp_0001.tif,tilt_correction_deg,
+sem catalog/micrographs,hitachi/vp_0001.tif,stage_tilt_stored,0
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,rows,256
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,cols,320
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,pixel_size_x_nm,12.5
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,pixel_size_y_nm,12.5
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,field_width_um,4
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,field_height_um,
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,magnification,10000
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,accelerating_voltage_kv,5
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,working_distance_mm,8.1
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,mixing,
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,chamber_pressure_pa,50
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,probe_current_a,3e-11
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,dwell_time_ns,
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,line_averaging,
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,frame_averaging,
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,scan_rotation_deg,
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,stage_x_mm,12.345
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,stage_y_mm,6.5
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,stage_z_mm,8.1
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,stage_tilt_deg,
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,stage_rotation_deg,
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,cryo_stage_fitted,
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,databar_present,false
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,databar_first_row,
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,databar_rows,0
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,valid_rows,256
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,source_index,0
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,calibration_rel_diff,0
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,pixel_size_header_nm,12.5
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,pixel_size_field_width_nm,12.5
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,status,ok
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,calibration_tolerance,0.005
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,tilt_correction,
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,tilt_correction_deg,
+sem catalog/micrographs,hitachi/vp_0001_raw.tif,stage_tilt_stored,0
+sem catalog/micrographs,zeiss/plain.tif,rows,256
+sem catalog/micrographs,zeiss/plain.tif,cols,320
+sem catalog/micrographs,zeiss/plain.tif,pixel_size_x_nm,12.5
+sem catalog/micrographs,zeiss/plain.tif,pixel_size_y_nm,12.5
+sem catalog/micrographs,zeiss/plain.tif,field_width_um,4
+sem catalog/micrographs,zeiss/plain.tif,field_height_um,3.2
+sem catalog/micrographs,zeiss/plain.tif,magnification,1000
+sem catalog/micrographs,zeiss/plain.tif,accelerating_voltage_kv,2
+sem catalog/micrographs,zeiss/plain.tif,working_distance_mm,5.1
+sem catalog/micrographs,zeiss/plain.tif,mixing,false
+sem catalog/micrographs,zeiss/plain.tif,chamber_pressure_pa,0
+sem catalog/micrographs,zeiss/plain.tif,probe_current_a,2.5e-10
+sem catalog/micrographs,zeiss/plain.tif,dwell_time_ns,100
+sem catalog/micrographs,zeiss/plain.tif,line_averaging,4
+sem catalog/micrographs,zeiss/plain.tif,frame_averaging,1
+sem catalog/micrographs,zeiss/plain.tif,scan_rotation_deg,0
+sem catalog/micrographs,zeiss/plain.tif,stage_x_mm,12.345
+sem catalog/micrographs,zeiss/plain.tif,stage_y_mm,-6.5
+sem catalog/micrographs,zeiss/plain.tif,stage_z_mm,20
+sem catalog/micrographs,zeiss/plain.tif,stage_tilt_deg,54
+sem catalog/micrographs,zeiss/plain.tif,stage_rotation_deg,-10.5
+sem catalog/micrographs,zeiss/plain.tif,cryo_stage_fitted,false
+sem catalog/micrographs,zeiss/plain.tif,databar_present,false
+sem catalog/micrographs,zeiss/plain.tif,databar_first_row,
+sem catalog/micrographs,zeiss/plain.tif,databar_rows,0
+sem catalog/micrographs,zeiss/plain.tif,valid_rows,256
+sem catalog/micrographs,zeiss/plain.tif,source_index,0
+sem catalog/micrographs,zeiss/plain.tif,calibration_rel_diff,0
+sem catalog/micrographs,zeiss/plain.tif,pixel_size_header_nm,12.5
+sem catalog/micrographs,zeiss/plain.tif,pixel_size_field_width_nm,12.5
+sem catalog/micrographs,zeiss/plain.tif,status,ok
+sem catalog/micrographs,zeiss/plain.tif,calibration_tolerance,0.005
+sem catalog/micrographs,zeiss/plain.tif,tilt_correction,false
+sem catalog/micrographs,zeiss/plain.tif,tilt_correction_deg,36
+sem catalog/micrographs,zeiss/plain.tif,stage_tilt_stored,
+sem catalog/micrographs,zeiss/zone.tif,rows,256
+sem catalog/micrographs,zeiss/zone.tif,cols,320
+sem catalog/micrographs,zeiss/zone.tif,pixel_size_x_nm,12.5
+sem catalog/micrographs,zeiss/zone.tif,pixel_size_y_nm,12.5
+sem catalog/micrographs,zeiss/zone.tif,field_width_um,4
+sem catalog/micrographs,zeiss/zone.tif,field_height_um,3.2
+sem catalog/micrographs,zeiss/zone.tif,magnification,1000
+sem catalog/micrographs,zeiss/zone.tif,accelerating_voltage_kv,2
+sem catalog/micrographs,zeiss/zone.tif,working_distance_mm,5.1
+sem catalog/micrographs,zeiss/zone.tif,mixing,false
+sem catalog/micrographs,zeiss/zone.tif,chamber_pressure_pa,0
+sem catalog/micrographs,zeiss/zone.tif,probe_current_a,2.5e-10
+sem catalog/micrographs,zeiss/zone.tif,dwell_time_ns,100
+sem catalog/micrographs,zeiss/zone.tif,line_averaging,4
+sem catalog/micrographs,zeiss/zone.tif,frame_averaging,1
+sem catalog/micrographs,zeiss/zone.tif,scan_rotation_deg,0
+sem catalog/micrographs,zeiss/zone.tif,stage_x_mm,12.345
+sem catalog/micrographs,zeiss/zone.tif,stage_y_mm,-6.5
+sem catalog/micrographs,zeiss/zone.tif,stage_z_mm,20
+sem catalog/micrographs,zeiss/zone.tif,stage_tilt_deg,54
+sem catalog/micrographs,zeiss/zone.tif,stage_rotation_deg,-10.5
+sem catalog/micrographs,zeiss/zone.tif,cryo_stage_fitted,false
+sem catalog/micrographs,zeiss/zone.tif,databar_present,true
+sem catalog/micrographs,zeiss/zone.tif,databar_first_row,200
+sem catalog/micrographs,zeiss/zone.tif,databar_rows,56
+sem catalog/micrographs,zeiss/zone.tif,valid_rows,200
+sem catalog/micrographs,zeiss/zone.tif,source_index,0
+sem catalog/micrographs,zeiss/zone.tif,calibration_rel_diff,0
+sem catalog/micrographs,zeiss/zone.tif,pixel_size_header_nm,12.5
+sem catalog/micrographs,zeiss/zone.tif,pixel_size_field_width_nm,12.5
+sem catalog/micrographs,zeiss/zone.tif,status,ok
+sem catalog/micrographs,zeiss/zone.tif,calibration_tolerance,0.005
+sem catalog/micrographs,zeiss/zone.tif,tilt_correction,false
+sem catalog/micrographs,zeiss/zone.tif,tilt_correction_deg,36
+sem catalog/micrographs,zeiss/zone.tif,stage_tilt_stored,
+sem catalog/databar,,rows,6
+sem catalog/databar,hitachi/vp_0001_raw.tif,present,false
+sem catalog/databar,hitachi/vp_0001_raw.tif,first_row,
+sem catalog/databar,hitachi/vp_0001_raw.tif,band_last_row,
+sem catalog/databar,hitachi/vp_0001_raw.tif,rows,0
+sem catalog/databar,hitachi/vp_0001_raw.tif,valid_rows,256
+sem catalog/databar,hitachi/vp_0001_raw.tif,band_value,
+sem catalog/databar,hitachi/hv_0002.tif,present,false
+sem catalog/databar,hitachi/hv_0002.tif,first_row,
+sem catalog/databar,hitachi/hv_0002.tif,band_last_row,
+sem catalog/databar,hitachi/hv_0002.tif,rows,0
+sem catalog/databar,hitachi/hv_0002.tif,valid_rows,256
+sem catalog/databar,hitachi/hv_0002.tif,band_value,
+sem catalog/databar,hitachi/vp_0001.tif,present,true
+sem catalog/databar,hitachi/vp_0001.tif,first_row,226
+sem catalog/databar,hitachi/vp_0001.tif,band_last_row,255
+sem catalog/databar,hitachi/vp_0001.tif,rows,30
+sem catalog/databar,hitachi/vp_0001.tif,valid_rows,226
+sem catalog/databar,hitachi/vp_0001.tif,band_value,
+sem catalog/databar,hitachi/hv_0002_raw.tif,present,false
+sem catalog/databar,hitachi/hv_0002_raw.tif,first_row,
+sem catalog/databar,hitachi/hv_0002_raw.tif,band_last_row,
+sem catalog/databar,hitachi/hv_0002_raw.tif,rows,0
+sem catalog/databar,hitachi/hv_0002_raw.tif,valid_rows,256
+sem catalog/databar,hitachi/hv_0002_raw.tif,band_value,
+sem catalog/databar,zeiss/plain.tif,present,false
+sem catalog/databar,zeiss/plain.tif,first_row,
+sem catalog/databar,zeiss/plain.tif,band_last_row,
+sem catalog/databar,zeiss/plain.tif,rows,0
+sem catalog/databar,zeiss/plain.tif,valid_rows,256
+sem catalog/databar,zeiss/plain.tif,band_value,
+sem catalog/databar,zeiss/zone.tif,present,true
+sem catalog/databar,zeiss/zone.tif,first_row,200
+sem catalog/databar,zeiss/zone.tif,band_last_row,239
+sem catalog/databar,zeiss/zone.tif,rows,56
+sem catalog/databar,zeiss/zone.tif,valid_rows,200
+sem catalog/databar,zeiss/zone.tif,band_value,243
+sem analyse/image_quality,,rows,6
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,rows_analysed,256
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,cols,320
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,min,15
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,max,122
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,mean,66.9880249
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,std,15.6163051
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,saturated_count,0
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,saturated_fraction,0
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,zero_count,0
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,zero_fraction,0
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,noise_sigma,5.930408874
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,sharpness_laplacian_var,723.7027427
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,sharpness_rel,2.967588284
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,stripe_index,0.1229448128
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,stripe_hf_std,0.3462094524
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,stripe_peak_period_rows,3.12195122
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,drift_slope_per_row,-0.01034577666
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,drift_top_bottom_rel,-0.01321318252
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,status,ok
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,white_count,0
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,white_fraction,0
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,black_count,0
+sem analyse/image_quality,hitachi/vp_0001_raw.tif,black_fraction,0
+sem analyse/image_quality,hitachi/hv_0002.tif,rows_analysed,256
+sem analyse/image_quality,hitachi/hv_0002.tif,cols,320
+sem analyse/image_quality,hitachi/hv_0002.tif,min,16
+sem analyse/image_quality,hitachi/hv_0002.tif,max,118
+sem analyse/image_quality,hitachi/hv_0002.tif,mean,69.98793945
+sem analyse/image_quality,hitachi/hv_0002.tif,std,15.63199144
+sem analyse/image_quality,hitachi/hv_0002.tif,saturated_count,0
+sem analyse/image_quality,hitachi/hv_0002.tif,saturated_fraction,0
+sem analyse/image_quality,hitachi/hv_0002.tif,zero_count,0
+sem analyse/image_quality,hitachi/hv_0002.tif,zero_fraction,0
+sem analyse/image_quality,hitachi/hv_0002.tif,noise_sigma,5.930408874
+sem analyse/image_quality,hitachi/hv_0002.tif,sharpness_laplacian_var,718.5990869
+sem analyse/image_quality,hitachi/hv_0002.tif,sharpness_rel,2.940749582
+sem analyse/image_quality,hitachi/hv_0002.tif,stripe_index,0.129949039
+sem analyse/image_quality,hitachi/hv_0002.tif,stripe_hf_std,0.3380613579
+sem analyse/image_quality,hitachi/hv_0002.tif,stripe_peak_period_rows,2.285714286
+sem analyse/image_quality,hitachi/hv_0002.tif,drift_slope_per_row,-0.009596200682
+sem analyse/image_quality,hitachi/hv_0002.tif,drift_top_bottom_rel,-0.01043394056
+sem analyse/image_quality,hitachi/hv_0002.tif,status,ok
+sem analyse/image_quality,hitachi/hv_0002.tif,white_count,0
+sem analyse/image_quality,hitachi/hv_0002.tif,white_fraction,0
+sem analyse/image_quality,hitachi/hv_0002.tif,black_count,0
+sem analyse/image_quality,hitachi/hv_0002.tif,black_fraction,0
+sem analyse/image_quality,hitachi/vp_0001.tif,rows_analysed,226
+sem analyse/image_quality,hitachi/vp_0001.tif,cols,320
+sem analyse/image_quality,hitachi/vp_0001.tif,min,19
+sem analyse/image_quality,hitachi/vp_0001.tif,max,125
+sem analyse/image_quality,hitachi/vp_0001.tif,mean,69.9130531
+sem analyse/image_quality,hitachi/vp_0001.tif,std,15.78627446
+sem analyse/image_quality,hitachi/vp_0001.tif,saturated_count,0
+sem analyse/image_quality,hitachi/vp_0001.tif,saturated_fraction,0
+sem analyse/image_quality,hitachi/vp_0001.tif,zero_count,0
+sem analyse/image_quality,hitachi/vp_0001.tif,zero_fraction,0
+sem analyse/image_quality,hitachi/vp_0001.tif,noise_sigma,5.930408874
+sem analyse/image_quality,hitachi/vp_0001.tif,sharpness_laplacian_var,722.3682164
+sem analyse/image_quality,hitachi/vp_0001.tif,sharpness_rel,2.898673705
+sem analyse/image_quality,hitachi/vp_0001.tif,stripe_index,0.237722768
+sem analyse/image_quality,hitachi/vp_0001.tif,stripe_hf_std,0.3537963542
+sem analyse/image_quality,hitachi/vp_0001.tif,stripe_peak_period_rows,3.095890411
+sem analyse/image_quality,hitachi/vp_0001.tif,drift_slope_per_row,-0.01737430315
+sem analyse/image_quality,hitachi/vp_0001.tif,drift_top_bottom_rel,-0.03149000655
+sem analyse/image_quality,hitachi/vp_0001.tif,status,ok
+sem analyse/image_quality,hitachi/vp_0001.tif,white_count,0
+sem analyse/image_quality,hitachi/vp_0001.tif,white_fraction,0
+sem analyse/image_quality,hitachi/vp_0001.tif,black_count,0
+sem analyse/image_quality,hitachi/vp_0001.tif,black_fraction,0
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,rows_analysed,256
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,cols,320
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,min,13
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,max,115
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,mean,66.98793945
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,std,15.63199144
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,saturated_count,0
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,saturated_fraction,0
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,zero_count,0
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,zero_fraction,0
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,noise_sigma,5.930408874
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,sharpness_laplacian_var,718.5990869
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,sharpness_rel,2.940749582
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,stripe_index,0.129949039
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,stripe_hf_std,0.3380613579
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,stripe_peak_period_rows,2.285714286
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,drift_slope_per_row,-0.009596200682
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,drift_top_bottom_rel,-0.01090121604
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,status,ok
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,white_count,0
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,white_fraction,0
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,black_count,0
+sem analyse/image_quality,hitachi/hv_0002_raw.tif,black_fraction,0
+sem analyse/image_quality,zeiss/plain.tif,rows_analysed,256
+sem analyse/image_quality,zeiss/plain.tif,cols,320
+sem analyse/image_quality,zeiss/plain.tif,min,18
+sem analyse/image_quality,zeiss/plain.tif,max,125
+sem analyse/image_quality,zeiss/plain.tif,mean,69.9880249
+sem analyse/image_quality,zeiss/plain.tif,std,15.6163051
+sem analyse/image_quality,zeiss/plain.tif,saturated_count,0
+sem analyse/image_quality,zeiss/plain.tif,saturated_fraction,0
+sem analyse/image_quality,zeiss/plain.tif,zero_count,0
+sem analyse/image_quality,zeiss/plain.tif,zero_fraction,0
+sem analyse/image_quality,zeiss/plain.tif,noise_sigma,5.930408874
+sem analyse/image_quality,zeiss/plain.tif,sharpness_laplacian_var,723.7027427
+sem analyse/image_quality,zeiss/plain.tif,sharpness_rel,2.967588284
+sem analyse/image_quality,zeiss/plain.tif,stripe_index,0.1229448128
+sem analyse/image_quality,zeiss/plain.tif,stripe_hf_std,0.3462094524
+sem analyse/image_quality,zeiss/plain.tif,stripe_peak_period_rows,3.12195122
+sem analyse/image_quality,zeiss/plain.tif,drift_slope_per_row,-0.01034577666
+sem analyse/image_quality,zeiss/plain.tif,drift_top_bottom_rel,-0.01264680638
+sem analyse/image_quality,zeiss/plain.tif,status,ok
+sem analyse/image_quality,zeiss/plain.tif,white_count,0
+sem analyse/image_quality,zeiss/plain.tif,white_fraction,0
+sem analyse/image_quality,zeiss/plain.tif,black_count,0
+sem analyse/image_quality,zeiss/plain.tif,black_fraction,0
+sem analyse/image_quality,zeiss/zone.tif,rows_analysed,200
+sem analyse/image_quality,zeiss/zone.tif,cols,320
+sem analyse/image_quality,zeiss/zone.tif,min,18
+sem analyse/image_quality,zeiss/zone.tif,max,116
+sem analyse/image_quality,zeiss/zone.tif,mean,70.00157812
+sem analyse/image_quality,zeiss/zone.tif,std,15.1467637
+sem analyse/image_quality,zeiss/zone.tif,saturated_count,0
+sem analyse/image_quality,zeiss/zone.tif,saturated_fraction,0
+sem analyse/image_quality,zeiss/zone.tif,zero_count,0
+sem analyse/image_quality,zeiss/zone.tif,zero_fraction,0
+sem analyse/image_quality,zeiss/zone.tif,noise_sigma,5.930408874
+sem analyse/image_quality,zeiss/zone.tif,sharpness_laplacian_var,721.6883385
+sem analyse/image_quality,zeiss/zone.tif,sharpness_rel,3.145647016
+sem analyse/image_quality,zeiss/zone.tif,stripe_index,0.3645817527
+sem analyse/image_quality,zeiss/zone.tif,stripe_hf_std,0.3105322782
+sem analyse/image_quality,zeiss/zone.tif,stripe_peak_period_rows,4.255319149
+sem analyse/image_quality,zeiss/zone.tif,drift_slope_per_row,-0.02240812036
+sem analyse/image_quality,zeiss/zone.tif,drift_top_bottom_rel,-0.04015311262
+sem analyse/image_quality,zeiss/zone.tif,status,ok
+sem analyse/image_quality,zeiss/zone.tif,white_count,0
+sem analyse/image_quality,zeiss/zone.tif,white_fraction,0
+sem analyse/image_quality,zeiss/zone.tif,black_count,0
+sem analyse/image_quality,zeiss/zone.tif,black_fraction,0
+sem histogram,,rows,6
+sem histogram,hitachi/hv_0002.tif,values,81920
+sem histogram,hitachi/hv_0002.tif,sum,5733412
+sem histogram,hitachi/hv_0002.tif,squares,421287594
+sem histogram,hitachi/hv_0002.tif,sum in the source,5733412
+sem histogram,hitachi/hv_0002_raw.tif,values,81920
+sem histogram,hitachi/hv_0002_raw.tif,sum,5487652
+sem histogram,hitachi/hv_0002_raw.tif,squares,387624402
+sem histogram,hitachi/hv_0002_raw.tif,sum in the source,5487652
+sem histogram,hitachi/vp_0001.tif,values,72320
+sem histogram,hitachi/vp_0001.tif,sum,5056112
+sem histogram,hitachi/vp_0001.tif,squares,371510838
+sem histogram,hitachi/vp_0001.tif,sum in the source,5129042
+sem histogram,hitachi/vp_0001_raw.tif,values,81920
+sem histogram,hitachi/vp_0001_raw.tif,sum,5487659
+sem histogram,hitachi/vp_0001_raw.tif,squares,387585185
+sem histogram,hitachi/vp_0001_raw.tif,sum in the source,5487659
+sem histogram,zeiss/plain.tif,values,81920
+sem histogram,zeiss/plain.tif,sum,5733419
+sem histogram,zeiss/plain.tif,squares,421248419
+sem histogram,zeiss/plain.tif,sum in the source,5733419
+sem histogram,zeiss/zone.tif,values,64000
+sem histogram,zeiss/zone.tif,sum,4480101
+sem histogram,zeiss/zone.tif,squares,328297305
+sem histogram,zeiss/zone.tif,sum in the source,7690235
+vem mrc/mrc_headers,,rows,2
+vem mrc/mrc_headers,truncated.mrc,nx,96
+vem mrc/mrc_headers,truncated.mrc,ny,72
+vem mrc/mrc_headers,truncated.mrc,nz,40
+vem mrc/mrc_headers,truncated.mrc,mode,0
+vem mrc/mrc_headers,truncated.mrc,voxel_x_nm,5.0
+vem mrc/mrc_headers,truncated.mrc,voxel_y_nm,5.0
+vem mrc/mrc_headers,truncated.mrc,voxel_z_nm,6.0
+vem mrc/mrc_headers,truncated.mrc,ext_header_bytes,0
+vem mrc/mrc_headers,truncated.mrc,has_map_stamp,False
+vem mrc/mrc_headers,truncated.mrc,expected_bytes,277504
+vem mrc/mrc_headers,truncated.mrc,actual_bytes,276504
+vem mrc/mrc_headers,truncated.mrc,complete,False
+vem mrc/mrc_headers,truncated.mrc,mode_supported,True
+vem mrc/mrc_headers,truncated.mrc,zero_slices_at_end,
+vem mrc/mrc_headers,volume_trueZ.mrc,nx,96
+vem mrc/mrc_headers,volume_trueZ.mrc,ny,72
+vem mrc/mrc_headers,volume_trueZ.mrc,nz,40
+vem mrc/mrc_headers,volume_trueZ.mrc,mode,0
+vem mrc/mrc_headers,volume_trueZ.mrc,voxel_x_nm,5.0
+vem mrc/mrc_headers,volume_trueZ.mrc,voxel_y_nm,5.0
+vem mrc/mrc_headers,volume_trueZ.mrc,voxel_z_nm,6.0
+vem mrc/mrc_headers,volume_trueZ.mrc,ext_header_bytes,0
+vem mrc/mrc_headers,volume_trueZ.mrc,has_map_stamp,False
+vem mrc/mrc_headers,volume_trueZ.mrc,expected_bytes,277504
+vem mrc/mrc_headers,volume_trueZ.mrc,actual_bytes,277504
+vem mrc/mrc_headers,volume_trueZ.mrc,complete,True
+vem mrc/mrc_headers,volume_trueZ.mrc,mode_supported,True
+vem mrc/mrc_headers,volume_trueZ.mrc,zero_slices_at_end,0.0
+vem truez/z_interpolation_summary,,rows,1
+vem truez/z_interpolation_summary,volume_trueZ.mrc_interpolation.xml,n_virtual_slices,40
+vem truez/z_interpolation_summary,volume_trueZ.mrc_interpolation.xml,n_physical_files,33
+vem truez/z_interpolation_summary,volume_trueZ.mrc_interpolation.xml,virtual_dz_nm,6.0
+vem truez/z_interpolation_summary,volume_trueZ.mrc_interpolation.xml,physical_dz_nm_median,7.5
+vem truez/z_interpolation_summary,volume_trueZ.mrc_interpolation.xml,physical_dz_nm_p05,7.5
+vem truez/z_interpolation_summary,volume_trueZ.mrc_interpolation.xml,physical_dz_nm_p95,7.5
+vem truez/z_interpolation_summary,volume_trueZ.mrc_interpolation.xml,physical_dz_nm_max,7.5
+vem truez/z_interpolation_summary,volume_trueZ.mrc_interpolation.xml,z_span_um,0.234
+vem truez/z_interpolation_summary,volume_trueZ.mrc_interpolation.xml,n_physical_dz_left_out,0
+vem truez/noise_regimes,,rows,1
+vem truez/noise_regimes,0,last_slice,39
+vem truez/noise_regimes,0,n,40
+vem truez/noise_regimes,0,sigma_median,9.81
+vem truez/noise_regimes,0,spearman_rho,0.93
+vem truez/noise_regimes,0,p_value,4.400507941413604e-18
+vem truez/noise_regimes,0,sigma_near_half_blend,8.73
+vem truez/noise_regimes,0,n_half,16
+vem truez/noise_regimes,0,sigma_near_pure,12.13
+vem truez/noise_regimes,0,n_pure,8
+vem truez/noise_regimes,0,ratio_half_to_pure,0.72
+vem truez/noise_regimes,0,ratio_predicted,0.72
+vem truez/noise_vs_blend,,rows,40
+vem truez/noise_vs_blend,0,w,1.0
+vem truez/noise_vs_blend,0,predicted_factor,1.0
+vem truez/noise_vs_blend,0,sigma,12.1844042381797
+vem truez/noise_vs_blend,0,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,1,w,0.2
+vem truez/noise_vs_blend,1,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,1,sigma,9.953590739377775
+vem truez/noise_vs_blend,1,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,2,w,0.4
+vem truez/noise_vs_blend,2,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,2,sigma,8.897142269021126
+vem truez/noise_vs_blend,2,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,3,w,0.6
+vem truez/noise_vs_blend,3,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,3,sigma,8.923666809536337
+vem truez/noise_vs_blend,3,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,4,w,0.8
+vem truez/noise_vs_blend,4,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,4,sigma,10.156992068866726
+vem truez/noise_vs_blend,4,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,5,w,1.0
+vem truez/noise_vs_blend,5,predicted_factor,1.0
+vem truez/noise_vs_blend,5,sigma,11.62010461750467
+vem truez/noise_vs_blend,5,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,6,w,0.2
+vem truez/noise_vs_blend,6,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,6,sigma,9.928715504336303
+vem truez/noise_vs_blend,6,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,7,w,0.4
+vem truez/noise_vs_blend,7,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,7,sigma,8.863746272978943
+vem truez/noise_vs_blend,7,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,8,w,0.6
+vem truez/noise_vs_blend,8,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,8,sigma,8.74720283489123
+vem truez/noise_vs_blend,8,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,9,w,0.8
+vem truez/noise_vs_blend,9,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,9,sigma,9.690268873331428
+vem truez/noise_vs_blend,9,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,10,w,1.0
+vem truez/noise_vs_blend,10,predicted_factor,1.0
+vem truez/noise_vs_blend,10,sigma,12.132317414662358
+vem truez/noise_vs_blend,10,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,11,w,0.2
+vem truez/noise_vs_blend,11,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,11,sigma,10.330844480525018
+vem truez/noise_vs_blend,11,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,12,w,0.4
+vem truez/noise_vs_blend,12,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,12,sigma,8.564416847903596
+vem truez/noise_vs_blend,12,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,13,w,0.6
+vem truez/noise_vs_blend,13,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,13,sigma,8.814682850856654
+vem truez/noise_vs_blend,13,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,14,w,0.8
+vem truez/noise_vs_blend,14,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,14,sigma,9.934899911902617
+vem truez/noise_vs_blend,14,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,15,w,1.0
+vem truez/noise_vs_blend,15,predicted_factor,1.0
+vem truez/noise_vs_blend,15,sigma,12.012612970403383
+vem truez/noise_vs_blend,15,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,16,w,0.2
+vem truez/noise_vs_blend,16,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,16,sigma,9.99743201144683
+vem truez/noise_vs_blend,16,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,17,w,0.4
+vem truez/noise_vs_blend,17,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,17,sigma,8.638218876211546
+vem truez/noise_vs_blend,17,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,18,w,0.6
+vem truez/noise_vs_blend,18,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,18,sigma,8.550949146402074
+vem truez/noise_vs_blend,18,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,19,w,0.8
+vem truez/noise_vs_blend,19,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,19,sigma,10.205230838252147
+vem truez/noise_vs_blend,19,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,20,w,1.0
+vem truez/noise_vs_blend,20,predicted_factor,1.0
+vem truez/noise_vs_blend,20,sigma,12.226871414327439
+vem truez/noise_vs_blend,20,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,21,w,0.2
+vem truez/noise_vs_blend,21,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,21,sigma,9.796367035392272
+vem truez/noise_vs_blend,21,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,22,w,0.4
+vem truez/noise_vs_blend,22,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,22,sigma,8.521813042900044
+vem truez/noise_vs_blend,22,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,23,w,0.6
+vem truez/noise_vs_blend,23,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,23,sigma,8.741431241653547
+vem truez/noise_vs_blend,23,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,24,w,0.8
+vem truez/noise_vs_blend,24,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,24,sigma,9.847766810948956
+vem truez/noise_vs_blend,24,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,25,w,1.0
+vem truez/noise_vs_blend,25,predicted_factor,1.0
+vem truez/noise_vs_blend,25,sigma,12.183992399771467
+vem truez/noise_vs_blend,25,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,26,w,0.2
+vem truez/noise_vs_blend,26,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,26,sigma,9.833199247158142
+vem truez/noise_vs_blend,26,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,27,w,0.4
+vem truez/noise_vs_blend,27,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,27,sigma,8.825952779620392
+vem truez/noise_vs_blend,27,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,28,w,0.6
+vem truez/noise_vs_blend,28,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,28,sigma,8.86058526680768
+vem truez/noise_vs_blend,28,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,29,w,0.8
+vem truez/noise_vs_blend,29,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,29,sigma,9.836497858105616
+vem truez/noise_vs_blend,29,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,30,w,1.0
+vem truez/noise_vs_blend,30,predicted_factor,1.0
+vem truez/noise_vs_blend,30,sigma,11.939086151647855
+vem truez/noise_vs_blend,30,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,31,w,0.2
+vem truez/noise_vs_blend,31,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,31,sigma,9.525349061082084
+vem truez/noise_vs_blend,31,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,32,w,0.4
+vem truez/noise_vs_blend,32,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,32,sigma,8.592590693892545
+vem truez/noise_vs_blend,32,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,33,w,0.6
+vem truez/noise_vs_blend,33,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,33,sigma,8.727687354679205
+vem truez/noise_vs_blend,33,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,34,w,0.8
+vem truez/noise_vs_blend,34,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,34,sigma,9.64986381698606
+vem truez/noise_vs_blend,34,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,35,w,1.0
+vem truez/noise_vs_blend,35,predicted_factor,1.0
+vem truez/noise_vs_blend,35,sigma,12.127231893464936
+vem truez/noise_vs_blend,35,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,36,w,0.2
+vem truez/noise_vs_blend,36,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,36,sigma,9.915659641243014
+vem truez/noise_vs_blend,36,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,37,w,0.4
+vem truez/noise_vs_blend,37,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,37,sigma,8.657734356423573
+vem truez/noise_vs_blend,37,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,38,w,0.6
+vem truez/noise_vs_blend,38,predicted_factor,0.7211102550927979
+vem truez/noise_vs_blend,38,sigma,8.694153753860808
+vem truez/noise_vs_blend,38,fraction_at_254_255,0.0
+vem truez/noise_vs_blend,39,w,0.8
+vem truez/noise_vs_blend,39,predicted_factor,0.8246211251235323
+vem truez/noise_vs_blend,39,sigma,10.020520336238354
+vem truez/noise_vs_blend,39,fraction_at_254_255,0.0
+vem session_index/session_index_objects,,rows,10
+vem session_index/session_index_objects,image 1,spacing_x_nm,5.0
+vem session_index/session_index_objects,image 1,spacing_y_nm,5.0
+vem session_index/session_index_objects,image 1,spacing_z_nm,6.0
+vem session_index/session_index_objects,image 1,nx,48
+vem session_index/session_index_objects,image 1,ny,40
+vem session_index/session_index_objects,image 1,nz,36
+vem session_index/session_index_objects,image 1,objects,1
+vem session_index/session_index_objects,class_b ROI,spacing_x_nm,5.0
+vem session_index/session_index_objects,class_b ROI,spacing_y_nm,5.0
+vem session_index/session_index_objects,class_b ROI,spacing_z_nm,6.0
+vem session_index/session_index_objects,class_b ROI,nx,48
+vem session_index/session_index_objects,class_b ROI,ny,40
+vem session_index/session_index_objects,class_b ROI,nz,36
+vem session_index/session_index_objects,class_b ROI,objects,1
+vem session_index/session_index_objects,class_c ROI,spacing_x_nm,5.0
+vem session_index/session_index_objects,class_c ROI,spacing_y_nm,5.0
+vem session_index/session_index_objects,class_c ROI,spacing_z_nm,6.0
+vem session_index/session_index_objects,class_c ROI,nx,48
+vem session_index/session_index_objects,class_c ROI,ny,40
+vem session_index/session_index_objects,class_c ROI,nz,36
+vem session_index/session_index_objects,class_c ROI,objects,1
+vem session_index/session_index_objects,object 1,spacing_x_nm,5.0
+vem session_index/session_index_objects,object 1,spacing_y_nm,5.0
+vem session_index/session_index_objects,object 1,spacing_z_nm,6.0
+vem session_index/session_index_objects,object 1,nx,48
+vem session_index/session_index_objects,object 1,ny,40
+vem session_index/session_index_objects,object 1,nz,36
+vem session_index/session_index_objects,object 1,objects,1
+vem session_index/session_index_objects,undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI,spacing_x_nm,5.0
+vem session_index/session_index_objects,undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI,spacing_y_nm,5.0
+vem session_index/session_index_objects,undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI,spacing_z_nm,6.0
+vem session_index/session_index_objects,undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI,nx,48
+vem session_index/session_index_objects,undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI,ny,40
+vem session_index/session_index_objects,undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI,nz,36
+vem session_index/session_index_objects,undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI,objects,1
+vem session_index/session_index_objects,object 2,spacing_x_nm,5.0
+vem session_index/session_index_objects,object 2,spacing_y_nm,5.0
+vem session_index/session_index_objects,object 2,spacing_z_nm,6.0
+vem session_index/session_index_objects,object 2,nx,48
+vem session_index/session_index_objects,object 2,ny,40
+vem session_index/session_index_objects,object 2,nz,36
+vem session_index/session_index_objects,object 2,objects,1
+vem session_index/session_index_objects,labels 1,spacing_x_nm,5.0
+vem session_index/session_index_objects,labels 1,spacing_y_nm,5.0
+vem session_index/session_index_objects,labels 1,spacing_z_nm,6.0
+vem session_index/session_index_objects,labels 1,nx,48
+vem session_index/session_index_objects,labels 1,ny,40
+vem session_index/session_index_objects,labels 1,nz,36
+vem session_index/session_index_objects,labels 1,objects,1
+vem session_index/session_index_objects,sparse labels,spacing_x_nm,5.0
+vem session_index/session_index_objects,sparse labels,spacing_y_nm,5.0
+vem session_index/session_index_objects,sparse labels,spacing_z_nm,6.0
+vem session_index/session_index_objects,sparse labels,nx,48
+vem session_index/session_index_objects,sparse labels,ny,40
+vem session_index/session_index_objects,sparse labels,nz,36
+vem session_index/session_index_objects,sparse labels,objects,1
+vem session_index/session_index_objects,frame 1,spacing_x_nm,5.0
+vem session_index/session_index_objects,frame 1,spacing_y_nm,5.0
+vem session_index/session_index_objects,frame 1,spacing_z_nm,6.0
+vem session_index/session_index_objects,frame 1,nx,48
+vem session_index/session_index_objects,frame 1,ny,40
+vem session_index/session_index_objects,frame 1,nz,1
+vem session_index/session_index_objects,frame 1,objects,1
+vem session_index/session_index_objects,empty labels,spacing_x_nm,5.0
+vem session_index/session_index_objects,empty labels,spacing_y_nm,5.0
+vem session_index/session_index_objects,empty labels,spacing_z_nm,6.0
+vem session_index/session_index_objects,empty labels,nx,48
+vem session_index/session_index_objects,empty labels,ny,40
+vem session_index/session_index_objects,empty labels,nz,36
+vem session_index/session_index_objects,empty labels,objects,1
+vem session_read/session_objects_synthetic,,rows,13
+vem session_read/session_objects_synthetic,CxvChannel | image 1 | ,nx,48
+vem session_read/session_objects_synthetic,CxvChannel | image 1 | ,ny,40
+vem session_read/session_objects_synthetic,CxvChannel | image 1 | ,nz,36
+vem session_read/session_objects_synthetic,CxvChannel | image 1 | ,spacing_x_nm,5.0
+vem session_read/session_objects_synthetic,CxvChannel | image 1 | ,spacing_y_nm,5.0
+vem session_read/session_objects_synthetic,CxvChannel | image 1 | ,spacing_z_nm,6.000000000000001
+vem session_read/session_objects_synthetic,CxvChannel | image 1 | ,representable,true
+vem session_read/session_objects_synthetic,CxvChannel | image 1 | ,name,
+vem session_read/session_objects_synthetic,CxvChannel | image 1 | ,runs,
+vem session_read/session_objects_synthetic,CxvChannel | image 1 | ,voxels,69120
+vem session_read/session_objects_synthetic,CxvChannel | image 1 | ,z_first,0.0
+vem session_read/session_objects_synthetic,CxvChannel | image 1 | ,z_last,35.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_b ROI | 1.0,nx,48
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_b ROI | 1.0,ny,40
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_b ROI | 1.0,nz,36
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_b ROI | 1.0,spacing_x_nm,5.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_b ROI | 1.0,spacing_y_nm,5.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_b ROI | 1.0,spacing_z_nm,6.000000000000001
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_b ROI | 1.0,representable,true
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_b ROI | 1.0,name,
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_b ROI | 1.0,runs,367.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_b ROI | 1.0,voxels,4753
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_b ROI | 1.0,z_first,4.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_b ROI | 1.0,z_last,24.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_c ROI | 1.0,nx,48
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_c ROI | 1.0,ny,40
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_c ROI | 1.0,nz,36
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_c ROI | 1.0,spacing_x_nm,5.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_c ROI | 1.0,spacing_y_nm,5.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_c ROI | 1.0,spacing_z_nm,6.000000000000001
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_c ROI | 1.0,representable,true
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_c ROI | 1.0,name,
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_c ROI | 1.0,runs,60.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_c ROI | 1.0,voxels,408
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_c ROI | 1.0,z_first,2.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | class_c ROI | 1.0,z_last,25.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 1 | 1.0,nx,48
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 1 | 1.0,ny,40
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 1 | 1.0,nz,36
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 1 | 1.0,spacing_x_nm,5.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 1 | 1.0,spacing_y_nm,5.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 1 | 1.0,spacing_z_nm,6.000000000000001
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 1 | 1.0,representable,true
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 1 | 1.0,name,
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 1 | 1.0,runs,367.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 1 | 1.0,voxels,4753
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 1 | 1.0,z_first,4.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 1 | 1.0,z_last,24.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI | 1.0,nx,48
+vem session_read/session_objects_synthetic,CxvVolume_ROI | undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI | 1.0,ny,40
+vem session_read/session_objects_synthetic,CxvVolume_ROI | undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI | 1.0,nz,36
+vem session_read/session_objects_synthetic,CxvVolume_ROI | undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI | 1.0,spacing_x_nm,5.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI | 1.0,spacing_y_nm,5.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI | 1.0,spacing_z_nm,6.000000000000001
+vem session_read/session_objects_synthetic,CxvVolume_ROI | undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI | 1.0,representable,false
+vem session_read/session_objects_synthetic,CxvVolume_ROI | undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI | 1.0,name,
+vem session_read/session_objects_synthetic,CxvVolume_ROI | undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI | 1.0,runs,95.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI | 1.0,voxels,1265
+vem session_read/session_objects_synthetic,CxvVolume_ROI | undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI | 1.0,z_first,4.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | undoROI6D34DA6CB422D3B258A24B245B50728FCxvVolume_ROI | 1.0,z_last,24.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 2 | 1.0,nx,48
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 2 | 1.0,ny,40
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 2 | 1.0,nz,36
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 2 | 1.0,spacing_x_nm,5.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 2 | 1.0,spacing_y_nm,5.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 2 | 1.0,spacing_z_nm,6.000000000000001
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 2 | 1.0,representable,true
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 2 | 1.0,name,
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 2 | 1.0,runs,343.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 2 | 1.0,voxels,3333
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 2 | 1.0,z_first,4.0
+vem session_read/session_objects_synthetic,CxvVolume_ROI | object 2 | 1.0,z_last,28.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 1.0,nx,48
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 1.0,ny,40
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 1.0,nz,36
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 1.0,spacing_x_nm,5.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 1.0,spacing_y_nm,5.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 1.0,spacing_z_nm,6.000000000000001
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 1.0,representable,true
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 1.0,name,class_a
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 1.0,runs,428.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 1.0,voxels,63959
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 1.0,z_first,0.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 1.0,z_last,35.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 2.0,nx,48
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 2.0,ny,40
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 2.0,nz,36
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 2.0,spacing_x_nm,5.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 2.0,spacing_y_nm,5.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 2.0,spacing_z_nm,6.000000000000001
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 2.0,representable,true
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 2.0,name,class_b
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 2.0,runs,367.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 2.0,voxels,4753
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 2.0,z_first,4.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 2.0,z_last,24.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 3.0,nx,48
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 3.0,ny,40
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 3.0,nz,36
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 3.0,spacing_x_nm,5.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 3.0,spacing_y_nm,5.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 3.0,spacing_z_nm,6.000000000000001
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 3.0,representable,true
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 3.0,name,class_c
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 3.0,runs,60.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 3.0,voxels,408
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 3.0,z_first,2.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | labels 1 | 3.0,z_last,25.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 1.0,nx,48
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 1.0,ny,40
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 1.0,nz,36
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 1.0,spacing_x_nm,5.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 1.0,spacing_y_nm,5.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 1.0,spacing_z_nm,6.000000000000001
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 1.0,representable,true
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 1.0,name,class_a
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 1.0,runs,3.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 1.0,voxels,2880
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 1.0,z_first,3.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 1.0,z_last,23.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 2.0,nx,48
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 2.0,ny,40
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 2.0,nz,36
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 2.0,spacing_x_nm,5.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 2.0,spacing_y_nm,5.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 2.0,spacing_z_nm,6.000000000000001
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 2.0,representable,true
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 2.0,name,class_b
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 2.0,runs,3.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 2.0,voxels,2880
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 2.0,z_first,3.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | sparse labels | 2.0,z_last,23.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | frame 1 | 1.0,nx,48
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | frame 1 | 1.0,ny,40
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | frame 1 | 1.0,nz,1
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | frame 1 | 1.0,spacing_x_nm,5.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | frame 1 | 1.0,spacing_y_nm,5.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | frame 1 | 1.0,spacing_z_nm,6.000000000000001
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | frame 1 | 1.0,representable,false
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | frame 1 | 1.0,name,class_a
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | frame 1 | 1.0,runs,40.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | frame 1 | 1.0,voxels,960
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | frame 1 | 1.0,z_first,0.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | frame 1 | 1.0,z_last,0.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | empty labels | ,nx,48
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | empty labels | ,ny,40
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | empty labels | ,nz,36
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | empty labels | ,spacing_x_nm,5.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | empty labels | ,spacing_y_nm,5.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | empty labels | ,spacing_z_nm,6.000000000000001
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | empty labels | ,representable,true
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | empty labels | ,name,(empty)
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | empty labels | ,runs,0.0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | empty labels | ,voxels,0
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | empty labels | ,z_first,
+vem session_read/session_objects_synthetic,CxvLabeledMultiROI | empty labels | ,z_last,
+vem morpho/morphometrics,,rows,11
+vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,label,1
+vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,voxels,63959
+vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,volume_um3,0.009593850000000001
+vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,surface_area_um2,0.3620571733631908
+vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,n_objects,1
+vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,z_first,0
+vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,z_last,35
+vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,connectivity,26
+vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,touches_border,True
+vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,voxel_x_nm,5.0
+vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,voxel_y_nm,5.0
+vem morpho/morphometrics,multi-ROI: labels 1 | class_a | class total,voxel_z_nm,6.0
+vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,label,2
+vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,voxels,4753
+vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,volume_um3,0.0007129500000000001
+vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,surface_area_um2,0.06929446635426849
+vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,n_objects,1
+vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,z_first,4
+vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,z_last,24
+vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,connectivity,26
+vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,touches_border,True
+vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,voxel_x_nm,5.0
+vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,voxel_y_nm,5.0
+vem morpho/morphometrics,multi-ROI: labels 1 | class_b | class total,voxel_z_nm,6.0
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,label,3
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,voxels,408
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,volume_um3,6.120000000000001e-05
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,surface_area_um2,0.010809066650623148
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,n_objects,2
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,z_first,2
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,z_last,25
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,connectivity,26
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,touches_border,False
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,voxel_x_nm,5.0
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,voxel_y_nm,5.0
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | class total,voxel_z_nm,6.0
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,label,3
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,voxels,216
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,volume_um3,3.24e-05
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,surface_area_um2,0.005504533325311575
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,n_objects,1
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,z_first,2
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,z_last,7
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,connectivity,26
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,touches_border,False
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,voxel_x_nm,5.0
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,voxel_y_nm,5.0
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 1,voxel_z_nm,6.0
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,label,3
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,voxels,192
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,volume_um3,2.8800000000000002e-05
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,surface_area_um2,0.005304533325311575
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,n_objects,1
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,z_first,20
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,z_last,25
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,connectivity,26
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,touches_border,False
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,voxel_x_nm,5.0
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,voxel_y_nm,5.0
+vem morpho/morphometrics,multi-ROI: labels 1 | class_c | 2,voxel_z_nm,6.0
+vem morpho/morphometrics,class ROI | class_b ROI | class total,label,1
+vem morpho/morphometrics,class ROI | class_b ROI | class total,voxels,4753
+vem morpho/morphometrics,class ROI | class_b ROI | class total,volume_um3,0.0007129500000000001
+vem morpho/morphometrics,class ROI | class_b ROI | class total,surface_area_um2,0.06929446635426849
+vem morpho/morphometrics,class ROI | class_b ROI | class total,n_objects,1
+vem morpho/morphometrics,class ROI | class_b ROI | class total,z_first,4
+vem morpho/morphometrics,class ROI | class_b ROI | class total,z_last,24
+vem morpho/morphometrics,class ROI | class_b ROI | class total,connectivity,26
+vem morpho/morphometrics,class ROI | class_b ROI | class total,touches_border,True
+vem morpho/morphometrics,class ROI | class_b ROI | class total,voxel_x_nm,5.0
+vem morpho/morphometrics,class ROI | class_b ROI | class total,voxel_y_nm,5.0
+vem morpho/morphometrics,class ROI | class_b ROI | class total,voxel_z_nm,6.0
+vem morpho/morphometrics,class ROI | class_c ROI | class total,label,1
+vem morpho/morphometrics,class ROI | class_c ROI | class total,voxels,408
+vem morpho/morphometrics,class ROI | class_c ROI | class total,volume_um3,6.120000000000001e-05
+vem morpho/morphometrics,class ROI | class_c ROI | class total,surface_area_um2,0.010809066650623148
+vem morpho/morphometrics,class ROI | class_c ROI | class total,n_objects,2
+vem morpho/morphometrics,class ROI | class_c ROI | class total,z_first,2
+vem morpho/morphometrics,class ROI | class_c ROI | class total,z_last,25
+vem morpho/morphometrics,class ROI | class_c ROI | class total,connectivity,26
+vem morpho/morphometrics,class ROI | class_c ROI | class total,touches_border,False
+vem morpho/morphometrics,class ROI | class_c ROI | class total,voxel_x_nm,5.0
+vem morpho/morphometrics,class ROI | class_c ROI | class total,voxel_y_nm,5.0
+vem morpho/morphometrics,class ROI | class_c ROI | class total,voxel_z_nm,6.0
+vem morpho/morphometrics,class ROI | class_c ROI | 1,label,1
+vem morpho/morphometrics,class ROI | class_c ROI | 1,voxels,216
+vem morpho/morphometrics,class ROI | class_c ROI | 1,volume_um3,3.24e-05
+vem morpho/morphometrics,class ROI | class_c ROI | 1,surface_area_um2,0.005504533325311575
+vem morpho/morphometrics,class ROI | class_c ROI | 1,n_objects,1
+vem morpho/morphometrics,class ROI | class_c ROI | 1,z_first,2
+vem morpho/morphometrics,class ROI | class_c ROI | 1,z_last,7
+vem morpho/morphometrics,class ROI | class_c ROI | 1,connectivity,26
+vem morpho/morphometrics,class ROI | class_c ROI | 1,touches_border,False
+vem morpho/morphometrics,class ROI | class_c ROI | 1,voxel_x_nm,5.0
+vem morpho/morphometrics,class ROI | class_c ROI | 1,voxel_y_nm,5.0
+vem morpho/morphometrics,class ROI | class_c ROI | 1,voxel_z_nm,6.0
+vem morpho/morphometrics,class ROI | class_c ROI | 2,label,1
+vem morpho/morphometrics,class ROI | class_c ROI | 2,voxels,192
+vem morpho/morphometrics,class ROI | class_c ROI | 2,volume_um3,2.8800000000000002e-05
+vem morpho/morphometrics,class ROI | class_c ROI | 2,surface_area_um2,0.005304533325311575
+vem morpho/morphometrics,class ROI | class_c ROI | 2,n_objects,1
+vem morpho/morphometrics,class ROI | class_c ROI | 2,z_first,20
+vem morpho/morphometrics,class ROI | class_c ROI | 2,z_last,25
+vem morpho/morphometrics,class ROI | class_c ROI | 2,connectivity,26
+vem morpho/morphometrics,class ROI | class_c ROI | 2,touches_border,False
+vem morpho/morphometrics,class ROI | class_c ROI | 2,voxel_x_nm,5.0
+vem morpho/morphometrics,class ROI | class_c ROI | 2,voxel_y_nm,5.0
+vem morpho/morphometrics,class ROI | class_c ROI | 2,voxel_z_nm,6.0
+vem morpho/morphometrics,object ROI | object 1 | class total,label,1
+vem morpho/morphometrics,object ROI | object 1 | class total,voxels,4753
+vem morpho/morphometrics,object ROI | object 1 | class total,volume_um3,0.0007129500000000001
+vem morpho/morphometrics,object ROI | object 1 | class total,surface_area_um2,0.06929446635426849
+vem morpho/morphometrics,object ROI | object 1 | class total,n_objects,1
+vem morpho/morphometrics,object ROI | object 1 | class total,z_first,4
+vem morpho/morphometrics,object ROI | object 1 | class total,z_last,24
+vem morpho/morphometrics,object ROI | object 1 | class total,connectivity,26
+vem morpho/morphometrics,object ROI | object 1 | class total,touches_border,True
+vem morpho/morphometrics,object ROI | object 1 | class total,voxel_x_nm,5.0
+vem morpho/morphometrics,object ROI | object 1 | class total,voxel_y_nm,5.0
+vem morpho/morphometrics,object ROI | object 1 | class total,voxel_z_nm,6.0
+vem morpho/morphometrics,object ROI | object 2 | class total,label,1
+vem morpho/morphometrics,object ROI | object 2 | class total,voxels,3333
+vem morpho/morphometrics,object ROI | object 2 | class total,volume_um3,0.0004999500000000001
+vem morpho/morphometrics,object ROI | object 2 | class total,surface_area_um2,0.050633451172196406
+vem morpho/morphometrics,object ROI | object 2 | class total,n_objects,1
+vem morpho/morphometrics,object ROI | object 2 | class total,z_first,4
+vem morpho/morphometrics,object ROI | object 2 | class total,z_last,28
+vem morpho/morphometrics,object ROI | object 2 | class total,connectivity,26
+vem morpho/morphometrics,object ROI | object 2 | class total,touches_border,True
+vem morpho/morphometrics,object ROI | object 2 | class total,voxel_x_nm,5.0
+vem morpho/morphometrics,object ROI | object 2 | class total,voxel_y_nm,5.0
+vem morpho/morphometrics,object ROI | object 2 | class total,voxel_z_nm,6.0
+vem morpho/morphometrics_comparison,labelled voxels of multi-ROI 'labels 1',this_code,69120
+vem morpho/morphometrics_comparison,labelled voxels of multi-ROI 'labels 1',dragonfly,69120
+vem morpho/morphometrics_comparison,labelled voxels of multi-ROI 'labels 1',agree,True
+vem morpho/morphometrics_comparison,multi-ROIs with stored per-label measurements (LabelScalars slots > 0),this_code,n/a
+vem morpho/morphometrics_comparison,multi-ROIs with stored per-label measurements (LabelScalars slots > 0),dragonfly,0 of 4
+vem morpho/morphometrics_comparison,multi-ROIs with stored per-label measurements (LabelScalars slots > 0),agree,n/a
+vem morpho/morphometrics_comparison,labels that compare_roi_to_label does not name,this_code,1
+vem morpho/morphometrics_comparison,labels that compare_roi_to_label does not name,dragonfly,
+vem morpho/morphometrics_comparison,labels that compare_roi_to_label does not name,agree,n/a
+vem morpho/morphometrics_comparison,voxel set of label 'class_b' vs ROI 'class_b ROI',this_code,4753
+vem morpho/morphometrics_comparison,voxel set of label 'class_b' vs ROI 'class_b ROI',dragonfly,4753
+vem morpho/morphometrics_comparison,voxel set of label 'class_b' vs ROI 'class_b ROI',agree,True
+vem morpho/morphometrics_comparison,voxel set of label 'class_c' vs ROI 'class_c ROI',this_code,408
+vem morpho/morphometrics_comparison,voxel set of label 'class_c' vs ROI 'class_c ROI',dragonfly,408
+vem morpho/morphometrics_comparison,voxel set of label 'class_c' vs ROI 'class_c ROI',agree,True
+vem traced/traced_slices,,rows,50
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 4,slice_dragonfly,5
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 4,labelled_voxels,253
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 4,traced,yes
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 4,detector_call,yes
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 4,rim_index,
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 4,odd_pixels,-1
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 5,slice_dragonfly,6
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 5,labelled_voxels,225
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 5,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 5,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 5,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 5,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 6,slice_dragonfly,7
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 6,labelled_voxels,211
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 6,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 6,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 6,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 6,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 7,slice_dragonfly,8
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 7,labelled_voxels,211
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 7,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 7,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 7,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 7,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 8,slice_dragonfly,9
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 8,labelled_voxels,225
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 8,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 8,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 8,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 8,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 9,slice_dragonfly,10
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 9,labelled_voxels,253
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 9,traced,yes
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 9,detector_call,yes
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 9,rim_index,0.5833
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 9,odd_pixels,52
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 10,slice_dragonfly,11
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 10,labelled_voxels,225
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 10,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 10,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 10,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 10,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 11,slice_dragonfly,12
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 11,labelled_voxels,211
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 11,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 11,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 11,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 11,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 12,slice_dragonfly,13
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 12,labelled_voxels,211
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 12,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 12,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 12,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 12,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 13,slice_dragonfly,14
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 13,labelled_voxels,225
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 13,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 13,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 13,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 13,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 14,slice_dragonfly,15
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 14,labelled_voxels,253
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 14,traced,yes
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 14,detector_call,yes
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 14,rim_index,0.5833
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 14,odd_pixels,52
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 15,slice_dragonfly,16
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 15,labelled_voxels,225
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 15,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 15,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 15,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 15,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 16,slice_dragonfly,17
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 16,labelled_voxels,211
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 16,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 16,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 16,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 16,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 17,slice_dragonfly,18
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 17,labelled_voxels,211
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 17,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 17,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 17,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 17,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 18,slice_dragonfly,19
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 18,labelled_voxels,225
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 18,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 18,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 18,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 18,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 19,slice_dragonfly,20
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 19,labelled_voxels,253
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 19,traced,yes
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 19,detector_call,yes
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 19,rim_index,0.5833
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 19,odd_pixels,52
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 20,slice_dragonfly,21
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 20,labelled_voxels,225
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 20,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 20,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 20,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 20,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 21,slice_dragonfly,22
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 21,labelled_voxels,211
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 21,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 21,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 21,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 21,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 22,slice_dragonfly,23
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 22,labelled_voxels,211
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 22,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 22,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 22,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 22,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 23,slice_dragonfly,24
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 23,labelled_voxels,225
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 23,traced,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 23,detector_call,no
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 23,rim_index,-0.1522
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 23,odd_pixels,0
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 24,slice_dragonfly,25
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 24,labelled_voxels,253
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 24,traced,yes
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 24,detector_call,yes
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 24,rim_index,
+vem traced/traced_slices,object 1 | direct: pre-interpolation state in the undo buffer | 24,odd_pixels,-1
+vem traced/traced_slices,object 2 | inferred: end of labelled z-range | 4,slice_dragonfly,5
+vem traced/traced_slices,object 2 | inferred: end of labelled z-range | 4,labelled_voxels,149
+vem traced/traced_slices,object 2 | inferred: end of labelled z-range | 4,traced,yes
+vem traced/traced_slices,object 2 | inferred: end of labelled z-range | 4,detector_call,yes
+vem traced/traced_slices,object 2 | inferred: end of labelled z-range | 4,rim_index,
+vem traced/traced_slices,object 2 | inferred: end of labelled z-range | 4,odd_pixels,-1
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 5,slice_dragonfly,6
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 5,labelled_voxels,139
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 5,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 5,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 5,rim_index,0.0441
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 5,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 6,slice_dragonfly,7
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 6,labelled_voxels,126
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 6,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 6,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 6,rim_index,-0.0588
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 6,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 7,slice_dragonfly,8
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 7,labelled_voxels,117
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 7,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 7,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 7,rim_index,-0.2812
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 7,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 8,slice_dragonfly,9
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 8,labelled_voxels,126
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 8,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 8,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 8,rim_index,-0.0588
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 8,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 9,slice_dragonfly,10
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 9,labelled_voxels,139
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 9,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 9,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 9,rim_index,0.0441
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 9,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 10,slice_dragonfly,11
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 10,labelled_voxels,149
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 10,traced,uncertain
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 10,detector_call,uncertain
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 10,rim_index,0.2778
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 10,odd_pixels,16
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 11,slice_dragonfly,12
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 11,labelled_voxels,139
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 11,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 11,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 11,rim_index,0.0441
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 11,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 12,slice_dragonfly,13
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 12,labelled_voxels,126
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 12,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 12,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 12,rim_index,-0.0588
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 12,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 13,slice_dragonfly,14
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 13,labelled_voxels,117
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 13,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 13,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 13,rim_index,-0.2812
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 13,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 14,slice_dragonfly,15
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 14,labelled_voxels,126
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 14,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 14,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 14,rim_index,-0.0588
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 14,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 15,slice_dragonfly,16
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 15,labelled_voxels,139
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 15,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 15,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 15,rim_index,0.0441
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 15,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 16,slice_dragonfly,17
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 16,labelled_voxels,149
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 16,traced,uncertain
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 16,detector_call,uncertain
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 16,rim_index,0.2778
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 16,odd_pixels,16
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 17,slice_dragonfly,18
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 17,labelled_voxels,139
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 17,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 17,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 17,rim_index,0.0441
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 17,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 18,slice_dragonfly,19
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 18,labelled_voxels,126
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 18,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 18,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 18,rim_index,-0.0588
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 18,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 19,slice_dragonfly,20
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 19,labelled_voxels,117
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 19,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 19,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 19,rim_index,-0.2812
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 19,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 20,slice_dragonfly,21
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 20,labelled_voxels,126
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 20,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 20,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 20,rim_index,-0.0588
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 20,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 21,slice_dragonfly,22
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 21,labelled_voxels,139
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 21,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 21,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 21,rim_index,0.0441
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 21,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 22,slice_dragonfly,23
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 22,labelled_voxels,149
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 22,traced,uncertain
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 22,detector_call,uncertain
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 22,rim_index,0.2778
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 22,odd_pixels,16
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 23,slice_dragonfly,24
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 23,labelled_voxels,139
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 23,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 23,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 23,rim_index,0.0441
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 23,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 24,slice_dragonfly,25
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 24,labelled_voxels,126
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 24,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 24,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 24,rim_index,-0.0588
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 24,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 25,slice_dragonfly,26
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 25,labelled_voxels,117
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 25,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 25,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 25,rim_index,-0.2812
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 25,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 26,slice_dragonfly,27
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 26,labelled_voxels,126
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 26,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 26,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 26,rim_index,-0.0588
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 26,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 27,slice_dragonfly,28
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 27,labelled_voxels,139
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 27,traced,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 27,detector_call,no
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 27,rim_index,0.0441
+vem traced/traced_slices,object 2 | inferred: slice-shape analysis | 27,odd_pixels,0
+vem traced/traced_slices,object 2 | inferred: end of labelled z-range | 28,slice_dragonfly,29
+vem traced/traced_slices,object 2 | inferred: end of labelled z-range | 28,labelled_voxels,149
+vem traced/traced_slices,object 2 | inferred: end of labelled z-range | 28,traced,yes
+vem traced/traced_slices,object 2 | inferred: end of labelled z-range | 28,detector_call,yes
+vem traced/traced_slices,object 2 | inferred: end of labelled z-range | 28,rim_index,
+vem traced/traced_slices,object 2 | inferred: end of labelled z-range | 28,odd_pixels,-1
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 3,slice_dragonfly,4
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 3,labelled_voxels,1920
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 3,traced,yes
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 3,detector_call,
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 3,rim_index,
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 3,odd_pixels,
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 13,slice_dragonfly,14
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 13,labelled_voxels,1920
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 13,traced,yes
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 13,detector_call,
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 13,rim_index,
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 13,odd_pixels,
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 23,slice_dragonfly,24
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 23,labelled_voxels,1920
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 23,traced,yes
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 23,detector_call,
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 23,rim_index,
+vem traced/traced_slices,sparse labels | direct: sparse whole-slice labels (training slice; how produced NOT KNOWN) | 23,odd_pixels,
+vem traced/traced_slices,frame 1 | direct: single-slice multi-ROI placed by its z origin (how produced NOT KNOWN) | 7,slice_dragonfly,8
+vem traced/traced_slices,frame 1 | direct: single-slice multi-ROI placed by its z origin (how produced NOT KNOWN) | 7,labelled_voxels,960
+vem traced/traced_slices,frame 1 | direct: single-slice multi-ROI placed by its z origin (how produced NOT KNOWN) | 7,traced,yes
+vem traced/traced_slices,frame 1 | direct: single-slice multi-ROI placed by its z origin (how produced NOT KNOWN) | 7,detector_call,
+vem traced/traced_slices,frame 1 | direct: single-slice multi-ROI placed by its z origin (how produced NOT KNOWN) | 7,rim_index,
+vem traced/traced_slices,frame 1 | direct: single-slice multi-ROI placed by its z origin (how produced NOT KNOWN) | 7,odd_pixels,
+vem traced/traced_slices_summary,,rows,4
+vem traced/traced_slices_summary,object 1 | direct (undo buffer),z_first,4
+vem traced/traced_slices_summary,object 1 | direct (undo buffer),z_last,24
+vem traced/traced_slices_summary,object 1 | direct (undo buffer),labelled_slices,21
+vem traced/traced_slices_summary,object 1 | direct (undo buffer),traced_yes,5
+vem traced/traced_slices_summary,object 1 | direct (undo buffer),uncertain,0
+vem traced/traced_slices_summary,object 1 | direct (undo buffer),median_spacing,5.0
+vem traced/traced_slices_summary,object 1 | direct (undo buffer),fraction_traced,0.2381
+vem traced/traced_slices_summary,object 2 | inferred (shape),z_first,4
+vem traced/traced_slices_summary,object 2 | inferred (shape),z_last,28
+vem traced/traced_slices_summary,object 2 | inferred (shape),labelled_slices,25
+vem traced/traced_slices_summary,object 2 | inferred (shape),traced_yes,2
+vem traced/traced_slices_summary,object 2 | inferred (shape),uncertain,3
+vem traced/traced_slices_summary,object 2 | inferred (shape),median_spacing,24.0
+vem traced/traced_slices_summary,object 2 | inferred (shape),fraction_traced,0.08
+vem traced/traced_slices_summary,sparse labels | direct (sparse training labels),z_first,3
+vem traced/traced_slices_summary,sparse labels | direct (sparse training labels),z_last,23
+vem traced/traced_slices_summary,sparse labels | direct (sparse training labels),labelled_slices,3
+vem traced/traced_slices_summary,sparse labels | direct (sparse training labels),traced_yes,3
+vem traced/traced_slices_summary,sparse labels | direct (sparse training labels),uncertain,0
+vem traced/traced_slices_summary,sparse labels | direct (sparse training labels),median_spacing,10.0
+vem traced/traced_slices_summary,sparse labels | direct (sparse training labels),fraction_traced,1.0
+vem traced/traced_slices_summary,frame 1 | direct (single-slice multi-ROI),z_first,7
+vem traced/traced_slices_summary,frame 1 | direct (single-slice multi-ROI),z_last,7
+vem traced/traced_slices_summary,frame 1 | direct (single-slice multi-ROI),labelled_slices,1
+vem traced/traced_slices_summary,frame 1 | direct (single-slice multi-ROI),traced_yes,1
+vem traced/traced_slices_summary,frame 1 | direct (single-slice multi-ROI),uncertain,0
+vem traced/traced_slices_summary,frame 1 | direct (single-slice multi-ROI),median_spacing,
+vem traced/traced_slices_summary,frame 1 | direct (single-slice multi-ROI),fraction_traced,1.0
+vem traced/traced_slices_detector_validation,objects with both direct evidence and detector call,value,1
+vem traced/traced_slices_detector_validation,traced (direct) & detector yes,value,5
+vem traced/traced_slices_detector_validation,traced (direct) & detector uncertain,value,0
+vem traced/traced_slices_detector_validation,traced (direct) & detector no,value,0
+vem traced/traced_slices_detector_validation,not traced (direct) & detector yes,value,0
+vem traced/traced_slices_detector_validation,not traced (direct) & detector uncertain,value,0
+vem traced/traced_slices_detector_validation,not traced (direct) & detector no,value,16
+vem traced/traced_slices_detector_validation,detector 'yes' sensitivity,value,1.0
+vem traced/traced_slices_detector_validation,detector 'yes' precision,value,1.0
+vem traced/traced_slices_detector_validation,final object identical to undo-buffer outline on traced slices,value,5/5
+vem traced/traced_slices_detector_validation,interior slices: fraction on a 1-based multiple of 5 (base rate),value,0.1667
+vem traced/traced_slices_detector_validation,interior slices with rim >= RIM_YES: fraction on a multiple of 5,value,1.0
+vem traced/traced_slices_detector_validation,RIM_YES,value,0.5
+vem traced/traced_slices_detector_validation,RIM_UNCERTAIN,value,0.2
+vem traced/traced_slices_detector_validation,single-slice multi-ROIs not placed on the full grid (no rows),value,0
+vem traced/traced_slices_detector_validation,single-slice multi-ROIs not placed: titles and reasons,value,
+vem traced/traced_slices_detector_validation,"multi-ROIs of two or three slices, not judged (no rows)",value,
+vem traced/traced_slices_detector_validation,"multi-ROIs with gaps along z but in thick pieces, not judged (no rows)",value,
+vem traced/traced_slices_detector_validation,"ROIs whose undo buffer has gaps along z but thick pieces, not used as evidence",value,
+vem traced/traced_slices_detector_validation,object_roi_prefixes that match no named ROI,value,
+vem mesh/mesh_vs_voxels,stl_triangles,value,24
+vem mesh/mesh_vs_voxels,stl_closed_surface,value,True
+vem mesh/mesh_vs_voxels,stl_encloses_a_volume,value,True
+vem mesh/mesh_vs_voxels,stl_euler_characteristic,value,4
+vem mesh/mesh_vs_voxels,stl_unit,value,mm
+vem mesh/mesh_vs_voxels,stl_volume_um3,value,0.00959385015
+vem mesh/mesh_vs_voxels,stl_area_um2,value,0.337046
+vem mesh/mesh_vs_voxels,voxel_count,value,63959
+vem mesh/mesh_vs_voxels,voxel_volume_um3,value,0.00959385
+vem mesh/mesh_vs_voxels,volume_ratio_stl_over_voxels,value,1.0
+vem mesh/mesh_vs_voxels,stl_bbox_min_um,value,"[-0.0025, -0.0025, 0.1]"
+vem mesh/mesh_vs_voxels,grid_origin_um,value,"[-0.0025, -0.0025, 0.1]"
+vem mesh/mesh_vs_voxels,stl_extent_um,value,"[0.24, 0.2, 0.216]"
+vem mesh/mesh_vs_voxels,grid_box_um,value,"[0.24, 0.2, 0.216]"
+vem mesh/mesh_vs_voxels,label_box_um,value,"[0.24, 0.2, 0.216]"
+vem mesh/mesh_vs_voxels,volume_ratio_stl_over_marching_cubes,value,
+vem mesh/mesh_vs_voxels,result,value,agrees
+vem volume,,rows,1
+vem volume,volume_trueZ.mrc,sum in the source,24198943

@@ -65,7 +65,7 @@ says why. They come in this order; then, by default, the four keys of the run bl
 | `repository` | `"https://github.com/reillyperovich/ImProc"` | constant |
 | `license` | `"Apache-2.0"` (licence of the code) | constant |
 | `schema` | `"improc-provenance/2"` | constant |
-| `conversion_id` | conversions only (LmProc `convert`, SEmProc `convert`): SHA-256 of the canonical JSON of the SHA-256 of each source file (by file name), the series and the version | derived from the bytes of the source, the series and the version only |
+| `conversion_id` | conversions only (LmProc `convert`, SEmProc `convert`): SHA-256 of the canonical JSON of the SHA-256 of each source file (by file name; for a Hitachi micrograph the image and, since 1.5, its text file), the series and the version | derived from the bytes of the source, the series and the version only |
 
 Deliberately absent: anything that identifies the machine or the person (see Guarantees), file contents,
 data values, the configuration itself, file paths, and (since 1.2.0) anything that differs between two runs other
@@ -85,7 +85,7 @@ source. Before 1.2.0 it was random.
 | `install_id` | random UUID version 4, created on first use and kept in the per-user configuration folder (see below); `null` if that folder cannot be written |
 | `created_utc` | start time of the run, ISO 8601 in UTC, e.g. `"2026-12-07T09:30:00+00:00"` |
 | `config_sha256` | SHA-256 of the bytes of the configuration file given with `--config`; `null` if there is none. The same only for the same configuration file |
-| `settings_sha256` | manifest only, since 1.4.1: SHA-256 of all settings of the run, as JSON with sorted keys: the configuration as it is used (with the default values and, for LmProc, the analysis settings of the file named in `analysis_config`) and the options of the command line (without `--jobs`). It changes when `config_sha256` stays and one of these is changed. The folders are part of it. Tables that a person fills in (`sessions.csv`, the study tables of `lmproc.qc`) are not. Not there when a command has no settings, or they could not be read |
+| `settings_sha256` | manifest only, since 1.4.1: SHA-256 of all settings of the run, as JSON with sorted keys: the configuration as it is used (with the default values and, for LmProc, the analysis settings of the file named in `analysis_config`) and the options of the command line (without `--jobs`). It changes when `config_sha256` stays and one of these is changed. The folders are part of it. For SEmProc the default values are in it since 1.5; vEmProc hashes the configuration as it is written, so there a default value that is written out gives another hash. Tables that a person fills in (`sessions.csv`, the study tables of `lmproc.qc`) are not. Not there when a command has no settings, or they could not be read |
 
 These values differ between runs by design. They are written into `improc_manifest.json` (key `run`, which also holds
 `identical_bytes`: whether the run asked for identical bytes), and, unless the run asked for
@@ -125,8 +125,10 @@ run), and finished files of an earlier run that no manifest lists (`from_earlier
 ```
 
 * `path` is relative to the folder holding the manifest, with `/` separators. No absolute path is written.
+* `step_status` (since 1.5; vEmProc and SEmProc) says how the steps of the run ended: `ok`, `FAILED`, `NOT VERIFIED` or `NOT RUN`; for
+  vEmProc, whose steps have a manifest each, one word, for SEmProc one per step. The files of a step that `FAILED` match the manifest all the same.
 * `moved_aside` (since 1.4.0) lists the files that the run moved to a `_superseded/` folder, with their earlier and their
-  new place: what it wrote again, and what LmProc `render` and `analyse` did not make again; also what an earlier run
+  new place: what it wrote again, and what LmProc `render` and `analyse` and (since 1.5) SEmProc `convert`, `render` and `analyse` did not make again; also what an earlier run
   moved that was stopped before it wrote its manifest, when the very file that the last manifest lists (size and SHA-256)
   lies in that folder. A run that only moved files writes a manifest without files.
 * `stopped` (since 1.4.0) is `true` in the manifest of a run that was stopped (Ctrl+C, a power cut, a process that is ended
@@ -500,7 +502,8 @@ the absolute path of the source file or of the output, with every folder name in
 
 The metadata that the microscope wrote are kept too, and they can hold the name of the person who recorded the image, and
 paths of the microscope PC: in the OME-TIFF, in `*.original_metadata.json` and, in SEmProc, in `metadata_long.csv` and
-`micrographs.csv` of `catalog/`. Check all of these before sharing a run folder outside your group.
+`micrographs.csv` of `catalog/`. SmartSEM writes the name of the account and a folder under the keys `sv_user_name` and
+`sv_image_path`; with `convert.write_original_metadata: false` SEmProc leaves the vendor keys out of the OME-TIFF, not out of the tables. Check all of these before sharing a run folder outside your group.
 
 A run on a copy of the data, with sources, outputs and settings in folders whose paths say nothing (for example `data` and
 `results` on a second drive), keeps the names of your folders out. Two things stay. Some of the files above, such as

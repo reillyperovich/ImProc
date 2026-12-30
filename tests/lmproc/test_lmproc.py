@@ -110,6 +110,13 @@ class TestRender(unittest.TestCase):
         out = rd.compose([(a, "green"), (a * 0.5, "magenta")])
         self.assertEqual(out[0, 0].tolist(), [128, 255, 128])
 
+    def test_compose_of_colours_that_share_a_primary(self):
+        """0.25 of each, times 255, plus 0.5: 64; twice that, in the primary that both have: 128, not the brighter of the two. No sum is above 255."""
+        a = np.full((2, 2), .25, np.float32)
+        for one, other, want in (("cyan", "magenta", [64, 64, 128]), ("yellow", "cyan", [64, 128, 64]), ("yellow", "magenta", [128, 64, 64]), ("grey", "grey", [128] * 3)):
+            self.assertEqual(rd.compose([(a, one), (a, other)])[0, 0].tolist(), want, (one, other))
+        self.assertEqual(rd.compose([(a * 3, "cyan"), (a * 3, "magenta")])[0, 0].tolist(), [191, 191, 255])
+
     def test_display_range(self):
         x = np.arange(10001, dtype=np.float32)
         lo, hi = rd.display_range(x, (1, 99))

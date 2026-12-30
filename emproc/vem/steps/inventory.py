@@ -16,7 +16,8 @@ Inputs (configuration section `inventory`)
     roots      list of folders to walk (read-only)
 Outputs (<work_dir>/inventory/)
     inventory.csv           one row per readable file: root, reldir, name, ext, bytes,
-                            modified (local time, minute resolution), copies_same_name_size
+                            modified (local time, minute resolution), copies_same_name_size (files, not
+                            paths, since 1.5: a file that two roots hold, or that a link leads to, is one)
     inventory_errors.csv    one row per unreadable folder / file: path, error (the OS message)
     inventory_summary.csv   per root and overall: files, GiB, unreadable_folders; and the
                             overall count of files unique by name + size
@@ -30,10 +31,7 @@ import os
 
 import pandas as pd
 
-
-def printable(path) -> str:
-    """The path with the bytes of a name that is not UTF-8 written as \\udcNN, so that it can be printed and put into a table."""
-    return str(path).encode("utf-8", "backslashreplace").decode("utf-8")
+from emproc.outputs import file_key, printable  # noqa: F401  (also imported from here by versions)
 
 
 def left_out_link(path, roots) -> bool:
@@ -52,7 +50,7 @@ INVENTORY_COLUMNS = ["root", "reldir", "name", "ext", "bytes", "modified"]
 def run(cfg) -> int:
     """Walk the roots and write the three inventory tables. Returns 1 if anything could not be read, else 0."""
     out = cfg.out_dir("inventory")
-    rows, errors = [], []
+    rows, errors, keys, unnumbered = [], [], [], 0
     roots = cfg.require("inventory", "roots")
     for root in roots:
         if not os.path.isdir(root):
@@ -74,13 +72,17 @@ def run(cfg) -> int:
                 except OSError as e:
                     errors.append((full, str(e)))
                     continue
+                keys.append(file_key(full, st))
+                unnumbered += not st.st_ino
                 rows.append(dict(root=root, reldir=os.path.relpath(dirpath, root), name=name,
                                  ext=os.path.splitext(name)[1].lower(), bytes=st.st_size,
                                  modified=dt.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")))
 
-    inv = pd.DataFrame(rows, columns=INVENTORY_COLUMNS).sort_values(["root", "reldir", "name"])
+    inv = pd.DataFrame(rows, columns=INVENTORY_COLUMNS).assign(key=keys).sort_values(["root", "reldir", "name"])
     # A "duplicate" is the same name AND size; content identity must be confirmed by a checksum.
-    inv["copies_same_name_size"] = inv.groupby(["name", "bytes"])["name"].transform("size")
+    inv["copies_same_name_size"] = inv.groupby(["name", "bytes"])["key"].transform("nunique")
+    once = inv.drop_duplicates("key")                   # each file once, however many paths lead to it (since 1.5)
+    inv = inv.drop(columns="key")
     err = pd.DataFrame([(printable(p), printable(e)) for p, e in errors], columns=["path", "error"])
     inv.to_csv(out / "inventory.csv", index=False)
     err.to_csv(out / "inventory_errors.csv", index=False)
@@ -95,13 +97,19 @@ def run(cfg) -> int:
                     unreadable_folders=sum(within(p, printable(r)) for p in err.path.astype(str)))
                for r in sorted(set(roots)) for g in [inv[inv.root == r]]]
     uniq = inv.drop_duplicates(["name", "bytes"])
-    summary.append(dict(scope="ALL ROOTS", files=len(inv), GiB=gib(inv.bytes.sum()), unreadable_folders=len(err)))
+    summary.append(dict(scope="ALL ROOTS", files=len(once), GiB=gib(once.bytes.sum()), unreadable_folders=len(err)))
     summary.append(dict(scope="ALL ROOTS, unique by name+size", files=len(uniq), GiB=gib(uniq.bytes.sum()),
                         unreadable_folders=len(err)))
     summ = pd.DataFrame(summary)
     summ.to_csv(out / "inventory_summary.csv", index=False)
     print(summ.to_string(index=False))
     print(f"wrote inventory.csv ({len(inv)} files), inventory_errors.csv ({len(err)}) and inventory_summary.csv in {out}")
+    if unnumbered:
+        print(f"WARNING: {unnumbered} file(s) lie on a drive that gives files no number. Copies there may be one and the same file under two names, such "
+              "as a drive letter and a network path: look before you delete one")
+    if len(once) < len(inv):
+        print(f"WARNING: {len(inv) - len(once)} row(s) of inventory.csv are further paths to a file that is listed already (roots inside each other, or "
+              "links). They are no copies: copies_same_name_size and the lines ALL ROOTS count each file once")
     if len(err):
         print(f"FAILED: {len(err)} root(s), folder(s) or file(s) could not be read; the inventory is incomplete "
               f"(see inventory_errors.csv)")

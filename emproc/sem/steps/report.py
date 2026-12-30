@@ -34,9 +34,10 @@ import platform
 import sys
 from pathlib import Path
 
+from emproc.outputs import unfinished
 from emproc.sem import __version__
 from emproc.sem.config import REPO_ROOT
-from emproc.sem.fields import split_basis
+from emproc.sem.fields import split_basis, tilt_correction_text
 from emproc.sem.steps._common import need_table, optional_table, same_size
 from emproc.sem.tables import num, write_csv
 
@@ -44,9 +45,10 @@ VENDOR_NAME = {"zeiss": "Zeiss SmartSEM", "hitachi": "Hitachi"}
 ACQ_COLUMNS = ["id", "vendor", "source_index", "folder", "file", "instrument", "serial", "serial_raw", "date", "time",
                "accelerating_voltage_kv", "landing_energy_kv", "working_distance_mm", "detector", "detector_b", "mixing",
                "vacuum_mode", "chamber_pressure_pa", "probe_current_a", "dwell_time_ns", "line_averaging",
-               "frame_averaging", "noise_reduction_mode", "magnification", "pixel_size_x_nm", "field_width_um",
+               "frame_averaging", "noise_reduction_mode", "averaging_applied", "pixel_time_us", "magnification", "pixel_size_x_nm", "field_width_um",
                "calibration_check", "calibration_decision", "databar_present", "twin_of", "duplicate_of", "catalog_status",
                "conversion_status"]
+
 
 
 def _g(v: float) -> str:
@@ -125,6 +127,36 @@ def second_signal(rows: list[dict]) -> str:
             + (f"; second signal named in the metadata {cat_values(unknown, 'detector_b')} (mixing not recorded)" if unknown else ""))
 
 
+def scan_text(rows: list[dict]) -> str:
+    """Time per pixel, averaging and noise-reduction mode for the methods text. SmartSEM stores a line and a frame count, of which only that
+    of the mode took effect, and a "dwell time" that is not the time per pixel (see emproc.sem.fields): up to 1.4.2 the text gave all of them."""
+    zeiss = [r for r in rows if r["vendor"] == "zeiss"]
+    others = [r for r in rows if r["vendor"] != "zeiss"]
+    text = f"; dwell time {num_range(others, 'dwell_time_ns', 'ns')}; averaging not recorded; noise-reduction mode not recorded" if others else ""
+    if others and zeiss:
+        text = text.replace("; ", f"; for the {len(others)} of another vendor: ", 1)
+    if not zeiss:
+        return text
+    zeiss = [dict(r, pixel_time_us=r.get("pixel_time_us")) for r in zeiss]        # a catalogue of 1.4.2 or earlier has no such column
+    kinds = {"line": [], "frame": [], "none": [], "": []}
+    for r in zeiss:
+        kind, _sep, n = (r.get("averaging_applied") or "").partition(" ")
+        kinds[kind].append(dict(r, n=n))
+    parts = [f"{kind} averaging of {num_range(kinds[kind], 'n', '').strip()} (mode {cat_values(kinds[kind], 'noise_reduction_mode')})"
+             + (f" for {len(kinds[kind])}" if len(kinds[kind]) < len(zeiss) else "") for kind in ("line", "frame") if kinds[kind]]
+    if kinds["none"]:
+        parts.append(f"no line or frame averaging (mode {cat_values(kinds['none'], 'noise_reduction_mode')})"
+                     + (f" for {len(kinds['none'])}" if len(kinds["none"]) < len(zeiss) else ""))
+    if kinds[""]:
+        parts.append(f"averaging not known (mode {cat_values(kinds[''], 'noise_reduction_mode')})"
+                     + (f" for {len(kinds[''])}" if len(kinds[""]) < len(zeiss) else ""))
+    times = num_range(zeiss, "pixel_time_us", "µs")          # an upper limit: the fly-back and waiting for the mains are in the line time, and an integration can be unfinished
+    busy = [r for r in zeiss if "busy" in (r.get("noise_reduction_mode") or "").lower()]
+    if busy:
+        parts.append(f"{len(busy)} saved before the integration was complete (mode {cat_values(busy, 'noise_reduction_mode')})")
+    return ("" if times == "not recorded" else f"; time per pixel at most {times} (calculated from the stored line or cycle time)") + "; " + "; ".join(parts) + text
+
+
 def cat_values(rows: list[dict], field: str) -> str:
     """Sorted distinct values, or 'not recorded'."""
     vals = sorted({r[field] for r in rows if r[field]})
@@ -153,12 +185,21 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     when += dates_missing(rows)
     frames = sorted({f"{r['cols']} x {r['rows']}" for r in rows if r["rows"]})
     n_bar = sum(1 for r in rows if r["databar_present"] == "true")
-    n_fw, n_acc, n_ref, n_side = (sum(1 for r in rows if r.get("calibration_decision") == d) for d in
-                                  ("field_width", "pixel_size_accepted", "refused_mismatch", "refused_sidecars"))
+    n_fw, n_acc, n_ref, n_side, n_scale = (sum(1 for r in rows if r.get("calibration_decision") == d) for d in
+                                  ("field_width", "pixel_size_accepted", "refused_mismatch", "refused_sidecars",
+                                   "refused_drawn_scale"))
+    n_acc_scale = sum(1 for r in rows if r.get("calibration_decision") == "pixel_size_accepted" and r.get("calibration_check") == "scale_mismatch")
+    n_acc -= n_acc_scale
     n_unc = sum(1 for r in rows if r.get("pixel_size_x_nm") and r.get("calibration_check") == "not_checked")
     n_ion = sum(1 for r in rows if split_basis(r)[1])           # also one whose size was refused
     decel = [r for r in rows if r["landing_energy_kv"]]
-    tilted = [r for r in rows if abs(num(r.get("stage_tilt_deg")) or 0.0) >= 1.0 and r.get("pixel_size_x_nm")]
+    corrected = [abs(num(r.get("tilt_correction_deg")) or 0.0) for r in rows if tilt_correction_text(r)]
+    corrected = [{"tilt": t if t < 90 else 0.0} for t in corrected]              # 0: no usable angle, and none is stated
+    tilts = [{"tilt": abs(num(r.get("stage_tilt_deg")) or 0.0), "known": bool(r.get("tilt_correction"))} for r in rows      # the direction does not matter
+             if r.get("pixel_size_x_nm") and not tilt_correction_text(r)]
+    tilted = [t for t in tilts if t["tilt"] >= 1.0]
+    unitless = [{"tilt": abs(num(r.get("stage_tilt_stored")) or 0.0)} for r in rows if r.get("pixel_size_x_nm")]
+    unitless = [t for t in unitless if t["tilt"] >= 1.0]
     gas = [r for r in rows if in_gas(r)]
     n_converted = sum(r["id"] in done["convert"] for r in rows)
     without_bar = " and ".join(what for step, what in (("render", "the rendered valid region"),
@@ -176,10 +217,7 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
          + (f" at a chamber pressure of {num_range(gas, 'chamber_pressure_pa', 'Pa')}"
             + (f" ({len(gas)} of {len(rows)} micrographs)" if len(gas) < len(rows) else "") if gas else "")
          + f"; probe current {num_range(rows, 'probe_current_a', 'nA', 1e9)}"
-         + f"; dwell time {num_range(rows, 'dwell_time_ns', 'ns')}"
-         + f"; line averaging {num_range(rows, 'line_averaging', '')}".rstrip()
-         + f"; frame averaging {num_range(rows, 'frame_averaging', '')}".rstrip()
-         + f"; noise-reduction mode {cat_values(rows, 'noise_reduction_mode')}"
+         + scan_text(rows)
          + f"; magnification {num_range(rows, 'magnification', 'x')}.",
          f"Frames were stored at {', '.join(frames) or 'unknown'} pixels with {pixel_size_text(rows)}."
          + (f" For {n_fw} micrograph{'s' if n_fw != 1 else ''} the header pixel size disagreed with a second value of "
@@ -192,13 +230,23 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
             if n_ref else "")
          + (f" For {n_side} micrograph{'s' if n_side != 1 else ''} the sidecars of copies of the image stated different sizes; no "
             "pixel size was used and no scale bar drawn." if n_side else "")
+         + (f" For {n_scale} micrograph{'s' if n_scale != 1 else ''} the scale that the microscope had drawn into the picture contradicted the "
+            "pixel size; none was used and no scale bar drawn." if n_scale else "")
+         + (f" For {n_acc_scale} micrograph{'s' if n_acc_scale != 1 else ''} the scale drawn by the microscope contradicted the pixel size, which was used as stated in the "
+            "configuration." if n_acc_scale else "")
          + (f" For {n_unc} micrograph{'s' if n_unc != 1 else ''} nothing in the files confirmed the pixel size, "
             "which was used all the same." if n_unc else "")
          + (f" {n_ion} micrograph{'s were' if n_ion != 1 else ' was'} recorded with the ion beam according to the header, and it is not "
             "known whether the pixel size of the header holds for such an image." if n_ion else "")
-         + (f" The stage was tilted by {num_range(tilted, 'stage_tilt_deg', 'degrees')} for {len(tilted)} micrograph{'s' if len(tilted) != 1 else ''}; one pixel size "
-            "is used for X and Y, so that lengths along a surface that was tilted with the stage are up to 1/cos(tilt) times as long as they measure in the image, unless "
-            "the microscope corrected the tilt." if tilted else ""),
+         + (f" The stage was tilted by {num_range(tilted, 'tilt', 'degrees')} for {len(tilted)} micrograph{'s' if len(tilted) != 1 else ''}; one pixel size "
+            "is used for X and Y, so that lengths along a surface that was tilted with the stage are up to 1/cos(tilt) times as long as they measure in the image"
+            + ("." if all(t["known"] for t in tilted) else ", unless the microscope corrected the tilt.") if tilted else "")
+         + (f" The files state a stage tilt of {num_range(unitless, 'tilt', '').strip()} without a unit (degrees are likely) for {len(unitless)} micrograph{'s' if len(unitless) != 1 else ''}; "
+            "one pixel size is used for X and Y, so that lengths along a surface that was tilted with the stage are longer than they measure in the image, unless the microscope "
+            "corrected the tilt." if unitless else "")
+         + (f" {len(corrected)} micrograph{'s were' if len(corrected) != 1 else ' was'} taken with the tilt correction of the microscope"
+            + (f" ({num_range(corrected, 'tilt', 'degrees')})" if all(t["tilt"] for t in corrected) else "")
+            + "; the pixel size holds in X, and in Y only along a surface that is tilted by this angle." if corrected else ""),
          (f"A burned-in information bar was detected in {n_bar} micrograph{'s' if n_bar != 1 else ''}"
           + (f"; its rows were excluded from {without_bar} but kept in the converted files" if without_bar else "") + ". "
           if n_bar else "")
@@ -263,7 +311,11 @@ def run(cfg) -> int:
     disp = optional_table(cfg, "render", "display_ranges.csv")
     qual = optional_table(cfg, "analyse", "image_quality.csv")
     conv_by = {c["id"]: c for c in conv or []}
-    tables["report"] = stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"))
+    stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"))
+    cut = [s for s in ("convert", "render", "analyse") if unfinished(cfg.work_dir / s, s)]     # since 1.5; without catalog there is no report
+    said = {s for s, why in getattr(cfg, "failed_steps", []) if why}              # of this run: named below with the error
+    tables["report"] = stale + [{"severity": "warning", "id": "", "file": s, "message": f"the last run of the step {s} did not finish: its tables and "
+                          "files can be missing, cut short or of an earlier run. Run it again"} for s in cut if s not in said]
     out_dir = cfg.out_dir("report")
 
     acq = []
@@ -299,11 +351,16 @@ def run(cfg) -> int:
          f"{count(micro, lambda r: r.get('calibration_decision') == 'refused_sidecars')} |",
          f"| of these, pixel size taken from the field width | {count(micro, lambda r: r.get('calibration_decision') == 'field_width')} |",
          f"| of these, header pixel size accepted by configuration | {count(micro, lambda r: r.get('calibration_decision') == 'pixel_size_accepted')} |",
+         "| the scale that the microscope drew into the picture was compared with the pixel size | "
+         f"{count(micro, lambda r: r['status'] == 'ok' and r.get('drawn_scale_check'))} |",
+         "| the scale that the microscope drew into the picture contradicts the pixel size (no pixel size used, no scale bar) | "
+         f"{count(micro, lambda r: r.get('calibration_decision') == 'refused_drawn_scale')} |",
          f"| micrographs that failed in catalog | {count(micro, lambda r: r['status'] != 'ok')} |", ""]
     for step, rows, what in (("convert", conv, "converted and verified"), ("render", disp, "rendered"),
                              ("analyse", qual, "analysed")):
         L.append(f"- {step}: " + ("not run" if rows is None else
-                                  f"{count(rows, lambda r: r['status'] == 'ok')} of {len(rows)} {what}"))
+                                  f"{count(rows, lambda r: r['status'] == 'ok')} of {len(rows)} {what}")
+                 + (" (the last run did not finish, so this can be of an earlier one)" if step in cut else ""))
     L += ["", "## Conversion log", ""]
     if conv is None:
         L.append("convert was not run.")
@@ -330,9 +387,10 @@ def run(cfg) -> int:
     for m in micro:
         if m["status"] == "ok":
             groups.setdefault((int(m["source_index"]), m["folder"]), []).append(m)
+    links = {(int(f["source_index"]), Path(f["relpath"]).parent.as_posix()) for f in files if f["role"] == "same_file"}
     copies = {}                                        # {folder that holds nothing but copies: their number}: it gets a paragraph, too
     for f in files:
-        if f["role"] == "duplicate":
+        if f["role"] in ("duplicate", "same_file"):
             folder = (int(f["source_index"]), Path(f["relpath"]).parent.as_posix())
             copies[folder] = copies.get(folder, 0) + 1
     described = {(int(m["source_index"]), m["folder"]) for m in micro}
@@ -348,7 +406,7 @@ def run(cfg) -> int:
         if (si, folder) not in described:
             M += [f"## Source {si}, folder `{folder}`", "", (f"The {n} micrograph files here are byte-identical copies of files in other folders" if n != 1 else
                                                              "The micrograph file here is a byte-identical copy of a file in another folder")
-                  + " (role duplicate in catalog/files.csv): nothing was converted a second time.", ""]
+                  + (", or links to them" if (si, folder) in links else "") + " (role duplicate" + (" or same_file" if (si, folder) in links else "") + " in catalog/files.csv): nothing was converted a second time.", ""]
     (out_dir / "METHODS_sem.md").write_bytes(("\n".join(M) + "\n").encode("utf-8"))
 
     import numpy
@@ -368,6 +426,6 @@ def run(cfg) -> int:
             "on_calibration_mismatch": cfg.get("catalog", "on_calibration_mismatch")}
     (out_dir / "run_info.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"report: {len(micro)} micrographs, {len(groups)} folder paragraph(s)")
-    for r in stale:
+    for r in tables["report"]:
         print(f"report: error: {r['file'] or r['id']}: {r['message']}")
     return 1 if stale else 0

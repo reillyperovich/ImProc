@@ -16,10 +16,10 @@ python -m emproc.vem --list-steps
 
 | Guarantee | How it is enforced |
 |---|---|
-| Sources are never modified | Source files are opened read-only; every output is written under `work_dir`, which is refused inside the repository and inside a source folder |
+| Sources are never modified | Source files are opened read-only; every output is written under `work_dir`, which is refused inside the repository and inside a folder of `inventory.roots` or `versions.roots`. The folders of `session.path`, `truez.mrc` and `mesh.stl` are not compared with it |
 | A truncated or half-copied volume is not analysed | `mrc` compares the size promised by the header with the size on disk; a truncated volume or an unreadable header makes `mrc` fail (exit code 1) |
 | A volume is read in its own byte order and voxel mode, or refused | `mrc` takes the byte order from the machine stamp (bytes 212 to 215) and reads big-endian files as big-endian; a volume whose byte order cannot be found, or whose voxel mode is not read (modes read: 0, 1, 2, 6), makes `mrc` fail (exit code 1) with a line naming the reason. Since 1.2.0; 1.1.0 read every header as little-endian |
-| A session is decoded completely or not at all | `session-read` walks every record to the last byte of the file and checks the run table of every label image against the total stored in the file (for a region the file stores none, [SESSION_FORMAT.md](SESSION_FORMAT.md), section 6); any failure is reported and gives a non-zero exit code |
+| A session is decoded completely or not at all | `session-read` walks every record to the last byte of the file and checks the run table of every label image against the total stored in the file and, since 1.5, the label of every run against a second record (for a region the file stores none, [SESSION_FORMAT.md](SESSION_FORMAT.md), section 6); any failure is reported and gives a non-zero exit code. The file holds no checksum: single changed bytes in a copy can pass (section 2 there), so compare the SHA-256 of a copy with the original |
 | The voxel layout is tested, not assumed | Layout controls with swapped axes are run on every session and written to the validation table (see `SESSION_FORMAT.md`, section 4). Where a control cannot be made (an image with as many columns as rows, no image on the grid of the labels) the table says so in a row `not applicable`, and a session without any control gets a `WARNING` (since 1.4.1). With `session_read.controls: enforce` (the default since 1.2.0) a failed control ends `session-read` with exit code 1; with `report` it is written to that table and the exit code is not changed, as in 1.1.0: then read the `control` rows |
 | Interpolated labels are not mistaken for annotation | `traced` separates slices drawn by hand from slices filled in by interpolation, and says for each object what kind of evidence it has |
 | Unknowns are stated | Every table that reports a check lists what was not checked; unverified behaviour is labelled in code and documents |
@@ -34,7 +34,7 @@ explained by a comment in the template. `work_dir` receives one sub-folder per s
 |---|---|
 | A step named in `--steps` has no section | Configuration error, reported before the first step starts; exit code 2 |
 | With `--steps all`, a step's section is absent | The step is skipped with a message; this is not an error. If no step ran at all: `NOT VERIFIED`, exit code 1 |
-| Unknown section or key, missing required key, wrong type, or a `<placeholder>` left from the template | Reported before the first step starts; exit code 2 |
+| Unknown section or key, missing required key, wrong type, or a `<placeholder>` left from the template (types, keys that are missing and placeholders only in the sections of the steps in `--steps`) | Reported before the first step starts; exit code 2 |
 | `work_dir` lies inside the repository | Refused; exit code 2 (results must not be committable) |
 | `work_dir` lies inside (or is) a folder of `inventory.roots` or `versions.roots` | Refused; exit code 2, nothing written (outputs are never written into a source folder) |
 | The folder of a step (`<work_dir>/mrc` and so on) is, or lies inside, such a folder | Refused; exit code 2, nothing written (since 1.4.1) |
@@ -69,7 +69,8 @@ are printed (measured values).
   not UTF-8 text.
 - **`mrc`**: reads the fixed header of every MRC volume listed by `inventory`: dimensions, mode, voxel size, and whether
   the file is complete. Files named `.mrc` are always read. Files named `.map` or `.mrcs` are read when their header
-  carries the `MAP ` stamp of MRC2014 (since 1.1.0; earlier versions left them out); one without the stamp is another format
+  carries the `MAP ` stamp of MRC2014 (since 1.1.0; earlier versions left them out), and since 1.5 also `.rec`, `.st`, `.ali` and `.preali` files with this stamp or that of the
+  program IMOD; one without a stamp is another format
   that shares the extension, is listed in `mrc_skipped_not_mrc.csv` and is not a failure. Volumes written by the acquisition software hold unsigned 8-bit data under mode 0, have a blank
   map stamp, and carry placeholder minimum, maximum and mean values; statistics must be computed from the voxels.
   Since 1.2.0 the byte order comes from the machine stamp; where the stamp is blank or not recognised the
@@ -80,14 +81,16 @@ are printed (measured values).
   is not in the environment files: where it is not installed the cross-check is recorded as `not run` and does not
   change the exit code. The voxels of 8-bit volumes are compared as bytes, because `mrcfile` reads mode 0 as signed and
   vEmProc as unsigned: the row says that the sign is not checked. Only when the header has the stamp of the program IMOD and
-  its flag for signed bytes are they read as signed (since 1.4.1). A run without `mrc.crosscheck: true` moves the
+  its flag for signed bytes (since 1.4.1), or, without this stamp, gives a minimum from -128 to -1 (since 1.5), are they read as signed. In the second case the first, the middle and the last slice must lie within the minimum and maximum of the header; if not, the volume is read as unsigned and a `WARNING` names it. A run without `mrc.crosscheck: true` moves the
   `mrc_crosscheck.csv` of an earlier run to `mrc/_superseded/` (both since 1.4.1). It reads the same header, so it shows that the header was read right, not that the voxel size in
   it is right.
   An MRC header holds its voxel size once: `mrc` lists what the file says and nothing in the file can confirm it. Since
   1.4.1 the column `voxel_size_note` and a `WARNING` name the headers whose size is no size: a cell or grid sampling of
   zero, below zero or not a number (the size is then empty, earlier 0.0), 1 Angstrom on every axis (written by programs
   that do not know the size), a size outside 0.01 nm to 0.1 mm, an image stack (its Z value is no distance), and axes
-  stored in another order. The exit code does not change.
+  stored in another order. Since 1.5 also: X and Y that differ, and a grid sampling of 1 on every axis with several sections (some tilt series
+  look like this, and then Z is no distance). A header whose sampling is larger than its grid is that of a part cut out of a larger volume, and its size is
+  right; a program that bins a volume and leaves the sampling as it was gives the same picture, and `mrc` cannot tell the two apart. The exit code does not change.
   Some programs reserve the full size of a file before they copy it. A copy that was stopped then has the right size and
   zeros at its end. Since 1.4.1 the column `zero_slices_at_end` and a `WARNING` name such a volume; an aligned volume can
   also end in empty slices, so the exit code does not change.
@@ -95,7 +98,8 @@ are printed (measured values).
   of two physical slices, and the weights are stored in a sidecar file. The step reports physical and resampled slice
   spacing, then measures the noise of every resampled slice inside the region that is valid in all slices and tests the
   prediction that blending scales the noise by `sqrt(w^2 + (1-w)^2)` (w = weight of the first slice). Where the
-  prediction holds, noise is slice-dependent and shared between neighbouring slices, which matters for denoising
+  prediction holds (compare `ratio_half_to_pure` of `noise_regimes.csv` with `ratio_predicted` beside it, about 0.75; 0.707 is for exact halves
+  only), noise is slice-dependent and shared between neighbouring slices, which matters for denoising
   (see `DENOISING_EVALUATION.md`). The spacing table lists every sidecar found by `inventory` and the configured
   `truez.interpolation_xml`; identical copies are counted once, so the table is not empty when a sidecar is configured.
   A sidecar names only the physical slices that a virtual slice needs. Since 1.4.1 `physical_dz_nm_*` count a distance only
@@ -108,7 +112,8 @@ are printed (measured values).
   slices are named), and when `truez.margin_px` leaves nothing of the region that is valid in all slices. Bytes that IMOD
   stored as signed are read as value + 128, as IMOD shows them.
   If more than 1 % of the pixels inside the valid region are zero in any slice (zero padding left in the crop), the
-  noise values are biased and the step fails (exit code 1) after writing its tables.
+  noise values are biased and the step fails (exit code 1) after writing its tables. Pixels at 254 or 255 are clipped and make the noise
+  value too low: slices with more than 1 % of them are named in a `WARNING`, and `noise_vs_blend.csv` gives the part (since 1.5).
 
 ### Segmentation session
 
@@ -121,12 +126,12 @@ images were loaded into Dragonfly with the right voxel size.
 
 A region (ROI) on a grid of more than 2^32 voxels (2048 x 2048 from 1025 slices on) can have a second record with the
 runs above that limit. Versions up to 1.4.0 left it out, so voxel count, volume and slice range of such a region were
-too small; 1.4.1 reads both, and names the regions on such grids that have one record. A label image (multi-ROI) on such
-a grid is refused where it stores its run limits a second time, because the layout of these records is not known.
+too small; 1.4.1 reads both, and names the regions on such grids that have one record. A label image (multi-ROI) stores the
+runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own, which are read since 1.5.
 
-- **`session-index`**: reads only the XML index of a session: object classes, titles, grid size and spacing. Sessions in
-  the older `ORSZ` container (written by Dragonfly versions before the `CAIFZ` container) are not read: the step stops
-  with one line that names the format, and `versions` lists which saved sessions use which container.
+- **`session-index`**: reads only the XML index of a session: object classes, titles, grid size and spacing. The
+  older containers `ORSZ` and `ORSD` of Dragonfly 2021 and 2022 are read since 1.5, by all steps; `versions` lists which saved
+  sessions use which container.
   Titled objects without a usable voxel size or box are named in a `WARNING` and are not in the table. Since 1.4.1 the
   regions (`CxvVolume_ROI`) are in the class table, titles are written as Dragonfly shows them, and the column `objects`
   says how many objects have the same title and grid.
@@ -142,6 +147,11 @@ a grid is refused where it stores its run limits a second time, because the layo
   Dragonfly export macro. Since 1.4.1 every file is read back with two readers (tifffile and Pillow) and compared with
   the decoded object voxel for voxel; a file that differs, or a title that no object has, fails the step. Where Pillow is not
   installed or does not know the pixel type, the validation table says that the file was not read with a second reader.
+  TIFFs in this folder that the run did not write again, because another object was chosen or the session was changed, are moved to its
+  `_superseded/` and named in a `WARNING` (since 1.5).
+  Where the session stores a volume for each label of a label image, it is compared with the decoded voxels times the voxel volume
+  (since 1.5). All volumes off by one factor mean another voxel size, and the control fails; single labels that differ are named in a
+  `WARNING`, because they can have been edited after the measurement. `morpho` makes the same comparison for its label image.
 - **`export-compare`**: compares decoded objects with an export made inside Dragonfly by
   `macros/emproc/dragonfly_export_session.py`, object by object and voxel for voxel; where they differ it tests simple
   explanations (flips, intensity scaling) and names the one that fits. Every object that is not identical is printed
@@ -158,9 +168,11 @@ a grid is refused where it stores its run limits a second time, because the layo
   itself verifies nothing, and with no other file the step is `NOT VERIFIED`.
 - **`morpho`**: voxel count, volume and number of connected components for every label of a chosen label image, for
   chosen regions, and per object where the number of objects is small. A surface area from marching cubes is included
-  and is labelled as such: it overestimates smooth surfaces and need not agree with other software (more so where the
-  voxels are not cubes; the step then prints a `WARNING`). Since 1.4.1 the last five columns of `morphometrics.csv` are
-  the voxel size that the volumes were computed with, the tag and the session file. A label without a stored name is measured with an
+  and is labelled as such: it is about 9 % too large for smooth surfaces and need not agree with other software (more so where the
+  voxels are not cubes; the step then prints a `WARNING`). For small objects it is too small: see the table under "Limits". Areas
+  can be compared only between objects of like size and shape. Since 1.4.1 the last five columns of `morphometrics.csv` are
+  the voxel size that the volumes were computed with, the tag and the session file; since 1.5 `touches_border` stands before them (`True` for an object that reaches the first or last
+  voxel of the image along an axis; it can go on outside, so leave it out of means or say how it was treated). A label without a stored name is measured with an
   empty `class_name`; regions that share a title are all measured, with the beginning of their identifier behind the
   title (up to 1.4.0 both were left out). The step fails
   (exit code 1) when a voxel set or (since 1.4.1) the grid (size, spacing, origin, directions) differs from the ROI in `compare_session`, a title in `class_roi_titles` is not
@@ -177,9 +189,12 @@ a grid is refused where it stores its run limits a second time, because the layo
   on a grid tilted against z too, and a session with images of different slices gets a `WARNING` that says which image the
   slice numbers belong to; so do objects whose slice numbers count from a cropped grid of their own, and label images of
   2 or 3 slices, which are in no table. A slice inside an object that has an empty slice on one side only is now
-  `uncertain` (earlier `yes`): it can be interpolated and its neighbour erased afterwards.
-- **`versions`**: lists the distinct saved versions of a session found under the source folders (same name and size = one
-  version), where the copies are, and the container magic and format number in each header.
+  `uncertain` (earlier `yes`): it can be interpolated and its neighbour erased afterwards. Since 1.5 an undo buffer or a label image with gaps along z
+  is direct evidence only when its slices stand alone (pieces of at most 2 slices on average), not when it consists of thick pieces.
+- **`versions`**: lists the distinct saved versions of a session found under the source folders (same name and size, and
+  since 1.5 the same index and end of the file = one version), where the copies are, and the container magic and format number in
+  each header. A copy is a file, not a path: a file under two roots, or with a link to it, is one copy (since 1.5). The middle of the
+  files is not read, so compare a checksum before you delete one.
   Since 1.4.1 a link to a folder outside the roots, which is not followed, and a session file that cannot be read are listed in
   `versions_errors.csv`, with a `WARNING`; the exit code does not change. When no session file has `versions.name_contains` in
   its name, the step fails (exit code 1).
@@ -201,7 +216,8 @@ a grid is refused where it stores its run limits a second time, because the layo
 ## 4. Outputs
 
 All outputs are CSV tables (and optional TIFF exports) under `<work_dir>/<step name with underscores>/`. Nothing is
-written next to the sources and nothing is written into the repository. `<tag>` is `session.tag` or `--tag`. With `--session` or
+written outside `work_dir`, and nothing into the repository. Give a `work_dir` of its own: a `work_dir` that is the folder of a session is accepted, and the
+folders of the steps then lie beside that file. `<tag>` is `session.tag` or `--tag`. With `--session` or
 `--tag` the names of `session-index`, `export-compare`, `morpho`, `traced` and `mesh` end in `_<tag>` too (since 1.4.1).
 
 | Step | Folder under `work_dir` | Files |
@@ -237,17 +253,33 @@ module (`emproc/vem/steps/<step>.py`).
 
 ## 5. Limits
 
-- The session reader handles unsigned 8-bit image channels, axis-aligned objects and single time points, in the
-  `CAIFZ` container only.
+- The session reader handles image channels of 8 or 16 bits (unsigned) and of 32-bit floats, and single time points, in the
+  containers `CAIFZ`, `ORSZ` and `ORSD`. An intensity scale (slope and offset) that the session gives an image is named in a `WARNING` and not applied.
 - Agreement with Dragonfly has been tested on real sessions with one Dragonfly version (2027.1.0.2243, see
   `HANDOVER.md`): every stored object of one session was voxel-identical to Dragonfly's own export, and the voxel
-  counts of 57 of 57 labels and regions equalled the counts Dragonfly reports. Other versions are untested.
+  counts of 57 of 57 labels and regions equalled the counts Dragonfly reports. No export of another version was compared.
+  Public sessions of 2022.1 to 2024.1 agree with other sources: published volumes, surfaces made by Dragonfly, and the files that their images
+  were loaded from ([`SESSION_FORMAT.md`](SESSION_FORMAT.md)).
+- The bias of the marching-cubes surface areas depends on the size of the object in voxels, and does not go away with finer voxels.
+  Spheres at random places, against the exact area (means of up to 600 places; a single sphere with a radius of 1 voxel lies up to 18 points
+  or more from the mean, one of 5 voxels 1 point):
+
+  | Radius (voxels across the slice) | 1 | 1.5 | 2 | 3 | 5 | 10 | 20 | 40 |
+  |---|---|---|---|---|---|---|---|---|
+  | voxels 1 x 1 x 1 | −22 % | −4 % | +1 % | +5 % | +8 % | +9 % | +9 % | +9 % |
+  | voxels 1 x 1 x 2 | −39 % | −12 % | −2 % | +6 % | +10 % | +12 % | +12 % | +12 % |
+  | voxels 1 x 1 x 5 | −48 % | −29 % | −23 % | +2 % | +15 % | +20 % | +21 % | +21 % |
+
+  Boxes along the axes: −71 % for one voxel, −21 % for a side of 3 voxels, −12 % for 5, −6 % for 10, −3 % for 20. So a difference in area,
+  or in a ratio of area to volume, between small and large objects can come from this alone. The step warns of objects with fewer than 113 voxels
+  (a sphere with a radius of 3).
 - Marching-cubes surface areas (Lewiner case table) are biased upwards on smooth surfaces and need not equal
   Dragonfly's: on eight labels of one real session they were 0.03 % below to 2.2 % above Dragonfly's printed values
   (the classic case table reproduces the two largest of these differences), and one label was 18 % above because
   Dragonfly's printed value was for the label minus an enclosed label. Volumes agree exactly.
 - Memory: `session-read`, `morpho` and `traced` hold whole label images in memory. On a real session whose label
-  images have about 0.66 billion voxels the process peaked at about 14.3 GiB; a workstation with 16 GB is at its limit.
+  images have about 0.66 billion voxels the process peaked at about 14.3 GiB; a workstation with 16 GB was at its limit.
+  Since 1.5 the steps need less: `session-read` peaks at 8.5 GiB, not 12.0, on a public session with an image of 0.98 billion voxels of 16 bits.
 - Denoising, registration, segmentation and evaluation steps are not part of this version (`HANDOVER.md`).
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060

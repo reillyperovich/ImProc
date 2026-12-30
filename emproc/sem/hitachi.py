@@ -35,7 +35,7 @@ Outputs
         entries    list of {section, key, raw, order}
         encoding   encoding used
         anomalies  list of text notes
-        image      path of the image named by ImageName in the same folder (None if absent)
+        image      path of the image named by ImageName (FileName in the files of the S-3600N) in the same folder (None if absent)
 Parameters
     encodings   allowed encodings, e.g. ["utf-16", "utf-8", "cp1252"]
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -139,14 +139,14 @@ def read_sidecar(path: str | os.PathLike, encodings=SUPPORTED_ENCODINGS) -> dict
     entries, anomalies = parse_sidecar_text(text)
     values = {e["key"]: e["raw"] for e in entries}
     image = None
-    name = values.get("ImageName", "")
+    name = values.get("ImageName") or values.get("FileName", "")        # the S-3600N writes FileName
     if name:
         if Path(name).name != name:
-            anomalies.append("ImageName holds a folder part; only the file name is used")
+            anomalies.append("ImageName (FileName) holds a folder part; only the file name is used")
         cand = p.parent / Path(name.replace("\\", "/")).name
         image = cand if cand.is_file() else None
         if image is None:
-            anomalies.append("the image named by ImageName is not in the sidecar's folder")
+            anomalies.append("the image named by ImageName (FileName) is not in the sidecar's folder")
     else:
         anomalies.append("no ImageName key")
     return {"entries": entries, "encoding": enc, "anomalies": anomalies, "image": image}

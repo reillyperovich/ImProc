@@ -39,7 +39,7 @@ the term list are kept with the term list, not here: a list of the lines that ho
 - Run the tests before every pull request, from the repository root:
   `python -m unittest discover -s tests/lmproc`, `python -m unittest discover -s tests/emproc -t .` and
   `python -m unittest discover -s tests/tools -t .` and `python -m unittest discover -s tests/improc -t .` (a single `discover -s tests` does not collect
-  `tests/lmproc`, which is not a package).
+  `tests/lmproc`, which is not a package). `python tools/run_tests.py tests/lmproc` runs the same tests, several files at a time.
   Each arm runs in its own pinned environment (`environment-lmproc.yml`, `environment-emproc.yml`). The LmProc
   environment needs `python -m lmproc.tools.get_bioformats` once; without it the tests that read files skip.
 - Never weaken or delete a test to make it pass. A test that checks pixel hashes or a lossless round trip must keep

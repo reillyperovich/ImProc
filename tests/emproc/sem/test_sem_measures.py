@@ -90,6 +90,23 @@ class TestDatabar(unittest.TestCase):
                 # an opaque dark band is the zero-transparency limit of the overlay rule, tried first
                 self.assertIn(r["kind"], ("translucent_overlay", "opaque_band"))
 
+    def test_float_picture_from_0_to_1(self):
+        """Known issue 253: no bar was found, or one from its lower edge on, because all values between 0 and 1 counted as 0."""
+        for name, f in (("panel", synth.add_smartsem_zone(synth.content(seed=1), 200, 40)),
+                        ("band", synth.add_hitachi_band(synth.content(seed=2), 30))):
+            whole = databar.detect(f)
+            for what, g, value in (("0 to 1", f.astype(np.float32) / 255, lambda v: v / 255),
+                                   ("shifted", f.astype(np.float64) * 0.01 - 0.7, lambda v: v * 0.01 - 0.7),
+                                   ("whole numbers in float", f.astype(np.float32), lambda v: v)):
+                with self.subTest(name=name, what=what):
+                    r = databar.detect(g)
+                    keys = ("present", "kind", "first_row", "band_last_row", "rows", "valid_rows")
+                    self.assertEqual([r[k] for k in keys], [whole[k] for k in keys], r["reason"])
+                    if whole["band_value"] is not None:
+                        self.assertAlmostEqual(r["band_value"], value(whole["band_value"]), 4)
+        self.assertFalse(databar.detect(synth.content(seed=3).astype(np.float32) / 255)["present"])
+        self.assertFalse(databar.detect(np.full((256, 320), 0.5, np.float32))["present"])
+
     def test_smartsem_zone_with_clipped_content_directly_above(self):
         # regression (0.1.0 missed these): near-white content clipped to the panel value, or black
         # content clipped to the frame-line value, directly above the zone; 2 image rows below it
@@ -204,11 +221,57 @@ class TestQuality(unittest.TestCase):
         g = np.full((20, 30), 65535, np.uint16)
         self.assertEqual(quality.measures(g)["saturated_fraction"], 1.0)
 
+    def test_clipping_at_another_value_than_255(self):
+        """Known issue 378: Zeiss clips white at 254 and draws its lines and text with 255. The fraction of saturated pixels was then nearly 0,
+        and the equal pixels of the clipped areas made the noise value too low."""
+        ramp = np.linspace(60, 300, 1024)[None, :] + np.random.default_rng(1).normal(0, 8, (700, 1024))
+        for low, high in ((0, 255), (0, 254), (70, 254)):
+            with self.subTest(low=low, high=high):
+                f = np.clip(np.rint(ramp), low, high).astype(np.uint8)
+                f[5:9, 100:200] = 255                                       # a line of the scale bar
+                m = quality.measures(f)
+                self.assertEqual((m["white_level"], m["black_level"]), (high, low or None))
+                self.assertEqual(m["white_count"], int(np.count_nonzero(f >= high)))
+                self.assertEqual(m["black_count"], int(np.count_nonzero(f <= low)) if low else 0)
+                self.assertGreater(m["white_fraction"], 0.15)
+                self.assertLess(abs(m["noise_sigma"] - 8) / 8, 0.05)
+        sixteen = quality.measures(np.clip(np.rint(ramp * 16), 0, 4095).astype(np.uint16))      # 12 bits of a camera in 16
+        self.assertEqual((sixteen["white_level"], sixteen["saturated_count"]), (4095, 0))
+
+    def test_no_clipping_level_without_clipped_pixels(self):
+        noise = np.random.default_rng(2).normal(120, 12, (500, 600))
+        for f in (np.rint(noise).astype(np.uint8), np.rint(noise * 200).astype(np.uint16), np.full((40, 50), 254, np.uint8),
+                  np.repeat(np.arange(256, dtype=np.uint8), 100).reshape(160, 160)):
+            m = quality.measures(f)
+            self.assertEqual((m["white_level"], m["white_count"], m["black_level"], m["black_count"]), (None, 0, None, 0))
+        self.assertEqual(quality.clipping_levels(noise), (None, None))
+
     def test_stripe_index_monotonic(self):
         vals = [quality.stripe(synth.striped(a))["stripe_index"] for a in (0.0, 1.0, 2.0, 4.0, 8.0)]
         self.assertTrue(all(b > a for a, b in zip(vals, vals[1:])), vals)
         hf = [quality.stripe(synth.striped(a))["stripe_hf_std"] for a in (0.0, 2.0, 8.0)]
         self.assertTrue(hf[0] < hf[1] < hf[2], hf)
+
+    def test_no_stripes_in_a_constant_picture_or_an_even_slope(self):
+        """Known issue 407: rounding in the fit of the line gave up to 0.27 for a picture of one grey value."""
+        for v in range(1, 255):
+            s = quality.stripe(np.full((64, 128), v, np.uint8))
+            self.assertEqual((s["stripe_index"], s["stripe_hf_std"], s["stripe_peak_period_rows"]), (0.0, 0.0, None), v)
+        slope = np.repeat(np.arange(3000, dtype=np.uint16)[:, None], 40, axis=1) * 21 + 7
+        self.assertEqual(quality.stripe(slope)["stripe_index"], 0.0)
+        one = np.full((4096, 8192), 65535, np.uint16)       # the smallest difference of rows that a large picture can hold is still seen
+        one[2000, 5] = 65534
+        self.assertGreater(quality.stripe(one)["stripe_index"], 0.5)
+
+    def test_what_the_documents_say_about_noise(self):
+        """The numbers that WORKFLOW.md gives, so that the text stays true."""
+        rng = np.random.default_rng(1)
+        def noise(mean, sd):
+            return np.clip(np.rint(rng.normal(mean, sd, (600, 600))), 0, 255).astype(np.uint8)
+        self.assertAlmostEqual(np.mean([quality.stripe(noise(120, 8))["stripe_index"] for _ in range(8)]), 0.8, delta=0.03)
+        self.assertAlmostEqual(quality.sharpness(noise(120, 10))[0] / 100, 20, delta=0.5)
+        for mean, low in ((120, 0), (19, -0.06), (10, -0.21), (4.5, -0.34)):
+            self.assertAlmostEqual(quality.noise_sigma(noise(mean, 10)) / 10 - 1, low, delta=0.03)
 
     def test_histogram_exact(self):
         f = synth.content()
@@ -289,6 +352,21 @@ class TestPngAndScaleBar(unittest.TestCase):
         self.assertEqual(facts3["downsample"], 4)
         self.assertEqual(img3.shape, (64, 80))
         self.assertEqual(facts3["display_pixel_size_nm"], 50.0)
+
+    def test_bar_of_a_very_upright_and_of_a_wide_low_picture(self):
+        """Known issue 317: the bar was 25 rows thick and 20 pixels long; the label of 2048 x 590 pixels was 7 rows high."""
+        def drawn(rows, cols):                             # (rows of the bar, columns of the bar, rows of the label)
+            img, facts = png.render_valid(np.full((rows, cols), 100, np.uint8), None, None, 10.0, 2048)
+            self.assertTrue(facts["drawn"], facts["reason"])
+            ys, xs = np.nonzero(img == 255)
+            whole = [y for y in np.unique(ys) if (img[y] == 255).sum() == facts["bar_px"] and np.ptp(xs[ys == y]) + 1 == facts["bar_px"]]
+            thick = next(n for n in range(1, len(whole) + 1) if whole[-1] - n not in whole)
+            return thick, facts["bar_px"], int(whole[-1] - thick - ys.min() + 1)
+        thick, long, _label = drawn(2048, 80)
+        self.assertLess(thick, long)
+        self.assertEqual(thick, 2)
+        self.assertGreaterEqual(drawn(590, 2048)[2], 14)
+        self.assertEqual(drawn(700, 1280)[0], 8)           # an ordinary picture: as before
 
     def test_render_valid_keeps_stored_grey_levels(self):
         # 8- and 16-bit regions keep their values and bit depth: no display stretch (since 1.2.0)
