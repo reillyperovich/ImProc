@@ -377,7 +377,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    compared too. Bio-Formats 8.0.0 gives wrong pixels for a tile scan whose width is no multiple of 4 pixels and for colour
    tiles that are stored red first, and puts the planes of a wavelength scan at several Z positions in a wrong place when the
    file stores them wavelength by wavelength: such images fail now (`FAILED_VERIFICATION`). For a Nikon `.nd2` (since 1.2.0), the nd2 package (Python, by Talley
-   Lambert, BSD-3-Clause; see the end of this section) decodes the planes again in the same way. Bio-Formats
+   Lambert, BSD-3-Clause; see the end of this section) decodes the planes again in the same way. A file with this ending that is a TIFF file, as ImageJ
+   saves it under the old name, is read with tifffile, directory k as plane k (after 1.4.2, known issue 440). Bio-Formats
    series k is nd2 position k (a file without positions has series 0 only). A frame of nd2 holds every channel of
    one T, position and Z; Bio-Formats channel c is nd2 channel c (an RGB channel as one plane of three interleaved
    samples), or, for one RGB channel that Bio-Formats gives as three channels of one sample, component c. nd2

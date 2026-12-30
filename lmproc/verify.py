@@ -142,7 +142,7 @@ import numpy as np
 
 from .bf import BIOFORMATS, IMARIS_CACHE_NOT_OFF, Source
 from .czi_names import NEVER_RECORDED
-from .second_decode import BF_NUMPY_DTYPES, READERS, second_decode
+from .second_decode import BF_NUMPY_DTYPES, READERS, TiffReader, is_tiff, second_decode
 
 _UM_PER_UNIT = {"µm": 1.0, "μm": 1.0, "um": 1.0, "nm": 1e-3, "pm": 1e-6, "Å": 1e-4, "mm": 1e3, "cm": 1e4,
                 "dm": 1e5, "m": 1e6, "fm": 1e-9, "in": 25400.0}       # micro sign and Greek mu both occur; other units are not compared
@@ -857,6 +857,8 @@ def values_not_compared_and_in_doubt(record: dict) -> str:
     """The same for an .nd2 or .ims (known issue 196): 1.4.0 or earlier passed an image without a comparison when the second reader found
     another data type in the file than Bio-Formats gave, so that a negative number could come out as a large one."""
     second = (record.get("verification") or {}).get("second_decoder") or {}
+    if not str(second.get("decoder")).startswith(("nd2", "h5py")):       # the other readers came later, and this would convert their images at every run
+        return ""
     if second.get("status") != "not compared" or "the two readers give other data types" not in " ".join(str(second.get("reason")).split()):
         return ""
     return "Bio-Formats gave another data type than the file holds"
@@ -1940,6 +1942,8 @@ def _second_decoder_check(path, ext, info, zct, bf_hashes, uid, occurrence, enab
             return rec
         rec["filters"] = ims_filters(path)
         return ims_not_confirmed(rec, info, bf_hashes, imaris_cache, enabled, bioformats)
+    if ext == ".nd2" and is_tiff(path):            # as ImageJ saves it under the old name
+        return second_decode(path, ext, info, zct, bf_hashes, kind=TiffReader, n_series=n_series)
     if ext == ".nd2":
         return second_decode_nd2(path, info, zct, bf_hashes, n_series=n_series)
     if ext == ".ims":
