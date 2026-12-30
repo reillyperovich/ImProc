@@ -662,7 +662,7 @@ class Source:
                     held[key] = held.get(key, 0) + lif_tiles(image)
                 for s in range(self.series_count):
                     name, (k, n) = jstr(self.meta.getImageName(s)), lif_series_occurrence(self, s)
-                    image, _, why = lif_image_for_series(images, {"name": name}, None, k, n, spelling=nm.as_bioformats_spells)
+                    image, _, why = lif_image_for_series(images, {"name": name}, None, k, n)
                     if image is not None and held[nm.name_key(name)] != n:       # liffile keeps one image of a path
                         image, why = None, (f"liffile finds {held[nm.name_key(name)]} image(s) or tile(s) of the name {name!r}, "
                                             f"Bio-Formats {n}")

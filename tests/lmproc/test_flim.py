@@ -599,6 +599,35 @@ class TestMedian(unittest.TestCase):
         np.testing.assert_array_equal(F.median_of_lit(a), median_filter(a, size=3, mode="nearest"))
 
 
+class TestModelChoice(unittest.TestCase):
+    """Known issues 437 and 438: a component whose amplitude has no standard error, and a refused model that fits far better."""
+
+    @staticmethod
+    def fit(n, aic, se, irf="gaussian", **k):
+        r = dict(irf_model=irf, n_exp=n, satellite=False, k=2 * n + 3 + (irf == "emg"), aic=aic, converged=True, at_bound="", bin_width_ns=.1, n_photons=1e5, chi2_red=1.0,
+                 tau_amp_ns=1.5, tau_amp_ns_se=.1, tau_amp_ns_se_sys=.1, tau_int_ns=2., tau_int_ns_se=.1, tau_int_ns_se_sys=.1)
+        for i in range(1, n + 1):
+            r.update({f"alpha{i}": 1 / n, f"alpha{i}_se": se, f"tau{i}_ns": float(i)})
+        return F._validate({**r, **k}, fc())
+
+    def test_an_amplitude_without_an_error_is_not_fixed(self):
+        for se in (float("nan"), 0.0):
+            r = self.fit(2, 100., se)
+            self.assertEqual((r["valid"], r["invalid_reason"]), (False, "the SE of alpha1 cannot be calculated; the SE of alpha2 cannot be calculated"))
+            self.assertTrue(self.fit(1, 100., se)["valid"])            # the only component: alpha is 1 by definition
+        self.assertTrue(self.fit(2, 100., .1)["valid"])
+
+    def test_a_refused_model_that_fits_better_is_named(self):
+        one, good, bad = self.fit(1, 200., .1), self.fit(2, 195., .1), self.fit(3, 150., .3, "emg")
+        self.assertFalse(bad["valid"])
+        said = F.better_refused([one, good, bad], 0, "aic", 10.0)
+        self.assertIn("EMG IRF, 3-exp, AIC lower by 50.0, tau_amp = 1.5 ns, tau_int = 2 ns; refused because alpha1/SE = 1.1 < 2.0", said)
+        self.assertEqual(F.better_refused([one, good, {**bad, "aic": 190.5}], 0, "aic", 10.0), "")         # not by delta_criterion_min
+        self.assertEqual(F.better_refused([one, good], 0, "aic", 10.0), "")
+        self.assertEqual(F.better_refused([bad], None, "aic", 10.0), "")                                   # no model is chosen: said elsewhere
+        self.assertEqual(F.better_refused([one, {**bad, "aic": float("nan")}], 0, "aic", 10.0), "")
+
+
 class TestStoredDecays(unittest.TestCase):
     """The .lif is a stand-in that holds one photon-counting channel and the decay histograms that LAS X stores in the XML."""
 

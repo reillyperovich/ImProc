@@ -66,6 +66,8 @@ The numbers of the entries never change.
 | 289 | SEmProc `catalog`, `report` | [0 kV and a scan rotation that is off are left blank](#289-semproc-0-kv-and-a-scan-rotation-that-is-off-are-left-blank) | | `accelerating_voltage_kv`, `scan_rotation_deg`, `stage_x_mm`, `stage_y_mm`, `probe_current_a` of such pictures | none |
 | 290 | SEmProc `report` | [A Hitachi stage tilt is named](#290-semproc-a-hitachi-stage-tilt-is-named) | | methods text; new column `stage_tilt_stored` | none |
 | 291 | SEmProc `catalog`, `report` | [The landing energy with tandem deceleration](#291-semproc-the-landing-energy-with-tandem-deceleration) | | `landing_energy_kv` of Zeiss pictures with tandem deceleration | none |
+| 292 | SEmProc `catalog`, `convert` | [Colours in the data bar do not refuse a picture](#292-semproc-colours-in-the-data-bar-do-not-refuse-a-picture) | 1 → 0 for a folder with such a picture | a picture that was missing; a note in `reader_notes.csv` | the same |
+| 293 | SEmProc `catalog` | [A hole of zeros in a picture file is named](#293-semproc-a-hole-of-zeros-in-a-picture-file-is-named) | | a `WARNING` in `errors.csv` | none |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -104,7 +106,7 @@ With `catalog.on_calibration_mismatch: field_width`, a field of view that gives 
 
 **What changed.**
 
-- JPEG and BMP pictures with their text file are read, with Pillow, and so are TIFF, JPEG and BMP pictures that are stored in colour when red, green and blue are equal in every pixel (known issue 310). One coloured pixel refuses the picture. In 77 public pictures of this kind (68 JPEG, 9 BMP) every pixel was grey, and the pixel size agreed with the magnification. A second decoder gives the same pixels for the BMP pictures, and for the JPEG pictures grey values that differ by 1 at most.
+- JPEG and BMP pictures with their text file are read, with Pillow, and so are TIFF, JPEG and BMP pictures that are stored in colour when red, green and blue are equal in every pixel (known issue 310). One coloured pixel outside the data bar (entry 292) refuses the picture. In 77 public pictures of this kind (68 JPEG, 9 BMP) every pixel was grey, and the pixel size agreed with the magnification. A second decoder gives the same pixels for the BMP pictures, and for the JPEG pictures grey values that differ by 1 at most.
 - The text files of the S-3600N name their picture with `FileName`; it is used where `ImageName` is missing.
 - `PixelSize=16,60` is read as 16.60 when the picture is of a model whose field width is known and the magnification gives the same size within 5 % (known issue 312). `pixel_size_source_key` says `PixelSize (decimal comma)`. The check with the tolerance of the settings follows as for every size, so a size that is more than 0.5 % off is used with the warning `NOT CHECKED`.
 - A file whose name is not UTF-8 text (Linux) is an error if it is a picture or a text file, else a warning, and the others are read (known issue 311).
@@ -468,6 +470,22 @@ headers only; in 273 public headers without one the two values are equal, and no
 
 **What to do.** If you use tandem deceleration, run `catalog` and `report` again and compare the landing energy with the information bar of a picture.
 
+### 292. SEmProc: colours in the data bar do not refuse a picture
+
+**What changed.** The microscope software can draw a green scale line or a coloured logo into its data bar, and then saves the whole picture in colour. SEmProc refused such a picture with `a colour image: N of M pixels are not grey` and advised to use the file "as the microscope software wrote it", which it was (known issue 416). Now it is read when every coloured pixel lies in the rows of an opaque data bar that SEmProc finds. The coloured pixels get their luminance; red, green and blue are equal in all others, so no value of the micrograph changes. One coloured pixel above the bar still refuses the picture.
+
+**What you see.** The picture is in all tables, with a note in `catalog/reader_notes.csv` that gives the number of coloured pixels and the first row of the data bar.
+
+**What to do.** Run `--steps all` over a folder with such failed items.
+
+### 293. SEmProc: a hole of zeros in a picture file is named
+
+**What changed.** A copy that was stopped, or a bad part of a disk, can leave a part of a file as zeros while its length and its header are right. Such a picture was `ok` without a word (known issue 417). `catalog` now names a part of the file that is zero when it begins and ends at a multiple of 4,096 bytes and has other values on both sides. Black areas of a picture do not end at such places: there was no such part in 2,831 public pictures. Of 400 public pictures into which a hole of 65,536 bytes was put at a random block, 373 were named.
+
+**What you see.** A `WARNING` with the place and the length of the hole. The picture is still converted and measured.
+
+**What to do.** Compare the file with the original, for example by its SHA-256. Not named are zeros up to the end of the file, because a black data bar ends so, too, a hole beside pixels that are zero themselves, and a hole that is exactly a number of whole rows of the picture. vEmProc does not look for holes.
+
 # From 1.4.2 to the version after it
 
 Both environments change, LmProc reads vendor files with a newer Bio-Formats, and `convert` decodes the Zeiss and Olympus formats a
@@ -535,6 +553,8 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 306 | `lmproc.qc consolidate`, `avg-summary` | [References without recorded laser lines are named](#306-references-without-recorded-laser-lines-are-named) | unchanged |  | other words in `reference_excitation_match`; `mixed` in place of `all` or `none` in `refs_same_excitation` |
 | 307 | LmProc `analyse` | [An emission profile says when it is not known whether its channels can be compared](#307-an-emission-profile-says-when-it-is-not-known-whether-its-channels-can-be-compared) | unchanged |  | `directly_comparable` False in place of True when the file does not state the excitation, or neither gain nor exposure time |
 | 308 | `lmproc.qc flim-flags` | [Images with a fit window get their pulse-resolved fit](#308-images-with-a-fit-window-get-their-pulse-resolved-fit) | unchanged |  | a fit and a flag in place of `fit failed`, only with `flim.fit.fit_window_ns` |
+| 309 | LmProc `analyse` (FLIM) | [Fits whose amplitudes have no error, and better fits that are refused](#309-fits-whose-amplitudes-have-no-error-and-better-fits-that-are-refused) | unchanged |  | another selected model where the errors of the old one were empty; a new `WARNING` |
+| 310 | LmProc `catalog`, `convert`, `render`, `analyse` | [Images of a `.lif` with a letter such as ’ or β in their name have their own channels](#310-images-of-a-lif-with-a-letter-such-as--or-β-in-their-name-have-their-own-channels) | unchanged | PNGs of these images have the names and colours of the channels in place of `unnamed` or a dye of the setting | channel names, roles, colours, merges, spectral windows and lifetimes of these images; images that LAS X calculated are left out |
 
 ### 58. Python 3.12
 
@@ -1062,6 +1082,22 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** A fit in place of `fit failed`.
 
 **What to do.** Run `python -m lmproc.qc flim-flags` again when you use `fit_window_ns`. `analyse` need not run again.
+
+### 309. Fits whose amplitudes have no error, and better fits that are refused
+
+**What changed.** A fit of two or three lifetimes whose amplitudes have no standard error is not valid any more (known issue 437). When a model that is not valid fits clearly better than the selected one, the program says so (known issue 438).
+
+**What you see.** In the first case another model is selected, so `tau_amp_ns` and `tau_int_ns` change. In the second case nothing changes but the text: `selection_reason` and the caption end with `BUT a model that the validity rules refuse fits clearly better`, and `run.log` has a `WARNING`.
+
+**What to do.** Run `analyse` again for images with FLIM data. Look at the decays that a `WARNING` names before you use their lifetimes.
+
+### 310. Images of a `.lif` with a letter such as ’ or β in their name have their own channels
+
+**What changed.** LmProc finds such an image in the `.lif` now (known issue 439), as every other image: its detectors, dyes and colours are read, its spectral windows and lifetimes are analysed, and it is compared with the images of other `.lif` files. Images that LAS X calculated from others are left out, unless `lasx_derived: convert` is on.
+
+**What you see.** `convert` does not take such an image of an earlier version as done: `NOT ACCEPTED AS DONE` names known issue 439, the image is converted again, and its earlier pictures and tables go to `_superseded/`. Grey PNGs are replaced by coloured ones, with other file names. In files of older LAS AF versions a channel was named by the dye of its setting (`Leica/DAPI`); it is named by its number and colour now, as in every other image of these files. The pixels are the same. All other images are not concerned, but for the tiles of tile scans that 1.1.0 or earlier converted: they had no channel names either and are converted again, too.
+
+**What to do.** Run `catalog` and then all steps, with the `.lif` files in place. Look for the new names where you refer to these PNGs.
 
 # From 1.4.1 to 1.4.2
 

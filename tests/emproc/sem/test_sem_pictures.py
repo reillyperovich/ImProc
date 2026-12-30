@@ -7,7 +7,7 @@ Purpose
     Up to 1.4.1 a micrograph that the microscope software saved as JPEG or BMP, or as a colour TIFF with three equal channels, was a failed item
     (known issue 310). The tests ask that
       * JPEG, BMP and grey colour TIFF are read, with the grey values that are stored, and end in an OME-TIFF with the right size;
-      * nothing is made grey that is not: one coloured pixel refuses the image;
+      * nothing is made grey that is not: one coloured pixel in the micrograph refuses the image; colours in the data bar do not (known issue 416);
       * a file that is cut short, turned by its Exif entry, or of another kind is refused;
       * the text file of the S-3600N (FileName) is paired, and a pixel size with a decimal comma is read only when the magnification fits.
 How to run
@@ -109,6 +109,71 @@ class Pictures(PictureCase):
         code, _text = self.steps()
         self.assertEqual((code, {r["status"] for r in self.rows().values()}), (1, {"failed"}))
         self.assertEqual(sum("1 of 1228800 pixels are not grey" in m for m in self.errors()), 2, self.errors())
+
+    def test_colours_in_the_data_bar_alone_are_allowed(self):
+        """Known issue 416: a green line and a logo that the microscope software draws into the bar make the whole file a colour image."""
+        bar = synth.add_smartsem_zone(FRAME.copy(), first_row=860, height=80)
+        first = pictures.databar.detect(bar)["first_row"]
+        rgb = np.stack([bar] * 3, axis=-1)
+        rgb[900:903, 30:120] = (0, 255, 0)
+        rgb[890:910, 1100:1140] = (0, 255, 255)
+        notes = []
+        out = pictures.grey(rgb, notes)
+        np.testing.assert_array_equal(out[:first], FRAME[:first])                         # no pixel of the micrograph changes
+        self.assertEqual((int(out[900, 30]), int(out[890, 1100])), (150, 179))            # luminance
+        self.assertRegex(" ".join(notes), rf"1070 coloured pixels, all in the data bar \(from row {first}\)")
+        self.assertEqual(pictures.databar.detect(out)["first_row"], first)                 # the bar is cut off at the same row
+
+        for name, row, picture in (("one pixel of the micrograph", first - 1, rgb), ("no data bar", 940, np.stack([FRAME] * 3, axis=-1))):
+            with self.subTest(name):
+                bad = picture.copy()
+                bad[row, 500] = (255, 0, 0)
+                with self.assertRaisesRegex(ValueError, "not all of them lie in a data bar"):
+                    pictures.grey(bad)
+
+    def test_a_hole_of_zeros_is_named(self):
+        """Known issue 417: 64 KiB of zeros between good pixels, as an unfinished copy leaves them; the picture was `ok` without a word."""
+        frame = np.maximum(FRAME, 1)
+        whole = self.put("whole.tif", frame)
+        hole = self.put("hole.tif", frame[::-1])
+        data = bytearray(hole.read_bytes())
+        data[40 * 4096:56 * 4096] = bytes(16 * 4096)
+        hole.write_bytes(data)
+        self.assertEqual((pictures.zero_hole(whole), pictures.zero_hole(hole)), (None, (40 * 4096, 16 * 4096)))
+        deep = self.put("deep.tif", frame.astype(np.uint16))                        # 16 bits: every second byte is zero
+        self.assertIsNone(pictures.zero_hole(deep))
+        data = bytearray(deep.read_bytes())
+        data[40 * 4096:41 * 4096] = bytes(4096)
+        deep.write_bytes(data)
+        self.assertEqual(pictures.zero_hole(deep), (40 * 4096, 4096))
+        deep.unlink()
+        deep.with_suffix(".txt").unlink()
+        code, text = self.steps()
+        self.assertEqual(code, 0, text)
+        named = [m for m in self.errors() if "such a hole" in m]
+        self.assertEqual(len(named), 1, self.errors())
+        self.assertIn("65536 bytes of the file from byte 163840 on are zero", named[0])
+
+    def test_black_areas_are_no_holes(self):
+        """A black area that ends anywhere, black rows that fall on the blocks, and a file that ends in black."""
+        area = np.maximum(FRAME, 1)
+        area[100:200] = 0
+        blocks = np.full((40, 4096), 9, np.uint8)
+        blocks[10:12] = 0
+        last = np.maximum(FRAME, 1)
+        last[900:] = 0
+        for name, frame in (("area.tif", area), ("last.tif", last)):
+            with self.subTest(name):
+                self.assertIsNone(pictures.zero_hole(self.put(name, frame)))
+        half = np.full((40, 8192), 9, np.uint8)
+        half[10:20, 4096:] = 0
+        for name, frame in (("rows.tif", blocks), ("half.tif", half)):
+            with self.subTest(name):
+                path = self.src / name
+                tifffile.imwrite(path, frame, metadata=None, align=4096)
+                with tifffile.TiffFile(path) as tif:
+                    self.assertEqual(tif.pages.first.dataoffsets[0] % 4096, 0)
+                self.assertIsNone(pictures.zero_hole(path))
 
     def test_files_that_are_cut_short_turned_or_of_another_kind_are_refused(self):
         exif = Image.Exif()

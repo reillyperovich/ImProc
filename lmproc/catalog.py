@@ -1193,7 +1193,8 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                 k = lif_seen[key]
                 lif_seen[key] += 1
                 hit = nm.resolve_image(lif_paths, nmx, k, lif_spans, bf_count[key])
-                held = sum(n for p, n in zip(lif_paths, lif_spans) if nm.name_key(p) == key)
+                named = nm.images_named(lif_paths, nmx)
+                held = sum(lif_spans[i] for i in named)
                 if 0 < held < bf_count[key]:  # liffile keeps one of several images of a name, and which one is not known
                     hit = None                # (since 1.4.1): the names, the colours or the pixels of another image otherwise
                     lif_ids = dict(lif_entry=-1, lif_tile=0)               # later steps do not look for it by its name either
@@ -1203,11 +1204,10 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                 props = ent["chans"] if ent else []
                 if ent:
                     derived_rule, parent_acq = ent["derived_rule"], ent["parent"]
-                    j = sum(1 for p in lif_paths[: hit[0]] if nm.name_key(p) == key)   # k-th image of that name
+                    j = named.index(hit[0])   # k-th image of that name
                     lif_ids = dict(lif_entry=j, lif_tile=tile)
-                    of_name = sum(nm.name_key(p) == key for p in lif_paths)
-                    if of_name > 1:           # liffile 2026.10.3 and later finds each (convert.names_of_another_lif_image)
-                        lif_ids["lif_images_of_name"] = of_name
+                    if len(named) > 1:        # liffile 2026.10.3 and later finds each (convert.names_of_another_lif_image)
+                        lif_ids["lif_images_of_name"] = len(named)
                     if tile == 0:             # identifiers and LIF duplicate detection stay with tile 1
                         lif_ids.update(lif_uuid=ent.get("uuid", ""), lif_memblock=ent.get("memblock", ""),
                                        lif_block_bytes=ent.get("nbytes", 0), lif_index=j)
@@ -1311,8 +1311,8 @@ def lif_block_sha256(path: str, image_path: str, k: int, chunk: int = 64 << 20) 
     import hashlib
     import liffile
     with liffile.LifFile(path) as lf:
-        key = nm.name_key(image_path)              # same name rule as the catalogue (lmproc.naming)
-        ims = [im for im in lf.images if nm.name_key(im.path) == key]
+        images = list(lf.images)
+        ims = [images[i] for i in nm.images_named([im.path for im in images], image_path)]     # same name rule as the catalogue (lmproc.naming)
         mb = ims[k].memory_block
         h = hashlib.sha256()
         if len(getattr(mb, "frames", []) or []) == 0:
@@ -2219,7 +2219,7 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     for i in s.index[s.acq_local_date.isna()]:
         r = s.loc[i]
         same = s[(s.path == r.path) & s.acq_local_date.notna()]
-        par = same[same["name"] == r.parent_acquisition] if r.parent_acquisition else same.iloc[0:0]
+        par = same[[bool(nm.images_named([r.parent_acquisition], n)) for n in same["name"]]] if r.parent_acquisition else same.iloc[0:0]
         if len(par) and par.acq_local_date.nunique() == 1:
             s.at[i, "acq_local_date"] = par.acq_local_date.iloc[0]
             s.at[i, "date_source"] = f"lif-parent-acquisition ({r.parent_acquisition})"

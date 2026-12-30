@@ -140,14 +140,14 @@ class FolderCase(unittest.TestCase):
         self.addCleanup(d.cleanup)
         return os.path.realpath(d.name)
 
-    def analyse_flim(self, decays, step=tp.STEP * 1e9, frequency=tp.FREQ, clock=tp.STEP * 1e9, period=1e9 / tp.FREQ, **fit):
+    def analyse_flim(self, decays, step=tp.STEP * 1e9, frequency=tp.FREQ, clock=tp.STEP * 1e9, period=1e9 / tp.FREQ, log=lambda *x: None, **fit):
         """The lifetime track of `analyse` on a .lif with one raw FLIM image: (what it returns, start of the file names)."""
         d = self.folder()
         path = os.path.join(d, "a.lif")
         write_lif(path, [lif.image("scan", ("Green",), lif.setting({2: ("", "Green")}, {488: 5}))],
                   {0: flim_image(decays, step, frequency, clock, period)})
         self.assertEqual(an.flim_images_of(path, "scan"), ["scan/FLIM"])
-        found = an.run_flim_hook(dict(path=path, name="scan"), d, "a", {"flim": {"fit": {**FAST, **fit}}}, 0.1, log=lambda *x: None)
+        found = an.run_flim_hook(dict(path=path, name="scan"), d, "a", {"flim": {"fit": {**FAST, **fit}}}, 0.1, log=log)
         return found, os.path.join(d, "a__flim_")
 
 
@@ -160,6 +160,17 @@ class TestQualityFlags(FolderCase):
     STEP, PERIOD = tp.STEP * 1e9, 1e9 / tp.FREQ
     DECAYS = {"good": decay(300_000, [(1, 2.5)]), "two lifetimes": decay(300_000, [(0.4, 0.4), (0.6, 4.0)]),
               "few photons": decay(4_000, [(1, 2.5)], background=1.0), "no noise": decay(300_000, [(1, 2.5)], seed=None)}
+
+    def test_a_refused_model_that_fits_better_is_named(self):
+        """FLIM_METHODS.md, section 3 (known issue 438): in the log, the table and the summary, and the quality stays."""
+        for z, named in ((1e6, True), (2.0, False)):
+            with self.subTest(min_amplitude_z=z):
+                lines = []
+                _, stem = self.analyse_flim([self.DECAYS["two lifetimes"]], log=lines.append, models=[1, 2], min_amplitude_z=z)
+                t = pd.read_csv(stem + "fits.csv").query("fit_type == 'reconvolution'")
+                t = t[t.selected.astype(str) == "True"].iloc[0]
+                self.assertEqual((t.n_exp, "BUT a model that the validity rules refuse fits clearly better: Gaussian IRF, 2-exp" in t.selection_reason), (1, True) if named else (2, False))
+                self.assertEqual([x[:20] for x in lines if "can be wrong" in x], ["WARNING analyse a: t"] * named)
 
     def own_chi2(self, r, counts):
         """chi2_red of one row of the table of the fits, from its parameters and the model of this file."""

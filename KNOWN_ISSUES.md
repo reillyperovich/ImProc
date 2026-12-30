@@ -598,7 +598,32 @@ Also in all earlier releases, without a message.
 - What happens: `quality` asks for at least `min_photons` photons, counted with the background, and for a reduced chi-square near 1. A flat background, fitted well, has both. In made-up decays without any signal and 1,000 counts of background per bin, the best fit was `ok` in 18 of 20, and 4 of these were selected as the result.
   The 14 others have `valid` False; the 4 have not. Seen with 1.4.1; earlier releases were not tried.
 - What the user sees: in the table of the fits `quality` "ok" and a lifetime, often at the end of the allowed range (0.01 or 50 ns).
-- What to do: use a fit only when `quality` is "ok" and `valid` is True, and look at the decay as well, because these two are not enough: a lifetime needs a peak that stands out of the background. Do not use lifetimes that sit at a bound.
+- What to do: use a fit only when `quality` is "ok", `valid` is True, the lifetime does not sit at a bound, and `headline_lifetime_ns_se_sys` is below a fifth of `headline_lifetime_ns`. An empty error counts as not usable. In a second trial with made-up decays, 50 of 136 fits of background alone passed the first three conditions; none of them passed the fourth (the smallest error was 66 % of the lifetime), and all of 1,575 good fits did (one lifetime, 10,000 or more photons of signal).
+  Look at the decay as well: a lifetime needs a peak that stands out of the background. The error of the lifetime is the better guide; see 398.
+- After 1.4.2: a lifetime at the end of its allowed range has the quality `poor` (entry 276), which was a part of these cases. The rest stays.
+
+#### 397. `lmproc.qc flim-flags`: the 5 % holds for one comparison, and for references of the same day
+
+- What happens: a phasor counts as shifted when it lies outside the 95 % region of its references, so 5 % of the unlabelled values do by chance. An image that is compared in more than one combination of detector and excitation is flagged when one of them is outside: 10 % with two, 14 % with three, 18 % with four (independent comparisons, five references).
+  And when all references come from one other day, the difference between the days is not in their spread. In made-up data in which days differ as much as the images of one day, 8 % of the unlabelled values were outside with three references, 16 % with five and 26 % with ten:
+  more references of the same other day make it worse. Also in all earlier releases that have this step.
+- What the user sees: `flim_flag` and `shift_beyond_baseline_dispersion` in `flim_flags.csv`; the number of combinations is in `n_combinations_tested`, the day in `baseline_date_relation` ("other date(s) only"). Exit code 0.
+- What to do: with more than one combination, take `phasor_p` as evidence only below 0.05 divided by `n_combinations_tested`. Record at least three references on the day of the images, better five; where that is not possible, some on each of several days instead of many on one. The phasors, lifetimes and p values are right as they stand.
+
+#### 398. LmProc: a decay with little signal over its background can have a wrong lifetime of quality `ok`
+
+- What happens: `min_photons` counts the photons of the background, too, so a weak signal on a strong background passes, as a decay without any signal does (396). In made-up decays of one lifetime of 3 ns, fitted with one lifetime, 2,000 photons on 20,000 of background were `ok` in 18 of 30, 4 of these wrong by more than 20 %;
+  on 200,000 of background in 27 of 30, 24 of these wrong by more than 20 %. `valid` was True for 6 of these 24. Without any signal 58 of 60 were `ok`, and 10 of these valid. With 30,000 photons of signal or more, on up to 200,000 of background, every lifetime that was `ok` was within 20 %.
+  Seen with 1.4.1; earlier releases were not tried.
+- What the user sees: `quality` "ok" beside a wrong lifetime in the table of the fits. Its error is large: `headline_lifetime_ns_se_sys` was 100 % of the lifetime or more in 45 of the 58 decays without signal, and empty in the others.
+- What to do: divide `headline_lifetime_ns_se_sys` by `headline_lifetime_ns`, and do not use a lifetime whose error is above 20 % of it, or empty. In these decays that removed all 58 without signal and 27 of the 31 wrong ones, and 9 of 347 right ones, all of weak signals. This is a better guide than `valid`. The lifetimes and their errors are calculated rightly.
+
+#### 399. `lmproc.qc avg-build`: the "95 %" interval of a mean is too narrow for few images
+
+- What happens: the interval comes from drawing the images again at random (bootstrap). With few images that shows too little of the spread. In made-up groups (log-normal, standard deviation of the logarithm 0.5) the interval held the true mean in 72 % of the groups of 3 images, 79 % with 5, 88 % with 10 and 92 % with 20, instead of 95 %.
+  The interval of the ratio of two medians held it in 92 % or more. Also in all earlier releases that have this step.
+- What the user sees: the rows "group mean 95% bootstrap CI low" and "... high", and those of the references, in the table of each averaged document (`n_images` stands beside them).
+- What to do: do not quote this interval for fewer than 20 images. Show the single values with their median and range, which are in the same table, or calculate a t interval of the logarithms. The means and medians are right.
 
 #### 339. LmProc `catalog`: a Leica `.lif` with certain letters in its settings cannot be opened
 
@@ -617,6 +642,14 @@ Also in all earlier releases, without a message.
   `baseline_match`. No message, exit code 0. Images whose own day and laser setting have three references or more are not concerned.
 - What to do: look for such rows, and compare `tau_mean_a_ns` with `tau_mean_b_ns` and the phasor means beside them. Where they differ by more than the references of one group do, do not use the flags of the images that were compared with
   the pooled baseline. Record more references: four or more in each group, and better one group of its own for each day and laser setting. The images, the lifetimes and the other tables are right.
+
+#### 436. Olympus `.vsi`: colour slides compressed with JPEG 2000 with loss come out about 0.7 grey levels too bright
+
+- What happens: Bio-Formats decodes colour tiles of 8 bits that were compressed with JPEG 2000 with loss 0.65 to 0.78 grey levels (of 255) too bright in the mean. Measured on made-up pictures whose original is known; the decoder OpenJPEG gives
+  the right mean (0.00). Colour tiles of 16 bits are 0.7 to 1 of 65,535 too bright. Grey tiles, and compression without loss, are not concerned. Also in all earlier releases.
+- What the user sees: `second_decoder` is `not compared` for such an image, with the reason that the two decoders round differently (after 1.4.2; up to 1.4.2 `.vsi` images had no second decoder).
+- What to do: nothing for pictures and measurements of size: the compression itself changes single pixels by more. Do not compare the mean brightness of such slides with that of slides of another compression, or decoded by other software,
+  when a difference below one grey level matters.
 
 ### vEmProc (volume EM)
 
@@ -872,6 +905,8 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **413.** SEmProc `catalog` and `report`, in all earlier releases: a Zeiss picture that was saved after the high voltage had been switched off got 0 kV, and `scan_rotation_deg` held the stored angle also where the scan rotation was off; a Hitachi microscope without a motor stage got the stage position 0, and a probe current of 0 pA was taken for a value (UPGRADING, entry 289).
 - **414.** SEmProc `report`, in all earlier releases: the methods text did not say that a Hitachi sample was tilted, because the sidecar stores the tilt without a unit (UPGRADING, entry 290).
 - **415.** SEmProc `catalog` and `report`, in all earlier releases: the landing energy of a Zeiss picture with tandem deceleration was not given, only its accelerating voltage (UPGRADING, entry 291).
+- **416.** SEmProc `catalog`, in all earlier releases: a picture was refused as a colour image when the microscope software itself had drawn coloured lines or a logo into its data bar. No wrong value; the picture was missing, with an error (UPGRADING, entry 292).
+- **417.** SEmProc `catalog`, in all earlier releases: a picture file with a part of zeros in the middle, as an unfinished copy leaves it, was `ok` without a word. Now a `WARNING` names most such parts; vEmProc has no such check (UPGRADING, entry 293).
 
 ## Fixed for the version after 1.4.2
 
@@ -1245,7 +1280,7 @@ Also in 1.4.0 and earlier.
 - For a `.vsi` there was no second decoder. Its images had `not compared` in the column `second_decoder` and the status `ok`, and the list of images decoded by Bio-Formats alone did not name them. A fault of Bio-Formats in such a file could not be noticed.
 - Corrected: ImProc reads the tiles of the `.ets` files itself, and every plane must be the same.
 - Up to 1.4.2: compare a few planes with cellSens. What was compared when this was written is in `docs/lmproc/WORKFLOW.md`, section 3.2; no fault of Bio-Formats was found in those files.
-- JPEG 2000 with loss: the two decoders round differently, by one grey value in 0.5 % of the pixels of a public slide. The standard allows it. Such an image is `not compared`, with this reason, when no pixel differs by more than 3 with 8 bits or 8 with 16 bits, and fails otherwise.
+- JPEG 2000 with loss: the two decoders round differently, by one grey value in 0.5 % of the pixels of a public slide. The standard allows it. For colour the difference has one direction (entry 436). Such an image is `not compared`, with this reason, when no pixel differs by more than 3 with 8 bits or 8 with 16 bits, and fails otherwise.
 - Not found: a mistake that both readers make, because there is no public description of the format, and a fault of the JPEG library, which both can share.
 
 #### 364. LmProc `analyse`: `analysis.flim.fit.z_mode: per_z` does nothing
@@ -1344,6 +1379,34 @@ Also in 1.4.0 and earlier.
 - With `flim.fit.fit_window_ns` set, `<base>__flim_fit_ch<k>.csv` can have rows that hold only the stored fit of LAS X. `flim-flags` read them as a part of the decay, and the table said `fit failed`. The image had no lifetime flag.
 - Corrected: these rows are left out.
 - Up to 1.4.2: run `analyse` without `fit_window_ns` for such images.
+
+#### 437. LmProc `analyse`, FLIM: a lifetime whose amplitude has no standard error counted as well determined
+
+Also in 1.4.0 and earlier.
+
+- A fit of two or three lifetimes is valid only when each amplitude is at least twice its standard error. Where the error could not be calculated, the rule passed. That happens when the decay does not fix the amplitudes at all, for example when a lifetime and the tail of the instrument response are alike.
+- What the user sees: a selected fit with an empty `tau_amp_ns_se` in `<base>__flim_fits.csv`, `valid` True and quality `ok`.
+- Corrected: such a fit is not valid, and the reason says that the standard error cannot be calculated.
+- Up to 1.4.2: do not use a fit whose standard errors are empty. In the four public recordings that were tried there was none.
+
+#### 438. LmProc `analyse`, FLIM: a fit could be called `ok` although a refused model fits far better
+
+Also in 1.4.0 and earlier.
+
+- When the best model breaks a validity rule, a simpler one is selected. It can have a χ²_red near 1 and the quality `ok`, and lifetimes that are far off. In made-up decays of 50,000 photons with three lifetimes and a tail in the instrument response, the selected amplitude-weighted lifetime was up to 48 % too long, by 9 to 20 times its standard error. Nothing said so.
+- Corrected: a `WARNING` in `run.log`, the column `selection_reason` and the caption name the better model, by how much its criterion is lower, its lifetimes, and why it was refused. The choice of the model and the quality are the same as before.
+- Up to 1.4.2: in `<base>__flim_fits.csv`, compare the `aic` of the selected fit with those of the fits whose `valid` is False. A difference of 10 or more in favour of the latter is such a case. It was found in one of four public recordings.
+
+#### 439. LmProc: a `.lif` image with a letter beyond Latin-1 in its name had channels without names and colours, and no lifetimes
+
+Also in 1.4.0 and earlier.
+
+- Such a letter is a typographic apostrophe (`H2B’mCherry`) or a Greek letter. Bio-Formats gives other characters for it, so LmProc did not find the image in the file by its name (see Validation status below, and 18 of 623 public `.lif` files there).
+- What was wrong: the detectors, dyes and colours that the file states were not used. Mostly the channels had the role `UNKNOWN` and all PNGs were grey, although the file states red and blue. There was no `<base>__spectral_windows.csv`, no lifetimes of a FLIM image (`analysis_skipped.csv` said so), no search for the same image in another `.lif`, and an image that LAS X calculated was converted as if it were an acquisition. The column `rule` said `lif-xml-mismatch`.
+- When only the letter tells two images of a file apart (`ΔrecA` and `recA`), both had the channels, the pixel comparison or the lifetimes of `recA`, or the conversion of one of them failed.
+- The pixels, the pixel size and the scale bars were right.
+- Corrected: the names in the file are spelled as Bio-Formats spells them before they are compared. A name with a tab or a line break is still not found. The names of the files and the column `name` are still made from what Bio-Formats gives (`H2B  mCherry`), so the folders and the OME-TIFFs keep their names.
+- Up to 1.4.2: give the images names with Latin letters in LAS X, or look up the channels there.
 
 ## Closed in this release
 
@@ -2315,11 +2378,11 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   is written and verified without notice unless another check finds it. Leica `.lif` and Nikon `.nd2` sources are
   decoded a second time, by `liffile` and `nd2` (since 1.4.0 also Imaris `.ims`, by `h5py`, and after 1.4.2
   Zeiss `.czi` and `.lsm` and Olympus `.oib` and `.oif`, by `czifile`, `tifffile` and `oiffile`, and `.oir`, by ImProc's own code); for every other
-  format the pixels rest on Bio-Formats alone. A `.lif` image whose name has a letter beyond Latin-1 (a Greek one, a
-  typographic apostrophe) or a line break is not found by its name, because Bio-Formats gives it other characters: its second decode is
+  format the pixels rest on Bio-Formats alone. A `.lif` image whose name has a line break or a tab is not found by its name, because Bio-Formats gives
+  it other characters; up to 1.4.2 the same held for a letter beyond Latin-1 (a Greek one, a typographic apostrophe; known issue 439). Its second decode is
   `not compared`, its pixel size is compared by the place of the image in the file (since 1.4.1), there is no `<base>__spectral_windows.csv` for it, and its channels have a role and a
   colour only when the file states a dye that LmProc knows. The conversion record, `spectral_missing.csv` and the column `rule` of
-  `channel_table.csv` (`lif-xml-mismatch`) say so. When only such a letter tells it from another image of the file (`ΔrecA` and
+  `channel_table.csv` (`lif-xml-mismatch`) say so. Up to 1.4.2, when only such a letter tells it from another image of the file (`ΔrecA` and
   `recA`), it can be compared with the other one, and its conversion then fails. In 18 of 623 public `.lif` files such a letter, a typographic apostrophe, is in the
   names of 390 images, and Bio-Formats (8.0.0 to 9.0.0) gave each of them wrongly. A new name in LAS X, with Latin letters only, avoids all this.
 - After 1.4.2 the decoder is Bio-Formats 9.0.0, and what is said here of 8.0.0 holds for it. Every plane of
