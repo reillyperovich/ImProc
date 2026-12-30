@@ -883,6 +883,14 @@ given.
 - Corrected: such a file is written beside its place under a name `.<random>.tmp` and takes its own name when it is whole, as the OME-TIFFs and the tables of `catalog` do already.
 - With 1.4.1: after a run that was stopped, run the same steps again before you use the files.
 
+#### 278. LmProc: numbers of `render.scale_bar` that have no meaning were taken, and a key without a value could switch the scale bars off
+
+- With `target_fraction: 0`, or a number below 0, every scale bar was the shortest one that is allowed (8 to 20 pixels). A per cent number (`15` for 15 %) was taken as a fraction and gave the longest bar allowed. The length of each bar and its label agreed in all these cases.
+- `enabled:` or `label:` with nothing behind it left out the bars or their labels. The other keys without a value ended each picture with a `TypeError`.
+- With a `font_path` to a font that has the sign µ but no digits, the label could show boxes in place of the number.
+- Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 177.
+- With 1.4.1: keep the values of the template, or look at the column `scale_bar_um` of `scale_bars.csv`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

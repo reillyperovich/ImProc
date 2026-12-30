@@ -93,6 +93,7 @@ to 64, and from 170.
 - **LmProc `convert` names images that hold exactly the same pixels** although their files are no copies of each other (known issue 275). Tests: `tests/lmproc/test_repeated_planes.py`.
 - **LmProc FLIM: a lifetime at the end of its allowed range is `poor`, and no phasor is made without a pulse frequency** (known issue 276; UPGRADING, entry 176). Tests: `tests/lmproc/test_flim.py`, `test_published_promises.py`.
 - **LmProc `render`, `analyse` and `report` leave no part of a file** when a run is stopped while it writes (known issue 277). Tests: `tests/lmproc/test_written_whole.py`.
+- **LmProc: numbers of `render.scale_bar` that have no meaning are refused, and a key without a value has its default** (known issue 278; UPGRADING, entry 177). Tests: `tests/lmproc/test_config_values.py`.
 
 ## 1.4.1 - 2026-12-27
 

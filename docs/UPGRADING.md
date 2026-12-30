@@ -39,6 +39,7 @@ converted again.
 | 174 | LmProc `convert`, `report` | [Planes that are copies of an earlier plane are named](#174-planes-that-are-copies-of-an-earlier-plane-are-named) | unchanged |  | text in the column `source_check_note` of `conversion_log.csv` |
 | 175 | LmProc `catalog` | [A `.vsi` whose pixel files may not be read is refused](#175-a-vsi-whose-pixel-files-may-not-be-read-is-refused) | 0 → 1 for a link to a folder that cannot be read |  | no image instead of the small preview picture |
 | 176 | LmProc `analyse` (FLIM) | [A lifetime at the end of its range is `poor`; no phasor without a pulse frequency](#176-a-lifetime-at-the-end-of-its-range-is-poor-no-phasor-without-a-pulse-frequency) | unchanged |  | `quality` in `<base>__flim_fits.csv` can change from `ok` to `poor` |
+| 177 | LmProc, all steps | [Impossible numbers of `render.scale_bar` are refused](#177-impossible-numbers-of-renderscale_bar-are-refused) | 2 for a configuration with such a value |  | unchanged for values that are in the range |
 
 ### 58. Python 3.12
 
@@ -278,6 +279,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `poor: ...` and `[POOR FIT]` in the title of the figure. For the phasor, a row in `analysis_skipped.csv` with the reason.
 
 **What to do.** Analyse FLIM images again (`--steps analyse --force`) when you use the column `quality` to choose fits. A range can be widened with `fit.tau_bounds_ns`.
+
+### 177. Impossible numbers of `render.scale_bar` are refused
+
+**What changed.** The check of the configuration, which runs before anything starts, also looks at the numbers of `render.scale_bar`: `target_fraction` and `max_fraction` must be from 0.01 to 1, `thickness_fraction`, `margin_fraction` and `label_height_fraction` from 0 to 1, `min_px`, `min_thickness_px` and `min_label_px` 1 or more, and the others 0 or more. `enabled` and `label` must have a value. Any other key of this section without a value has its default. A font without digits is not used for the label (known issue 278).
+
+**What you see.** One line for each such key, for example `'render.scale_bar.target_fraction' is 15; it must be from 0.01 to 1`, and nothing is run.
+
+**What to do.** Write the fraction (0.15 for 15 %), or leave the key out. A `target_fraction` above `max_fraction` is still allowed and gives the longest bar that is allowed.
 
 # From 1.4.0 to 1.4.1
 
