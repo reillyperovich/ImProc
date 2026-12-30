@@ -866,6 +866,8 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **410.** vEmProc `morpho`, in all earlier releases: the documents said that surface areas are too large for smooth objects. For objects with a radius below about 2 voxels they are too small, by 22 % at 1 voxel; the bias stays, a `WARNING` names such objects now (UPGRADING, entry 285).
 - **411.** SEmProc `report`, in all earlier releases: the methods text of Zeiss pictures gave the line and the frame count although only the one of the noise-reduction mode took effect, and a dwell time of 50 or 100 ns, which SmartSEM stores at every scan speed and which is not the time per pixel, 0.45 to 258 µs in public pictures (UPGRADING, entry 287).
 - **412.** SEmProc `catalog` and `report`, in all earlier releases: `I Probe = 200.0 nA`, which SmartSEM writes when it has no value, was taken for the probe current, in 110 of 312 public headers (UPGRADING, entry 288).
+- **413.** SEmProc `catalog` and `report`, in all earlier releases: a Zeiss picture that was saved after the high voltage had been switched off got 0 kV, and `scan_rotation_deg` held the stored angle also where the scan rotation was off; a Hitachi microscope without a motor stage got the stage position 0, and a probe current of 0 pA was taken for a value (UPGRADING, entry 289).
+- **414.** SEmProc `report`, in all earlier releases: the methods text did not say that a Hitachi sample was tilted, because the sidecar stores the tilt without a unit (UPGRADING, entry 290).
 
 ## Fixed for the version after 1.4.2
 

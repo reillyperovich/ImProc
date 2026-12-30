@@ -63,6 +63,8 @@ The numbers of the entries never change.
 | 286 | vEmProc `mesh`, `truez` | [More digits, and the ratio that is expected](#286-vemproc-mesh-and-truez-more-digits-and-the-ratio-that-is-expected) | | `stl_area_um2`, `stl_volume_um3`, `voxel_volume_um3`; new column `ratio_predicted` | none |
 | 287 | SEmProc `catalog`, `report` | [Averaging and time per pixel of Zeiss pictures](#287-semproc-averaging-and-time-per-pixel-of-zeiss-pictures) | | methods text; new columns `averaging_applied`, `pixel_time_us` | none |
 | 288 | SEmProc `catalog`, `report` | [A probe current of 200 nA is left blank](#288-semproc-a-probe-current-of-200-na-is-left-blank) | | `probe_current_a` | none |
+| 289 | SEmProc `catalog`, `report` | [0 kV and a scan rotation that is off are left blank](#289-semproc-0-kv-and-a-scan-rotation-that-is-off-are-left-blank) | | `accelerating_voltage_kv`, `scan_rotation_deg`, `stage_x_mm`, `stage_y_mm`, `probe_current_a` of such pictures | none |
+| 290 | SEmProc `report` | [A Hitachi stage tilt is named](#290-semproc-a-hitachi-stage-tilt-is-named) | | methods text; new column `stage_tilt_stored` | none |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -436,6 +438,24 @@ measured current, about a thousand times the usual one, and stood in the methods
 `metadata_long.csv`.
 
 **What to do.** Remove "200 nA" from a methods text of an earlier version, unless you measured this current.
+
+### 289. SEmProc: 0 kV and a scan rotation that is off are left blank
+**What changed.** SmartSEM stores the state of the microscope at the moment of saving. A picture that was saved after the high voltage had been switched off got an accelerating voltage of 0 kV, also in
+the range of the methods text ("0–10 kV"). And the angle of the scan rotation stays in the header when the rotation is off: 23 of 312 public headers, with angles up to 359 degrees.
+Hitachi tabletop microscopes without a motor stage write 0 for X and Y of the stage, and one microscope a probe current of 0 pA; both were taken for values.
+
+**What you see.** They are blank, with the reason `beam_off:ap_actualkv` or `not_applicable:dp_scan_rot` in `missing_fields.csv`; so are the Hitachi values, with `placeholder:<key>`. The stored values stay in `metadata_long.csv`.
+
+**What to do.** Look at `scan_rotation_deg` of an earlier run before you use it to compare directions in pictures: it holds only where `dp_scan_rot` is on.
+
+### 290. SEmProc: a Hitachi stage tilt is named
+**What changed.** Hitachi sidecars store the stage tilt without a unit, so `stage_tilt_deg` is blank, and the methods text did not say that a sample was tilted: 71 of 283 public pictures were, by up to 45.
+Lengths along a tilted surface are longer than they measure in such a picture, up to 1.4 times at 45 degrees.
+
+**What you see.** A sentence in the methods text with the stored tilt and the words "without a unit (degrees are likely)", and the number in the new column `stage_tilt_stored`.
+`stage_tilt_deg` stays blank.
+
+**What to do.** Check in earlier results whether a Hitachi sample was tilted (`StagePositionT` in `metadata_long.csv`) before you quote lengths along its surface.
 
 # From 1.4.2 to the version after it
 

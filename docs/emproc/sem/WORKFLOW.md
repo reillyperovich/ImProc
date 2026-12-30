@@ -101,8 +101,8 @@ identical; image-processing keys (ImgEnhance, EdgeEnhance, NoiseRejection, …) 
 source_index, relpath, folder, n_vendor_keys, metadata_parser, metadata_encoding,
 pixel_size_source_key, calibration_check, calibration_rel_diff, pixel_size_header_nm,
 pixel_size_field_width_nm, calibration_decision, status, message, calibration_tolerance,
-pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scale_um, drawn_scale_check, sidecar_file, sidecar_sha256, tilt_correction, tilt_correction_deg`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
-`calibration_basis` since 1.4.1, `source_format` (TIFF, JPEG or BMP) and the last nine since 1.5).
+pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scale_um, drawn_scale_check, sidecar_file, sidecar_sha256, tilt_correction, tilt_correction_deg, averaging_applied, pixel_time_us, stage_tilt_stored`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
+`calibration_basis` since 1.4.1, `source_format` (TIFF, JPEG or BMP) and the last ten since 1.5).
 
 | field | Zeiss key (unit as stored) | Hitachi key (documented unit) |
 |---|---|---|
@@ -112,7 +112,7 @@ pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scal
 | pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster: the pixel size of the stored image is then that value × 1024 / columns (e.g. 5.825 nm on a 512-column frame = 11.65 nm), and `pixel_size_scaling` reads `ap_pixel_size x 1024 / <columns>`. The columns are those of the raster that the header names (`dp_image_store`), not of the frame, so a cropped copy is noticed (since 1.4.1). Since 1.2.0; 1.1.0 used the value as stored, so the cross-check reported `mismatch` on any frame not 1024 wide (`KNOWN_ISSUES.md` 12). Since 1.5 the fourth unnamed value (`_unnamed_03`, metres for 1024 columns) replaces an `ap_image_pixel_size` that is the same with too few digits, and is the size of a header without names (`not_checked`) | `PixelSize` (nm), never scaled |
 | field_width_um / height | `ap_width` / `ap_height` | `FOV` (unit in the value) / not recorded |
 | magnification | `ap_mag` (`X`, `K X`) | `Magnification` |
-| accelerating_voltage_kv | `ap_actualkv` | `AcceleratingVoltage` (`NNN Volt`) |
+| accelerating_voltage_kv | `ap_actualkv`; since 1.5 blank (`beam_off:ap_actualkv`) for 0 kV: the picture was saved after the high voltage had been switched off | `AcceleratingVoltage` (`NNN Volt`) |
 | landing_energy_kv | `ap_landing_energy`, only if `dp_stage_bias_high` (beam deceleration) is On | not recorded (TODO) |
 | working_distance_mm | `ap_wd` | `WorkingDistance` (`NNN um`) |
 | detector / detector_b / mixing | `dp_detector_channel` / `dp_implied_detector` / `dp_mixing` | `SignalName` / `SubSignalName` / not recorded |
@@ -122,9 +122,9 @@ pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scal
 | line / frame averaging, noise_reduction_mode | `ap_line_average_count`, `ap_frame_average_count`, `dp_noise_reduction` | not recorded (TODO: ScanSpeed, TotalFrameNumber) |
 | averaging_applied (since 1.5) | `line N`, `frame N` or `none`, from `dp_noise_reduction` and the count that belongs to it | not recorded |
 | pixel_time_us (since 1.5) | `ap_line_time` / columns of the raster, × N for a frame mode; without a line time `ap_frame_time` / pixels; blank where the two differ by more than 10 % | not recorded |
-| scan_rotation_deg | `ap_scanrotation` | `RasterRotation` (no unit: unit_unknown) |
-| stage_x/y/z_mm | `ap_stage_at_x/y/z` | `StagePositionX/Y/Z` (TODO: nm assumed) |
-| stage_tilt / rotation_deg | `ap_stage_at_t` / `ap_stage_at_r` | `StagePositionT` / `R` (no unit: unit_unknown) |
+| scan_rotation_deg | `ap_scanrotation`; since 1.5 blank (`not_applicable:dp_scan_rot`) for an angle that is stored while the rotation is off | `RasterRotation` (no unit: unit_unknown) |
+| stage_x/y/z_mm | `ap_stage_at_x/y/z` | `StagePositionX/Y/Z` (TODO: nm assumed; X and Y of 0 with the others blank are no position, since 1.5) |
+| stage_tilt / rotation_deg | `ap_stage_at_t` / `ap_stage_at_r` | `StagePositionT` / `R` (no unit: unit_unknown; since 1.5 the number of `StagePositionT` stands in `stage_tilt_stored`) |
 | tilt_correction / tilt_correction_deg (since 1.5) | `dp_tilt_correction` (`On`, `Off`; German `Ein`, `Aus`) / `ap_tilt_angle`, which is filled in when the correction is off, too | not recorded |
 | cryo_stage_fitted / set_c / actual_c | `dp_cryo_stage_fitted`; `ap_cryo_stage_set_t` / `_actual_t` only if fitted | not recorded |
 | user_text / sample_id / operator_text | `sv_user_text` / `sv_sample_id` / `sv_operator` | `Comment` / `SampleName` / `UserName` |
@@ -143,7 +143,7 @@ Rules: a unit is converted only if it is in the tables of `emproc/sem/units.py` 
 arithmetic; micro may be `u`, U+00B5 or U+03BC). Anything else leaves the field blank and adds
 `unit_unknown:<key>`; an unreadable value adds `format_unknown:<key>`; absent or empty keys list
 the field name. `missing_fields.csv` gives every blank field of a micrograph that was read with its reason (`absent`, `empty`,
-`unit_unknown:…`, `format_unknown:…`, `out_of_range`, `placeholder:…`, `raster_unknown:…`, `refused:…`, `not_recorded_by_vendor`, `not_applicable:…`); the
+`unit_unknown:…`, `format_unknown:…`, `out_of_range`, `placeholder:…`, `beam_off:…`, `raster_unknown:…`, `refused:…`, `not_recorded_by_vendor`, `not_applicable:…`); the
 `missing_fields` column leaves out the last two. The fields of a micrograph with the status `failed` are all blank, and `message` gives the reason. **The pixel size is never derived from the
 magnification.** Calibration cross-check: pixel size × columns (rows) against the stored field
 width (height); `calibration_check = mismatch` above the tolerance, `ok` at or below it, `not_checked` when the

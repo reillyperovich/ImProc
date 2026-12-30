@@ -194,6 +194,8 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     tilts = [{"tilt": abs(num(r.get("stage_tilt_deg")) or 0.0), "known": bool(r.get("tilt_correction"))} for r in rows      # the direction does not matter
              if r.get("pixel_size_x_nm") and not tilt_correction_text(r)]
     tilted = [t for t in tilts if t["tilt"] >= 1.0]
+    unitless = [{"tilt": abs(num(r.get("stage_tilt_stored")) or 0.0)} for r in rows if r.get("pixel_size_x_nm")]
+    unitless = [t for t in unitless if t["tilt"] >= 1.0]
     gas = [r for r in rows if in_gas(r)]
     n_converted = sum(r["id"] in done["convert"] for r in rows)
     without_bar = " and ".join(what for step, what in (("render", "the rendered valid region"),
@@ -235,6 +237,9 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
          + (f" The stage was tilted by {num_range(tilted, 'tilt', 'degrees')} for {len(tilted)} micrograph{'s' if len(tilted) != 1 else ''}; one pixel size "
             "is used for X and Y, so that lengths along a surface that was tilted with the stage are up to 1/cos(tilt) times as long as they measure in the image"
             + ("." if all(t["known"] for t in tilted) else ", unless the microscope corrected the tilt.") if tilted else "")
+         + (f" The files state a stage tilt of {num_range(unitless, 'tilt', '').strip()} without a unit (degrees are likely) for {len(unitless)} micrograph{'s' if len(unitless) != 1 else ''}; "
+            "one pixel size is used for X and Y, so that lengths along a surface that was tilted with the stage are longer than they measure in the image, unless the microscope "
+            "corrected the tilt." if unitless else "")
          + (f" {len(corrected)} micrograph{'s were' if len(corrected) != 1 else ' was'} taken with the tilt correction of the microscope"
             + (f" ({num_range(corrected, 'tilt', 'degrees')})" if all(t["tilt"] for t in corrected) else "")
             + "; the pixel size holds in X, and in Y only along a surface that is tilted by this angle." if corrected else ""),

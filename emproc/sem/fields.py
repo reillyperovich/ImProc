@@ -36,7 +36,13 @@ Purpose
       * Zeiss ap_iprobe "200.0 nA" is no probe current (since 1.5): 110 of 312 public headers of 10 instruments hold exactly this number, at 1 to
         20 kV and with every aperture, and instruments of one model have 240 pA with the same voltage and aperture when it is computed. The largest probe
         current that the manual of SmartSEM 6 names is 100 nA. probe_current_a is left blank (placeholder:ap_iprobe).
+      * Zeiss ap_actualkv 0 is the state after the high voltage was switched off, not that of the picture: blank (beam_off:ap_actualkv, since 1.5).
+      * Zeiss ap_scanrotation keeps its angle when the scan rotation is off (dp_scan_rot; 23 of 312 public headers): blank then
+        (not_applicable:dp_scan_rot, since 1.5).
       * Hitachi pixels are square (one PixelSize key): pixel_size_y_nm = pixel_size_x_nm.
+      * Hitachi StagePositionT without a unit is kept in stage_tilt_stored (since 1.5), so that the methods text can name it.
+      * Hitachi StagePositionX and Y of 0 with blank Z, T and R (a tabletop microscope without a motor stage), and a probe current of 0 are
+        no values: blank (placeholder:<key>, since 1.5).
       * Hitachi Vacuum blank = high vacuum; a number = variable pressure, chamber_pressure_pa = it.
       * Hitachi StagePositionX/Y/Z numbers: TODO nm assumed (undocumented); StagePositionT/R,
         RasterRotation have no unit -> unit_unknown (raw value kept in metadata_long.csv).
@@ -125,7 +131,7 @@ EXTRA_FIELDS = [
     "status", "message", "calibration_tolerance", "pixel_size_scaling",
     "calibration_basis", "source_format", "drawn_scale_px", "drawn_scale_um", "drawn_scale_check",
     "sidecar_file", "sidecar_sha256", "tilt_correction", "tilt_correction_deg",
-    "averaging_applied", "pixel_time_us",
+    "averaging_applied", "pixel_time_us", "stage_tilt_stored",
 ]
 MICROGRAPH_COLUMNS = CORE_FIELDS + EXTRA_FIELDS
 
@@ -617,11 +623,27 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
     else:
         out["pixel_size_field_width_nm"] = None
     out["calibration_decision"] = "vendor" if px is not None else "missing"
-    out["averaging_applied"] = out["pixel_time_us"] = None
+    out["averaging_applied"] = out["pixel_time_us"] = out["stage_tilt_stored"] = None
+    if out.get("probe_current_a") == 0:                     # no picture is made without a current: the value was not filled in
+        out["probe_current_a"] = None
+        codes["probe_current_a"] = f"placeholder:{'ap_iprobe' if vendor == 'zeiss' else 'ProbeCurrent'}"
+    if vendor == "hitachi":
+        if codes.get("stage_tilt_deg", "").startswith("unit_unknown"):       # said in the methods text with these words, not taken as degrees
+            number, _unit = split_value(values_by_key["StagePositionT"])
+            out["stage_tilt_stored"] = float(number)
+        if out.get("stage_x_mm") == out.get("stage_y_mm") == 0 and not any((values_by_key.get(f"StagePosition{k}") or "").strip() for k in "ZTR"):
+            for f in ("stage_x_mm", "stage_y_mm"):          # tabletop microscopes without a motor stage write 0 for X and Y and nothing for the rest
+                out[f], codes[f] = None, "placeholder:StagePosition" + f[6].upper()
     if vendor == "zeiss":
         if out.get("probe_current_a") is not None and math.isclose(out["probe_current_a"], NO_PROBE_CURRENT_A, rel_tol=1e-9):
             out["probe_current_a"] = None
             codes["probe_current_a"] = "placeholder:ap_iprobe"
+        if out.get("accelerating_voltage_kv") == 0:
+            out["accelerating_voltage_kv"] = None           # saved after the high voltage was switched off
+            codes["accelerating_voltage_kv"] = "beam_off:ap_actualkv"
+        if out.get("scan_rotation_deg") and _bool(values_by_key.get("dp_scan_rot") or "") is False:
+            out["scan_rotation_deg"] = None                 # SmartSEM keeps the angle when the rotation is switched off
+            codes["scan_rotation_deg"] = "not_applicable:dp_scan_rot"
         out["averaging_applied"], out["pixel_time_us"] = scan_facts(values_by_key, out.get("line_averaging"), out.get("frame_averaging"), raster)
     missing = sorted((f, r) for f, r in codes.items())
     return out, missing

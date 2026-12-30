@@ -472,7 +472,7 @@ def run(cfg) -> int:
             row.update(status="failed", message=msg[:300])
             micro.append(row)
             continue
-        for k in fields.METADATA_FIELDS + ["averaging_applied", "pixel_time_us", "serial_raw", "pixel_size_source_key", "calibration_check", "calibration_rel_diff",
+        for k in fields.METADATA_FIELDS + ["averaging_applied", "pixel_time_us", "stage_tilt_stored", "serial_raw", "pixel_size_source_key", "calibration_check", "calibration_rel_diff",
                                            "pixel_size_header_nm", "pixel_size_field_width_nm", "calibration_decision",
                                            "calibration_tolerance", "pixel_size_scaling", "calibration_basis",
                                            "rows", "cols", "dtype", "pixel_sha256", "n_vendor_keys",

@@ -145,6 +145,38 @@ class TestZeiss(unittest.TestCase):
             else:
                 self.assertAlmostEqual(v["probe_current_a"] / want, 1, places=12)
 
+    def test_values_of_a_state_that_was_not_that_of_the_picture(self):
+        """Known issue 413: 0 kV of a picture that was saved with the beam off, and the angle of a scan rotation that is off."""
+        _p, r = self._read()
+        vals = {e["key"]: e["raw"] for e in r["entries"]}
+        def one(**kw):
+            v, missing = fields.normalise("zeiss", dict(vals, **kw), synth.ROWS, synth.COLS)
+            return v["accelerating_voltage_kv"], v["scan_rotation_deg"], {k: m for k, m in missing if k in ("accelerating_voltage_kv", "scan_rotation_deg")}
+        self.assertEqual(one(ap_actualkv="0.000 kV", ap_scanrotation="0.0 °", dp_scan_rot="Off"), (None, 0.0, {"accelerating_voltage_kv": "beam_off:ap_actualkv"}))
+        for off in ("Off", "Aus"):
+            self.assertEqual(one(ap_scanrotation="100.4 °", dp_scan_rot=off)[1:], (None, {"scan_rotation_deg": "not_applicable:dp_scan_rot"}))
+        for on in ("On", "Ein", "Marche", ""):              # an unknown word: the stored value stays
+            self.assertEqual(one(ap_scanrotation="100.4 °", dp_scan_rot=on)[1:], (100.4, {}))
+
+    def test_hitachi_tilt_without_a_unit_and_values_that_were_not_filled_in(self):
+        """Known issues 413 and 414."""
+        from emproc.sem.steps.report import methods_paragraph
+        def one(**kw):
+            values = {k: v for k, v in synth.HITACHI_KEYS if k not in ("StagePositionX", "StagePositionY", "StagePositionZ", "StagePositionR", "StagePositionT")}
+            return fields.normalise("hitachi", dict(values, **kw), synth.ROWS, synth.COLS)
+        v, missing = one(StagePositionX="38046000", StagePositionY="0", StagePositionZ="10000000", StagePositionR="0", StagePositionT="45")
+        self.assertEqual((v["stage_tilt_deg"], v["stage_tilt_stored"], v["stage_x_mm"], v["stage_y_mm"]), (None, 45.0, 38.046, 0.0))
+        v, missing = one(StagePositionX="0", StagePositionY="0", StagePositionZ="", StagePositionR="", StagePositionT="", ProbeCurrent="0 pA")
+        self.assertEqual((v["stage_x_mm"], v["stage_y_mm"], v["stage_tilt_stored"], v["probe_current_a"]), (None,) * 4)
+        self.assertEqual([dict(missing)[k] for k in ("stage_x_mm", "stage_y_mm", "probe_current_a")],
+                         ["placeholder:StagePositionX", "placeholder:StagePositionY", "placeholder:ProbeCurrent"])
+        row = dict({c: "" for c in fields.MICROGRAPH_COLUMNS}, id="a", vendor="hitachi", rows="960", cols="1280", pixel_size_x_nm="4.5", stage_tilt_stored="-45")
+        done = {s: set() for s in ("convert", "render", "analyse")}
+        text = methods_paragraph([row, dict(row, stage_tilt_stored="8"), dict(row, stage_tilt_stored="0")], done)
+        self.assertIn("The files state a stage tilt of 8\u201345 without a unit (degrees are likely) for 2 micrographs", text)
+        self.assertNotIn("stage tilt", methods_paragraph([dict(row, stage_tilt_stored="0")], done))
+        self.assertNotIn("stage tilt", methods_paragraph([{k: x for k, x in row.items() if k != "stage_tilt_stored"}], done))
+
     def test_the_methods_text_names_only_the_averaging_that_took_effect(self):
         from emproc.sem.steps.report import scan_text
         row = dict(vendor="zeiss", dwell_time_ns="100", line_averaging="7", frame_averaging="27", noise_reduction_mode="Line Int. Done",
