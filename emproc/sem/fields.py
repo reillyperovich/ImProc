@@ -604,6 +604,9 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
         diffs.append(abs(px * cols / 1000.0 - width) / width)
     if px is not None and height and rows:
         diffs.append(abs(px * rows / 1000.0 - height) / height)
+    if diffs and not width and raster_cols and cols and abs(cols / raster_cols - 1) > tolerance:
+        diffs.append(abs(cols / raster_cols - 1))            # a stored height says nothing about columns that were cut off or squeezed
+        basis += f"; the header names {raster_cols} columns and the image has {cols}"
     out["calibration_tolerance"] = tolerance
     if nameless:
         out["calibration_rel_diff"], out["calibration_check"] = None, "not_checked"

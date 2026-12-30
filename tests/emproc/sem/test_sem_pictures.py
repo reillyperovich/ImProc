@@ -132,6 +132,30 @@ class Pictures(PictureCase):
                 self.assertEqual(text.count("TIFF(s) marked as turned or mirrored"), said, text)
                 np.testing.assert_array_equal(self.converted("m.tif"), FRAME)
 
+    def test_every_picture_that_is_left_out_or_damaged_is_named_on_the_screen(self):
+        """Known issue 467."""
+        self.put("good.tif")
+        for name in ("lost1.bmp", "lost2.jpg"):                                   # the text file was lost
+            self.put(name).with_suffix(".txt").unlink()
+        synth.write_zeiss(self.src / "a.tif")
+        os.replace(self.src / "a.tif", self.src / "smartsem.jpg")
+        (self.src / "cut.tif").write_bytes(b"II*\0\x08\0")
+        with tifffile.TiffWriter(self.src / "stack.tif") as tif:
+            for _ in range(2):
+                tif.write(FRAME, metadata=None, extratags=[(34118, 2, None, "AP_WD\r\nWD = 5.000 mm\r\n", True)])
+        code, text = self.steps()
+        self.assertEqual(code, 0, text)
+        self.assertRegex(text, r"2 JPEG or BMP file\(s\) are not named by a Hitachi sidecar, so they are not read .*lost1\.bmp.*lost2\.jpg")
+        self.assertRegex(text, r"WARNING: 1 TIFF\(s\) left out, because their name does not end in \.tif or \.tiff .*smartsem\.jpg")
+        self.assertRegex(text, r"WARNING: 1 TIFF\(s\) left out, because they could not be opened .*cut\.tif")
+        self.assertRegex(text, r"WARNING: 1 SmartSEM TIFF\(s\) left out, because they hold more than one image .*stack\.tif")
+        self.assertEqual(sum("left out (no OME-TIFF, no picture)" in m for m in self.errors()), 1, self.errors())
+        frame = np.maximum(FRAME, 1)                                               # a hole of 64 KiB in a picture
+        data = bytearray(self.put("good.tif", frame).read_bytes())
+        data[40 * 4096:56 * 4096] = bytes(16 * 4096)
+        (self.src / "good.tif").write_bytes(data)
+        self.assertRegex(self.steps()[1], r"WARNING: 1 picture\(s\) with a hole of zeros, probably damaged .*good\.tif")
+
     def test_one_coloured_pixel_refuses_the_image(self):
         rgb = np.stack([FRAME] * 3, axis=-1)
         rgb[5, 7] = (255, 0, 0)

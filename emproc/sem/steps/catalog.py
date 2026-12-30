@@ -192,7 +192,7 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
                 f["kind"], f["vendor"] = "zeiss_tiff", "zeiss"
             else:
                 f["kind"] = "tiff_other"
-        elif _starts_as_tiff(f["file"]) and (ext == "" or ext.startswith(".tif") or ext not in PICTURE_EXT and zeiss.has_cz_sem(f["file"])):
+        elif _starts_as_tiff(f["file"]) and (ext == "" or ext.startswith(".tif") or zeiss.has_cz_sem(f["file"])):
             f["note"] = "a TIFF by its first bytes, not read: its name does not end in .tif or .tiff"
             errors.add(f["file"], "left out (no OME-TIFF, no picture): the file is a TIFF by its first bytes, but its name does not end in .tif or "
                                   ".tiff. Read a copy with that ending", "warning")
@@ -671,6 +671,11 @@ def run(cfg) -> int:
         print("catalog: " + line)
     for start, what in (("taken with the tilt correction", "image(s) taken with tilt correction, so that X and Y do not have the same scale for every surface"),
                         ("copies of this image have text files", "image(s) with equal copies whose text files say different things, for example another sample"),
+                        ("a copy that was stopped or a bad part of a disk leaves such a hole", "picture(s) with a hole of zeros, probably damaged"),
+                        ("TIFF could not be opened", "TIFF(s) left out, because they could not be opened"),
+                        ("not a single micrograph, so it is skipped", "SmartSEM TIFF(s) left out, because they hold more than one image"),
+                        ("present but not readable", "SmartSEM TIFF(s) left out, because their header could not be read"),
+                        ("but its name does not end in .tif", "TIFF(s) left out, because their name does not end in .tif or .tiff"),
                         ("marked as turned or mirrored", "TIFF(s) marked as turned or mirrored: a viewer shows them in another position than the converted files"),
                         ("read with the sidecar", "image(s) read with a sidecar of another name that names them"),
                         ("files hold these pixels", "image(s) whose pixels another file holds with another pixel size")):
@@ -685,6 +690,10 @@ def run(cfg) -> int:
     nameless = [{"file": r["file"]} for r in errors.rows if r["message"] == NOT_UTF8]
     if nameless:
         print(f"catalog: WARNING: {len(nameless)} file(s) not read, because the name is not UTF-8 text: {fields.names_text(nameless)}")
+    alone = [f for f in files if f["kind"] == "other" and not f.get("note") and Path(f["file"]).suffix.lower() in PICTURE_EXT]
+    if alone:                                         # a Hitachi picture whose text file was lost, or any other picture
+        print(f"catalog: {len(alone)} JPEG or BMP file(s) are not named by a Hitachi sidecar, so they are not read (kind other in catalog/files.csv): "
+              f"{fields.names_text(alone, 3)}")
     other = [f for f in files if f["kind"] == "tiff_other" and not f.get("note")]
     if other:
         print(f"catalog: {len(other)} TIFF file(s) are neither Zeiss SmartSEM files nor named by a Hitachi sidecar, so they are not "
