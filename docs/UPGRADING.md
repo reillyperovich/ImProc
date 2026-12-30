@@ -43,6 +43,7 @@ converted again.
 | 178 | LmProc `render` | [A long label of `render.label_display_range` is not cut](#178-a-long-label-of-renderlabel_display_range-is-not-cut) | unchanged |  | pictures with such a label differ in the line at the top |
 | 179 | LmProc `render` | [A black picture of pixels that are not 0 is named](#179-a-black-picture-of-pixels-that-are-not-0-is-named) | unchanged |  | pictures unchanged; a new column in `display_ranges.csv` when there is such a channel |
 | 180 | LmProc `convert`, `render`, `analyse`, `report` | [An image that could not be compared with its source is named](#180-an-image-that-could-not-be-compared-with-its-source-is-named) | unchanged |  | unchanged |
+| 181 | LmProc QC | [Treatments, organisms and sessions that are numbers stay as they are written](#181-treatments-organisms-and-sessions-that-are-numbers-stay-as-they-are-written) | unchanged | names made of such a label keep its leading zeros | other groups when two labels differ only in leading zeros |
 
 ### 58. Python 3.12
 
@@ -308,6 +309,12 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What changed.** Two new lines in `run.log`: `WARNING: the source file of N image(s) cannot be read now, ...` and `WARNING: the source file of N image(s) is another file now, and an incomplete one`, each with the names. `convert` has one line for each such image that it takes as done (known issue 280). A source file that is not there at all is no reason for a line, as before: an archive can be put away after its conversion.
 
 **What to do.** Make the file readable, or copy it again, and run the same steps once more.
+
+### 181. Treatments, organisms and sessions that are numbers stay as they are written
+
+**What changed.** The columns `treatment`, `organism`, `session_folder`, `session` and `image_name` of every quality-control table are read as text (known issue 284). When all treatments of a study were numbers, `01` and `1` were one group.
+
+**What to do.** Only when your labels are numbers alone: run the steps again from `intensity-flags` on. Numbers in `averages.organism_names`, `summary.organism_short_names` and `summary.highlight_treatments` of the configuration still fit; write a label with a leading zero in quotes there (`'01'`).
 
 # From 1.4.0 to 1.4.1
 

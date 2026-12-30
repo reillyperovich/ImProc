@@ -250,6 +250,20 @@ class TestReferencesAndCounts(Base):
         log = pd.read_csv(os.path.join(self.qc, "averages", "avg_build_log.csv"))
         self.assertEqual(log[log.label == "construct-A"].n_images.sum(), 2)
 
+    def test_treatments_that_are_numbers_stay_apart(self):
+        """Known issue 284: when every treatment was a number, 01 and 1 were read as one treatment, and their images were counted and averaged together."""
+        t = pd.read_csv(os.path.join(self.qc, schema.T04), dtype=str)
+        t["treatment"] = t.item_id.map({"IT-04": "01", "IT-05": "1"}).fillna("0")
+        t["organism"] = "007"
+        t.to_csv(os.path.join(self.qc, schema.T04), index=False)
+        self.steps("intensity-flags", "intensity-report", "consolidate", "avg-thumbnails", "avg-build", "avg-summary")
+        for name in ("treatment_flags_summary_by_date.csv", "treatment_flag_summary_by_group.csv", "treatment_flag_summary_by_treatment.csv"):
+            t = pd.read_csv(os.path.join(self.qc, name), dtype=str)
+            t = t[t.treatment != "0"]
+            self.assertEqual((sorted(t.treatment), set(t.organism), set(t.n_images)), (["01", "1"], {"007"}, {"1"}), name)
+        log = pd.read_csv(os.path.join(self.qc, "averages", "avg_build_log.csv"), dtype=str)
+        self.assertEqual(log[log.label.isin(["01", "1"])].groupby("label").n_images.first().to_dict(), {"01": "1", "1": "1"})
+
     def test_an_image_without_a_session_is_named_by_avg_build(self):
         self.steps("intensity-flags", "intensity-report", "consolidate", "avg-thumbnails")
         self.cell("treatment_flags.csv", "IT-04", "session_folder", np.nan)

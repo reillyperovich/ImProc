@@ -924,6 +924,12 @@ given.
 - Corrected: a `WARNING` names the former folders: the one beside the OME-TIFF as long as an analysis lies there, any other one in the first run after the change.
 - With 1.4.1: move the former folders away when you change `analysis.output_root`.
 
+#### 284. LmProc QC: treatments, organisms or sessions that are numbers lost their leading zeros, so that `01` and `1` became one group
+
+- When every treatment in `04_control_assignment.csv` was a number, the steps of `python -m lmproc.qc` read the column as numbers. The treatments `01` and `1` were counted, averaged and drawn as one, and `007` was written as `7`, without a message. The same held for `organism` and `session_folder`. A column with one name that is not a number was read as text and is not concerned.
+- Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 181.
+- With 1.4.1: use names with a letter, for example `t01` and `t1`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

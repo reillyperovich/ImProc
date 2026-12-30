@@ -881,7 +881,7 @@ def configure(cfg: dict) -> None:
     global SEED, ORG_NAME, FAM_NAME, CHI2_OK, REP_RATE_MHZ, MINOR_PULSE, VISUAL_NOTE, FLIM_PAGE_NOTE, FOOTER_NOTE
     a = cfg["averages"]
     SEED = None if a["seed"] is None else int(a["seed"])
-    ORG_NAME = dict(a["organism_names"]); FAM_NAME = dict(a["family_names"]); CHI2_OK = tuple(cfg["flim"]["chi2_ok"]); REP_RATE_MHZ, MINOR_PULSE = float(cfg["flim"]["rep_rate_mhz"]), float(cfg["flim"]["minor_pulse_fraction"])
+    ORG_NAME = {str(k): v for k, v in a["organism_names"].items()}; FAM_NAME = dict(a["family_names"]); CHI2_OK = tuple(cfg["flim"]["chi2_ok"]); REP_RATE_MHZ, MINOR_PULSE = float(cfg["flim"]["rep_rate_mhz"]), float(cfg["flim"]["minor_pulse_fraction"])
     VISUAL_NOTE = a["visual_score_note"]; FLIM_PAGE_NOTE = a["flim_page_note"] or ""; FOOTER_NOTE = a["footer_note"] or ""
 
 
