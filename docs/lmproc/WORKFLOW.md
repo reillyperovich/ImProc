@@ -260,7 +260,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    share an output folder. A file directly in a source folder (no session folder) is its
    own session, named after the file's stem (`name_session_rule` `own-file`); two such files share an output folder
    only if their stems give the same description. If an image's own session folder is dated with a different date,
-   the description comes from the one session folder whose name carries the acquisition date. Rows without
+   the description comes from the one session folder whose name carries the acquisition date
+   (`name_session_rule` `folder-named-for-date`; since 1.4.2 a `WARNING` names such images and both folders). Rows without
    `organism_confirmed` carry `status = TODO: organism not confirmed by owner` in `sessions.csv`,
    `sessions_status.csv`, `worked_up_images.csv` (`naming_status`) and `run.log`. Confirmed rows are kept on every
    re-run, also when their folder is absent from the current catalogue (`in_current_catalogue = False`).

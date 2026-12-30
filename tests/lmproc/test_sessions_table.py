@@ -65,6 +65,20 @@ class TestSessionsTable(unittest.TestCase):
         t.to_csv(self.path, index=False, **how)
         return t
 
+    def test_images_named_after_the_folder_of_another_day_are_told(self):
+        """KNOWN_ISSUES 473: the later day of a time course gets the name of the one folder that is named for this day, as before, and a WARNING names both."""
+        def row(session, name, day):
+            return series_row(path=f"R/{session}/{name}.lsm", rel=f"{session}/{name}.lsm", session=session, stem=name, ext=".lsm", acquisition_date=f"{day}T20:00:00")
+        rows = [row("2021_11_18_growth", "day0", "2021-11-18"), row("2021_11_18_growth", "day2", "2021-11-20"), row("2021_11_18_growth", "day2b", "2021-11-20"),
+                row("2021_11_20_treatment", "x", "2021-11-20"), row("2021_11_18_growth", "day9", "2021-11-27"), row("maps", "m", "2021-11-20")]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            s = cat.assign_dates_and_names(pd.DataFrame(rows), self.cfg, all_sessions=sorted({r["session"] for r in rows}))
+        told = [line for line in out.getvalue().splitlines() if "filed under the name of another folder" in line]
+        self.assertEqual(s.out_folder.tolist(), ["2021_11_18_Xx_growth", "2021_11_20_Xx_treatment", "2021_11_20_Xx_treatment", "2021_11_20_Xx_treatment", "2021_11_27_Xx_growth", "2021_11_20_Xx_maps"])
+        self.assertEqual(len(told), 1, out.getvalue())                      # nothing for an image in its own folder, without a folder for its day, or in a folder without a date
+        for text in ("WARNING: 2 image(s) in the folder '2021_11_18_growth' were recorded on 2021-11-20", "'2021_11_20_treatment'", ": 2021_11_18_growth/day2.lsm, 2021_11_18_growth/day2b.lsm."):
+            self.assertIn(text, told[0])
+
     def test_the_confirmed_row_is_used(self):
         for date, how in (("2021-11-18", {}), ("11/18/2021", {}), ("18.11.2021", {"sep": ";"}), ("11/18/2021", {"sep": "\t"}),
                           ("2021/11/18", {"encoding": "utf-8-sig"})):

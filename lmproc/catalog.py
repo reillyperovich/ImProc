@@ -2209,6 +2209,15 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     named = s.action.isin(["convert", "hold:" + NODATE]).tolist()
     ns = [name_session(r, r.acq_local_date) if k else ("", "") for k, (_, r) in zip(named, s.iterrows())]
     s["name_session"], s["name_session_rule"] = [a for a, _ in ns], [b for _, b in ns]
+    # Rule b) is right for images that lie in the wrong folder, and wrong for the later days of a time course, for work after midnight and for dates
+    # with the month first: these images get the name of another experiment. The names do not tell the cases apart, so each one is named (known issue 473).
+    elsewhere = s[s["name_session_rule"].str.startswith("folder-named-for-date")]
+    for (own, other, day), g in elsewhere.groupby(["session", "name_session", elsewhere["acq_local_date"].astype(str)]):
+        files = list(dict.fromkeys(g["rel"].astype(str)))
+        log(f"WARNING: {len(g)} image(s) in the folder '{own}' were recorded on {day} and are filed under the name of another folder, '{other}', because it is the only one named for this day: "
+            + ", ".join(files[:5]) + (f" and {len(files) - 5} more file(s)" if len(files) > 5 else "") + f". When they belong to '{own}' (a later day of a time course, work after "
+            "midnight, a date with the month first), take the date out of the name of that folder and run all steps again. All of them have 'folder-named-for-date' in the column "
+            "name_session_rule of catalog_series.csv")
     prop, carried = [], None
     cols = ["session", "date", "organism_proposed", "organism_evidence", "description_proposed", "n_series"]
     conf_cols = ["organism_confirmed", "description_confirmed"]
