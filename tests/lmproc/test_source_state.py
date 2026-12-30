@@ -819,6 +819,9 @@ class TestSourceChangedBetweenSteps(SourceCase):
             found = [x for x in said if x.startswith("WARNING")]
             self.assertEqual(len(found), 2, said)
             self.assertRegex(found[0], r"a source file is there but cannot be read: .*1 image\(s\).*: \S+/a_01$")
+            for its, n in (({"a_01"}, 0), ({"b_01", "b_02"}, 1)):              # `convert` has named the first; it never saw the second, which --match left out
+                sc.replaced_sources(rows, wd, (said_now := []).append, read={}, said={(str(r["out_folder"]), str(r["out_base"])) for r in rows if r["out_base"] in its})
+                self.assertEqual(sum("cannot be read" in x for x in said_now), n, said_now)
             self.assertRegex(found[1], r"the source file of 2 image\(s\) is another file now, and an incomplete one.*: \S+/b_01, \S+/b_02$")
             os.unlink(self.src("a.czi"))                                      # not there: an archive that was put away, as before
             sc.replaced_sources(rows, wd, (said := []).append)

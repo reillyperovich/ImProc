@@ -1091,7 +1091,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .source_change import mark, replaced_sources
         groups_ = (cfg.get("render") or {}).get("display_groups")
         replaced = replaced_sources((series[series.action == "convert"] if groups_ or "report" in steps else todo).to_dict("records"), wd, log,
-                                    usable if "convert" in steps else None, **({"read": hcache, "refused": refused} if "convert" in steps else {}))
+                                    usable if "convert" in steps else None, **({"read": hcache, "refused": refused,
+                                       "said": {(str(f), str(b)) for f, b in zip(todo.out_folder, todo.out_base)}} if "convert" in steps else {}))
         if replaced:
             names = [f"{f}/{b}" for f, b in replaced]
             log(f"WARNING: the source file of {len(names)} image(s) is not the file that was converted: it was changed or replaced since. "

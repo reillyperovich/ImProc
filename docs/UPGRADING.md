@@ -53,6 +53,7 @@ converted again.
 | 231 | LmProc `catalog`, `convert` | [A divided .czi with two spaces before the number is refused](#231-a-divided-czi-with-two-spaces-before-the-number-is-refused) | 0 → 1 for such a file |  | such a file has no output; an earlier one is named and stays |
 | 232 | LmProc `verify` | [The table names the blocks that an .ims does not hold](#232-the-table-names-the-blocks-that-an-ims-does-not-hold) | unchanged |  | one more row in `<name>.verify.csv` for such a file |
 | 233 | LmProc `catalog` | [Copies with the same pixel files and another pixel size are named](#233-copies-with-the-same-pixel-files-and-another-pixel-size-are-named) | unchanged |  | a new `WARNING`, and its text in `reason` |
+| 234 | LmProc `render` | [The display range of signed colour pictures](#234-the-display-range-of-signed-colour-pictures) | unchanged |  | such a picture is twice as bright |
 
 ### 58. Python 3.12
 
@@ -382,6 +383,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `WARNING <file> series N is not converted: same pixels, but another pixel size than <other file> series N, which is converted: X 1.988 um here, 0.994 um there`. `catalog` takes a little longer when there are such copies.
 
 **What to do.** Find out which size is right. When it is that of the file that was not converted, add the other one to `exclude_files` and run `--steps catalog,convert`, then the other steps.
+
+### 234. The display range of signed colour pictures
+
+**What changed.** The display range of a colour image with signed samples ends at 32,767 (`int16`) or 127 (`int8`), not at 65,535 or 255 (known issue 333).
+
+**What you see.** `hi` in `display_ranges.csv` is 32767 or 127, and the picture is twice as bright. All other pictures are as before.
+
+**What to do.** Run `--steps render --force` when you have colour images with signed samples.
 
 # From 1.4.1 to 1.4.2
 

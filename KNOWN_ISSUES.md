@@ -1044,6 +1044,12 @@ given.
 - Shown with two copies of a public Olympus image, one with twice the pixel size.
 - Up to 1.4.2: compare the sizes yourself for the rows with the relation `same-pixels-different-header` in `duplicates.csv`.
 
+#### 333. LmProc `render`: a bright colour picture with signed 16-bit samples was drawn at half its brightness
+
+- A colour image with samples of the kind `int16`, a highest value from 16,384 to 32,767 and no stated number of bits got the display range 0 to 65,535. A signed sample ends at 32,767, so the picture had half of its brightness. The table gave the range, and the values in the OME-TIFF are right.
+- Corrected: the range ends at the highest value that the kind of sample can hold. For `int8` it is 0 to 127 (was 0 to 255).
+- Up to 1.4.2: draw the picture from the OME-TIFF. No public file with such samples is known.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
@@ -1054,7 +1060,7 @@ because of them. Images can be concerned by 267 (an archive of 1.2.0 or earlier 
   one image, and by default 12 images are worked on at a time. When the memory was used up, the system could end the step without a message (exit code 137 on Linux). Nothing wrong was written: the tables of such a run were missing. The step
   reads one plane at a time now and took 0.23 to 0.30 GB for the same images. All numbers are the same (entry 160).
 - **260.** LmProc, in 1.3.1 to 1.4.1: when a source file was in its place and could not be read (rights, a network drive, a program that locks it), the images that an earlier run had made of it counted as done, and no message
-  said that nothing had been compared. A `WARNING` names the file, the error and the images now (entry 161).
+  said that nothing had been compared. A `WARNING` names the file, the error and the images now (entry 161). After 1.4.2 this also holds for images that `--match` left out of `convert` when `report` runs with it.
 - **261.** LmProc `catalog`, in all earlier releases: when `content_hashes.csv` in the work folder could not be written, because it was write-protected or open in another program, files of the same size were not compared, so a copy was
   converted beside its original. The line in `run.log` said "cannot hash" and named the source file, not the table. The files are compared all the same now, and a `WARNING` names the table (entry 162). Still open: a table that is closed for reading, too, stops a run over a finished output folder, as before,
   because the table is compared with the run manifest first.

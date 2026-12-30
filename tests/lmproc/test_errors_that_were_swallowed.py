@@ -115,7 +115,7 @@ class TestSourceThatCannotBeRead(ss.SourceCase):
             alone, after = [], []
             rows = self.rows(root)
             self.assertEqual(sc.replaced_sources(rows, tempfile.mkdtemp(), alone.append), {})                  # `render` alone
-            self.assertEqual(sc.replaced_sources(rows, tempfile.mkdtemp(), after.append, True, {}, []), {})      # after `convert`, which said it
+            self.assertEqual(sc.replaced_sources(rows, tempfile.mkdtemp(), after.append, True, {}, [], {(str(r["out_folder"]), str(r["out_base"])) for r in rows}), {})    # after `convert`, which said it
         self.assertEqual([sum("cannot be read" in x for x in logs) for logs in (alone, after)], [1, 0])
 
     def test_a_source_that_is_away_is_not_named(self):
