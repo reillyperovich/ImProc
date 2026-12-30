@@ -707,6 +707,17 @@ class TestStandardErrors(unittest.TestCase):
         self.assertLess(max(errors) / min(errors), 1.02)                       # 0.0022 to 0.0045 before
         self.assertTrue(0.3 < np.mean(errors) / spread < 4, (np.mean(errors), spread))
 
+    def test_a_long_lifetime_with_few_photons_is_not_fitted_to_the_noise(self):
+        """Known issue 531: the fit started at the largest step of two neighbouring bins, which is noise in such a decay, and ended there: 0.01 to 0.6 ns, or 50 ns."""
+        t = (np.arange(128) + 0.5) * 12.5 / 128
+        for seed, tau, t0, i in ((1, 20, 1.0, 0), (1, 20, 2.0, 3), (2, 12, 0.2, 2), (3, 12, 4.0, 1), (3, 20, 0.2, 1)):
+            with self.subTest(tau=tau, t0=t0):
+                mu = F.DecayModel(t, 12.5 / 128, 12.5, 1).mu(np.array([1.5e4 / tau, tau, t0, 0.12, 1.0]))
+                y = np.random.default_rng([seed, tau, int(t0 * 10), i]).poisson(mu).astype(float)
+                r = F.fit_decay(y, t * 1e-9, 12.5e-9 / 128, 12.5e-9, 1, fc())
+                self.assertLess(r["nll"], F._nll(y, mu) + 0.01)                 # not worse than the true curve; 173 to 610 worse before
+                self.assertAlmostEqual(r["t0_ns"], t0, delta=0.2)
+
 
 class TestStoredDecays(unittest.TestCase):
     """The .lif is a stand-in that holds one photon-counting channel and the decay histograms that LAS X stores in the XML."""

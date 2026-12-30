@@ -1540,6 +1540,7 @@ Also in 1.4.0 and earlier.
 - 6 of 54 images of public `.nd2` files have such a value. In the others, mostly from cameras, the times are right.
 - Corrected: the time is the one that the file records in the setting of the channel. The record names each change under `enriched`. `convert` names the images of an earlier version, and `lmproc verify` fails for them.
 - When the setting states no time, the value of Bio-Formats stays; it is left out when it differs between the channels of one scan.
+- The text of a camera can be rounded (24 ms for 24.3 ms). The exact number of the file is taken then, and an earlier value that is one of the two is right.
 - Pixels, pixel sizes and pictures are not concerned. A comparison of channels by `emission_profile` can be: it looks at the exposure times.
 - Up to 1.4.2: read the exposure times in the program of the vendor.
 
@@ -1623,7 +1624,7 @@ Also in 1.4.0 and earlier. Found in changed copies of public files; no public fi
 Also in 1.4.0 and earlier.
 
 - `missing_pixel_data.csv` lists the `.vsi` and `.oif` files whose folder of pixels is missing, and names a converted copy in the column `converted_copy`. Any converted file of the same name was taken, in any folder. cellSens names files `Image_01.vsi` in every session, so a lost recording could have the copy of another day beside it. No line of `run.log` named the file. The same holds for the files that cannot be read, in `catalog_files.csv` and in the table of `report`.
-- Corrected: a copy is the canonical copy of the file, the file at the same place of the same session folder, or a file of the same name with the same content (for a file that broke off: with the same beginning, at least 64 KiB). A `WARNING` names the files without pixels of which there is no copy.
+- Corrected: a copy is the canonical copy of the file, or a file at the same place of the same session folder or of the same name, but only with the same content (for a file that broke off: with the same beginning, at least 64 KiB). A `WARNING` names the files without pixels of which there is no copy.
 - **What to do:** run `catalog` and `report` again, and look at `missing_pixel_data.csv` before you delete an original or a backup.
 
 #### 475. LmProc `analyse`: the excitation of a `.czi` was that of the dye, not of the light
@@ -1744,6 +1745,20 @@ Also in 1.4.0 and earlier. No flag of an image that could be compared changes.
 When `meta/<base>.proj.npz` was deleted, `render` ended with an error for this image and moved its good PNGs to `png/_superseded/`. `convert` took the image as done and did not make the file again, and `qa_full_run` said that `render` computes it. Now `convert` makes the image again when the file is not there, `render` says that `convert` has to be run, and `qa_full_run` says the same. `analyse` computes the projection from the OME-TIFF, as before.
 
 Up to 1.4.2: run `convert` for this image with `--match-base` and `--force`, then `render`.
+
+#### 531. LmProc: the fit of a lifetime as long as the laser period could end at noise
+
+The search for the time of the laser pulse started at the largest difference of two neighbouring bins. In a decay whose lifetime is about as long as the laser period, with some 15,000 photons, that is often noise far from the pulse, and the fit could end there: 11 of 96 made-up decays of 12 and 20 ns at 80 MHz gave a wrong lifetime (0.01 to 3 ns, or 50 ns). Almost all of them are called `poor` in the column `quality`. The fit now also starts where the mean of half a nanosecond rises most, and takes that result only when its curve fits clearly better: 0 of the same 96 are wrong.
+
+Up to 1.4.2: do not use a fit called `poor`; add up more pixels or set the laser to a lower rate for such lifetimes.
+
+#### 568. LmProc `analyse`: a setting that was changed from or to `null` was not named
+
+Also in 1.4.1 and earlier.
+
+`analyse` keeps the figures and tables that were made with other settings and names these settings in a `WARNING` (known issue 122). When the old or the new value was `null` (`analysis.flim.fit.fit_window_ns`, `tail_end_ns`, `render.scale_bar.font_path`), there was no `WARNING`: after a fit window was taken out again, the table kept the lifetimes of the window. Now it is named like every other one.
+
+Up to 1.4.2: run `--steps analyse --force` after such a change.
 
 ## Closed in this release
 

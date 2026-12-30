@@ -563,9 +563,10 @@ def begins_like(path: str, other: str, least: int = 1 << 16) -> bool:
 
 
 def converted_copies(files: pd.DataFrame, converted: set) -> list:
-    """For each file: the file that is converted in its place, or "" (column converted_copy). It is the canonical copy of the file, the file at the same place
-    of the same session folder, or one of the same name with the same bytes. The same name alone proves nothing: every session of cellSens has
-    an Image_01.vsi, and up to 1.4.2 a lost recording was told as safe because of it (known issue 474)."""
+    """For each file: the file that is converted in its place, or "" (column converted_copy). For a duplicate it is the canonical copy. For a file without
+    pixels, or one that cannot be read, it is the file at the same place of the same session folder, or one of the same name, but only when it has the
+    same bytes or begins with them. Name and place alone prove nothing: every session of cellSens has an Image_01.vsi, and two microscopes can have
+    session folders of one name (known issue 474)."""
     by_name, by_place = defaultdict(list), {}
 
     def place(r):
@@ -579,6 +580,8 @@ def converted_copies(files: pd.DataFrame, converted: set) -> list:
         copy = ""
         if r.file_class in ("header_only", "unreadable", "duplicate"):
             copy = r.canonical_copy if r.canonical_copy in converted else by_place.get(place(r), "") if place(r) else ""
+            if copy and r.file_class != "duplicate" and not begins_like(r.path, copy):
+                copy = ""
             copy = copy or next((p for p in by_name[r.name.lower()] if p != r.path and begins_like(r.path, p)), "")
         out.append(copy)
     return out

@@ -587,12 +587,16 @@ class Nd2(unittest.TestCase):
 
     def test_what_the_file_records(self):
         scan = "{Scan Speed}: 0.5\r\n"
-        self.assertEqual(self.recorded([0, 0, 0], (scan, 5795.5)), [(0, 5.7955)] * 3)
-        self.assertEqual(self.recorded([0, 0], (scan, -1.0)), [(0, None)] * 2)
+        self.assertEqual(self.recorded([0, 0, 0], (scan, 5795.5)), [(0, 5.7955, None)] * 3)
+        self.assertEqual(self.recorded([0, 0], (scan, -1.0)), [(0, None, None)] * 2)
         # a camera: the ExposureTime of the first setting was that of the last channel in a public file
         self.assertEqual(self.recorded([0, 1, 2], (self.CAMERA.format("200 ms"), 40.0), (self.CAMERA.format("1.5 s"), 1500.0), (self.CAMERA.format("50 \u00b5s"), 40.0)),
-                         [(0, 0.2), (1, 1.5), (2, 5e-5)])
-        self.assertEqual(self.recorded([0], (self.CAMERA.format("Multi"), 40.0)), [(0, None)])
+                         [(0, 0.2, 0.2), (1, 1.5, 1.5), (2, 5e-5, 5e-5)])
+        # the text of a camera is rounded or cut off: the number of the file is the exact one
+        rounded = self.recorded([0, 1, 2], (self.CAMERA.format("24 ms"), 24.3), (self.CAMERA.format("2.1 ms"), 2.09619), (self.CAMERA.format("625 ms"), 625.451))
+        self.assertEqual([k for k, *_ in rounded], [0, 1, 2])
+        np.testing.assert_allclose([v for _, *v in rounded], [(0.0243, 0.024), (0.00209619, 0.0021), (0.625451, 0.625)], rtol=1e-12)
+        self.assertEqual(self.recorded([0], (self.CAMERA.format("Multi"), 40.0)), [(0, None, None)])
         with self.assertRaisesRegex(ValueError, "cannot be read"):
             self.recorded([1], (scan, 5.0))                             # a setting that is not there
         with tempfile.TemporaryDirectory() as d:
@@ -602,13 +606,14 @@ class Nd2(unittest.TestCase):
 
     def test_the_channels_that_change(self):
         def right(given, recorded):
-            return {c: v for c, (v, _) in plane_times.nd2_right(dict(enumerate(given)), recorded).items()}
+            return {c: v for c, (v, _) in plane_times.nd2_right(dict(enumerate(given)), [(*r, None)[:3] for r in recorded]).items()}
         self.assertEqual(right([6.0, 5.8, None], [(0, 5.8)] * 3), {0: 5.8, 2: 5.8})
         self.assertEqual(right([0.2, 0.1], [(0, 0.2), (1, 0.1)]), {})
         self.assertEqual(right([0.2, 0.1], [(0, 0.1), (1, 0.2)]), {0: 0.1, 1: 0.2})
         self.assertEqual(right([6.0, 5.8, None], [(0, None)] * 3), {0: None, 1: None})        # one scan, and not known which is right
         self.assertEqual(right([0.07], [(0, None)]), {})
         self.assertEqual(right([None, None], [(0, 5.8)] * 2), {})
+        self.assertEqual(right([0.0243, 0.625, 0.03], [(0, 0.0243, 0.024), (1, 0.625451, 0.625), (2, 0.0243, 0.024)]), {2: 0.0243})     # exact, as the text, wrong
         self.assertEqual(right([6.0, 5.8], [(0, 5.8)] * 3), {})                                # the image has other channels than the file
 
     def test_the_times_in_the_metadata(self):
@@ -625,7 +630,7 @@ class Nd2(unittest.TestCase):
             def setPlaneExposureTime(self, v, s, p): times[p] = v
         src = mock.Mock(path="a.nd2", series_count=1, meta=Meta())
         src.reader.getZCTCoords = lambda p: place[p]
-        with mock.patch.object(plane_times, "nd2_exposures", return_value=[(0, 5.8)] * 3):
+        with mock.patch.object(plane_times, "nd2_exposures", return_value=[(0, 5.8, None)] * 3):
             changes = plane_times.correct_times(src)
         self.assertEqual([seconds(times[p]) for p in range(6)], [5.8] * 6)
         self.assertEqual(changes, {0: {"Plane.ExposureTime[C0](corrected)": "6 s -> 5.8 s: the exposure time in the setting of this channel",

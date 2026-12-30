@@ -145,6 +145,11 @@ class TestUndated(unittest.TestCase):
         two = pd.concat([files.iloc[[0]], files.iloc[[5]].assign(session="S1", rel_in_session="image_01.vsi"),     # the same place in another source
                          files.iloc[[4]].assign(file_class="duplicate", canonical_copy=made[2])])
         self.assertEqual(cat.converted_copies(two, set(made)), ["", made[0], made[2]])
+        # two microscopes with a session folder of the same name: the place is the same, the recording is another one
+        for c in ("header_only", "unreadable"):
+            two = pd.concat([files.iloc[[0]], files.iloc[[4]].assign(session="s1", rel_in_session="Image_01.vsi", file_class=c)])
+            for canonical in ("", made[0]):
+                self.assertEqual(cat.converted_copies(two.assign(canonical_copy=["", canonical]), set(made)), ["", ""])
 
     def test_folder_name_none(self):
         self.assertEqual(nm.folder_name(None, "Ab", "x y"), "NODATE_Ab_x_y")

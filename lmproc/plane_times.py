@@ -46,12 +46,14 @@ The time between two time points (TimeIncrement) comes from another place in the
 Exposure times of an .nd2: Bio-Formats (8.0.0 and 9.0.0) collects the numbers that it finds in the settings and gives them to the channels in turn. When a laser
 scanner recorded several channels in one scan, the first channel gets the time that was set, the second one the time that the scan took, and the others get
 that, too, or none (6 s, 5.8 s, none for three channels of one scan of 5.8 s). The file records the setting of each channel (PicturePlanes, SampleIndex): the exposure in the text of this setting when
-a camera wrote one, else its ExposureTime. That is taken here. When the setting states neither, the value of Bio-Formats stays, but not when it differs between channels of
+a camera wrote one, else its ExposureTime. That is taken here. The text can be rounded (24 ms for 24.3 ms): when ExposureTime agrees with it within one step
+of its last digit, ExposureTime is taken, and a value of Bio-Formats that is either of the two stays. When the setting states neither, the value of Bio-Formats stays, but not when it differs between channels of
 one setting.
 
 Usage:   changes = correct_times(src)        src: lmproc.bf.Source; corrects src.meta. {series: {OME field: what was changed}}
          times = czi_exposures(path)         [the exposure time of each channel in seconds, or None] that a .czi records. ValueError as below
-         times = nd2_exposures(path)         [(number of the setting, exposure time in seconds or None)] of each channel of an .nd2. ValueError as below
+         times = nd2_exposures(path)         [(number of the setting, exposure time in seconds or None, the time in the text of a camera or None)] of each
+                                             channel of an .nd2. ValueError as below
          times = oir_times(files, n)         the times of the n time points of an .oir and its further files, in seconds. ValueError: they are not
                                              known; the text says why
          no_czi_times(times, path)           why the times {(z, c, t): seconds} of the planes of this .czi are no times; "" when they can be
@@ -405,6 +407,12 @@ def correct_czi(src) -> dict:
     return out
 
 
+def rounded(m) -> float:
+    """How far a time in seconds can be from the text that shows it, whether the text was rounded or cut off: one step of its last digit. m: the match of
+    a number and its unit."""
+    return 10.0 ** -len(m[1].partition(".")[2]) * {"s": 1.0, "ms": 1e-3}.get(m[2], 1e-6) * (1 + 1e-9)
+
+
 def nd2_exposures(path: str) -> list:
     """See the head of this module."""
     import nd2
@@ -418,27 +426,32 @@ def nd2_exposures(path: str) -> list:
         settings, out = rows(planes.get("SampleSetting")), []
         for plane in rows(planes.get("PlaneNew") or planes.get("Plane")):
             k = int(plane.get("SampleIndex") or 0)
+            shows = None
             text = re.findall(r"^\s*Exposure:\s*(.*?)\s*$", str(settings[k].get("SpecSettings") or ""), re.M)
             if text:                                                    # a camera: the time that was set; ExposureTime can be that of another channel
                 m = re.fullmatch(r"([\d.]+)\s*(s|ms|[\u00b5\u03bcu]s)", text[0]) if len(set(text)) == 1 else None
-                time = round(float(m[1]) * {"s": 1.0, "ms": 1e-3}.get(m[2], 1e-6), 12) if m else None
+                shows = time = round(float(m[1]) * {"s": 1.0, "ms": 1e-3}.get(m[2], 1e-6), 12) if m else None
+                exact = float(settings[k].get("ExposureTime") or 0) / 1e3
+                if m and abs(exact - time) <= rounded(m):                # the text shows a rounded number: 24 ms for 24.3 ms
+                    time = exact
             else:
                 time = float(settings[k].get("ExposureTime") or 0) / 1e3
-            out.append((k, time if time and 0 < time < float("inf") else None))
+            out.append((k, time if time and 0 < time < float("inf") else None, shows if time else None))
         return out
     except Exception as e:                                              # an old .nd2, a TIFF file with this name, a damaged one
         raise ValueError(f"the settings of the channels cannot be read ({type(e).__name__})") from e
 
 
 def nd2_right(given: dict, recorded: list) -> dict:
-    """{channel: (exposure time in seconds or None, why)} for the channels whose time has to change. given: {channel: the time of Bio-Formats or None}."""
+    """{channel: (exposure time in seconds or None, why)} for the channels whose time has to change. given: {channel: the time of Bio-Formats or None};
+    recorded: nd2_exposures(). A time that is the one of the text of a camera stays, too."""
     out = {}
     if len(recorded) != len(given):
         return out
-    for c, (setting, now) in enumerate(recorded):
-        others = {given[k] for k, (n, _) in enumerate(recorded) if n == setting}
+    for c, (setting, now, shows) in enumerate(recorded):
+        others = {given[k] for k, (n, *_) in enumerate(recorded) if n == setting}
         if now is not None:
-            if given[c] is None and others == {None} or given[c] is not None and math.isclose(given[c], now, rel_tol=1e-4):
+            if given[c] is None and others == {None} or given[c] is not None and any(math.isclose(given[c], v, rel_tol=1e-4) for v in (now, shows or now)):
                 continue                                                # none was given to any of them: it stays so
             out[c] = now, "the exposure time in the setting of this channel"
         elif len(others) > 1 and given[c] is not None:

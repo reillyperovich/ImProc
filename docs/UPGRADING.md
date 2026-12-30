@@ -878,6 +878,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 464 | `lmproc.qc review-select` | [The second review round says how many references it has](#464-the-second-review-round-says-how-many-references-it-has) |  |  | a new line and a new `WARNING`; the same images |
 | 465 | `lmproc.qc` | [Counts and sentences of the quality control](#465-counts-and-sentences-of-the-quality-control) | `flim-flags`: 1 → 0 when one reference has no date |  | other counts and sentences |
 | 347 | LmProc `convert` | [An image without its stored projection is converted again](#347-an-image-without-its-stored-projection-is-converted-again) |  |  | none, if no file in `meta/` was deleted |
+| 348 | LmProc `analyse` | [Long lifetimes with few photons are fitted from a second start](#348-long-lifetimes-with-few-photons-are-fitted-from-a-second-start) |  |  | `<base>__flim_fits.csv` and what is made from it, only for decays whose first start was noise |
 
 ### 58. Python 3.12
 
@@ -1609,6 +1610,12 @@ of its own from each link, and from a file once more for each source that holds 
 **What changed.** `convert` takes an image as done only when `meta/<base>.proj.npz` is there, too (known issue 530).
 
 **What to do.** Nothing. If you deleted these files to save space, the next `convert` reads the source files of these images again.
+
+### 348. Long lifetimes with few photons are fitted from a second start
+
+**What changed.** The fit has a second start for the time of the laser pulse when the steepest step of the decay is not where the decay rises (known issue 531). Its result is taken only when its curve is clearly better; all other fits are the same to the last digit.
+
+**What to do.** Repeat `analyse` with `--force` for images whose fits are called `poor` and whose lifetime may be longer than about 8 ns at 80 MHz.
 
 # From 1.4.1 to 1.4.2
 
