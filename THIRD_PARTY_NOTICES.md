@@ -57,7 +57,7 @@ established from these sources is marked **not verified**.
   * Not needed by: `lmproc.qc` (all 14 quality-control steps), `lmproc.tools.qa_full_run`, `emproc.vem`,
     `emproc.sem`, or the Dragonfly macro. The emproc environment does not contain Bio-Formats. One emproc test
     (`tests/emproc/sem/test_sem_ometiff.py`) optionally cross-reads output with Bio-Formats' `showinf` and is
-    skipped unless `EMPROC_SEM_SHOWINF` is set. The lmproc tests that need Java or Bio-Formats skip when these are
+    skipped unless `EMPROC_SEM_SHOWINF` is set. Of the lmproc tests that need Java or Bio-Formats, a part skips and others fail when these are
     absent.
   * In short: Bio-Formats is an optional, separately installed dependency of ImProc as a whole, but a required one
     for the lmproc pipeline.
