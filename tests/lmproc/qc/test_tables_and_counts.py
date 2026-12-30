@@ -401,6 +401,16 @@ class TestChecksThatFailed(Base):
             write(parents=("", "X1", "X1", "X2"))                                                # R1 and R2 are of one acquisition now
             self.assertIn("X2 in table 04, parent_item: '' then, 'X1' now", guards.flags_of_other_tables(d, step, d)[0])
             write()
+        dated = lambda date, name, tier: (pd.DataFrame([dict(item_id="R1", channel=c, acq_date=date, em_class=e, name=n) for c, e, n in ((0, "green", "GFP"), (1, None, name))]).to_csv(
+            os.path.join(d, schema.T03), index=False), pd.DataFrame([dict(item_id="R1", flim="y", control_tier=tier)]).to_csv(os.path.join(d, schema.T04), index=False))
+        for step in guards.DECIDE:                                                                # the same day, another transmitted-light name, other words behind the tier
+            dated("2000-01-13", "Trans", "A: same day")
+            guards.write_inputs_of_flags(d, step, d)
+            for date in ("1/13/2000", "13.01.2000", "2000-1-13"):
+                dated(date, "Brightfield", "A matched")
+                self.assertEqual(guards.flags_of_other_tables(d, step, d), (None, None), date)
+            dated("2000-01-14", "Trans", "B: same day")
+            self.assertIn("then, ", guards.flags_of_other_tables(d, step, d)[0])
 
     def test_documents_of_flags_that_consolidate_has_not_joined_are_refused(self):
         """KNOWN_ISSUES 577: new intensity flags without a new consolidate gave documents with the old ones."""
@@ -411,8 +421,39 @@ class TestChecksThatFailed(Base):
         for step in ("avg-thumbnails", "avg-build", "avg-summary"):
             self.assertIn("refused: intensity/intensity_flags.csv changed after consolidate joined them", self.steps(step, rc=1))
         self.steps("consolidate", "avg-thumbnails")
+        p = Path(self.qc, "visual_review", "visual_review_unblinded.csv")          # saved again by a spreadsheet: the same cells
+        p.write_bytes(p.read_bytes().replace(b"\n", b"\r\n") + b"\r\n")
+        self.steps("avg-thumbnails")
         os.remove(os.path.join(self.qc, "inputs_of_consolidate.csv"))              # consolidated by an earlier version
         self.steps("avg-thumbnails")
+        self.cell("treatment_flags.csv", "IT-05", "intensity_flag", "of before")
+        self.assertIn("refused: intensity/intensity_flags.csv holds other flags than treatment_flags.csv", self.steps("avg-thumbnails", rc=1))
+
+    def test_a_study_without_a_second_round_of_scores(self):
+        """A small study can have no image left for it, and consolidate ended with a traceback."""
+        self.steps("intensity-flags", "intensity-report")
+        folder = os.path.join(self.qc, "visual_review")
+        os.remove(os.path.join(folder, "visual_review_round2_unblinded.csv"))
+        with open(os.path.join(folder, "visual_review_unblinded.csv"), "a", encoding="utf-8") as fh:
+            fh.write(",,,\n,,,\n")                                                  # empty rows of a spreadsheet are no scores
+        self.assertIn("note: no second round of scores", self.steps("consolidate"))
+        os.remove(os.path.join(folder, "visual_review_unblinded.csv"))
+        self.assertIn("refused: ", self.steps("consolidate", rc=1))
+
+    def test_an_image_that_is_not_assessable_is_no_image_without_evidence(self):
+        for column, value in (("control_items", ""), ("control_tier", "none")):                    # no reference, and no score that says something
+            self.cell(schema.T04, "IT-05", column, value)
+        for name in ("visual_review_unblinded.csv", "visual_review_round2_unblinded.csv"):
+            if "IT-05" in set(self.table(f"visual_review/{name}").item_id):
+                self.cell(f"visual_review/{name}", "IT-05", "visual_score", "U")
+        self.steps("intensity-flags", "intensity-report", "consolidate", "avg-thumbnails", "avg-build")
+        t = self.table("treatment_flags.csv").set_index("item_id")
+        self.assertEqual(t.evidence_summary_posthoc["IT-05"], "not assessable")
+        found = [p for p in Path(self.root).rglob("*AVG*.csv")]
+        self.assertTrue(found, [str(p) for p in Path(self.root).rglob("*AVG*")])
+        said = "\n".join(p.read_text(encoding="utf-8") for p in found)
+        self.assertRegex(said, r"signal to reference median,not assessable,")
+        self.assertEqual("no evidence (contrast class" in said, bool(t.evidence_summary_posthoc.str.startswith("no evidence").any()))
 
     def test_a_date_in_the_form_of_a_spreadsheet_is_named(self):
         """KNOWN_ISSUES 578: the / of 1/1/2000 made a folder of the name of a document."""

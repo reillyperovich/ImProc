@@ -23,8 +23,11 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import csv
+import hashlib
 import json
 import os
+import re
 
 from lmproc.qc.config import ConfigError
 
@@ -136,6 +139,14 @@ def deciding_cells(qc: str, step: str) -> dict:
 
     def plain(v, column):
         parts = [p.strip() for p in str(v).split(";")]
+        if column == "control_tier":                # the words behind the code decide nothing
+            return parts[0].split(" ")[0].rstrip(":")
+        if column == "acq_date":                    # 2000-01-01 and the 1/1/2000 or 01.01.2000 of a spreadsheet, where only one day can be meant
+            m = re.fullmatch(r"(\d{4})-(\d\d?)-(\d\d?)(?: 00:00(?::00)?)?", parts[0]) or re.fullmatch(r"(?P<a>\d\d?)[/.](?P<b>\d\d?)[/.](?P<y>\d{4})", parts[0])
+            if m and "y" in m.groupdict():
+                a, b = int(m["a"]), int(m["b"])
+                return f"{m['y']}-{'-'.join(f'{x:02d}' for x in ((a, b) if a == b else (b, a) if a > 12 else (a, b) if b > 12 else (0, 0)))}" if a == b or max(a, b) > 12 else parts[0]
+            return "-".join(f"{int(x):02d}" for x in m.groups()) if m else parts[0]
         if column not in ids:
             for k, p in enumerate(parts):
                 try:
@@ -160,6 +171,8 @@ def deciding_cells(qc: str, step: str) -> dict:
         channel = [plain(c, "channel") for c in t["channel"]] if "channel" in t else [""] * len(t)
         out.update({(table, i, c, "item_id"): "listed" for i, c in zip(t["item_id"], channel)})
         for column in columns:
+            if column == "name" and {"name", "em_class"} <= set(t):        # only the name of a fluorescence channel is compared with that of another image
+                t = t.assign(name=t["name"].where(t["em_class"].notna()))
             if column in t:
                 out.update({(table, i, c, column): plain(v, column) for i, c, v in zip(t["item_id"], channel, t[column]) if v == v and str(v).strip()})
     return out
@@ -208,26 +221,46 @@ INPUTS_OF_CONSOLIDATE = "inputs_of_consolidate.csv"
 
 
 def joined_tables(qc: str) -> dict:
-    """{table: SHA-256} of the tables of JOINED as they are now; "" for one that is not there."""
-    from improc.provenance import file_sha256
-    return {t: file_sha256(p) if os.path.exists(p := os.path.join(qc, *t.split("/"))) else "" for t in JOINED}
+    """{table: SHA-256 of its cells} of the tables of JOINED as they are now; "" for one that is not there. Not of the bytes: a spreadsheet that
+    saves a table again writes other ends of lines, and the lines with # at the head of a table name the version."""
+    out = {}
+    for t in JOINED:
+        p = os.path.join(qc, *t.split("/"))
+        if os.path.exists(p):
+            with open(p, encoding="utf-8-sig", newline="") as fh:
+                rows = [r for r in csv.reader(line for line in fh if not line.startswith("#")) if any(c.strip() for c in r)]
+            out[t] = hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+        else:
+            out[t] = ""
+    return out
 
 
 def write_joined_tables(qc: str, joined: dict) -> None:
     """Keep what consolidate has read, for consolidate_left_out()."""
     import pandas as pd
-    pd.DataFrame(list(joined.items()), columns=["table", "sha256"]).to_csv(os.path.join(qc, INPUTS_OF_CONSOLIDATE), index=False)
+    pd.DataFrame(list(joined.items()), columns=["table", "sha256_of_cells"]).to_csv(os.path.join(qc, INPUTS_OF_CONSOLIDATE), index=False)
 
 
 def consolidate_left_out(qc: str) -> str:
-    """Why treatment_flags.csv is not that of the flags and scores of now, as a text that begins with "refused"; "" when it is, or when an
-    earlier version made it and nothing can be compared."""
+    """Why treatment_flags.csv is not that of the flags and scores of now, as a text that begins with "refused"; "" when it is. Of one that an earlier
+    version made, which kept no INPUTS_OF_CONSOLIDATE, the intensity flags themselves are compared, and so are the flags of FLIM."""
     import pandas as pd
     p = os.path.join(qc, INPUTS_OF_CONSOLIDATE)
     if not os.path.exists(p):
-        return ""
+        joined, other = os.path.join(qc, "treatment_flags.csv"), []
+        if not os.path.exists(joined):
+            return ""
+        was = pd.read_csv(joined, dtype=str, keep_default_na=False)
+        for table, column, copy in ((JOINED[0], "flag", "intensity_flag"), (JOINED[1], "flim_flag", "flim_flag")):
+            f = os.path.join(qc, *table.split("/"))
+            if os.path.exists(f) and copy in was:
+                now = pd.read_csv(f, dtype=str, keep_default_na=False, comment="#")
+                if {"item_id", column} <= set(now) and any(dict(zip(was["item_id"], was[copy])).get(i, "") != v for i, v in zip(now["item_id"], now[column])):
+                    other.append(table)
+        return "" if not other else (f"refused: {', '.join(other)} holds other flags than treatment_flags.csv, which an earlier version made. Run consolidate, avg-thumbnails, "
+                                     "avg-build and avg-summary again, in this order")
     t = pd.read_csv(p, dtype=str, keep_default_na=False)
-    was, now = dict(zip(t["table"], t["sha256"])), joined_tables(qc)
+    was, now = dict(zip(t["table"], t["sha256_of_cells"])), joined_tables(qc)
     changed = [k for k in JOINED if k in was and was[k] != now[k]]
     return "" if not changed else (f"refused: {', '.join(changed)} changed after consolidate joined them, so treatment_flags.csv holds the flags or scores "
                                    "of before. Run consolidate, avg-thumbnails, avg-build and avg-summary again, in this order")

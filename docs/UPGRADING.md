@@ -5,8 +5,8 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 220, 230 to 249 and 300 to 319, 340 to 348, 380 to 384, 390 to 401 and 460 to 465) and, for SEmProc and
-  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 209, 250 to 299, 320 to 339 and 360 to 367). These changes are not released yet.
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 220, 230 to 249 and 300 to 319, 340 to 348, 380 to 401 and 460 to 465) and, for SEmProc and
+  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 209, 250 to 299, 320 to 339 and 360 to 368). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169, 210 and 211). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167), and the image of a damaged `.czi` or `.lsm` is set aside (entry 210).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
@@ -1000,6 +1000,11 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 382 | LmProc `report` | [The methods text says what was done](#382-the-methods-text-says-what-was-done) |  |  | other sentences in `METHODS_batch_conversion.md`; new keys in `summary.json` |
 | 383 | LmProc `catalog` | [Excluded folders in another spelling, and names that lose a sign](#383-excluded-folders-in-another-spelling-and-names-that-lose-a-sign) |  |  | folders that `exclude_paths` names in another spelling are left out now; new `WARNING`s |
 | 384 | LmProc on Windows | [`sessions.csv` that is open in another program is found before the run](#384-sessionscsv-that-is-open-in-another-program-is-found-before-the-run) | 1 → 2, before anything is read |  |  |
+| 385 | LmProc `catalog` | [Links and single files that are excluded](#385-links-and-single-files-that-are-excluded) |  |  | files that `exclude_files` names in another spelling are left out now; new `WARNING`s |
+| 386 | `lmproc.qc flim-flags` | [Other detectors, and lasers at 0 %](#386-other-detectors-and-lasers-at-0-) |  |  | no value from a detector other than HyD NDD 1 to 3; other flags where a laser at 0 % is listed |
+| 387 | `lmproc.qc avg-build` | [Images that are not assessable are a class of their own](#387-images-that-are-not-assessable-are-a-class-of-their-own) |  |  | fewer images under "no evidence"; one more class in the pages and tables |
+| 388 | `lmproc.qc consolidate` | [A study without a second round of scores](#388-a-study-without-a-second-round-of-scores) | 1 → 0 without a second round |  |  |
+| 389 | `lmproc.qc avg-thumbnails`, `avg-build`, `avg-summary` | [Studies that an earlier version consolidated](#389-studies-that-an-earlier-version-consolidated) | 0 → 1 when the flags are newer than `treatment_flags.csv` |  |  |
 | 390 | LmProc `convert` and `analyse` | [The light of `.oir`, `.lsm` and `.oib` images](#390-the-light-of-oir-lsm-and-oib-images) |  |  | wavelengths in the OME-XML of `.oir`, `.lsm`, `.oib` and `.oif` images; `<base>__spectral_windows.*` of `.oir` images; no pixel, picture or intensity |
 | 391 | LmProc | [Places of a mosaic without a tile are named](#391-places-of-a-mosaic-without-a-tile-are-named) |  |  | a WARNING and a column |
 | 392 | LmProc | [PTU exports of a repeated scan](#392-ptu-exports-of-a-repeated-scan) |  |  | **other lifetimes** |
@@ -1764,7 +1769,7 @@ of its own from each link, and from a file once more for each source that holds 
 
 **What you see.** `refused: intensity/intensity_flags.csv changed after consolidate joined them`. A line on the page for a stack without a Z profile. `-` for `/` in the names of documents.
 
-**What to do.** Run the steps that the message names. A study that an earlier version consolidated is not compared.
+**What to do.** Run the steps that the message names. For a study that an earlier version consolidated see entry 389.
 
 ### 382. The methods text says what was done
 
@@ -1778,7 +1783,7 @@ of its own from each link, and from a file once more for each source that holds 
 
 **What changed.** Known issues 580 and 581.
 
-**What you see.** More rows in `excluded_paths.csv` where a drive letter and the name of a share meant the same folder. A `WARNING` for folder and file names with a minus at an end, Greek letters or signs such as µ. No name changes.
+**What you see.** More rows in `excluded_paths.csv` where a drive letter and the name of a share meant the same folder. A `WARNING` for each image whose folder, file or image name has a plus, a minus that belongs to one word, a Greek letter or a sign such as µ that the output name lacks, or whose name was cut. No name changes.
 
 **What to do.** Images of such a folder that an earlier run converted stay on the disk: remove them if they are not wanted.
 
@@ -1789,6 +1794,46 @@ of its own from each link, and from a file once more for each source that holds 
 **What you see.** The message that names tables that cannot be replaced has `sessions.csv`, `reports/METHODS_batch_conversion.md` and `reports/summary.json`, too.
 
 **What to do.** Close the file and start again.
+
+### 385. Links and single files that are excluded
+
+**What changed.** Known issues 580 and 585. A link in `exclude_paths` is left out as a link, and the folder that it points to stays when it is a source, too. `exclude_files` holds for another spelling of the same file.
+
+**What you see.** More rows in `excluded_paths.csv` for files in another spelling. A `WARNING` for a file in `exclude_paths`, a folder in `exclude_files`, and an entry that lies in none of the sources.
+
+**What to do.** Read these `WARNING`s and correct the entries. Images of such a file that an earlier run converted stay on the disk: remove them if they are not wanted.
+
+### 386. Other detectors, and lasers at 0 %
+
+**What changed.** Known issues 574, 575 and 578. The decay of a detector such as HyD NDD 4 or HyD S is given to none of HyD NDD 1 to 3. A laser line with a power of 0 % does not count as excitation. Images with two lines beside 1045 nm are compared only with images of the same lines.
+
+**What you see.** Empty lifetimes where the detector is not in the file. A `WARNING`, not a refusal, for an image with another bin width that table 04 marks as not assessable.
+
+**What to do.** Run `flim-flags` and the steps after it again when your files have such detectors or lines.
+
+### 387. Images that are not assessable are a class of their own
+
+**What changed.** Known issue 583.
+
+**What you see.** `not assessable` with its own count, colour (light blue) and rows in the averaged documents.
+
+**What to do.** Run `avg-build` and `avg-summary` again before you quote the number of images without evidence.
+
+### 388. A study without a second round of scores
+
+**What changed.** Known issue 584.
+
+**What you see.** `note: no second round of scores`, and the tables of `consolidate`.
+
+**What to do.** Nothing. If there was a second round, put its table where the note says, and run the step again.
+
+### 389. Studies that an earlier version consolidated
+
+**What changed.** Known issue 577. Such a study has no `inputs_of_consolidate.csv`, so its intensity and lifetime flags are compared with those in `treatment_flags.csv`. Visual scores cannot be compared.
+
+**What you see.** `refused: intensity/intensity_flags.csv holds other flags than treatment_flags.csv, which an earlier version made`.
+
+**What to do.** Run the steps that the message names. Do so, too, when the visual scores were changed after the last `consolidate`.
 
 ### 390. The light of `.oir`, `.lsm` and `.oib` images
 

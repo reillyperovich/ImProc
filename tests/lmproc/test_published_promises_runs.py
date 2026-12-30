@@ -249,7 +249,7 @@ class TestEverySetting(ap.FolderCase):
                 mock.patch.object(F, "fit_decay", fit_once), mock.patch.object(F, "_lm_poisson", search), \
                 mock.patch.object(Figure, "tight_layout", real_layout if wanted.endswith(".png") else lambda fig, *a, **k: None), \
                 mock.patch.object(F, "xml_image_stats", lambda fd: stated), mock.patch.object(pv, "embed_png"), mock.patch.object(pv, "embed_pdf"), \
-                mock.patch.object(F, "PtuHistogramSource", lambda p, planes: F.ArrayHistogramSource(each, "CYXH", STEP * 1e-9, PERIOD * 1e-9, tp.FREQ)):
+                mock.patch.object(F, "PtuHistogramSource", lambda p, planes, detectors: F.ArrayHistogramSource(each, "CYXH", STEP * 1e-9, PERIOD * 1e-9, tp.FREQ)):
             settings = an.settings({"analysis": {"flim": nested({**QUICK, **changes})}})
             found = an.run_flim_hook(dict(path=path, name="scan"), out, "a", settings, 0.1, log=lambda *x: None)
         self.assertEqual(found["errors"], [])

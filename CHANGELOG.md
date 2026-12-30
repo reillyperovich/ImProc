@@ -260,6 +260,10 @@ to 64, and from 170.
 - LmProc `report`: the methods text says a thing only where it was done, and names the files that could not be read (known issue 579; UPGRADING, entry 382).
 - LmProc `catalog`: `exclude_paths` holds for another spelling of the same folder (known issue 580), and a `WARNING` names images whose output name loses a sign such as a leading minus, µ or a Greek letter (581; UPGRADING, entry 383).
 - LmProc on Windows: a `sessions.csv` that is open in another program is found before the run starts (known issue 582; UPGRADING, entry 384).
+- LmProc `catalog`: a link in `exclude_paths` is left out without the folder that it points to, and `exclude_files` holds for another spelling of the same file (known issues 580 and 585; UPGRADING, entry 385). Tests in `tests/lmproc/test_sessions_table.py`.
+- `lmproc.qc flim-flags`: decays of other detectors than HyD NDD 1 to 3 are given to none of these, and a laser at 0 % counts as off (known issues 574 and 578; UPGRADING, entry 386).
+- `lmproc.qc avg-build`: images that are not assessable are no longer counted as images without evidence (known issue 583; UPGRADING, entry 387).
+- `lmproc.qc consolidate`: a study without a second round of scores is joined (known issue 584; UPGRADING, entry 388), and the `avg-` steps compare the flags of studies that an earlier version consolidated (577; entry 389). Tests in `tests/lmproc/qc/test_tables_and_counts.py`.
 - `lmproc.qc avg-build`: the lifetime baseline leaves out references that are not assessable (known issue 479, UPGRADING entry 462); documents of no present group are named, and two channels of one image in one 10 nm step of the emission profile stay apart (known issues 480 and 482, UPGRADING entry 463).
 - `lmproc.qc review-select`: round 2 says how many references it has (known issue 481, UPGRADING entry 464).
 - `lmproc.qc`: images that were not converted are in no count, FLIM references without a date, and sentences and counts of the summary (known issue 483, UPGRADING entry 465).

@@ -240,6 +240,14 @@ def lost_signs(text: str) -> set:
     return lost
 
 
+def marks(text: str, sign: str) -> int:
+    """How often `sign` ("+" or "-") stands in a name as a sign that says something: every +, and a minus that is written to one word only
+    (-Auxin, GFP-) or alone in brackets. Not the minus of 2020-11-04 or pH-7, and not one between spaces."""
+    if sign == "+":
+        return str(text).count("+")
+    return len(re.findall(r"(?<![^\W_])(?<!-)-(?=[^\W_])|(?<=[^\W_])-(?![^\W_])(?!-)|\(-\)", str(text)))
+
+
 # what a table gives back as a missing value (pandas.read_csv): no image is found again under such a name
 READ_AS_MISSING = frozenset(("", "NA", "NULL", "NaN", "None", "nan", "null"))
 

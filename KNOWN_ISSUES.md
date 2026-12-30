@@ -1719,7 +1719,7 @@ Also in 1.4.0 and earlier.
 Also in 1.4.0 and earlier.
 
 - `consolidate` and the `avg-` steps took the assignment of now and the flags and thresholds of the last `intensity-flags`. A reference that was marked as not assessable in between still set the threshold. In a made-up study 0 images were flagged in place of 3.
-- Corrected: `intensity-flags` and `flim-flags` keep the cells that decide their flags in `inputs_of_flags.csv`. When one of them has changed, the later steps stop with exit code 1 and name the cell, what it was and what it is. Names, dates and other labels that decide no flag can be corrected without that.
+- Corrected: `intensity-flags` and `flim-flags` keep the cells that decide their flags in `inputs_of_flags.csv`. When one of them has changed, the later steps stop with exit code 1 and name the cell, what it was and what it is. Labels that decide no flag can be corrected without that, and so can the words behind the letter of a control tier, the name of a channel that is no fluorescence, and a date that a spreadsheet wrote in another form, when only one day can be meant.
 - **What to do:** where you changed one of these tables after `intensity-flags`, run `intensity-flags`, `intensity-report`, `flim-flags` where there are lifetimes, `consolidate` and the `avg-` steps again.
 
 #### 479. `lmproc.qc avg-build`: the lifetime baseline of a document held references that were left out
@@ -1879,7 +1879,7 @@ Now a WARNING names each recording without its first file, and a path that is to
 Also in 1.4.2 and earlier.
 
 - The FLIM channels of a file are numbered in the order of the detectors that were in use. Channel 1 was taken for `HyD NDD 1`, channel 2 for `HyD NDD 2`. With NDD 1 switched off, the row of NDD 2 got the decay of NDD 3: 3.0 ns in place of 1.0 ns in a made-up study. No file of this kind was at hand; whether LAS X numbers them so is not checked.
-- Corrected: the detector name that `analyse` writes beside each channel decides. Without a name it is as before.
+- Corrected: the detector name that `analyse` writes beside each channel decides, also when it is none of `HyD NDD 1` to `3`: the decay of such a detector is given to none of them. Without a name it is as before.
 - **What to do:** look into `<base>__flim_fits.csv`, columns `channel` and `detector`, for images that were taken with fewer than three detectors. Where channel 1 is not `HyD NDD 1`, run `flim-flags` and the steps after it again.
 
 #### 575. `lmproc.qc flim-flags`: bin width and pulse rate were not compared with the file
@@ -1887,7 +1887,7 @@ Also in 1.4.2 and earlier.
 Also in 1.4.2 and earlier.
 
 - The step computes with `flim.tcspc_bin_ns` and `flim.rep_rate_mhz` of the configuration (0.09697 ns, 80 MHz). For a file with bins of twice this width it counted 13,845 photons where there are 7,153, which passes the limit of 10,000. The fitted lifetimes were right.
-- Corrected: an image whose `__flim_summary.json` states a value that differs by more than 1 % stops the step with exit code 1. The message names both values.
+- Corrected: an image whose `__flim_summary.json` states a value that differs by more than 1 % stops the step with exit code 1. The message names both values. Where the summary states no bin width, the times in the decay table are compared. An image that table 04 marks as not assessable gets a `WARNING` and does not stop the step, because no flag uses its values.
 - **What to do:** compare `tcspc_resolution_s` and `frequency_hz` in `<base>__flim_summary.json` with your configuration. Where they differ, set the right values and run `flim-flags` and the steps after it again.
 
 #### 576. `lmproc.qc avg-build`: Z profile of a stack below its background
@@ -1903,7 +1903,7 @@ Also in 1.4.2 and earlier.
 Also in 1.4.2 and earlier.
 
 - After a new `intensity-flags`, the steps `avg-thumbnails`, `avg-build` and `avg-summary` ran without `consolidate` and showed the old flags.
-- Corrected: `consolidate` keeps the SHA-256 of the tables that it joins in `inputs_of_consolidate.csv`. The `avg-` steps stop with exit code 1 when one of them has changed.
+- Corrected: `consolidate` keeps the SHA-256 of the cells of the tables that it joins in `inputs_of_consolidate.csv`. The `avg-` steps stop with exit code 1 when one of them has changed; a table that a spreadsheet saved again with the same cells has not. For a study that an earlier version consolidated, the flags themselves are compared, but not the visual scores.
 - **What to do:** run `consolidate` and the `avg-` steps again after the last change of flags or visual scores.
 
 #### 578. `lmproc.qc`: a second laser line was dropped, and dates in the form of a spreadsheet
@@ -1911,7 +1911,7 @@ Also in 1.4.2 and earlier.
 Also in 1.4.2 and earlier.
 
 - Of two laser lines beside 1045 nm `flim-flags` kept the first and called the image single-line. A date such as `1/1/2000` in table 04 ended `avg-build` with `No such file or directory`, because it is part of a file name.
-- Corrected: two such lines count as not recorded, with a `WARNING`, so that the lifetimes are not assessable. The name of the document has `-` for `/`, and `validate` names dates that are not written as YYYY-MM-DD.
+- Corrected: two such lines count as not recorded, with a `WARNING`, so that the lifetimes are not assessable. A line whose power is 0 % was off and does not count. The name of the document has `-` for `/`, and `validate` names dates that are not written as YYYY-MM-DD.
 - **What to do:** do not use the lifetime flags of images with two lines beside 1045 nm. Write dates as YYYY-MM-DD.
 
 #### 579. LmProc `report`: sentences of the methods text that did not hold
@@ -1927,7 +1927,7 @@ Also in 1.4.2 and earlier.
 Also in 1.4.2 and earlier.
 
 - With `sources` on a mapped drive letter and `exclude_paths` with the name of the share (`\\server\share\raw\old`), or the other way round, nothing was excluded, and no message said so. The same with a symbolic link.
-- Corrected: the real folders are compared. A `WARNING` names an entry of `exclude_paths` that lies in none of the sources.
+- Corrected: an entry that lies in no source as it is written is compared by its real folder. A link inside a source is left out as a link; the folder that it points to stays when it lies in a source, too. A `WARNING` names an entry that lies in none of the sources.
 - **What to do:** look into `excluded_paths.csv`: each folder that you exclude has to be there.
 
 #### 581. LmProc `catalog`: output names lose signs that name a condition
@@ -1935,7 +1935,8 @@ Also in 1.4.2 and earlier.
 Also in 1.4.2 and earlier.
 
 - Output names hold only the letters A to Z, digits and `. _ + -`, and do not begin or end with `-`. So `-Auxin/Image1` becomes `Auxin__Image1`, in the same output folder as `+Auxin__Image1`, `10 µM` becomes `10_M`, and `Δatg5` becomes `atg5`. The tables name the source of each image.
-- Corrected: a `WARNING` names these files, with the output name and what it lacks. The names are the same as before.
+- The description of a session keeps no `+` and no `-`, also not in brackets as in `WT (-)`, and the end of a long name is cut.
+- Not corrected, but named: a `WARNING` lists these images, with the output name and what it lacks. The names are the same as before.
 - **What to do:** check the output names of such images against the column `source_relpath` of `worked_up_images.csv` before you use them in a figure.
 
 #### 582. LmProc on Windows: `sessions.csv` open in a spreadsheet program
@@ -1945,6 +1946,30 @@ Also in 1.4.2 and earlier.
 - `catalog` read every source file and then ended with a traceback, because it could not replace the table. So did `report` with `METHODS_batch_conversion.md` open in a text program.
 - Corrected: both are tried before the run starts, as the other tables are since 1.5.0. Exit code 2, and nothing is run.
 - **What to do:** close these files before a run.
+
+#### 583. `lmproc.qc avg-build`: images that are not assessable were shown as images without evidence
+
+Also in 1.4.2 and earlier.
+
+- `treatment_flags.csv` calls an image without a usable reference and without a visual score "not assessable". The averaged documents counted it under "no evidence" and drew it in the same colour.
+- Corrected: "not assessable" is a class of its own on every page and in the table beside the document.
+- **What to do:** compare the number of images without evidence in a document with the column `evidence_summary_posthoc` of `treatment_flags.csv`.
+
+#### 584. `lmproc.qc consolidate`: a traceback in a study without a second round of scores
+
+Also in 1.4.2 and earlier.
+
+- In a small study, `review-select --round 2` can have no image left. `consolidate` then ended with `FileNotFoundError`.
+- Corrected: the scores of the first round are used, and a note says so. Without the first round the step stops with exit code 1 and names the missing table. Empty rows, which a spreadsheet can leave at the end of a table of scores, are left out.
+- **What to do:** nothing; no table was written.
+
+#### 585. LmProc `catalog`: an excluded file in another spelling was converted
+
+Also in 1.4.2 and earlier.
+
+- As known issue 580, for `exclude_files`. A folder in `exclude_files` and a file in `exclude_paths` excluded nothing, and no message said so.
+- Corrected: `exclude_files` is compared as `exclude_paths` is, and a `WARNING` names entries of the wrong kind.
+- **What to do:** look into `excluded_paths.csv`: each file that you exclude has to be there.
 
 #### 532. LmProc `convert` on Windows: with 32 or more jobs no file was converted
 

@@ -93,18 +93,19 @@ def is_under(path: str, prefix: str) -> bool:
 def as_in_sources(paths, sources) -> tuple:
     """(the exclude paths written as `sources` writes the same folders, those that lie in no source). The scan compares the text of paths: up to
     1.4.2 `exclude_paths: \\\\server\\share\\old` excluded nothing beside `sources` with the drive letter of the same share, without a word (known issue 580). An entry
-    stays in the list as it is, and its other form is added."""
+    stays in the list as it is, and its other form is added, but only where its text lies in no source: a link inside one source is left out as
+    a link, and the folder to which it points stays, because it can be another source that nobody wanted to leave out."""
     out, outside = [], []
     for p in paths or []:
         if not p:
             continue
-        real, found = norm_parts(os.path.realpath(p)), False
         out.append(p)
+        if any(is_under(p, s) or is_under(s, p) for s in sources):
+            continue
+        real, found = norm_parts(os.path.realpath(p)), False
         for s in sources:
             of = norm_parts(os.path.realpath(s))
-            if is_under(p, s) or is_under(s, p):
-                found = True
-            elif real[:len(of)] == of:
+            if real[:len(of)] == of:
                 found = True
                 out.append(os.path.join(s, os.path.relpath(os.path.realpath(p), os.path.realpath(s))))
         if not found:

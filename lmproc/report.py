@@ -673,7 +673,7 @@ def methods_text(s: dict, cfg: dict) -> str:
     mants, fractions, lengths = sb["allowed_mantissas"], drawn.get("fractions") or [float(sb["target_fraction"])], drawn.get("lengths_um") or []
     # the digits of the setting stand only when the bars that were drawn have them
     ours = all(any(abs(x / (float(m) * 10.0 ** n) - 1) < 1e-6 for m in mants for n in range(-6, 8)) for x in lengths)
-    bar_rule = (f"{'/'.join(map(str, mants))} x 10^n um" if ours else "see scale_bars.csv") + ",\nthe value closest to " + " or ".join(f"{x:.0%}" for x in fractions)
+    bar_rule = (f"{'/'.join(map(str, mants))} x 10^n um" if ours else "see scale_bars.csv") + ",\nthe value closest to " + " or ".join(f"{100 * x:g}%" for x in fractions)
     n_bars, n_off = s.get("pngs_with_scale_bar", 0), s.get("pngs_without_scale_bar_switched_off") or 0
     off_text = f",\nor drawn while the bars were switched off ({n_off} PNGs)," if n_off else ","
     bar_text = ("TODO: whether the PNGs have a scale bar is not known here, because scale_bars.csv and scale_bar_missing.csv hold no row: "
@@ -750,7 +750,8 @@ time) were preserved in the OME-TIFFs but excluded from intensity merges.""" if 
                 "or earlier. The dye names and excitation wavelengths inside them can be those of another channel (known "
                 "issue 101): convert these files again before you use these values.\n" if n_lif else "")
     n_t = s.get("projections_of_time_series") or {}
-    over_t = (f"for time series, {n_t['over_t']} PNGs also over T and {n_t['first']} of the first time point" if n_t.get("over_t") and n_t.get("first") else
+    over_t = (f"for images with several time points (T; the steps of a wavelength scan of a .lif count as such), {n_t['over_t']} PNGs also over T and {n_t['first']} of the first time point"
+              if n_t.get("over_t") and n_t.get("first") else
               "for time series, of the first time point" if n_t.get("first") or not n_t.get("over_t") and r.get("time_mode") == "first" else "and, for time series, also over T")
     made = "" if not s["series_converted_ok"] else f"""Raw light-microscopy files ({formats}) were converted to
 OME-TIFF with a scripted, version-controlled pipeline (ImProc `lmproc` {v.get('lmproc')}, git {v.get('git_commit')}).
@@ -776,7 +777,8 @@ schema; files failing any check were quarantined. {_size_text(s)}"""
 so there is no conversion to describe.
 """ if not made else f"""Images were filed by
 {date_text}organism and the
-experiment description taken from the original folder names.
+experiment description taken from the original folder names, or
+as they were written in sessions.csv.
 {undated_text}"""
     ranges = _range_text(s, r)
     recorded = "Display ranges are recorded for every\nPNG." if ranges else (
