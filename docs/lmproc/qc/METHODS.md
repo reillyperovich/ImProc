@@ -96,7 +96,8 @@ than about 1 GB is named with it before it is read. The need goes up with the nu
 * **Shift.** "Shifted beyond baseline dispersion" = the phasor lies outside the 95 % prediction region of the
   baseline (Mahalanobis distance with the small-n Hotelling correction). Where the phasors of the baseline are identical or lie on
   a line there is no such region, and the value is "not assessable". The lifetime z-score is reported beside it.
-  A leave-one-out test of the references gives the empirical rate at which unlabelled tissue is called shifted.
+  A leave-one-out test of the references gives the empirical rate at which unlabelled tissue is called shifted in one comparison. An image with several combinations of detector
+  and excitation is flagged when one of them is outside, so its rate is higher: about 10 % for two and 18 % for four (known issue 397, which also names the effect of references of one other day).
 * **Fluorophore consistency.** A shifted value is tested for a shift toward the published lifetime of the expected
   fluorophore (`lmproc/qc/references/reference_lifetimes.csv`, rules `flim.reference_rules`). Where no published value
   exists the test is not run, or is run against a substitute that is labelled low-confidence. `flim-flags all` does not run this
@@ -179,7 +180,7 @@ fluorescence are in no picture. Names of instruments come from table 04 (`instru
 share of poor lifetime fits is counted from the table of the fits. An image that was scored by eye on
 another channel than that of its flag (`visual_basis`, section 6) is named on the cover and in the summary. The centre of a group is the
 median with the range, and a bootstrap interval over images (4000 resamples, percentile 2.5 to 97.5) is given for means
-and ratios of medians (suppressed when the reference median is close to zero). Random numbers are seeded per group
+and ratios of medians (suppressed when the reference median is close to zero). For few images the interval of a mean is too narrow: it held the true mean in 72 % of made-up groups of 3 images, 79 % with 5 and 88 % with 10 (known issue 399). Random numbers are seeded per group
 (`averages.seed` plus a CRC-32 of the group name). `verify_against_flags()` stops the step if a plotted value differs
 from the value the flag was computed from, and each document is checked again before it is written (a document that differs is an ERROR group). This compares the signal of each image and the maximum of the references; the channel ratios are drawn from `per_image_channel_ratios.csv` as they stand there; a geometric layout check is recorded per page.
 
