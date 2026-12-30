@@ -442,7 +442,7 @@ class BackgroundSave:
 # ---------------------------------------------------------------------------
 from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um, relative_difference,  # noqa: E402,F401
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
-                     lif_not_compared_and_in_doubt, lif_series_occurrence, nd2_not_compared_and_in_doubt, never_recorded, only_zeros, planes_of_zeros,
+                     lif_not_compared_and_in_doubt, lif_series_occurrence, nd2_not_compared_and_in_doubt, never_recorded, only_zeros, planes_of_zeros, repeated_planes,
                      second_decoder_check,
                      values_not_compared_and_in_doubt, verify_with_bioformats, verify_with_tifffile)
 from .verify import (NO_UNIT, ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
@@ -1658,6 +1658,17 @@ def pixel_size_lines(rows: list, setting: str | None = None) -> tuple:
         lines.append(f"WARNING convert: the file of {len(rough)} image(s) states their pixel size with so few digits that it is not known to 1 %, and a "
                      f"scale bar can be wrong by as much: {names(rough)}. How much is in the column pixel_size_x_note of conversion_log.csv (step report)")
     return lines, len(wrong)
+
+
+def repeated_plane_lines(rows: list) -> list:
+    """The line of run.log that names the images of which some planes hold exactly the picture of an earlier one (verify.repeated_planes), or none.
+    Those with the status "ok" only; the records of earlier versions say it, too."""
+    again = [f"{r['out_folder']}/{r['out_base']}" for r in rows for status, record in [recorded_conversion(r)]
+             if status == "ok" and repeated_planes(record)]
+    return [f"WARNING convert: in {len(again)} image(s) some planes hold exactly the picture of an earlier plane: a channel that was recorded at fewer time "
+            "points or depths than the others was filled up with copies, the recording repeated a picture, or all pixels have one value: " + ", ".join(again[:20])
+            + (f", and {len(again) - 20} more" if len(again) > 20 else "") + ". A copy is no measurement: leave these planes out of curves over time or "
+            "depth. Which ones is in the column source_check_note of conversion_log.csv (step report)"] if again else []
 
 
 def black_plane_lines(rows: list) -> list:

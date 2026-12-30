@@ -41,7 +41,7 @@ def record(black, pixel_type="uint16", dtype="<u2", samples=1, **more):
     """The record of an image of two channels and two time points; black: the planes, counted from 0, that are zeros."""
     planes = [np.zeros(SHAPE + (samples,), dtype) for _ in range(4)]
     for k in set(range(4)) - set(black):
-        planes[k][-1, -1, -1] = 1                                                     # one sample is enough for a picture
+        planes[k][-1, -1, -1] = k + 1                                                 # one sample is enough for a picture; no two are equal
     return {"status": "ok", "series_info": dict(pixel_type=pixel_type, size_x=SHAPE[1], size_y=SHAPE[0], rgb_channel_count=samples),
             "plane_zct": [[0, 0, 0], [0, 1, 0], [0, 0, 1], [0, 1, 1]],
             "plane_sha256": [hashlib.sha256(p.tobytes()).hexdigest() for p in planes], **more}

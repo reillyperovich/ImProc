@@ -859,7 +859,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "convert" in steps:
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
-        from .convert import (CATALOGUE_OUTPUTS, black_plane_lines, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
+        from .convert import (CATALOGUE_OUTPUTS, black_plane_lines, repeated_plane_lines, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
                               lif_other_names_shown, note_compared_sizes, other_times_in_file, path_key, pixel_size_lines, record_path,
                               second_decode_counts, second_reader_missing)
         from .dedupe import check_hash_table, hash_rows as read_hash_rows, keep_hash_row
@@ -957,8 +957,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
             log(f"WARNING convert: {len(names)} image(s) were decoded by Bio-Formats alone, because the second decoder did not compare them "
                 f"({why}). Nothing shows that they are wrong, and nothing but Bio-Formats shows that they are right: " + ", ".join(names[:20])
                 + (f" and {len(names) - 20} more" if len(names) > 20 else ""))
-        lines, n_wrong_size = pixel_size_lines([r for _, records in files for r in records], size_setting(cfg))
-        for line in lines + black_plane_lines([r for _, records in files for r in records]):
+        rows_done = [r for _, records in files for r in records]
+        lines, n_wrong_size = pixel_size_lines(rows_done, size_setting(cfg))
+        for line in lines + black_plane_lines(rows_done) + repeated_plane_lines(rows_done):
             log(line)
         note_compared_sizes([r for p, r in compared.items() if p not in edited], versions["lmproc"])
         if edited:

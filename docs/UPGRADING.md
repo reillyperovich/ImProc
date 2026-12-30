@@ -36,6 +36,7 @@ converted again.
 | 171 | LmProc `convert`, `render` | [No pictures beside a conversion that is not verified](#171-no-pictures-beside-a-conversion-that-is-not-verified) | 0 → 1 with `render` alone when an OME-TIFF is gone or has another size |  | such pictures are in `_superseded/` |
 | 172 | LmProc `verify` | [The first line says when Bio-Formats alone read the source](#172-the-first-line-says-when-bio-formats-alone-read-the-source) | unchanged |  | one more row in `<name>.verify.csv` for planes that the source does not hold |
 | 173 | LmProc `convert` | [A change of `convert.on_pixel_size_mismatch` reaches converted images](#173-a-change-of-converton_pixel_size_mismatch-reaches-converted-images) | unchanged |  | images whose size the setting decides are made again after a change to `ome` or `vendor` |
+| 174 | LmProc `convert`, `report` | [Planes that are copies of an earlier plane are named](#174-planes-that-are-copies-of-an-earlier-plane-are-named) | unchanged |  | text in the column `source_check_note` of `conversion_log.csv` |
 
 ### 58. Python 3.12
 
@@ -251,6 +252,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `NOT ACCEPTED AS DONE ...: its pixel size was decided with another value of convert.on_pixel_size_mismatch: ome then, vendor now (X, Y)`. The earlier files and their pictures go to `_superseded/`. With `refuse`: `WARNING convert: N image(s) were accepted with another value of convert.on_pixel_size_mismatch`.
 
 **What to do.** Run `render` and `analyse` after `convert`. To refuse an image that was accepted before, set `refuse` and run `convert` with `--force` and `--match` for it.
+
+### 174. Planes that are copies of an earlier plane are named
+
+**What changed.** `convert` and `report` compare the SHA-256 values of the planes of each image, which every conversion record holds. A plane with exactly the pixels of an earlier plane is named (known issue 236). Planes that hold nothing but zeros keep their own note, and images of one row are left out, because few pixels can be equal by chance. Images of earlier versions are named too; nothing is converted again.
+
+**What you see.** `WARNING convert: in N image(s) some planes hold exactly the picture of an earlier plane`, and in `source_check_note`: `4 of the 10 planes hold exactly the picture of an earlier plane (C 1 T 2 = C 1 T 1, ...)`.
+
+**What to do.** Leave these planes out of curves over time or depth: a copy is no measurement.
 
 # From 1.4.0 to 1.4.1
 

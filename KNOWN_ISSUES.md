@@ -571,13 +571,6 @@ Also in all earlier releases, without a message.
 - What the user sees: `ERROR <image>: UnsatisfiedLinkError("'long ome.jxrlib.JXRJNI.new_DecodeContext()'")` in `run.log`, the status `FAILED_NOT_CONVERTED` and exit code 1. There is no wrong picture. All other images are converted.
 - What to do: convert such files on Windows, on Linux or on a Mac with an Intel processor.
 
-#### 236. Nikon `.nd2`: a channel that was recorded at only some time points is filled with copies of its picture
-
-- What happens: NIS-Elements can record a channel only at some time points, or once, and stores its last picture again for the time points between. The pixels of ImProc are those of the file, but nothing says that they are copies.
-- What the user sees: no message, and the status `ok`. A time course of such a channel is flat, and its ratio to another channel changes only with the other one. In a public recording of 200 time points, all 200 planes of one of the two channels are one picture. Of 467 public `.nd2` files, five were recorded in such a way.
-- How to find it: planes with equal pixels have equal values in `plane_sha256` in the `<name>.conversion.json` of the image ([docs/lmproc/WORKFLOW.md](docs/lmproc/WORKFLOW.md)).
-- Planned: a line at the end of `convert`, as for planes that hold nothing but zeros (known issue 231).
-
 #### 250. LmProc `catalog`: a deconvolved Zeiss `.lsm` can get the confirmed names of another day when its raw image is away
 
 - What happens: a deconvolved image is filed under the day of its raw image. When the raw `.lsm` is away in a later run and the deconvolved file states another day itself (or none, with `undated.action: convert`), it goes to the row of that day in `sessions.csv`, and gets the names
@@ -861,6 +854,13 @@ given.
 - After a change from `ome` or `vendor` back to `refuse` the accepted size stayed too. A `WARNING` named images kept with `ome`, but not that the setting is another one now.
 - Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 173.
 - With 1.4.1: after a change of this setting, run `convert` with `--force` and `--match` for the images that `conversion_log.csv` lists with `MISMATCH` or `replaced` in the column `pixel_size_x_check`, then `render` and `analyse`.
+
+#### 236. Nikon `.nd2` and others: planes that are copies of an earlier plane were not named
+
+- NIS-Elements can record a channel only at some time points, or once, and stores its last picture again for the time points between. Other recordings hold a picture twice by a fault of the microscope, or a channel of one value in every depth. The pixels of ImProc were those of the file, and nothing said that some planes are copies. A time course of such a channel is flat.
+- Of 1,066 public images with several planes, 11 hold a plane more than once.
+- Corrected: `convert` ends with a `WARNING` that names these images, and the column `source_check_note` of `conversion_log.csv` says which planes. See [docs/UPGRADING.md](docs/UPGRADING.md), entry 174.
+- With 1.4.1: planes with equal pixels have equal values in `plane_sha256` in the `<name>.conversion.json` of the image.
 
 ## Closed in this release
 

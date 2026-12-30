@@ -1817,6 +1817,36 @@ def planes_of_zeros(record: dict) -> str:
             "counted from 1): they were never recorded, as when a recording was stopped, or nothing was seen there")
 
 
+def repeated_planes(record: dict) -> str:
+    """How many planes of a converted image hold exactly the picture of an earlier plane, in words, or "" (known issue 236). record: that of its
+    conversion.
+
+    NIS-Elements fills a channel that was recorded at some time points only with copies of its last picture; Imaris holds a flat channel in every depth
+    of the stack; and a recording can repeat a picture by a fault of the microscope. The file holds these pixels, so every reader gives them, and two
+    pictures of a detector are never equal by chance. Planes of zeros are left to planes_of_zeros(), and so are planes of one row, whose few pixels
+    can be equal by chance. The SHA-256 of each plane shows it, also in the records of earlier versions."""
+    info, hashes, zct = record.get("series_info") or {}, record.get("plane_sha256") or [], record.get("plane_zct") or []
+    try:
+        if int(info["size_y"]) < 2 or len(zct) != len(hashes):
+            return ""
+        size = BYTES_OF_A_SAMPLE[info["pixel_type"]] * int(info["size_x"]) * int(info["size_y"]) * int(info.get("rgb_channel_count") or 1)
+    except (KeyError, TypeError, ValueError):
+        return ""
+    first, again = {}, []
+    for k, digest in enumerate(hashes):
+        if first.setdefault(digest, k) != k:
+            again.append((first[digest], k))
+    if again and _sha256_of_zeros(size) in first:
+        again = [(a, b) for a, b in again if hashes[b] != _sha256_of_zeros(size)]
+    if not again:
+        return ""
+    moving = [axis for axis, values in zip(range(3), zip(*zct)) if len(set(values)) > 1]               # an axis of one position is not named
+    named = [" = ".join(" ".join(f"{'ZCT'[axis]} {int(zct[k][axis]) + 1}" for axis in moving) for k in (b, a)) for a, b in again[:3]]
+    return (f"{len(again):,} of the {len(hashes):,} planes hold{'s' * (len(again) == 1)} exactly the picture of an earlier plane "
+            f"({', '.join(named)}{', ...' if len(again) > 3 else ''}, counted from 1): a channel that was recorded at fewer time points or depths than the others "
+            "was filled up with copies, the recording repeated a picture, or all pixels have one value")
+
+
 def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_hashes: list,
                          uid: str | None = None, occurrence: int = 0, enabled: bool = True,
                          n_series: int | None = None, imaris_cache: str | None = None,
