@@ -73,6 +73,8 @@ class VoxelSizeOfTheHeader(unittest.TestCase):
         "infinite": ({"cell": (300.0, math.inf, 400.0)}, (5.0, None, 10.0), "no voxel size stored for Y"),
         "no_sampling": ({"m": (0, 0, 0)}, (None, None, None), "no voxel size stored for X, Y, Z"),
         "placeholder": ({"cell": (6.0, 5.0, 4.0)}, (0.1, 0.1, 0.1), "exactly 0.1 nm (1 Angstrom) on every axis"),
+        "grid": ({"n": (18, 17, 16), "m": (18, 17, 16), "cell": (18 * 180.0, 17 * 170.0, 16 * 160.0)}, (18.0, 17.0, 16.0),
+                 "the voxel size is the same number as the number of voxels (18 x 17 x 16)"),                                        # known issue 418
         "micrometres": ({"cell": (0.03, 0.025, 0.04)}, (0.0005, 0.0005, 0.001), "probably not in Angstrom"),
         "reciprocal": ({"cell": (6 * 2.0 ** 56, 5 * 2.0 ** 56, 4 * 2.0 ** 56)}, (2 ** 56 / 10,) * 3, "probably not in Angstrom"),
         "one_axis": ({"n": (6, 5, 4), "m": (6, 50, 4), "cell": (184.5, 50.0, 123.0)}, (3.075, 0.1, 3.075),
