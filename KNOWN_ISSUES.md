@@ -636,11 +636,11 @@ Also in all earlier releases, without a message.
 - What the user sees: a file without its pixels, or one that cannot be read, with the name of an unrelated file in `converted_copy`.
 - What to do: do not take a file for safe because of this column. Compare folder, date and size of the two files.
 
-#### 475. LmProc `analyse`: the excitation of a widefield `.czi` can be that of the dye, not of the light that was used
+#### 475. LmProc `analyse`: the excitation of a `.czi` can be that of the dye, not of the light that was used
 
-- What happens: ZEN writes the best wavelength of the dye into the field that LmProc reads, and the light source into another one. In a public file the figure and `spectral_windows.csv` say 353 and 650 nm; the light was 385 nm (370 to 400) and 625 nm (615 to 648). In 11 of 23 public files with both fields the value lies outside the band of the light. Also in 1.4.1.
-- What the user sees: these wavelengths under the title "excitation lines ... recorded at acquisition".
-- What to do: for widefield images take the excitation from the light source or filter set that ZEN shows.
+- What happens: ZEN writes the best wavelength of the dye into the field that LmProc reads, and the light into other fields. In a public file the figure and `spectral_windows.csv` say 353 and 650 nm; the light was 385 nm (370 to 400) and 625 nm (615 to 648). For DAPI on a confocal microscope it is 353 nm in place of the laser line of 405 nm. In 158 public files 283 channels state both; in 148 of them the two differ by more than 2 nm. Also in 1.4.1.
+- What the user sees: these wavelengths under the title "excitation lines ... recorded at acquisition". The OME-TIFF has the value of the dye, too.
+- What to do: take the excitation from the laser, the light source or the filter set that ZEN shows.
 
 #### 476. `lmproc.qc consolidate`: a visual score for an unknown `item_id` is dropped
 
@@ -665,6 +665,30 @@ Also in all earlier releases, without a message.
 - What happens: references that `04_control_assignment.csv` marks as not assessable are left out by `flim-flags`, but not by `avg-build`. In a made-up study the document had 9 references with a mean of 2.37 ns; the flags rest on 4 with 1.01 ns. Also in all earlier releases. The flags are right.
 - What the user sees: `baseline mean`, `baseline median` and `baseline SD` in the averaged document and its `.csv`, with a larger number of images than in `flim_baseline_groups.csv`.
 - What to do: quote the baseline from `flim_baseline_groups.csv`.
+
+#### 480. `lmproc.qc avg-build`: the document of a corrected name stays without a word
+
+- What happens: the name of a document has the date and the treatment in it. When one of them is corrected in `04_control_assignment.csv` and all steps are run again, the document of the wrong name stays beside the new one. Also in all earlier releases.
+- What the user sees: two documents in `analysis_AVG`, and no message.
+- What to do: delete the documents, and the `.csv` beside each, whose treatment or date is not in the table any more.
+
+#### 481. `lmproc.qc review-select`: the second review round can be without references
+
+- What happens: round 1 takes up to 30 references. A study with 30 or fewer has none left for round 2, so every image of round 2 is a treated one. When there are fewer repeats than asked for, the message says that round 1 had no more images with this score, also where references had it. Also in all earlier releases.
+- What the user sees: no word about references in round 2.
+- What to do: look at `why` in `review_key_round2_UNBLINDED.csv` after the scoring, and say with the scores whether references were among the images.
+
+#### 482. `lmproc.qc avg-build`: two channels of one image can be one point of the emission profile
+
+- What happens: the centres of the detection bands are rounded to 10 nm. Two channels of one image in one such step, for example at 515 and 525 nm, or one band with two laser lines, are averaged and counted as two images. Also in all earlier releases.
+- What the user sees: in the averaged document a number of images per band that is larger than the number of images.
+- What to do: use the `__emission_profile.csv` of the single images for such channels.
+
+#### 483. `lmproc.qc`: sentences, counts and messages that do not hold
+
+- What happens: an image marked `not converted` in `assessability` is counted as a treated image or a reference. A FLIM reference that is not assessable is called a member of the baseline in `flim_flags.csv` and counted as one. One FLIM reference without a date in `03_acquisition_settings_per_channel.csv` ends `flim-flags` in a Python error. In the summary, `mixed` can stand where no laser line is recorded, `0 copies` where only `04_control_assignment.csv` marks them, and "a median nan times the reference maximum"; its table of lifetime flags runs off the page after 43 lines. Also in 1.4.1. No flag is wrong because of this.
+- What the user sees: these sentences and numbers in `treatment_flag_summary.pdf` and in the averaged documents.
+- What to do: take the numbers of images from `treatment_flags.csv`.
 
 #### 339. LmProc `catalog`: a Leica `.lif` with certain letters in its settings cannot be opened
 
