@@ -54,7 +54,7 @@ def run(cfg) -> int:
             valid = int(m["valid_rows"]) if m["valid_rows"] else frame.shape[0]
             region = frame[:valid]
             write_csv(hist_dir / f"{rid}__hist.csv",
-                      [{"value": v, "count": n} for v, n in quality.histogram(region)], ["value", "count"])
+                      [{"value": repr(v) if region.dtype == "float64" else v, "count": n} for v, n in quality.histogram(region)], ["value", "count"])
             row.update(quality.measures(region))
             row.update(dtype=str(frame.dtype), status="ok")
         except Exception as err:

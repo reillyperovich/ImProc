@@ -26,7 +26,8 @@ the column `out_sha256` of `convert/conversion.csv` (tested); pixels and every o
 Reads the source tree (sorted walk; `exclude_globs` matched with `fnmatch` against the
 source-relative path with `/`).
 
-**Recognition by signature only** (never by file name):
+**Recognition by signature** (never by the words of a file name). The ending says which files are opened: `.tif` and `.tiff` as TIFF, `.txt` as a sidecar, and the
+files that a sidecar names. A SmartSEM picture with another ending or none is not read, and a warning in `errors.csv` names it (since 1.5):
 
 | kind | signature |
 |---|---|

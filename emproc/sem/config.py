@@ -105,10 +105,12 @@ CHECKS = {
 
 
 def find_placeholders(obj, path: str = "") -> list[str]:
-    """Dotted paths of every string value that is a template placeholder such as "<data-root>"."""
+    """Dotted paths of every string value, or name in a mapping, that is a template placeholder such as "<data-root>"."""
     out = []
     if isinstance(obj, dict):
         for k, v in obj.items():
+            if isinstance(k, str) and _PLACEHOLDER.match(k.strip()):      # the name of a file in a mapping (since 1.5)
+                out.append(f"{path}.{k}" if path else k)
             out += find_placeholders(v, f"{path}.{k}" if path else str(k))
     elif isinstance(obj, list):
         for i, v in enumerate(obj):

@@ -34,7 +34,7 @@ explained by a comment in the template. `work_dir` receives one sub-folder per s
 |---|---|
 | A step named in `--steps` has no section | Configuration error, reported before the first step starts; exit code 2 |
 | With `--steps all`, a step's section is absent | The step is skipped with a message; this is not an error. If no step ran at all: `NOT VERIFIED`, exit code 1 |
-| Unknown section or key, missing required key, wrong type, or a `<placeholder>` left from the template | Reported before the first step starts; exit code 2 |
+| Unknown section or key, missing required key, wrong type, or a `<placeholder>` left from the template (types, keys that are missing and placeholders only in the sections of the steps in `--steps`) | Reported before the first step starts; exit code 2 |
 | `work_dir` lies inside the repository | Refused; exit code 2 (results must not be committable) |
 | `work_dir` lies inside (or is) a folder of `inventory.roots` or `versions.roots` | Refused; exit code 2, nothing written (outputs are never written into a source folder) |
 | The folder of a step (`<work_dir>/mrc` and so on) is, or lies inside, such a folder | Refused; exit code 2, nothing written (since 1.4.1) |
@@ -186,7 +186,8 @@ runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own
   on a grid tilted against z too, and a session with images of different slices gets a `WARNING` that says which image the
   slice numbers belong to; so do objects whose slice numbers count from a cropped grid of their own, and label images of
   2 or 3 slices, which are in no table. A slice inside an object that has an empty slice on one side only is now
-  `uncertain` (earlier `yes`): it can be interpolated and its neighbour erased afterwards.
+  `uncertain` (earlier `yes`): it can be interpolated and its neighbour erased afterwards. Since 1.5 an undo buffer or a label image with gaps along z
+  is direct evidence only when its slices stand alone (pieces of at most 2 slices on average), not when it consists of thick pieces.
 - **`versions`**: lists the distinct saved versions of a session found under the source folders (same name and size = one
   version), where the copies are, and the container magic and format number in each header.
   Since 1.4.1 a link to a folder outside the roots, which is not followed, and a session file that cannot be read are listed in

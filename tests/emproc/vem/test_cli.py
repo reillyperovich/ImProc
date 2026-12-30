@@ -270,6 +270,8 @@ class CommandLineErrorTests(CliTestCase):
     def test_placeholder_value_is_refused(self):
         config, _ = self.config("placeholder", mutate=lambda c: c["mesh"].update(stl="<path to a binary .stl exported from Dragonfly>"))
         self.assert_config_error(["--config", config, "--steps", "mesh"], "'mesh.stl' still holds a template placeholder")
+        config, _ = self.config("placeholder_name", mutate=lambda c: c["morpho"].update(compare_roi_to_label={"<title of an ROI>": "class_b"}))
+        self.assert_config_error(["--config", config, "--steps", "morpho"], "'morpho.compare_roi_to_label' still holds a template placeholder")
 
     def test_missing_session_section(self):
         config, _ = self.config("no_session", drop=("session",))

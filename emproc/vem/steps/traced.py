@@ -13,13 +13,13 @@ Evidence, strongest first
     1. DIRECT -- undo buffer. A session stores, for many ROIs, a hidden ROI titled
        "undoROI<GUID of the edited object>CxvVolume_ROI" holding the object's state before its
        LAST edit. When the object itself is filled along z but its undo buffer occupies only
-       isolated slices, the buffer is the state before interpolation and its slices are the
+       isolated slices (pieces of at most 2 slices on average, since 1.5: before, two thick pieces with a wide gap counted, too), the buffer is the state before interpolation and its slices are the
        traced ones. (The file does not name the last operation; "interpolation" is inferred
        from the sparse pattern. The validation table reports on how many of those slices the
        final object is still identical to the buffer's outline.) Both conditions are required:
        an object that is itself only partly filled has an undo buffer that is NOT a
        pre-interpolation state.
-    2. DIRECT -- sparse whole-slice labels. Multi-ROIs that occupy only a few isolated slices
+    2. DIRECT -- sparse whole-slice labels. Multi-ROIs that occupy only a few isolated slices (the same rule)
        of the full grid (for example the training slices of a deep-learning model), and
        single-slice multi-ROIs (for example the label frames of the Segmentation Wizard), which
        are placed in the volume by their own z origin. They are listed as annotated slices; HOW
@@ -80,6 +80,7 @@ from emproc.vem import caifz
 
 ROW_COLUMNS = ["object", "guid", "slice", "slice_dragonfly", "labelled_voxels", "traced", "evidence_type",
                "source_session", "detector_call", "rim_index", "odd_pixels"]
+ISOLATED = 2.0                                     # slices for each piece, on average (since 1.5; known issue 384)
 SUMMARY_COLUMNS = ["object", "guid", "evidence", "z_first", "z_last", "labelled_slices", "traced_yes", "uncertain",
                    "median_spacing", "fraction_traced"]
 
@@ -106,6 +107,12 @@ def voxels_per_slice(begin, end, slice_voxels, nz):
 def occupancy(zs):
     """Fraction of the slices between the first and last occupied slice that are occupied."""
     return len(zs) / (zs[-1] - zs[0] + 1) if len(zs) else 0.0
+
+
+def isolated(zs) -> bool:
+    """True if the occupied slices stand alone: pieces of at most ISOLATED slices on average. Two thick pieces with a gap between them, such as the
+    two halves of a paired organ, fill few slices of their range as well, but nobody has shown that a person drew each of their slices."""
+    return len(zs) > 0 and len(zs) <= ISOLATED * (1 + np.count_nonzero(np.diff(zs) > 1))
 
 
 def runs_in_slice(begin, end, z, slice_voxels):
@@ -207,7 +214,7 @@ def run(cfg) -> int:
         if guid in undo_of and undo_of[guid]["geom"]["n"] == o["geom"]["n"] and occupancy(zs) >= dense:
             ub, ue = caifz.read_caifz_roi_runs(session, records, undo_of[guid])
             uz = np.nonzero(occupied_slices(ub, ue, sl, nz))[0] if ub.size else np.array([], dtype=np.int64)
-            if len(uz) and occupancy(uz) < sparse and set(uz.tolist()) <= set(zs.tolist()):
+            if len(uz) and occupancy(uz) < sparse and isolated(uz) and set(uz.tolist()) <= set(zs.tolist()):
                 traced_direct = set(uz.tolist())
                 for z in uz:                                  # is the final object still the traced outline there?
                     fb, fe = runs_in_slice(b, e, z, sl)
@@ -249,6 +256,7 @@ def run(cfg) -> int:
 
     # sparse whole-slice labels (training slices): multi-ROIs occupying isolated slices
     thin = []                                                 # 2 or 3 slices: neither rule applies
+    pieces = []                                               # thick pieces with gaps between them: a shape, not a choice of slices
     for o in [o for o in objs if o["cls"] == caifz.CLASS_MULTIROI and not caifz.is_undo_buffer(o)]:
         nx, ny, nz = o["geom"]["n"]
         if nz < 4:
@@ -261,6 +269,9 @@ def run(cfg) -> int:
         occ = occupied_slices(b, e, nx * ny, nz)
         zs = np.nonzero(occ)[0]
         if occupancy(zs) >= sparse:
+            continue
+        if not isolated(zs):
+            pieces.append(o["title"])
             continue
         per_slice = voxels_per_slice(b, e, nx * ny, nz)
         for z in zs.tolist():
@@ -314,6 +325,9 @@ def run(cfg) -> int:
                              source_session=session_name, detector_call="", rim_index="", odd_pixels=""))
             summary.append(dict(object=o["title"], guid=o["guid"], evidence="direct (single-slice multi-ROI)", z_first=z, z_last=z,
                                 labelled_slices=1, traced_yes=1, uncertain=0, median_spacing=np.nan, fraction_traced=1.0))
+    if pieces:
+        print(f"{len(pieces)} multi-ROI(s) fill less than {sparse:g} of their slices, but in thick pieces and not in single slices, so they are not taken for "
+              f"annotated slices and are in no table: {', '.join(map(repr, pieces[:10]))}" + (f" and {len(pieces) - 10} more" if len(pieces) > 10 else ""))
     if thin:
         print(f"WARNING: {len(thin)} multi-ROI(s) with 2 or 3 slices are in no table of this step: {', '.join(map(repr, thin[:10]))}")
     # An object on a grid of its own (cropped in Dragonfly) keeps the slice numbers of that grid.
@@ -358,6 +372,7 @@ def run(cfg) -> int:
         dict(measure="single-slice multi-ROIs not placed: titles and reasons",
              value="; ".join(f"{t}: {w}" for t, w in not_placed)),
         dict(measure="multi-ROIs of two or three slices, not judged (no rows)", value="; ".join(str(t) for t in thin)),
+        dict(measure="multi-ROIs with gaps along z but in thick pieces, not judged (no rows)", value="; ".join(str(t) for t in pieces)),
         dict(measure="object_roi_prefixes that match no named ROI", value="; ".join(repr(p) for p in unmatched)),
         *(dict(measure=k, value=v) for k, v in cfg.session_columns.items()),
     ])

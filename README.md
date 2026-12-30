@@ -40,7 +40,7 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
   of Bio-Formats itself are outside ImProc's control; those known for the pinned version and still open are entries 27, 91, 92, 95 to 97 and 103 of
   [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.5.0.dev0/KNOWN_ISSUES.md), and `convert` refuses or reports
   entries 27, 91, 92, 95 and 96. At the names with `GST` of entry 97 `catalog` stops. No check finds the missing metadata of entry 103.
-- A configuration with an unfilled `<placeholder>`, an unknown key or an unknown step name is refused before
+- A configuration with an unfilled `<placeholder>` in a section that the run uses, an unknown key or an unknown step name is refused before
   anything starts.
 - Exit codes: `0` everything requested succeeded and was verified; `1` at least one item failed or could not be
   verified (the rest still ran, except after a `catalog` that could not finish); `2` command line or configuration refused, nothing started. Two cases end with `0` and a

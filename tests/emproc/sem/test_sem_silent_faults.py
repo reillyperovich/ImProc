@@ -4,7 +4,7 @@
 tests/emproc/sem/test_sem_silent_faults.py -- runs that said nothing, or "ok", although something was wrong.
 
 Purpose
-    Each test repeats one fault of 1.4.1 (known issues 300 to 304, 314) and asks for a plain word, a refusal or the right number:
+    Each test repeats one fault of 1.4.1 (known issues 300 to 304, 314, 325; at the test 318, 319, 385, 386, 388) and asks for a plain word, a refusal or the right number:
     300  catalog.on_calibration_mismatch: field_width took a stored field of view of any length ("12.7 m", the micro sign lost);
     301  calibration_rel_diff read 0 where the magnification confirmed the size, because the size was compared with itself;
     302  after a `catalog` that did not finish, a later step run alone took the tables as they were;
@@ -18,10 +18,15 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+import numpy as np
+import tifffile
 
 try:
     from . import _helpers as H
@@ -168,6 +173,39 @@ class CutMetadata(Case):
 
 
 class NamedInTheTexts(Case):
+    def test_a_smartsem_picture_with_another_ending_is_named(self):
+        """Known issue 386. A TIFF of another kind with another ending stays without a word: many formats are TIFF inside."""
+        synth.write_zeiss(self.src / "whole.tif")
+        synth.write_zeiss(self.src / "renamed.dat", frame=synth.content(seed=2))
+        other = io.BytesIO()
+        tifffile.imwrite(other, synth.content(seed=4))
+        (self.src / "photo.nef").write_bytes(other.getvalue())
+        code, text = self.steps("catalog")
+        self.assertEqual(code, 0, text)
+        said = [e["file"].rsplit("/", 1)[-1].rsplit("\\", 1)[-1] for e in read_csv(self.work / "catalog" / "errors.csv")]
+        self.assertEqual(said, ["renamed.dat"])
+
+    def test_the_histogram_of_a_float64_picture_is_exact(self):
+        """Known issue 385."""
+        a = 1 + np.random.default_rng(0).integers(0, 50, (64, 64)) * 2.0 ** -40
+        synth.write_zeiss(self.src / "a.tif", frame=a)
+        code, text = self.steps("catalog,convert,analyse")
+        self.assertEqual(code, 0, text)
+        rows = read_csv(next((self.work / "analyse" / "analysis").glob("*__hist.csv")))
+        values, counts = np.unique(a, return_counts=True)
+        self.assertEqual([float(r["value"]) for r in rows], values.tolist())
+        self.assertEqual([int(r["count"]) for r in rows], counts.tolist())
+
+    def test_the_hash_of_the_settings_holds_the_default_values(self):
+        """Known issue 388: a default value that is written out changes nothing."""
+        synth.write_zeiss(self.src / "a.tif")
+        found = []
+        for more in ({}, {"render": {"max_px": 2048}}, {"render": {"max_px": 1024}}):
+            self.steps("catalog", **more)
+            found.append(json.loads((self.work / "improc_manifest.json").read_text(encoding="utf-8"))["run"]["settings_sha256"])
+        self.assertEqual(found[0], found[1])
+        self.assertNotEqual(found[0], found[2])
+
     def test_a_tiff_without_its_ending_is_named(self):
         """Known issue 318."""
         for name in ("a.tif", "b.tif_", "c"):
