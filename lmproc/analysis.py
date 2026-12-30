@@ -199,6 +199,14 @@ def chan_colour(ch: dict, k: int = 0) -> str:
     return OKABE_ITO[c] if c in OKABE_ITO and c is not None else seq[k % len(seq)]
 
 
+def line_look(colour: str, drawn: list) -> dict:
+    """How a line of a figure is drawn. A second line of the same colour (two channels of one dye) is dashed with open markers, so that the legend tells them apart
+    (known issue 441). drawn: the colours of the lines before it; the colour is added."""
+    n = drawn.count(colour)
+    drawn.append(colour)
+    return dict(color=colour, ls=("-", "--", ":", "-.")[n % 4], markerfacecolor=colour if n == 0 else "white", markeredgewidth=0.6)
+
+
 def style():
     import matplotlib as mpl
     return mpl.rc_context(STYLE_RC)
@@ -2047,7 +2055,7 @@ def _intensity_figure(row, st, c, chans, d, P, pbin, psrc, mip, cfg, acfg, versi
         fig.canvas.draw()                          # colour bar = image height
         pos = a0.get_position()
         acb.set_position([pos.x1 + 0.012, pos.y0, 0.018, pos.height])
-        cb.set_ticks([disp["lo"], disp["hi"]])
+        cb.set_ticks([disp["lo"], disp["hi"]], labels=[f"{disp[k]:.10g}" for k in ("lo", "hi")])          # 10324, and not 4 with "+1.032e4" above
         if disp["scale_bar_missing_reason"]:
             _no_bar_words(fig, a0, "no scale bar" + ("" if st.px_x else ": uncalibrated"))
         width = (hi_e - lo_e + 1) if w != "float" else (hi_e - lo_e)
@@ -2071,7 +2079,8 @@ def _intensity_figure(row, st, c, chans, d, P, pbin, psrc, mip, cfg, acfg, versi
             satf = nsat / h.n if h.n else 0
             a1.axvline(sat, color=ALARM, lw=0.9, ls="--",
                        label=f"saturation {sat:g}: {nsat} voxels ({satf * 100:.2g} %)")
-        a1.legend(loc="upper right", fontsize=6, handlelength=2.2)
+        # below the axis: inside the panel, the curve and the lines went through the numbers (known issue 441)
+        a1.legend(loc="upper center", bbox_to_anchor=(0.5, 0.0), borderaxespad=4.6, fontsize=6, handlelength=2.2, ncol=2)
         a1.set_title(f"Raw-count histogram\nn = {h.n:,} voxels".replace(",", " "), loc="left")
         a1.margins(x=0.02)
         desc = (f"{base} channel {c} ({ch.get('name')}; role {ch.get('role')}; dye '{dye}'). Left: {proj_txt}, "
@@ -2135,20 +2144,20 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
             notes.append("DeltaT is missing at some time points: there time = time point index x TimeIncrement")
     with style():
         ncol = 2 if axis == "z" else 1
-        fig, axs = plt.subplots(1, ncol, figsize=(3.4 * ncol + 0.4, 2.8), squeeze=False)
-        axs = axs[0]
+        fig, axs = plt.subplots(1, ncol, figsize=(3.4 * ncol + 0.4, 2.8), squeeze=False, gridspec_kw=dict(wspace=0.34))
+        axs, drawn = axs[0], []
         for k, c in enumerate(sorted(per_ch)):
             d = per_ch[c]
             ch = chans[c]
             if "zprof" not in d:
                 continue
             lab = f"ch{c:02d} {ch.get('name') or 'unnamed'}"
-            col = chan_colour(ch, k)
+            look = line_look(chan_colour(ch, k), drawn)
             if axis == "z":
                 pr = d["zprof"]
                 x = [r["z_index"] * (st.px_z if calib else 1) for r in pr]
-                axs[0].plot(x, [r["mean"] for r in pr], color=col, marker="o", ms=2, lw=1, label=lab)
-                axs[1].plot(x, [r["p_hi"] for r in pr], color=col, marker="o", ms=2, lw=1, label=lab)
+                axs[0].plot(x, [r["mean"] for r in pr], marker="o", ms=2, lw=1, **look, label=lab)
+                axs[1].plot(x, [r["p_hi"] for r in pr], marker="o", ms=2, lw=1, **look, label=lab)
                 for xi, r in zip(x, pr):
                     rows.append(dict(series=base, channel=c, name=ch.get("name"), z_index=r["z_index"],
                                      z_um=xi if calib else None, mean=r["mean"],
@@ -2161,7 +2170,7 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
                 b = bgs.get(c) or 0.0
                 ratio_raw = m[-1] / m[0] if m[0] else None
                 ratio_bg = (m[-1] - b) / (m[0] - b) if (m[0] - b) else None
-                axs[0].plot(x, m, color=col, marker="o", ms=2, lw=1,
+                axs[0].plot(x, m, marker="o", ms=2, lw=1, **look,
                             label=f"{lab}: last/first = {ratio_raw:.3g} (raw), {ratio_bg:.3g} (bg-sub.)"
                             if ratio_raw is not None and ratio_bg is not None else lab)
                 for xi, r in zip(x, pr):
@@ -2180,7 +2189,7 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
         for a in axs:
             a.set_xlabel(xlab)
             a.margins(0.04)
-        axs[0].legend(fontsize=6, loc="best")
+        axs[0].legend(loc="upper left", bbox_to_anchor=(0.0, 0.0), borderaxespad=4.6, fontsize=6, ncol=1 if axis == "t" else 1 + (len(axs[0].lines) > 4))   # not on the lines
         n_pix = st.sx * st.sy
         n_not = sum(n_pix * (1 if axis == "z" else st.sz) - r["n_pixels"] for r in rows)       # NaN and infinite ones have no part in a mean
         if n_not:

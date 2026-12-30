@@ -152,6 +152,10 @@ def voxel_size_note(f: dict) -> str:
                      "the size")
     elif not all(1e-2 <= c / m / 10.0 <= 1e5 for c, m, good in zip(f["cell"], f["m"], ok) if good):
         notes.append("not between 0.01 nm and 0.1 mm: the header is probably not in Angstrom (micrometres, or a diffraction pattern)")
+    size = [c / m for c, m, good in zip(f["cell"], f["m"], ok) if good]                     # Angstrom
+    if len(size) == 3 and min(n) >= 16 and any(all(math.isclose(s, k * unit, rel_tol=1e-6) for s, k in zip(size, n)) for unit in (1, 10)):
+        notes.append(f"the voxel size is the same number as the number of voxels ({' x '.join(map(str, n))}) on every axis: the program that wrote "
+                     "the file has probably put the size of the grid in its place")        # known issue 418
     if stack and not lost:
         notes.append("image stack (grid sampling 1 in Z): the Z value is not a distance between the images")
     elif all(ok) and n[2] > 1 and f["ispg"] == 0 and f["mrc2014"] and not math.isclose(f["cell"][2] / f["m"][2], f["cell"][0] / f["m"][0], rel_tol=1e-3):

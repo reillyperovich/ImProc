@@ -907,6 +907,8 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **415.** SEmProc `catalog` and `report`, in all earlier releases: the landing energy of a Zeiss picture with tandem deceleration was not given, only its accelerating voltage (UPGRADING, entry 291).
 - **416.** SEmProc `catalog`, in all earlier releases: a picture was refused as a colour image when the microscope software itself had drawn coloured lines or a logo into its data bar. No wrong value; the picture was missing, with an error (UPGRADING, entry 292).
 - **417.** SEmProc `catalog`, in all earlier releases: a picture file with a part of zeros in the middle, as an unfinished copy leaves it, was `ok` without a word. Now a `WARNING` names most such parts; vEmProc has no such check (UPGRADING, entry 293).
+- **418.** vEmProc `mrc`, in all earlier releases: a header whose voxel size is only the number of voxels of the grid was listed without a warning (UPGRADING, entry 294).
+- **419.** SEmProc `catalog` and `report`, in all earlier releases: a Zeiss probe current of `0.1 pA`, which was not measured, was given in the table and in the methods text (UPGRADING, entry 295).
 
 ## Fixed for the version after 1.4.2
 
@@ -1407,6 +1409,28 @@ Also in 1.4.0 and earlier.
 - The pixels, the pixel size and the scale bars were right.
 - Corrected: the names in the file are spelled as Bio-Formats spells them before they are compared. A name with a tab or a line break is still not found. The names of the files and the column `name` are still made from what Bio-Formats gives (`H2B  mCherry`), so the folders and the OME-TIFFs keep their names.
 - Up to 1.4.2: give the images names with Latin letters in LAS X, or look up the channels there.
+
+#### 440. LmProc: a TIFF file with the ending `.nd2` was not decoded a second time
+
+Also in 1.4.0 and earlier.
+
+- When ImageJ or Fiji saves an opened `.nd2` as TIFF, the file can keep the ending `.nd2`. Of 95 public files with this ending, 4 are such files. Bio-Formats reads them, and the package nd2 does not, so their pixels rested on Bio-Formats alone. The record and a `WARNING` said `not compared`.
+- Corrected: tifffile reads the planes again. All 4 files are `identical`.
+- A file that ends between two of its directories looks like a whole file with fewer planes to both readers. The directories are counted separately, and such a file is `not compared`, with a `WARNING`. `convert` refuses it before that, unless it is a BigTIFF file.
+- Not covered: a file of more than 4 GB, for which ImageJ writes one directory for all planes, and a file with pictures of several sizes. They stay `not compared`.
+- The pixel size of such a file rested on Bio-Formats alone, too. It is read a second time from the TIFF tags now, if the file states it in micrometres. Three of the 4 files do, and both readings agree. The fourth states none.
+
+#### 441. LmProc `analyse`: texts on top of each other, and lines that look alike, in figures
+
+Also in 1.4.0 and earlier.
+
+- `spectral_windows`: the title was printed over the names of the excitation lines, so that a wavelength such as 405 nm could not be read. Of 447 figures of public files, 208 have such lines. In 42 of these, two sequences used the same line, and their names were printed on the same place.
+- `intensity`: the histogram and the lines of the percentiles went through the numbers of the legend. The colour bar of a picture with a single value read `4` with a small `+1.032e4` above it in place of 10324.
+- `z_profile`, `t_profile`: two channels of one colour had the same line, so that the legend did not tell them apart (5 of 156 figures of public files). The second line is dashed with open markers now.
+- `emission_profile`: long names of channels ran over the next point and into the second panel. The points have the number of the channel now, and the names are in a legend beside.
+- In the profiles the legend stood on the lines when there was no free place.
+- Corrected: the title stands above the names, sequences with the same line share one text, names of close lines are moved apart, the legends stand below the axis, and the colour bar gives its values in full.
+- The tables beside the figures were right and are the same.
 
 ## Closed in this release
 

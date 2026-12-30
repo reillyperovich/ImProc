@@ -20,7 +20,7 @@ FUNCTIONS (inputs, outputs)
         The command for a package that is missing or too old, "" when it can be used (for the end of `convert`).
     source_facts(src, ext) -> dict
         What the pairing needs beside that from the open source (.oir, .czi, .vsi), as keywords for second_decode.
-    SecondReader and its subclasses OirReader, OifReader, LsmReader, CziReader, VsiReader; READERS: extension -> class
+    SecondReader and its subclasses OirReader, OifReader, LsmReader, CziReader, VsiReader; READERS: extension -> class; TiffReader: a TIFF file named .nd2
         One series as the second reader gives it: which place of the file belongs to each plane, its pixels in bands of
         rows (bounded memory), what the file does not hold, and what is known of the cause of a difference.
     Reads the source file only; writes nothing. Needs NumPy, and the reader of the format when it is installed.
@@ -255,8 +255,8 @@ def _plane_sha256(n: int, value: int | bytes = 0) -> str:
     return h.hexdigest()
 
 
-def second_decode(path: str, ext: str, info: dict, zct: list, bf_hashes: list, max_listed: int = 20, **pairing) -> dict:
-    """Decode the planes of one series again with the reader of READERS[ext] and compare their SHA-256 with `bf_hashes`
+def second_decode(path: str, ext: str, info: dict, zct: list, bf_hashes: list, max_listed: int = 20, kind=None, **pairing) -> dict:
+    """Decode the planes of one series again with the reader of READERS[ext] (or `kind`, a SecondReader) and compare their SHA-256 with `bf_hashes`
     (the digests of the same planes as Bio-Formats decodes them, C order, RGB samples interleaved; zct: the (z, c, t) of
     each). `pairing`: what a reader needs beside that to pair the planes (source_facts, for .oir and .czi).
 
@@ -274,7 +274,7 @@ def second_decode(path: str, ext: str, info: dict, zct: list, bf_hashes: list, m
     A plane or a part of a plane that the file does not hold (never recorded, or lost) is named in "warning". A plane without
     any data is not among "planes"; as a rule it is zeros with both readers."""
     t0 = time.time()
-    reader = READERS[ext](path, info, zct)
+    reader = (kind or READERS[ext])(path, info, zct)
     lib, broken = reader.library, None
     try:
         version = getattr(importlib.import_module(lib), "__version__", "unknown version")
@@ -2361,6 +2361,96 @@ class VsiReader(SecondReader):
 
 
 # file extension -> reader
+# ---------------------------------------------------------------------------------------------------------------
+# A TIFF file under the name of another format (tifffile)
+# ---------------------------------------------------------------------------------------------------------------
+# ImageJ keeps the name of the file that it opened when it saves an image as TIFF, so some files with the ending .nd2 are TIFF files (known issue 440).
+# Bio-Formats goes by the first bytes. Its planes are the directories of the file, one behind the other, and so they are paired. Nothing is shared with Bio-Formats.
+def is_tiff(path: str) -> bool:
+    """Whether the first bytes of a file are those of a TIFF file."""
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(4) in (b"II*\0", b"MM\0*", b"II+\0", b"MM\0+")
+    except OSError:
+        return False
+
+
+def tiff_directories(path: str) -> int:
+    """The number of directories of a TIFF file (classic or BigTIFF), counted from one to the next. NotCompared when the file names one that is not in it as a whole:
+    tifffile and Bio-Formats both end their list there without an error, so that a file that was cut looks like a shorter one."""
+    size, seen = os.path.getsize(path), set()
+    with open(path, "rb") as fh:
+        head = fh.read(16)
+        order, big = "<" if head[:2] == b"II" else ">", 43 in head[2:4]
+        place, count, entry = ("Q", "Q", 20) if big else ("I", "H", 12)
+        wide, short = struct.calcsize(order + place), struct.calcsize(order + count)
+        start = 8 if big else 4
+        at = struct.unpack(order + place, head[start:start + wide])[0] if len(head) >= start + wide else size
+        while at:
+            if at in seen:
+                raise NotCompared("the TIFF directories of the file form a loop", ["get the original file again"])
+            seen.add(at)
+            fh.seek(at)
+            raw = fh.read(short)
+            entries = struct.unpack(order + count, raw)[0] if len(raw) == short else 0
+            after = at + short + entries * entry
+            fh.seek(min(after, size))
+            raw = fh.read(wide)
+            if not entries or len(raw) < wide:
+                raise NotCompared(f"the file is cut or damaged: TIFF directory {len(seen) - 1} should stand at byte {at:,}, and the file has {size:,} bytes. The planes from "
+                                  "there on are missing, and no reader says so", ["copy the file again from the microscope or the archive"])
+            at = struct.unpack(order + place, raw)[0]
+    return len(seen)
+
+
+class TiffReader(SecondReader):
+    library, needs = "tifffile", "pip install tifffile"
+
+    def open(self, n_series=None):
+        import tifffile
+        self.size = os.path.getsize(self.path)
+        self.tf = tifffile.TiffFile(self.path)
+        pages, info, whole = self.tf.pages, self.info, tiff_directories(self.path)
+        first, n, samples = pages[0], len(pages), int(info.get("rgb_channel_count") or 1)
+        self.facts.update(file_is="a TIFF file under the name of another format")
+        if whole != n:
+            raise NotCompared(f"the file has {whole} TIFF directories, and tifffile gives {n}")
+        if int(info["series"]) or (n_series or 1) != 1 or n != len(self.zct):
+            raise NotCompared(f"the file is a TIFF file with {n} directories, and Bio-Formats gives {n_series or 1} image(s), this one with {len(self.zct)} plane(s)")
+        for k in range(n):
+            p = pages[k]
+            if (int(p.imagewidth), int(p.imagelength), int(p.samplesperpixel), p.dtype) != (int(info["size_x"]), int(info["size_y"]), samples, first.dtype):
+                raise NotCompared(f"TIFF directory {k} has {p.imagewidth} x {p.imagelength} pixels with {p.samplesperpixel} sample(s) of {p.dtype}, and Bio-Formats "
+                                  f"gives {info['size_x']} x {info['size_y']} with {samples}", ["look at the image: the file holds pictures of several sizes or kinds"])
+            if int(p.photometric) not in (1, 2, 3) or samples > 1 and int(p.planarconfig) != 1:
+                raise NotCompared(f"TIFF directory {k} has the photometric interpretation {int(p.photometric)} and the planar configuration {int(p.planarconfig)}, "
+                                  "for which the two readers have different rules")
+        stated = {k: int(v) for k, v in (self.tf.imagej_metadata or {}).items() if k in ("channels", "slices", "frames")} if samples == 1 else {}
+        given = dict(channels=int(info["size_c"]), slices=int(info["size_z"]), frames=int(info["size_t"]))
+        if len(stated) and any(given[k] != v for k, v in stated.items()):
+            raise NotCompared(f"ImageJ wrote {stated} into the file, and Bio-Formats gives {given}", ["look at the numbers of channels, Z and T"])
+        self.dtype = np.dtype(first.dtype).newbyteorder("=")
+
+    def rows(self, i):
+        p = self.tf.pages[i]
+        strips = list(zip(p.dataoffsets, p.databytecounts))
+        if not strips or any(at <= 0 or k <= 0 or at + k > self.size for at, k in strips):
+            raise Unreadable(f"the file ends before the end of the pixels of TIFF directory {i}, or gives no position for them")
+        with _messages_of(self.library) as said:                   # some versions fill up what is cut, with a message only
+            try:
+                a = p.asarray()
+            except NOT_THE_FILE:
+                raise
+            except Exception as err:
+                raise Unreadable(f"TIFF directory {i}: {_said(err)}") from err
+        if said.texts:
+            raise Unreadable(f"TIFF directory {i}: {said.texts[-1]}")
+        return [a.astype(self.dtype, copy=False)]
+
+    def close(self):
+        self.tf.close()
+
+
 READERS = {".czi": CziReader, ".lsm": LsmReader, ".oib": OifReader, ".oif": OifReader, ".oir": OirReader, ".vsi": VsiReader}
 
 

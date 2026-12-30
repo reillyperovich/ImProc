@@ -184,7 +184,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    Bio-Formats (8.0.0 and 9.0.0) assigns them, so the image Y of an XZ scan is its Z, checked on the three XZ scans of a public file),
    and since 1.4.1 Z from the dimension of the planes by the same rule; for a `.vsi` (since 1.4.1), X, Y and the step in Z of the image that belongs to the stack folder, with their units, from the list
    of images in the `.vsi` itself (`lmproc.vsi_pixel_size`; up to 1.4.0 the `Calibration` entry, which Bio-Formats reads itself); for an `.nd2` (since 1.4.1), the calibration, whether the image is calibrated
-   at all, and the step of the Z loop, read with nd2 (`lmproc.nd2_pixel_size`); for a `.czi` (since 1.4.1), X, Y and Z from `Scaling/Items/Distance` in the metadata of the file, read without Bio-Formats (`lmproc.czi_pixel_size`), but
+   at all, and the step of the Z loop, read with nd2 (`lmproc.nd2_pixel_size`), or the resolution and spacing in micrometres that ImageJ wrote, where the `.nd2` is a TIFF file (after 1.4.2); for a `.czi` (since 1.4.1), X, Y and Z from `Scaling/Items/Distance` in the metadata of the file, read without Bio-Formats (`lmproc.czi_pixel_size`), but
    none for the photos of the label and of the slide; and, since 1.4.1, for an `.lsm`, X, Y and Z from `VoxelSizeX`, `VoxelSizeY` and `VoxelSizeZ` of the TIFF tag 34412
    (`lmproc.lsm_pixel_size`); for an `.oif` or `.oib`, (`EndPosition` − `StartPosition`) / (`MaxSize` − 1) of the axis that is the X, Y or Z of the image, from the text of the file as Bio-Formats
    passes it on (`lmproc.oif_pixel_size`); for an `.oir`, `imageInfo/phase/group/channel/length` for X and Y and the step of the axis `ZSTACK`, from the last settings in the file, where
@@ -377,7 +377,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    compared too. Bio-Formats 8.0.0 gives wrong pixels for a tile scan whose width is no multiple of 4 pixels and for colour
    tiles that are stored red first, and puts the planes of a wavelength scan at several Z positions in a wrong place when the
    file stores them wavelength by wavelength: such images fail now (`FAILED_VERIFICATION`). For a Nikon `.nd2` (since 1.2.0), the nd2 package (Python, by Talley
-   Lambert, BSD-3-Clause; see the end of this section) decodes the planes again in the same way. Bio-Formats
+   Lambert, BSD-3-Clause; see the end of this section) decodes the planes again in the same way. A file with this ending that is a TIFF file, as ImageJ
+   saves it under the old name, is read with tifffile, directory k as plane k (after 1.4.2, known issue 440). Bio-Formats
    series k is nd2 position k (a file without positions has series 0 only). A frame of nd2 holds every channel of
    one T, position and Z; Bio-Formats channel c is nd2 channel c (an RGB channel as one plane of three interleaved
    samples), or, for one RGB channel that Bio-Formats gives as three channels of one sample, component c. nd2

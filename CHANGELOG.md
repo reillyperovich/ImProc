@@ -55,11 +55,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc: the landing energy is given for tandem deceleration, too (known issue 415; UPGRADING, entry 291).
 - SEmProc: a picture with colours in its data bar alone is read (known issue 416; UPGRADING, entry 292).
 - SEmProc `catalog`: a `WARNING` for a picture file with a hole of zeros (known issue 417; UPGRADING, entry 293).
+- vEmProc `mrc`: a `WARNING` for a voxel size that is the number of voxels (known issue 418; UPGRADING, entry 294).
+- SEmProc: a Zeiss probe current below 1 pA is not given (known issue 419; UPGRADING, entry 295).
 - vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
 - vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).
 - SEmProc `catalog`, `report`: micrographs taken with the tilt correction of the microscope are named, because one pixel size does not hold for X and Y then (known issue 372; UPGRADING, entry 252).
 - LmProc: a `.lif` image whose name holds a letter beyond Latin-1 (a typographic apostrophe, a Greek letter) has the channel names, colours, spectral windows and lifetimes that the file states; its channels were grey and without names (known issue 439, UPGRADING entry 310). Tests in `tests/lmproc/test_lif_channels.py`.
+- LmProc `analyse`: texts in the figures no longer cover each other, and two channels of one colour can be told apart in the profiles (known issue 441, UPGRADING entry 312). Test in `tests/lmproc/test_analysis.py`.
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).
@@ -74,6 +77,7 @@ The tree has the version number 1.5.0.dev0, so that a record made with it is not
 
 Not released, and not a part of 1.4.2. What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), entries 58
 to 64, and from 170.
+- LmProc: a TIFF file with the ending `.nd2`, as ImageJ saves one, is decoded a second time with tifffile, and its pixel size is read a second time (known issue 440, UPGRADING entry 311). Tests in `tests/lmproc/test_tiff_named_nd2.py`.
 
 ### Added
 - **Second decoders in `convert` for Zeiss `.czi` (czifile) and `.lsm` (tifffile) and Olympus `.oib`, `.oif` (oiffile) and `.oir`

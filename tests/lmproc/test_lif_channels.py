@@ -595,7 +595,11 @@ class WithBioFormats(unittest.TestCase):
             self.assertEqual(lif_block_sha256(path, r["name"], r["lif_entry"]), hashlib.sha256(pixels).hexdigest())
         with self.assertRaises(nm.NotFound):
             an.flim_images_of(path, "recA", 2)
-        # a Bio-Formats that spells the letters right would do as well
+        # a Bio-Formats that spells some letters right: nothing is taken where two images fit one series
+        lif.write_lif(path, [lif.image("\u00e9recA", ("Red", "Blue"), both), images[1]])
+        with mock.patch.object(nm, "as_bioformats_spells", lambda p: str(p).replace("\u00e9", "")):
+            rows = probe_file(row_of(path), {})[0]
+        self.assertEqual([(r["name"], r["lif_entry"]) for r in rows], [("\u00e9recA", 0), ("recA", -1)])
         self.assertEqual(nm.images_named(["\u03b2 1", "b"], "\u03b2 1"), [0])
         self.assertEqual(nm.images_named(["a\tb", "a b"], "a b"), [1])
 

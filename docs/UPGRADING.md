@@ -68,6 +68,8 @@ The numbers of the entries never change.
 | 291 | SEmProc `catalog`, `report` | [The landing energy with tandem deceleration](#291-semproc-the-landing-energy-with-tandem-deceleration) | | `landing_energy_kv` of Zeiss pictures with tandem deceleration | none |
 | 292 | SEmProc `catalog`, `convert` | [Colours in the data bar do not refuse a picture](#292-semproc-colours-in-the-data-bar-do-not-refuse-a-picture) | 1 → 0 for a folder with such a picture | a picture that was missing; a note in `reader_notes.csv` | the same |
 | 293 | SEmProc `catalog` | [A hole of zeros in a picture file is named](#293-semproc-a-hole-of-zeros-in-a-picture-file-is-named) | | a `WARNING` in `errors.csv` | none |
+| 294 | vEmProc `mrc` | [A voxel size that is the number of voxels is named](#294-vemproc-mrc-a-voxel-size-that-is-the-number-of-voxels-is-named) | | a new text in `voxel_size_note`, and a `WARNING` | none |
+| 295 | SEmProc `catalog`, `report` | [A Zeiss probe current below 1 pA is not given](#295-semproc-a-zeiss-probe-current-below-1-pa-is-not-given) | | `probe_current_a` of such pictures is empty; methods text | the same |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -486,6 +488,22 @@ headers only; in 273 public headers without one the two values are equal, and no
 
 **What to do.** Compare the file with the original, for example by its SHA-256. Not named are zeros up to the end of the file, because a black data bar ends so, too, a hole beside pixels that are zero themselves, and a hole that is exactly a number of whole rows of the picture. vEmProc does not look for holes.
 
+### 294. vEmProc `mrc`: a voxel size that is the number of voxels is named
+
+**What changed.** A public tomogram of 128 x 128 x 128 voxels of a nanoparticle says in its header that a voxel is 128 nm long, which makes the volume 16 µm wide: the program that wrote it has probably put the size of the grid in the place of the voxel size. `mrc` listed 128 nm without a word (known issue 418). Now a text in `voxel_size_note` names a header whose voxel size, in nanometres or in Angstrom, is the number of voxels on all three axes.
+
+**What you see.** The text and a `WARNING`, for one of 390 public headers. The size is listed as it is stored.
+
+**What to do.** Take the voxel size from the description of the data, not from this header.
+
+### 295. SEmProc: a Zeiss probe current below 1 pA is not given
+
+**What changed.** All eight public pictures of one microscope hold a probe current of `0.1 pA`, with an aperture of 60 µm. The manual of this model names 3 pA as the smallest probe current, so the value was not measured. SEmProc listed it as 1e-13 A and the methods text named it (known issue 419). Now `probe_current_a` is empty below 1 pA, as it is for `0.0 pA` and `200.0 nA` (entry 288).
+
+**What you see.** An empty `probe_current_a`, the reason `placeholder:ap_iprobe` in `missing_fields.csv`, and no probe current in the methods text.
+
+**What to do.** Remove a probe current below 1 pA from a methods text that you have used.
+
 # From 1.4.2 to the version after it
 
 Both environments change, LmProc reads vendor files with a newer Bio-Formats, and `convert` decodes the Zeiss and Olympus formats a
@@ -555,6 +573,8 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 308 | `lmproc.qc flim-flags` | [Images with a fit window get their pulse-resolved fit](#308-images-with-a-fit-window-get-their-pulse-resolved-fit) | unchanged |  | a fit and a flag in place of `fit failed`, only with `flim.fit.fit_window_ns` |
 | 309 | LmProc `analyse` (FLIM) | [Fits whose amplitudes have no error, and better fits that are refused](#309-fits-whose-amplitudes-have-no-error-and-better-fits-that-are-refused) | unchanged |  | another selected model where the errors of the old one were empty; a new `WARNING` |
 | 310 | LmProc `catalog`, `convert`, `render`, `analyse` | [Images of a `.lif` with a letter such as ’ or β in their name have their own channels](#310-images-of-a-lif-with-a-letter-such-as--or-β-in-their-name-have-their-own-channels) | unchanged | PNGs of these images have the names and colours of the channels in place of `unnamed` or a dye of the setting | channel names, roles, colours, merges, spectral windows and lifetimes of these images; images that LAS X calculated are left out |
+| 311 | LmProc `convert`, `verify` | [TIFF files with the ending `.nd2` are compared by a second decoder](#311-tiff-files-with-the-ending-nd2-are-compared-by-a-second-decoder) | 1 when the second decoder finds other pixels |  | `identical` in place of `not compared` for such files |
+| 312 | LmProc | [Texts in the figures of `analyse` no longer cover each other](#312-texts-in-the-figures-of-analyse-no-longer-cover-each-other) |  |  | figures `intensity`, `spectral_windows`, `z_profile`, `t_profile` and `emission_profile` |
 
 ### 58. Python 3.12
 
@@ -1098,6 +1118,22 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** `convert` does not take such an image of an earlier version as done: `NOT ACCEPTED AS DONE` names known issue 439, the image is converted again, and its earlier pictures and tables go to `_superseded/`. Grey PNGs are replaced by coloured ones, with other file names. In files of older LAS AF versions a channel was named by the dye of its setting (`Leica/DAPI`); it is named by its number and colour now, as in every other image of these files. The pixels are the same. All other images are not concerned, but for the tiles of tile scans that 1.1.0 or earlier converted: they had no channel names either and are converted again, too.
 
 **What to do.** Run `catalog` and then all steps, with the `.lif` files in place. Look for the new names where you refer to these PNGs.
+
+### 311. TIFF files with the ending `.nd2` are compared by a second decoder
+
+**What changed.** A file with the ending `.nd2` that is a TIFF file is decoded a second time with tifffile (known issue 440). Its pixel size is read a second time, too, if the file states it in micrometres.
+
+**What you see.** `second_decoder` is `identical` for such an image, and the `WARNING` about images that Bio-Formats alone has read does not name it any more. The pixel size is `confirmed`, or a `MISMATCH` is reported. The outputs are the same.
+
+**What to do.** Nothing for new images. Images of an earlier version stay as they are; `lmproc verify` compares one, and `--steps convert --force` with `--match` converts it again.
+
+### 312. Texts in the figures of `analyse` no longer cover each other
+
+**What changed.** In `<image>__spectral_windows` the title stands above the names of the excitation lines, and in `<image>__chNN_intensity` the legend stands below the histogram. In `<image>__z_profile` and `__t_profile` a second channel of the same colour has a dashed line with open markers, and the legend stands below. In `<image>__emission_profile` the names of the channels are in a legend beside the panels (known issue 441).
+
+**What you see.** New figures of these kinds are a little larger. Pictures, values and tables are the same.
+
+**What to do.** Nothing. Figures of an earlier version stay until their image is analysed again; `--steps analyse --force` draws them new.
 
 # From 1.4.1 to 1.4.2
 
