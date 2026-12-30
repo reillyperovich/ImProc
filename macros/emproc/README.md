@@ -124,6 +124,9 @@ version (an `AttributeError` or `TypeError` naming the method), and an array tha
 `(z, y, x)` (the macro then reports `array shape ... is not (nz, ny, nx)`). Both are quick to
 fix once the exact message is known.
 
+An export into a folder that holds an earlier one: a file that holds an object of this run under a former name goes to `_superseded/`
+(since 1.5), and other TIFFs with the names of the macro that are in no row of `export_manifest.csv` are named in `export_log.txt`.
+
 ### After a successful export
 
 Set `export_compare.export_dir` in the configuration to the output folder and run the

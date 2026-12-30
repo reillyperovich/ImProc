@@ -22,7 +22,7 @@ of other versions agree with other sources (sections 5 to 8).
 | Bytes | Content | Status |
 |---|---|---|
 | 0-4 | ASCII `CAIFZ` | VERIFIED |
-| 5-11 | the build number of the writing application in ASCII digits, at the end of the field, with NUL bytes before it. The reader takes bytes 8-11 only, so build 12473 is listed as `2473` | VERIFIED for `1601`, `1613`, `1619`, `1627`, `2063` and `12473` |
+| 5-11 | zero bytes, then the build number of the writing application: four or five ASCII digits at the end of the field (up to 1.4.2 only the last four were read, known issue 498) | VERIFIED for `1601`, `1613`, `1619`, `1627`, `2063` and `12473` |
 | 12-19 | little-endian uint64: length of the XML block | VERIFIED |
 | 20 ... | XML object index, then NUL padding up to the stored length | VERIFIED |
 | after the XML | binary records, back to back, to the last byte of the file | VERIFIED |

@@ -95,7 +95,7 @@ are printed (measured values).
   that do not know the size), a size outside 0.01 nm to 0.1 mm, an image stack (its Z value is no distance), and axes
   stored in another order. Since 1.5 also: X and Y that differ, and a grid sampling of 1 on every axis with several sections (some tilt series
   look like this, and then Z is no distance), tilt series by their endings (`.st`, `.ali`, `.preali`), and a size that is
-  the number of voxels of the grid. A header whose sampling is larger than its grid is that of a part cut out of a larger volume, and its size is
+  the number of voxels of the grid. Some image stacks with the ending `.mrcs` get a note, too: their sections are pictures, not slices. A header whose sampling is larger than its grid is that of a part cut out of a larger volume, and its size is
   right; a program that bins a volume and leaves the sampling as it was gives the same picture, and `mrc` cannot tell the two apart. The exit code does not change.
   Some programs reserve the full size of a file before they copy it. A copy that was stopped then has the right size and
   zeros at its end. Since 1.4.1 the column `zero_slices_at_end` and a `WARNING` name such a volume; an aligned volume can
@@ -285,7 +285,9 @@ in the header of the step's module (`emproc/vem/steps/<step>.py`); the tables of
 
   Boxes along the axes: −71 % for one voxel, −21 % for a side of 3 voxels, −12 % for 5, −6 % for 10, −3 % for 20. So a difference in area,
   or in a ratio of area to volume, between small and large objects can come from this alone. The step warns of objects with fewer than 113 voxels
-  (a sphere with a radius of 3).
+  (a sphere with a radius of 3), and since 1.5 it counts there, and among the objects that the border cuts, those of classes above `max_objects` too.
+- `z_first` and `z_last` of a region or label image that was cropped in Dragonfly count from its own first slice. Since 1.5 `session-read` and
+  `morpho` name such objects; do not compare these numbers with the slices of the image.
 - Marching-cubes surface areas (Lewiner case table) are biased upwards on smooth surfaces and need not equal
   Dragonfly's: on eight labels of one real session they were 0.03 % below to 2.2 % above Dragonfly's printed values
   (the classic case table reproduces the two largest of these differences), and one label was 18 % above because
