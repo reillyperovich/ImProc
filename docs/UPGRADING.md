@@ -165,7 +165,7 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 
 ### 251. vEmProc: 8-bit volumes with a minimum below 0 are read as signed
 
-**What changed.** An MRC volume of mode 0 without the stamp of IMOD is read as signed when its header gives a minimum from -128 to -1 and a mean and a maximum that fit to it (known issue 371). The library `mrcfile` writes such files.
+**What changed.** An MRC volume of mode 0 without the stamp of IMOD is read as signed when its header gives a minimum from -128 to -1 and a mean and a maximum that fit to it (known issue 371). Statistics can be left over from another volume, so three slices are read: if a voxel lies outside the range that the header gives, or if the header gives only the range of the type (-128, 127, mean 0), the volume is read as unsigned, as before, and a `WARNING` names it. The library `mrcfile` writes such files.
 
 **What you see.** `voxel_mode` in `mrc_headers.csv` reads `8-bit, signed (the header gives a minimum below 0)`. The noise and grey values that `truez` measures in such a volume change.
 

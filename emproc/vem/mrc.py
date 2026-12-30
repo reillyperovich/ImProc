@@ -25,7 +25,8 @@ Format notes (MRC2014; MRC as written by the Fibics Atlas acquisition software)
       6 = unsigned 16-bit. Mode 0 is "signed 8-bit" in the MRC2014 standard, but the acquisition
       software writes UNSIGNED 8-bit data under mode 0, so mode 0 is read as uint8. Two things in a header say that
       the bytes are signed, and they are then read as int8: the stamp of the program IMOD with its flag "bytes are signed" (since
-      1.4.1), and, without that stamp, a minimum from -128 to -1 with a mean and a maximum that fit to it (since 1.5).
+      1.4.1), and, without that stamp, a minimum from -128 to -1 with a mean and a maximum that fit to it, when no voxel of
+      three slices lies outside that range (since 1.5).
       Modes 3, 4, 12 and 101 of the standard are recognised (their size is known, so the
       completeness test still works) but their voxels are not read; any other mode is unknown.
       Both are refused by open_mrc() with a message naming the mode (mode_supported = False).
@@ -68,6 +69,7 @@ TILT_SERIES = (".st", ".ali", ".preali")
 SIGNED_BYTES = "8-bit, signed (IMOD flag)"
 SIGNED_BY_MINIMUM = "8-bit, signed (the header gives a minimum below 0)"
 SIGNED = (SIGNED_BYTES, SIGNED_BY_MINIMUM)
+UNFIT_MINIMUM = "8-bit, read as unsigned (the header gives a minimum below 0, but nothing shows that its statistics are those of the voxels)"
 
 _ORDER_NAME = {"<": "little", ">": "big"}
 
@@ -108,8 +110,27 @@ def _fields(h: bytes, order: str) -> dict:
     elif mode == 0 and -128 <= low < 0 and low <= mean <= high <= 127 and low == int(low) and high == int(high):
         signed = SIGNED_BY_MINIMUM                              # unsigned bytes have no value below 0 (known issue 371)
     mrc2014 = h[208:211] == b"MAP"                              # without the stamp the space group is not filled in reliably
-    return dict(nx=nx, ny=ny, nz=nz, mode=mode, signed_bytes=signed, m=(mx, my, mz), cell=(cx, cy, cz), axes=axes, nsymbt=nsymbt,
+    return dict(nx=nx, ny=ny, nz=nz, mode=mode, signed_bytes=signed, statistics=(low, high, mean), m=(mx, my, mz), cell=(cx, cy, cz), axes=axes, nsymbt=nsymbt,
                 angles=angles, ispg=ispg, mrc2014=mrc2014)
+
+
+def _statistics_fit(path: str | os.PathLike, f: dict, offset: int, size: int) -> bool:
+    """Do the voxels support a header (fields f of _fields) that gives a minimum below 0 for 8-bit voxels? The statistics can be left
+    over from another volume or be placeholders, so the first, the middle and the last slice are read as signed bytes: a value below the
+    stated minimum or above the stated maximum refuses them. A range of -128 to 127 excludes nothing; with a mean of exactly 0 it is
+    the range of the type and not a measurement, and it is refused as well."""
+    low, high, mean = f["statistics"]
+    if (low, high, mean) == (-128, 127, 0):
+        return False
+    one = f["nx"] * f["ny"]
+    for z in sorted({0, f["nz"] // 2, f["nz"] - 1}):
+        start = offset + z * one
+        n = min(one, size - start)                              # a volume that is not whole yet: what is there
+        if n > 0:
+            plane = np.memmap(path, dtype="i1", mode="r", offset=start, shape=(n,))
+            if plane.min() < low or plane.max() > high:
+                return False
+    return True
 
 
 def voxel_size_note(f: dict) -> str:
@@ -240,6 +261,8 @@ def read_mrc_header(path: str | os.PathLike) -> dict:
     actual = os.path.getsize(path)
     order, source = byte_order_of(h, actual)
     f = _fields(h, order)
+    if f["signed_bytes"] == SIGNED_BY_MINIMUM and not _statistics_fit(path, f, 1024 + f["nsymbt"], actual):
+        f["signed_bytes"] = UNFIT_MINIMUM
     data = _data_bytes(f["mode"], f["nx"], f["ny"], f["nz"])
     expected = 1024 + f["nsymbt"] + data if data is not None else None
     # A cell or sampling of zero, below zero or not a number is no size (0.0 or a negative one was listed up to 1.4.0).

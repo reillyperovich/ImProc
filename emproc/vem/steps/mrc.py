@@ -151,6 +151,8 @@ def run(cfg) -> int:
         n = int((df.second_pixel_size_nm.notna() & ~df.voxel_size_note.fillna("").str.contains("contradict")).sum())
         print("The voxel sizes are those of the file headers and are not confirmed: the header holds them once."
               + (f" In {n} file(s) the extended header of the microscope holds the same pixel size in X and Y; Z has no second value." if n else ""))
+        for path in df.path[df.voxel_mode == reader.UNFIT_MINIMUM]:
+            print(f"WARNING: {path}: {reader.UNFIT_MINIMUM}. If the program that wrote it writes signed bytes, the grey values here are wrong.")
         noted = df[df.voxel_size_note.fillna("") != ""]
         for note, group in noted.groupby("voxel_size_note"):
             names = [os.path.basename(p) for p in group.path]
