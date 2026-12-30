@@ -35,6 +35,36 @@ from improc.provenance import changed_since_listed, current_run, listed_beginnin
 _not_used: set = set()                            # (run id, path) of tables that could not be moved: nothing of them is used
 
 
+# the tables that a step replaces, "reports/*": every one there. Not those with which a run goes on when they are held:
+# source_hashes.csv, content_hashes.csv, earlier_images.csv and sessions.csv (catalog.write_sessions)
+_WRITES = {"catalog": ("access_denied.csv", "excluded_paths.csv", "catalog_files.csv", "catalog_series.csv", "derived_not_reprocessed.csv",
+                       "missing_pixel_data.csv", "duplicates.csv", "folder_date_issues.csv", "path_too_long.csv"),
+           "convert": ("source_checks.csv",),
+           "render": ("display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv"),
+           "analyse": ("reports/analysis_index.csv", "reports/analysis_skipped.csv", "reports/spectral_missing.csv", "reports/qa_combined_pdfs.csv"),
+           "report": ("reports/*",)}
+
+
+def tables_in_use(steps, work_dir: str) -> list:
+    """The tables of `work_dir` that these steps replace and that another program holds, so that they cannot be replaced: on Windows, a
+    table that is open in a spreadsheet program. Asked before anything starts: up to 1.4.1 the run ended with a traceback when it
+    came to write the table, sometimes after hours (known issue 288). A file is renamed to its own name, which changes nothing and
+    which the system refuses for such a file."""
+    names = dict.fromkeys(n for s in steps for n in _WRITES.get("analyse" if s == "analyze" else s, ()))
+    folder = os.path.join(work_dir, "reports")
+    if names.pop("reports/*", 0) is None and os.path.isdir(folder):
+        names.update(dict.fromkeys(f"reports/{f}" for f in sorted(os.listdir(folder)) if f.endswith(".csv")))
+    held = []
+    for n in names:
+        p = os.path.join(work_dir, *n.split("/"))
+        try:
+            if os.path.isfile(p):
+                os.rename(p, p)
+        except OSError:
+            held.append(n)
+    return held
+
+
 def set_aside_changed(names, work_dir: str, log=print, then: str = "", readable: bool = True) -> list:
     """Called once by a step, before it reads these tables of `work_dir`. Returns the names of those that must not be used: a
     table with other bytes than the last manifest lists, and one that cannot be read (readable=False: not asked). It is moved

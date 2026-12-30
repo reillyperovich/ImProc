@@ -89,7 +89,7 @@ from .bf import ends_after_ctrl_c, not_the_tested_bioformats
 from .combine import ALL_SUFFIX
 from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, lp
 from .scalebar import holds_along_x_only
-from .tables import SessionsTableError, earlier_table, read_sessions, save_table, set_aside_changed
+from .tables import SessionsTableError, earlier_table, read_sessions, save_table, set_aside_changed, tables_in_use
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
 
@@ -312,6 +312,11 @@ def main(argv=None):
         os.makedirs(cfg["config_dir"], exist_ok=True)
     except OSError as e:
         print(f"lmproc: cannot create work_dir or config_dir: {e}", file=sys.stderr)
+        return 2
+    held = tables_in_use(steps, wd)
+    if held:
+        print(f"lmproc: {len(held)} table(s) in {wd} that this run writes cannot be replaced now: {', '.join(held)}. Are they open in another program, for "
+              "example a spreadsheet program? Close them and start again. Nothing was run.", file=sys.stderr)
         return 2
     try:
         logf = open(os.path.join(wd, "run.log"), "a", encoding="utf8")

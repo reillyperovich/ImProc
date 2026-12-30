@@ -948,6 +948,12 @@ given.
 - Corrected: always 12 characters.
 - With 1.4.1: compare `plane_sha256` in the conversion records, or the pixels, and not the whole files.
 
+#### 288. LmProc: a table that is open in a spreadsheet program ended the run when it came to write the table
+
+- On Windows a file that is open in such a program cannot be replaced. The run ended with a traceback at the end of its step, sometimes after hours, and the steps after it did not run. The images and pictures that were finished stayed, and the next run went on with them.
+- Corrected: the tables that the chosen steps replace are tried first. When one is held, the run names it and ends with exit code 2 before anything is done. A table that is opened while the run goes on still ends it as before.
+- With 1.4.1: close the tables of `_pipeline/` before a run, and run again after the error.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0
