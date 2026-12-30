@@ -544,6 +544,16 @@ class TestCrosscheckLif(unittest.TestCase):
         self.run_tool(["good.lif"])                                      # it judges a decoder: it says which one
         self.assertIn("crosscheck_lif: WARNING: this run reads the files with Bio-Formats 8.0.0 (x.jar)", self.said.getvalue())
 
+    def test_without_java_it_says_so_and_ends_with_2(self):
+        """Known issue 296: a traceback and exit code 1, which stands for images that are not identical."""
+        from lmproc.tools import crosscheck_lif as cc
+        out, said = os.path.join(self.tmp, "x.csv"), io.StringIO()
+        with mock.patch.object(cc, "start_jvm", side_effect=FileNotFoundError("no Java here")), mock.patch.dict(sys.modules, {"liffile": self.fake_liffile}), \
+                contextlib.redirect_stderr(said):
+            self.assertEqual(cc.main(["--catalog", self.catalog(["good.lif"]), "--out", out]), 2)
+        self.assertEqual(said.getvalue(), "crosscheck_lif: could not start, nothing was checked: FileNotFoundError: no Java here\n")
+        self.assertFalse(os.path.exists(out))
+
     def test_every_other_status_is_1_and_every_file_is_checked(self):
         code, df, text = self.run_tool(["bad.lif", "good.lif", "mismatch.lif", "nomatch.lif"])
         self.assertEqual(code, 1)

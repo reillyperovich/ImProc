@@ -90,6 +90,7 @@ to 64, and from 170.
 - **LmProc names a run manifest that cannot be read** (known issue 294): changed tables cannot be found without it. Tests: `tests/lmproc/test_tables.py`.
 - **LmProc: a damaged file of a divided `.czi` recording is found with any numbers in the names** (known issue 295; UPGRADING, entry 184). Tests: `tests/lmproc/test_czi_names.py`.
 - **LmProc `convert`: a crash of the JPEG XR library costs one file, not the run, with one job, too** (known issue 257; UPGRADING, entry 185). Tests: `tests/lmproc/test_convert_jobs.py`.
+- `crosscheck_lif` without Java or Bio-Formats says so in one line, with exit code 2 (known issue 296). Tests: `tests/lmproc/test_core_failure_reporting.py`.
 
 ### Fixed
 - LmProc `analyse`, FLIM: the phasor of every pixel works with phasorpy 0.8 and later too (known issue 113), so the pip extra `flim` no

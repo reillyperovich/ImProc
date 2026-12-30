@@ -997,6 +997,12 @@ given.
 - Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 184.
 - With 1.4.1: compare the size of each file with the original. Shown with files made for the test.
 
+#### 296. LmProc `crosscheck_lif` without Java ended with a traceback
+
+- The exit code was 1, which stands for images that are not identical, and `improc` commands give 2 when a command could not start.
+- Corrected: one line, exit code 2.
+- With 1.4.1: install Java (docs/lmproc/WORKFLOW.md) when the last line is `FileNotFoundError` or `JVMNotFoundException`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0
