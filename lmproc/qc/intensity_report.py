@@ -154,6 +154,18 @@ def check_input_tables(out: str, ca: pd.DataFrame, fl: pd.DataFrame, thr: pd.Dat
                 probs["per_image_channel_ratios.csv"].append(
                     "(item_id, population, channel) not in per_image_channel_metrics.csv: "
                     + ", ".join("/".join(k) for k in bad[:10]))
+            # and every ordered pair of two channels with a mask has its row, once (since 1.4.1): without it the image was
+            # flagged as if it had no other channel
+            m = met[pd.to_numeric(met["mask_n"], errors="coerce").fillna(0) > 0] if "mask_n" in met else met
+            want = {(str(i), str(p), str(a), str(b)) for (i, p), c in m.groupby(["item_id", "population"])["channel"]
+                    for a in c for b in c if a != b}
+            pair = ["item_id", "population", "num_channel", "den_channel"]
+            lack = sorted(want - _keys(rat, pair))
+            if lack:
+                probs["per_image_channel_ratios.csv"].append(
+                    f"{len(lack)} pair(s) of channels of per_image_channel_metrics.csv without a row: " + ", ".join("/".join(k) for k in lack[:10]))
+            if rat.duplicated(pair).any():
+                probs["per_image_channel_ratios.csv"].append(f"{int(rat.duplicated(pair).sum())} pair(s) of channels with more than one row")
 
     # sensitivity.csv: one row per item of intensity_flags.csv x alternative definition
     sn = tabs["sensitivity.csv"]
@@ -185,6 +197,11 @@ def check_input_tables(out: str, ca: pd.DataFrame, fl: pd.DataFrame, thr: pd.Dat
             bad = sorted(set(lo["group_id"].astype(str)) - gids)
             if bad:
                 probs["reference_leave_one_out.csv"].append(f"group_id not in thresholds.csv: {', '.join(bad[:10])}")
+            again = [c for c in ("group_id", "reference_item", "expected_channel_name") if c in lo]
+            if lo.duplicated(again).any():
+                probs["reference_leave_one_out.csv"].append(f"{int(lo.duplicated(again).sum())} row(s) that repeat a group and reference image")
+            if thr["group_id"].duplicated().any():
+                probs["reference_leave_one_out.csv"].append("group_id of thresholds.csv is not unique")
             cat = set(ca["item_id"].astype(str)) if "item_id" in ca else set()
             unk = sorted(set(lo["reference_item"].astype(str)) - cat)
             if unk:
@@ -238,7 +255,8 @@ def main(argv=None):
     inh = fl[fl["inherited_from"].notna()]
     qa["n_inherited"] = int(len(inh))
     qa["n_inherited_flag_differs_from_parent"] = int(sum(fli.loc[r.inherited_from, "flag"] != r.flag for r in inh.itertuples()))
-    der = ca[ca["parent_item"].isin(ca["item_id"])]
+    from lmproc.qc.schema import marked_not_assessable
+    der = ca[ca["parent_item"].isin(ca["item_id"]) & ca["assessability"].map(marked_not_assessable).isna()]      # one that table 04 marks itself has its own flag
     qa["n_derived_with_parent_in_catalogue"] = int(len(der))
     qa["n_derived_with_parent_not_inheriting"] = int((~der["item_id"].isin(inh["item_id"])).sum())
     refs_used = set(i for s in fl["control_items_used"].dropna() for i in str(s).split(";") if i)
@@ -273,6 +291,9 @@ def main(argv=None):
                 verification_rows_not_compared={}, verification_n_items_compared=qa["verification_n_items_done"],
                 input_table_problems={})
     failed = {k: (qa[k], v) for k, v in hard.items() if qa[k] != v}
+    from improc.provenance import file_sha256
+    from lmproc.qc.guards import CHECKED_TABLES
+    qa["checked_tables"] = {n: file_sha256(os.path.join(out, n)) for n in CHECKED_TABLES}     # the later steps compare them (since 1.4.1)
     qa["hard_checks_failed"] = {k: list(map(str, v)) for k, v in failed.items()}
     with open(os.path.join(out, "qa_checks.json"), "w", encoding="utf8") as fh:
         json.dump(qa, fh, indent=1, default=str)
@@ -435,8 +456,9 @@ the raw path stored in the OME-XML agree:
 
 ## 4. Step 2: comparison sets
 
-**References.** Only the `control_items` assigned in input table 04 are used, and only for the item they were assigned to. Positive-control
-images are never references. A reference is dropped for a comparison when (a) its tissue mask failed, (b) it is saturated in the
+**References.** Only the `control_items` assigned in input table 04 are used, and only for the item they were assigned to. A reference that is named
+twice is used once. A copy of another usable reference, or an image derived from it, is not used (`references_excluded`; not for deconvolved images). Positive-control
+images are never references. A reference is dropped for a comparison when (a) table 04 says that it is not assessable, or its tissue mask failed, (b) it is saturated in the
 matched channel in at least 0.1 % of the pixels analysed (its p99.9 is then the saturation value), or (c) it is raw and the item is
 deconvolved (or the reverse). `n_control_assigned` is the number in table 04; `n_control` is the number actually used and is printed beside
 every threshold.
@@ -507,7 +529,7 @@ explicitly that this is a control maximum, not a statistical limit. No distribut
 (`inherited_from`); its own evaluation is kept in `own_flag` for information. Derived images are never counted as observations
 (`independent_observation` = False).
 
-**Not assessable (reason given).** Not converted; no fluorescence channel; empty frame (table 04) or failed tissue mask; treatment
+**Not assessable (reason given).** Not converted; no fluorescence channel; empty frame, or another reason in the column `assessability` (table 04); failed tissue mask; treatment
 unresolved; channels unnamed; reference image (no expected fluorophore channel; its leave-one-out result is in the `loo_*` columns);
 expected channel not acquired; no reference; no deconvolved reference; saturated reference; no criterion evaluable.
 
@@ -608,8 +630,8 @@ Verification against lmproc, maximum absolute deviation per statistic:
 
 ## 10. Limits
 
-1. **cellSens metadata.** Laser power and camera gain are not recorded in the cellSens `.vsi` metadata. For SpinSR and widefield images
-   "settings matched" therefore means same channel name, objective, bit depth and exposure time only. Exposure normalisation (counts per
+1. **Settings that a file does not record.** Some formats, for example the `.vsi` files of cellSens, do not record laser power and camera
+   gain. For such images "settings matched" means same channel name, objective, bit depth and exposure time only. Exposure normalisation (counts per
    second) assumes a linear camera response and equal illumination power and gain; it is used only in tiers A-, B-, C- and yields at most "candidate".
 2. **Small reference sets.** Most groups have very few reference images. A control maximum of one or two images is not a statistical limit;
    the leave-one-out table quantifies how often a reference image itself exceeds the others.

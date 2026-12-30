@@ -32,7 +32,7 @@ from emproc.sem import synthetic as synth  # noqa: E402  (in the package since 1
 from emproc.sem import fields  # noqa: E402
 from emproc.sem.tables import read_csv  # noqa: E402
 
-WIDE = {"AP_WIDTH": "8.000 µm"}        # the synthetic header says 12.5 nm x COLS = 4 um: twice too narrow
+WIDE = {"AP_WIDTH": "8.000 µm", "AP_HEIGHT": "6.400 µm"}        # the synthetic header says 12.5 nm x COLS = 4 um: twice too narrow
 
 
 def norm(overrides=None):

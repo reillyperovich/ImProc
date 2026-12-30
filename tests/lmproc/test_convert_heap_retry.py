@@ -134,7 +134,7 @@ class HeapCase(cj.JobsCase):
         pv.start_run(None)
         with mock.patch.object(jobs, "worker_init", worker_setup), worker_setup():
             failed = cli.run_steps(core.ns(jobs=n_jobs, force=force), cfg, wd, ["convert"], core.VERSIONS, log)
-        return failed, logs, root
+        return failed, cj.without_sizes(logs), root
 
     @staticmethod
     def delivered(root):

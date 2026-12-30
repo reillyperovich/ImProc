@@ -6,7 +6,7 @@ tests/emproc/sem/test_sem_steps.py -- the five SEmProc steps on a synthetic sour
 Covered
     * catalog: vendor recognised by signature (CZ_SEM tag; [SemImageFile] whose image exists), not
       by name; byte-identical duplicate -> one micrograph row and a duplicate set; multi-frame
-      CZ_SEM TIFF left to vEmProc; orphan sidecar and plain text / TIFF files listed; Hitachi
+      CZ_SEM TIFF skipped; orphan sidecar and plain text / TIFF files listed; Hitachi
       annotated/_raw twins paired, and refused when an acquisition key differs; metadata_long holds
       every vendor key; data bars found at the generating rows; a non-TIFF Hitachi image is a failed
       item (exit 1); a micrograph without pixel size keeps a blank pixel size;
@@ -44,6 +44,7 @@ except ImportError:
     import _helpers as H  # type: ignore
 
 from emproc.sem import ometiff  # noqa: E402
+from emproc.sem.steps import report  # noqa: E402
 from emproc.sem.tables import read_csv  # noqa: E402
 
 synth = H.synth
@@ -88,6 +89,8 @@ class PipelineCase(unittest.TestCase):
         self.assertEqual(kinds["notes.txt"], "other")
         self.assertEqual(kinds["other.tif"], "tiff_other")
         self.assertEqual(len(kinds), len(self.census_before))
+        self.assertIn("catalog: 1 TIFF file(s) are neither Zeiss SmartSEM files nor named by a Hitachi sidecar, so they are "
+                      "not read (kind tiff_other in catalog/files.csv): other.tif\n", self.out)
 
     def test_duplicates(self):
         self.assertEqual(len(self.micro), 6)          # 2 Zeiss unique + 4 Hitachi
@@ -287,6 +290,53 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             errs = read_csv(Path(d) / "w" / "catalog" / "errors.csv")
             self.assertTrue(any("not supported" in e["message"] for e in errs))
 
+    def test_a_difference_that_only_the_second_reader_finds_fails(self):
+        """Known issue 188: up to 1.4.0 the files were read back only with tifffile, which writes them; the README promises two readers."""
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            synth.write_zeiss(src / "a.tif")
+            synth.write_zeiss(src / "b.tif", frame=synth.content(seed=5))
+            cfg = str(H.write_config(Path(d) / "c.yaml", [src], w))
+            self.assertEqual(H.run_cli(["--config", cfg, "--steps", "catalog"])[0], 0)
+            bad = next(m["id"] for m in read_csv(w / "catalog" / "micrographs.csv") if m["relpath"] == "a.tif")
+            real = ometiff.readback.second_planes
+
+            def one_pixel_other(path, dtype):
+                planes = [np.array(p) for p in real(path, dtype)]
+                if bad in Path(path).name:
+                    planes[0][3, 4] ^= 1
+                return planes
+            with mock.patch.object(ometiff.readback, "second_planes", one_pixel_other):
+                code, _o, err = H.run_cli(["--config", cfg, "--steps", "convert"])
+            self.assertEqual(code, 1, err)
+            conv = {c["id"]: c for c in read_csv(w / "convert" / "conversion.csv")}
+            self.assertEqual({i: c["status"] == "ok" for i, c in conv.items()}, {i: i != bad for i in conv})
+            row = conv[bad]
+            self.assertEqual((len(conv), row["pixel_match"], row["pixel_sha256_readback"]), (2, "true", row["pixel_sha256_source"]))
+            self.assertNotEqual(row["pixel_sha256_readback_2"], row["pixel_sha256_source"])
+            self.assertIn("pixel SHA-256 of the read-back with Pillow differs from the source", row["message"])
+            self.assertEqual([e["id"] for e in read_csv(w / "convert" / "errors.csv") if e["severity"] == "error"], [bad])
+
+    def test_a_hitachi_tiff_with_several_images_fails(self):
+        """Only its first page was converted, with status ok and no message."""
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            f = synth.content()
+            for name, second, options in (("pages", 255 - f, {}), ("other_size", f[:100, :100], {}),
+                                          ("preview", f[::4, ::4], {"subfiletype": 1})):
+                pair = synth.write_hitachi(src, name)
+                with tifffile.TiffWriter(pair["image"]) as tif:
+                    f[0, 0] += 1                                                 # three different files
+                    tif.write(f, photometric="minisblack", metadata=None)
+                    tif.write(second, photometric="minisblack", metadata=None, **options)
+            cfg = H.write_config(Path(d) / "c.yaml", [src], w)
+            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog,convert"])[0], 1)
+            micro = {m["relpath"]: m for m in read_csv(w / "catalog" / "micrographs.csv")}
+            self.assertEqual({k: m["status"] for k, m in micro.items()},
+                             {"pages.tif": "failed", "other_size.tif": "failed", "preview.tif": "ok"})
+            self.assertIn("2 images (pages)", micro["pages.tif"]["message"])
+            self.assertEqual([c["status"] for c in read_csv(w / "convert" / "conversion.csv")], ["ok"])
+
     def test_an_ome_tiff_changed_after_convert_gives_no_png_and_no_measures(self):
         """`render` and `analyse`, run by themselves, made the picture and the measures of the changed file with status ok."""
         with tempfile.TemporaryDirectory() as d:
@@ -311,6 +361,33 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             self.assertFalse(list((w / "render" / "png").glob(conv[0]["id"] + "*")))
             self.assertEqual(H.run_cli(["--config", cfg, "--steps", "convert,render,analyse"])[0], 0)    # convert makes it again
             self.assertEqual({r["status"] for r in read_csv(w / "render" / "display_ranges.csv")}, {"ok"})
+
+    def test_text_that_is_no_key_of_its_own_is_kept(self):
+        """The second line of a user text, a repeated key and a line without '=' were in reader_notes.csv only."""
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            synth.write_zeiss(src / "z.tif", tag=synth.czsem_bytes({"SV_USER_TEXT": "mouse 5\r\ntreated with B = 2"}))
+            pair = synth.write_hitachi(src, "h")
+            synth.write_sidecar(pair["sidecar"], synth.sidecar_text("h.tif", {"Comment": "first"})
+                                + "Comment=second\r\nImageName=other.tif\r\nPixelSize=99\r\na lone line\r\n")
+            cfg = H.write_config(Path(d) / "c.yaml", [src], w)
+            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog,convert"])[0], 0)
+            micro = {m["relpath"]: m for m in read_csv(w / "catalog" / "micrographs.csv")}
+            self.assertEqual((micro["z.tif"]["user_text"], micro["h.tif"]["user_text"]), ("mouse 5", "first"))
+            self.assertEqual(micro["h.tif"]["pixel_size_x_nm"], "12.5")
+            meta = read_csv(w / "catalog" / "metadata_long.csv")
+            n = 2 + len(synth.HITACHI_KEYS)
+            kept = {m["key"].split(" (line ")[0]: m["value"] for m in meta if " (line " in m["key"]}
+            self.assertEqual(kept, {"sv_user_text": "treated with B = 2", "Comment": "second", "ImageName": "other.tif",
+                                    "PixelSize": "a lone line"})
+            self.assertEqual([m["value"] for m in meta if m["key"] == f"PixelSize (line {n + 2})"], ["99"])
+            self.assertFalse([r for r in read_csv(w / "catalog" / "reader_notes.csv") if "(line " in r["note"]])
+            for c in read_csv(w / "convert" / "conversion.csv"):
+                with tifffile.TiffFile(w / c["out_file"]) as t:
+                    xml = t.ome_metadata
+                self.assertEqual(c["n_map_entries"], c["n_vendor_keys"])
+                for value in (["treated with B = 2"] if c["id"].startswith("zeiss") else ["second", "a lone line"]):
+                    self.assertIn(f">{value}</M>", xml)
 
     def test_twin_keys_differ_not_paired(self):
         with tempfile.TemporaryDirectory() as d:
@@ -337,6 +414,104 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             b = read_csv(Path(d) / "w" / "render" / "scale_bars.csv")[0]
             self.assertEqual(b["drawn"], "false")
 
+    def test_methods_text_gives_the_pressure_only_in_gas(self):
+        row = {"vacuum_mode": "", "chamber_pressure_pa": ""}
+        for mode, pressure, gas in (("High Vacuum", "4.5e-4", False), ("Hochvakuum", "0.0", False), ("Vide Elevé", "4.53e-4", False),
+                                    ("Variable Pressure", "30", True), ("Variable Pressure", "", True), ("Extended Pressure", "300", True),
+                                    ("Variabler Druck", "30", True), ("variable pressure", "50", True), ("high vacuum", "", False),
+                                    ("", "30", False)):
+            with self.subTest(mode=mode, pressure=pressure):
+                self.assertEqual(report.in_gas(dict(row, vacuum_mode=mode, chamber_pressure_pa=pressure)), gas)
+
+    def test_methods_text_and_summary_name_refused_sizes_as_refused(self):
+        # one good Hitachi picture, one whose FOV contradicts its PixelSize, one Zeiss picture without a pixel size
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            synth.write_hitachi(src, "a_1")
+            synth.write_hitachi(src, "a_2", seed=2, overrides={"FOV": "99.0 \u03bcm"})
+            cfg = H.write_config(Path(d) / "c.yaml", [src], w)
+            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "all"])[0], 1)
+            methods = (w / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
+            self.assertIn("nm (not used for 1, where the values in the file disagree), taken from the vendor metadata", methods)
+            summary = (w / "report" / "summary.md").read_text(encoding="utf-8")
+            self.assertIn("| no vendor pixel size | 0 |", summary)
+            self.assertIn("| of these, treated as uncalibrated (no scale bar) | 1 |", summary)
+            self.assertEqual(sorted(r["calibration_decision"] for r in read_csv(w / "report" / "acquisition_table.csv")),
+                             ["refused_mismatch", "vendor"])
+        good, bad, none = ({"pixel_size_x_nm": a, "calibration_decision": b} for a, b in
+                           (("12.5", "vendor"), ("", "refused_sidecars"), ("", "missing")))
+        for rows, text in (([good], "a pixel size of 12.5 nm, taken from"), ([bad], "no pixel size used, because the values in the files "
+                           "disagree"), ([none], "the pixel size not recorded"), ([good, none], "12.5 nm (not recorded for 1), taken"),
+                           ([bad, none], "no pixel size used (the values in the files disagree for 1, not recorded for 1)")):
+            with self.subTest(text=text):
+                self.assertIn(text, report.pixel_size_text(rows))
+                self.assertEqual("taken from the vendor metadata" in report.pixel_size_text(rows), good in rows)
+
+    def test_methods_text_says_how_many_had_a_landing_energy_and_a_mixed_signal(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            for i, tag in enumerate(({"DP_STAGE_BIAS_HIGH": "On", "AP_LANDING_ENERGY": "1.500 kV", "DP_MIXING": "Off"},
+                                     {"DP_MIXING": "Off"}, {"DP_MIXING": "On"})):
+                synth.write_zeiss(src / f"{i}.tif", frame=synth.content(seed=i), tag=synth.czsem_bytes(overrides=tag))
+            cfg = H.write_config(Path(d) / "c.yaml", [src], w)
+            H.run_cli(["--config", str(cfg), "--steps", "catalog,report"])
+            text = (w / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
+            self.assertIn("landing energy with beam deceleration 1.5 kV (1 of 3 micrographs);", text)
+            self.assertRegex(text, r"; mixed with the signal of \S+ in 1 of 3;")
+            self.assertNotIn("second signal", text)
+
+    def test_a_float_image_with_not_a_number_is_named_in_one_sentence(self):
+        with tempfile.TemporaryDirectory() as d:
+            frame = synth.content().astype(np.float32)
+            frame[3, 4] = np.nan
+            synth.write_zeiss(Path(d) / "src" / "a.tif", frame=frame)
+            cfg = H.write_config(Path(d) / "c.yaml", [Path(d) / "src"], Path(d) / "w")
+            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog"])[0], 1)
+            self.assertIn("the image holds pixels that are infinite or not a number",
+                          (Path(d) / "w" / "catalog" / "errors.csv").read_text(encoding="utf-8"))
+
+    def test_an_ome_tiff_without_a_row_is_named_in_analyse_and_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            for i in (1, 2):
+                synth.write_zeiss(src / f"{i}.tif", frame=synth.content(seed=i))
+            cfg = H.write_config(Path(d) / "c.yaml", [src], w)
+            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog,convert"])[0], 0)
+            (src / "2.tif").rename(Path(d) / "2.tif")
+            code, out, _err = H.run_cli(["--config", str(cfg), "--steps", "catalog,analyse,report"])
+            self.assertEqual(code, 1)
+            text = (w / "analyse" / "errors.csv").read_text(encoding="utf-8")
+            self.assertIn("the OME-TIFF is of an earlier run: catalog/micrographs.csv has no row for it", text)
+            self.assertNotIn("KeyError", text)
+            self.assertRegex(out, r"report: error: zeiss_\w+: an OME-TIFF or a picture of an earlier run")
+
+    def test_an_ome_tiff_that_fails_its_check_does_not_stay(self):
+        with tempfile.TemporaryDirectory() as d:
+            synth.write_zeiss(Path(d) / "src" / "a.tif")
+            cfg = H.write_config(Path(d) / "c.yaml", [Path(d) / "src"], Path(d) / "w")
+            real = ometiff.verify
+            with mock.patch.object(ometiff, "verify", lambda *a: dict(real(*a), pixel_match=False)):
+                code, out, _err = H.run_cli(["--config", str(cfg), "--steps", "catalog,convert"])
+            self.assertEqual(code, 1)
+            self.assertNotIn("of an earlier run", out)
+            self.assertEqual(list((Path(d) / "w" / "convert" / "tif").iterdir()), [])
+            self.assertEqual([r["status"] for r in read_csv(Path(d) / "w" / "convert" / "conversion.csv")], ["failed"])
+
+    def test_methods_text_names_dates_that_were_not_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            for case, dates, text in (
+                    ("day_first", ("12/03/2023", "25/03/2023", "26/03/2023"), " on 2023-12-03 (date not read for 2; one that "
+                     "is not month/day/year was found: check the order of day and month here)."),
+                    ("one_empty", ("07/25/2023", ""), " on 2023-07-25 (date not recorded for 1)."),
+                    ("none_read", ("25-07-2023", "26-07-2023"), " (date not read for 2)."),
+                    ("all_read", ("07/25/2023", "07/26/2023"), " between 2023-07-25 and 2023-07-26.")):
+                src, w = Path(d) / case, Path(d) / f"w_{case}"
+                for i, date in enumerate(dates):
+                    synth.write_hitachi(src, f"a_{i}", seed=i, overrides={"Date": date})
+                cfg = H.write_config(Path(d) / "c.yaml", [src], w)
+                self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog,report"])[0], 0)
+                self.assertIn(text, (w / "report" / "METHODS_sem.md").read_text(encoding="utf-8"))
+
     def test_hitachi_overlay_twins_through_the_pipeline(self):
         # regression: the translucent Hitachi overlay is on both the annotated and the _raw image
         with tempfile.TemporaryDirectory() as d:
@@ -359,6 +534,22 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             self.assertTrue(all(c["status"] == "ok" and c["databar_roi"] == "true" and c["ome_structure"] == "ok"
                                 for c in conv))
 
+    def test_a_linked_folder_is_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            synth.write_zeiss(src / "a.tif")
+            synth.write_zeiss(Path(d) / "elsewhere" / "b.tif", frame=synth.content(seed=2))
+            try:
+                for name in ("session", "left_out"):
+                    (src / name).symlink_to(Path(d) / "elsewhere", target_is_directory=True)
+            except OSError as err:                                               # Windows without the right to make links
+                self.skipTest(f"no symbolic link could be made: {err}")
+            cfg = H.write_config(Path(d) / "c.yaml", [src], w, exclude_globs=["left_out/*"])
+            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog"])[0], 0)
+            self.assertEqual([f["relpath"] for f in read_csv(w / "catalog" / "files.csv")], ["a.tif"])
+            errs = read_csv(w / "catalog" / "errors.csv")
+            self.assertEqual([(Path(e["file"]).name, e["severity"]) for e in errs], [("session", "warning")])
+
     def test_databar_method_none(self):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / "src"
@@ -367,6 +558,21 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog"])[0], 0)
             m = read_csv(Path(d) / "w" / "catalog" / "micrographs.csv")[0]
             self.assertEqual((m["databar_present"], m["valid_rows"]), ("", str(synth.ROWS)))
+
+    def test_methods_text_gives_the_pressure_of_a_zeiss_micrograph(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            for i, (rel, mode, pa) in enumerate((("low/a.tif", "Variable Pressure", "60 Pa"),
+                                                 ("low/b.tif", "Variable Pressure", "80 Pa"),
+                                                 ("low/c.tif", "High Vacuum", "1.23e-04 Pa"),
+                                                 ("high/d.tif", "High Vacuum", "1.23e-04 Pa"))):
+                synth.write_zeiss(src / rel, frame=synth.content(seed=i),
+                                  tag=synth.czsem_bytes({"DP_VAC_MODE": mode, "AP_CHAMBER_PRESSURE": pa}))
+            cfg = H.write_config(Path(d) / "c.yaml", [src], w)
+            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog,report"])[0], 0)
+            high, low = (w / "report" / "METHODS_sem.md").read_text(encoding="utf-8").split("folder `low`")
+            self.assertIn("; vacuum High Vacuum, Variable Pressure at a chamber pressure of 60\u201380 Pa (2 of 3 micrographs); probe", low)
+            self.assertIn("; vacuum High Vacuum; probe", high)                  # no pressure in high vacuum, as before
 
     def test_exclude_globs(self):
         with tempfile.TemporaryDirectory() as d:
@@ -377,6 +583,30 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog"])[0], 0)
             files = read_csv(Path(d) / "w" / "catalog" / "files.csv")
             self.assertEqual([f["relpath"] for f in files], ["keep.tif"])
+
+    def test_methods_text_states_only_the_steps_that_ran(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            synth.write_zeiss(src / "a.tif", frame=synth.add_smartsem_zone(synth.content(), 200, 40))
+            synth.write_zeiss(src / "b.tif", frame=synth.content(seed=2))
+            cfg = str(H.write_config(Path(d) / "c.yaml", [src], w))
+
+            def text(steps, code=0):
+                self.assertEqual(H.run_cli(["--config", cfg, "--steps", steps])[0], code)
+                t = (w / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
+                return t[t.index("A burned-in"):t.index(" with SEmProc (")]
+
+            self.assertEqual(text("catalog,report"), "A burned-in information bar was detected in 1 micrograph. "
+                                                     "Files were catalogued")
+            verified = "converted losslessly to OME-TIFF (pixel SHA-256 verified on read-back)"
+            self.assertEqual(text("convert,render,report"), "A burned-in information bar was detected in 1 micrograph; its rows "
+                             "were excluded from the rendered valid region but kept in the converted files. Files were "
+                             f"catalogued and {verified} (2 of 2 converted)")
+            self.assertIn("the rendered valid region and the image-quality measures but kept", text("analyse,report"))
+            (src / "b.tif").unlink()                                             # catalogued, then gone: convert fails
+            self.assertIn(f"catalogued and 1 of them {verified} (1 of 2 converted)", text("convert,report", 1))
+            (src / "a.tif").unlink()
+            self.assertTrue(text("convert,report", 1).endswith("Files were catalogued"))
 
     def test_step_needs_its_input(self):
         with tempfile.TemporaryDirectory() as d:

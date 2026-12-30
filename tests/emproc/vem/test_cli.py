@@ -116,8 +116,9 @@ class EndToEndTests(CliTestCase):
         console = done.stdout + done.stderr
         # the data folder holds truncated.mrc on purpose, so mrc fails and the run's exit code is 1
         self.assertEqual(done.returncode, 1, console[-3000:])
-        expected = ", ".join(f"{s} {'FAILED' if s == 'mrc' else 'ok'}" for s in ALL_STEPS_CLI.split(","))
-        self.assertIn("summary: " + expected, console)
+        # and the export folder holds files of the reader itself, which verify nothing
+        end = {"mrc": "FAILED", "export-compare": "NOT VERIFIED"}
+        self.assertIn("summary: " + ", ".join(f"{s} {end.get(s, 'ok')}" for s in ALL_STEPS_CLI.split(",")), console)
         for step, files in EXPECTED_OUTPUTS.items():
             for name in files:
                 self.assertTrue((work / step / name).is_file(), f"{step}/{name} missing")
@@ -128,7 +129,7 @@ class EndToEndTests(CliTestCase):
         checks = pd.read_csv(work / "session_read" / "reader_validation_synthetic.csv")
         self.assertTrue(checks[checks.kind == "hard"].passed.all())
         compared = pd.read_csv(work / "export_compare" / "reader_vs_export_dragonfly_export.csv")
-        self.assertTrue(compared.identical.all())
+        self.assertEqual(set(compared.result), {"written by this reader (not compared)"})
 
     def test_all_steps_in_this_process(self):
         config, work = self.config("inprocess")
@@ -189,7 +190,7 @@ class EndToEndTests(CliTestCase):
         self.assertEqual(code, 1, console)
         self.assertIn("session-read FAILED, session-index ok", console)
         self.assertTrue((work / "session_read" / "reader_validation_overlap.csv").is_file())  # tag from the file name
-        self.assertTrue((work / "session_index" / "session_index_classes.csv").is_file())
+        self.assertTrue((work / "session_index" / "session_index_classes_overlap.csv").is_file())       # since 1.4.1 with the tag
 
     def test_exception_in_a_step_is_reported_as_failure(self):
         config, _work = self.config("exception", mutate=lambda c: c["mesh"].update(label_name="absent"))
@@ -244,7 +245,15 @@ class CommandLineErrorTests(CliTestCase):
 
     def test_wrong_type(self):
         config, _ = self.config("wrong_type", mutate=lambda c: c["inventory"].update(roots="one folder"))
-        self.assert_config_error(["--config", config, "--steps", "inventory"], "'inventory.roots' must be a list of text values")
+        self.assert_config_error(["--config", config, "--steps", "inventory"], "'inventory.roots' must be a list with at least one folder")
+        config, _ = self.config("empty_roots", mutate=lambda c: c["versions"].update(roots=[]))
+        self.assert_config_error(["--config", config, "--steps", "versions"], "'versions.roots' must be a list with at least one folder")
+        config, _ = self.config("yaml_tag", mutate=lambda c: c["session"].update(tag="5/12"))
+        self.assert_config_error(["--config", config, "--steps", "session-read"], "'session.tag' '5/12' cannot be a part of a file name")
+        config, _ = self.config("yaml_tag2", mutate=lambda c: c["export_compare"].update(tag="a:b"))
+        self.assert_config_error(["--config", config, "--steps", "export-compare"], "'export_compare.tag' 'a:b' cannot be a part")
+        config, _ = self.config("long_tag")
+        self.assert_config_error(["--config", config, "--steps", "session-read", "--tag", "x" * 101], "--tag is longer than 100 characters")
         config, _ = self.config("wrong_type2", mutate=lambda c: c["traced"].update(rim_yes="high"))
         self.assert_config_error(["--config", config, "--steps", "traced"], "'traced.rim_yes' must be a number")
 

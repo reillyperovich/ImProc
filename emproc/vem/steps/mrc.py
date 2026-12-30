@@ -31,13 +31,18 @@ Outputs (<work_dir>/mrc/)
     mrc_headers.csv   one row per MRC file: path, GiB, modified, nx, ny, nz, mode,
                       voxel_x_nm, voxel_y_nm, voxel_z_nm, ext_header_bytes, has_map_stamp,
                       expected_bytes, actual_bytes, complete, byte_order, byte_order_source,
-                      machine_stamp, mode_supported, voxel_mode (and `error` when a header could
-                      not be read)
+                      machine_stamp, mode_supported, voxel_mode, voxel_size_note (and `error` when a
+                      header could not be read). voxel_size_note (since 1.4.1) says why a voxel size is
+                      missing or doubtful: none stored, 1 Angstrom on every axis, an image stack, axes in
+                      another order. A WARNING line names the files (at most 10 each); the exit code stays.
+                      zero_slices_at_end (since 1.4.1): how many slices at the end hold only zeros, as in a
+                      copy that was stopped after its full size was reserved; a WARNING, the exit code stays.
     mrc_crosscheck.csv only with crosscheck: true; path, field, improc, second_reader, result
-                      (agree, DIFFER, ERROR, not run, not compared), note
+                      (agree, DIFFER, ERROR, not run, not compared), note. Without crosscheck: true a table of an
+                      earlier run is moved to _superseded/ (since 1.4.1): it describes the volumes as they were then
 How to run
     python -m emproc.vem --config <yaml> --steps inventory,mrc
-Runtime: scales with the number of MRC files (1024 bytes are read from each). With crosscheck: true
+Runtime: scales with the number of MRC files (the header and the last slice are read from each). With crosscheck: true
     every voxel of every compared volume is read twice (once per reader).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
@@ -46,11 +51,13 @@ import os
 import pandas as pd
 
 from emproc.vem import mrc as reader
+from emproc.vem.steps import move_aside
 
 MRC_EXTENSIONS = (".mrc", ".mrcs", ".map")      # .mrc always; .mrcs and .map only with the "MAP " stamp
 HEADER_COLUMNS = ["path", "GiB", "modified", "nx", "ny", "nz", "mode", "voxel_x_nm", "voxel_y_nm", "voxel_z_nm",
                   "ext_header_bytes", "has_map_stamp", "expected_bytes", "actual_bytes", "complete",
-                  "byte_order", "byte_order_source", "machine_stamp", "mode_supported", "voxel_mode"]
+                  "byte_order", "byte_order_source", "machine_stamp", "mode_supported", "voxel_mode", "voxel_size_note",
+                  "zero_slices_at_end"]
 
 
 def inventory_table(cfg, section: str) -> pd.DataFrame:
@@ -59,7 +66,9 @@ def inventory_table(cfg, section: str) -> pd.DataFrame:
     if not os.path.isfile(path):
         raise FileNotFoundError(f"inventory table not found: {path} (run the step 'inventory' first, "
                                 f"or set {section}.inventory_csv)")
-    return pd.read_csv(path)
+    # A folder can be called 20260101 or NA: names are text, and only an empty size is a missing value (since 1.4.1).
+    return pd.read_csv(path, dtype={c: str for c in ("root", "reldir", "name", "ext", "modified")}, keep_default_na=False,
+                       na_values={"bytes": [""], "copies_same_name_size": [""]})
 
 
 def crosscheck(paths: list[str]) -> list[dict]:
@@ -89,6 +98,8 @@ def run(cfg) -> int:
         path = os.path.join(r.root, r.reldir, r["name"])
         try:
             hd = reader.read_mrc_header(path)
+            if hd["complete"] and hd["mode_supported"]:
+                hd["zero_slices_at_end"] = reader.zero_slices_at_end(path)
         except Exception as e:  # keep going; record the failure
             hd = dict(error=str(e))
             try:
@@ -109,13 +120,29 @@ def run(cfg) -> int:
     unsupported = int(((df.mode_supported == False) & ~errors).sum())  # noqa: E712
     if len(df):
         show = df.assign(file=df.path.map(lambda p: os.path.basename(p)[-50:]))
-        print(show[["file", "GiB", "nx", "ny", "nz", "mode", "byte_order", "voxel_x_nm", "voxel_z_nm",
+        print(show[["file", "GiB", "nx", "ny", "nz", "mode", "byte_order", "voxel_x_nm", "voxel_y_nm", "voxel_z_nm",
                     "complete"]].to_string(index=False))
     print(f"\n{len(df)} MRC files; incomplete or unreadable: {incomplete}; voxel mode not read: {unsupported}"
           + (f"; {len(not_mrc)} file(s) named .map or .mrcs without the MRC stamp skipped (mrc_skipped_not_mrc.csv)"
              if not_mrc else ""))
     print(f"wrote {out / 'mrc_headers.csv'}")
+    if len(df):
+        # An MRC file holds its voxel size once; nothing in it can confirm the value.
+        print("The voxel sizes are those of the file headers and are not confirmed: the header holds them once (the extended "
+              "headers of some microscopes hold another value, which is not read).")
+        noted = df[df.voxel_size_note.fillna("") != ""]
+        for note, group in noted.groupby("voxel_size_note"):
+            names = [os.path.basename(p) for p in group.path]
+            print(f"WARNING: voxel size of {len(names)} file(s): {note}: {', '.join(names[:10])}"
+                  + (f" and {len(names) - 10} more (mrc_headers.csv)" if len(names) > 10 else ""))
+    for _, r in df[df.zero_slices_at_end.fillna(0) > 0].iterrows():
+        print(f"WARNING: {r.path}: the last {int(r.zero_slices_at_end)} of {int(r.nz)} slices hold only zeros: the size of the file is "
+              "right, but its copy may have been stopped. Compare it with the original")
     failed = 0
+    for _, r in df[errors].iterrows():
+        print(f"  {r.path}: {r.error}")
+    for _, r in df[(df.complete == False) & ~errors].iterrows():  # noqa: E712
+        print(f"  {r.path}: {int(r.actual_bytes)} bytes, the header promises {int(r.expected_bytes)}")
     if incomplete:
         print(f"FAILED: {incomplete} MRC file(s) incomplete or with an unreadable header "
               f"(complete == False, or `error` filled in, in the table)")
@@ -138,6 +165,8 @@ def run(cfg) -> int:
         print(f"cross-check with {reader.SECOND_READER}: {int((cc.result == 'agree').sum())} field(s) agree, "
               f"{int((cc.result == 'DIFFER').sum())} differ, {int((cc.result == 'ERROR').sum())} file(s) not opened, "
               f"{int((cc.result == 'not run').sum())} file(s) not run, {len(skipped)} file(s) not compared")
+        print(f"{reader.SECOND_READER} reads the same header: agreement shows that the header was read right, not that the "
+              "voxel size in it is right")
         print(f"wrote {out / 'mrc_crosscheck.csv'}")
         if (cc.result == "not run").any():
             print(f"cross-check NOT RUN: the library {reader.SECOND_READER} is not installed; "
@@ -148,4 +177,8 @@ def run(cfg) -> int:
                       f"{r.second_reader}")
             print(f"FAILED: the second reader differs on {bad.path.nunique()} MRC file(s) (mrc_crosscheck.csv)")
             failed = 1
+    elif aside := move_aside(out / "mrc_crosscheck.csv"):
+        # A table of an earlier run beside new headers would confirm volumes that can have changed since (up to 1.4.0 it stayed).
+        print(f"mrc_crosscheck.csv of an earlier run does not belong to these headers: it is now {aside} "
+              "(mrc.crosscheck: true makes a new one)")
     return failed

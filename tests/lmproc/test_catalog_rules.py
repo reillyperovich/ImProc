@@ -35,6 +35,7 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -358,6 +359,170 @@ class TestCsProjection(unittest.TestCase):
         self.assertEqual(set(s.acq_local_date), {D(2030, 10, 23)})   # all filed with the raw parent
         self.assertEqual(s.out_folder.nunique(), 1)
         self.assertEqual(s.date_source[2], "projected-image-parent(deconvolution)")
+
+
+# --------------------------------------------------------------------------
+class TestParentImages(unittest.TestCase):
+    """The raw image that gives a deconvolved file its date (catalog.ParentImages). Up to 1.4.0: the first one of that name in the session,
+    or the only one in all sessions."""
+
+    def setUp(self):
+        self.cfg = base_cfg(tempfile.mkdtemp(prefix="lmproc_parents_"))
+
+    def found(self, children, raws, unusable=(), copies=(), **child):
+        """{rel of a child: (parent, day, date_source)} and the log. children: rels; raws: {rel: day or (day, row columns)}; unusable: raw
+        files without rows; copies: {rel of a duplicate: rel of its canonical copy}."""
+        def row(rel, day, cls, **kw):
+            stem = os.path.splitext(os.path.basename(rel))[0]
+            return series_row(**{**dict(path="R/" + rel, rel=rel, stem=stem, name=stem, session=rel.split("/")[0], file_class=cls,
+                                        ext=os.path.splitext(rel)[1], acquisition_date=f"2030-01-{day:02d}T19:00:00"), **kw})
+        rows = [row(c, 28, "cs_projection" if "Maximum_Z" in c else "deconvolved", **child) for c in children]
+        for rel, day in raws.items():
+            day, more = day if isinstance(day, tuple) else (day, {})
+            rows.append(row(rel, day, "raw", **more))
+        files = pd.DataFrame([dict(path=r["path"], session=r["session"], file_class=r["file_class"], canonical_copy="") for r in rows]
+                             + [dict(path="R/" + p, session=p.split("/")[0], file_class="unreadable", canonical_copy="") for p in unusable]
+                             + [dict(path="R/" + p, session=p.split("/")[0], file_class="duplicate", canonical_copy="R/" + c)
+                                for p, c in dict(copies).items()])
+        said = []
+        s = cat.assign_dates_and_names(pd.DataFrame(rows), self.cfg, files=files, log=said.append)
+        return ([(r.raw_parent[2:], r.acq_local_date.day, r.date_source.split("(", 1)[-1] if "(" in r.date_source else "")
+                 for r in s.iloc[:len(children)].itertuples()], "\n".join(said))
+
+    NONE = ("", 28, "deconvolution-time;no-parent)")
+
+    def test_the_image_in_the_same_folder(self):
+        got, said = self.found(["p/day2/Image_01_decon.vsi", "p/day1/Image_01_decon.vsi", "p/day2/Image_01_Maximum_Z.vsi"],
+                               {"p/day1/Image_01.vsi": 5, "p/day2/Image_01.vsi": 6})
+        self.assertEqual(got, [("p/day2/Image_01.vsi", 6, ""), ("p/day1/Image_01.vsi", 5, ""), ("p/day2/Image_01.vsi", 6, "")])
+        self.assertEqual(said, "")
+
+    def test_the_image_beside_it_is_a_duplicate(self):
+        for copies in ({"p/day2/Image_01.vsi": "b/Image_01.vsi"}, {"p/day2/Image_01.vsi": "c/x.vsi", "c/x.vsi": "b/Image_01.vsi"}):
+            got, said = self.found(["p/day2/Image_01_decon.vsi"], {"p/day1/Image_01.vsi": 5, "b/Image_01.vsi": 6}, copies=copies)
+            self.assertEqual((got, said), ([("b/Image_01.vsi", 6, "")], ""))
+        # the deconvolved file in the catalogue is the copy in a folder without the raw image; its other copy lies beside it
+        got, said = self.found(["b/Image_01_decon.vsi"], {"p/day1/Image_01.vsi": 5, "p/day2/Image_01.vsi": 6},
+                               copies={"p/day2/Image_01_decon.vsi": "b/Image_01_decon.vsi"})
+        self.assertEqual((got, said), ([("p/day2/Image_01.vsi", 6, "")], ""))
+
+    def test_the_catalog_step_shows_the_rule_which_files_are_copies(self):
+        """Up to 1.4.0 a raw image that has a copy in another folder was not seen beside its deconvolution, which got the image of day1."""
+        top = os.path.realpath(self.cfg["config_dir"])
+        src = os.path.join(top, "raw")
+        days = {"p/day1/Image_01.czi": 5, "p/day2/Image_01.czi": 9, "b/Image_01.czi": 9, "p/day2/Image_01_decon.czi": 28}
+        for rel, day in days.items():
+            path = os.path.join(src, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as fh:
+                fh.write(f"pixels of day {day}")                               # two files of day 9: exact copies
+
+        def probe(r, _):
+            rel = os.path.relpath(r["path"], src).replace(os.sep, "/")
+            return [series_row(name=os.path.splitext(r["name"])[0], pixel_type="uint8", acquisition_date=f"2030-01-{days[rel]:02d}T19:00:00")], {}
+        said = []
+        with mock.patch.object(cat, "start_jvm"), mock.patch.object(cat, "probe_file", side_effect=probe):
+            res = cat.build_catalog(dict(self.cfg, sources=[src], output_root=os.path.join(top, "out")), log=said.append)
+        copy = res["files"].set_index("path").loc[os.path.join(src, "p", "day2", "Image_01.czi")]
+        self.assertEqual((copy.file_class, copy.canonical_copy), ("duplicate", os.path.join(src, "b", "Image_01.czi")))
+        child = res["series"].set_index("stem").loc["Image_01_decon"]
+        self.assertEqual((child.raw_parent, child.acq_local_date, child.date_source), (copy.canonical_copy, D(2030, 1, 9), "raw-parent"))
+        self.assertEqual([x for x in said if "WARNING" in x], [])
+
+    def test_the_image_beside_it_cannot_be_used(self):
+        got, _ = self.found(["p/day2/cells_decon.vsi"], {"p/day1/cells.vsi": 5}, unusable=["p/day2/cells.vsi"])
+        self.assertEqual(got, [self.NONE])
+        got, _ = self.found(["p/day2/cells_decon.vsi"], {"p/day1/cells.vsi": 5, "p/day2/cells.vsi": (5, dict(acquisition_date=None))})
+        self.assertEqual(got, [self.NONE])
+
+    def test_an_image_that_is_younger_is_not_the_parent_in_any_place(self):
+        """The deconvolved image is of day 28; an image of day 30 with its name cannot be what it was made of, also when it lies beside it."""
+        for raw in ("p/day1/cells.vsi", "p/day2/cells.vsi", "q/cells.vsi"):
+            with self.subTest(raw):
+                self.assertEqual(self.found(["p/day2/cells_decon.vsi"], {raw: 30})[0], [self.NONE])
+        self.assertEqual(self.found(["p/day2/cells_decon.vsi"], {"p/day2/cells.vsi": 28})[0], [("p/day2/cells.vsi", 28, "")])
+
+    def test_the_day_of_an_lsm_an_oif_or_an_oib_counts_too(self):
+        """These files give the clock of the microscope's computer and no UTC time (acq_utc is empty), so nothing was compared for them."""
+        for ext, more in ((".lsm", {}), (".oib", dict(acquisition_date=None)), (".oif", dict(acquisition_date=None))):
+            for day, parent in ((30, False), (28, True), (5, True)):
+                with self.subTest(ext, day=day):
+                    raw = "q/cells" + ext
+                    clock = {} if ext == ".lsm" else dict(enrich=json.dumps(dict(acquisition_local=f"2030-01-{day:02d} 19:00:00")))
+                    got = self.found(["p/day2/cells_decon.vsi"], {raw: (day, {**more, **clock})})[0]
+                    self.assertEqual(got, [(raw, day, "another session)") if parent else self.NONE])
+
+    def test_two_formats_beside_it(self):
+        got, _ = self.found(["p/a_decon.vsi"], {"p/a.czi": 5, "p/a.vsi": 6})
+        self.assertEqual(got, [("p/a.vsi", 6, "")])
+        got, _ = self.found(["p/a_decon.vsi"], {"p/a.czi": 5, "p/a.lif": 6})
+        self.assertEqual(got, [self.NONE])
+
+    def test_another_folder_of_the_session(self):
+        got, said = self.found(["p/decon/Image_01_decon.vsi"], {"p/raw/Image_01.vsi": 5})
+        self.assertEqual(got, [("p/raw/Image_01.vsi", 5, "another folder)")])
+        self.assertIn("WARNING: 1 deconvolved or projected image(s)", said)
+        self.assertIn("R/p/decon/Image_01_decon.vsi of R/p/raw/Image_01.vsi", said)
+        many = {"p/day1/raw/Image_01.vsi": 5, "p/day2/raw/Image_01.vsi": 6}
+        got, _ = self.found(["p/day2/decon/Image_01_decon.vsi"], many)                       # the nearest one
+        self.assertEqual(got, [("p/day2/raw/Image_01.vsi", 6, "another folder)")])
+        self.assertEqual(self.found(["p/decon/Image_01_decon.vsi"], many)[0], [self.NONE])     # which one is not known
+        for other in (dict(size_x=32), dict(acquisition_date="2030-01-30T00:00:00")):          # another size; younger than its deconvolution
+            got, said = self.found(["p/decon/a_decon.vsi", "p/decon/a_Maximum_Z.vsi"], {"p/raw/a.vsi": (5, other)})
+            self.assertEqual([g[:2] for g in got], [("", 28)] * 2)
+            self.assertIn("WARNING: 2 deconvolved or projected image(s) are filed under the day on which they were made themselves, and get the names of that day", said)
+            self.assertIn("R/p/decon/a_decon.vsi (there is R/p/raw/a.vsi)", said)
+        tree = {f"p/raw/{x}/Image_01.vsi": 5 for x in "AB"}                                    # two folder trees of one day: the raw image in the folder of the same name
+        got, said = self.found(["p/decon/B/Image_01_decon.vsi", "p/decon/A/Image_01_decon.vsi", "p/mip/B/Image_01_Maximum_Z.vsi"], tree)
+        self.assertEqual([g[:2] for g in got], [("p/raw/B/Image_01.vsi", 5), ("p/raw/A/Image_01.vsi", 5), ("p/raw/B/Image_01.vsi", 5)])
+        self.assertNotIn("made themselves", said)
+        got, said = self.found(["p/decon/Image_01_decon.vsi"], tree)                           # of which of the two?
+        self.assertEqual(got, [self.NONE])
+        self.assertIn("(there is R/p/raw/A/Image_01.vsi, R/p/raw/B/Image_01.vsi)", said)
+        self.assertEqual(self.found(["p/decon/B/Image_01_decon.vsi"], {"p/raw/A/Image_01.vsi": 5, "p/raw/B/Image_01.vsi": 6})[0], [self.NONE])
+        tree = {f"p/raw/{x}/Image_01.vsi": 5 for x in ("1/2", "2/1", "2/2")}                   # the whole path below raw/ and decon/ counts, in its order
+        self.assertEqual(self.found(["p/decon/2/1/Image_01_decon.vsi"], tree)[0][0][0], "p/raw/2/1/Image_01.vsi")
+        got, said = self.found(["p/decon/2/1/Image_01_decon.vsi"], {k: v for k, v in tree.items() if "2/1" not in k}, unusable=["p/raw/2/1/Image_01.vsi"])
+        self.assertEqual((got, "not readable" in said), ([self.NONE], True), said)             # the right one is there and cannot be read: no other is taken
+        self.assertEqual(self.found(["p/decon/2/1/Image_01_decon.vsi"], {"p/raw/2/2/Image_01.vsi": 5}, unusable=["p/raw/2/1/Image_01.vsi"])[0], [self.NONE])
+        self.assertEqual(self.found(["p/decon/2/1/Image_01_decon.vsi"], {"p/raw/2/2/Image_01.vsi": 5, "p/raw/1/2/Image_01.vsi": 5})[0], [self.NONE])
+        got, _ = self.found(["p/decon/d/A/Image_01_decon.vsi"], {"p/best/Image_01.vsi": 5, "p/raw/d/B/Image_01.vsi": 5}, copies={"p/raw/d/A/Image_01.vsi": "p/best/Image_01.vsi"})
+        self.assertEqual(got[0][:2], ("p/best/Image_01.vsi", 5))                               # the raw image is an exact copy: the one in the catalogue stands for it
+        for kind in (dict(copies={"p/d2/a_decon.vsi": "p/a_decon.vsi"}), dict(unusable=["p/d2/a_decon.vsi"])):         # a projection beside a copy, or beside one that cannot be read
+            raws = {"p/d1/a.vsi": 5, "p/d2/a.vsi": 9}
+            got, _ = self.found(["p/d2/a_decon_Maximum_Z.vsi", "p/d1/a_decon.vsi", *(["p/a_decon.vsi"] if "copies" in kind else [])], raws, **kind)
+            self.assertEqual(got[0][1], 9, got)
+        self.assertEqual(self.found(["p/decon/a_decon.vsi"], {"p/raw/a.vsi": (5, dict(size_x=32))}, action="skip:thumbnail")[1], "")    # it is not converted
+        # the raw image of the deconvolved file was not found, that of its projection is: the day of the raw image, not that of the deconvolution
+        got, _ = self.found(["p/decon/Image_01_decon_Maximum_Z.vsi", "talk/Image_01_decon.vsi"], {"p/raw/Image_01.vsi": 5}, copies={"p/decon/Image_01_decon.vsi": "talk/Image_01_decon.vsi"})
+        self.assertEqual(got[0][:2], ("p/raw/Image_01.vsi", 5))
+        days = {"p/raw/day1/Image_01.vsi": 6, "p/raw/day2/Image_01.vsi": 7}
+        got, said = self.found([f"p/{x}.vsi" for x in ("raw/day1/Image_01_decon_Maximum_Z", "raw/day2/Image_01_decon_Maximum_Z", "decon/day1/Image_01_decon", "decon/day2/Image_01_decon")], days)
+        self.assertEqual([g[:2] for g in got[:2]], [*days.items()], said)
+        got, said = self.found(["p/decon/a_decon_Maximum_Z.vsi", "p/decon/a_decon.vsi"], {"p/raw/a.vsi": (5, dict(size_x=32))})                # neither is found: both are named
+        self.assertEqual([g[1] for g in got], [28, 28])
+        self.assertIn("WARNING: 2 deconvolved or projected image(s) are filed under the day on which they were made themselves", said)
+
+    def test_another_session(self):
+        got, said = self.found(["B/leaf 3_decon.vsi"], {"A/leaf 3.vsi": 5})
+        self.assertEqual(got, [("A/leaf 3.vsi", 5, "another session)")])
+        self.assertIn("R/B/leaf 3_decon.vsi of R/A/leaf 3.vsi", said)
+        self.assertEqual(self.found(["B/leaf 3_decon.vsi"], {"A/leaf 3.vsi": (5, dict(size_z=7))})[0], [self.NONE])
+        self.assertEqual(self.found(["C/leaf 3_decon.vsi"], {"A/leaf 3.vsi": 5, "B/leaf 3.vsi": 6})[0], [self.NONE])
+        for name in ("Image_01", "Snap-12", "Experiment-3", "Series001", "0007", "Z-Stack 2", "New"):     # names that every folder can have
+            got, said = self.found([f"B/{name}_decon.vsi"], {f"A/{name}.vsi": 5})
+            self.assertEqual((got, f"R/B/{name}_decon.vsi (there is R/A/{name}.vsi)" in said, "another session folder" in said), ([self.NONE], True, True), said)
+        for name in ("Image leaf", "GFP_01", "scan leaf 2", "wt1"):
+            self.assertIsNone(cat.GIVEN_BY_THE_PROGRAM.fullmatch(name), name)
+
+    def test_a_file_of_several_images(self):
+        both = [series_row(path="R/s/e.lif", rel="s/e.lif", stem="e", ext=".lif", session="s", series=k, name=n, acquisition_date=f"2030-01-0{d}T12:00:00")
+                for k, (n, d) in enumerate((("one", 5), ("two", 6)))]
+        for name, day in (("two", 6), ("one", 5), ("three", 28)):
+            child = series_row(path="R/s/e_decon.lif", rel="s/e_decon.lif", stem="e_decon", ext=".lif", session="s", name=name, file_class="deconvolved",
+                               acquisition_date="2030-01-28T12:00:00")
+            s = cat.assign_dates_and_names(pd.DataFrame([child, *both]), self.cfg)
+            self.assertEqual(s.acq_local_date[0], D(2030, 1, day), name)
 
 
 # --------------------------------------------------------------------------

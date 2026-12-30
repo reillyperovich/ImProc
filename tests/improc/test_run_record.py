@@ -390,7 +390,9 @@ class TestClasses(Isolated):
               "averages/_thumbs/_log.csv", "intensity/intensity_metrics_log.csv"]
         data = ["tif/img_01.ome.tif", "meta/img_01.proj.npz", "png/a__merge_all.png", "reports/channel_table.csv",
                 "intensity/per_image_mask.csv", "intensity/verification_summary.json", "a__analysis.json",
-                "catalog/micrographs.csv", "logo.png"]
+                "catalog/micrographs.csv", "logo.png",
+                "analysis/HeLa_log_phase__intensity_stats.csv", "2030_01_01_Ab_log_phase/analysis/a__ch00_intensity.csv",
+                "analysis/growth_log.csv", "x_conversion_log.csv", "render_log_round2.csv/a.csv"]
         for p in rr:
             self.assertEqual(pv.output_class(p), pv.RUN_RECORD, p)
         for p in data:
@@ -409,6 +411,48 @@ class TestClasses(Isolated):
                           if e["status"] != "same"], [("run.log", "changed")])
         (out / "run.log").unlink()
         self.assertEqual(pv.verify_manifest(out / pv.MANIFEST_NAME), ["run.log: missing"])
+
+    def test_a_table_of_an_image_with_log_in_its_name(self):
+        """Known issue 140: a changed table was called a run-record, "expected to differ", and verify said OK. The manifests of
+        1.2.0 to 1.4.0 hold that class; their files are checked as data now, and a true log is still not counted."""
+        table = "2030_01_01_Ab_x/analysis/HeLa_log_phase__intensity_stats.csv"
+        out = self.run_folder({table: b"mean\n100\n", "run.log": b"[t] start\n"})
+        manifest = out / pv.MANIFEST_NAME
+        doc = json.loads(manifest.read_text(encoding="utf-8"))
+        for old in (False, True):
+            if old:
+                for e in doc["files"]:
+                    e["class"] = pv.RUN_RECORD
+                manifest.write_text(json.dumps(doc), encoding="utf-8")
+            (out / table).write_bytes(b"mean\n100\n")
+            self.assertEqual(pv.verify_manifest(manifest), [])
+            (out / table).write_bytes(b"mean\n900\n")
+            with open(out / "run.log", "ab") as fh:
+                fh.write(b"[t] next\n")
+            self.assertEqual(pv.verify_manifest(manifest), [table + ": changed"])
+            self.assertEqual({e["path"]: e["class"] for e in pv.check_manifest(manifest)}, {table: pv.DATA, "run.log": pv.RUN_RECORD})
+
+    def test_a_damaged_conversion_record_counts(self):
+        """Known issue 189: the only record of the checks of an image was "expected to differ", emptied or edited, and verify
+        said OK. Only what a later command changes without listing it again is excused, and not when it is empty."""
+        record, log = "2030_01_01_Ab_x/meta/a.conversion.json", "run.log"
+        files = {record: b'{"status": "ok"}', log: b"[t] start\n", "source_hashes.csv": b"path,sha256\n",
+                 "run_config.used.yaml": b"a: 1\n", "report/run_info.json": b"{}", "t.csv": b"a\n"}
+        out = self.run_folder(files)
+        self.assertEqual(verify_cli(out)[0], 0)
+        for rel, data, code, word in ((record, b"", 1, "CHANGED  run-record"), (record, b'{"status": "ko"}', 1, "CHANGED  run-record"),
+                                      ("report/run_info.json", b"[]", 1, "CHANGED  run-record"), (log, b"", 1, "CHANGED  run-record"),
+                                      (log, files[log] + b"[t] next\n", 0, "changed  run-record"),
+                                      ("source_hashes.csv", b"path,sha256\na,b\n", 0, "changed  run-record"),
+                                      ("run_config.used.yaml", b"a: 2\n", 0, "changed  run-record")):
+            with self.subTest(rel, data=data):
+                (out / rel).write_bytes(data)
+                got, so, _ = verify_cli(out)
+                self.assertEqual(got, code, so)
+                self.assertIn(f"  {word} {rel}", so)
+                self.assertIn("1 run-record file(s) " + ("damaged or edited, 0 missing" if code else "changed (not counted): OK"), so)
+                self.assertEqual(pv.verify_manifest(out / pv.MANIFEST_NAME), [rel + ": changed"] if code else [])
+                (out / rel).write_bytes(files[rel])
 
     def test_manifest_before_1_2_0_without_classes(self):
         out = self.dir / "old"
@@ -575,6 +619,43 @@ class TestVerifyCommand(Isolated):
         self.assertRegex(so, r"CHANGED\s+data\s+tif/a\.ome\.tif")
         self.assertIn("DIFFERENCES FOUND", so)
 
+    def test_the_manifests_of_earlier_runs_are_gone(self):
+        """Known issue 193: without `_superseded/` the files of the earlier runs are not checked, and the result was OK."""
+        out = self.dir / "out"
+        self.later_run(out, {"tif/a.ome.tif": b"A" * 100, "t.csv": b"1"})
+        self.assertEqual(json.loads((out / pv.MANIFEST_NAME).read_text(encoding="utf-8"))["replaces"], "")
+        self.later_run(out, {"t.csv": b"2"})
+        self.later_run(out, {"t.csv": b"3"})
+        now = json.loads((out / pv.MANIFEST_NAME).read_text(encoding="utf-8"))["replaces"]
+        self.assertIn(out / now, self.superseded(out))
+        self.assertEqual(verify_cli(out)[0], 0)
+        (out / "tif/a.ome.tif").write_bytes(b"X" * 100)
+        kept = self.dir / "kept"
+        (out / "_superseded").rename(kept)
+        code, so, _ = verify_cli(out)
+        self.assertEqual(code, 1, so)
+        self.assertRegex(so, rf"MISSING  manifest   {re.escape(now)}  \(of an earlier run; it can list some of the 1 files")
+        self.assertIn("NOT CHECKED: 1 file(s)", so)
+        self.assertIn("1 missing", so)
+        kept.rename(out / "_superseded")                                # put back: the changed file is found
+        self.assertEqual(self.flagged(verify_cli(out)[1]), ["tif/a.ome.tif"])
+        (out / json.loads((out / now).read_text(encoding="utf-8"))["replaces"]).unlink()      # the first one only
+        code, so, _ = verify_cli(out)
+        self.assertEqual((code, so.count("MISSING  manifest")), (1, 1), so)
+        (out / "tif/a.ome.tif").unlink()                                # no file is left that nothing lists: nothing depends on it
+        self.assertEqual(verify_cli(out)[0], 0)
+
+    def test_the_manifest_that_a_pipeline_archived_is_named(self):
+        """`lmproc catalog` moves the tables of work_dir and their manifest to `_superseded/<UTC time>/`."""
+        out = self.dir / "out"
+        self.later_run(out, {"t.csv": b"1"})
+        aside = out / "_superseded" / "20300102T101500Z"
+        aside.mkdir(parents=True)
+        (out / pv.MANIFEST_NAME).rename(aside / pv.MANIFEST_NAME)
+        self.later_run(out, {"u.csv": b"1"})
+        doc = json.loads((out / pv.MANIFEST_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(doc["replaces"], f"_superseded/20300102T101500Z/{pv.MANIFEST_NAME}")
+
     def test_second_run_rewrites_only_a_record_and_the_data_are_still_checked(self):
         out = self.dir / "out"
         first = {"s/tif/x.ome.tif": b"II*\x00" + bytes(64), "s/proj/x.proj.npz": b"PK" + bytes(30),
@@ -612,6 +693,57 @@ class TestVerifyCommand(Isolated):
         self.assertEqual(self.flagged(so), ["b.csv", "b.csv"], so)
         self.assertIn("verify: 3 manifest(s), 5 files; 2 data file(s) changed", so)
         self.assertNotIn("earlier run's manifest", so)
+        out, rec = self.dir / "records", "s/meta/x.conversion.json"     # a record that a later run wrote again is neither damaged nor edited
+        self.later_run(out, {rec: b"1\n"}, created="2030-01-01T00:00:00+00:00")
+        self.later_run(out, {rec: b"2\n"}, created="2030-01-02T00:00:00+00:00")
+        self.later_run(out, {"c.csv": b"3\n"}, created="2030-01-03T00:00:00+00:00")
+        code, so, _ = verify_cli(out, "--include-superseded")
+        self.assertEqual((code, self.flagged(so)), (0, [rec]), so)
+        self.assertIn("a later run wrote it again, and it is as that run left it; not counted", so)
+        for data, times in ((b"9\n", 2), (b"1\n", 1)):                  # edited; or the earlier one put back: not as the last run left it
+            (out / rec).write_bytes(data)
+            code, so, _ = verify_cli(out, "--include-superseded")
+            self.assertEqual((code, so.count("CHANGED  run-record"), verify_cli(out)[0]), (1, times, 1), so)
+            if times == 2:                                              # also when the later run's clock was behind, or one manifest is named
+                (out / rec).write_bytes(b"2\n")
+        self.assertEqual(verify_cli(out)[0], 1)
+        for k, second in enumerate(("2029-12-31T23:58:00+00:00", "2030-01-01T00:00:00+00:00", "2030-01-02T00:00:00+00:00")):
+            out = self.dir / f"clock{k}"
+            self.later_run(out, {rec: b"1\n"}, created="2030-01-01T00:00:00+00:00")
+            self.later_run(out, {rec: b"2\n"}, created=second)
+            old, = (out / "_superseded").glob("*improc_manifest.json")
+            for said in ((out, "--include-superseded"), (old,), (old, "--include-superseded")):
+                code, so, _ = verify_cli(*said)
+                self.assertEqual((code, self.flagged(so)), (0, [rec]), so)
+            (out / rec).write_bytes(b"1\n")                             # the record of the first run is not that of the last one
+            self.assertEqual((verify_cli(out)[0], verify_cli(out, "--include-superseded")[0]), (1, 1))
+        out = self.dir / "copy"                                         # an archived copy of a record was damaged: no later run wrote it
+        self.later_run(out, {"conversion_log.csv": b"1\n"}, created="2030-01-01T00:00:00+00:00")
+        folder = out / "_superseded" / "20300102T000000Z"
+        folder.mkdir(parents=True)
+        (folder / "conversion_log.csv").write_bytes(b"1\n")
+        (out / "improc_manifest.json").rename(folder / "improc_manifest.json")
+        self.later_run(out, {"conversion_log.csv": b"2\n"}, created="2030-01-02T00:00:00+00:00")
+        self.assertEqual(verify_cli(out, "--include-superseded")[0], 0)
+        (folder / "conversion_log.csv").write_bytes(b"damaged\n")
+        self.assertEqual(verify_cli(out, "--include-superseded")[0], 1)
+        out = self.dir / "folder"                                       # the folder _superseded itself; and an output folder that lies in one
+        self.later_run(out, {rec: b"1\n"}, created="2030-01-01T00:00:00+00:00")
+        self.later_run(out, {rec: b"2\n"}, created="2030-01-02T00:00:00+00:00")
+        for more in ((), ("--include-superseded",)):
+            code, so, _ = verify_cli(out / "_superseded", *more)
+            self.assertEqual((code, self.flagged(so)), (0, [rec]), so)
+        for name in ("out", "20300101_study"):
+            aside = self.dir / "old" / "_superseded" / name
+            shutil.copytree(out, aside)
+            self.assertEqual((verify_cli(aside)[0], verify_cli(aside / "improc_manifest.json")[0]), (0, 0), name)
+        with mock.patch.object(pv, "file_sha256", side_effect=PermissionError(13, "Permission denied")):     # a record that nobody can open now: exit code 2, as without the option
+            code, so, se = verify_cli(out, "--include-superseded")
+        self.assertEqual((code, "Traceback" in se), (2, False), so + se)
+        (out / "improc_manifest.json").write_bytes(b"")                 # what the last run left is not known: exit code 2, and no record is called edited
+        old, = (out / "_superseded").glob("*improc_manifest.json")
+        code, so, se = verify_cli(old)
+        self.assertEqual((code, "cannot read" in se, "CHANGED" in so), (2, True, False), so + se)
 
     def test_newest_superseded_manifest_that_lists_a_file_is_the_one_used(self):
         """Three runs write a; the third manifest is superseded by a run that writes b. a is checked against the

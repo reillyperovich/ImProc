@@ -54,8 +54,14 @@ Writes
                                  (KNOWN_ISSUES 108, 109): run the step analyse; without the .lif that was
                                  converted, the PTU export from which its decays were fitted, or the saved metadata of a
                                  .vsi, this cannot be done: 'ok', and the reason says it;
+                                 ANALYSIS_PANEL_IN_FALSE_COLOURS = 1.4.0 or earlier drew the image panel of a figure
+                                 without a scale bar in colours (KNOWN_ISSUES 139): run the step analyse;
+                                 ANALYSIS_DRAWN_OTHERWISE = a time profile along the wavelengths of a .lif, a colour
+                                 histogram that rises with the width of its bins, or an image panel on another display
+                                 range than render uses now (KNOWN_ISSUES 185): run the step analyse;
                                  ANALYSIS_FILES_MISSING = a file that __analysis.json lists is gone;
-                                 ANALYSIS_NOT_IN_INDEX = analysis_index.csv has no row of one: run the step analyse),
+                                 ANALYSIS_NOT_IN_INDEX = analysis_index.csv has no row of one: run the step analyse;
+                                 ANALYSIS_REFUSED = the last `analyse` refused the image, so its figures are of an earlier one),
                                  reason for anything not 'ok', with the names of those files.
   reports/qa_summary.json        the counts above, the scope (match, match_base, limit) and, beside
                                  series_to_convert (in the scope), series_in_catalogue_to_convert and
@@ -90,6 +96,28 @@ PLOT_RX = re.compile(r"plot \(no scale bar\)|no image panel|line plot|histograms
 
 
 NOT_IN_TABLE = "ANALYSIS_NOT_IN_INDEX"
+ANALYSIS_REFUSED = "ANALYSIS_REFUSED"
+EMPTY = "THE FILE IS EMPTY (0 bytes)"
+IN_NO_TABLE = "NOT IN scale_bars.csv / scale_bar_missing.csv"
+
+
+def is_empty(path) -> bool:
+    try:
+        return os.path.getsize(path) == 0
+    except (OSError, TypeError):                         # not there: another check says so
+        return False
+
+
+def render_failures(path: str, scope: set) -> list:
+    """The series of the scope for which png_skipped.csv says that `render` ended with an error, as <out_folder>/<name>."""
+    try:
+        t = pd.read_csv(path, dtype=str)
+    except (FileNotFoundError, pd.errors.EmptyDataError):
+        return []
+    if not {"base", "out_folder", "reason"} <= set(t.columns):
+        return []
+    return list(dict.fromkeys(f"{f}/{b}" for f, b, why in zip(t.out_folder, t.base, t.reason)
+                              if (str(f), str(b)) in scope and str(why).startswith("render failed")))
 
 
 def steps_to_run(absent) -> str:
@@ -171,13 +199,20 @@ def main(argv=None):
         print(f"qa_full_run: {e}", file=sys.stderr)
         return 2
     # the selection of the main command: the same checks (exit code 2) and the same rows
-    from lmproc.cli import ConfigError, _inside, check_selection, select_todo
+    from lmproc.cli import ConfigError, _inside, _why_not_read, check_selection, select_todo
     try:
         check_selection(a)
     except ConfigError as e:
         print(f"qa_full_run: {e}", file=sys.stderr)
         return 2
-    cfg = yaml.safe_load(open(a.config, encoding="utf8"))
+    try:                                                 # refused, not a Python error (since 1.4.1, KNOWN_ISSUES 183)
+        with open(a.config, encoding="utf8") as fh:
+            cfg = yaml.safe_load(fh)
+        if not isinstance(cfg, dict) or not isinstance(cfg.get("work_dir"), str):
+            raise ConfigError("it has no work_dir")
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ConfigError) as e:
+        print(f"qa_full_run: cannot use the configuration {a.config}: {_why_not_read(e)}", file=sys.stderr)
+        return 2
     wd = cfg["work_dir"]
     if _inside(wd, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))):
         print(f"qa_full_run: work_dir ({wd}) is inside the code repository; nothing is written there",
@@ -213,6 +248,16 @@ def main(argv=None):
     T = select_todo(T_all, a.match, a.match_base)
     if a.limit:                                          # --limit 0 (or none) = no limit, as in the run
         T = T.head(a.limit)
+    from lmproc.cli import place_outside
+    place = place_outside(T, cfg["output_root"]) if cfg.get("output_root") else ""
+    if place:                                            # a copy of an archive: the files of the original would be checked
+        print(f"qa_full_run: NOT VERIFIED: the catalogue in {wd} gives {place} as the place of converted images, and that is not in "
+              f"output_root ({cfg['output_root']}): the archive was copied or moved, or output_root was changed, since catalog ran. "
+              "Nothing was checked, because the files of that other folder would be. `python -m improc verify <folder>` compares every "
+              "file of a copy with the manifests that lie in it", file=sys.stderr)
+        return 1
+    from lmproc.source_change import mark, replaced_sources
+    T = mark(T, replaced_sources(T.to_dict("records"), wd))       # an image of an earlier state of its source file is not verified
     scope = {"match": a.match, "match_base": a.match_base, "limit": a.limit or None}
     scoped = any(scope.values())
     from lmproc import analysis as an
@@ -290,18 +335,23 @@ def main(argv=None):
     pngs = {d: files_by_base(d, g.out_base, ".png") for d, g in T_all.groupby("out_png_dir")}
     for r in T.itertuples():
         for p in (os.path.join(r.out_png_dir, f) for f in pngs[r.out_png_dir].get(r.out_base, ())):
-            k = key(p)
-            qa.append(dict(kind="png", series=r.out_base, file=p, has_bar=k in bars,
-                           reason="" if k in bars else miss.get(k, "NOT IN scale_bars.csv / scale_bar_missing.csv")))
+            k, empty = key(p), is_empty(p)
+            qa.append(dict(kind="png", series=r.out_base, file=p, has_bar=k in bars and not empty,
+                           reason=EMPTY if empty else "" if k in bars else miss.get(k, IN_NO_TABLE)))
+    mine_, lost = set(zip(T.out_folder.astype(str), T.out_base.astype(str))), [x["file"] for x in qa if x["reason"] == EMPTY]
+    there = {key(x["file"]) for x in qa}
+    for t in (SB, SBM):                                  # a PNG that `render` listed and that is not there now
+        if {"out_folder", "base"} <= set(t.columns):
+            lost += [str(p) for f, b, p in zip(t.out_folder, t.base, t.png) if (str(f), str(b)) in mine_ and key(p) not in there]
     for r in AI[AI.file.str.lower().str.endswith((".png", ".pdf"))].itertuples():
         has = isinstance(r.scale_bar_um, (int, float)) and r.scale_bar_um == r.scale_bar_um or \
             (isinstance(r.scale_bar_um, str) and r.scale_bar_um.strip() != "")
         # emission_profile: lmproc.spectral.emission_profile draws errorbar panels only (no imshow /
         # scale bar), so every figure of that kind is a plot (checked in the code, not per figure)
-        plot = bool(PLOT_RX.search(str(r.notes))) or r.kind.startswith("emission_profile")
-        qa.append(dict(kind="analysis:" + r.kind, series=r.series, file=r.file, has_bar=bool(has),
-                       reason="" if has else ("plot (no image panel): " + str(r.notes)[:120] if plot
-                                              else "IMAGE PANEL WITHOUT SCALE BAR")))
+        plot, empty = bool(PLOT_RX.search(str(r.notes))) or r.kind.startswith("emission_profile"), is_empty(r.file)
+        qa.append(dict(kind="analysis:" + r.kind, series=r.series, file=r.file, has_bar=bool(has) and not empty,
+                       reason=EMPTY if empty else "" if has else ("plot (no image panel): " + str(r.notes)[:120] if plot
+                                                                  else "IMAGE PANEL WITHOUT SCALE BAR")))
     QA = pd.DataFrame(qa, columns=["kind", "series", "file", "has_bar", "reason"])
     QA.to_csv(os.path.join(rd, "qa_scale_bars.csv"), index=False)
 
@@ -320,11 +370,16 @@ def main(argv=None):
             gone = ", ".join(sorted(set(an.listed_outputs(rec) or []) - in_table.get((str(r.out_folder), r.out_base), set())))
             ast = NOT_IN_TABLE if gone else ast
         early = ast == "ok" and an.of_an_earlier_reading(r._asdict(), acfg, rec)     # known, and kept: KEPT_WHY
+        drawn = an.drawn_otherwise(r._asdict(), acfg, rec) if ast == "ok" else ""       # as above: cli.run_analyse names it
         sk = ASk[(ASk.series == r.out_base) & ((ASk.out_folder == str(r.out_folder)) | ASk.out_folder.isna())]
+        refused = "; ".join(str(x.reason) for x in sk.itertuples() if x.kind == "all")
+        if ast == "ok" and refused:                      # `analyse` refused the image after it had made these figures
+            ast, gone = ANALYSIS_REFUSED, refused
         st.append(dict(out_folder=r.out_folder, series=r.out_base, file_class=r.file_class, conversion=cs, analysis=ast,
                        n_analysis_outputs=int(((AI.series == r.out_base) & (AI.out_folder == str(r.out_folder))).sum()),
                        skipped_items="; ".join(f"{x.kind}:{x.reason}" for x in sk.itertuples())[:600] if len(sk) else "",
-                       reason=f"{an.KEPT_WHY[an.file_type(r._asdict())][0]}; so it keeps {an.KEPT}" if early else
+                       reason=f"{an.KEPT_WHY[an.file_type(r._asdict())][0]}; so it keeps {an.KEPT}" + (f"; and {drawn} (KNOWN_ISSUES 185)" if drawn else "") if early else
+                       f"{drawn} (KNOWN_ISSUES 185); it cannot be analysed again now" if drawn else
                        "" if cs == "ok" and ast == "ok" else
                        f"conversion={cs}; analysis={ast}" + (f" ({gone})"[:600] if gone else "")))
     ST = pd.DataFrame(st, columns=["out_folder", "series", "file_class", "conversion", "analysis",
@@ -339,7 +394,7 @@ def main(argv=None):
                 analysis_ok=int((ST.analysis == "ok").sum()),
                 analysis_not_ok=ST[ST.analysis != "ok"][["out_folder", "series", "analysis"]].to_dict("records"),
                 png_files=int((QA.kind == "png").sum()), png_with_bar=int(((QA.kind == "png") & QA.has_bar).sum()),
-                png_without_bar=QA[(QA.kind == "png") & ~QA.has_bar][["file", "reason"]].to_dict("records"),
+                png_without_bar=QA[(QA.kind == "png") & ~QA.has_bar & ~QA.reason.isin([EMPTY, IN_NO_TABLE])][["file", "reason"]].to_dict("records"),
                 analysis_figures=int(QA.kind.str.startswith("analysis").sum()),
                 analysis_figures_with_bar=int((QA.kind.str.startswith("analysis") & QA.has_bar).sum()),
                 analysis_image_panels_without_bar=QA[QA.reason == "IMAGE PANEL WITHOUT SCALE BAR"][["file"]].to_dict("records"),
@@ -353,6 +408,20 @@ def main(argv=None):
                     [float(FS.chi2_red.min()), float(FS.chi2_red.max())] if FS.chi2_red.notna().any() else None),
                 flim_chi2_red_median_selected_reconvolution=median_or_none(FS[FS.fit_type == "reconvolution"].chi2_red),
                 flim_chi2_red_median_selected_tail=median_or_none(FS[FS.fit_type == "tail"].chi2_red))
+    from lmproc.convert import SIZE_CONFIRMED, SIZE_NONE, recorded_bar_size_check
+    sizes = {}                                           # what a second reading of the source says of the size behind each scale bar
+    for r in T.to_dict("records"):
+        said = recorded_bar_size_check(r)
+        if said:
+            sizes.setdefault(said[0], []).append(f"{r['out_folder']}/{r['out_base']}")
+    with_png = {str(x["file"]).replace("\\", "/").split("/")[-3] + "/" + str(x["series"]) for x in qa if x["kind"] == "png"
+                and x["reason"] not in (EMPTY, IN_NO_TABLE)}
+    summ["pixel_size_x_check"] = {k: len(v) for k, v in sizes.items()}
+    summ["pixel_size_x_not_confirmed"] = [dict(image=n, check=k) for k, v in sizes.items() if k not in (SIZE_CONFIRMED, SIZE_NONE) for n in v]
+    summ["png_listed_and_not_there"] = lost
+    summ["png_in_no_table"] = [x["file"] for x in qa if x["reason"] == IN_NO_TABLE]
+    summ["render_failed"] = undrawn = render_failures(os.path.join(wd, "png_skipped.csv"), mine_)
+    summ["converted_series_without_png"] = [n for n in (f"{r.out_folder}/{r.series}" for r in ST[ST.conversion == "ok"].itertuples()) if n not in with_png]
     with open(os.path.join(rd, "qa_summary.json"), "w", encoding="utf8") as fh:
         json.dump(summ, fh, indent=1, default=str)
     mine = ("reports/flim_fit_summary.csv", "reports/qa_scale_bars.csv", "reports/qa_series_status.csv", "reports/qa_summary.json")
@@ -376,7 +445,18 @@ def main(argv=None):
                 "to check only the series the run selected")
         print(f"qa_full_run: {n_bad} of {len(ST)} series NOT ok (conversion or analysis) {where}, "
               f"{n_not_run} of them not run (no conversion record){hint}; see {status_csv}", file=sys.stderr)
-    return 1 if n_bad or no_manifest else 0
+    for k, v in sizes.items():
+        if k not in (SIZE_CONFIRMED, SIZE_NONE):
+            print(f"qa_full_run: WARNING: pixel size of {len(v)} image(s) not confirmed by a second reading of the source ({k}): "
+                  + ", ".join(v[:20]) + (f", and {len(v) - 20} more" if len(v) > 20 else "")
+                  + ". After an earlier version, run --steps catalog,convert with this one", file=sys.stderr)
+    for what, names in (("PNG(s) that `render` listed are not there, or are empty (0 bytes)", lost),
+                        ("series whose pictures `render` could not make (png_skipped.csv says why): run the step render", undrawn),
+                        ("PNG(s) in png/ that no table of `render` names, such as one that could not be replaced because it was open: do not use them", summ["png_in_no_table"]),
+                        ("converted image(s) have no PNG (run.log and png_skipped.csv say why)", summ["converted_series_without_png"])):
+        if names:
+            print(f"qa_full_run: WARNING: {len(names)} {what}: " + ", ".join(names[:20]), file=sys.stderr)
+    return 1 if n_bad or no_manifest or lost or undrawn or summ["png_in_no_table"] else 0
 
 
 if __name__ == "__main__":

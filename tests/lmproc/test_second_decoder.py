@@ -42,6 +42,7 @@ import pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+import test_core_failure_reporting as core  # noqa: E402
 from test_failed_conversions import RENDER_CFG, java_missing, series_row  # noqa: E402
 
 from lmproc import verify as V  # noqa: E402
@@ -164,11 +165,54 @@ class SecondDecodeLif(unittest.TestCase):
         self.assertEqual(V.lif_axes_as_bioformats("ZCYX"), {})
         self.assertEqual(V.lif_axes_as_bioformats("TZCYXS"), {})
 
+    def test_a_line_scan_over_time_compares_with_the_time_as_bioformats_y(self):
+        """Known issue 159: 1.4.0 compared the sizes as they are named and refused every line scan (XT, XTY)."""
+        for dims, shape in (("CTX", (2, 6, 7)), ("YCTX", (3, 2, 6, 7))):
+            data = np.random.default_rng(8).integers(0, 4095, size=shape, dtype=np.uint16)
+            nt = 1 if dims == "CTX" else 3
+            zct = [(0, c, t) for t in range(nt) for c in range(2)]
+            bf = [sha(data[c] if nt == 1 else data[t, c]) for _, c, t in zct]
+            rec = V.second_decode_lif("x.lif", info_of(size_t=nt, size_c=2), zct, bf, "u-1", 0,
+                                      lif=StandInLif([StandInImage(data, dims, uuid="u-1")]))
+            self.assertEqual((rec["status"], rec["planes"]), ("identical", len(zct)), rec)
+
+    def test_a_wavelength_scan_is_compared_and_a_wrong_order_of_z_and_wavelength_is_found(self):
+        """Known issue 160: Bio-Formats 8.0.0 takes Z for the faster axis, whatever the order in the file."""
+        data = np.random.default_rng(9).integers(0, 4095, size=(3, 5, 6, 7), dtype=np.uint16)     # Z, wavelength, Y, X
+        info, zct = info_of(size_z=3, size_c=1, size_t=5), [(z, 0, t) for t in range(5) for z in range(3)]
+        for letter in "λΛ":
+            image = StandInImage(data, "Z" + letter + "YX", uuid="u-1")
+            right = V.second_decode_lif("x.lif", info, zct, [sha(data[z, t]) for z, _, t in zct], "u-1", 0, lif=StandInLif([image]))
+            self.assertEqual((right["status"], right["planes"], right["axes_renamed"]), ("identical", 15, {letter: "T"}), right)
+            flat = data.reshape(15, 6, 7)                        # as the file stores them; read as if Z were the faster axis
+            wrong = V.second_decode_lif("x.lif", info, zct, [sha(flat[z + 3 * t]) for z, _, t in zct], "u-1", 0, lif=StandInLif([image]))
+            self.assertEqual((wrong["status"], wrong["passed"], wrong["n_mismatched"]), ("MISMATCH", False, 12), wrong)
+        # time points and wavelengths together, and two kinds of wavelength: counted in one row as they are stored
+        for dims in ("TλZYX", "λTZYX", "ΛλZYX"):
+            both = np.random.default_rng(10).integers(0, 4095, size=(2, 5, 3, 6, 7), dtype=np.uint16)
+            order = [(z, 0, t) for t in range(10) for z in range(3)]
+            rec = V.second_decode_lif("x.lif", info_of(size_z=3, size_c=1, size_t=10), order, [sha(both[t // 5, t % 5, z]) for z, _, t in order],
+                                      "u-1", 0, lif=StandInLif([StandInImage(both, dims, uuid="u-1")]))
+            self.assertEqual((rec["status"], rec["planes"]), ("identical", 30), rec)
+
+    def test_earlier_conversions_whose_pixels_can_be_wrong_are_known_from_their_record(self):
+        """Known issues 159 and 160: the words are those that 1.2.0 to 1.4.0 wrote into conversion.json."""
+        def doubt(dims, status="not compared", words=" (for example M, the tiles of a tile scan) have no counterpart", **info):
+            return V.lif_not_compared_and_in_doubt({"series_info": dict(size_x=512, size_z=1, rgb_channel_count=1) | info, "verification": {
+                "second_decoder": {"status": status, "liffile_dims": dims, "reason": "liffile dimension(s) ['M']" + words}}})
+        self.assertIn("510 pixels wide", doubt("MZCYX", size_x=510))
+        self.assertIn("colour", doubt("MYXS", rgb_channel_count=3))
+        self.assertIn("one after the other", doubt("ZMYX", size_z=3))
+        self.assertIn("wavelength", doubt("ZλYX", size_z=3))
+        self.assertIn("wavelength", doubt("λZTYX", size_z=3))                          # a time series at each Z position
+        self.assertEqual([doubt("MZCYX"), doubt("λZYX", size_z=3), doubt("λCYX"), doubt("MCYX", "identical", size_x=510),
+                          doubt("MCYX", words=" have no counterpart", size_x=510), V.lif_not_compared_and_in_doubt({})], [""] * 6)
+
     def test_images_liffile_cannot_give_as_the_same_planes_are_not_compared(self):
         flim = self.run_on(StandInImage(self.data, "ZCYX", uuid="u-1", flim=True))
-        tiles = self.run_on(StandInImage(self.data[None], "MZCYX", uuid="u-1"))
+        angle = self.run_on(StandInImage(self.data[None], "AZCYX", uuid="u-1"), info=info_of(size_z=3, size_c=2, size_t=2))
         nothing = self.run_on(StandInImage(self.data, "ZCYX", path="Other", uuid="u-9"), uid="u-1")
-        for rec, word in ((flim, "FLIM"), (tiles, "'M'"), (nothing, "no liffile image")):
+        for rec, word in ((flim, "FLIM"), (angle, "other sizes"), (nothing, "no liffile image")):
             self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
             self.assertIn(word, rec["reason"])
         self.assertEqual(nothing["match"], "none")
@@ -216,10 +260,24 @@ class SecondDecodeLif(unittest.TestCase):
             bf = [sha(tiles[tile, z, c]) for z, c, _ in self.zct]
             rec = V.second_decode_lif("x.lif", info, self.zct, bf, None, tile, lif=StandInLif([scan, image]),
                                       n_series=4)
-            self.assertEqual((rec["status"], rec["passed"], rec["n_mismatched"]), ("not compared", None, 0), rec)
+            self.assertEqual((rec["status"], rec["passed"], rec["planes"], rec["tile"]), ("identical", True, 6, tile + 1), rec)
             self.assertEqual((rec["match"], rec["liffile_dims"]), ("name+occurrence", "MZCYX"))
-            self.assertIn("'M'", rec["reason"])
         self.assertEqual(image.frames_read, 0)                   # the later image was never decoded for a tile
+
+    def test_a_tile_with_other_pixels_and_an_image_of_unknown_pairing(self):
+        """Known issue 159: 1.4.0 did not look at tile scans, so wrong tiles passed. Where the two decoders count another number of
+        images of a name, one of two images of the same path is not in liffile, and a comparison could refuse the right one."""
+        tiles, later, scan, image = self.tile_scan_then_image()
+        info = info_of(size_z=3, size_c=2, name="A")
+        bf = [sha(tiles[1, z, c]) for z, c, _ in self.zct]
+        rec = V.second_decode_lif("x.lif", info, self.zct, bf, None, 2, lif=StandInLif([scan, image]), n_series=4)
+        self.assertEqual((rec["status"], rec["passed"], rec["n_mismatched"], rec["tile"]), ("MISMATCH", False, 6, 3), rec)
+        first = V.second_decode_lif("x.lif", info, self.zct, [sha(tiles[0, z, c]) for z, c, _ in self.zct], "u-s", 0,
+                                    lif=StandInLif([StandInImage(tiles, "MZCYX", path="A", uuid="u-s"), image]))
+        self.assertEqual((first["status"], first["match"], first["tile"]), ("identical", "uuid", 1), first)
+        rec = V.second_decode_lif("x.lif", info, self.zct, bf, None, 0, lif=StandInLif([image]), n_series=2)
+        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None), rec)
+        self.assertIn("gives 2 image(s) or tile(s) of the name 'A' and liffile 1", rec["reason"])
 
     def test_the_image_after_a_tile_scan_of_the_same_name_is_compared_with_itself(self):
         tiles, later, scan, image = self.tile_scan_then_image()
@@ -272,6 +330,7 @@ class StandInNd2Attributes:
 
     def __init__(self, n_ch, comps, y, x):
         self.channelCount, self.componentCount, self.heightPx, self.widthPx = n_ch, n_ch * comps, y, x
+        self.sequenceCount = None                                # as in the files without it; a test of a stopped recording sets it
 
 
 class StandInNd2:
@@ -344,12 +403,16 @@ class SecondDecodeNd2(unittest.TestCase):
         self.assertEqual((bad["plane"], bad["zct"]), (3, [1, 1, 0]))
         self.assertEqual((bad["bioformats_sha256"], bad["nd2_sha256"]), (self.bf[3], sha(other[1, 1])))
 
-    def test_byte_order_does_not_matter_and_another_data_type_is_not_paired(self):
+    def test_byte_order_does_not_matter_and_another_data_type_is_compared_by_its_values(self):
         rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=self.nd(self.data.astype(">u2")))
         self.assertEqual(rec["status"], "identical")
-        rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=self.nd(self.data.view(np.int16)))
-        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
-        self.assertIn("data types", rec["reason"])
+        rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=self.nd(self.data.astype(np.int32)))
+        self.assertEqual((rec["status"], rec["data_types"]), ("identical", "nd2 int32, Bio-Formats uint16: the values are compared"))
+        low = self.data.astype(np.int16)
+        low[0, 0, 0, :2] = -500, -1                              # Bio-Formats: the same bytes, taken for 65036 and 65535
+        rec = V.second_decode_nd2("x.nd2", self.info, self.zct, [sha(low[z, c].astype("u2")) for z, c, t in self.zct], nd=self.nd(low))
+        self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False))
+        self.assertIn("2 value(s) of the file are others in the output: it holds int16 by nd2, and Bio-Formats gives uint16", rec["reason"])
         rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf[:-1], nd=self.nd())
         self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
         self.assertIn("5 Bio-Formats digest(s)", rec["reason"])
@@ -419,12 +482,12 @@ class SecondDecodeNd2(unittest.TestCase):
                 self.assertEqual((rec["status"], rec["planes"]), ("identical", 4), rec)
         info = dict(info_of(size_z=2, size_c=2), series=3)
         rec = V.second_decode_nd2("x.nd2", info, zct, bf, nd=StandInNd2(frames, loops))
-        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
-        self.assertIn("3 position(s)", rec["reason"])
+        self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False))
+        self.assertIn("the file holds 3 position(s), and Bio-Formats gives 4", rec["reason"])
 
-    def test_files_the_two_readers_cut_differently_are_not_compared(self):
-        """For example a file that nd2 gives as T 11 and Z 7 with no positions and Bio-Formats as 7 series of
-        Z 11; or loops or axes that have no counterpart in one series."""
+    def test_another_number_of_planes_or_samples_than_the_file_holds_fails(self):
+        """Known issue 176: a public file of 11 time points and 7 planes that Bio-Formats 8.0.0 gives as 7 series of 11 planes, and one of 4
+        colour channels of which it gives 4 planes of stripes. 1.4.0 wrote both with the status "ok"."""
         rng = np.random.default_rng(18)
         frames = rng.integers(0, 4095, size=(77, 1, 4, 5, 1), dtype=np.uint16)
         loops = [{"T": t, "P": 0, "Z": z} for t in range(11) for z in range(7)]
@@ -433,8 +496,87 @@ class SecondDecodeNd2(unittest.TestCase):
             with self.subTest(series=series):
                 info = dict(info_of(size_z=11, size_c=1, y=4, x=5), series=series)
                 rec = V.second_decode_nd2("x.nd2", info, zct, ["0"] * 11, nd=StandInNd2(frames, loops))
-                self.assertEqual((rec["status"], rec["passed"], rec["match"]), ("not compared", None, "none"))
-                self.assertIn("do not cut the file alike", rec["reason"])
+                self.assertEqual((rec["status"], rec["passed"], rec["nd2_sizes"]["T"]), ("MISMATCH", False, 11))
+                self.assertIn("the file holds 11 time point(s), 7 plane(s) in a stack", rec["reason"])
+                self.assertIn("mix planes that do not belong together", rec["reason"])
+        # positions that are missing altogether show only in the number of series
+        frames, loops = nd2_frames(self.data, 3, 2)
+        five = StandInNd2(np.concatenate([frames] * 5), [dict(d, P=p) for p in range(5) for d in loops])
+        got = [V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=five, n_series=n) for n in (None, 5, 1)]
+        self.assertEqual([r["status"] for r in got], ["identical", "identical", "MISMATCH"])
+        self.assertIn("the file holds 5 position(s), and Bio-Formats gives 1", got[2]["reason"])
+        colours = np.zeros((1, 4, 5, 7, 3), np.uint8)
+        info = dict(info_of(size_c=4, y=5, x=7, pixel_type="uint8"), series=0)
+        rec = V.second_decode_nd2("x.nd2", info, [(0, c, 0) for c in range(4)], ["0"] * 4, nd=StandInNd2(colours, [{}]), n_series=1)
+        self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False))
+        self.assertIn("12 sample(s) per pixel (4 channel(s) of 3), and Bio-Formats gives 4", rec["reason"])
+
+    def test_the_loops_inside_a_recording_that_was_stopped_are_compared(self):
+        """Known issue 176: a public file of 92 time points, 2 positions and 5 planes that was stopped after 810 of 920 frames. Bio-Formats 8.0.0
+        gives 2 series of 405 time points of one plane, which are frames 0, 2, 4 ... and 1, 3, 5 ...: planes of all Z and of both positions."""
+        frames = np.random.default_rng(19).integers(0, 4095, size=(16, 1, 4, 5, 1), dtype=np.uint16)
+        loops = [{"T": t, "P": p, "Z": z} for t in range(3) for p in range(2) for z in range(4)][:16]
+
+        def stopped():
+            nd = StandInNd2(frames, loops, sizes={"T": 3, "P": 2, "Z": 4, "C": 1, "Y": 4, "X": 5})
+            nd.attributes.sequenceCount = 16
+            return nd
+        info = dict(info_of(size_z=1, size_c=1, size_t=8, y=4, x=5), series=1)
+        bf = [sha(frames[1 + 2 * t, 0, ..., 0]) for t in range(8)]
+        rec = V.second_decode_nd2("x.nd2", info, [(0, 0, t) for t in range(8)], bf, nd=stopped(), n_series=2)
+        self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False), rec)
+        self.assertIn("the file holds 4 plane(s) in a stack, and Bio-Formats gives 1", rec["reason"])
+        # the numbers of planes and positions are those of the file, and only fewer time points: as before, not a fault
+        info = dict(info_of(size_z=4, size_c=1, size_t=2, y=4, x=5), series=0)
+        rec = V.second_decode_nd2("x.nd2", info, [(z, 0, t) for t in range(2) for z in range(4)], ["0"] * 8, nd=stopped(), n_series=2)
+        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None), rec)
+
+    def test_time_points_that_bioformats_gives_as_images_are_compared_and_named(self):
+        """A public file of 30 time points and 21 planes comes as 30 series of 21 planes. Each is one whole time point, so none is refused."""
+        data = np.random.default_rng(20).integers(0, 4095, size=(4, 3, 2, 6, 7), dtype=np.uint16)              # T Z C Y X
+        frames = np.stack([data[t, z][..., None] for t in range(4) for z in range(3)])
+        loops = [{"T": t, "P": 0, "Z": z} for t in range(4) for z in range(3)]
+        for series in range(4):
+            with self.subTest(series=series):
+                info, right = dict(self.info, series=series), [sha(data[series, z, c]) for z, c, _ in self.zct]
+                rec = V.second_decode_nd2("x.nd2", info, self.zct, right, nd=StandInNd2(frames, loops), n_series=4)
+                self.assertEqual((rec["status"], rec["planes"]), ("identical", 6), rec)
+                self.assertIn(f"each of the 4 time points as an image of its own: this one is time point {series + 1}", rec["reason"])
+                other = [sha(data[(series + 1) % 4, z, c]) for z, c, _ in self.zct]                              # the pixels decide, not the numbers
+                rec = V.second_decode_nd2("x.nd2", info, self.zct, other, nd=StandInNd2(frames, loops), n_series=4)
+                self.assertEqual((rec["status"], rec["n_mismatched"]), ("MISMATCH", 6), rec)
+        rec = V.second_decode_nd2("x.nd2", dict(self.info, series=0), self.zct, right, nd=StandInNd2(frames, loops), n_series=3)
+        self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False))                                    # one time point is missing
+        self.assertIn("the file holds 4 time point(s), 1 position(s), and Bio-Formats gives 1, 3", rec["reason"])
+
+    def test_earlier_conversions_of_such_files_are_known_from_their_record(self):
+        """The words are those that 1.2.0 to 1.4.0 wrote into conversion.json, and this version writes neither of them."""
+        def doubt(reason, status="not compared", decoder="nd2 0.12.1"):
+            return bool(V.nd2_not_compared_and_in_doubt({"verification": {"second_decoder": {"status": status, "decoder": decoder, "reason": reason}}}))
+        cut = ("the two readers do not cut the file alike: Bio-Formats series 0 has sizes {'Z': 11, 'T': 1, 'Y': 3198, 'X': 3198}, 1 channel(s) with "
+               "1 sample(s) each; nd2 gives sizes {'T': 11, 'Z': 7, 'Y': 3198, 'X': 3198}, 1 channel(s) with 1 component(s) each and 77 frame(s)")
+        beyond = "Bio-Formats series 1, but nd2 gives 1 position(s): the two readers do not cut the file alike"
+        colours = "nd2 gives 4 channels of 3 components each; Bio-Formats may order their samples otherwise, so they are not paired"
+        self.assertEqual([doubt(cut), doubt(beyond), doubt(colours)], [True] * 3)
+        self.assertEqual([doubt(cut, "identical"), doubt(cut, decoder="h5py 3.12"), doubt("nd2 cannot open the file: OSError"),
+                          bool(V.nd2_not_compared_and_in_doubt({}))], [False] * 4)
+        with open(V.__file__, encoding="utf8") as fh:             # else every run would convert such an image again
+            layout = fh.read().split("def nd2_layout(")[1].split("def nd2_plane(")[0]
+        self.assertNotIn("do not cut the file alike", " ".join(layout.split()))
+        self.assertNotIn("may order their samples", layout)
+
+    def test_earlier_conversions_with_another_data_type_are_known_from_their_record(self):
+        """Known issue 196. The words are those of 1.2.0 to 1.4.0, and this version compares the values instead."""
+        def doubt(reason, status="not compared"):
+            return bool(V.values_not_compared_and_in_doubt({"verification": {"second_decoder": {"status": status, "reason": reason}}}))
+        said = "the two readers give other data types (Bio-Formats uint16, {}), so the planes are not paired"
+        self.assertEqual([doubt(said.format("h5py int16")), doubt(said.format("nd2 float32"))], [True] * 2)
+        self.assertEqual([doubt(said.format("h5py int16"), "identical"), doubt("h5py is not installed"), bool(V.values_not_compared_and_in_doubt({}))], [False] * 3)
+        with open(V.__file__, encoding="utf8") as fh:
+            now = fh.read().split("def second_decode_nd2(")[1]
+        self.assertNotIn("the two readers give other data types", " ".join(now.split()))
+
+    def test_loops_and_axes_without_a_counterpart_are_not_compared(self):
         odd = self.nd(sizes={"U": 2, "Z": 3, "C": 2, "Y": 6, "X": 7})
         rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=odd)
         self.assertIn("'U'", rec["reason"])
@@ -481,6 +623,43 @@ class SecondDecodeNd2(unittest.TestCase):
         self.assertEqual((rec["status"], rec["passed"], rec["decoder"]), ("not compared", None, "nd2"))
         rec = V.second_decoder_check("a.vsi", ".vsi", self.info, self.zct, self.bf)
         self.assertIn(".nd2: nd2", rec["reason"])
+
+
+class ConvertHandsOverTheNumberOfSeries(unittest.TestCase):
+    """An image or a position that one of the two readers does not give shows only when convert_series tells the second decoder how many
+    series Bio-Formats gives. No Java: convert_series on the stand-in source of test_core_failure_reporting, whose series all have the
+    name "img" and the same pixels."""
+
+    def convert(self, ext, n_series, opened):
+        class Source(core.FakeVendorSource):
+            series_count = n_series
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        row = dict(core.two_channel_row(d.name), path="source" + ext, ext=ext)
+        with core.bioformats_replaced() as cv, mock.patch.object(V, "_open_" + ext[1:], return_value=opened):
+            rep = cv.convert_series(Source(), row, core.CONVERT_CFG, {}, core.VERSIONS)
+        return rep, rep["verification"]["second_decoder"]
+
+    def test_the_positions_of_an_nd2(self):
+        """Known issue 176: up to 1.4.0 an .nd2 of which Bio-Formats gives one of five positions was converted with the status "ok"."""
+        frames, _ = nd2_frames([core.FakeVendorSource.DATA], 1, 2)
+        for n, status, second in ((5, "ok", "identical"), (1, "FAILED_VERIFICATION", "MISMATCH")):
+            with self.subTest(series=n):
+                rep, rec = self.convert(".nd2", n, StandInNd2(np.concatenate([frames] * 5), [{"P": p} for p in range(5)]))
+                self.assertEqual((rep["status"], rec["status"]), (status, second), rec)
+        self.assertIn("the file holds 5 position(s), and Bio-Formats gives 1", str(rep.get("reason")))
+
+    def test_the_images_of_one_name_in_a_lif(self):
+        """liffile gives only the last of two images of one name: up to 1.4.0 the first was compared with that one and refused."""
+        right = StandInImage(core.FakeVendorSource.DATA, "CYX", path="img")
+        other = StandInImage(255 - core.FakeVendorSource.DATA, "CYX", path="img")
+        rep, rec = self.convert(".lif", 2, StandInLif([right, other]))
+        self.assertEqual((rep["status"], rec["status"]), ("ok", "identical"), rec)
+        rep, rec = self.convert(".lif", 2, StandInLif([other]))                          # the first of the two is not in liffile
+        self.assertEqual((rep["status"], rec["status"]), ("ok", "not compared"), rec)
+        self.assertIn("gives 2 image(s) or tile(s) of the name 'img' and liffile 1", rec["reason"])
+        rep, rec = self.convert(".lif", 1, StandInLif([other]))
+        self.assertEqual((rep["status"], rec["status"]), ("FAILED_VERIFICATION", "MISMATCH"), rec)
 
 
 class ConvertRunsTheSecondDecoder(unittest.TestCase):
@@ -560,6 +739,9 @@ class ConvertRunsTheSecondDecoder(unittest.TestCase):
         sd = rep["verification"]["second_decoder"]
         self.assertEqual((sd["status"], sd["n_mismatched"], sd["mismatched_planes"][0]["zct"]),
                          ("MISMATCH", 1, [0, 1, 0]))
+        rep = self.convert("nd2_cut_otherwise", self.data[:1], ext=".nd2")                 # the file holds one plane, Bio-Formats gives two
+        self.assertEqual((rep["status"], os.path.basename(os.path.dirname(rep["output"]))), ("FAILED_VERIFICATION", "_failed"))
+        self.assertIn("the file holds 1 plane(s) in a stack, and Bio-Formats gives 2", rep["reason"])
         self.assertTrue(rep["verification"]["bioformats_readback"]["passed"])
 
     def test_a_non_lif_source_is_not_compared_and_converts_as_before(self):
@@ -583,6 +765,35 @@ class ConvertRunsTheSecondDecoder(unittest.TestCase):
             names.assert_not_called()
             with self.assertRaises(OSError):                      # switched on, the image is found by these names
                 self.convert("on_no_id", self.data, uid=None)
+
+    def test_images_that_were_not_compared_are_named(self):
+        """KNOWN_ISSUES 184: only their number was said; an image that rests on Bio-Formats alone could not be told from the others."""
+        from lmproc import jobs
+        rows = []
+        for base, kw in (("n_equal", {}), ("n_not", {"uid": None}), ("n_off", {"cfg": dict(self.cfg, second_decoder={"enabled": False})}),
+                         ("n_other", {"ext": ".tif"}), ("n_old", {})):
+            with mock.patch("lmproc.convert.lif_series_occurrence", return_value=(0, 2)):
+                rep = self.convert(base, self.data, **kw)
+            self.assertEqual(rep["status"], "ok", rep)
+            row = series_row(os.path.join(self.tmp, "out", base), base=base)
+            row.update(path=self.src_path, ext=kw.get("ext", ".lif"))
+            rows.append(row)
+        old = os.path.join(os.path.dirname(os.path.dirname(rows[-1]["out_tif"])), "meta", "n_old.conversion.json")
+        with open(old, encoding="utf8") as fh:
+            rec = json.load(fh)
+        del rec["verification"]["second_decoder"]                 # a record of a release without the second decode
+        with open(old, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        found = jobs.not_decoded_twice(rows)
+        self.assertEqual([[n.split("/")[-1] for n in names] for names in found.values()], [["n_not"], ["n_old"]], found)
+        self.assertTrue(list(found)[0].startswith("liffile"), found)
+        # a scan that 1.2.0 to 1.4.0 left out, and that this version compares: the command that does it, not "could not compare"
+        rec["verification"]["second_decoder"] = dict(decoder="liffile 2026.2.16", status="not compared", reason="liffile dimension(s) ['λ'] "
+                                                     "(for example M, the tiles of a tile scan) have no counterpart in the planes of one Bio-Formats series")
+        with open(old, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        said = [why for why, names in jobs.not_decoded_twice(rows).items() if names[0].endswith("/n_old")]
+        self.assertEqual((len(said), '--steps catalog,convert --match "[.]lif$" --force' in said[0], "λ" in said[0]), (1, True, False), said)
 
     def test_a_disagreement_ends_the_run_with_exit_code_1(self):
         import yaml

@@ -17,7 +17,8 @@ Purpose
       * the text is split into lines; each line is split at its FIRST '=' only, so a value may
         itself contain '=' (e.g. Condition=Vacc=10.0kV Mag=x500 ...);
       * "[...]" lines open a section; empty lines are skipped; other lines without '=' and
-        repeated keys are reported as anomalies (the first occurrence is used).
+        repeated keys are reported as anomalies (the first occurrence is used). Their text is kept
+        under a name of its own, "<key> (line <number>)", with the key before a line without '='.
 
     Documented units used by emproc.sem.fields (anything else -> unit_unknown):
       PixelSize nm (number only); MicronMarker nm (length of the on-screen scale bar);
@@ -81,16 +82,16 @@ def sniff_sidecar(path: str | os.PathLike, encodings=SUPPORTED_ENCODINGS) -> boo
     """True if the first non-empty line of the file is [SemImageFile] (reads at most 256 bytes).
 
     A file that cannot be opened raises OSError: "unreadable" is not "not a sidecar", so the
-    caller reports it (emproc.sem.steps.catalog writes a warning to errors.csv)."""
+    caller reports it (emproc.sem.steps.catalog writes a warning to errors.csv). The signature is plain ASCII, so
+    text after it that cannot be decoded (256 bytes can end within a character) does not matter here, and neither does
+    `encodings`: a sidecar in an encoding that is not allowed is a sidecar, and read_sidecar gives the reason."""
     with open(path, "rb") as fh:
         head = fh.read(SNIFF_BYTES)
-    if head[:2] in (b"\xff\xfe", b"\xfe\xff") or (len(head) >= 4 and head[1:64:2].count(0) >= len(head[1:64:2]) * 0.9):
-        head = head[: len(head) // 2 * 2]          # do not cut a UTF-16 code unit in half
-    try:
-        _enc, text = detect_encoding(head, encodings)
-    except SidecarError:
-        return False
-    for line in text.splitlines():
+    if head[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        enc = "utf-16"
+    else:
+        enc = "utf-16-le" if len(head) >= 4 and head[1:64:2].count(0) >= len(head[1:64:2]) * 0.9 else "utf-8-sig"
+    for line in head.decode(enc, errors="replace").splitlines():
         if line.strip():
             return line.strip() == SIGNATURE
     return False
@@ -100,7 +101,7 @@ def parse_sidecar_text(text: str) -> tuple[list[dict], list[str]]:
     """Line-by-line parser (split at the first '='); returns (entries, anomalies)."""
     entries: list[dict] = []
     anomalies: list[str] = []
-    section = ""
+    section = key = ""
     seen: set[tuple[str, str]] = set()
     for lineno, line in enumerate(text.splitlines(), start=1):
         s = line.strip().lstrip("\ufeff")
@@ -111,11 +112,13 @@ def parse_sidecar_text(text: str) -> tuple[list[dict], list[str]]:
             continue
         if "=" not in s:
             anomalies.append(f"line {lineno}: no '=' in {s[:60]!r}")
+            entries.append({"section": section, "key": f"{key} (line {lineno})".strip(), "raw": s, "order": len(entries)})
             continue
         key, raw = s.split("=", 1)
         key, raw = key.strip(), raw.strip()
         if (section, key) in seen:
             anomalies.append(f"line {lineno}: key {key} repeated (the first occurrence is used)")
+            entries.append({"section": section, "key": f"{key} (line {lineno})", "raw": raw, "order": len(entries)})
             continue
         seen.add((section, key))
         entries.append({"section": section, "key": key, "raw": raw, "order": len(entries)})

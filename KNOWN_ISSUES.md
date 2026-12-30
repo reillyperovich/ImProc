@@ -1,14 +1,14 @@
 # Known issues
 
-This file lists what is known not to work as documented, or not to be checked yet, in ImProc 1.4.0
-(its changes are under "1.4.0" in [CHANGELOG.md](CHANGELOG.md)). It has two parts.
+This file lists what is known not to work as documented, or not to be checked yet, in ImProc 1.4.1
+(its changes are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md)). It has two parts.
 **Open in this release**: each entry states what happens, what the user sees, and what to do until it is fixed.
 **Closed in this release**: one or two lines for each entry that this release fixes or decides, with a link to the
-changelog. Between the two, **Fixed for the version after 1.4.0** lists what is corrected here and is in no release yet; a line
-**After 1.4.0** in an open entry says what that version does. The numbers never change and are never reused, so that a number
+changelog. Between the two, **Fixed for the version after 1.4.1** lists what is corrected here and is in no release yet; a line
+**After 1.4.1** in an open entry says what that version does. The numbers never change and are never reused, so that a number
 quoted elsewhere keeps pointing at the same issue.
 
-Upgrading from 1.3.1 or earlier: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change that alters the result, the
+Upgrading from 1.4.0 or earlier: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change that alters the result, the
 exit code or an output name of a run that worked in the earlier version, with what the user sees and what to do.
 
 Report a problem that is not listed here at <https://github.com/reillyperovich/ImProc/issues>.
@@ -32,28 +32,54 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until fixed: read channel identity for tiles 2 to N from the first tile of the same scan. Treat each tile as a
   separate image; ImProc does not stitch tiles.
 
-#### 5. The independent check of the pixel size covers `.lif` and `.vsi` (X and Y) and `.ims` files only
+#### 5. What the second reading of the pixel size cannot find
 
-- Changed in 1.2.0: the scale bar and the OME-XML take their pixel size from one function
-  (`lmproc.verify.pixel_sizes_written`), and its source (`bioformats`, `vendor` or `none`) is recorded in
-  `conversion.json` (`physical_size_written`), in `scale_bars.csv` and `scale_bar_missing.csv` (column
-  `physical_size_x_source`) and in the PNG text (`PixelSize_source`, `ScaleBar_calibration`). `convert` compares
-  the Bio-Formats X and Y pixel size with the vendor value read without Bio-Formats' pixel-size code (`.lif`: the
-  LAS X dimension description; `.vsi`: the cellSens `Calibration` entry) and records both
-  (`verification.pixel_size_check`, `conversion_log.csv`). On a mismatch, `convert.on_pixel_size_mismatch`
-  decides: `refuse` (default; not verified), `ome` or `vendor`. See [CHANGELOG.md](CHANGELOG.md) and [docs/UPGRADING.md](docs/UPGRADING.md).
-- Still open: the tolerance (1e-9) of `.lif` was measured on public and on the maintainer's own files, that of
-  `.vsi` on the maintainer's own files only (TODO). Public `.vsi` files exist (OME sample archive, folder
-  `CellSens/evident`): three were converted after 1.2.0, and on the 6 of their 11 series with a vendor value X
-  and Y agreed exactly; their licence was not established, so they are in no fetch script. Most FLIM-analysis images of a
-  LAS X FLIM acquisition (class `lasx_derived`, not converted by default) show a mismatch by a factor of 10 to
-  1,000; convert them with `ome` if needed. No tile scan or XT scan was among the measured files. The Z of `.lif` and
-  `.vsi` is not compared (a `.lif` takes it from `dblStepSize`). Since 1.4.0 every series of an `.ims` is checked in X, Y and Z
-  (entries 64 and 65 below); FluoView `.oif`/`.oib` and every other format are not checked (TODO); for a `.lif` both readers
-  apply the same rule to the same stored length, so the check finds a decoding or parsing fault, not a calibration error
-  of the instrument. A catalogue written before the check carries no vendor value (`not_checked` until `catalog` runs
-  again). Projections converted with 1.1.0 or earlier record no source (`not recorded`); convert again with `--force` to
-  record it, or compare `scale_bars.csv` with `checks.physical_size_um` in `conversion.json` as before.
+- Since 1.4.1 `convert` reads the pixel size of every `.lif`, `.czi`, `.nd2`, `.lsm`, `.oif`, `.oib`, `.oir`, `.ims` and `.vsi` image a second time, and compares it with that of
+  Bio-Formats before the scale bar is drawn. For `.oif` and `.oib` both come from the same text, which Bio-Formats passes on; for the others the second reading does not use Bio-Formats. An
+  image whose size could not be compared is named in a `WARNING` of `run.log`, and the tables and its PNGs say `NOT COMPARED` ([docs/UPGRADING.md](docs/UPGRADING.md), entry 78). Up to 1.4.0
+  only `.lif`, `.ims` and in part `.vsi` were compared, nothing said so of the others, and wrong scale bars had the status `ok` (entries 127, 128, 132, 133, 146 and 147 below).
+- Both readings take what the microscope wrote. A wrong calibration, a wrong objective in the settings of the microscope or a wrong adapter of the camera is in both, and no program can see it. Four public `.oib` files of two data
+  sets state the size of another objective than the one in use, as other pictures of the same specimens show. Compare
+  a scale bar once with a stage micrometer.
+- An image for which the file gives no second value, or one that could not be read, is `NOT COMPARED`.
+- An image with exactly 1 µm per pixel in X and Y is named in `run.log`, because programs also write this number when they know no size. It can be right, so it stays.
+- `.lif`: the size is the length / (N − 1), in Bio-Formats and in the second reading. Ten merged mosaics in public files confirm it; in four others the length is that of N pixels, so that the
+  size is 0.1 to 0.2 % too large.
+- `.ims`: a smaller copy whose number of pixels is not that of the full image halved has no exact size. It is `NOT COMPARED`, with this reason, when the size is within 5 %, and is refused otherwise. No public file has one.
+- LAS X analysis images (class `lasx_derived`, not converted by default) often state a length that is none, and most show a mismatch by a factor of 10 to 1,000.
+- With `convert.on_pixel_size_mismatch: ome`, which keeps the size of Bio-Formats, sizes that are no length stay, too: the height of the rows of a line scan, which are times, without a word; and the size of a Leica snapshot or
+  of an image with 72 dots per inch, with a bar and a `WARNING`. An image that this version made with this setting, or for which 1.4.0 had found the difference and kept the size, stays as it is, also after a change back to
+  `refuse`, and for the height of a line scan no message says so. After such a change run `--steps catalog,convert --force` and then the other steps: this makes the images again, or refuses them ([docs/UPGRADING.md](docs/UPGRADING.md), entry 78). Outputs that were
+  always made with the default, `refuse`, are not concerned.
+
+#### 159. Leica `.lif` tile scans with a tile width that is no multiple of 4 pixels, or in colour stored red first, are refused
+
+- Bio-Formats 8.0.0 gives wrong pixels for them. ImProc 1.4.0 and earlier wrote these with the status `ok`; since 1.4.1 they fail (`FAILED_VERIFICATION`; [docs/UPGRADING.md](docs/UPGRADING.md), entry 99). The files that show it were made for the
+  test: no tile scan of 623 public `.lif` files is of this kind.
+- A single colour image that is stored red first fails too, in 1.4.0 as well, because its two decoders differ (Bio-Formats exchanges red and blue). One of the 623 files holds such an image.
+- What to do: export the image from LAS X as TIFF; a tile scan can also be saved as single images.
+
+#### 160. Leica `.lif` wavelength scans at several Z positions are refused when they are stored wavelength by wavelength
+
+- The same: ImProc 1.4.0 and earlier wrote planes at the wrong Z position and wavelength; since 1.4.1 such an image fails. Also seen in a file made for the test only.
+
+#### 166. Several images of a `.lif` with the same name have no channel names
+
+- liffile, from which ImProc takes the names, gives one of them only, and which one is not known. Up to 1.4.0 the first one could get the dyes of the last, or be left out as a duplicate of it ([docs/UPGRADING.md](docs/UPGRADING.md), entry 99). No
+  image of 11,941 in public files is concerned.
+- What to do: rename one of them in LAS X.
+
+#### 151. Olympus `.oif` and `.oib`, and Imaris `.ims`: the pixel size of some images has few digits
+
+- FluoView writes the pixel size with three decimals, in µm, and cuts the rest. ImProc and Bio-Formats can only give what the file states, so the true pixel size can be up to
+  0.001 µm larger, and the scale bar is too long by as much: at 60x, zoom 50 and 256 pixels the file states 0.016 µm for 0.0166 µm (3.6 %). In 190 of 198 images
+  of 191 public files the difference is below 0.7 %, in 6 it is 1.0 %, in 2 it is 3.6 %, measured against 18 mm / √2 / magnification / zoom / pixels of the full frame,
+  which gives the stated size, cut after three decimals, in all 198.
+- Imaris writes the two ends of an image as places on the stage, each with six digits, so a small image far from the origin of the stage is known less well. In 1 of 19 public files, an image 27.2 µm wide from 25636.2 to 25663.4 µm, the
+  true pixel size can be 0.4 % larger or smaller; in the 18 others it is below 0.06 % in X and Y but for one (0.2 % in Y).
+- Some `.ims` name no unit for these ends (4 of 24 public files). Both readings then take micrometres, and nothing in the file can confirm it. `run.log` has a `WARNING` with the names.
+- What you see: `pixel_size_x_note` in `conversion_log.csv` says by how many per cent the true size can be wrong, for an `.oif` or `.oib` below 0.1 µm and for an `.ims` from 0.05 %. For more than 1 %, `run.log` has a `WARNING` with the names.
+- ImProc never calculates a pixel size from the objective: the scale bar follows the size that the file states. For a measurement in such an image, compare with the software of the microscope.
 
 #### 7. Display details of Leica LAS X channels
 
@@ -69,15 +95,6 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   and ORCID of the tool's author in the metadata field `Author`, as `docs/lmproc/ANALYSIS_METHODS.md` describes.
   The field credits the software; it does not name the person who acquired or analysed the data. Set the author
   of a publication figure in the software used for the final layout.
-
-#### 19. `lmproc.qc references` writes the time of the run into five kinds of output
-
-- With `--identical-bytes` (or `IMPROC_IDENTICAL_BYTES=1`), two runs of every other step give the same bytes in
-  every data file (see [docs/PROVENANCE.md](docs/PROVENANCE.md), "Two runs, the same bytes"). `references` still
-  writes the time of the run into `references.bib` (online runs), each `*.csv.meta.json`,
-  `register_additions.json`, `lifetime_summary.json` and `REFERENCES_NOTES.md`, with or without the switch, so
-  these files differ between two runs of the step.
-- Until fixed: compare the reference tables (`*.csv`) themselves, which hold no time.
 
 #### 25. Nikon `.nd2`: Bio-Formats 8.0.0 decodes some 8-bit and 32-bit multichannel files wrongly, and `convert` refuses them
 
@@ -95,16 +112,17 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   `FAILED_VERIFICATION`; `verification.second_decoder` has status `MISMATCH` and lists the planes with both
   digests; the run ends with exit code 1. 1.1.0 converted the same series with status `ok`.
 - Found so far: in the public `.nd2` test files converted for 1.2.0, one series, of an 8-bit RGB file
-  2,223 pixels wide with 44 Z planes, differed in every plane. Every other series that the second decoder compared
+  2,223 pixels wide with 44 Z planes, differed in every plane. In the tests of 1.4.1 one more: an 8-bit file with a single channel, 1,750 pixels wide (Zenodo
+  17186598), whose rows Bio-Formats moves against each other by 2 pixels each; it is refused. In 1.2.0 every other series that the second decoder compared
   gave every plane unchanged; the series of one file were not compared, because `nd2` and Bio-Formats cut that file
-  differently (each record gives the reason). Compared outside `convert`, whole file against whole file, that file
-  holds the same planes in both readers, placed in other series and dimensions.
+  differently. Compared outside `convert`, whole file against whole file, that file
+  holds the same planes in both readers, placed in other series and dimensions. Its images were wrong; since 1.4.1 they are refused (entry 176 below).
 - Until fixed: no ImProc setting avoids it (`second_decoder.enabled: false` only hides it). Convert such a file with
   Bio-Formats 8.3.0 or later outside ImProc (for example `bfconvert`), or read it with the `nd2` package
   (`nd2.imread`). A newer Bio-Formats in the lmproc environment is planned for a later release. A `.nd2` series
   recorded as `not compared` rests on Bio-Formats 8.0.0 alone: take particular care with 8-bit and 32-bit
   multichannel ones, RGB included.
-- **After 1.4.0:** fixed. LmProc uses Bio-Formats 9.0.0, and all 132 planes of the file above are equal in both readers
+- **After 1.4.1:** fixed. LmProc uses Bio-Formats 9.0.0, and all 132 planes of the file above are equal in both readers
   (UPGRADING, entry 61).
 
 #### 26. Zeiss `.czi`: for some files Bio-Formats 8.0.0 builds OME-XML that the OME schema rejects, and `convert` refuses them
@@ -116,10 +134,11 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   with Bio-Formats' validator before writing, and does not verify a conversion whose OME-XML is not valid.
 - What the user sees: `tif/_failed/<base>.ome.tif` with status `FAILED_VERIFICATION`,
   `verification.ome_xml_schema_valid: false` and exit code 1. The pixels are written and both read-backs find every
-  plane unchanged; only the metadata is refused. Found in two public `.czi` files so far.
+  plane unchanged; only the metadata is refused. In a set of 66 public `.czi` files it happens in 26 (35 of 101 images,
+  27 of them from one data set).
 - Until fixed: the planes of such a file in `tif/_failed/` are verified, but its OME-XML is not valid OME, and software
   that validates it may refuse the file. For a valid file, convert with Bio-Formats 8.3.0 or later outside ImProc.
-- **After 1.4.0:** fixed. LmProc uses Bio-Formats 9.0.0, and the OME-XML of both files is valid (UPGRADING, entry 61).
+- **After 1.4.1:** fixed. LmProc uses Bio-Formats 9.0.0, and the OME-XML of both files is valid (UPGRADING, entry 61).
 
 #### 27. Imaris `.ims`: Bio-Formats 8.0.0 cannot read some files
 
@@ -151,14 +170,14 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   second dataset can also be smaller than the image, or larger without a read error. Up to 1.3.1 such a file could be
   converted with status `ok` and a part of the image missing, or with added pixels (tried on files built for the test; not
   seen in a real file). Since 1.4.0 the sizes are compared too, and such a series fails its verification.
-- **After 1.4.0:** fixed in part. With Bio-Formats 9.0.0, which ImProc installs now, the three files with LZ4 are read (entry 91 gives a limit), and the two
+- **After 1.4.1:** fixed in part. With Bio-Formats 9.0.0, which ImProc installs now, the three files with LZ4 are read (entry 91 gives a limit), and the two
   others that were `unreadable` (UPGRADING, entry 60). The rule for another release holds now for every release but 9.0.0, 8.0.0 too,
   and the environment has `hdf5plugin`. The second kind is as it was: 9.0.0 takes the sizes in the same way, the first plane of
   the public file of this kind cannot be read, and its first series is failed. The third and fourth fault are in 9.0.0 too, and
   `convert` finds them as before. The third is in one of 24 public files: its two smaller levels get 0.143 µm, where 0.571 and 1.143 µm
   are right, and `convert` refuses them.
 
-#### 91. Imaris `.ims` compressed with LZ4: Bio-Formats cannot read every such file (after 1.4.0)
+#### 91. Imaris `.ims` compressed with LZ4: Bio-Formats cannot read every such file (after 1.4.1)
 
 - Two faults of Bio-Formats 8.1.0 to 9.0.0, outside ImProc's control. Up to 1.4.0 no file with LZ4 can be read at all (entry 27).
 - **A block that did not get smaller.** The LZ4 filter of HDF5 stores a block as it is when compression would not make it smaller,
@@ -176,7 +195,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   blocks is one piece.
 - Until fixed: read the file with `h5py` and `hdf5plugin`, or save it again from Imaris with another compression.
 
-#### 92. Imaris `.ims`: an image that is not stored in blocks cannot be read (after 1.4.0)
+#### 92. Imaris `.ims`: an image that is not stored in blocks cannot be read (after 1.4.1)
 
 - A fault of Bio-Formats 8.1.0 to 9.0.0, outside ImProc's control. Bio-Formats 8.0.0, and so ImProc 1.4.0, reads such a file.
 - What happens: HDF5 can store an image in blocks (*chunked*) or in one piece (*contiguous*). Imaris writes blocks. For an image
@@ -288,21 +307,6 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
   `_superseded/` from `<qc>/intensity/` to another folder, and run the three steps once more without `--out`
   (`intensity-metrics` with `--force`).
 
-#### 93. Zeiss `.czi`: the exposure time can be another one than the file records for the channel
-
-Found after the release of 1.3.1. Also in 1.3.1 and earlier.
-
-- A fault of Bio-Formats (8.0.0, and also 9.0.0), outside ImProc's control.
-- What happens: Bio-Formats takes the exposure times from the settings of the experiment, not those that the file records for each
-  channel. The settings list every track, also those that were switched off, so the times are shifted when a track before was off.
-  In one public file the channels were recorded with 40, 50 and 40 ms, and Bio-Formats gives 320, 15 and 40. The setting can
-  also differ from the time that was used. 101 of 314 public `.czi` files have both the settings and the recorded times; in 18
-  of them the numbers differ. The images are right.
-- What the user sees: wrong values, with no message, in `ExposureTime` of the OME-XML and in the column `exposure_s` of the tables of
-  `analyse`. The unit is wrong too (entry 104).
-- What to do: as in entry 104.
-- **After 1.4.0:** open. The unit is right (entry 104), but Bio-Formats 9.0.0 still takes the number from the settings.
-
 #### 103. LmProc `convert`: the saved vendor metadata lack entries of lists, such as detector gains and laser lines
 
 Found after the release of 1.3.1. Also in 1.3.1 and earlier.
@@ -323,43 +327,6 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
   channel, as most files of LAS X 4. Some older files (112 images of 15 of the 95 public `.lif` files) store the setting as a
   `HardwareSettingList`, which `analyse` does not read: `spectral_missing.csv` says so. Read other settings in the program of the vendor.
 
-#### 104. Zeiss `.czi`: the exposure time is given in seconds, but the number is in milliseconds
-
-Found after the release of 1.3.1. Also in 1.3.1 and earlier.
-
-- A fault of Bio-Formats 8.0.0, outside ImProc's control. Fixed in Bio-Formats 8.3.0.
-- What happens: Bio-Formats 8.0.0 names the unit second for exposure times that the settings of the experiment hold in
-  milliseconds. They are 1000 times too long. This concerns every `.czi` of a camera whose settings hold exposure times: 104 of
-  314 public files. The images are right.
-- What the user sees: an exposure time of 100 ms as `ExposureTime="100.0" ExposureTimeUnit="s"` in the OME-XML and as 100 in
-  `exposure_s` of `<base>__spectral_windows.csv` (`analyse`), with no message. If you copied such a time into an input table of
-  `lmproc.qc`, its values per second are 1000 times too small.
-- What to do: do not use the exposure times of a `.czi` from these places. The recorded ones are in
-  `meta/<base>.original_metadata.json`, under `global`: `Information|Image|Channel|ExposureTime #1`, `#2` and so on, in the order of
-  the channels, and without a number when the image has one channel. They are in nanoseconds, so 100 ms is 100000000. Correct the
-  input table of `lmproc.qc` where needed, and run its steps again. Where the entry is missing, read the time in ZEN. Converting
-  again changes nothing in this release. A newer Bio-Formats is planned for a later one.
-- **After 1.4.0:** fixed. LmProc uses Bio-Formats 9.0.0, which names the unit millisecond. An image that an earlier version converted keeps the
-  wrong unit until it is converted again (UPGRADING, entry 61). The number can still be another one than the recorded (entry 93).
-
-#### 105. Olympus `.oir`: the time between two time points is too short when an interval was set
-
-Found after the release of 1.3.1. Also in 1.3.1 and earlier.
-
-- A fault of Bio-Formats 8.0.0, outside ImProc's control. Fixed in Bio-Formats 8.1.0.
-- What happens: Bio-Formats 8.0.0 takes the time that one scan needs for the time from one time point to the next. When the
-  microscope waited between the scans, the times are too short, by any factor. In one of the two public `.oir` time series that
-  were tried, a scan took 10 s and one was made every 20 s: the times are 0, 10, 20 and 30 s, and 0, 20, 40 and 60 s are right. In the
-  other one no interval was set, and the times are right. The images are right.
-- What the user sees: wrong values, with no message, in `DeltaT` of the OME-XML, in `time_s` of `<base>__t_profile.csv` and on the
-  time axis of that figure (`analyse`). The bleaching ratios do not depend on them.
-- What to do: compare the times with the interval that was set. It is in `meta/<base>.original_metadata.json`, under `series`: find the
-  number N for which `axis axis #N` is `TIMELAPSE`; `axis step #N` is the interval in seconds, and `0.0` means that none was set.
-  Time point t (from 0) was recorded t times this interval after the first. Converting again changes nothing in this release.
-  A newer Bio-Formats is planned for a later one.
-- **After 1.4.0:** fixed. LmProc uses Bio-Formats 9.0.0, which gives 0, 20, 40 and 60 s for the file above. An image that an earlier version
-  converted keeps the wrong times until it is converted again (UPGRADING, entry 61).
-
 #### 106. Olympus `.vsi`: the time points have no times
 
 Found after the release of 1.3.1. Also in 1.3.1 and earlier.
@@ -368,31 +335,8 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
   OME-XML. All six public `.vsi` files that were tried are of this kind; one of them is a time series.
 - What the user sees: `time_s` of `<base>__t_profile.csv` is empty, and the axis of that figure is "Time point index (uncalibrated)".
 - Until fixed: read the times in the acquisition software. A newer Bio-Formats is planned for a later release.
-- **After 1.4.0:** fixed. LmProc uses Bio-Formats 9.0.0, which reads the time of each plane of the main image in all six files. The small
+- **After 1.4.1:** fixed. LmProc uses Bio-Formats 9.0.0, which reads the time of each plane of the main image in all six files. The small
   overview image has none (UPGRADING, entry 61).
-
-#### 110. Zeiss `.czi`: rare mosaics and files with several scenes can give a wrong image
-
-Found after the release of 1.3.1. Also in 1.3.1 and earlier. Another part of this issue is closed: see 110 under "Closed in this release".
-
-- Four faults of Bio-Formats 8.0.0, also in 9.0.0, outside ImProc's control. They were found in files made for the test. None of 805 public
-  files has one of them.
-- What happens:
-  - in a file **with** a pyramid, a scene of several tiles that is narrower than the smallest copy of the scene before it, or than that scene when it
-    has no copies, is black (in a colour image white), or moved and cut;
-  - an image whose tiles are not all of one size can be cut on the right or below, with one scene or several, with or without a pyramid. Its
-    width and height follow from one tile, as a rule the one at the lower right corner, and are too small when that tile is narrower or lower
-    than another one at the same edge. A mosaic that is cropped along its right and lower edge comes out right;
-  - the first image can get the size of the tile that is stored last in the file, or first when the tiles have no number, and is then cut or has a
-    black border: seen with scenes of one tile each that are not all of one size, and with scenes that are not stored in their order, both without
-    a pyramid;
-  - in a file whose scenes are not numbered from 0, as when some scenes were saved out of a larger file, the scenes 1 and 2 each get the name and the stage
-    position of the other one; the scenes 5 and 6 are both in the first image, and the second image is black.
-- What the user sees: the status `ok`, with no message.
-- Until fixed: of a `.czi` with several scenes, or with tiles that are not all of one size, compare each image and its width and height with what
-  ZEN shows. When one is wrong, export that image from ZEN. Converting again changes nothing in this release.
-- **After 1.4.0:** open. Bio-Formats 9.0.0 has all four faults. The first is rarer: it needs a copy, or a scene before it, that is at least
-  one and a half times as wide as the scene.
 
 #### 112. Imaris shows an `.ims` mirrored top to bottom, compared with the pictures of ImProc
 
@@ -458,46 +402,172 @@ Also in 1.3.1 and earlier.
   in the annotation of an OME-TIFF (`construct_annotation`) stays that of the conversion after a change under `constructs`; the tables
   of `report`, the PNGs and the cover of a combined PDF have the new one. A PTU export that is put into its folder, or replaced, after the
   analysis is not noticed either: the lifetimes of the stored decay, or of the earlier export, stay.
-- What the user sees: `already analysed`, the status `ok` and exit code 0. Each `<figure>.json` states the settings that it was made with
+- Changed in 1.4.1: changed percentiles or display groups under `render:` make the figures again, without `--force`.
+- What the user sees: since 1.4.1, one `WARNING analyse` in `run.log` names the images and the settings under `analysis:` and `render:` that differ; for the other cases above, nothing. The status stays `ok` and the exit code 0. Each `<figure>.json` states the settings that it was made with
   (`analysis_config`; for the FLIM figures `flim_config`), and `<base>__intensity_stats.csv` states the background (column
   `background_method`). The other tables do not, and `run_config.used.yaml` already holds the new setting.
 - What to do: after a change under `analysis:`, run `--steps analyse --force`; after a new PTU export the same, with `--match` for its image.
   For the annotation in the OME-TIFF, run `--steps catalog,convert --force`, then all steps.
 
+#### 178. `lmproc.qc review-select`: some images of the blinded sheets have no control scale
+
+- What happens: an image that may not be compared in absolute terms (tier D) has no control scale, and a reference that no image was compared with has none either. Their middle panel is a grey field. When only references, or only other images, have such a
+  field, or have a picture there, the scorer can tell what these rows are.
+- The same happens to all references when `thresholds.csv` is not beside the table of the flags; `review-select` says so.
+- What the user sees: the step gives both numbers and prints a `WARNING` in this case, and `consolidate` repeats it when the key lies in `<qc>/visual_review`.
+- What to do: say it with the scores, or score round 1 from the first and the third panel only.
+
+#### 184. LmProc: images that no second decoder can compare, and files that keep Bio-Formats busy
+
+Also in 1.4.0 and earlier.
+
+- What happens: for `.lif`, `.nd2` and `.ims`, a second program decodes each plane, independent of Bio-Formats. It cannot do so for every image: a FLIM histogram, images of the same name that cannot be told apart, a file that the second program cannot
+  open, or a package that is not installed. Such an image is converted all the same, with the status `ok` and exit code 0. Its pixels rest on Bio-Formats alone, as those of all other formats do.
+  A damaged `.nd2` of another kind than the one that 1.4.1 refuses can still keep Bio-Formats busy, also for ever. LmProc does not end this by itself.
+  A single number in the configuration is checked for its type, but not for its size: `tiff.zlib_level: 99` is not refused before the run starts.
+  A linked folder inside a source folder is named, but not searched. When it leads to a folder that is under `sources` or excluded anyway, it stands only in `excluded_paths.csv`, and the exit code stays 0.
+- What the user sees: a `WARNING` at the end of `convert`, with the reason and the names of up to 20 images. The others have `not compared` in the column `second_decoder` of `conversion_log.csv`. For a file that takes long, `run.log` has a line with its name after one minute and after ten minutes.
+- What to do: when the reason is a missing package, install it and run `--steps convert --force` with `--match` for the file. Otherwise compare one plane with the program of the maker. For a file that never ends, stop the run, compare the file with the original, copy it again or
+  name it in `exclude_files`, and start again. For a linked folder, give the place that it leads to under `sources`.
+
+#### 185. LmProc: the wavelengths of a Leica `.lif` wavelength scan, and the phases of a Zeiss `.czi`, are time points in the OME-TIFF
+
+- What happens: Bio-Formats has no dimension for wavelengths and gives them as time points (T), and so does the OME-TIFF. A PNG with `Tmax` in its name, and the words "MIP over Z and T" in a figure, then mean the maximum over the wavelengths.
+  The same holds for the phases of a `.czi` (axis H, for example of structured illumination): `size_t` is the number of phases times the number of time points.
+- What the user sees: a line of `run.log` and a row in `analysis_skipped.csv` name these images. No time profile and no bleaching ratio is made of them since 1.4.1.
+- What to do: for a spectrum, use the planes of the OME-TIFF in the order of the wavelengths. For the phases of a `.czi`, use the image that ZEN calculated from them.
+
+#### 207. Zeiss `.czi`: a channel of a mosaic can lie some pixels beside the others
+
+Also in all earlier releases, without a message.
+
+- What happens: some files hold one channel of a mosaic with its tiles a few pixels further to the right or below than those of the other channels. Bio-Formats draws each channel from its own first corner, so the channels lie beside each other by these pixels in the
+  OME-TIFF and in the merged pictures. Two of 891 public files are so, each with one channel 3 pixels too far to the left (Zenodo 17725097 and 17948627). Both files state the shift itself, too (`PixelShiftX`, 3 pixels), and other programs draw it. In the
+  pixels, the channel fits best on the other channels when it is moved to the right by 1.2 to 3.0 pixels; the median of six comparisons is 2.3.
+- What the user sees since 1.4.1: a `WARNING` in `run.log` that names the channel, the direction and the number of pixels; the same text in the column `source_check_note` of `conversion_log.csv` and, for images that 1.4.1 converts, under `source_check` in
+  `<base>.conversion.json`; and a TODO in the methods text. The status is `ok`, because every plane is whole and unchanged. A shift of more than a tenth of a tile is refused (entry 111).
+- Not affected: the pixels of each plane, the pixel size, the scale bar, and what is measured in one channel alone.
+- What to do: move the channel back by these pixels before you compare channels pixel by pixel (colocalization, ratios, merged pictures), and look whether structures that belong together then fit. Or export the image from ZEN.
+
+#### 202. LmProc `render`: few bright points on an even background are drawn fully white
+
+- What happens: when both percentiles of `render.fl_percentiles` fall on the same grey value, the display range is this value to the next one. It happens in images of zeros with a few bright points, for example after a background was subtracted. Every pixel above that value is
+  white, whatever its own value. The OME-TIFF and the tables are right.
+- What the user sees: `lo` and `hi` in `display_ranges.csv` differ by 1; nothing in `run.log`.
+- What to do: set the upper percentile to 100 for such images (`render.fl_percentiles: [0.5, 100]`), or give them fixed limits in a display group.
+
+#### 203. LmProc: a Nikon `.nd2` is held as undated
+
+- What happens: an `.nd2` holds its date, but Bio-Formats 8.0.0 does not give it (none of 4 public files), and LmProc does not read it itself yet.
+- What the user sees: the images have the status `NODATE` (`hold:NODATE`) and are not converted; a `NOT CONVERTED` line of `run.log` names them.
+- What to do: set `undated.action: convert`. The images then go to a folder whose name begins with `NODATE_`.
+
+#### 204. LmProc: the earlier picture of an image whose source file is damaged later stays in use
+
+- What happens: when a source file is cut short or replaced after a good run, `convert` counts it as failed. `render`, `analyse` and `report` of the same run still use the earlier image, which was verified when it was made, and the table of `render` says `ok` for it.
+- What the user sees: an `ERROR` line that names the file, and exit code 1.
+- What to do: look at the files that `convert` names as failed. Copy them again from where they were first saved, and run all steps again.
+
+#### 205. LmProc `render.label_display_range`: a long name is cut at the edge of a small image
+
+- What happens: the line with the display range, which is drawn only when the setting is on, does not fit into a small image when the name of the display group or of its reference image is long.
+- What the user sees: the end of the line is missing in the picture. The text `DisplayRange_label` in the PNG and `display_ranges.csv` hold all of it.
+- What to do: give the range in the legend of the figure, from `display_ranges.csv`.
+
+#### 235. macOS with Apple silicon: a Zeiss `.czi` stored with JPEG XR is not converted
+
+- What happens: ZEN can store the pixels of a `.czi` with the compression JPEG XR; slide scanners often do. Bio-Formats 8.0.0 brings a library for it for Windows, Linux and Macs with an Intel processor, and none for Apple silicon.
+- What the user sees: `ERROR <image>: UnsatisfiedLinkError("'long ome.jxrlib.JXRJNI.new_DecodeContext()'")` in `run.log`, the status `FAILED_NOT_CONVERTED` and exit code 1. There is no wrong picture. All other images are converted.
+- What to do: convert such files on Windows, on Linux or on a Mac with an Intel processor.
+
+#### 236. Nikon `.nd2`: a channel that was recorded at only some time points is filled with copies of its picture
+
+- What happens: NIS-Elements can record a channel only at some time points, or once, and stores its last picture again for the time points between. The pixels of ImProc are those of the file, but nothing says that they are copies.
+- What the user sees: no message, and the status `ok`. A time course of such a channel is flat, and its ratio to another channel changes only with the other one. In a public recording of 200 time points, all 200 planes of one of the two channels are one picture. Of 467 public `.nd2` files, five were recorded in such a way.
+- How to find it: planes with equal pixels have equal values in `plane_sha256` in the `<name>.conversion.json` of the image ([docs/lmproc/WORKFLOW.md](docs/lmproc/WORKFLOW.md)).
+- Planned: a line at the end of `convert`, as for planes that hold nothing but zeros (known issue 231).
+
+#### 250. LmProc `catalog`: a deconvolved Zeiss `.lsm` can get the confirmed names of another day when its raw image is away
+
+- What happens: a deconvolved image is filed under the day of its raw image. When the raw `.lsm` is away in a later run and the deconvolved file states another day itself (or none, with `undated.action: convert`), it goes to the row of that day in `sessions.csv`, and gets the names
+  that were confirmed there for other images. When the raw image is back, the image is in its own row again.
+- What the user sees: the names and the status `CONFIRMED`, without a `WARNING` of `catalog`; when the image had been converted before, `convert` names it as one that has another folder or name now. Pixels, sizes and scale bars are right. None of 922 public files is a deconvolved `.lsm`.
+- What to do: keep a raw image beside what was made of it, in every run.
+
+#### 252. LmProc `catalog`: a `.vsi` whose folder of pixel files is a link to a folder that you may not read gives its small preview picture
+
+- What happens: when `_<name>_` beside a `.vsi` is a link, and the folder that it points to, or one below it, cannot be read, Bio-Formats finds no pixel files. Most such `.vsi` files are then left out: they have the class `header_only` and stand in `missing_pixel_data.csv` (10 of 15 public files). Of others Bio-Formats gives the small picture that the `.vsi` itself holds, and `convert` writes it with the status `ok` (3 of 15; one more holds its only image in the `.vsi` itself and is right, and one ended with exit code 1).
+- What the user sees: the folder is not in `access_denied.csv`, and the exit code is 0. `source_check` in `conversion_log.csv` is `not checked`, and the small image is much smaller than the recording. A folder that is no link is named, with exit code 1.
+- What to do: see that the user who runs ImProc can open the folders behind such links. Planned: such folders are listed, too, and the `.vsi` is refused.
+
+#### 257. LmProc `convert`: a damaged `.czi` stored with JPEG XR can end the whole run
+
+- What happens: ZEN can store the pixels of a `.czi` with the compression JPEG XR. When such a block is damaged, the library that Bio-Formats uses for it can crash, and Java and ImProc end with it. This depends on chance: with a copy of a public file whose last part was
+  filled with zeros it happened in 4 of 5 runs. Also in all earlier releases.
+- What the user sees: `SIGSEGV` and the name `libjxrjava` on the screen, no line `convert: ok ...` in `run.log`, and an exit code that is not 0. The files that come after this one are not converted, and no report is written. There is no wrong picture: the image that was being
+  written is not in the folder `tif/` of its session. An unfinished file of it can be left in `tif/_staging/`, which no step reads: do not use it.
+- What to do: run the same command once more with `--jobs 2`. Finished images stay done; when the file crashes again, only one worker process ends, `run.log` names the file, the other files are converted, and the exit code is 1. This needs two or more source files in the run: with one alone, also by `--match`, no worker process is started. Then copy the file again from where it was first saved, or leave it out with `exclude_files`.
+
+#### 254. LmProc `analyse`: the unit of an amplitude map of a FLIM z-stack is called `mismatch` although it is right
+
+- What happens: for the amplitude maps that LAS X fitted (`flim_lasx_components`), the sum over the planes of a z-stack is compared with the range that LAS X stored for one plane.
+- What the user sees: `mismatch` in the column `unit_check` of `<base>__flim_lasx_mapstats.csv` for these maps. The status is `ok`. The maps, the lifetimes and their units are right. An image with one plane is not concerned, nor are the maps of the mean lifetime.
+- What to do: nothing for the map itself. Do not take this `mismatch` for a fault of the file.
+
 ### vEmProc (volume EM)
 
-#### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
+#### 187. vEmProc: what a step cannot find out by itself
 
-- Found by the review of failure paths after 1.1.0 ([docs/FAILURE_REVIEW.md](docs/FAILURE_REVIEW.md), T3).
-- What happens: `morpho` measures the ROIs whose titles begin with an entry of `morpho.object_roi_prefixes`. An
-  entry that begins no title (for example a typing error) selects nothing.
-- What the user sees: no rows for it, no message, exit code 0. The step `traced` reports the same case with exit
-  code 1 since 1.2.0.
-- Until fixed: compare the object ROIs listed by `morpho` with the titles in the session.
+- `mrc`, 8-bit volumes: whether the voxels of mode 0 are signed is known only when the header has the stamp of the program IMOD and its flag. ImProc reads all others as unsigned, as FIB-SEM programs write them. Only `truez` and the cross-check use the voxels. When a program wrote signed values, as MRC2014 says, the negative ones are read as 128 to 255, and the cross-check with `mrcfile` cannot show it. The note in
+  `mrc_crosscheck.csv` says so. Until fixed: compare the grey values of one slice with the program that wrote the volume.
+- `session-read`: on images with as many columns as rows the order of x and y cannot be tested. The table says `not applicable`, and a `WARNING` is printed when no control could be made. Until fixed: compare one object with an export made inside Dragonfly (`export-compare`).
+- `session-read`: a right session can still fail with a layout control, because the control judges the picture. Since 1.4.1 it fails only when the exchanged order of x and y fits the picture better than the right one. That can happen by chance
+  with a very noisy image, or with a region that is as bright as its surroundings. When the right order fits better, but not clearly, the row says `not decisive`, and it is no failure. Until fixed: look at the two numbers in the row, compare one
+  object with an export made in Dragonfly (`export-compare`), and set `session_read.controls: report`.
+- `mrc`: a volume that ends in slices of zeros gets a `WARNING` and exit code 0, because an aligned volume can end in empty slices too. Compare the file with the original.
+- `--session` without `--tag`: the tag is made from the file name. Two session files of the same name in different folders get the same tag. Since 1.4.1 the second one is refused with exit code 2, and the message asks for a `--tag`. The file
+  `session_tags.csv` in the folder of the step says which tag belongs to which file. Tables that an earlier version wrote are not in it.
+- `mesh` compares volumes. A surface that was smoothed or thinned out in Dragonfly loses volume, and can then differ by more than 5 % from the voxels: `does not agree`, exit code 1. In a public example 10 rounds of smoothing took 10.5 %, and a
+  step of 2 voxels took 52 %. Compare a surface that was not smoothed.
+- A `work_dir` that is the folder of the session file is accepted. The step folders then stand beside the session. No source file is changed. To avoid it, choose another `work_dir`.
+- The Dragonfly export macro writes each TIFF directly under its final name. When Dragonfly is stopped while it writes, a part of a file stays, and a second run of the macro leaves it as it is (`skipped (file exists)`). Since 1.4.1 `export-compare` finds such a file (`different`). Then delete that file and export again.
 
 ### SEmProc (2D SEM)
 
-#### 12. A pixel size is cross-checked only where a field width is stored
+#### 12. A pixel size without a second value in the file is used as stored
 
 - Changed in 1.2.0: when the SmartSEM key `ap_image_pixel_size` is absent, `ap_pixel_size`, which SmartSEM
   defines for a 1024-pixel raster, is scaled to the stored raster (× 1024 / columns; column `pixel_size_scaling`
   of `micrographs.csv`). The tolerance of the cross-check is the setting `catalog.calibration_tolerance` (default
   0.5 %), recorded in `micrographs.csv` and `run_info.json`. See [CHANGELOG.md](CHANGELOG.md) and [docs/UPGRADING.md](docs/UPGRADING.md).
-- Still open: the pixel size of a micrograph is compared with its stored field width only. A micrograph that
-  stores no field width is not compared: its row reads `calibration_check = not_checked` and its pixel size is
-  used as stored. A cross-check against the data bar needs its label read, which needs text recognition (not a
-  dependency). A disagreement above the tolerance is not passed on: by default the micrograph is treated as
-  uncalibrated, gets no scale bar, and the run ends with exit code 1 (`catalog.on_calibration_mismatch`, see
-  [docs/emproc/sem/WORKFLOW.md](docs/emproc/sem/WORKFLOW.md)).
-- Not yet checked: the scaled value rests on one public micrograph today (512 columns, 5.825 nm in the header, a
-  stored field width of 5.965 µm, 11.65 nm after scaling; `paper/README.md`). TODO: micrographs of other
-  instruments and frame widths. The reason for the default tolerance of 0.5 % is not recorded (TODO). The
-  measurement for both is `python -m emproc.sem.tools.calibration_agreement` on a catalogue (per micrograph the
-  relative difference with and without the scaling; a summary without file names or values); it has not been run
-  on instrument data yet.
-- Until fixed: for micrographs that read `not_checked`, check the pixel size against the data bar before
-  measuring. The settings `field_width` and `pixel_size` apply to every mismatching micrograph of a run; check
+- Changed in 1.4.1: a file without a field width is compared with another value of its header (Zeiss: `ap_pixel_size` or the fourth unnamed value; Hitachi: `Magnification` and `DataSize`), and with the raster that the header
+  names. The scaling to the stored raster rests on 398 public SmartSEM headers of 41 instruments: field width / value is 1023.6 to 1024.4 columns.
+- Still open: a size that has no second value is used as stored, and a `WARNING` names the image (5 of 816 public micrographs; for one of them the size was scaled from 5.825 to 11.65 nm by the rule above). An image that was cropped and then
+  enlarged to its first size, a montage that keeps the header of one frame, an image cropped by less than 0.5 % of its width, and another picture under the same name cannot be found from the file. The bar in the picture is found, but its label is
+  not read, because that needs text recognition (not a dependency).
+- All values in a file come from one calibration of the microscope, so none of them shows that the calibration is right.
+- Until fixed: for the micrographs that a `WARNING` names, compare the scale bar with the one in the picture before you measure. The settings `field_width` and `pixel_size` apply to every mismatching micrograph of a run (`field_width` gives no size where the file stores no field width and only the magnification contradicts the pixel size); check
   one micrograph per session against its data bar before choosing either.
+- In one public Hitachi file (SU3800) the bar in the picture and the pixel size of the sidecar differ by 2.3 %. Which one is right cannot be told from the file, and ImProc does not see the difference.
+
+#### 206. SEmProc: the outputs of an earlier run stay when the micrograph fails later
+
+- What happens: when a micrograph cannot be read any more, or another file has its name, its earlier OME-TIFF, PNGs and histogram stay under their names.
+- What the user sees: a `WARNING` that names the OME-TIFF and the PNGs, not the histogram `analyse/analysis/<id>__hist.csv`. The exit code is 1 when the micrograph cannot be read any more, and 0 when another file has its name.
+- What to do: do not use the files that it names, or start with an empty `work_dir`.
+
+#### 239. SEmProc: white text on black below a picture that is black there, too, is not recognized as an information bar
+
+- What happens: the step `catalog` finds an information bar by its edge. White text on a black band has none when the picture above it is also black, as with a reduced raster (1 of 159 public Zeiss pictures). The rows with the text then count as image in `min`, `max`, the mean and the histogram, and ImProc's scale bar can lie on the text. The bar and its length are right.
+- What the user sees: the column `reason` of `catalog/databar.csv` says "no qualifying bar".
+- What to do: look at the lower edge of the pictures with this reason, and use the measures of such an image only after a look at its rows. It is the same in all earlier releases.
+
+#### 253. SEmProc: the information bar of a float image with grey values between 0 and 1 is not found, or found too low
+
+- What happens: the step `catalog` looks for the bar in whole grey values. A micrograph that was saved as float and scaled to 0 to 1 has only the values 0 and 1 for it. The rows of the bar then count as image in the measures of `analyse` and in the display range, and ImProc's scale bar can lie on the bar.
+  The pixel size and the length of ImProc's bar are right. The pictures that the microscopes save themselves hold whole numbers and are not concerned.
+- What the user sees: the column `reason` of `catalog/databar.csv` says "no qualifying bar"; or a bar is named that begins at the lower edge of the real one (`databar_first_row`), with "text fraction 1.0000".
+- What to do: use the file that the microscope saved, or the image without its bar.
 
 ### All arms
 
@@ -512,7 +582,7 @@ Also in 1.3.1 and earlier.
   `paper/README.md` for 1.1.0 were made on Linux before the Linux lock files existed, so their exact packages are
   not archived. `environment-lmproc.yml` pins `requests` as a conda package, while the lock file records it as
   installed by pip (same version); the release was tested in environments newly created from the `.yml` files.
-- **After 1.4.0:** all four files are of 2026-12-25 (Python 3.12). Each records an environment in which the tests passed on its system.
+- **After 1.4.1:** all four files are of 2026-12-25 (Python 3.12). Each records an environment in which the tests passed on its system.
   `requests` is a conda package in both lmproc files, as in the `.yml`.
   Bio-Formats is in none of them: `python -m lmproc.tools.get_bioformats` fetches it and checks its SHA-256.
 
@@ -520,7 +590,7 @@ Also in 1.3.1 and earlier.
 
 - The conda package `bftools` installs only the POSIX script `showinf` on Windows. The optional SEmProc
   cross-read needs the wrapper described in `docs/emproc/sem/WORKFLOW.md` ("EMPROC_SEM_SHOWINF").
-- **After 1.4.0:** `bftools` is no longer in the LmProc environment. That section gives a wrapper that uses the Bio-Formats file which
+- **After 1.4.1:** `bftools` is no longer in the LmProc environment. That section gives a wrapper that uses the Bio-Formats file which
   `python -m lmproc.tools.get_bioformats` fetches, for every system.
 
 #### 123. Windows: a run ends without a message when its conda environment is not activated
@@ -555,10 +625,11 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     what happens to a `.lif` in which whole blocks of pixel data are missing: liffile stops at the first of them, and the
     message of 1.3.1 is only `KeyError('MemBlock_...')`;
   - a file of full size with an unfilled end is still converted with status `ok` and exit code 0, because a complete file
-    with black pixels at its end looks the same. This was seen with `.lif`, `.lsm` and `.czi`. When 4096 or more bytes at
-    the end of a file of any format are zero, the last lines of `convert`, the column `source_check` of
+    with black pixels at its end looks the same. This was seen with `.lif`, `.lsm` and `.czi`. When the image
+    data at the end of a file end with 4096 or more zero bytes, the last lines of `convert`, the column `source_check` of
     `conversion_log.csv` (`ends in zeros`), `summary.json` and the methods text say so: look at the last planes of these
-    series, or compare the file with the original;
+    series (of a `.czi` that ZEN divided into several files, at the planes or tiles of the file that the `WARNING` names, which can lie anywhere in the image), or compare the file with the original. Fewer zeros in the image data are not reported, also when more follow
+    behind them;
   - a `.lsm` with compressed pixel data (LZW or Deflate) that is cut inside the last block of pixel data in the file is
     still converted with status `ok` and exit code 0, with no warning: the tables of the file give the place where
     each block begins, and the length of a compressed block only for the first plane. The file is refused when it is
@@ -570,14 +641,17 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     filled with zeros from 50 % or 95 % on were refused;
   - an `.nd2` that the recording program did not finish has no index, so the file does not say how many images it
     should have. It is refused when it ends inside a chunk, or when zeros begin where a chunk should begin and reach
-    the next multiple of 4096 bytes. It is converted with status `ok` and exit code 0, and marked `not closed` with a
+    the next multiple of 4096 bytes; since 1.4.1 also when the block with the width, the height and the channels of its
+    images is missing, which can stand behind the images: earlier versions wrote images of another shape, with status
+    `ok` and the mark `not closed` (one public file, cut at 16 of 3,627 places). It is converted with status `ok` and exit code 0, and marked `not closed` with a
     `WARNING` and the line `convert: LOOK AT ...`, when it is cut exactly between two chunks, or when the zeros after
     its last whole chunk end before the next multiple of 4096 bytes: images at the end can then be missing, and
     nothing else says so. An `.nd2` with its index is not concerned;
-  - damage in the middle of a file is not looked for, and `.oib`, `.oir`, `.oif` and the other formats have no such
-    check. An `.ims` has one since 1.4.0 (UPGRADING, entry 41).
+  - damage in the middle of a file is not looked for, and `.oib` and the other formats have no such check. An `.ims` has one
+    since 1.4.0 (UPGRADING, entry 41), and an `.oir` and an `.oif` since 1.4.1 (entries 101 and 134).
   - Since 1.4.0, `convert.on_suspect_source: refuse` leaves out the files that are marked `ends in zeros` or `not
-    closed`, so that no such image has the status `ok` before somebody looked at it. The default stays `convert`, because
+    closed`, so that no such image has the status `ok` before somebody looked at it. Of a `.czi` that ZEN divided
+    into several files each one is looked at, and the worst result holds for the whole recording (known issue 251). The default stays `convert`, because
     about one in ten of the complete `.lif` above are marked.
   - Of the 27 wrong results in the table below, 19 are now refused (all 17 files that were cut short and 2 with an
     unfilled end) and 8 are converted and marked `ends in zeros` (6 `.lif`, 2 `.lsm`). 7 copies whose planes were right
@@ -620,7 +694,7 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
   | `.oir` | 17 | 0 | 13 | 4 |
   | `.ims` | 17 | 0 | 4 | 13 |
 
-  One file of a format does not show that the format is safe. `.vsi`, `.oif` and the other formats were not tried. Of a
+  One file of a format does not show that the format is safe: another public `.oir` gave wrong planes when it was cut (known issue 161 below). `.vsi`, `.oif` and the other formats were not tried. Of a
   FLIM `.lif` only the intensity planes were compared, not the photon data that `analyse` reads.
 - The second decoder does not stop it. For a `.lif` or `.nd2` that was cut short it cannot read the damaged image, which
   is recorded as `not compared`, with the reason only in `meta/<base>.conversion.json` (`verification.second_decoder`). For a
@@ -633,7 +707,7 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
   copy the file again and convert it with `--force` (entry 55). Where no original exists, look at the last planes of
   each stack. If the file was already incomplete when the microscope saved it, the missing planes cannot be recovered.
 
-## Fixed for the version after 1.4.0
+## Fixed for the version after 1.4.1
 
 These changes are not released. What a user of 1.4.0 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry
 given.
@@ -650,12 +724,382 @@ given.
   gave 5 planes of zeros in the place of an error; switched off, they end with the error. Should that fail
   in another release, or the zeros have another cause, the series is not accepted: planes of zeros of an `.ims` need a second reader that finds the same (entry 60). Any other program that reads `.ims`
   files with these releases of Bio-Formats can be concerned.
-- **104.** LmProc `convert`, `analyse`, Zeiss `.czi`: the exposure times have the unit millisecond, by Bio-Formats 9.0.0 (entry 61). Their number
-  can still be another one than the recorded: known issue 93 is open.
-- **105.** LmProc `convert`, `analyse`, Olympus `.oir`: the times of a time series are right when an interval was set, by Bio-Formats 9.0.0 (entry 61).
+- **104**, **105.** LmProc, Zeiss `.czi` and Olympus `.oir`: 1.4.1 corrected these times from what the file records (entry 110). Bio-Formats 9.0.0 now gives
+  the unit of 104 and the times of 105 rightly by itself; the correction stays, because the number of 93 can still be another one than the recorded.
 - **106.** LmProc `convert`, `analyse`, Olympus `.vsi`: the planes of the main image have their times, by Bio-Formats 9.0.0 (entry 61).
 
 ## Closed in this release
+
+Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0
+sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given.
+
+- **21.** vEmProc `morpho`: an entry of `object_roi_prefixes` that begins no title is a failed row of `morphometrics_comparison.csv` now, with exit code 1 (entry 119).
+- **126.** Zeiss `.czi` with Bio-Formats 9.0.0, which ImProc does not install (only with a jar of your own, `LMPROC_BF_JAR`; the releases 8.0.0 to 8.5.0 are
+  right): the scenes of some files, mostly files with an image pyramid whose scenes have different sizes, got a wrong pixel size and scale bar with the status `ok`,
+  0.20 to 5.6 times the right one (102 images in 41 of 314 public files). Every scene has the size now that the file states (entry 76).
+- **127.** Zeiss `.czi`, in all earlier releases: the photos of the label and of the whole slide (`..._label_image`, `..._macro_image`) got the pixel size and the scale bar of the
+  scan. Their pixels are 15 to 268 times larger in the 67 public files that state it. They have no pixel size and no scale bar now (entry 76).
+- **128.** Zeiss `.czi`, in all earlier releases: the calculated image of a localization microscope (PALM) got the pixel size of the camera, with the status `ok`, so its pixel size and
+  scale bar were too large: 10 times in one of three public files, 2.4 times in the two others. It has the right one now (entry 76). ImProc measures no lengths or areas; those that you
+  measured on such an OME-TIFF in another program are too large too (areas 100 and 5.5 times). Not concerned: the pixels of these files
+  (for files with more than two images see 175 below), the image of the camera in the same file, and `.czi` files without a PALM image (none of 314 public files from other data sets has a block that is stored enlarged).
+  To correct a number without a new conversion: the right pixel size is the written one times `Information|Image|SizeX` in `meta/<base>.original_metadata.json` / `size_x` in
+  `catalog_series.csv`; for Y with `SizeY` and `size_y`. Only for the PALM image, and not when the file has an entry `Information|Image|SizeM`: that is a mosaic, and its size is right.
+- **129.** `render` and `analyse`, in all earlier releases: on images less than 128 pixels high or wide, or more than 6 times as long as wide, the scale bar or its label could lie outside the picture, with no
+  message. The label could lose its first digits, so that "0.5 µm" read "5 µm". `scale_bars.csv` had the right length (entry 77). Seen in four line scans of 512 x 1 pixels in public `.czi` files, whose PNGs had no bar although
+  the table named one.
+- **130.** With `render.scale_bar.allowed_mantissas` other than 1, 2 and 5, a length such as 2.5 µm had the label "2 µm". The bar and `scale_bars.csv` were right (entry 77).
+- **131.** `lmproc.qc`: the bars of the contact sheets were one pixel too long (2 to 3 %), images that are not square were squeezed into a square, and the bars of all QC pictures used table 01 without a
+  comparison with the OME-TIFF. A bar that was missing in the averages was not mentioned (entry 77).
+- **132.** Leica `.lif`, in all earlier releases: a picture of the screen ("Snapshot") states its size in pixels (`Unit="Pixel"`) and no length. Bio-Formats took the number for micrometres and
+  lost its exponent, so a picture of 1,117 pixels got 0.001 µm per pixel, with the status `ok`. The rows of a line scan are times, and got a size in µm; its scale bar, which goes by X, was right. Both
+  sizes are left out now (entry 78). `render` ended with an error at such a picture when it was in colour; it gets its PNG now.
+- **133.** Every format, in all earlier releases: a program that knows no pixel size often writes the resolution of a screen, 72 or 96 dots per inch, which is 352.8 or 264.6 µm per pixel. In a public
+  `.ims` a picture of 1,024 pixels was 361 mm wide by it. Such a size is left out now, with the reason (entry 78), also where the file rounds it to whole pixels per metre or per centimetre.
+  Print resolutions (100 to 600 dots per inch, 254 to 42.3 µm per pixel) stay, because they can be the true size of a scan. No public microscope file that was read has one.
+- **134.** SEmProc, in all earlier releases: a pixel size was compared with the stored field width only. Where the file had none (every Hitachi file without `FOV`), or the picture was cropped, resized or renamed after it was saved,
+  the size of the header was used with the status `ok`, and the scale bar and the `PhysicalSize` of the OME-TIFF were wrong by the factor of the change. Of two sidecars that name one image, the first in alphabetical order was used
+  (exit code 1): two of 816 public micrographs had a wrong bar by it, 2.5 and 1.6 times. All other files as the microscope wrote them were right. Every size is compared with a second value now (entry 80). An image that the header calls an image of the ion beam
+  (`FIB Imaging` other than `SEM`) is never confirmed: no public file shows whether the pixel size of the header holds for one.
+  A Hitachi size of one of the twelve models that were measured in public files that is more than 5 % away from the field width of the instrument (127 mm / Magnification; TM3000 164 mm) is a contradiction: no pixel size, no scale bar, and the reason is named.
+  In 617 of 620 public Hitachi pictures whose own bar could be read, the pixel size of the header agrees with that bar within 0.28 %. The two pictures above were wrong in 1.4.0, and in one (SU3800) the bar in the picture and the header differ by 2.3 %
+  (open issue 12).
+- **135.** SEmProc, in all earlier releases: after `catalog` was run again with another setting, and `convert` or `render` left out, the table, the OME-TIFF and the drawn bar could hold different sizes, with exit code 0. `render` stops
+  for such a micrograph now, and `report` compares the three (entry 80).
+- **255.** SEmProc, in all earlier releases: when `catalog` ended with an error, for example because one of its tables was write-protected or open in a program that locks it, such as Excel, the later steps of the run went on with the tables of the run before. When the pixel size in a source file or the setting `catalog.on_calibration_mismatch` had been corrected in between, the new pictures
+  got the old, wrong scale bar. `display_ranges.csv` said `ok`; only the error on the screen, `catalog FAILED` in the last line and exit code 1 told it. Now no later step of such a run starts ([docs/UPGRADING.md](docs/UPGRADING.md), entry 157). If you have seen `catalog FAILED` together with a traceback, for example a `PermissionError` or `No space left on device`, remove the cause and run all steps again. Shown with a public Hitachi picture and a write-protected table.
+- In part: **136.** vEmProc, in all earlier releases: `mrc` listed 0, a negative number or the 1 Å of a missing size as voxel size without a word; `truez` passed when header and sidecar disagreed; `traced` gave slice numbers to label frames on a grid
+  that is tilted against Z; `morpho.compare_session` and `export-compare` did not compare the grids. Such sizes are left empty or named now (column `voxel_size_note`), and what cannot be placed or compared is named (entry 81). What stays open: an MRC
+  header holds its size once, so a wrong but plausible size cannot be found. Compare it with the record of the acquisition. `truez` gave too large values for the milled slice spacing (median, p95, maximum) when the virtual spacing was about
+  twice the milled one or more; the voxel size was right.
+- **137.** Signed and floating-point images (background-subtracted, deconvolved, ratio and difference images), in all earlier releases: values below 0 were drawn as 0 in the PNGs and in the image panels of
+  `analyse`, and `display_ranges.csv` gave a wrong range, with the status `ok`. One pixel without a number (NaN) made the PNG black and stopped `analyse` for the image. The OME-TIFFs and the measured numbers were right. The pictures of a
+  camera or a detector hold no such values (entry 82).
+- **138.** Colour-camera images of more than 8 bits, in all earlier releases: `__rgb.png` was cut at the grey value 255 and nearly white, with the status `ok`; only the column `saturated_fraction` said so. The OME-TIFFs were right (entry 83).
+- **139.** `analyse`, in all earlier releases: in an intensity figure without a scale bar the image panel went from purple to yellow, on its own lowest and highest value, under the title "linear greyscale". The numbers
+  were right (entry 84).
+- **140.** `improc verify`, 1.2.0 to 1.4.0: the tables of an image, a session or a folder with `_log_` in the name (cells in log phase, for example), or with a name that ends in `_log`, were taken for logs of the run. A change in them was
+  listed as "expected to differ", and the result was `OK`. The manifests are right, so an older archive can be checked again with this version (entry 85).
+- **141.** `python -m lmproc.tools.qa_full_run`, in all earlier releases: it ended with exit code 0 and no word when a PNG that `render` had made was gone, and when nothing had confirmed the pixel size of an image. `python -m lmproc verify`
+  said `VERIFIED` for an image whose size only one reading of the file gives, and for an `.ims` without a calibration that 1.4.0 or earlier had converted with a size (known issues 65 and 158). Sizes in inches or femtometres in an OME-TIFF were not
+  compared by its first reader. All of these are named now (entry 86).
+- **146.** Olympus `.vsi`, in all earlier releases: the pixels of a `.vsi` lie in the folder `_<name>_` beside it, one folder `stack<number>` for each image. When one of them is missing, for example after
+  an incomplete copy, Bio-Formats 8.0.0 gives every later image the width, the height and the pixel size of another one, with the status `ok`: in a public slide scan without the folder of its
+  overview, the 40x scan got 3.47 instead of 0.172 µm per pixel. The same holds for the small preview pictures in a `.vsi` that was copied without its folder, and for a unit other than µm. A `.vsi`
+  with all of its folders was right. Now such a file is refused, and the message names the missing folders (entry 87). Folders of another image, or of another recording with the same name
+  (`Image_01.vsi`), are found by their width and height, which newer `.ets` files state, or by the number of their tiles. They are not noticed when these are the same.
+- **147.** Nikon `.nd2`, in all earlier releases: an image that the file calls not calibrated got 1 µm per pixel and a scale bar, and a file that NIS-Elements had written again could get the
+  former pixel size in X. The first was shown on a changed copy of a public file. For the second there is a public example: a field that was recorded again with another zoom, under the same file name, got
+  0.2445 instead of 0.3667 µm in X, so its scale bar was 1.5 times too long. Y was right. Of 836 public files, 275 hold former settings, and only in this one are they another pixel size. The size
+  is compared now, the right one is put in, and it is left out when the image is not calibrated (entry 88). So is the distance of the planes when Bio-Formats took the time points for them, as in the
+  file of entry 25 above that `nd2` and Bio-Formats cut differently. The step in Z of a recording that takes all planes of one channel, or all channels of one plane, is read from the file where Bio-Formats leaves it out (a public file, 3.18 µm).
+- **148.** Olympus `.oif` and `.oib` and Zeiss `.lsm`, in all earlier releases: the rows of a line scan are times, and Bio-Formats gives them the height of a pixel in µm, which
+  stood in the OME-TIFF as `PhysicalSizeY` (7 of 198 images in 191 public `.oif` and `.oib` files; none in 325 `.lsm` files). An image of one plane had a `PhysicalSizeZ` that its file does not state:
+  1 µm in an `.oif` or `.oib`, 10⁻¹³ µm in an `.lsm`. Both are left out now (entry 89). The scale bar goes by X, and was right.
+- **149.** `analyse`, in all earlier releases: the maps of a FLIM image that LAS X calculated with binning had a scale bar too long by the binning, 2 times for 2 x 2 (29 of 77 FLIM images of five public files;
+  entry 90). The intensity figure and the PNGs were right, and so were the lifetimes.
+- **150.** LmProc `convert`, in all earlier releases: when an image was converted again, its earlier PNGs, figures and combined PDF stayed in their folders until `render` and `analyse` ran again, and looked
+  current. They are moved to `_superseded/` together with the earlier OME-TIFF now (entry 91).
+- **152.** Olympus `.oif` and `.oib` and Zeiss `.lsm`, in all earlier releases: the time between two time points in the OME-TIFF (`TimeIncrement`) was not the time that passed.
+  In all 152 time series of the public `.oif` and `.oib` files it was too long by one part in n − 1 (1 % for 100 time points, 0.25 % for 400), because Bio-Formats 8.0.0 divides the duration by n − 1, and
+  the file counts it for n. In an `.lsm` it was the interval that was set: 4 to 5 % too short in 5 of 6 public time series, and 0 s in one. Images with one time point had 1 s. It is
+  now the mean interval of the times of the planes, or none (entry 92). The time courses that `analyse` draws and writes were right, and so were the times of the planes, except in images of the
+  reference scan of an `.oif` or `.oib`: their planes had the times 0 s, 1 s, 2 s and so on, which are only the numbers of the planes. They have none now.
+  `convert` names the `.oif` and `.oib` images of an earlier version that still have a wrong interval, also when their source files are gone.
+- **153.** `analyse`, in all earlier releases: of several raw FLIM images in one series, only the figures and tables of the last one were kept (entry 93). None of five public files has such a series. Still so, without a message, when the FLIM images have the same name (seen in a file made for the test).
+- **155.** Imaris `.ims` of Andor Fusion (Dragonfly), in all earlier releases: the distance between the planes was too small by one part in n for n planes: 2 % for 51 planes, 10 % for 10, half for 2. The file
+  states the first and the last focus position, which are n − 1 steps apart, and Bio-Formats divides by n. All 13 public stacks of Fusion that were found are so. The step that the settings in the file
+  state is put in now (entry 95). X, Y and the scale bars were right.
+- **156.** Imaris `.ims`, in all earlier releases: the smaller resolution levels, which are images of their own in the output, had a pixel size that was 0.1 to 1.5 % too large in X and Y, and up to 3.6 % in Z, where
+  the full image has an odd number of pixels: Imaris leaves the last one out, and Bio-Formats divides the full length by the pixels that remain. Seen in 6 images of 5 public files; the pixels
+  themselves show it. A level has 2, 4, 8 and so on times the size of the full image now (entry 96). The full images were right, but for one: in an `.ims` that Imaris made from a Zeiss `.lsm`, Bio-Formats
+  takes a size that was rounded to three decimals (0.143 instead of 0.14282 µm, 0.13 %). It has all its digits now. 1.4.0 accepted a difference of up to 5 % between Bio-Formats and the length in an `.ims`; 0.0001 % is accepted now.
+- **157.** Zeiss `.czi` with a photo of the slide or its holder, in all earlier releases: when the photo of the whole slide (`..._macro_image`) or of the label is stored in several tiles, Bio-Formats (8.0.0 to 9.0.0) can give a part
+  of it only, without a message. In five public files of a Celldiscoverer 7 the photo has about 2,900 x 2,030 pixels and the image had its left 422 columns, with the status `ok`. The scans in the file are not concerned. Such a photo is
+  refused now, and the scans are converted as before (entry 97). In two other public files Bio-Formats gives no image of the photo at all; `catalog` says so now. ImProc does not write the whole photo in either
+  case: ZEN shows it. The sizes are compared, not the pixels; those of all eight whole photos in five public files were equal to those that another program reads.
+  In 1.4.0 only, a `.czi` with a photo in 8-bit colour of at most 1,024 pixels ended the run after `convert` with a `TypeError`; that is corrected, too.
+- **158.** Imaris `.ims`, in all earlier releases: a program that makes an `.ims` from pictures without a pixel size states the number of pixels as the length, so the image had 1 µm in X, Y and Z, and a scale bar.
+  In 3 of 132 public files, all three with this value on all axes, no size is known. For four more, the TIFF that the microscope wrote of the same picture gives 0.61 or 1.52 µm. The size is left out now
+  (entry 98). No microscope file in the public data has a true size of exactly 1 µm in X and Y: 0 of 1,357 images in 940 files, and 0 of 753 `.nd2`, 243 `.oir` and 410 `.lsm` whose metadata alone were read.
+- **93**, **104.** Zeiss `.czi`, in all earlier releases: the exposure times of the channels were 1000 times too long (100 ms as 100 s) in every file of a camera whose settings hold exposure times: 239 of 805 public files, of which only
+  the metadata were read. In 45 of these 239 they were also those of another track or setting (40, 50 and 40 ms as 320, 15 and 40 s). Bio-Formats 8.0.0 takes the milliseconds of the settings as seconds, and counts the tracks that were switched off too.
+  The images are right. `ExposureTime` of the OME-TIFF and `exposure_s` of the tables of `analyse` are now the times that the file records for each channel (230 of the 239), or empty when it does not record one time for every plane of the
+  channel, or when Bio-Formats gives none for the channel (entry 110). If you copied an exposure time of a `.czi` into an input table of `lmproc.qc`, its values per second were
+  1000 times too small, or wrong by another factor: correct the table, and run its steps again.
+- **105.** Olympus `.oir`, in all earlier releases: when the microscope waited between the scans of a time series, the times of the planes were too short, by any factor (0, 10, 20 and 30 s for 0, 20, 40 and 60 s in a public file; 2.2 s for 10 s in
+  another one), because Bio-Formats 8.0.0 takes the time of one scan for the time between two scans. So were `time_s` of `<base>__t_profile.csv` and the time axis of that figure. The images and the bleaching ratios are right. All planes of a
+  time point now have the time that the microscope wrote into the first frame of that time point (entry 110); the planes of a stack were recorded one after the other, which `DeltaT` does not show.
+- **161.** Olympus `.oir`, in all earlier releases: a file that was cut short (a copy that stopped) was converted without a message, and planes were missing or black. In a public file with 20 planes, half of the file gave 10 planes, 9 of them right.
+  `convert` refuses such a file now (entry 101). Of a recording that goes on in more files (`name_00001`), only the first is checked.
+- **164.** LmProc, in all earlier releases: the time of a Zeiss `.lsm` was 5 hours late (a fault of Bio-Formats 8.0.0), and LmProc took it as UTC, although it is the clock of the microscope's computer. An image was filed under the next day when it was taken after 19:00 minus the offset of your
+  `timezone` from UTC: after 18:00 in Berlin (17:00 in summer), 13:30 in India, 10:00 in Tokyo, 9:00 in Sydney (8:00 in summer). West of New York, one taken in the first hours of a day was filed under
+  the day before: before 3:00 in Vancouver (2:00 in summer). The file does not name its clock; in all nine public records where the names of the files or their archive show it (for example Zenodo 44884, 5781661 and 6546077), it is the local time. The time and the day are those of
+  the file now (entry 100). If your microscope's computer ran on UTC, the day is that of UTC, and when its clock was wrong, the day can be wrong: in a tenth public record (Zenodo 4980354), 27 of the 220 files with a
+  day in their name state the evening of the day before, as a clock that is 12 hours wrong would. Compare the days with your notes.
+- **165.** SEmProc, in all earlier releases: the OME-TIFF and the PNGs of a micrograph that is stored as WhiteIsZero, or with an inverted colour table, are its negative. The stored numbers are right (entry 104).
+- **176.** Nikon `.nd2`, 1.2.0 to 1.4.0: wrong images with the status `ok`, when Bio-Formats 8.0.0 gives other numbers of planes, time points, positions or colour values than the file holds. Six of 467 public files: in four, a stack or a
+  time series mixes planes that do not belong together (11 time points of 7 planes came as 7 images of 11 "planes"; 2 and 3 positions of 31 planes as 3 images of 20 and 5 of 18; a recording that was stopped after 810 of 920 frames as time
+  series over all planes and positions). In two, 2 and 4 colour channels came as as many planes of stripes. The second decoder saw it and said `not compared`. Such an image is refused now
+  (entry 113). `python -m lmproc verify` called an OME-TIFF with the same mixed stacks verified, whichever program wrote it; it refuses such a source now. In a seventh public file (Zenodo 7572182) the planes are right, but each of its 30 time points comes as an image of its own; `convert` names the time point. 1.1.0 and earlier had no second decoder for `.nd2` and gave the same images.
+- **172.** SEmProc, in all earlier releases: the Zeiss field "model-NN-NN" was split at its last hyphen, so the tables and `METHODS_sem.md` gave the first two digits of the serial number to the name of the model. 32 older instruments in the
+  public files are written so (365 of the 394 headers with a serial number; entry 80).
+- **173.** vEmProc, in all earlier releases: Dragonfly stores the voxels of a region above voxel 4,294,967,295 of the grid in a second record, which was not read. Voxel count, volume and range of slices of such a region were too small, with exit
+  code 0 (0.12 % in a public example; a region wholly above the limit was empty). Both records are read now, and a region with one record on such a grid is named. Label images on such grids are refused where the file stores the limits of its
+  runs a second time (`LLBeginInt`, `LLEndInt`), because no example with such limits was at hand to test the layout (entry 81).
+- **110** (what 1.4.0 left open), **174.** Zeiss `.czi`, in all earlier releases: Bio-Formats 8.0.0 gave black, empty, incomplete, cut, moved or exchanged images of rare files, and ImProc wrote them with the status `ok`. `catalog` refuses such a file now,
+  with the reason (entry 111). Every block of the file is compared with the place that Bio-Formats gives it (new module `lmproc/czi_planes.py`).
+  - Three of 891 public files: a line scan over Z and over time (1,920 of 2,000 planes were black: `LineScan_T80_Z25.czi`, Zenodo 10577621); a slide scan of which the file holds smaller copies only (an empty image: `13507-right-medial_CV.czi`,
+    Zenodo 14824250, whose smaller levels are empty too in Bio-Formats, all but the last one); and raw data of an ApoTome, of which the image was the first of three exposures, and the other two were left out (`40_Dual.czi`, Zenodo 10708864). Of these 891 files 110 were read whole, and of the others only the lists of blocks.
+  - Seen in files made for the test only: a scene of several tiles that is narrower than the smallest copy of the scene before it (black, or moved and cut); an image whose tiles are not all of one size (cut on the right or below, or with a black border); a
+    file whose scenes are not numbered from 0 (names and stage positions exchanged, or one scene over another); scenes or angles as the planes of one image; tiles, or scenes, of several types of pixels; a mosaic of which some channels or time points begin
+    more than a tenth of a tile beside the others, as when the recording of a round field was stopped (moved to the corner); a smaller copy over a mosaic with LZW compression; the second enlarged image of a localization microscope; colour tiles of which some
+    are stored as JPEG XR and others not (red and blue exchanged); tiles with the compression of a camera (104).
+  - How well the check works: in 4,741 random files that were not used to write it, it agreed with the pixels each time. It refused 2,163, and each of them had a wrong image; of the other 2,578 every image was right. Each of the faults that this set does not hold has a test of its own.
+  - Not found: a file whose list of blocks is not there or not whole, because the recording broke off; planes that the file does not hold, which are black (`convert` warns of them); anything inside the stored pixels.
+    Seen in random files only, and not found either: a channel that is stored as one single picture, not as tiles, a few pixels beside the other channels (it is drawn without this offset); in a file with smaller copies, a scene of one tile that is
+    narrower than the tiles of the other scenes (it gets a black border).
+- **175.** Zeiss `.czi`, in all earlier releases: Bio-Formats reads the calculated image of a localization microscope (PALM), which is stored enlarged, only from a file that has the mark of such a microscope and at most two images. From other files it
+  gives a picture with displaced rows, and ImProc wrote it with the status `ok`. Seen in files made for the test only. Such a file is refused by `catalog` now, and `convert` names the images of an earlier version (entry 112).
+- **177.** Leica `.lif`, in all earlier releases: when liffile refused the sizes of one image, as for a colour snapshot whose rows are filled up to a multiple of 4 bytes, the whole file was `unreadable` in `catalog_files.csv`, with exit code 1, and none of
+  its images was converted. In two public files 13 good scans were left out so. The images are read one by one now.
+  What stays: liffile 2026.2.16 does not skip these filling bytes. Such a snapshot is `not compared` by the second decoder, or, when each row holds a multiple of 3 bytes, refused (`FAILED_VERIFICATION`) although Bio-Formats reads it rightly: one image of one
+  public file (Zenodo 5895076). Export it from LAS X as TIFF.
+- In part: **5** (a second reading of the pixel size for every microscope format). What stays open is above.
+- **142.** LmProc, in all earlier releases: no step noticed that a source file was changed or replaced between two steps, for example when images were added to a `.lif` after `catalog`, or when `sources` was set to another folder that holds the
+  same file names. Later steps then showed the earlier image under the name of the new file, or wrote the pixels of the present file under the names and channels of the earlier one, with the status `ok`. To find such images, run all steps of 1.4.1 once:
+  those whose source file is another one now are named and made again. A file that was changed between `catalog` and `convert`, and not again since, cannot be found that way: compare `name` in `meta/<base>.conversion.json`, under `series_info`, with
+  the column `name` of `catalog_series.csv`.
+- **143.** In all earlier releases, `improc_manifest.json` could hold an absolute path, with the name of the user, in `embedded: ... skipped (...)`, when another program held a PNG, TIFF or PDF open, mostly on Windows. Look for `skipped (` before you
+  share such a manifest.
+- **144.** `analyse`, in all earlier releases: the lifetime images of LAS X for a FLIM z-stack were added over the planes. The lifetimes in `__flim_lasx_mapstats.csv`, `lasx_meantau`, `lasx_components`, `lasx_tauhist` and `fastflim` are too long,
+  up to the number of planes, and the column `unit_check` says `mismatch`. The fits of ImProc itself are not concerned. Shown with a made image: no public `.lif` with such lifetime images was found.
+- **145.** LmProc, in all earlier releases: a deconvolved file or a cellSens projection took its date, its output folder and `raw_parent` from the first raw image of the same name in the session, whatever folder that was in. cellSens calls files
+  `Image_01`, `Image_02` and so on in every folder, so this happens. Compare `acq_local_date` and `raw_parent` of such rows in `catalog_series.csv` with those that `catalog` of 1.4.1 writes.
+- **162.** In all earlier releases, a missing file of a `.czi` recording that ZEN had divided into several files, and a cut `.nd2` that is a TIFF inside, were not noticed: channels or rows are black, or missing. None of 453 whole public `.czi`
+  is refused by the new check. Of a recording divided by its tiles (since 1.4.1, too) a missing file is refused when the files that are there show it, because a tile between theirs is in none of them; else a `WARNING` says how many tiles and
+  scenes of those that the metadata state are there. A public recording of four files (Zenodo 19047136) had a black quarter without its second file. Of the 449 public files (of 1,882) that hold several tiles or scenes none is refused; four get the `WARNING`: three single
+  tiles that were exported from a mosaic, and one recording of 8 of 9 tiles. Not found: a missing file that held only tiles at the end of a scene, when another scene has as many tiles as the metadata
+  state, because a scene can have fewer tiles than another. This can be the last file or, when each file has an identifier of its own, another one. Count the files. What else was not found at first is known issue 240. Nothing said either that planes of a recording that was stopped within a stack are black because
+  they were never recorded: 1 to 28 planes in 8 of 1,882 public `.czi`. Leave them out of measurements over time or Z.
+- **163.** `python -m lmproc verify`, in all earlier releases: it did not ask whether the source file is whole. `VERIFIED` against a cut file only says that both files hold the same zeros.
+- **167.** LmProc, in all earlier releases: channel names that hold a fluorophore and also a word for transmitted light (`GFP trans-Golgi`, `PH-GFP`) got the role `TL`: drawn as a grey transmitted-light picture, and in no merge by colour. So did names with a pH, which the software of Nikon writes for some dyes
+  (`Alexa Fluor 660 goat anti-mouse IgG antibody/pH 7.2`, in 2 of 42 public `.nd2` files). See the column `role` of `reports/channel_table.csv`.
+- **168.** `analyse`, in all earlier releases: `__rgb_histogram` of a colour-camera image with grey values above 1023 shows counts of bins that grow in width, without saying so; the bright end is too high. The tables are right. Images of 8 bits are not
+  concerned.
+- **169.** LmProc `render`, in all earlier releases: some changed settings under `render:` did nothing, or changed only a part of a display group, and no message said so. To find it, look in `display_ranges.csv` for members of one `display_group` with
+  different `lo` or `hi`. Percentiles in the wrong order gave black PNGs.
+- **170.** SEmProc, in all earlier releases. (1) `min`, `max` and `<id>__hist.csv` of a micrograph of type float32 or float64 hold whole numbers only. (2) The methods text states a lossless, verified conversion and the treatment of the data bar, whether or
+  not these steps ran; it gives the dates that were read as the dates of all micrographs; and it names the vacuum mode "Variable Pressure" without the pressure. (3) Of a Hitachi TIFF with several pages only the first was converted; a Hitachi
+  micrograph with some encodings of its sidecar was left out; vendor text that is not one line of key and value is in `reader_notes.csv` only. No table said so.
+  What stays: folders below a source that are symbolic links are not scanned; a warning names them now. And Hitachi dates are read as month/day/year: a computer set to day/month/year writes 12/03/2023 for 12 March, which is read as 3 December. When
+  another date of the same folder cannot be month/day/year, the methods text says so.
+- **171.** LmProc `convert` and `render`, in all earlier releases: PNGs were missing for line scans of one or two rows (exit code 1) and for the further colour channels of an image that has several (no message), and `<base>__rgb.png` of such an image showed the highest value of all its colour channels. The tables `<base>__rgb_histogram_c1.csv` and further ones of `analyse` also held the rows of the colour channels before them. The OME-TIFF was right. Look for `size_c` above `rgb_channel_count`, with `rgb_channel_count` above 1, in `series_info` of `<base>.conversion.json`; `convert` makes these images again. The PNGs that a series had made before an error stayed without a row in a
+  table.
+- **193.** `python -m improc verify`, in all earlier releases: it did not notice that manifests of earlier runs were gone. After `_superseded/` was deleted, its `OK` held for the files of the last run only. In an output whose last manifest was written by 1.4.0
+  or before, it still cannot notice this.
+- **194.** LmProc `catalog`, in all earlier releases: an 8-bit colour image of at most 1,024 pixels on a side was taken for a small overview picture in every format, and was not converted, with exit code 0. To find them, look in `catalog_series.csv` for
+  `skip:thumbnail` in the column `action` with an extension other than `.vsi` and `.czi`. One public `.lif` holds such a snapshot.
+- **195.** LmProc, in all earlier releases: in a `.czi` whose Z planes, channels or time points do not run from 0, such as a part that was cut out of a longer recording, Bio-Formats gives a black plane for every number that is missing, loses the time points beyond
+  the count, and gives the names of the channels to the wrong ones; the status was `ok`. `convert` names such images. Shown with files made for the test: none of 1,882 public `.czi` whose lists of planes were read has such numbers.
+- **196.** LmProc, in all earlier releases: when the second decoder found another data type in an `.ims` or `.nd2` than Bio-Formats gave, no value was compared and the image passed. An `.ims` with values from -500 on came out with 65036. To find such images,
+  look in `conversion_log.csv` for `not compared` with "other data types". `convert` makes them again. Shown with a file made for the test; no public file with this fault was found.
+- **178.** `lmproc.qc review-select` and `review-sheets`, in all earlier releases, five faults of the blinded visual review.
+  (a) When every treated image has one expected channel, the sheets of both rounds showed the green channel (the red one in images without green), also when the label is in another channel. In round 1 the control scale was that of the expected channel. With several
+  expected channels the first one was shown, also when the flag came from another. A label in green was shown rightly.
+  (b) In round 1 the middle panel of every reference was a grey field, and that of a treated image with a control scale was a picture. The scorer could tell the references. The pictures and the flags were right.
+  (c) Images with a transmitted-light channel in table 03 were not drawn (`render error`, exit code 1).
+  (d) `render_list.csv` and `render_log.csv` named the item of each code, without a warning to the scorer.
+  (e) `--round 2` ended with a Python error when round 1 had fewer images scored S or A than `review.round2_n_repeats_per_score`.
+  To see whether your own scores are concerned by (a), run `consolidate` again: it names the images, when `review_key_UNBLINDED.csv` and `review_key_round2_UNBLINDED.csv` lie in `<qc>/visual_review`. By hand: compare `display_channel` in these keys with
+  `expected_channel` in `intensity_flags.csv`, or with `expected_channels` in table 04 where an image has no reference. The scores of these images, and `evidence_summary_posthoc` and the counts of evidence that rest on them, have to be made again. By (b) nearly every round 1 with references is concerned, and `consolidate` says so in a second `WARNING`: say with the scores that the references
+  could be told from the layout, or score again. The intensity flags are not concerned.
+- **179.** `lmproc.qc avg-thumbnails`, `avg-build` and `avg-summary`, in all earlier releases, eight faults of the averaged documents.
+  (a) The "merge of all fluorescence channels" held the transmitted-light channel of table 03, in white, and the other channels were darker.
+  (b) The documents named a microscope of a fixed type for each of the acquisition families `LASX`, `SpinSR_SD`, `SpinSR_SR` and `RGB`, whatever microscope had taken the images, and spoke of plants in every study.
+  (c) Every document said that most lifetime fits are poor by chi-square, also when there was no lifetime image. The summary called all images multiphoton images.
+  (d) One image with several expected channels, whose flag did not come from the first one, stopped `avg-build` for the whole study (`self-check failed`). No item was named, and no document was written.
+  With two expected channels of the same colour the documents were built, but all images of the group were read in the channel of the first image, also those whose flag came from the other one, and this was not said. The median, the mean and the ratio of such a group can be too low.
+  (e) The range of a group, which the method document promises, was missing.
+  (f) The example images of the summary were labelled with the first expected channel, also when the flag came from another one.
+  (g) The summary said that all images flagged by intensity have references excited at the same laser lines, and that every assessable treated image was reviewed by eye. Neither was checked.
+  (h) `avg-summary` ended with a Python error (`number sections must be larger than 0`) when no treated image may be compared in absolute terms (all in tier D). No summary was written.
+  The flags are right. The numbers of the documents that were built are right, with the exception of groups with two expected channels of the same colour, see (d): in `intensity_flags.csv` their images have different values in `expected_channel`. Your own documents are concerned by (a) when table 03 has a row whose `em_class` is not a fluorescence class, and by (b), (c) and (g) in every study: read the cover page and the first page of the summary. For (g), see the columns `reference_excitation_match` and `visual_score` of `treatment_flags.csv`. Known issue 47 had
+  corrected the names of microscopes in the methods paragraph of `report` only.
+- **180.** `lmproc.qc`, in all earlier releases: **words typed by hand were compared letter by letter, and a word in another case or with a space was taken for another word without a message.** `validate` did not name it either, except for (g).
+  (a) `em_class` "Red" in table 03: the channel was left out of the tissue mask and of the ratios, and "not above control" could become "above control". (b) `visual_score` "s" or "S ": a bright image that was scored S became "intensity flag only (not supported by eye)".
+  (c) `action` "Duplicate" in `duplicate_sets.csv`: `dup-apply` marked nothing, and the copy stayed an independent image and a reference. (d) `series_class` "Deconvolved": the image was compared with raw references. (e) `unit_role` "Independent observation": the image was missing from the counts.
+  (f) `channel_map_status` "Resolved": the image became "not evaluable" in the summary. (g) An item id with a space or in another case in `control_items` ended in a Python error, or left a copy in the list of references. In `parent_item` the image was evaluated on its own.
+  (h) A `<placeholder>` of the template that was left in the QC configuration was taken as a text, and a rule in `flim.reference_rules` with an unknown key or mode was taken as a rule without a lifetime.
+  (i) An item id with a space or in another case in a table of visual scores: the image was "not reviewed", and a bright one became "not supported by eye". In table 03 the image had no channels. In `duplicate_sets.csv` there was a warning, but the copy was not marked, or got a parent that does not exist.
+  (j) A `ch_family` such as "LasX" in place of `LASX` could get thresholds per second of exposure, which the configuration rules out for this family. A `treatment` in another case had no lifetime rule; the flag said so.
+  Are your results concerned? Run `python -m lmproc.qc validate --qc <folder> --config <file>` of this version. Look also at its warning about `em_class`: a misspelt word such as "gren" cannot be told from a channel without fluorescence, so it is named and not refused. When it names no such cell and takes the configuration, they are not. When it names one, correct the cell and run the steps from `intensity-metrics` on again.
+- **181.** `lmproc.qc`, in all earlier releases: **copies were counted, and some images were not.** (a) `flim-flags` counted a copy of a reference acquisition as a further reference, also when `dup-apply` had marked it. The number of references was too high, the limit was wrong, and a flag could
+  change in both directions. (b) `intensity-flags` did the same when `control_items` named a reference twice, or named a copy that had been entered by hand. `dup-apply` takes copies out of that list, so studies that used it are not concerned by (b). The highest value of the references did not change; the number of references, the pixel threshold and the
+  leave-one-out rates did. (c) Treated images with an empty date, session, organism, family or treatment in table 04 were missing from the summaries by date and by treatment and from the charts, also when they were bright. (d) The vendor projection of a duplicate was "not reviewed", although the original had a score. (e) An image without a
+  recorded laser line (`[]` in table 03) was said to share, or not to share, the laser lines of its references. (f) `intensity-flags` ended in a Python error when every image of the study had one fluorescence channel, when no image had a usable reference, and when `control_items` named an item that is not in table 04.
+  Are your results concerned? (a): look for acquisitions with `flim` = `y` and a reference class in table 04 whose `unit_role` does not start with "independent observation" and that have a `parent_item`. (b) and (c): `validate` of this version names them; for (c), compare the sum of `n_images` in `treatment_flags_summary_by_date.csv` with the number of independent treated rows
+  of `treatment_flags.csv`. The flags of (c), (d) and (e) were right; only the counts and the texts were wrong.
+- **182.** `lmproc.qc`, in all earlier releases: **sentences and flags that rested on nothing, or on earlier tables.** (a) `flim-flags`: when the references had nearly the same phasor, no 95 % region could be computed, and the flag said "not distinguishable from autofluorescence", "inside the 95 % prediction region", also for a very different lifetime.
+  Look in `flim_shift_vs_baseline.csv` for rows with `layer` = `pulse-resolved`, `status` = `compared` and an empty `phasor_p`: the flags of these images are concerned. (b) `flim-flags all` kept the flag and the name of the fluorophore after the rule in the configuration or the published lifetime in the table was corrected. Look at studies in which one of them was changed after the last `flim-flags reference`. (c) The text said "configurations agree" where the
+  references had one laser setting only and nothing was compared. The numbers were right. (d) The per-pixel phasor (`ph_px_*`) of a z-stack taken with one detector was that of its first plane. For a z-stack taken with several detectors it was not computed, and the text said that the channel is not in the maps. No lifetime, flag or figure uses these columns. (e) After `intensity-metrics` or `intensity-report` had ended with exit code 1, later steps could
+  say "hard checks passed", which was the result of earlier tables; `review-sheets` and `avg-summary` did not look at the result at all. Only studies in which a step ended with exit code 1 and the later steps were run all the same are concerned. (f) `intensity-report` did not notice when rows of an image were
+  missing from `per_image_channel_ratios.csv`. That happens only when the table is changed by hand. (g) Without scipy, the help of `intensity-metrics` and `flim-flags` ended in a Python error.
+- **183.** LmProc, also in 1.3.1 and earlier: a wrong value in a configuration was used, or the setting was left out, and no message said so (entry 117). Five kinds are known.
+  A value of the wrong type or an unknown word: `undated.action: Hold` converted the undated images, `include_classes: [Raw]` converted nothing, and a text in place of a list in `exclude_paths` could leave out every folder.
+  A misspelt key inside a list: with a misspelt `start` in `constructs.windows` an image got the label of another period. The same happened when two windows had the same name, or none, and a `no_match_label`: images for which no rule matched got the `no_match_label` of the last one.
+  A misspelt colour in `render.merges`: the merged picture was missing for every image, and only `png_skipped.csv` said so.
+  A file in `analysis_config` that was not there or had a misspelt key: `analyse` used the default settings.
+  FLIM settings: `phasor.harmonic` had no effect, the phasor was always that of the first harmonic; a `flim` block with only `display`, `max_ram_gb` or `ptu` was not read. The pixels of the OME-TIFFs were right in every case.
+  Whether your own results are concerned: run 1.4.1 once with the same configuration. If it refuses a value (exit code 2), the results of that setting are concerned. After the correction, `analyse` names every image whose figures and tables were made with other settings.
+  For a file in `analysis_config`, look into `<base>__analysis.json`: when `analysis_config` has a name and `analysis_config_file` is missing, the default settings were used.
+- **184.** LmProc: files, images and facts were left out, and no message said so (entry 117). The converted images themselves were right.
+  Also in 1.3.1 and earlier: a linked folder inside a source folder was not searched; when `output_root` was a parent of a source folder, the images of that source were taken for output; images without a date were not converted, and only a table said so;
+  after a spreadsheet program had saved `sessions.csv`, the confirmed organism and description were not used, and the folders kept `Xx` and the proposed description. The same happened when the table had a second row for the session and date, without a confirmation, below the confirmed one.
+  In 1.4.0; earlier releases were not tried: an `.nd2` whose end was never filled, as after a copy that stopped, could keep `catalog` busy for ever; `python -m lmproc verify` did not compare the colours of the channels, the emission wavelengths, the magnification and the date.
+  Whether your own results are concerned: run `--steps catalog` with 1.4.1 and read `run.log`. It names each folder that is left out and each undated image. Folders with `Xx` in their names, for a session that you have confirmed, come from the table of dates.
+  A record of `verify` that an earlier release wrote does not cover the colours, wavelengths, magnification and date: run it again when you need them.
+- **185.** Figures of `analyse`, in all earlier releases (display groups since 1.2.0). (a) Bio-Formats counts the wavelengths of a Leica `.lif` wavelength scan as time points. `analyse` took them for a time course:
+  `<base>__t_profile.*` and its two bleaching ratios are along the wavelengths. The same for the lines of an XTY scan. Your results are concerned when such an image has a `__t_profile` file: the field
+  `liffile_dims` in `meta/<base>.conversion.json` then holds λ or Λ. (A record of 1.1.0 or earlier does not have this field: look at the image in LAS X.) Do not use these profiles and ratios. (b) Histograms of colour images: see 168. (c) The histogram of a channel that spans more than 1024 grey values had bins that grow in width, and ANALYSIS_METHODS.md said that all have one
+  width. These figures are right and say "log-spaced bins"; only a legend copied from the document is wrong. (d) The image panel of a member of a display group had its own range, although its PNG had that of the group, and did not say so; and a
+  change of `render.fl_percentiles` or `tl_percentiles` did not make the panels again. The colour bar beside the panel always showed the range that was used. (e) An image of 32-bit whole numbers with large values
+  could not be analysed (MemoryError), and one whose values span fewer than 256 grey values had too high values in `voxels_per_grey_value`. (f) Words: "fitted Gaussian IRF" in `__flim_phasor.csv` and in the note of the
+  phasor figure also for an EMG response (the column `irf_model` of `__flim_fits.csv` says which it was); "bright outliers" for an image of one value; "OME Plane DeltaT" for times from `TimeIncrement`. The numbers
+  beside these words were right. (g) In `<base>__spectral_windows.*` a channel without a colour of its own was drawn in the colour of another channel, with the same detector or in a file that names no detector. Entry 118 in UPGRADING says what the next run does.
+- **186.** The methods text (`METHODS_batch_conversion.md`) and `summary.json`, in all earlier releases. The text took some facts from the settings, or stated them always: (a) the gigabytes of the "verified
+  OME-TIFFs" included files that failed verification; (b) the display ranges were given as percentiles also for PNGs of a display group (since 1.2.0) and of colour cameras; (c) percentiles, scale bars and the zlib level were those
+  of the settings at the time of `report`, also when files had been made with others; (d) images whose analysis failed, and images held because they have no date, were not named; (e) it told of a verified conversion,
+  of PNGs, of `.lif` and `.vsi` metadata and of cellSens projections when there were none. The other tables were right. You are concerned when you used this text for a run with one of these cases: run `--steps report` and compare.
+- **187.** vEmProc, in all earlier releases: steps left something out, or compared nothing, and ended with `ok`.
+  (a) `morpho`: a label without a stored name, and regions chosen by a prefix that share a title, had no row in `morphometrics.csv`. A comparison with a mistyped title or label was `n/a` and passed.
+  (b) `mesh`: the step was `ok` whatever the numbers were. The volume of a surface with gaps or with turned triangles is no volume, and was given all the same. When two labels had the same name, the first one was taken.
+  (c) `morpho`, `session-index`, `export-compare`, `traced` and `mesh`: with `--session`, the tables of a second session replaced those of the first, and most of them had no column that names the session.
+  Since 1.4.1 all tables name their session, and a second session with a used tag is refused (entry 136).
+  (d) `session-read`: on an image with as many columns as rows, or without an image, the order of x and y was not tested, and nothing said so. A region that fills all its slices made a right session fail. A title in `export_titles` that no object has was only printed. The TIFFs were not read back.
+  A control could also fail for a right session with a bright cell in the middle of the image, in 1.4.0 with exit code 1; the numbers of the session were right (entry 137).
+  (e) `export-compare`: when the export macro had been run twice into one folder, the files of the first run were not compared.
+  (f) `session-index`: regions were missing in the table of classes, and objects of the same title and grid were one row without a number. A title above 200 characters was left out, and `&` was written as `&amp;`.
+  (g) `mrc`: a volume in a folder called `NA` stopped the step. The table of an earlier cross-check stayed beside new headers. The cross-check said `agree` for 8-bit volumes, although the two programs read values above 127 differently (as 196 and as -60, for example). A header with the stamp of IMOD can say that its bytes are signed; that was not read.
+  (h) `inventory` and `versions`: a link to a folder was passed over without a word, and one file name that is not UTF-8 text stopped the step. `versions` also stopped at a link whose target is gone. `truez`: with a margin larger than the valid region no noise was measured, and the step was `ok`. `traced`: a region on a grid of one or two slices stopped the step.
+  (i) `traced`: when one interpolated slice inside an object had been erased, its two neighbours were called traced by hand (`yes`). `fraction_traced` was then too high.
+  (j) `mrc`: a copy that was stopped after its full size was reserved was `complete`, although its last slices were never copied. The console did not say why a file was refused.
+  (k) The tables of a step could be written into a source folder with the name of the step, such as `<work_dir>/mrc`. No source file was changed.
+  The numbers that the tables did hold were right, with these exceptions: the rows of (i), the noise that `truez` measured in a volume with signed bytes, and `stl_volume_um3` and `volume_ratio_stl_over_voxels` of a surface with gaps or turned triangles, and of the wrong one of two labels with one name.
+  To see whether your own results are concerned: compare the labels and regions in `morphometrics.csv` with the segmentation in Dragonfly. Look for `n/a` in the column `agree` of `morphometrics_comparison.csv`. In `mesh_vs_voxels.csv`, `stl_closed_surface` has to be `True` and the ratio near 1. In
+  `export_manifest.csv`, look for `skipped (file exists)`. In `traced_slices.csv`, look for `inferred: end of labelled z-range` in rows that are not the first or last slice of an object. Or run the steps again.
+- **188.** SEmProc, in all earlier releases: the read-back of the OME-TIFFs used one reader, the library that also writes them, although the README promises two. No wrong file is known. Pillow reads every file now too. A run over folders without a micrograph ended with exit code 0 and empty
+  tables. To see whether an earlier run is concerned: the table of micrographs is empty.
+- **189.** All arms, in all earlier releases: the records about a run promised more than they held.
+  (a) `python -m improc verify` gave a changed `<image>.conversion.json`, the record of the checks of an image, as "expected to differ", with exit code 0, also when the file was empty or edited. The same was so for the `.json` files in `intensity/_cache/`. The images and tables themselves were always checked.
+  (b) The hash of the configuration in a manifest is that of the one file given with `--config`. It stayed the same when the file named in `analysis_config` changed. The new field `settings_sha256` covers all settings.
+  `settings_sha256` does not cover the contents of `sessions.csv`, and the manifests of `python -m lmproc verify` and of `python -m improc quickstart` do not hold it. The hash covers the options of the command line too, so a run with `--force` or with other steps has another hash than a run without.
+  (c) The citation inside images and manifests had no DOI. (d) `--explain` did not name every field of the manifest.
+  To see whether your own results are concerned by (a): run `python -m improc verify <folder>` of this version. It works on finished folders. For (b): `run_config.used.yaml` and the configuration files of a run say what was used; the hash alone does not.
+- **197.** LmProc, in all earlier releases: an image file whose XML names an address in a network (http, https or ftp) as its document type made Java ask for this address, although README.md says that no command does so unasked. Nothing of your data was sent, but the owner of the address could see that the file was opened, when, and from which
+  computer. Outputs are not affected. No public file with such a line was seen (entry 130).
+  Left open: on Windows, an address of the form `file://computer/folder` is a shared folder, and Windows opens it. No setting of Java stops this.
+- **198.** SEmProc `render`, in all earlier releases: a PNG that could not be written to its end stayed in `render/png/`. Its row in `display_ranges.csv` says `failed`, and the run ended with exit code 1. Run `render` again.
+- **199.** `python -m lmproc.tools.check_sources --out`, 1.3.1 and 1.4.0: the table could be written beside the source files, although ImProc says that it never writes there. No source file was overwritten (entry 131).
+- **200.** LmProc `catalog`, in all earlier releases: files of microscope formats that LmProc does not read (`.lof`, `.dv`, `.zvi`, `.svs` and others) were left out with exit code 0, and only `catalog_files.csv` listed them, as `other`. A confirmed row of `sessions.csv` whose folder had been renamed was not used, and no message said so (entry 132).
+- **201.** docs/PROVENANCE.md, in all earlier releases: the section "Sharing outputs" named only some of the outputs that hold the paths of a run. When you have shared OME-TIFFs, PNGs or tables of ImProc, they hold the full path of each source file, and so often a user name.
+- **19.** `lmproc.qc references`, 1.2.0 to 1.4.0: the time of the run stood in `references.bib`, the `*.csv.meta.json`, `register_additions.json`, `lifetime_summary.json` and `REFERENCES_NOTES.md`, also with `--identical-bytes` (entry 133).
+- **208.** LmProc `convert`, in all earlier releases: an Olympus `.oif` keeps each plane in a `.tif` file of its folder. When one of them was cut short, Bio-Formats wrote zeros for the rows that it lacked, without an error, and the image got the
+  status `ok`. Each `.tif` file is checked now, and the `.oif` is refused when one is incomplete ([docs/UPGRADING.md](docs/UPGRADING.md), entry 134). A `.tif` file that is missing altogether was always refused.
+  In 1.3.1 and 1.4.0 the message on a `.vsi` with a cut `.ets` file did not say which of its files is cut; for an `.oif` and a `.vsi` it names the file now, and says how many others are so.
+- **210.** SEmProc `report`, in all earlier releases: `METHODS_sem.md` called a pixel size "not recorded" that the file holds and SEmProc had refused, gave the landing energy of one micrograph as that of all, and named a second detector although its
+  signal was not mixed in. `summary.md` counted refused sizes as missing ones. The tables were right. Compare a methods text that you used with
+  `acquisition_table.csv`, or run `report` again (entry 135).
+- **211.** SEmProc `catalog`, in all earlier releases: a float micrograph with a pixel that is infinite or not a number stopped with a Python error. It was not converted then and is not now; the message says why.
+- **212.** vEmProc `export-compare`, in all earlier releases: a folder that `session-read` itself had written was taken for an export of Dragonfly. The reader was compared with itself, and the result was `voxel-identical`. Such files are named
+  now, and the step is not verified when there are no others. You are concerned when `export_compare.export_dir` names the folder of `session-read` (entry 137).
+- **213.** vEmProc `mesh`, in all earlier releases: the step stopped with "mesh box does not match the grid box in mm; unit unknown" for every label that does not reach all sides of the grid, and for a grid that was turned in Dragonfly. The message
+  named the wrong reason. No table with a wrong volume came of it. A text STL, an empty STL and a label without voxels gave a Python error (entry 138).
+- **214.** vEmProc `traced`, in all earlier releases: the line "objects with both direct evidence and detector call" counted titles, not objects. Two objects of one title were one. The table of the slices was right.
+- **215.** vEmProc `truez`, in all earlier releases: a volume with empty slices, such as a copy that was stopped, and a volume of one slice ended with a Python error. With a sidecar whose Z falls from slice to slice `virtual_dz_nm` was negative (entry 139).
+- **216.** vEmProc `morpho`, `versions` and `inventory`, in all earlier releases: `morpho` was `ok` when `compare_roi_to_label` was given without `compare_session` and nothing was compared; `versions` was `ok` when no session file had the name that
+  was asked for; `inventory` was `ok` with an empty list of folders, had no row for a folder that is empty or missing, and counted the unreadable entries of `.../ab` for `.../a`, too (entry 139).
+- **220.** LmProc `analyse`, in all earlier releases: `<base>__flim_fit_ch<k>.csv`, `<base>__flim_phasor_ch<k>.csv` and `<base>__rgb_histogram.csv` did not hold every value of their figure, although the documents say so of every figure. They do now ([docs/UPGRADING.md](docs/UPGRADING.md), entry 140).
+- **221.** LmProc `catalog`, in all earlier releases: with `olympus_oif.enabled: false`, `.oif` files were converted all the same, and the files of their folders counted as exported TIFFs. They are left out and named now ([docs/UPGRADING.md](docs/UPGRADING.md), entry 141).
+- **222.** LmProc, in all earlier releases: some checks of an output folder passed over what they could not see. (a) `--steps report` alone and `python -m lmproc.tools.qa_full_run`, run in a copy of an archive or after `output_root` was changed, looked at the
+  files of the original folder and said that all was in order. (b) An OME-TIFF with another number of bytes than its record says, as after a copy that was stopped, was counted as converted by `report`. (c) `qa_full_run` ended with exit code 0 when an analysis had been refused, when a PNG
+  was empty or in no table, or when `render` had failed for an image. The columns of its table were right. (d) An empty figure or table of `analyse` counted as made. All of these end with exit code 1 now (entry 142). The line of `python -m improc verify` that counts files in no manifest
+  was easy to miss after `OK`: the last line says `OK for the files checked; n file(s) NOT CHECKED` now.
+- **232.** Olympus `.vsi`, in all earlier releases: when the `.vsi` itself was cut short and its folders were whole, Bio-Formats 8.0.0 gave the images that it had read until the end of the file and did not say that others are
+  missing. A public slide scan with four images, cut to 90 %, gave its overview only, with the status `ok` and exit code 0. In 8 of 52 shortened copies of four public files images were missing without a word. Now a `.vsi` that names a
+  place behind its own end is refused as incomplete (entry 87): 45 of the 52 copies. The other 7 still give all images.
+- **231.** LmProc `convert`, in all earlier releases: a recording that was stopped keeps its full size in a Leica `.lif`, and the planes that were never recorded are zeros. They were converted with the status `ok`, and nothing said that they hold no
+  picture; a mean over the stack or a time course comes out too low. Since 1.4.1 one `WARNING` at the end of `convert` counts and names such images of every format, and `source_check_note` in `conversion_log.csv` says which planes hold nothing but zeros
+  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 145). Zeros can be real, too: the dark end of a computed stack, a channel without any signal. Of 1,066 public images of several planes 22 hold planes of zeros beside planes with a
+  picture, two of them stopped Leica recordings (2 of 4 planes, Zenodo 14274136, and 3 of 63, Zenodo 8298760). What stays: an image of which every plane is zero, and a plane of which only a part was recorded, get no note.
+- **223.** LmProc QC `avg-build`, in all earlier releases: two groups of one session folder could get the same file name, and the second document replaced the first, with status `ok`. This concerns treatments whose names differ only in signs or Greek letters ("dye (+)" and "dye (-)"), after 48 characters, or, on Windows and macOS, in capital letters. `avg-summary` then gave the numbers of the second group to both. You see it in `avg_build_log.csv`: two rows have the same `pdf`, or, on Windows and macOS, one that differs only in capital letters. Also, images of several sampling dates or organisms in one session folder were averaged in one document, and its cover named only the first date and organism. Now each group has its own file, and there is one document per sampling date and organism ([docs/UPGRADING.md](docs/UPGRADING.md), entry 143).
+- **224.** LmProc QC `avg-build`, in all earlier releases: some numbers in the averaged documents, their CSV files and `treatment_flag_summary_ratios.csv` were wrong; the flags were right. (a) In a group with both single planes and stacks, all references were read in one way (all voxels, or the maximum projection), so their median, range and ratio were not those of the flags, and the self-check did not see it. (b) In a group in counts per second, an image without an exposure time entered with its grey value. (c) The channel ratios were not corrected for the exposure times, so a channel with a longer exposure looked brighter. (d) An image that table 04 marks as `empty` entered the median and the mean. Results of such groups are concerned. Now each reference is read as the flags compared it, each document is checked against the flags before it is written, an image without an exposure time has no value in counts per second and no channel ratio and is named on the cover, the ratios are corrected for the exposure times, and marked images are left out. Where no image of the group, or no reference, has both exposure times, the ratios are called raw grey values; where the absolute comparison is not permitted either, the cover says that they are not comparable ([docs/UPGRADING.md](docs/UPGRADING.md), entry 143).
+- **225.** LmProc QC `avg-build`, in all earlier releases: a document said "Absolute intensity comparison permitted" and "matched settings" for every group of tier A, B or C, also where the flags had made no absolute comparison, for example single planes with only stacks as references (`flag_cap` is `candidate` in `intensity_flags.csv`). The document of a reference class always described the green channel, also in a study of a red label, and did not say why. Now an absolute comparison is called permitted only where the flags made it for every image of the group, else the cover gives the reason. Where a group holds single planes and stacks, it says that the medians pool both and are descriptive only. A reference class is described in the channel in which the flags compared it most often, the cover names it, and its brightness is called comparable only when all its images have the same settings and exposure time ([docs/UPGRADING.md](docs/UPGRADING.md), entry 143).
+- **226.** LmProc QC `avg-build`, in all earlier releases: a FLIM image without a recorded laser line, or a reference without a `session_folder` in table 04, stopped the documents of its groups with a Python error. The lifetime page always said 80 MHz and 12.5 ns and drew its lifetime marks for 80 MHz, also with another `flim.rep_rate_mhz`; the fitted lifetimes were right. It called the baseline "same date and excitation" also for images without such a baseline. Now these documents are built, the page uses the setting, and it says how many images have no baseline of their own date and excitation ([docs/UPGRADING.md](docs/UPGRADING.md), entry 143).
+- **227.** `lmproc.qc intensity-flags`, in all earlier releases: **an image that the study had marked as `not assessable: <reason>` in table 04 was used all the same.** `validate` accepted the words, but only `not converted` and `empty` were looked for. A treated image kept its flag and its evidence class and was counted.
+  A reference marked in this way still set the threshold, so the flags of other images could be wrong in both directions. The averaged documents left the treated image out, and so contradicted the tables. The lifetime flags were right.
+  Are your results concerned? Look in `04_control_assignment.csv` for `not assessable` or `empty` in the column `assessability`, other than `not assessable: not converted ...`. If no image has one of these words, nothing changes. An image marked as `empty` had no flag before either, but such a reference was left out only when its tissue mask had failed.
+  Such images now have no flag and no evidence class, and they are no references. The same holds for their copies and derived images. The reason stands in `reason` and `references_excluded` of `intensity_flags.csv` ([docs/UPGRADING.md](docs/UPGRADING.md), entry 144).
+- **228.** `lmproc.qc consolidate` and `avg-summary`, in all earlier releases: **some numbers and sentences of the summary were wrong.** The flags of the images were right. (a) Copies and derived images were counted as FLIM acquisitions, on page 1, on page 2 and in the table "FLIM flags by group". Studies are concerned that have rows with `flim` = `y` whose `independent_observation` is `False`.
+  (b) The sentence on data integrity said "a pixel hash of every image found 0 sets of identical images" also when `dup-hash` had found sets that nobody had decided, or had never run. Compare it with `duplicates/duplicate_sets_raw.csv`. (c) `treatment_flags_summary_by_date.csv` had `no` in place of `none` in `control_tiers`.
+  (d) Page 2 said that every lifetime was compared with a baseline of the same date, and left out two classes of flags. (e) `comparison_strength` in `flim_flags.csv` said "at most 'candidate'"; the lifetime flags have no such level. (f) Where a list was empty, the sentence broke off ("occurs in: .").
+  Now only independent acquisitions are counted, and the sentence says what `dup-hash` found and which sets are not decided ([docs/UPGRADING.md](docs/UPGRADING.md), entry 144).
+- **229.** `lmproc.qc`, in all earlier releases: **Python errors in place of a message.** A study without a FLIM image could not go through `flim-flags` and `consolidate`. `flim-flags` ended with `KeyError` when no acquisition had values per pixel, and in every later run with `EmptyDataError`, until `_cache_perpixel_phasor_spread.csv` was deleted by hand; it also ended with `KeyError` when no acquisition had a stored decay.
+  `dup-apply` and `avg-summary` ended with `FileNotFoundError` when `duplicates/duplicate_sets.csv` was missing. `intensity-flags` ended with `KeyError: 0` when `expected_channels` named a transmitted-light channel, and `validate` had not found it. `review-sheets` printed only the number of errors. No result was wrong.
+  These studies run now, or one sentence names the file, the item and the channel (entry 144).
+- **230.** `lmproc.qc flim-flags`, in all earlier releases: **with another `flim.rep_rate_mhz` than 80, texts still said 80 MHz and 12.5 ns.** This concerns `phasor_definition` in `flim_baseline_groups.csv`, the first line of `flim_fluorophore_consistency.csv` and of `flim_flags_sensitivity.csv`, the names `taumax_12p5` in that table and in the names of its folders, and the axis in `flim_two_pulse_fit_qc.pdf`. The lifetimes and flags were computed with the
+  configured value and were right. At 80 MHz nothing changes. The texts name the configured value now (entry 144).
+- **233.** `lmproc.qc`, in 1.4.0 and before. An image whose OME-TIFF states no pixel size got a scale bar by the number that the catalogue and table 01 hold for it, for example "50000 µm" on a micrograph of a public `.ims`
+  file that is not calibrated; the PNG of `render` rightly had none. In the documents of `avg-build` and `avg-summary`, the label of the bar lay outside the picture on flat images, or the bar was cut or absent, without a word (nine line
+  scans in public `.oib` files). On the review sheets, the bar of a tall, narrow image was up to 7 pixels too long or too short. All three are corrected: a bar is right, or there is none and the reason is named (entry 146).
+- **234.** SEmProc, in all earlier releases: some Hitachi pictures have the scale of the microscope drawn straight into the image at the bottom right, without an information bar. The box of ImProc's scale bar lay on it and covered
+  some of its strokes and part of its length (142 of 816 public micrographs, from SU8000, SU8200, S-3400 and TM4000). The bar and its label were right, but the half-covered length of the microscope could be read as the label of
+  ImProc's bar. The bar is at the top right in these pictures now (entry 147). In a copy that was made smaller or smoother, or saved as a JPEG of low quality, the scale of
+  the microscope can still be missed: look at the lower right of such pictures.
+- **237.** LmProc `analyse`, in 1.4.0 and before: in the intensity figures of images that are wider than high, for example mosaics, tile scans and the pictures of a camera with 1,388 x 1,040 pixels, the label of the scale bar could lose strokes of its digits,
+  because the figure shows the picture smaller than it was drawn. Square images are not concerned. "50 µm" looked like "30 µm" in two channels of a public `.czi` mosaic of 1,178 x 486 pixels, and "200 µm" could not be read in a tile scan of 5,118 x 1,024 pixels. The bar and `scale_bar_um` in `analysis_index.csv` were
+  right, and so were the PNGs of `render`. The label can be read now, or there is no bar and the reason is named. The words "no scale bar" were white on white beside or below very narrow and flat panels and on bright images;
+  they can be read now. After an update `analyse` makes these figures again. An image over 1,024 pixels long with fewer rows than the factor of the panel had an empty panel, and a FLIM image of that shape no figures (entry 148).
+- **238.** `lmproc.qc review-sheets`, in all earlier releases: when a new draw has fewer images than an earlier one, the last sheets of the earlier draw stay in `review/sheets/` or `review/sheets2/`, and nothing said so. Their codes mean other images,
+  and those of 1.4.0 can show a wrong scale bar. The step names them now (entry 146); delete them before the scoring.
+- **240.** LmProc, in all earlier releases: a `.czi` recording that ZEN had divided into several files was converted without a word when a file between the others was missing: a part of a scene is black or cut off, with the status `ok`; or time points
+  are black or missing. Now such files are refused, and the reason names the missing one, when the numbers of the parts have a gap (`Exp.czi` and `Exp (2).czi`, but no `Exp (1).czi`). When each file has an identifier of its own, the tiles are looked at scene by scene: tile 4 without tile 3
+  is refused, and in one file alone it gives a `WARNING`. An image that was made without a file that is there now is made again, once; before, it was taken as done. When the first file was the missing one, the images of the later files stay and are named, because the image of the whole recording has another name; the message says whether that one is there. A later file that Bio-Formats
+  reads alone because of its name (`Exp (1) 63x.czi`, or `Exp (63x)(1).czi` beside `Exp (63x).czi`) gave an image with a part of the recording and the status `ok`; it is refused now. Shown with files made for the test; of 805 public files whose lists of blocks were looked at, none is refused and none gets this `WARNING`. What stays unfound is in known issue 162 (entry 149).
+- **241.** Zeiss `.czi`, in all earlier releases: the times of the planes (`DeltaT`) of some time series were no times. In one of 22 public time series (Zenodo 19047136) the blocks of the file hold a placeholder (the year 1), and
+  Bio-Formats gives all 180 planes -63,891,976,353.559 s (the list `TimeStamps` of this file holds the times, 2.5 s, 122.5 s, 242.6 s and so on, which Bio-Formats does not take when the blocks state one). In another (Zenodo 22090339) all planes have `NaN`: the list `TimeStamps` of the file holds it, while its blocks state the times of the planes that were projected (`AcquisitionTimes`),
+  which Bio-Formats and ImProc do not read. These numbers stood in the OME-TIFF; the placeholder also stood as `time_s` and on the time axis in `<base>__t_profile.*`, and the figure was a vertical line. The time courses of a file with `NaN` were right. The images,
+  the means and the bleaching ratios are right, and so is `TimeIncrement`, which such a file can state all the same (120.0158 s in the first). The planes have no times now when one of them is more than two days before the start, more than ten years after it or not a finite number, or when a time series has the same times at all time points
+  (entry 150). When the start itself is a placeholder (a date in the year 1), the image went into a folder `1_01_01_...` with the status `ok`, or, with a `timezone` west of Greenwich, `catalog` ended with an `OverflowError` and no file was converted. It is held as undated now. No public file is so.
+- **242.** LmProc `analyse`, in all earlier releases: Bio-Formats counts the phases of a Zeiss `.czi` (axis H, for example the exposures of structured illumination) as time points, and `analyse` took them for a time course: `<base>__t_profile.*` and its two bleaching ratios are
+  along the phases. In a public file with one time point and 4 phases (Zenodo 7115828) the ratio was 0.278, and 0.0 for three channels of which only the first phase was recorded. Six of 110 public `.czi` files have several phases; analysed as time series were also 8059091 (5 phases) and
+  16419509 (13 phases at 14 time points, taken for 182 time points). Do not use these profiles and ratios. Such an image has no time profile now (entry 151). In the OME-TIFF the phases are still time points: see 185 above.
+- **245.** LmProc, in all earlier releases: when files were put into a folder of source files or taken out of it, the output folder of the session could get another name, because it is made of what the names of the files have in common and the organism that they give. The images that
+  had stayed were converted again into the new folder, and no message said that the earlier ones, with their pictures and tables, are out of use. The same happened when a source file or its folder was renamed or moved. A `WARNING` names such images now and gives this reason, whichever version had converted them, and the table
+  `earlier_images.csv` lists them with their new names and says which earlier folders can be deleted ([docs/UPGRADING.md](docs/UPGRADING.md), entry 154).
+- **246.** LmProc `report`, in all earlier releases: when images had got another output folder or another name, the PNGs in the earlier folder were counted once more in the methods text and in `summary.json` (`pngs_with_scale_bar`, `pngs_without_scale_bar`, the display ranges), and stayed in `scale_bars.csv`,
+  `scale_bar_missing.csv`, `display_ranges.csv` and `png_skipped.csv` of `reports/`. Only the PNGs of the images of the present catalogue are counted now ([docs/UPGRADING.md](docs/UPGRADING.md), entry 155).
+- **247.** LmProc `catalog`, in all earlier releases: `sessions.csv` was written in its place. When the disk was full or the run was stopped at that moment, the table was cut short and names that a person had confirmed were lost. At nearly every place of a cut the next run took
+  the rest for the whole table, and no message said so; only an empty file, and a cut inside a cell in quotation marks or inside a letter such as ä, stopped it with an error. Now the new table is written under another name and takes the place of the earlier one when it is complete. In a folder in which
+  you can write the table but make or replace no file, it is still written in its place: a full disk leaves the earlier table there, unless another program takes the room at that moment, and when a run is stopped at that moment, the names are lost as before, but the next run stops and says that the table has no column names. When Zeiss
+  `.lsm` images need other files beside the table, the run stops in such a folder before it changes anything ([docs/UPGRADING.md](docs/UPGRADING.md), entry 100).
+- **251.** LmProc `convert` and `python -m lmproc verify`, in all earlier releases: when one file of a `.czi` recording that ZEN had divided into several was cut short, or its end was never filled, the image of the whole recording was black there, with the status `ok`, and no message named it: the check looked at the first
+  file only, and Bio-Formats says nothing. This happens when the list of the blocks stands before the pixels in the file, as in 2 of 6 public `.czi` files that were looked at (neither is a divided recording), and with every file whose end was never filled. Now each file of the recording is checked, and what is found in one holds for the image of all of them: it is refused as incomplete, or marked `ends in zeros` ([docs/UPGRADING.md](docs/UPGRADING.md), entry 156). One case is left: when there is neither an `Exp (1).czi` nor an `Exp (2).czi` (written so: not `Exp (01).czi`, and on Linux not `Exp (1).CZI`), and each file states only its own number of tiles, time points, channels, Z planes or scenes, or none, a later file that was cut short, or never filled, within its last block is not found: its part is black, with the status `ok`. When two files have the same number (`Exp (1).czi` and `Exp(1).czi`), Bio-Formats reads one of them, but both are checked. When each of two copies of a recording has another damaged file, a third, whole copy counts as a duplicate of the two and is not converted: `duplicates.csv` names it, and `exclude_paths` leaves the damaged copies out. Shown with files made for the test.
+- **256.** LmProc, in all earlier releases that compare the source files (1.3.1 and 1.4.0): when a source file had been replaced under its name, and `source_hashes.csv` in the work folder could not be written, because it was write-protected or open in a program that locks it, such as Excel, the image of the earlier file counted as done. New pictures showed it, with its scale bar, with the status `ok` and the exit code 0, and no
+  message said so. Now the files are compared all the same, the image is made again, and a `WARNING` names the table ([docs/UPGRADING.md](docs/UPGRADING.md), entry 158). To find earlier cases, run all steps again with the table closed: `NOT ACCEPTED AS DONE` names each image that is made again. Shown with public files whose copies were replaced for the test.
+- **258.** LmProc, in all earlier releases: a cellSens `.vsi` can hold pictures in itself and have no `.ets` file. When it held several behind its preview, Bio-Formats made one image of them or left some out, and the status was `ok`: a picture of another width, height or kind of number became a
+  scrambled channel with the pixel size and the scale bar of the first, other images and planes in Z or time became channels, or a picture was missing, and no message named it. Such a file is refused now ([docs/UPGRADING.md](docs/UPGRADING.md), entry 159). When Bio-Formats gives nothing but 8-bit colour pictures with no side above 1,024 pixels, the file is left out as before, also with a grey picture behind them: class `header_only`, a row in `missing_pixel_data.csv`, and exit code 0 beside other files. Shown with files made for the test; none of 221 public `.vsi` files is of this kind.
+- **209.** LmProc `catalog`, in all earlier releases: when a copy of a `.vsi` that was cut short lay in the sources beside the whole one, both with the same folders of pixel files, the one with the shorter path was taken for both. If that was the cut
+  one, no image of the whole file was converted. In `catalog_files.csv` the cut file then has the class `unreadable` (exit code 1, but no line said that a whole copy was left out) or `header_only` with the reason
+  "only cellSens thumbnail readable" (exit code 0 beside other files): look for rows `duplicate` whose `canonical_copy` has one of these two classes. When the cut file has the class `raw`, compare the number of images (232).
+  A cut `.vsi` alone was left out in the same way. Now a complete copy goes before an incomplete one, for images that are compared one by one, too; when the file that was chosen gives no image, the next copy takes its place; and a cut `.vsi` of which only the overview can be read is
+  `unreadable`, with exit code 1 (entry 87). Shown with a file made for the test.
+- **192.** LmProc, in all earlier releases: `render`, `analyse` or `report` alone, over an output of an earlier version, drew the scale bars by the pixel sizes of that version, without a word in `run.log`.
+  A wrong one came back, for example "100 µm" on the photo of a whole slide, 1,595 pixels wide (known issue 127, public file). These steps stop now before they draw a bar, until `catalog` and
+  `convert` have run once (entry 122). The review sheets and the averaged documents of `lmproc.qc` had the same
+  fault, because table 01 and the OME-TIFF hold the same number: they draw no bar for such an image now, and say why.
+
+## Closed in 1.4.0
 
 Each line names what changed; the details are under "1.4.0" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.3.1
 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given.
@@ -718,8 +1162,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   of `analyse` while an OME-TIFF was away, its rows of `analysis_index.csv` did not come back with the file (entry 36).
 - **64.** LmProc `convert`, found in the same review, also in 1.3.1 and earlier: Bio-Formats 8.0.0 can give a smaller
   resolution level of an `.ims` the pixel size of the full image (entry 27 above). Such a series was converted with status
-  `ok`, a pixel size that is too small by the factor of the reduction, and a wrong scale bar. Tried on files built for the
-  test, and later seen in one public file. Now the pixel size of a level is compared with the length of the image that the file
+  `ok`, a pixel size that is too small by the factor of the reduction, and a wrong scale bar. Seen in one public file (Zenodo
+  14235726: three smaller levels, by factors of about 2, 4 and 8). Now the pixel size of a level is compared with the length of the image that the file
   states, and `convert.on_pixel_size_mismatch` decides, by default `refuse` (entry 41).
 - **65.** LmProc `convert`, found by a further review, also in 1.3.1 and earlier: the image itself of an `.ims` could have
   a wrong pixel size and scale bar with status `ok`. Bio-Formats 8.0.0 does not look at the unit of the length that the
@@ -870,8 +1314,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   makes, those of `qa_full_run` and most files of the steps of `lmproc.qc`; in every run of `lmproc`, the files of the
   class `run-record`, such as `<base>.conversion.json` and `source_hashes.csv`; in every run of SEmProc and vEmProc, all
   outputs. For 1.3.1 and earlier: run `improc verify` before the next run, not only after it, and make again what is
-  CHANGED (`--force`). A changed `.json` in `intensity/_cache/` is given only as `changed run-record ... not counted`,
-  with exit code 0: run `python -m lmproc.qc intensity-metrics` with `--force` then. The two caches of `flim-flags` are
+  CHANGED (`--force`). Up to 1.4.0, a changed `.json` in `intensity/_cache/` is given only as `changed run-record ... not counted`,
+  with exit code 0 (since 1.4.1 it is `CHANGED`, 189): run `python -m lmproc.qc intensity-metrics` with `--force` then. The two caches of `flim-flags` are
   made again with `--refit` and `--recompute-pixel-spread`.
 - **82.** LmProc, found by a review of the changes for 1.4.0, also in 1.3.1 and earlier: names that leave no
   output name, or that a table gives back as a missing value (`NA`, `None`, `null` and similar words). An image file whose
@@ -954,7 +1398,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   detectors; of 15 of these `.czi` files, 8 had saturated voxels that were not counted. Now the stated bits are used, unless
   the image holds a higher value (entry 70). `lmproc.qc intensity-metrics` takes the value from the table of `analyse`.
   For 1.3.1 and earlier: a channel of such an image has saturated voxels when its `max` is exactly 4095 or 16383. What stays:
-  `SignificantBits` in the OME-TIFF is 16, as Bio-Formats gives it; channels with different bits in one image keep 65535, and the
+  `SignificantBits` in the OME-TIFF is 16, as Bio-Formats gives it (`python -m lmproc verify` takes a file of another program that holds the stated number as right, since 1.4.1); channels with different bits in one image keep 65535, and the
   column `saturation_rule` says so; tables that an earlier version made of a `.lif` stay as they are while the `.lif` that was converted is
   not there or is damaged, and those of a `.vsi` while its saved metadata cannot be read; a `WARNING` counts them. `analyse` reads the bits from `<base>.original_metadata.json`: when that file is gone or
   damaged and Bio-Formats gives no smaller number, a `WARNING` and `saturation_rule` say that they are not known, also once for a `.lif`, `.czi` or `.nd2`
@@ -1026,10 +1470,10 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   because of known issue 26. The rest was found in files made for the test, and in a real file that was cut down to as many scenes as tiles; all 104
   public files with several scenes of several tiles hold a pyramid.
   Now such a file is refused: `catalog` gives it the class `unreadable` with the reason, and the exit code is 1 (entry 74). A `WARNING` of
-  `convert` names the images that an earlier version made in this way, when the `.czi` is still in its place. After 1.4.0, with Bio-Formats 9.0.0, the
-  same files are refused.
-  Not found: such a file whose list of blocks is not there or not whole, because the recording broke off. Four more faults of Bio-Formats stay
-  open; they are under 110 above.
+  `convert` names the images that an earlier version made in this way, when the `.czi` is still in its place. With Bio-Formats 9.0.0, after 1.4.1,
+  the same files are refused.
+  Not found: such a file whose list of blocks is not there or not whole, because the recording broke off. Four more faults of Bio-Formats stayed
+  open in 1.4.0; 1.4.1 refuses such files (see 110 above).
   Nothing is lost, but the edge is empty: an image with a pyramid can be a little larger than its tiles, because Bio-Formats takes the rounded size of a
   smaller copy. This is so in 27 of the 805 public files, by at most 232 pixels and less than 1 % of the width or height. The strip on the right
   or below is black, in a colour image (RGB) white, and every recorded pixel is there.
@@ -1044,7 +1488,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   `<base>__flim_phasor.csv` and `<base>__flim_summary.json` are not written. No output is wrong. phasorpy 0.8, which needs Python 3.12, moved this
   function to another module. The pip extras `flim` and `all` now take a phasorpy below 0.8. An upgrade without an extra leaves a newer one in
   place. In that case, and for 1.3.1 and earlier: `python -m pip install "phasorpy<0.8"` in that environment, then the same run again. The conda
-  environments of ImProc (phasorpy 0.7) and installations with Python 3.11 are not concerned. After 1.4.0, `lmproc.flim` finds the function in both
+  environments of ImProc (phasorpy 0.7) and installations with Python 3.11 are not concerned. After 1.4.1, `lmproc.flim` finds the function in both
   places, so the extras take a newer phasorpy again.
 - **114.** `python -m improc verify`, a rule that 1.4.0 keeps from 1.3.1: when a run has moved a file to `_superseded/`, because its source file could
   not be read for example, and somebody puts it back by hand, its listed content is accepted, and a changed one is CHANGED, also
@@ -1077,8 +1521,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   exit code 0. `catalog_series.csv` holds the full paths of the images, and only `catalog` writes them anew. So `--steps render` in the copy
   wrote the PNGs of the original again, and `improc verify` there said CHANGED. In an archive that was moved, `--combine` made nothing and said
   `no-inputs`. Now such a run stops before it does anything, with exit code 1 (UPGRADING, entry 47). For 1.3.1 and earlier: run all steps, or
-  `catalog` first, in an archive that was copied or moved. `report` alone is not stopped, in no version, and its tables describe the images
-  of the original, or none when it is gone: here too, run `catalog` first.
+  `catalog` first, in an archive that was copied or moved. `report` alone was not stopped up to 1.4.0, and its tables describe the images
+  of the original, or none when it is gone; since 1.4.1 it stops, too (known issue 222).
 - **125.** `lmproc.qc flim-flags`, two faults of the comparison with the published lifetimes, in every version up to 1.3.1. (1) **When untreated
   FLIM images were taken with two objectives, and with the same detector, band and laser line, the step `reference` could use the baseline of the
   other objective for a treated image.** The unmixing fraction, the residual and the flag (`lifetime consistent with fluorophore` or
@@ -1216,26 +1660,27 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   decoded a second time, by `liffile` and `nd2` (since 1.4.0 also Imaris `.ims`, by `h5py`); for every other
   format the pixels rest on Bio-Formats alone. A `.lif` image whose name has a letter beyond Latin-1 (a Greek one, a
   typographic apostrophe) or a line break is not found by its name, because Bio-Formats gives it other characters: its second decode is
-  `not compared`, its pixel size `not_checked`, there is no `<base>__spectral_windows.csv` for it, and its channels have a role and a
+  `not compared`, its pixel size is compared by the place of the image in the file (since 1.4.1), there is no `<base>__spectral_windows.csv` for it, and its channels have a role and a
   colour only when the file states a dye that LmProc knows. The conversion record, `spectral_missing.csv` and the column `rule` of
   `channel_table.csv` (`lif-xml-mismatch`) say so. When only such a letter tells it from another image of the file (`ΔrecA` and
-  `recA`), it can be compared with the other one, and its conversion then fails. A new name in LAS X, with Latin letters only, avoids all this.
-- After 1.4.0 the decoder is Bio-Formats 9.0.0, and what is said here of 8.0.0 holds for it. Every plane of
+  `recA`), it can be compared with the other one, and its conversion then fails. In 18 of 623 public `.lif` files such a letter, a typographic apostrophe, is in the
+  names of 390 images, and Bio-Formats (8.0.0 to 9.0.0) gave each of them wrongly. A new name in LAS X, with Latin letters only, avoids all this.
+- After 1.4.1 the decoder is Bio-Formats 9.0.0, and what is said here of 8.0.0 holds for it. Every plane of
   126 public files was compared between the two (UPGRADING, entry 61).
 - Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's control: ImProc
   can find such a fault (by the second decoder, the schema check or a read error) and refuse the
-  series, but it cannot decode the file correctly in its place. So are entries 93 and 103 to 106 on the metadata: no check finds
-  them, and nothing corrects them (after 1.4.0, entries 25, 26 and 104 to 106 are fixed, and 27 in part). So are entries 107 and 110: the files that they name are
-  refused, but no check finds the four faults of 110 that are open. What entries 100 and 101 name is corrected from what the source file states.
+  series, but it cannot decode the file correctly in its place. So are entries 103 and 106 on the metadata: no check finds
+  them, and nothing corrects them. So are entries 107, 110, 174 and 175: the files that they name are
+  refused. After 1.4.1, entries 25, 26 and 106 are fixed, and 27 in part. What entries 93, 100, 101, 104 and 105 name is corrected from what the source file states.
 - Only `convert` compares a source file with the one that was converted. `--steps analyse` without `convert` takes the laser lines, the
   detectors and the decays (FLIM) of a `.lif` from the file that lies under its path at that time, also with `--force`. After a `.lif` was replaced
   by another one, or saved again by LAS X, run all steps: since 1.4.0 `analyse` then makes the figures of its images again, also when only its
   settings or its FLIM results differ, not its pixels (115).
-- Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi` (since 1.4.0 also `.ims`), and the answer rests on
+- Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi` (since 1.4.0 also `.ims`, since 1.4.1 `.oir` and `.oif`), and the answer rests on
   what the file says about itself (entry 54 gives the limits). `convert` asks it, of the files that `catalog` could open.
   Of a damaged file that this check does not find, and of every other format, what Bio-Formats returns is taken as the
   image.
-- A pixel size given in a unit without a fixed length (`pixel`, `reference frame`) is recorded and not compared.
+- A pixel size given in a unit without a fixed length (`pixel`, `reference frame`) is recorded, not compared and not used for a scale bar.
 - The unit tests use synthetic inputs. Validation on vendor files was done outside this repository, on the
   instruments and software versions listed in [docs/INSTRUMENTS.md](docs/INSTRUMENTS.md); other instrument
   models, software versions and acquisition modes are untested.
@@ -1245,6 +1690,6 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   `emproc/vem/caifz.py`, the vEmProc `traced` step and the SEmProc readers (`emproc/sem/zeiss.py`,
   `emproc/sem/hitachi.py`); in `lmproc/flim.py` only the failure paths were read (every exception handler,
   fallback value, skipped channel and early return, and `analyse_lif_flim`), not the fitting. The findings, their
-  fixes and tests are in [docs/FAILURE_REVIEW.md](docs/FAILURE_REVIEW.md); of the four not fixed then, entry 21 is open, 22 and
-  23 are closed in this release, and 20 was decided (see "Closed in earlier releases"). The modules changed for 1.3.0, 1.3.1 and
-  1.4.0 were not read again as a whole for this question; each change has its own tests.
+  fixes and tests are in [docs/FAILURE_REVIEW.md](docs/FAILURE_REVIEW.md); of the four not fixed then, entry 21 is closed in this release, 22 and
+  23 were closed in 1.4.0, and 20 was decided (see "Closed in earlier releases"). The modules changed for 1.3.0, 1.3.1, 1.4.0 and
+  1.4.1 were not read again as a whole for this question; each change has its own tests.

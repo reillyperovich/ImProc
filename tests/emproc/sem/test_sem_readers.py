@@ -153,6 +153,11 @@ class TestZeiss(unittest.TestCase):
         self.assertEqual(dict(missing)["instrument"], "format_unknown:sv_serial_number")
         v, _m = self._norm(overrides={"SV_SERIAL_NUMBER": "Test Model 12-34-5678"})
         self.assertEqual((v["instrument"], v["serial"]), ("Test Model 12-34", "5678"))
+        for raw, split in {"Crossbeam 340-47-38": ("Crossbeam 340", "47-38"), "1550-95-83": ("1550", "95-83"),
+                           "MERLIN compact VP-60-63": ("MERLIN compact VP", "60-63"),
+                           "Sigma 300-8211011238": ("Sigma 300", "8211011238")}.items():        # forms of public files
+            v, _m = self._norm(overrides={"SV_SERIAL_NUMBER": raw})
+            self.assertEqual((v["instrument"], v["serial"], v["serial_raw"]), (*split, raw))
 
     def test_unit_unknown_and_no_pixel_size_from_magnification(self):
         v, missing = self._norm(overrides={"AP_WD": "5.1 furlong"},
@@ -251,6 +256,20 @@ class TestHitachi(unittest.TestCase):
         self.assertTrue(any("repeated" in a for a in sc["anomalies"]))
         self.assertTrue(any("no '='" in a for a in sc["anomalies"]))
         self.assertTrue(any("not in the sidecar's folder" in a for a in sc["anomalies"]))
+
+    def test_sidecar_is_recognised_whatever_follows_the_first_line(self):
+        for n in range(3):                       # byte 256 falls on each byte of a three-byte character in turn
+            text = synth.sidecar_text("x.tif", {"SampleName": "s" * n, "Directory": "\u3042\u3044\u3046" * 20})
+            for enc in ("utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be"):
+                data = b"\xfe\xff" + text.encode(enc) if enc == "utf-16-be" else text.encode(enc)
+                p = self.dir / "s.txt"
+                p.write_bytes(data)
+                self.assertTrue(hitachi.sniff_sidecar(p), (enc, n))
+                self.assertEqual(hitachi.entry_map(hitachi.read_sidecar(p)["entries"])["SampleName"], "s" * n)
+        # an encoding that is not allowed: recognised, and read_sidecar says why it is not read
+        self.assertTrue(hitachi.sniff_sidecar(p, encodings=["utf-8"]))
+        with self.assertRaisesRegex(hitachi.SidecarError, "not allowed by catalog.sidecar_encodings"):
+            hitachi.read_sidecar(p, encodings=["utf-8"])
 
     def test_not_a_sidecar(self):
         p = self.dir / "plain.txt"

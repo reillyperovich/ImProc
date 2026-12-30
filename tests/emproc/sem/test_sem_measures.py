@@ -221,6 +221,19 @@ class TestQuality(unittest.TestCase):
         self.assertEqual(sum(n for _v, n in hg), g.size)
         self.assertEqual(len(hg), len(np.unique(g)))
 
+    def test_float_values_are_not_cut_to_whole_numbers(self):
+        f = np.random.default_rng(3).normal(0.5, 0.1, (60, 80)).astype(np.float32)
+        h = quality.histogram(f)
+        self.assertEqual([v for v, _n in h], [float(v) for v in np.unique(f)])
+        self.assertEqual(sum(n for _v, n in h), f.size)
+        m = quality.measures(f)
+        self.assertEqual((m["min"], m["max"]), (float(f.min()), float(f.max())))
+        whole = quality.measures(synth.content())
+        self.assertIsInstance(whole["min"], int)                            # integer images: whole numbers as before
+        f[3, 4] = np.nan
+        with self.assertRaisesRegex(ValueError, "not a number"):
+            quality.histogram(f)
+
     def test_drift_sign(self):
         y = np.arange(100, dtype=np.float64)[:, None]
         f = np.round(np.repeat(50 + 0.5 * y, 80, axis=1)).astype(np.uint8)

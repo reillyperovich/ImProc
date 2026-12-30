@@ -132,8 +132,8 @@ class TestInstalledLayout(unittest.TestCase):
 
     def test_a_named_block_file_is_never_replaced_by_the_installed_one(self):
         with tempfile.TemporaryDirectory() as tmp:
-            s = an.settings({"analysis_config": "elsewhere/my_block.yaml"}, tmp)
-            self.assertNotIn("_block_file", s)          # missing named file: defaults, as in 1.0.0
+            with self.assertRaises(FileNotFoundError):  # up to 1.4.0 the defaults were used without a word (KNOWN_ISSUES 183)
+                an.settings({"analysis_config": "elsewhere/my_block.yaml"}, tmp)
 
 
 if __name__ == "__main__":

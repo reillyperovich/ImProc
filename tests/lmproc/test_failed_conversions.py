@@ -54,7 +54,7 @@ def series_row(root, base="img_01", folder="2030_01_01_Ab_test"):
         os.makedirs(os.path.join(sess, d), exist_ok=True)
     return dict(series=0, out_base=base, out_folder=folder, path="source.lif", name="img",
                 out_tif=os.path.join(sess, "tif", base + ".ome.tif"),
-                out_png_dir=os.path.join(sess, "png"), enrich=float("nan"), construct="")
+                out_png_dir=os.path.join(sess, "png"), enrich=float("nan"), construct="", catalog_version="1.4.1")
 
 
 def write_record(row, status):

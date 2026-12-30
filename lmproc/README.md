@@ -1,10 +1,10 @@
 # lmproc: light-microscopy arm
 
-Version 1.4.0. Lossless, verified conversion of light-microscopy vendor files to OME-TIFF, documented PNG renders
+Version 1.4.1. Lossless, verified conversion of light-microscopy vendor files to OME-TIFF, documented PNG renders
 with calibrated scale bars, per-micrograph intensity, spectral-metadata and FLIM analysis, run reports, and a
 second-level quality-control subpackage (`lmproc.qc`). Written for Evident cellSens `.vsi`/`.ets` files from the
-IXplore SpinSR and Leica LAS X `.lif` files from the Stellaris 8 DIVE, and usable for any format Bio-Formats
-reads. Tests run offline on synthetic data that they generate themselves.
+IXplore SpinSR and Leica LAS X `.lif` files from the Stellaris 8 DIVE. It also reads `.oif`/`.oib`, `.oir`, `.czi`, `.nd2`, `.lsm` and `.ims` through Bio-Formats;
+files of other formats are not converted, and `catalog` names them. Tests run offline on synthetic data that they generate themselves.
 
 Instrument and format notes: [../docs/INSTRUMENTS.md](../docs/INSTRUMENTS.md).
 
@@ -19,8 +19,8 @@ document what was done and what was not. Each task is a named step.
 | Step | What it does | Main output |
 |---|---|---|
 | `catalog` | Classifies every file; finds duplicates by content; reads dimensions, pixel sizes, channel roles and colours and acquisition dates from the vendor metadata; proposes output folder names for a person to confirm | `catalog_files.csv`, `catalog_series.csv`, `<config_dir>/sessions.csv`, duplicate, exclusion and date-issue tables |
-| `convert` | Writes each series as a zlib-compressed OME-TIFF with the vendor metadata that Bio-Formats returns; verifies every plane by SHA-256 with tifffile and Bio-Formats and the OME-XML against the schema; for `.lif`, `.nd2` and `.ims`, decodes every source plane a second time with liffile, nd2 or h5py, which must agree; for `.lif`, `.vsi` and `.ims`, compares the pixel size with the vendor value (`convert.on_pixel_size_mismatch`) | `tif/<base>.ome.tif`, `meta/<base>.conversion.json`, `meta/<base>.original_metadata.json`, `meta/<base>.proj.npz` |
-| `render` | Linear-range PNGs of the projections: merges and single channels, a calibrated scale bar on every PNG | `png/<base>__<variant>.png`, `display_ranges.csv`, `scale_bars.csv`, `scale_bar_missing.csv` |
+| `convert` | Writes each series as a zlib-compressed OME-TIFF with the vendor metadata that Bio-Formats returns; verifies every plane by SHA-256 with tifffile and Bio-Formats and the OME-XML against the schema; for `.lif`, `.nd2` and `.ims`, decodes every source plane a second time with liffile, nd2 or h5py, which must agree; for every format, compares the pixel size with a second reading of the file (since 1.4.1; `.lif`, `.vsi` and `.ims` before; `convert.on_pixel_size_mismatch`) | `tif/<base>.ome.tif`, `meta/<base>.conversion.json`, `meta/<base>.original_metadata.json`, `meta/<base>.proj.npz` |
+| `render` | Linear-range PNGs of the projections: merges and single channels, with a calibrated scale bar on every PNG whose image states a pixel size and has room for the bar | `png/<base>__<variant>.png`, `display_ranges.csv`, `scale_bars.csv`, `scale_bar_missing.csv` |
 | `analyse` | Intensity statistics and figures, detection windows and coarse emission profile, FLIM (LAS X maps, decay-curve fits, phasor); then `combine`: one PDF per micrograph | `analysis/<base>__<kind>.{pdf,png,csv,json}`, `analysis_ALL/<base>__analysis_ALL.pdf`, `reports/analysis_index.csv` |
 | `report` | Tables of everything that was converted, skipped, corrected or duplicated, and a generated methods paragraph | `reports/conversion_log.csv`, `worked_up_images.csv`, `worked_up_images_not_ok.csv`, `channel_table.csv`, `metadata_corrections.csv`, `summary.json`, `METHODS_batch_conversion.md` |
 
@@ -67,13 +67,13 @@ Current state and roadmap: [docs/lmproc/HANDOVER.md](../docs/lmproc/HANDOVER.md)
 | Sources are read-only | source folders are only read; `output_root` is excluded from the scan; outputs go under `output_root`, `work_dir` and `config_dir` only |
 | Lossless conversion, proven | the SHA-256 of every plane, taken as Bio-Formats decodes it, must equal the SHA-256 of the same plane read back from the OME-TIFF by tifffile and by Bio-Formats; dtype and values are never changed. Both read-backs also compare the channel names and the pixel sizes with what was written (since 1.1.0) |
 | Vendor metadata kept | every vendor key/value that Bio-Formats returns is stored as OME `OriginalMetadata` and in `<base>.original_metadata.json`; some entries of lists are lost in Bio-Formats (known issue 103) |
-| Metadata corrections are explicit | empty OME fields are filled from vendor keys, non-empty fields are not overwritten, with two corrections of what Bio-Formats gives to the wrong channel: the cellSens emission wavelengths (shifted by one channel when a transmitted-light channel comes first; applied only when the channel counts match) and, since 1.4.0, the dye names and excitation wavelengths of confocal `.lif` images; every change is listed in `metadata_corrections.csv` |
+| Metadata corrections are explicit | empty OME fields are filled from vendor keys, non-empty fields are not overwritten, with two corrections of what Bio-Formats gives to the wrong channel: the cellSens emission wavelengths (shifted by one channel when a transmitted-light channel comes first; applied only when the channel counts match) and, since 1.4.0, the dye names and excitation wavelengths of confocal `.lif` images; since 1.4.1 also pixel sizes, dates and times that are not those of the file; a pixel size in the unit "pixel", which is no length, is taken out, and the general image name `macro image` of cellSens is replaced; every change is listed in `metadata_corrections.csv` |
 | Valid OME | the OME-XML is validated against the OME schema before a file is accepted |
-| Failures cannot pass as good | a file that fails a check is put into `tif/_failed/`; a source file that is shorter than its own tables say is not converted (`.lif`, `.lsm`, `.czi`, `.nd2`, `.vsi`, `.ims`; not every damage is found, see `docs/lmproc/WORKFLOW.md`, "Incomplete source files"); an output, a PNG or a figure that belongs to another source file or series than its name now stands for is never used |
+| Failures cannot pass as good | a file that fails a check is put into `tif/_failed/`; a source file that is shorter than its own tables say is not converted (`.lif`, `.lsm`, `.czi`, `.nd2`, `.vsi`, `.ims`, `.oir`, `.oif`; not every damage is found, see `docs/lmproc/WORKFLOW.md`, "Incomplete source files"); an output, a PNG or a figure that belongs to another source file or series than its name now stands for is never used |
 | Resumable | verified series and analysed series are skipped on a re-run unless `--force`; a converted series is skipped only while its OME-TIFF has the size and the SHA-256 that its `conversion.json` holds and its source files were not replaced, otherwise it is named in the log and converted again (a record of 1.2.0 or earlier, which holds no SHA-256, is accepted only against the run manifest of the run that converted it, see `docs/lmproc/WORKFLOW.md`, "Re-run"); files that would be replaced are moved to `_superseded/` |
 | Duplicates by content | identical copies are found by SHA-256 of their pixel-bearing files or decoded planes, not by name; one canonical copy is converted |
 | No invented dates | dates come from the file metadata (UTC converted to the configured time zone); an undated series is held (`hold:NODATE`) unless it can inherit from its parent acquisition or a single-date container |
-| Calibrated scale bar on every PNG | from the OME pixel size × the PNG binning factor; a PNG without a calibration has no bar and is listed with the reason |
+| Calibrated scale bar on every PNG that can have one | from the OME pixel size × the PNG binning factor; a PNG without a calibration, or too small for a bar and its label, has no bar and is listed with the reason |
 
 ## Install (once per machine)
 
@@ -107,7 +107,10 @@ repository root in that case (`set PYTHONPATH=%CD%` in `cmd`, `$env:PYTHONPATH =
    python -m lmproc --config <your pipeline.yaml> --steps catalog
    ```
    Open `<config_dir>/sessions.csv`, fill in `organism_confirmed` (and `description_confirmed` where the proposal is
-   wrong) and run `catalog` again; confirmed rows are kept on every re-run.
+   wrong) and run `catalog` again; confirmed rows are kept on every re-run (after an update from 1.4.0 or earlier, some
+   rows with Zeiss `.lsm` images have to be confirmed once more: [UPGRADING.md](../docs/UPGRADING.md), entry 100). A spreadsheet program changes the form of
+   the dates when it saves the table: LmProc reads `11/18/2021` or `18.11.2021`, but `1/5/2030` can be two days, so
+   the run stops, names the row and asks for `2030-01-05` (since 1.4.1).
    `organism_confirmed` takes the organism code of the session, which becomes the `<Org>` part of the output folder
    name `YYYY_MM_DD_<Org>_<description>`: two letters, the first a capital, such as a code of `naming.organisms`
    in your configuration (`Ab`, for example), `Xx` for no organism or an unknown one, or `Mx` for more than one.

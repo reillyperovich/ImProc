@@ -29,6 +29,12 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+def write_some(path):
+    """A stand-in for a picture: a file of 0 bytes counts as missing."""
+    with open(path, "wb") as fh:
+        fh.write(b"x")
+
+
 class TestQaWithoutFlim(unittest.TestCase):
     def test_runs_and_reports_zero_flim(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -43,7 +49,7 @@ class TestQaWithoutFlim(unittest.TestCase):
             png = os.path.join(sess, "png", base + "__merge_all.png")
             fig = os.path.join(sess, "analysis", base + "__ch00_intensity.png")
             for f in (tif, png, fig):
-                open(f, "wb").close()
+                write_some(f)
             for name in (os.path.join(sess, "meta", base + ".conversion.json"),
                          os.path.join(sess, "analysis", base + "__analysis.json")):
                 with open(name, "w", encoding="utf8") as fh:
@@ -108,7 +114,7 @@ class TwoFolders(unittest.TestCase):
                 with open(name, "w", encoding="utf8") as fh:
                     json.dump({"status": "ok"}, fh)
             for name in (p("tif", ".ome.tif"), p("png", "__merge_all.png"), p("analysis", "__ch00_intensity.png")):
-                open(name, "wb").close()
+                write_some(name)
             with open(p("analysis", "__flim_summary.json"), "w", encoding="utf8") as fh:
                 json.dump({"image_path": "FLIM " + folder, "raw_format": "raw"}, fh)
             rows.append(dict(action="convert", path=src, name="I", series=0, out_folder=folder, out_base=self.base,
@@ -127,7 +133,7 @@ class TwoFolders(unittest.TestCase):
                 index.append(dict(series=self.base, kind="fits", file=p("analysis", "__flim_fits.csv"), scale_bar_um="",
                                   notes="", out_folder=folder))
             skipped.append(dict(series=self.base, kind="spectral", channel="", reason="no " + folder, out_folder=folder))
-        pd.DataFrame(rows).to_csv(os.path.join(wd, "catalog_series.csv"), index=False)
+        pd.DataFrame([dict(r, catalog_version="1.4.1") for r in rows]).to_csv(os.path.join(wd, "catalog_series.csv"), index=False)
         pd.DataFrame(bars).to_csv(os.path.join(wd, "scale_bars.csv"), index=False)
         drop = [c for c in ("out_folder",) if c not in columns]                 # tables of 1.3.1 or before
         for name, t in (("analysis_index.csv", index), ("analysis_skipped.csv", skipped)):
@@ -140,6 +146,7 @@ class TwoFolders(unittest.TestCase):
     def qa(self, cfg, rep, *extra, code=0):
         r = subprocess.run([sys.executable, "-m", "lmproc.tools.qa_full_run", "--config", cfg, *extra], cwd=REPO,
                            capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=REPO))
+        self.said = r.stderr
         self.assertEqual(r.returncode, code, r.stderr[-1500:])
         self.assertNotIn("Traceback", r.stderr)
         with open(os.path.join(rep, "qa_summary.json"), encoding="utf8") as fh:
@@ -230,7 +237,7 @@ class TestWhatIsNotThere(TwoFolders):
     def listed(self, tmp, names=("__ch00_intensity.png", "__flim_summary.json", "__flim_fits.csv")):
         """s1 with a record that lists its files, as `analyse` writes it, and the PDF of its figure."""
         d = os.path.join(tmp, "out", "s1", "analysis")
-        open(os.path.join(d, self.base + "__ch00_intensity.pdf"), "wb").close()
+        write_some(os.path.join(d, self.base + "__ch00_intensity.pdf"))
         with open(os.path.join(d, self.base + "__analysis.json"), "w", encoding="utf8") as fh:
             json.dump({"status": "ok", "outputs": [os.path.join(d, self.base + n) for n in names]}, fh)
         return d
@@ -245,6 +252,27 @@ class TestWhatIsNotThere(TwoFolders):
                 s, st = self.qa(cfg, rep, code=1)
                 self.assertEqual((s["analysis_ok"], st.analysis["s1"], st.analysis["s2"]), (1, "ANALYSIS_FILES_MISSING", "ok"))
                 self.assertIn(self.base + name, st.reason["s1"])
+
+    def test_a_picture_that_is_gone_and_a_size_that_nothing_confirmed(self):
+        """The tool counted the PNGs on the disk and never asked which should be there, and it said nothing of a scale bar whose size was
+        compared with nothing (since 1.4.1)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, rep = self.make(tmp)
+            wd = os.path.dirname(rep)
+            bars = pd.read_csv(os.path.join(wd, "scale_bars.csv"))
+            bars.assign(out_folder=["s1", "s2"], base=self.base).to_csv(os.path.join(wd, "scale_bars.csv"), index=False)
+            for folder in ("s1", "s2"):
+                with open(os.path.join(tmp, "out", folder, "meta", self.base + ".conversion.json"), "w", encoding="utf8") as fh:
+                    json.dump({"status": "ok", "physical_size_written": {"x": {"um": 0.5, "source": "bioformats"}}}, fh)
+            s = self.qa(cfg, rep)[0]
+            self.assertEqual((s["png_listed_and_not_there"], s["converted_series_without_png"]), ([], []))
+            self.assertEqual(s["pixel_size_x_check"], {"NOT COMPARED": 2})
+            self.assertEqual([x["image"] for x in s["pixel_size_x_not_confirmed"]], ["s1/img_01", "s2/img_01"])
+            self.assertIn("2 image(s) not confirmed by a second reading", self.said)
+            os.remove(bars.png[1])
+            s = self.qa(cfg, rep, code=1)[0]
+            self.assertEqual((s["png_listed_and_not_there"], s["converted_series_without_png"]), ([bars.png[1]], ["s2/img_01"]))
+            self.assertIn("1 PNG(s) that `render` listed are not there", self.said)
 
     def test_a_figure_without_a_row_in_the_table(self):
         """`analyse` was stopped before it wrote the table."""

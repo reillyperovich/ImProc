@@ -4,24 +4,28 @@ Read this first. Last updated 2026-12-23.
 
 ## State
 
-1. vEmProc (`emproc.vem`, emproc 1.4.0): ten steps (see `WORKFLOW.md`), run as `python -m emproc.vem`; the former
+1. vEmProc (`emproc.vem`, emproc 1.4.1): ten steps (see `WORKFLOW.md`), run as `python -m emproc.vem`; the former
    command `python -m emproc` is kept as a deprecated alias. Readers for MRC, the depth-resampling sidecar,
    the Dragonfly session container and binary STL.
-2. Tests: 171 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the
+2. Tests: 252 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the
    pinned environment: session container and run tables (`test_caifz`, 24), command line and configuration checks
-   (`test_cli`, 25), MRC, depth-resampling sidecar, noise and STL readers (`test_readers`, 15), the `session-read` step
+   (`test_cli`, 25), MRC, depth-resampling sidecar, noise and STL readers (`test_readers`, 17), the `session-read` step
    with its hard checks and layout controls (`test_session_read`, 9), the other steps (`test_steps`, 32), the
    export macro outside Dragonfly, against a stand-in object model, with `export-compare` on its output
-   (`test_macro`, 12), and the failure paths: a truncated or unreadable volume, a missing or wrong-length sidecar, an
+   (`test_macro`, 13), and the failure paths: a truncated or unreadable volume, a missing or wrong-length sidecar, an
    unrequested session and a zero-filled resampled volume each end a run with exit code 1
    (`test_failure_paths`, 19), the export macro found in an installed package (`test_installed_macro`, 3), and which
    files the `mrc` step reads: `.map` and `.mrcs` with the MRC2014 stamp, others listed as skipped (`test_mrc_extensions`, 4).
    Added after 1.1.0: a `work_dir` inside a source folder is refused (`test_output_folders`, 2); the MRC reader in
    both byte orders and four voxel modes, modes it does not read refused, the cross-check with a second reader
    (against a stand-in; the test with the library `mrcfile` itself is skipped where it is not installed) and
-   `session_read.controls` under `enforce` and `report` (`test_mrc_reader`, 18, one of them skipped without
+   `session_read.controls` under `enforce` and `report` (`test_mrc_reader`, 26, one of them skipped without
    `mrcfile`); findings of the failure-path review (`docs/FAILURE_REVIEW.md`, `test_failure_review`, 8).
-   The tests of the repository tools are in `tests/tools` (66).
+   Added for 1.4.1: the second reading of the voxel size in a session, and objects whose two sizes differ
+   (`test_dragonfly_voxel_size`, 21); voxel sizes of MRC headers that are zero, negative, missing or contradicted by the
+   sidecar (`test_voxel_size_checks`, 4); and what a step has to name or refuse instead of passing over it, with the tags
+   of the sessions, the surfaces of `mesh` and the layout controls (`test_nothing_left_out`, 45).
+   The tests of the repository tools are in `tests/tools` (54).
 3. Validation on real data is done outside this repository. What may be said here: before 1.0.0, all steps except
    `export-compare` were run on real acquisition files and sessions, and their tables were identical to those of the
    earlier implementation from which this package was ported, apart from intended changes (file names, generic

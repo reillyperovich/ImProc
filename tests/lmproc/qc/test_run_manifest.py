@@ -727,8 +727,9 @@ class TestQcRunManifests(unittest.TestCase):
         apply(1, "would be lost: treatment of IT-05.")
         table.write_bytes(whole)
         sets.rename(qc / "later.csv")
-        with mock.patch.object(duplicates, "rows_of", saved(duplicates.rows_of, "third change")), self.assertRaises(FileNotFoundError):
-            run("dup-apply", "--qc", str(qc))
+        with mock.patch.object(duplicates, "rows_of", saved(duplicates.rows_of, "third change")):
+            rc, _, err = run("dup-apply", "--qc", str(qc))
+        self.assertEqual((rc, "duplicates/duplicate_sets.csv is missing" in err), (1, True))
         (qc / "later.csv").rename(sets)
         apply(1, "would be lost: treatment of IT-05.")
         pv.write_manifest(qc, [table], pv.record("lmproc", "qc.dup-apply"), pv.run_record())             # as 1.3.1 listed it then
@@ -747,8 +748,8 @@ class TestQcRunManifests(unittest.TestCase):
         qc, table, copy, _, apply = self.dup_apply_folder("qc_not_ended", (1, 0, "duplicate"))
         first, sets = table.read_bytes(), qc / "duplicates" / "duplicate_sets.csv"
         sets.rename(qc / "later.csv")
-        with self.assertRaises(FileNotFoundError):
-            run("dup-apply", "--qc", str(qc))
+        rc, _, err = run("dup-apply", "--qc", str(qc))
+        self.assertEqual((rc, "duplicates/duplicate_sets.csv is missing" in err), (1, True))
         self.assertEqual((copy.exists(), table.read_bytes()), (False, first))              # no copy either
         (qc / "later.csv").rename(sets)
         shutil.copyfile(table, copy)                                     # as 1.3.1 left it
@@ -906,6 +907,25 @@ class TestQcRunManifests(unittest.TestCase):
                 rf.main(["--out", str(cache.parent), "--allow-unverified"])
         self.assertEqual({os.path.basename(last[0]) for last, _ in pv._kept}, {f.name for f in cache.iterdir() if not f.name.endswith(".tmp")})
         self.assertEqual(len(fetched), n)
+
+    def test_the_tables_of_the_references_are_the_same_in_two_runs(self):
+        """--identical-bytes. Up to 1.4.0 five kinds of file held the time of the run all the same (known issue 19)."""
+        import datetime
+        import types
+        from lmproc.qc import references as rf
+        for switch in (True, False):
+            runs = []
+            for hour in (1, 2):
+                now = datetime.datetime(2030, 1, 1, hour, tzinfo=datetime.timezone.utc)
+                clock = types.SimpleNamespace(timezone=datetime.timezone, datetime=types.SimpleNamespace(now=lambda tz, now=now: now))
+                out = self.base / f"r{switch}{hour}"
+                with mock.patch.object(rf, "_dt", clock), mock.patch.object(pv, "identical_bytes", return_value=switch), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(rf.main(["--out", str(out), "--allow-unverified"]), 0)
+                runs.append({f.name: f.read_bytes() for f in out.iterdir() if f.is_file()})
+            self.assertGreater(len(runs[0]), 8)
+            self.assertEqual(sorted(k for k in runs[0] if runs[0][k] != runs[1][k]), [] if switch else
+                             ["REFERENCES_NOTES.md", "autofluorescence_lifetimes.csv.meta.json", "lifetime_summary.json", "reference_lifetimes.csv.meta.json",
+                              "reference_spectra.csv.meta.json", "register_additions.json"])
 
     def test_a_table_that_was_cut_short_is_not_there(self):
         import pandas as pd

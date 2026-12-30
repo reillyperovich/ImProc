@@ -12,7 +12,8 @@ PURPOSE
     on its own output (lmproc/verify.py): the source series is decoded with Bio-Formats and every plane hashed
     (SHA-256, C order); the file is read back with tifffile and with Bio-Formats; each plane, the plane count, the
     data type and sizes, the channel names, the pixel sizes, the dimension order, significant bits, time increment
-    and units are compared; the OME-XML of the file is validated against the OME schema. The file that is checked
+    and units, and, since 1.4.1, the colour and the emission wavelength of each channel, the magnification of the
+    objective and the acquisition date are compared; the OME-XML of the file is validated against the OME schema. The file that is checked
     is opened read-only: it is never written to, renamed or moved, and its SHA-256 before and after the run is
     recorded.
 
@@ -39,19 +40,30 @@ REFERENCE
     state but the file does (a channel name, a pixel size and its unit, a time increment) is listed as not
     compared, with the value in the file: it neither passes nor fails. Values that `convert` takes from the
     vendor metadata where Bio-Formats has none (catalogue rules for some formats) are not used by this step.
-    Two exceptions. Bio-Formats can give an .ims a wrong pixel size (KNOWN_ISSUES 64 and 65): where it differs
-    from the length that the file states (read with h5py), the stated size is expected (expected_pixel_sizes). It can give
+    Since 1.4.1 the planes of a .lif, .nd2 or .ims are compared with those of the second decoder of `convert` first; when they
+    differ, the source is refused, because a file with the same planes would not hold the image (KNOWN_ISSUES 176).
+    Four exceptions. Bio-Formats can give a wrong pixel size (KNOWN_ISSUES 64, 65, 128, 146, 147): where it differs
+    from the one that `catalog` reads in the file without Bio-Formats, the stated size is expected (expected_pixel_sizes).
+    An image that has the size of Bio-Formats on an axis that is no length, or for which the file states none, fails
+    (rows_of_sizes_not_given; KNOWN_ISSUES 127, 132, 133). Bio-Formats can give
     the channels of a confocal .lif the names of other channels (KNOWN_ISSUES 101): expected are those of the setting in the
     file (lmproc/lif_channels.py). Where that setting does not confirm them, or Bio-Formats gives no name at all, the names
-    are not compared, and a line says so.
-    Bio-Formats can also give zeros for a part of an .ims (KNOWN_ISSUES 90 and 91). The source is therefore decoded
-    a second time with h5py, as `convert` does, and a source that the two do not read alike is refused.
+    are not compared, and a line says so. DeltaT of an .oir time series and ExposureTime of a .czi are compared with the times
+    that the file itself records (lmproc/plane_times.py; KNOWN_ISSUES 93, 104, 105): another time fails, and so does one that
+    Bio-Formats gives and the file does not prove. DeltaT of a .czi fails when it is no time (more than two days before the
+    start or ten years after it, no number, or the same at all time points; KNOWN_ISSUES 241) and the source has another, or none.
+    A colour, an emission wavelength, a magnification or a date is compared when both the source and the file state it; one
+    that the file leaves out is listed as not compared. The excitation wavelengths, and the emission wavelengths of a .vsi, are
+    listed but not judged, because Bio-Formats can give them to other channels; a line names those that differ.
 
 DIFFERENCES THAT DO NOT CHANGE THE IMAGE
     Reported by class and never a failure: lmproc.verify.HARMLESS_CLASSES (compression, tiling, strip layout, plane
     order on disk when every plane is found by its Z, C and T index, creator string, RGB sample layout, BigTIFF,
-    a SignificantBits attribute left out while the source uses every bit of the pixel type, sub-resolutions).
-    Anything else that differs fails.
+    a SignificantBits attribute left out while the source uses every bit of the pixel type, the name of the image,
+    sub-resolutions).
+    Any other difference in a fact named under PURPOSE fails. DeltaT and ExposureTime of the planes fail only where the source
+    proves or disproves them (REFERENCE); of the other formats one that differs is listed and named in a line. Not looked at: the positions of the
+    stage, the aperture, the gain, the pinhole and every other setting of the microscope.
 
 LAYOUTS THAT `convert` NEVER WRITES
     handled:  sub-resolution pyramids in SubIFDs (only the full resolution is compared, and the record says so);
@@ -65,9 +77,8 @@ LAYOUTS THAT `convert` NEVER WRITES
 EXIT CODE
     0 verified; 1 not verified (at least one check failed, the pixel data of the checked file cannot be decoded, or
     the checked file changed during the run), or the run manifest could not be written;
-    2 wrong command line (including a value of IMPROC_IDENTICAL_BYTES other than 0 or 1), unreadable input, an .ims
-    that Bio-Formats does not read as h5py does, a refused layout, or an output folder that is refused; nothing is
-    verified.
+    2 wrong command line (including a value of IMPROC_IDENTICAL_BYTES other than 0 or 1), unreadable input, a source
+    file that is incomplete (since 1.4.1, lmproc/complete.py) or whose planes a second reader does not confirm, a refused layout, or an output folder that is refused; nothing is verified.
 
 The comparison is the one `convert` runs on its own output (docs/lmproc/WORKFLOW.md, sections 3.2 and 3.3).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -75,6 +86,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import datetime as dt
 import hashlib
@@ -85,9 +97,12 @@ import time
 
 import numpy as np
 
-from . import __version__
+from . import __version__, complete
 from . import verify as V
 from .bf import ends_after_ctrl_c
+from .czi_names import MOVED
+from .czi_photos import cut_photo
+from .plane_times import NOT_STATED, other_times
 
 EXIT_VERIFIED, EXIT_NOT_VERIFIED, EXIT_REFUSED = 0, 1, 2
 CSV_COLUMNS = ["reader", "fact", "source_value", "file_value", "outcome"]
@@ -251,6 +266,7 @@ def _rows_of(reader: str, rec: dict, info: dict, names: list, want_px: dict,
     for ax, x in (c.get("physical_size_um") or {}).items():
         row(f"pixel size {ax.upper()} (um)", x.get("expected_um"), x.get("read_back_um"),
             pf(x.get("same")) if x.get("expected_um") is not None else
+            "pass: neither states one" if x.get("read_back_um") is None else
             "not compared: the source states no value; the value in the file cannot be checked")
     facts = c.get("pixel_facts")
     if isinstance(facts, dict) and "not_compared" in facts:
@@ -288,6 +304,141 @@ def layout_rows(layout: dict) -> list:
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# what the OME-XML says of the channels, the objective and the image (since 1.4.1, KNOWN_ISSUES 184)
+# ---------------------------------------------------------------------------------------------------------------
+NM_PER_UNIT = {"nm": 1.0, "µm": 1e3, "μm": 1e3, "um": 1e3, "mm": 1e6, "m": 1e9, "Å": 0.1, "pm": 1e-3}
+
+
+def _colour(rgba) -> str:
+    """An OME colour (red, green, blue and opacity in one signed number) as #RRGGBB: the opacity is not compared."""
+    return "#" + f"{int(rgba) & 0xFFFFFFFF:08X}"[:6]
+
+
+def description_of_the_source(src, s: int) -> dict:
+    """{fact: value or None} of series `s` as lmproc.bf holds it: for each channel colour, emission_nm and excitation_nm (lists),
+    magnification, name, date."""
+    from ome.units import UNITS
+    m, n = src.meta, int(src.meta.getChannelCount(s))
+
+    def each(get, value):
+        out = []
+        for c in range(n):
+            v = get(s, c)
+            out.append(None if v is None else value(v))
+        return out
+
+    def nm_(v):
+        x = v.value(UNITS.NANOMETER)
+        return None if x is None else float(x.doubleValue())
+    settings = m.getRoot().getImage(s).getObjectiveSettings()      # the getter of its ID raises where there is none
+    magnification, lens = None, None if settings is None else settings.getID()
+    for i in range(m.getInstrumentCount() if lens is not None else 0):
+        for j in range(m.getObjectiveCount(i)):
+            if str(m.getObjectiveID(i, j)) == str(lens) and m.getObjectiveNominalMagnification(i, j) is not None:
+                magnification = float(m.getObjectiveNominalMagnification(i, j).doubleValue())
+    name, date = m.getImageName(s), m.getImageAcquisitionDate(s)
+    return {"colour": each(m.getChannelColor, lambda v: _colour(int(v.getValue().intValue()))),
+            "emission_nm": each(m.getChannelEmissionWavelength, nm_), "excitation_nm": each(m.getChannelExcitationWavelength, nm_),
+            "magnification": magnification, "name": None if name is None else str(name),
+            "date": None if date is None else str(date.getValue())}
+
+
+def description_of_the_file(xml: str) -> dict:
+    """The same facts of the first image of an OME-XML text, as it is written there: an attribute that is left out is None."""
+    import xml.etree.ElementTree as ET
+
+    def tag(e):
+        return e.tag.rsplit("}", 1)[-1]
+    root = ET.fromstring(xml)
+    image = next(e for e in root.iter() if tag(e) == "Image")
+    channels = [e for p in image if tag(p) == "Pixels" for e in p if tag(e) == "Channel"]
+
+    def waves(what):
+        found = [(c.get(what), NM_PER_UNIT.get(c.get(what + "Unit", "nm"))) for c in channels]
+        return [None if v is None or unit is None else float(v) * unit for v, unit in found]
+    lens = next((e.get("ID") for e in image if tag(e) == "ObjectiveSettings"), None)
+    power = next((e.get("NominalMagnification") for e in root.iter() if tag(e) == "Objective" and lens and e.get("ID") == lens), None)
+    return {"colour": [None if c.get("Color") is None else _colour(c.get("Color")) for c in channels],
+            "emission_nm": waves("EmissionWavelength"), "excitation_nm": waves("ExcitationWavelength"),
+            "magnification": None if power is None else float(power), "name": image.get("Name"),
+            "date": next(((e.text or "").strip() or None for e in image if tag(e) == "AcquisitionDate"), None)}
+
+
+def _same_fact(a, b) -> bool:
+    if isinstance(a, float) and isinstance(b, float):
+        return abs(a - b) <= 1e-6 * max(abs(a), abs(b))
+    return a == b
+
+
+def _second(date):
+    """A date and time to the second, in UTC when it has a zone; the text itself when it is none."""
+    try:
+        t = dt.datetime.fromisoformat(str(date).replace("Z", "+00:00"))
+    except ValueError:
+        return date
+    return (t.astimezone(dt.timezone.utc) if t.tzinfo else t).replace(microsecond=0, tzinfo=None).isoformat()
+
+
+def _same_time(a, b) -> bool:
+    """To the second, and with one second more or less, because one program rounds the fraction of a second and another one cuts it off."""
+    a, b = _second(a), _second(b)
+    with contextlib.suppress(TypeError, ValueError):
+        return abs(dt.datetime.fromisoformat(a) - dt.datetime.fromisoformat(b)) <= dt.timedelta(seconds=1)
+    return a == b
+
+
+def description_rows(stated: dict, found: dict, ext: str) -> list:
+    """One row per fact that the source or the file states. FAIL where both state it and it differs; the name of the image is a
+    harmless class; wavelengths that Bio-Formats can give to other channels are not judged (KNOWN_ISSUES 101; for a .vsi
+    lmproc.convert.enrich_metadata)."""
+    wrong = "Bio-Formats can give the wavelengths of a source to other channels"
+    not_judged = {"excitation_nm": wrong, **({"emission_nm": wrong} if ext.lower() == ".vsi" else {})}
+    labels = {"colour": "channel colours", "emission_nm": "emission wavelengths (nm)", "excitation_nm": "excitation wavelengths (nm)",
+              "magnification": "magnification of the objective", "name": "image name", "date": "acquisition date"}
+    rows = []
+    for key, label in labels.items():
+        a, b = stated[key], found[key]
+        pairs = list(zip(a, b)) if isinstance(a, list) else [(a, b)]
+        if all(x is None and y is None for x, y in pairs):
+            continue
+        both = [(x, y) for x, y in pairs if x is not None and y is not None]
+        same = all(_same_time(x, y) if key == "date" else _same_fact(x, y) for x, y in both)
+        if key == "name" and both:
+            outcome = "pass" if same else "harmless: image_name"
+        elif not both:
+            outcome = f"not compared: the {'source' if all(x is None for x, _ in pairs) else 'file'} states none"
+        elif key in not_judged:
+            outcome = "pass" if same else f"not compared: differs, but {not_judged[key]}"
+        else:
+            outcome = ("pass" if same else "FAIL") + ("" if len(both) == len(pairs) else "; only the channels for which both state one")
+        rows.append(dict(reader="OME-XML", fact=label, source_value=_fmt(a), file_value=_fmt(b), outcome=outcome))
+    return rows
+
+
+def _describe(src, series: int) -> tuple:
+    """(description_of_the_source, ""), or ({}, why it could not be read): said in the table, never an error of the step."""
+    try:
+        return description_of_the_source(src, series), ""
+    except Exception as err:
+        return {}, f"{type(err).__name__}: {err}"[:200]
+
+
+def _rows_of_the_description(stated: tuple, ome_tiff: str, source: str) -> list:
+    import tifffile
+    facts, error = stated
+    try:
+        with tifffile.TiffFile(ome_tiff) as tf:
+            xml = tf.ome_metadata
+        if facts and xml:
+            return description_rows(facts, description_of_the_file(xml), os.path.splitext(source)[1])
+        error = error or "the file carries no OME-XML"
+    except Exception as err:
+        error = f"{type(err).__name__}: {err}"[:200]
+    return [dict(reader="OME-XML", fact="channel colours, wavelengths, magnification, date", source_value="", file_value="",
+                 outcome=f"not compared: {error}")]
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # the step
 # ---------------------------------------------------------------------------------------------------------------
 def check_out_folder(out: str, source: str, repo: str) -> None:
@@ -317,39 +468,79 @@ def pages_of_another_size(ome_tiff: str, info: dict) -> str:
 
 def expected_pixel_sizes(source: str, src, info: dict) -> tuple:
     """(sizes, check, rows): the pixel size per axis that the file must hold (as lmproc.verify.pixel_sizes_written gives
-    it). It is the one that Bio-Formats gives for the source. For an .ims it is compared with the length that the file
-    states, as `convert` does (check: lmproc.verify.check_pixel_size, else None), and where the two differ the stated
-    one is expected, with a row of the table that says so: Bio-Formats can give a wrong one (KNOWN_ISSUES 64, 65)."""
-    sizes, check, rows = V.pixel_sizes_written(info), None, []           # no vendor value fills an empty field
-    if source.lower().endswith(".ims"):
-        from .catalog import ims_pixel_size
-        first = info if info["series"] == 0 else src.series_info(0)
-        check = V.check_pixel_size(info, ims_pixel_size(info, V.ims_extent(source), first), ".ims")
-        for ax, c in check["axes"].items():
-            if c["outcome"] == "mismatch":
-                sizes[ax] = {"um": c["vendor_um"], "source": "vendor_on_mismatch"}
-                rows.append(dict(reader="source", fact=f"pixel size {ax.upper()} (um) that the source states",
-                                 source_value=_fmt(c["vendor_um"]), file_value="",
-                                 outcome=f"not compared: Bio-Formats gives {_fmt(c['bioformats_um'])} for the source, which "
-                                         "is wrong; the file is compared with the stated value"))
+    it). It is the one that Bio-Formats gives for the source. It is compared with the second reading that `catalog` makes of the
+    source (lmproc.catalog.stated_pixel_size), as `convert` does (check: lmproc.verify.check_pixel_size), and where the two differ
+    the stated one is expected, with a row of the table that says so: Bio-Formats can give a wrong one (KNOWN_ISSUES 64, 65,
+    128, 146, 147). An axis that is no length, or for which the source states none, has no expected size."""
+    from .catalog import stated_pixel_size
+    sizes, rows = V.pixel_sizes_written(info), []                        # no vendor value fills an empty field
+    check = V.check_pixel_size(info, stated_pixel_size(src, info["series"]), os.path.splitext(source)[1])
+    for ax, c in check["axes"].items():
+        if c["outcome"] == "mismatch":
+            sizes[ax] = {"um": c["vendor_um"], "source": "vendor_on_mismatch"}
+            rows.append(dict(reader="source", fact=f"pixel size {ax.upper()} (um) that the source states",
+                             source_value=_fmt(c["vendor_um"]), file_value="",
+                             outcome=f"not compared: Bio-Formats gives {_fmt(c['bioformats_um'])} for the source, which "
+                                     "is wrong; the file is compared with the stated value"))
+        elif c["outcome"] == "no_length":
+            sizes[ax] = {"um": None, "source": "none", "removed": c["reason"]}
     return sizes, check, rows
 
 
-def check_ims_source(source: str, src, info: dict, zct: list, hashes: list) -> tuple:
-    """(record, rows): the second decode of an .ims source with h5py (lmproc.verify.second_decoder_check, as `convert` runs
-    it), and one row of the table. Raises Refused when the two readers do not agree, or when the planes of Bio-Formats
-    cannot be trusted without a second reader: the file would be compared with wrong pixels. (None, []) for every other
-    format."""
-    if not source.lower().endswith(".ims"):
-        return None, []
+def rows_of_sizes_not_given(src, info: dict, check: dict, ver: dict) -> list:
+    """Rows on the axes for which Bio-Formats gives no size, or one that is none (check["axes"]: no_length). FAIL where the file has
+    the size of Bio-Formats all the same: a picture of the label in a .czi with the pixel size of the scan (KNOWN_ISSUES 127), or time
+    as Y (KNOWN_ISSUES 132); in Z only for a stack, because nothing is measured with it in a single plane. Where the source states a
+    size, the one in the file is compared with it. Another size was put in by somebody, and nothing can be said of it."""
+    from .czi_pixel_size import PICTURE
+    czi, wrong, rows = src.czi_pixel_sizes, {}, []
+    if czi and czi.none.get(info["series"]) == PICTURE:
+        wrong = {ax: (um, PICTURE) for ax, um in czi.removed[info["series"]].items()}
+    if src.pixel_size_removed:                             # an .ims whose unit is no length
+        wrong.update({ax: (um, src.pixel_size_removed) for ax, um in src.pixel_sizes_removed.get(info["series"], {}).items()})
+    wrong.update({ax: (c["bioformats_um"], c["reason"]) for ax, c in check["axes"].items() if c["outcome"] == "no_length"})
+    for ax, x in ((ver.get("checks") or {}).get("physical_size_um") or {}).items():
+        found, stated = x.get("read_back_um"), (check["axes"].get(ax) or {}).get("vendor_um")
+        row = dict(reader="source", source_value="", file_value=_fmt(found))
+        if ax in wrong and (ax != "z" or info["size_z"] > 1) and V._same_size(found, wrong[ax][0]):
+            rows.append({**row, "fact": f"pixel size {ax.upper()} (um) of an image for which none is known", "outcome": f"FAIL: {wrong[ax][1]}"})
+        elif ax not in wrong and x.get("expected_um") is None and stated is not None:
+            same = found is not None and V.relative_difference(found, stated) <= check["tolerance_relative"]
+            rows.append({**row, "fact": f"pixel size {ax.upper()} (um) that the source states", "source_value": _fmt(stated),
+                         "outcome": "not compared: Bio-Formats gives none, and the file has none" if found is None else "pass" if same else "FAIL"})
+    return rows
+
+
+def bits_of_the_source(src, series: int, ome_tiff: str, want: dict) -> list:
+    """Bio-Formats writes 16 significant bits for an image of 12 bits in many .czi files (KNOWN_ISSUES 100), although it reads the 12 in the
+    source. A file that holds this number is right: it becomes the expected one in `want`, and a row says so. Else no row, and nothing changes."""
+    import tifffile
+    try:
+        with tifffile.TiffFile(ome_tiff) as tf:
+            there = V.ome_xml_facts(tf.ome_metadata or "")["significant_bits"]
+        src.reader.setSeries(series)
+        stated = int(src.reader.getBitsPerPixel())
+    except Exception:                                      # no OME-XML, or a damaged one: other checks say so
+        return []
+    usual = (want or {}).get("significant_bits")
+    if usual is None or there is None or there == usual or there != stated:
+        return []
+    want["significant_bits"] = stated
+    return [dict(reader="source", fact="significant bits that the source states", source_value=_fmt(stated), file_value=_fmt(there),
+                 outcome=f"pass; Bio-Formats writes {usual} into an OME-TIFF")]
+
+
+def second_reading(source: str, src, info: dict, zct: list, hashes: list) -> dict:
+    """The record of the second decoder of `convert` (lmproc.verify.second_decoder_check) on the planes of the source. Up to 1.4.0 only an .ims
+    had it here, and only with an untested release of Bio-Formats: an OME-TIFF with the mixed stacks of KNOWN_ISSUES 176 was `verified`."""
     from .bf import bf_version
-    rec = V.second_decoder_check(source, ".ims", info, zct, hashes, n_series=src.series_count, imaris_cache=src.imaris_cache,
-                                 bioformats=bf_version().get("bioformats"))
-    if rec["passed"] is False:
-        raise Refused(f"--source {source}: the planes that Bio-Formats gives for series {info['series']} are not confirmed "
-                      f"by a second reader, so nothing was compared with them: {rec['reason']}"[:700])
-    return rec, [dict(reader="h5py", fact="planes of the source decoded a second time", source_value=rec["decoder"],
-                      file_value="", outcome="pass" if rec["passed"] else f"not compared: {rec['reason']}")]
+    ext = os.path.splitext(source)[1].lower()
+    occurrence, n = 0, src.series_count or None            # .nd2: a series for each position of the file
+    if ext == ".lif":                                      # found by its name and place among the images of this name
+        occurrence, n = V.lif_series_occurrence(src, info["series"])
+    # imaris_cache and the release: an .ims that h5py did not compare is refused where Bio-Formats can give zeros (KNOWN_ISSUES 90, 91)
+    return V.second_decoder_check(source, ext, info, zct, hashes, None, occurrence, n_series=n, imaris_cache=src.imaris_cache,
+                                  bioformats=bf_version().get("bioformats"))
 
 
 def verify_file(source: str, series: int, ome_tiff: str) -> dict:
@@ -360,6 +551,15 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     for what, p in (("--source", source), ("--ome-tiff", ome_tiff)):
         if not os.path.isfile(p):
             raise Refused(f"{what} {p}: no such file")
+    if os.path.samefile(source, ome_tiff):
+        raise Refused(f"--source and --ome-tiff are the same file ({ome_tiff}): there is nothing to compare")
+    try:                                                   # Bio-Formats can give zeros for what a source file does not hold
+        found = complete.check(source)
+    except OSError as err:
+        raise Refused(f"--source {source}: cannot be read: {err}"[:400]) from None
+    if found["outcome"] == complete.INCOMPLETE:
+        raise Refused(f"--source {source}: {complete.why_not(found['reason'])}. Its planes can be wrong, so nothing was "
+                      "compared with them"[:700])
     before = _sha256_file(ome_tiff)
     try:
         import tifffile
@@ -376,6 +576,9 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
             raise Refused(f"--series {series}: the source has {src.series_count} series (0 to "
                           f"{src.series_count - 1})")
         info = src.series_info(series)
+        cut = cut_photo(source, info)
+        if cut:
+            raise Refused(f"--source {source}: {cut}. Nothing was compared with it")
         layout = inspect_layout(ome_tiff)
         why = refusal(layout, info, os.path.dirname(os.path.abspath(ome_tiff)))
         if why:
@@ -391,11 +594,17 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         except Exception as err:
             raise Refused(f"--source {source}: Bio-Formats cannot decode series {series}: {type(err).__name__}: {err}"
                           [:400]) from None
-        second, second_rows = check_ims_source(source, src, info, zct, hashes)
+        second = second_reading(source, src, info, zct, hashes)
+        if second["passed"] is False:
+            raise Refused(f"--source {source}: the planes that Bio-Formats gives for series {series} are not confirmed by a "
+                          f"second reader, so nothing was compared with them: {second['reason']}"[:700])
         written, size_check, size_rows = expected_pixel_sizes(source, src, info)
         want_px = {ax: v["um"] for ax, v in written.items()}
         want_facts = V.expected_pixel_facts(src.pixel_facts(series), written)
+        bits_row = bits_of_the_source(src, series, ome_tiff, want_facts)
+        times = other_times(ome_tiff, src, series)
         lif = src.lif_channels.get(series) or {}           # a .lif: see lmproc.bf.Source._correct_lif_channels
+        described = _describe(src, series)
     names = list(info["ome_channel_names"])
     no_name = "the source has no name for them"
     if lif.get("reason"):
@@ -443,8 +652,17 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     passed = bool(ver["passed"] and ver_bf["passed"] and schema.get("valid") is True and unchanged)
     rows = ([dict(reader=reader, fact="pixel data can be decoded", source_value="", file_value=error, outcome="FAIL")
              for reader, error in broken]
-            + second_rows + size_rows + _rows_of("tifffile", ver, info, names, want_px, no_name)
+            + [dict(reader="source", fact="the source file is whole", source_value=found["outcome"], file_value="",
+                    outcome=f"not compared: {found['warning']}")] * bool(found["warning"])
+            + [dict(reader=second["decoder"] or "second decoder", fact="planes of the source, by a second reader", source_value="", file_value="",
+                    outcome="pass" if second["passed"] else f"not compared: {second['reason']}")]
+            + size_rows + rows_of_sizes_not_given(src, info, size_check, ver)
+            + [dict(reader="source", fact=f"{field} (s) of {plane}", source_value=_fmt(right), file_value=_fmt(there), outcome=outcome)
+               for field, plane, right, there, outcome in times]
+            + bits_row
+            + _rows_of("tifffile", ver, info, names, want_px, no_name)
             + _rows_of("Bio-Formats", ver_bf, info, names, want_px, no_name)
+            + _rows_of_the_description(described, ome_tiff, source)
             + [dict(reader="Bio-Formats", fact="OME-XML valid against the OME schema", source_value="",
                     file_value=_fmt(schema.get("valid")), outcome="pass" if schema.get("valid") is True else
                     "FAIL" + (": " + schema["error"] if schema.get("error") else ""))]
@@ -463,14 +681,16 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         "status": "verified" if passed else "not verified",
         "exit_code": EXIT_VERIFIED if passed else EXIT_NOT_VERIFIED,
         "source": source, "source_series": series, "source_used_files_sha256": used,
+        "source_check": found, "source_second_decoder": second,
         "checked_file": ome_tiff, "checked_file_sha256_before": before, "checked_file_sha256_after": after,
         "checked_file_unchanged": unchanged,
         "series_info": info, "plane_zct": zct, "plane_sha256": hashes,
         "expected": {"reference": "the metadata that Bio-Formats decodes from the source; a value the source "
-                                  "does not state is not compared. The pixel size of an .ims is the one that the "
-                                  "file states where Bio-Formats gives another",
+                                  "does not state is not compared. The pixel size is the one that the source states "
+                                  "where Bio-Formats gives another; an axis that is no length has none, nor a picture "
+                                  "of the label or of the slide",
                      "channel_names": names, "physical_size": written, "pixel_facts": want_facts,
-                     "pixel_size_check": size_check, "source_second_decoder": second},
+                     "pixel_size_check": size_check},
         "layout": layout,
         "resolution_compared": "full resolution only" + (f" ({sub} reduced copies in SubIFDs not compared)"
                                                          if sub else ""),
@@ -577,19 +797,45 @@ def main(argv=None) -> int:
     manifests = _prov.write_run_manifests([out], before, "lmproc", "verify", lambda *_: True)      # it moves its earlier files aside
     if rec["status"] != "refused":
         failed = [r for r in rec["rows"] if r["outcome"].startswith("FAIL")]
-        second = rec["expected"]["source_second_decoder"]
-        if second and (second["passed"] is None or second.get("warning")):
-            print("lmproc verify: WARNING: " + (f"the source was not decoded a second time ({second['reason']}), so its planes rest on "
-                                                "Bio-Formats alone, which can give zeros for a part of an .ims"
-                                                if second["passed"] is None else second["warning"]), file=sys.stderr)
+        second = rec["source_second_decoder"]
+        if second.get("warning"):                          # blocks or planes of an .ims that the file does not hold
+            print(f"lmproc verify: WARNING: {second['warning']}", file=sys.stderr)
         print(("VERIFIED" if rec["exit_code"] == EXIT_VERIFIED else "NOT VERIFIED") +
               f": {rec['checked_file']} against {rec['source']} series {rec['source_series']}; "
               f"{len(rec['rows'])} checks, {len(failed)} failed; record {paths[0]}")
         for r in failed[:20]:
-            print(f"  FAIL {r['reader']}: {r['fact']}: source {r['source_value']} file {r['file_value']}")
+            print(f"  FAIL {r['reader']}: {r['fact']}: source {r['source_value'] or 'none'} file {r['file_value']}")
+        if rec["source_check"]["warning"]:
+            found = rec["source_check"]["warning"]
+            print(f"  WARNING the source: {found}" + ("" if found.startswith(MOVED) else ". Compare it with the file that the microscope saved"))
+        if not second["passed"]:                           # which formats have a second decoder: docs/lmproc/WORKFLOW.md, section 3.2, step 3 (e)
+            print(f"  pixels of the source: NOT CONFIRMED: they rest on Bio-Formats alone: {second['reason']}")
+        for r in rec["rows"]:
+            if r["reader"] == "source" and r["fact"].startswith("pixel size ") and r["outcome"].startswith("not compared: Bio-Formats gives none"):
+                print(f"  {r['fact']}: {r['source_value']} um; the checked file has none")
         gaps = {r["outcome"].split("; ", 1)[-1] for r in rec["rows"] if r["fact"] == "channel names" and "not compared" in r["outcome"]}
         for text in sorted(gaps):
             print(f"  channel names: {text}")
+        for r in rec["rows"]:                              # not what the file leaves out: nothing in it is unchecked then
+            if r["reader"] == "OME-XML" and r["outcome"].startswith("not compared") and "the file states none" not in r["outcome"]:
+                print(f"  {r['fact']}: {r['outcome']}" + (f"; source {r['source_value'] or 'none'} file {r['file_value']}" if r["file_value"] else ""))
+        for r in rec["rows"]:                              # times of the planes that nothing proves
+            if r["reader"] == "source" and r["outcome"].startswith(("not compared: differs", NOT_STATED)):
+                print(f"  {r['fact']}: {r['outcome']}; source {r['source_value'] or 'none'} file {r['file_value']}")
+        stated = {r["fact"].split(" (um)")[0] for r in rec["rows"] if r["reader"] == "source"}
+        for r in rec["rows"]:                              # a size that somebody put in, or that no reader of the source gives
+            axis = r["fact"].split(" (um)")[0]
+            if r["reader"] == "tifffile" and axis.startswith("pixel size ") and axis not in stated and r["file_value"] \
+                    and r["outcome"].startswith("not compared"):
+                print(f"  {axis}: NOT CHECKED: the source states none that ImProc can read; the file says {r['file_value']} um")
+            if r["reader"] == "tifffile" and r["fact"] == "time_increment_s" and r["file_value"] and r["outcome"].startswith("not compared"):
+                print(f"  time between time points: NOT CHECKED: the source states none, or the image has one time point; the file says {r['file_value']} s")
+        expected = rec.get("expected") or {}
+        for ax in "xy":                                    # a size that no second reading of the source confirmed: the file has it, nothing more
+            c = ((expected.get("pixel_size_check") or {}).get("axes") or {}).get(ax) or {}
+            um = ((expected.get("physical_size") or {}).get(ax) or {}).get("um")
+            if um is not None and c.get("outcome") == "not_checked":
+                print(f"  pixel size {ax.upper()}: NOT CONFIRMED: {um:.6g} um rests on one reading of the source: {c.get('reason')}")
     if manifests.failed and int(rec["exit_code"]) == EXIT_VERIFIED:
         # as in every arm since 1.2.0: a run whose manifest could not be written is not reported as a success
         print(f"lmproc verify: exit code 1: {len(manifests.failed)} run manifest(s) not written (reason above)",

@@ -116,7 +116,7 @@ class TestNotes(Case):
 
     def changed(self):
         code, said = self.verify()
-        return code, sorted(x.split()[-1] for x in said.splitlines() if x.startswith(("  CHANGED", "  MISSING")))
+        return code, sorted(x.split()[2] for x in said.splitlines() if x.startswith(("  CHANGED", "  MISSING")))
 
     def test_the_next_run_writes_its_manifest(self):
         self.run_of(self.FILES, stop=True, notes=True)
@@ -148,8 +148,8 @@ class TestNotes(Case):
                     self.assertEqual(self.changed(), (0, []) if when == "after" else (1, [IMAGE]))
                     if when != "before":
                         self.damage(RECORD if when == "both" else IMAGE)
-                    for _ in range(2):
-                        self.assertEqual(self.changed(), (1, [IMAGE]))        # the record is a run-record: named, not counted
+                    for _ in range(2):                                        # a damaged record counts too (known issue 189)
+                        self.assertEqual(self.changed(), (1, [RECORD, IMAGE] if when == "both" else [IMAGE]))
                         self.assertEqual(self.run_of(kept=[(RECORD, [IMAGE])], notes=True), [])
 
     def test_a_stopped_run_that_made_files_again(self):
@@ -1108,6 +1108,7 @@ class TestVerifyCountsThem(Case):
         self.assertIn(f"NOT CHECKED: 4 file(s) that no manifest below this folder lists: s/a, s/b, {RECORD}, ... (made by a run that was "
                       "stopped or by a tool that writes no manifest, or put there by somebody;", said)
         self.assertTrue(said.splitlines()[-1].startswith("verify: "), said)    # the line that ends the output stays the last
+        self.assertTrue(said.rstrip().endswith(": OK for the files checked; 4 file(s) NOT CHECKED"), said)
         (self.out / "t.csv").write_bytes(b"T")
         self.assertEqual(self.verify()[0], 1)
         self.assertNotIn("NOT CHECKED", self.verify(self.out / pv.MANIFEST_NAME)[1])      # one manifest was asked for

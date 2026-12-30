@@ -30,7 +30,9 @@ Evidence, strongest first
          odd pixels = pixels where slice z differs from both neighbours while they agree
                       (zero on interpolated slices);
          a slice at the end of a labelled z-range is taken as traced (ASSUMED: interpolation
-         does not extrapolate).
+         does not extrapolate), and so is a slice between two empty ones. A slice inside the
+         range that has an empty slice on one side only is uncertain (since 1.4.1; before, it was
+         called traced): it can be interpolated and its neighbour erased afterwards.
        Call: yes if rim >= rim_yes or end slice; uncertain if rim >= rim_uncertain or odd > 0;
        else no. The two thresholds are dataset-dependent: read them off the distribution of
        the rim index in your own data (look for the valley between the two modes) and state
@@ -55,9 +57,11 @@ Outputs (<work_dir>/traced/)
                                            labelled_voxels, traced (yes/no/uncertain), evidence_type,
                                            source_session, detector_call, rim_index, odd_pixels
     traced_slices_summary.csv              per object: evidence, z_first, z_last, labelled_slices,
-                                           traced_yes, uncertain, median_spacing, fraction_traced
+                                           traced_yes, uncertain, median_spacing, fraction_traced, tag,
+                                           source_session (the last two since 1.4.1)
     traced_slices_detector_validation.csv  detector call x direct evidence counts, sensitivity,
                                            precision, round-number rates, the thresholds used
+    With --session or --tag on the command line the names end in _<tag> (since 1.4.1).
 How to run
     python -m emproc.vem --config <yaml> --steps traced
 Runtime: every ROI and multi-ROI is decoded; per-object ROIs are also painted into a dense
@@ -123,13 +127,17 @@ def shape_measures(begin, end, grid, rim_yes: float, rim_uncertain: float):
     del vol
     area = box.reshape(nz, -1).sum(axis=1).astype(np.int64)
     odd = np.zeros(nz, dtype=np.int64)
-    odd[1:-1] = ((box[:-2] == box[2:]) & (box[1:-1] != box[:-2])).reshape(nz - 2, -1).sum(axis=1)
+    if nz > 2:                                     # a grid of one or two slices has no slice between two others
+        odd[1:-1] = ((box[:-2] == box[2:]) & (box[1:-1] != box[:-2])).reshape(nz - 2, -1).sum(axis=1)
     out = {}
     for z in zs:
         per = int((box[z] & ~ndi.binary_erosion(box[z], cross)).sum())
         interior = bool(z > 0 and z < nz - 1 and area[z - 1] > 0 and area[z + 1] > 0)
         rim = (area[z] - (area[z - 1] + area[z + 1]) / 2) / per if interior and per else np.nan
-        if not interior:
+        gap = bool(zs[0] < z < zs[-1] and (area[z - 1] > 0) != (area[z + 1] > 0))      # beside an erased slice, or an end: not known
+        if gap:
+            call = "uncertain"
+        elif not interior:
             call = "yes"
         elif rim >= rim_yes:
             call = "yes"
@@ -138,8 +146,18 @@ def shape_measures(begin, end, grid, rim_yes: float, rim_uncertain: float):
         else:
             call = "no"
         out[int(z)] = dict(labelled_voxels=int(area[z]), rim_index=rim, odd_pixels=int(odd[z]) if interior else -1,
-                           interior=interior, detector_call=call)
+                           interior=interior, gap=gap, detector_call=call)
     return out
+
+
+def same_slices(a: dict, b: dict) -> bool:
+    """True if slice k of grid a is slice k of grid b: as many slices, the same z spacing, and z origins that differ by less
+    than a tenth of a slice (Dragonfly stores positions with rounding errors). An origin that is not stored counts as equal."""
+    if a["n"][2] != b["n"][2] or abs(a["spacing_nm"][2] / b["spacing_nm"][2] - 1) > 1e-6:
+        return False
+    if a["origin_nm"] is None or b["origin_nm"] is None:
+        return True
+    return abs(a["origin_nm"][2] - b["origin_nm"][2]) < 0.1 * b["spacing_nm"][2]
 
 
 def run(cfg) -> int:
@@ -156,6 +174,13 @@ def run(cfg) -> int:
     multiple = cfg.require("traced", "round_multiple")
 
     _idx, records, objs = caifz.load_session(session)
+    # Objects whose voxel grid cannot be used are left out and named; a named one makes the step fail (since 1.4.1).
+    bad = [o for o in objs if caifz.geometry_error(o)]
+    objs = [o for o in objs if not caifz.geometry_error(o)]
+    for o in bad:
+        print(f"{'WARNING' if caifz.is_undo_buffer(o) else 'FAILED'}: left out: {caifz.geometry_error(o)}")
+    for line in caifz.large_grid_lines(objs):
+        print(line)
     rois = [o for o in objs if o["cls"] == caifz.CLASS_ROI]
     named = {o["guid"]: o for o in rois if not caifz.is_undo_buffer(o)}
     undo_of = {}                                              # guid of edited object -> undo buffer
@@ -175,11 +200,13 @@ def run(cfg) -> int:
         sl = nx * ny
         b, e = caifz.read_caifz_roi_runs(session, records, o)
         if b.size == 0:
+            if prefixes and (o["title"] or "").startswith(prefixes):
+                print(f"WARNING: ROI {o['title']!r} holds no voxel: it is in no table")
             continue
         zs = np.nonzero(occupied_slices(b, e, sl, nz))[0]
         is_object = bool(prefixes) and (o["title"] or "").startswith(prefixes)
         traced_direct = None
-        if guid in undo_of and occupancy(zs) >= dense:
+        if guid in undo_of and undo_of[guid]["geom"]["n"] == o["geom"]["n"] and occupancy(zs) >= dense:
             ub, ue = caifz.read_caifz_roi_runs(session, records, undo_of[guid])
             uz = np.nonzero(occupied_slices(ub, ue, sl, nz))[0] if ub.size else np.array([], dtype=np.int64)
             if len(uz) and occupancy(uz) < sparse and set(uz.tolist()) <= set(zs.tolist()):
@@ -204,7 +231,8 @@ def run(cfg) -> int:
                     conf[key] = conf.get(key, 0) + 1
             else:
                 traced = m["detector_call"]
-                evidence = ("inferred: end of labelled z-range" if not m["interior"]
+                evidence = ("not known: beside an empty slice" if m["gap"] else
+                            "inferred: end of labelled z-range" if not m["interior"]
                             else "inferred: slice-shape analysis")
             n_yes += traced == "yes"
             n_unc += traced == "uncertain"
@@ -222,9 +250,12 @@ def run(cfg) -> int:
                             fraction_traced=round(n_yes / len(zs), 4)))
 
     # sparse whole-slice labels (training slices): multi-ROIs occupying isolated slices
+    thin = []                                                 # 2 or 3 slices: neither rule applies
     for o in [o for o in objs if o["cls"] == caifz.CLASS_MULTIROI and not caifz.is_undo_buffer(o)]:
         nx, ny, nz = o["geom"]["n"]
         if nz < 4:
+            if nz > 1:
+                thin.append(o["title"])
             continue
         b, e, _lab = caifz.read_caifz_multiroi_runs(session, records, o)
         if b.size == 0:
@@ -255,6 +286,10 @@ def run(cfg) -> int:
         not_placed = [(o["title"], "no image channel with a z origin gives the full grid") for o in frames]
         frames = []
     if frames:
+        others = [c for c in objs if c["cls"] == caifz.CLASS_CHANNEL and not same_slices(c["geom"], full["geom"])]
+        if others:
+            print(f"WARNING: the session holds {len(others) + 1} images, not all with the same slices. The slice numbers are those of "
+                  f"{full['title']!r}, the image with the most slices; the file does not say to which image a frame belongs")
         z_ref, dz = full["geom"]["origin_nm"][2], full["geom"]["spacing_nm"][2]
         for o in frames:
             b, e, _lab = caifz.read_caifz_multiroi_runs(session, records, o)
@@ -263,6 +298,10 @@ def run(cfg) -> int:
                 continue
             if o["geom"]["origin_nm"] is None:
                 not_placed.append((o["title"], "no z origin"))
+                continue
+            if not (o["geom"]["z_is_slice"] and full["geom"]["z_is_slice"]):
+                not_placed.append((o["title"], "the slices of the frame or of the image are not at right angles to z (a tilted "
+                                               "grid), so its z origin is no slice number"))
                 continue
             pos = (o["geom"]["origin_nm"][2] - z_ref) / dz
             if abs(pos - round(pos)) > 0.01 or not 0 <= round(pos) < full["geom"]["n"][2]:
@@ -277,14 +316,25 @@ def run(cfg) -> int:
                              source_session=session_name, detector_call="", rim_index="", odd_pixels=""))
             summary.append(dict(object=o["title"], guid=o["guid"], evidence="direct (single-slice multi-ROI)", z_first=z, z_last=z,
                                 labelled_slices=1, traced_yes=1, uncertain=0, median_spacing=np.nan, fraction_traced=1.0))
+    if thin:
+        print(f"WARNING: {len(thin)} multi-ROI(s) with 2 or 3 slices are in no table of this step: {', '.join(map(repr, thin[:10]))}")
+    # An object on a grid of its own (cropped in Dragonfly) keeps the slice numbers of that grid.
+    if full is not None:
+        by_guid = {o["guid"]: o for o in objs}
+        own = [s["object"] for s in summary if by_guid[s["guid"]]["geom"]["n"][2] > 1
+               and not same_slices(by_guid[s["guid"]]["geom"], full["geom"])]
+        if own:
+            print(f"WARNING: the slice numbers of {len(own)} object(s) count from the first slice of their own grid, not of the image "
+                  f"{full['title']!r}: {', '.join(map(repr, own[:10]))}" + (f" and {len(own) - 10} more" if len(own) > 10 else ""))
     print(f"single-slice multi-ROIs placed on the full grid: {n_frames}; not placed: {len(not_placed)}")
     for title, why in not_placed:
         print(f"  not placed: {title!r}: {why}")
 
     tr = pd.DataFrame(rows, columns=ROW_COLUMNS)
     sm = pd.DataFrame(summary, columns=SUMMARY_COLUMNS)
-    tr.to_csv(out_dir / "traced_slices.csv", index=False)
-    sm.to_csv(out_dir / "traced_slices_summary.csv", index=False)
+    end = cfg.table_suffix                                    # up to 1.4.0 a second session replaced the tables of the first
+    tr.assign(tag=cfg.session_tag).to_csv(out_dir / f"traced_slices{end}.csv", index=False)
+    sm.assign(**cfg.session_columns).to_csv(out_dir / f"traced_slices_summary{end}.csv", index=False)
 
     # detector scored against the direct evidence, and the round-number check
     tp, unc_t, fn = conf.get(("yes", "yes"), 0), conf.get(("yes", "uncertain"), 0), conf.get(("yes", "no"), 0)
@@ -296,7 +346,7 @@ def run(cfg) -> int:
         return round(float((d.slice_dragonfly % multiple == 0).mean()), 4) if len(d) else np.nan
 
     val = pd.DataFrame([
-        dict(measure="objects with both direct evidence and detector call", value=int(org[org.evidence_type.astype(str).str.startswith("direct")].object.nunique())),
+        dict(measure="objects with both direct evidence and detector call", value=int(org[org.evidence_type.astype(str).str.startswith("direct")].guid.nunique())),
         dict(measure="traced (direct) & detector yes", value=tp), dict(measure="traced (direct) & detector uncertain", value=unc_t),
         dict(measure="traced (direct) & detector no", value=fn), dict(measure="not traced (direct) & detector yes", value=fp),
         dict(measure="not traced (direct) & detector uncertain", value=unc_n), dict(measure="not traced (direct) & detector no", value=tn),
@@ -310,8 +360,9 @@ def run(cfg) -> int:
         dict(measure="single-slice multi-ROIs not placed: titles and reasons",
              value="; ".join(f"{t}: {w}" for t, w in not_placed)),
         dict(measure="object_roi_prefixes that match no named ROI", value="; ".join(repr(p) for p in unmatched)),
+        *(dict(measure=k, value=v) for k, v in cfg.session_columns.items()),
     ])
-    val.to_csv(out_dir / "traced_slices_detector_validation.csv", index=False)
+    val.to_csv(out_dir / f"traced_slices_detector_validation{end}.csv", index=False)
 
     print(f"objects covered: {len(sm)} | by evidence: {sm.evidence.value_counts().to_dict()}")
     for ev, g in sm.groupby("evidence"):
@@ -319,10 +370,10 @@ def run(cfg) -> int:
               f"uncertain {int(g.uncertain.sum())}, fraction traced {g.traced_yes.sum() / g.labelled_slices.sum():.4f}, "
               f"median of per-object median spacing {g.median_spacing.median()}")
     print(val.to_string(index=False))
-    print(f"wrote traced_slices.csv ({len(tr)} rows), traced_slices_summary.csv, traced_slices_detector_validation.csv in {out_dir}")
+    print(f"wrote traced_slices{end}.csv ({len(tr)} rows), traced_slices_summary{end}.csv, traced_slices_detector_validation{end}.csv in {out_dir}")
     if unmatched:
         print(f"FAILED: {len(unmatched)} entr{'y' if len(unmatched) == 1 else 'ies'} of traced.object_roi_prefixes "
               f"match no named ROI of {session_name}: {', '.join(repr(p) for p in unmatched)} (no per-object rows "
               "for them; check the prefix against the ROI titles in session_read)")
         return 1
-    return 0
+    return 1 if any(not caifz.is_undo_buffer(o) for o in bad) else 0

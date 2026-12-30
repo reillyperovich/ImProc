@@ -15,7 +15,9 @@ Purpose
       16-bit region keeps its values and bit depth: no display stretch), optional integer block-mean
       reduction so that the longer side is <= max_px (means rounded half up), and the scale bar drawn
       bottom right (bar and label at the dtype's maximum on a box at 0) with a built-in 5 x 7 bitmap
-      font (no font files, identical on every machine). Only a region of another dtype (float, for
+      font (no font files, identical on every machine). Where the microscope drew its own scale into the image
+      there (databar.tick_bar) and the box would lie on it, the same box goes to the top right (since 1.4.1);
+      facts["place"] says where it is. Only a region of another dtype (float, for
       example), which has no stored grey scale a PNG can hold, is mapped linearly to 8 bits between
       two recorded grey values (lo, hi); the facts say which mapping was used.
     The bar length in pixels is round(L / displayed pixel size); the length the drawn bar really
@@ -144,8 +146,12 @@ def to_stored(a: np.ndarray, dtype) -> np.ndarray:
 
 
 def render_valid(region: np.ndarray, lo: float | None, hi: float | None, px_nm: float | None, max_px: int,
-                 fractions=(0.10, 0.25), series=(1, 2, 5)) -> tuple[np.ndarray, dict]:
+                 fractions=(0.10, 0.25), series=(1, 2, 5), legend: tuple[int, int] | None = None) -> tuple[np.ndarray, dict]:
     """Image of the valid region with a scale bar; returns (image, facts).
+
+    legend: (first row, first column) of a legend that the microscope drew into the lower right of the region, in pixels of
+    the region (databar.tick_bar), or None. The box of the scale bar is not drawn over it, unless the image is too low;
+    facts["reason"] says so then.
 
     An 8- or 16-bit region keeps its stored grey levels and bit depth (lo and hi are not used); a region of
     any other dtype is mapped linearly to 8 bits between lo and hi. facts["mapping"] says which.
@@ -161,7 +167,7 @@ def render_valid(region: np.ndarray, lo: float | None, hi: float | None, px_nm: 
     h, w = img.shape
     facts = {"downsample": k, "mapping": mapping, "display_pixel_size_nm": None, "field_width_display_um": None,
              "bar_length_nm": None, "bar_label": "", "bar_px": None, "bar_fraction": None,
-             "bar_drawn_length_nm": None, "bar_rel_error": None, "in_range": None, "drawn": False, "reason": ""}
+             "bar_drawn_length_nm": None, "bar_rel_error": None, "in_range": None, "drawn": False, "place": "", "reason": ""}
     if px_nm is None or px_nm <= 0:
         facts["reason"] = "no pixel size in the vendor metadata: no scale bar drawn"
         return img, facts
@@ -169,7 +175,8 @@ def render_valid(region: np.ndarray, lo: float | None, hi: float | None, px_nm: 
     width_nm = w * dpx
     L, in_range = choose_bar(width_nm, fractions, series)
     bar_px = int(round(L / dpx))
-    facts.update(display_pixel_size_nm=dpx, field_width_display_um=width_nm / 1000.0, bar_length_nm=L,
+    # the field of the picture is the field of its source columns: the last reduced column may stand for fewer than k
+    facts.update(display_pixel_size_nm=dpx, field_width_display_um=region.shape[1] * px_nm / 1000.0, bar_length_nm=L,
                  bar_label=bar_label(L), bar_px=bar_px, bar_fraction=L / width_nm,
                  bar_drawn_length_nm=bar_px * dpx, bar_rel_error=(bar_px * dpx - L) / L, in_range=in_range)
     s = max(1, int(round(min(h, w) / 400)))
@@ -182,6 +189,10 @@ def render_valid(region: np.ndarray, lo: float | None, hi: float | None, px_nm: 
         facts["reason"] = "scale bar does not fit in the image: not drawn"
         return img, facts
     y0, x0 = h - margin - box_h, w - margin - box_w
+    facts["place"] = "bottom right"
+    if legend is not None and y0 + box_h > legend[0] // k and x0 + box_w > legend[1] // k and margin + box_h <= legend[0] // k:
+        y0, facts["place"] = margin, "top right"
+    on_legend = legend is not None and y0 + box_h > legend[0] // k and x0 + box_w > legend[1] // k
     img[y0:y0 + box_h, x0:x0 + box_w] = 0
     ty, tx = y0 + pad, x0 + box_w - pad - label.shape[1]
     img[ty:ty + label.shape[0], tx:tx + label.shape[1]][label] = white
@@ -190,4 +201,14 @@ def render_valid(region: np.ndarray, lo: float | None, hi: float | None, px_nm: 
     facts["drawn"] = True
     if not in_range:
         facts["reason"] = "no series value inside scale_bar_fraction; the largest value below the maximum is used"
+    if facts["place"] == "top right":
+        facts["reason"] += (("; " if facts["reason"] else "")
+                            + "drawn at the top right: the scale of the microscope is part of the image at the bottom right")
+    if on_legend:
+        facts["reason"] += (("; " if facts["reason"] else "")
+                            + "drawn over the scale of the microscope: the image is too low for the bar at the top right")
+    if abs(facts["bar_rel_error"]) > 0.01:
+        facts["reason"] += (("; " if facts["reason"] else "")
+                            + f"the bar is {bar_px} whole pixels: {abs(facts['bar_rel_error']) * 100:.1f} % "
+                            f"{'longer' if facts['bar_rel_error'] > 0 else 'shorter'} than its label says")
     return img, facts

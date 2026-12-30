@@ -166,6 +166,22 @@ class NoGroup(Base):
         self.assertEqual(g["range_source"], rd.RANGE_OWN)
         self.assertEqual((g["own_lo"], g["own_hi"]), (g["lo"], g["hi"]))
 
+    def test_a_merge_of_a_colour_and_transmitted_light(self):
+        """[green, TL]: the grey image with the green channel on it. Up to 1.4.0 it was never made, with the reason 'no channel for TL'."""
+        rows = self.series(control=dict(channels=CHANNELS[:2]))               # the control has no transmitted light
+        merges = {"green_red": {"colours": ["green", "TL"]}, "merge_all": {"colours": ["*", "TL"]}}
+        pngs, skipped = self.render(rows[S], render_cfg(merges=merges, single_channels=False))
+        self.assertEqual(skipped, [])
+        used = {r["variant"]: r["name"] for r in pngs if r["name"] != "GFP"}
+        self.assertEqual({r["variant"] for r in pngs}, {"green_red", "merge_all"})
+        self.assertEqual(sorted(r["name"] for r in pngs if r["variant"] == "green_red"), ["DIC", "GFP"], used)
+        two, all_ = (png(next(r["png"] for r in pngs if r["variant"] == v))[0] for v in ("green_red", "merge_all"))
+        np.testing.assert_array_equal(two[..., 1:], all_[..., 1:])            # the red channel is the only difference
+        self.assertTrue((two[12:28, 22:38, 0] < all_[12:28, 22:38, 0]).any())
+        pngs, skipped = self.render(rows[C], render_cfg(merges=merges, single_channels=False))
+        self.assertEqual([(x["variant"], x["reason"]) for x in skipped], [("green_red", "no channel for TL"),
+                                                                          ("merge_all", "no transmitted-light channel (would equal merge_noTL)")])
+
     def test_a_group_that_does_not_name_the_series_changes_nothing(self):
         rows = self.series()
         other = write_series(self.out, "other", 4000.0, seed=3)
@@ -179,6 +195,21 @@ class NoGroup(Base):
         b, _ = self.render(rows[C], render_cfg(display_groups={}))
         second = {os.path.basename(r["png"]): file_bytes(r["png"]) for r in b}
         self.assertEqual(first, second)
+
+
+class SeveralColourChannels(Base):
+    def test_each_colour_channel_has_its_png(self):
+        # up to 1.4.0 only the first was drawn, and the others were in no table
+        row = write_series(self.out, "two", 4000.0, channels=[dict(index=0, name="RGB", role="RGB", colour=None)])
+        path = os.path.join(self.out, FOLDER, "meta", "two.proj.npz")
+        d = dict(np.load(path))
+        d["t0"] = np.random.default_rng(1).integers(0, 256, (2, 48, 64, 3)).astype(np.float32)
+        np.savez(path, **d)
+        pngs, skipped = self.render(row, render_cfg())
+        self.assertEqual(skipped, [])
+        self.assertEqual([(r["variant"], r["channel"]) for r in pngs], [("rgb", 0), ("rgb_c1", 1)])
+        for c, r in enumerate(pngs):
+            np.testing.assert_array_equal(png(r["png"])[0], d["t0"][c])
 
 
 class GroupWithReference(Base):
@@ -334,7 +365,7 @@ class CommandLine(Base):
         cfg["render"].update(display_groups=groups, label_display_range=label)
         os.makedirs(cfg["work_dir"], exist_ok=True)
         import pandas as pd
-        pd.DataFrame(list(rows.values())).to_csv(os.path.join(cfg["work_dir"], "catalog_series.csv"), index=False)
+        pd.DataFrame([dict(row, catalog_version="1.4.1") for row in rows.values()]).to_csv(os.path.join(cfg["work_dir"], "catalog_series.csv"), index=False)
         p = os.path.join(run, "pipeline.yaml")
         with open(p, "w", encoding="utf8") as fh:
             yaml.safe_dump(cfg, fh)
@@ -374,6 +405,71 @@ class CommandLine(Base):
         code, skipped, _ = self.run_render(self.series(), {"g": {"members": [S, C, gone], "reference": S}})
         self.assertEqual(code, 1)
         self.assertIn(gone, [r["base"] for r in skipped if r["variant"] == rd.GROUP_SKIP_VARIANT])
+
+    def log_of(self, cfg):
+        with open(os.path.join(cfg["work_dir"], "run.log"), encoding="utf8") as fh:
+            return fh.read()
+
+    def test_members_left_on_another_range_are_named_exit_code_1(self):
+        # only the sample is rendered again after the change; up to 1.4.0 the control stayed on the earlier range, without a word
+        ref = {"g": {"members": [S, C], "reference": S}}
+        fixed = {"g": {"members": [S, C], "reference": S, "fixed": {"GFP": [100, 4000]}}}
+        for before, after in ((fixed, {"g": dict(fixed["g"], fixed={"GFP": [100, 2000]})}), ({}, ref), (ref, fixed)):
+            with self.subTest(before=before, after=after):
+                shutil.rmtree(self.out, ignore_errors=True)
+                shutil.rmtree(os.path.join(self.tmp, "run"), ignore_errors=True)
+                rows = self.series()
+                self.assertEqual(self.run_render(rows, before)[0], 0)
+                code, _, cfg = self.run_render(rows, after, extra=("--match-base", "sample"))
+                self.assertEqual(code, 1)
+                hit = [x for x in self.log_of(cfg).splitlines() if "WARNING render: display group g" in x]
+                self.assertEqual(len(hit), 1)
+                self.assertIn(f"{C}: GFP (FL)", hit[0])
+                self.assertEqual(self.run_render(rows, after)[0], 0)               # every member again: one range
+                self.assertEqual(self.run_render(rows, after, extra=("--match-base", "sample"))[0], 0)     # nothing changed
+                self.assertEqual(self.log_of(cfg).count("WARNING render"), 1)
+
+    def test_a_member_whose_earlier_pngs_are_gone_is_not_named(self):
+        rows = self.series()
+        self.assertEqual(self.run_render(rows, {})[0], 0)
+        for f in os.listdir(os.path.join(self.out, FOLDER, "png")):
+            if f.startswith("control__"):
+                os.remove(os.path.join(self.out, FOLDER, "png", f))
+        code, _, cfg = self.run_render(rows, {"g": {"members": [S, C], "reference": S}}, extra=("--match-base", "sample"))
+        self.assertEqual(code, 0)
+        self.assertNotIn("WARNING render", self.log_of(cfg))
+
+    def test_a_series_that_fails_after_some_pngs_leaves_none_and_is_listed(self):
+        # up to 1.4.0 the PNGs made before the error stayed in png/ without a row in display_ranges.csv, and png_skipped.csv was empty
+        whole, calls = rd.save_png, []
+
+        def full_disk(path, arr, text):
+            calls.append("sample__" in path)
+            if calls[-1] and sum(calls) == 3:
+                raise OSError(28, "No space left on device")
+            whole(path, arr, text)
+
+        def table(name):
+            with open(os.path.join(self.out, "_pipeline", name), newline="", encoding="utf8") as fh:
+                return list(csv.DictReader(fh))
+        for earlier in (False, True):                    # without PNGs of an earlier run, and with them
+            with self.subTest(earlier=earlier):
+                shutil.rmtree(self.out, ignore_errors=True)
+                rows = self.series()
+                if earlier:
+                    self.assertEqual(self.run_render(rows, {})[0], 0)
+                del calls[:]
+                with mock.patch.object(rd, "save_png", side_effect=full_disk):
+                    code, skipped, cfg = self.run_render(rows, {})
+                self.assertEqual(code, 1)
+                self.assertEqual([(r["out_folder"], r["base"]) for r in skipped if r["variant"] == "all"], [(FOLDER, "sample")])
+                self.assertIn("No space left", [r["reason"] for r in skipped if r["variant"] == "all"][0])
+                there = {f for f in os.listdir(os.path.join(self.out, FOLDER, "png")) if f.endswith(".png")}
+                self.assertTrue(there and all(f.startswith("control__") for f in there), there)
+                for name in ("display_ranges.csv", "scale_bars.csv"):
+                    self.assertEqual({os.path.basename(r["png"]) for r in table(name)}, there, name)
+                aside = os.listdir(os.path.join(self.out, FOLDER, "png", "_superseded"))
+                self.assertGreaterEqual(sum("__sample__" in f for f in aside), 2)
 
     def test_the_identical_bytes_switch_of_the_main_command_line(self):
         # the switch --identical-bytes, through `python -m lmproc`: by default every PNG carries the run keys of its
@@ -448,6 +544,22 @@ class ConfigurationCheck(unittest.TestCase):
             self.assertIn(want, text)
         self.assertEqual(rd.check_display_groups({}), [])
         self.assertEqual(rd.check_display_groups(None), [])
+
+    def test_percentiles_in_the_wrong_order_are_refused(self):
+        # up to 1.4.0 they were taken: a range one grey value wide, so every PNG was black or had two levels
+        from test_cli_strict import filled
+        with tempfile.TemporaryDirectory() as tmp:
+            for key in ("fl_percentiles", "tl_percentiles"):
+                for value, right in (([1.0, 99.99], True), ([0, 100], True), ([99.99, 1.0], False), ([50, 50], False), ([-1, 99], False),
+                                     ([1, 101], False), ([99], False), (99, False), (["1", "99"], False), ([True, 99], False), (None, False)):
+                    cfg = filled(tmp)
+                    cfg["render"][key] = value
+                    with self.subTest(key=key, value=value):
+                        if right:
+                            cli.check_config(cfg, REPO)
+                        else:
+                            with self.assertRaisesRegex(cli.ConfigError, f"render.{key}"):
+                                cli.check_config(cfg, REPO)
 
     def test_group_names_are_not_unknown_keys(self):
         cfg = template_cfg()

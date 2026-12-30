@@ -57,8 +57,9 @@ For every series with action == 'convert' in catalog_series.csv:
     f. (since after 1.1.0) the check of the pixel size against the vendor
        metadata: the Bio-Formats value of X and Y against the value the
        catalogue read from the vendor metadata (.lif: the LAS X dimension description,
-       length / (N - 1); .vsi: the cellSens Calibration entry), within a
-       relative tolerance per format (1e-9 for .lif and .vsi, measured;
+       length / (N - 1); .vsi: the cellSens Calibration entry; with Z too, .ims:
+       the length of the image / the number of pixels, .czi: the Scaling entry),
+       within a relative tolerance per format (1e-9, for .ims 1e-6;
        lmproc.verify.pixel_size_tolerance). On a mismatch the key
        convert.on_pixel_size_mismatch decides: refuse (default; not
        verified), ome (Bio-Formats value kept) or vendor (vendor value
@@ -97,7 +98,9 @@ listed in <work_dir>/source_hashes.csv.
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import hashlib
+import itertools
 import json
 import math
 import ntpath
@@ -105,11 +108,13 @@ import os
 import re
 import threading
 import time
+from contextlib import nullcontext
 
 import numpy as np
 
 from .bf import Source, bf_version, start_jvm, stop_if_jvm_gone
 from .naming import lp
+from .pixel_size_corrections import OTHER_PIXELS
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 from improc.provenance import conversion_id, conversion_uuid, savez, source_names   # identical bytes between runs
 from improc.provenance import file_sha256_now, file_sha256_remembered, note_moved, note_absent, note_kept, written_whole   # one hash for both
@@ -165,6 +170,16 @@ def failed_path(out_tif: str) -> str:
 def path_key(path: str) -> str:
     """One spelling of a path, to ask whether two paths name the same file."""
     return os.path.normcase(os.path.abspath(path))
+
+
+def file_key(path: str):
+    """The file or folder itself (disk and number), so that two spellings of one place are one: a link, a mapped drive, capitals on a disk that does not
+    tell them apart. None when it is not there, or when its disk gives no number."""
+    try:
+        its = os.stat(lp(path))
+    except OSError:
+        return None
+    return (its.st_dev, its.st_ino) if its.st_ino else None
 
 
 CATALOGUE_OUTPUTS = "_catalogue_outputs"         # key of the configuration in the convert step: see failed_path_1_3_0
@@ -342,18 +357,22 @@ def enrich_metadata(meta, row, chans: list, enrich: dict, provenance: dict, corr
 # projections (for PNG rendering)
 # ---------------------------------------------------------------------------
 class Projector:
-    """Per-channel running max over Z (t=0) and over Z,T, optionally binned."""
+    """Per-channel running max over Z (t=0) and over Z,T, optionally binned.
+
+    Both start as "no value yet" (NaN, which np.fmax passes over), not as 0: from 0 every negative grey value came out as 0
+    (known issue 137), and with np.maximum one NaN in one plane replaced the values of all others. A pixel that has no
+    number in any plane stays NaN; render draws it black and says how many there are."""
 
     def __init__(self, info: dict, max_px: int):
         self.f = max(1, math.ceil(max(info["size_x"], info["size_y"]) / max_px))
+        self.f = max(1, min(self.f, info["size_x"], info["size_y"]))      # a line scan of few rows keeps at least one
         self.ny, self.nx = info["size_y"] // self.f, info["size_x"] // self.f
         self.spp = info["rgb_channel_count"]
         self.nc = info["size_c"] // self.spp if self.spp > 1 else info["size_c"]
         self.nt = info["size_t"]
         shape = (self.nc, self.ny, self.nx) + ((self.spp,) if self.spp > 1 else ())
-        self.t0 = np.zeros(shape, np.float32)
-        self.tmax = np.zeros(shape, np.float32) if self.nt > 1 else None
-        self._first = np.ones(self.nc, bool)
+        self.t0 = np.full(shape, np.nan, np.float32)
+        self.tmax = np.full(shape, np.nan, np.float32) if self.nt > 1 else None
 
     def add_band(self, band: np.ndarray, y0: int, c: int, t: int):
         f = self.f
@@ -371,9 +390,9 @@ class Projector:
         y1 = min(y0 + a.shape[0], self.ny)
         a = a[: y1 - y0]
         if t == 0:
-            np.maximum(self.t0[c, y0:y1], a, out=self.t0[c, y0:y1])
+            np.fmax(self.t0[c, y0:y1], a, out=self.t0[c, y0:y1])
         if self.tmax is not None:
-            np.maximum(self.tmax[c, y0:y1], a, out=self.tmax[c, y0:y1])
+            np.fmax(self.tmax[c, y0:y1], a, out=self.tmax[c, y0:y1])
 
     def save(self, path: str, meta: dict):
         d = {"t0": self.t0, "bin": np.int32(self.f)}
@@ -417,10 +436,13 @@ class BackgroundSave:
 # imported under their old names, so that `from lmproc.convert import verify_with_tifffile` and the like keep
 # working and convert_series() calls them through this module.
 # ---------------------------------------------------------------------------
-from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  # noqa: E402,F401
+from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um, relative_difference,  # noqa: E402,F401
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
-                     lif_series_occurrence, second_decoder_check, verify_with_bioformats, verify_with_tifffile)
-from .verify import REPLACED_ON_MISMATCH, check_pixel_size  # noqa: E402
+                     lif_not_compared_and_in_doubt, lif_series_occurrence, nd2_not_compared_and_in_doubt, never_recorded, only_zeros, planes_of_zeros,
+                     second_decoder_check,
+                     values_not_compared_and_in_doubt, verify_with_bioformats, verify_with_tifffile)
+from .verify import (NO_UNIT, ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
+                     SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
 
 
 def final_names(meta) -> list:
@@ -493,6 +515,8 @@ STATUS_FAILED_JAVA_HEAP = "FAILED_JAVA_HEAP"
 STATUS_REFUSED_SOURCE = "REFUSED_INCOMPLETE_SOURCE"
 # ... because its source file can be incomplete, and convert.on_suspect_source is "refuse"
 STATUS_REFUSED_SUSPECT = "REFUSED_SUSPECT_SOURCE"
+# ... because Bio-Formats gives only a part of this photo of a slide (lmproc/czi_photos.py); the scans of the file are converted
+STATUS_REFUSED_PHOTO = "REFUSED_CUT_PHOTO"
 # ... yet: a re-run did not accept its output and the conversion that replaces it has not passed
 # (write_not_accepted_record), or its conversion ended with an error (record_error)
 STATUS_FAILED_NOT_CONVERTED = "FAILED_NOT_CONVERTED"
@@ -541,6 +565,12 @@ def record_error(row: dict, error: str, versions: dict, step: str | None = None)
       file could not be opened, or the worker process stopped) and the file of that failure was moved aside: the record
       is what tells whose file it is (failed_path_1_3_0)."""
     status, rec = recorded_conversion(row)
+    try:                                                      # an .ims of which Bio-Formats gives another number of pixels can fail while it is read
+        found = ((json.loads(row.get("enrich") or "{}") or {}).get("vendor_pixel_size") or {}).get("source") or ""
+    except (TypeError, ValueError, AttributeError):
+        found = ""
+    if OTHER_PIXELS in found and OTHER_PIXELS not in error:
+        error = f"{found[found.index(OTHER_PIXELS):].split(';')[0]}; {error}"
     reason = f"the conversion ended with an error{f' ({step})' if step else ''}: {error}"
     if status == STATUS_FAILED_NOT_CONVERTED:
         first = rec.get("not_accepted") or (rec.get("reason") if "error" not in rec else None)
@@ -620,11 +650,15 @@ def is_of_another_series(row: dict) -> bool:
 # What the steps after `convert` say of a series whose record cannot be used (recorded_conversion); no record holds them.
 STATUS_RECORD_OF_ANOTHER = "RECORD_OF_ANOTHER_SOURCE"
 STATUS_RECORD_UNREADABLE = "UNREADABLE"
+STATUS_WRONG_PIXEL_SIZE = "WRONG_PIXEL_SIZE"      # converted by an earlier version with another pixel size than the file states
 
 
 def names_another_series(row: dict, record: dict) -> bool:
     """Whether a conversion record names another source file or another series than this catalogue row. A record that
-    names no source, or a row without a path, is no evidence for that."""
+    names no source, or a row without a path, is no evidence for that. The source of a row can also have been replaced by another file of
+    the same name: the column that lmproc.source_change.replaced_sources fills says so."""
+    if row.get("source_replaced") and isinstance(row["source_replaced"], str):
+        return True
     if record.get("source") is None or not (row.get("path") or row.get("rel")):
         return False
     return not _same_source(record["source"], row) or (record.get("source_series") is not None
@@ -639,6 +673,9 @@ def recorded_conversion(row: dict) -> tuple:
                                     gave the name to this one, and `convert` has not run since. What lies in tif/, meta/
                                     and png/ under the name shows the other image, so none of it may be used for this
                                     series, whatever its status is (KNOWN_ISSUES 58);
+    (STATUS_WRONG_PIXEL_SIZE, {})   the record says "ok", and the file states another pixel size (pixel_size_wrong): an earlier version
+                                    did not compare it; or `convert` wrote this status into the record, because it could not make the image
+                                    again (record_wrong_pixel_size). No picture with a wrong scale bar is made or kept as right (KNOWN_ISSUES 128);
     (STATUS_RECORD_UNREADABLE, {})  the record cannot be read."""
     path = lp(record_path(row))
     if not os.path.exists(path):
@@ -648,6 +685,8 @@ def recorded_conversion(row: dict) -> tuple:
             rec = json.load(fh)
         if names_another_series(row, rec):
             return STATUS_RECORD_OF_ANOTHER, {}
+        if rec.get("status") == STATUS_WRONG_PIXEL_SIZE or (rec.get("status") == "ok" and pixel_size_wrong(row, rec)):
+            return STATUS_WRONG_PIXEL_SIZE, {}
         return rec.get("status"), rec
     except (OSError, ValueError, TypeError, AttributeError):
         return STATUS_RECORD_UNREADABLE, {}
@@ -711,6 +750,83 @@ def projection_unproven(row: dict, record: dict) -> bool:
     """Whether the projection of a series is there and its conversion record holds no SHA-256 to compare it with."""
     return not projection_sha256(record) and os.path.exists(
         lp(series_records(os.path.dirname(record_path(row)), row["out_base"])[2]))
+
+
+PROJECTION_VALUES = "maximum of the planes"        # "projection": {"values": ...} of a record since 1.4.1
+SIGNED_PIXEL_TYPES = ("int8", "int16", "int32", "float", "double")
+
+
+def projection_cut_at_zero(record: dict, projection) -> str:
+    """Why the projection of an earlier version can show negative values as 0, or "" when it does not (known issue 137).
+
+    Up to 1.4.0 it was the maximum of 0 and the planes. That is the same for unsigned images. For signed and floating ones a
+    pixel above 0 is right too, so only a projection that holds a 0, or a NaN, is doubted. The OME-TIFF is right in any case.
+    projection: the path of proj.npz, or the open one."""
+    made = record.get("projection")
+    if (isinstance(made, dict) and made.get("values")) or (
+            (record.get("series_info") or {}).get("pixel_type") not in SIGNED_PIXEL_TYPES):
+        return ""
+    try:
+        with (np.load(lp(projection)) if isinstance(projection, str) else nullcontext(projection)) as d:
+            if all((d[k] > 0).all() for k in ("t0", "tmax") if k in d.files):
+                return ""
+    except FileNotFoundError:
+        return ""
+    except Exception as e:                        # damaged: whatever its reader raises
+        return f"{RESUME_CUT_AT_ZERO} (it cannot be read: {type(e).__name__})"
+    return RESUME_CUT_AT_ZERO
+
+
+def projection_of_an_earlier_version(record: dict, projection) -> str:
+    """Why the projection that an earlier version made of a series can be wrong, or "": see projection_cut_at_zero, and an image with several
+    colour channels, of which 1.4.0 and earlier laid all on the first (known issue 171)."""
+    made, info = record.get("projection"), record.get("series_info") or {}
+    samples = int(info.get("rgb_channel_count") or 1)
+    if samples > 1 and int(info.get("size_c") or 0) > samples and not (isinstance(made, dict) and made.get("values")):
+        return RESUME_COLOUR_CHANNELS
+    return projection_cut_at_zero(record, projection)
+
+
+def names_of_another_lif_image(record: dict, row: dict) -> bool:
+    """True when a .lif holds several images of this name of which liffile finds fewer (lif_entry -1, lmproc.catalog.probe_file), and
+    the record has other channel names than the catalogue has now: they were those of the image that liffile keeps."""
+    try:
+        if float(row.get("lif_entry")) != -1:
+            return False
+    except (TypeError, ValueError):               # no .lif, or a catalogue without this column
+        return False
+    now = row.get("channels") or "[]"
+    now = json.loads(now) if isinstance(now, str) else now
+    return [c.get("name") or "" for c in record.get("channels") or []] != [c.get("name") or "" for c in now]
+
+
+def lsm_date_was_late(record: dict, row: dict) -> bool:
+    """True when the record of an .lsm has a date of acquisition that is 5 hours after the one of the catalogue (lmproc.plane_times.LSM_LATE), or has
+    one and the catalogue has none, because the number in the .lsm is no date: the OME-TIFF then holds the wrong one."""
+    from .plane_times import LSM_LATE
+    if not str(row.get("path")).lower().endswith(".lsm"):
+        return False
+    was, now = ("" if str(x) in ("None", "nan") else str(x or "").rstrip("Z") for x in ((record.get("series_info") or {}).get("acquisition_date"),
+                                                                                         row.get("acquisition_date")))
+    if not (was and now):
+        return bool(was)
+    try:
+        return abs(dt.datetime.fromisoformat(was) - dt.datetime.fromisoformat(now) - LSM_LATE) <= dt.timedelta(seconds=2)
+    except ValueError:
+        return False
+
+
+def czi_has_no_times(record: dict, row: dict) -> bool:
+    """True when the OME-TIFF of a .czi holds times of its planes that are no times (lmproc.plane_times.no_czi_times), as 1.4.0 or earlier wrote them."""
+    import tifffile
+    from .plane_times import no_czi_times, times_in
+    if not str(row.get("path")).lower().endswith(".czi") or any(k.startswith("Plane.DeltaT") for k in record.get("enriched") or {}):
+        return False
+    try:
+        with tifffile.TiffFile(lp(row["out_tif"])) as tf:
+            return bool(no_czi_times(times_in(tf.ome_metadata or "<OME/>"), str(row["path"]), int(float(row.get("size_t") or 0))))
+    except (OSError, SyntaxError, TypeError, ValueError):                           # the OME-XML is damaged
+        return False
 
 
 def projection_changed(record: dict, sha256: str) -> str:
@@ -829,12 +945,18 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         filled["Pixels.PhysicalSize(removed)"] = src.pixel_size_removed
     if lif_check:
         filled.update(lif_check["changes"])
+    if getattr(src, "czi_pixel_sizes", None):                # a .czi (lmproc/czi_pixel_size.py)
+        filled.update(src.czi_pixel_sizes.changes.get(s, {}))
+    if getattr(src, "pixel_size_corrections", None):         # an .ims or .nd2 (lmproc/pixel_size_corrections.py)
+        filled.update(src.pixel_size_corrections.get(s, {}))
+    filled.update((getattr(src, "times_corrected", None) or {}).get(s, {}))          # an .oif, .oib, .oir, .lsm or .czi (lmproc/plane_times.py)
     # check of the pixel size against the vendor metadata (lmproc/verify.py, check_pixel_size): the Bio-Formats value
     # against the value the catalogue read from the vendor metadata. On a mismatch, convert.on_pixel_size_mismatch
     # decides: refuse (default; the result is not verified), ome (the Bio-Formats value stays) or vendor (the vendor
     # value is written over it, and the scale bar uses it). Every outcome is recorded under "pixel_size_check".
     ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else os.path.splitext(str(row["path"]))[1]
     px_check = check_pixel_size(info, enrich.get("vendor_pixel_size") if isinstance(enrich, dict) else None, ext)
+    px_check["catalog_version"] = None if of_an_earlier_catalogue(row) else str(row["catalog_version"])      # of the second reading
     px_check["policy"] = str((cfg.get("convert") or {}).get("on_pixel_size_mismatch", "refuse"))
     if px_check["outcome"] == "mismatch" and px_check["policy"] == "vendor":
         from ome.units import UNITS
@@ -848,6 +970,12 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
                 enrich[f"physical_size_{ax}_um"] = float(a["vendor_um"])
                 filled[REPLACED_ON_MISMATCH.format(AX=ax.upper())] = (
                     f"{a['bioformats_um']} um -> {a['vendor_um']} um (convert.on_pixel_size_mismatch: vendor)")
+    # a value of Bio-Formats for an axis that is no length in this image, or for which the file states none, is left out (since 1.4.1)
+    if px_check["policy"] != "ome":
+        for ax, a in px_check["axes"].items():
+            if a["outcome"] == "no_length":
+                getattr(meta, f"setPixelsPhysicalSize{ax.upper()}")(None, 0)
+                filled[REMOVED_NO_LENGTH.format(AX=ax.upper())] = f"{a['bioformats_um']} um -> none: {a['reason']}"
 
     spp = info["rgb_channel_count"]
     dtype = np.dtype({"uint8": np.uint8, "int8": np.int8, "uint16": np.uint16, "int16": np.int16,
@@ -880,12 +1008,12 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     def read(*a):
         return np.ascontiguousarray(_read_plane(src, *a))
 
-    def tiles_of_plane(i, h, cc, t):
+    def tiles_of_plane(i, h, c, t):
         for y0 in range(0, H, band):
             hh = min(band, H - y0)
             a = read(s, i, 0, y0, W, hh)
             h.update(a.tobytes())
-            proj.add_band(a, y0, cc, t)
+            proj.add_band(a, y0, c, t)
             for ty0 in range(0, hh, tile):
                 for x0 in range(0, W, tile):
                     tl = a[ty0: ty0 + tile, x0: x0 + tile]
@@ -898,19 +1026,18 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     set_step(STEP_WRITE)
     with tifffile.TiffWriter(tmp, bigtiff=bool(big), ome=False, byteorder="<") as tw:
         for i in range(nplanes):
-            z, c, t = zct[i]
-            cc = c // spp if spp > 1 else c
+            z, c, t = zct[i]                          # c counts the channels of a colour camera, not their samples
             h = hashlib.sha256()
             shape = (H, W, spp) if spp > 1 else (H, W)
             kw = dict(photometric=photometric, planarconfig="contig" if spp > 1 else None,
                       compression="zlib", compressionargs={"level": level}, metadata=None, software="lmproc",
                       description=xml if i == 0 else None, maxworkers=int(tcfg.get("threads", 8)))
             if tiled:
-                tw.write(tiles_of_plane(i, h, cc, t), shape=shape, dtype=dtype, tile=(tile, tile), **kw)
+                tw.write(tiles_of_plane(i, h, c, t), shape=shape, dtype=dtype, tile=(tile, tile), **kw)
             else:
                 a = read(s, i)
                 h.update(a.tobytes())
-                proj.add_band(a, 0, cc, t)
+                proj.add_band(a, 0, c, t)
                 tw.write(a, rowsperstrip=max(1, min(H, 256)), **kw)
             plane_hashes.append(h.hexdigest())
     t_write = time.time() - t_start
@@ -951,10 +1078,13 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else None
         occurrence, n_named = 0, None
         second_on = bool((cfg.get("second_decoder") or {}).get("enabled", True))
-        if second_on and (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".lif" and uid is None:
+        if second_on and (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".lif":
             # without a UniqueID, the image is found by the series name and its occurrence among every series of the
-            # file, as the catalogue pairs them; a tile scan takes one occurrence per tile (lif_image_for_series)
+            # file, as the catalogue pairs them; a tile scan takes one occurrence per tile (lif_image_for_series). Their number
+            # shows with a UniqueID too whether liffile has every image of that name
             occurrence, n_named = lif_series_occurrence(src, s)
+        elif second_on and (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".nd2":
+            n_named = int(getattr(src, "series_count", 0) or 0) or None         # one series for each position of the file
         second = second_decoder_check(row["path"], ext, info, zct, plane_hashes, uid, occurrence,
                                       enabled=second_on, n_series=n_named,
                                       imaris_cache=getattr(src, "imaris_cache", None),
@@ -987,7 +1117,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
                 raise
             held = held or e                # the others are moved all the same: no earlier output stays "ok"
     if held is not None:
-        raise RuntimeError(f"{failure_reason(ver)}; then {held!r}") from held
+        raise RuntimeError(f"{failure_reason(ver, of_an_earlier_catalogue(row))}; then {held!r}") from held
     # The record of the earlier conversion is moved aside BEFORE the new file takes its name: from here until the
     # new record is written the series has no record, so a run that stops in between leaves a file that a re-run
     # converts again ("no conversion record"), never a new file described by the old record.
@@ -1003,7 +1133,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     output_sha256 = file_sha256_remembered(final)
     report = {
         "status": "ok" if ver["passed"] else "FAILED_VERIFICATION",
-        **({} if ver["passed"] else {"reason": failure_reason(ver)}),
+        **({} if ver["passed"] else {"reason": failure_reason(ver, of_an_earlier_catalogue(row))}),
         "conversion_id": conv_id, "converted_utc": converted_utc,
         # size and SHA-256 of the file as it was left; a later run takes the series as done only while the file
         # still has both (already_done)
@@ -1012,7 +1142,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         "source_check": source_check or {"outcome": "not checked", "reason": "no check was made"},
         "series_info": info, "channels": chans, "enriched": filled,
         # per axis: the pixel size in the OME-XML (micrometres) and its source: "bioformats" (the value of the
-        # source as Bio-Formats gives it), "vendor" (a vendor value that filled an empty field) or "none"
+        # source as Bio-Formats gives it), "bioformats_corrected" (put right when the file was opened), "vendor" (a vendor
+        # value that filled an empty field), "vendor_on_mismatch" or "none"
         "physical_size_written": written_px,
         "channel_name_inheritance": name_rec,
         # a .lif: whether its setting shows the dye and the laser line of each channel (lmproc/lif_channels.py); the
@@ -1025,7 +1156,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         "plane_order": "Bio-Formats plane index (DimensionOrder %s)" % info["dimension_order"],
         "plane_zct": zct, "plane_sha256": plane_hashes,
         "verification": ver,
-        "projection": {"file": proj_path, "bin_factor": proj.f, "sha256": file_sha256_remembered(proj_path)},
+        "projection": {"file": proj_path, "bin_factor": proj.f, "sha256": file_sha256_remembered(proj_path),
+                       "values": PROJECTION_VALUES},
         "seconds": {"read_write": round(t_write, 1), "total": round(time.time() - t_start, 1)},
         "versions": versions,
     }
@@ -1034,13 +1166,15 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     return report
 
 
-def failure_reason(ver: dict) -> str:
+def failure_reason(ver: dict, earlier_catalogue: bool = False) -> str:
     """Why a converted file was not accepted, in words, from the checks of its record ("verification")."""
     why = []
     size = ver.get("pixel_size_check") or {}
     if size.get("refused"):
         why += [f"pixel size {ax.upper()}: Bio-Formats {a['bioformats_um']:.6g} um, vendor metadata {a['vendor_um']:.6g} um "
                 f"({size.get('vendor_source')})" for ax, a in size["axes"].items() if a["outcome"] == "mismatch"]
+        if earlier_catalogue:
+            why.append("ImProc 1.4.0 or an earlier version wrote the catalogue, which can hold another size: run --steps catalog,convert")
     second = ver.get("second_decoder") or {}
     if second.get("passed") is False:
         why.append(f"second decoder: {second.get('reason') or second.get('status')}")
@@ -1177,14 +1311,14 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
         if not _same_source(r.get("source"), row) or r.get("source_series") != int(row["series"]):
             # an "ok" record under this output name is the conversion of another series: the output is not the
             # image of this one, and the command line moves it aside before it converts (RESUME_OTHER_SERIES)
-            if r.get("status") == "ok":
+            if r.get("status") in ("ok", STATUS_WRONG_PIXEL_SIZE):
                 return False, (f"{RESUME_OTHER_SERIES}: it is the conversion of series {r.get('source_series')} of "
                                f"{r.get('source')}")
             return False, f"the record has status {r.get('status')!r} and belongs to a different source or series"
         if row.get("file_class") == "cs_projection" and "channel_name_inheritance" not in r:
             # converted before the CSMIP channel-name rule (lmproc/csmip.py)
             return False, "converted before the channel-name rule of cellSens projections"
-        if r.get("status") != "ok":
+        if r.get("status") not in ("ok", STATUS_WRONG_PIXEL_SIZE):         # the second: the caller asks pixel_size_wrong
             return False, f"the record has status {r.get('status')!r}"
         size = os.path.getsize(row["out_tif"])
         if size != r.get("output_bytes"):
@@ -1221,6 +1355,18 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
         why = projection_changed(r, file_sha256_now(proj)) if os.path.exists(lp(proj)) else ""
         if why:
             return False, f"{RESUME_PROJECTION}: {why}"
+        why = projection_of_an_earlier_version(r, proj)
+        if why:
+            return False, why
+        why = lif_not_compared_and_in_doubt(r) or nd2_not_compared_and_in_doubt(r) or values_not_compared_and_in_doubt(r)
+        if why:
+            return False, f"{RESUME_IN_DOUBT}: {why}"
+        if names_of_another_lif_image(r, row):
+            return False, RESUME_OTHER_NAMES
+        if lsm_date_was_late(r, row):
+            return False, RESUME_LATE_DATE
+        if czi_has_no_times(r, row):
+            return False, RESUME_NO_TIMES
         return True, "verified output unchanged (size and SHA-256 as recorded)"
     except Exception as e:
         return False, f"the record or the output could not be read ({e!r})"
@@ -1229,6 +1375,26 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
 def series_records(meta_dir: str, base: str) -> list:
     """The three files in meta/ that `convert` writes for a series, the record first."""
     return [os.path.join(meta_dir, base + end) for end in (".conversion.json", ".original_metadata.json", ".proj.npz")]
+
+
+def recorded_output_sha256(row: dict) -> str:
+    """The SHA-256 of the OME-TIFF in the conversion record of this series, or "": no record, or one that holds none."""
+    try:
+        with open(lp(record_path(row)), encoding="utf8") as fh:
+            return str(json.load(fh).get("output_sha256") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def set_aside_pictures(row: dict, cfg: dict) -> tuple:
+    """Move the PNGs of this series and its analysis files to _superseded/ (nothing is deleted), because its OME-TIFF is another
+    one now. A run of `convert` alone left them beside the new file, with the earlier pixels and scale bar, and nothing said so
+    (KNOWN_ISSUES 150). Returns (number moved, [names that could not be moved])."""
+    from .analysis import set_aside_products, settings
+    from .render import EarlierPngs
+    n, held = EarlierPngs().set_aside(row) if row.get("out_png_dir") else (0, [])
+    m, more = set_aside_products(row, settings(cfg), combined=True)
+    return n + m, held + more
 
 
 def note_kept_outputs(row: dict) -> None:
@@ -1290,8 +1456,469 @@ RESUME_SOURCE_CHANGED = "the source file is not the file that was converted"
 RESUME_OTHER_SERIES = "the record belongs to a different source or series"
 RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
 RESUME_PROJECTION = "the projection (proj.npz) is not the file that was written with the output"
+RESUME_CUT_AT_ZERO = "its projection was made by version 1.4.0 or earlier, which showed negative grey values as 0 (known issue 137)"
+RESUME_COLOUR_CHANNELS = "its projection was made by version 1.4.0 or earlier, which laid all colour channels of an image over one another (known issue 171)"
+RESUME_IN_DOUBT = "version 1.4.0 or earlier did not compare its pixels with the second decoder, and they can be wrong (known issues 159, 160, 176 and 196)"
+RESUME_OTHER_NAMES = ("version 1.4.0 or earlier gave it the channel names of another image that has the same name in the .lif "
+                      "(known issue 166)")
+RESUME_LATE_DATE = ("version 1.4.0 or earlier gave it a time of acquisition that is 5 hours later than the time in the .lsm, or one where the .lsm has none "
+                    "(known issue 164); in a time series the time between two time points, and in a line scan the size in Y, can be wrong, too (known "
+                    "issues 152 and 148)")
+RESUME_NEW_PART = "it was made without a file of its recording that is there now (known issues 162 and 240)"
+RESUME_NO_TIMES = ("version 1.4.0 or earlier gave its planes times (DeltaT) that are more than two days before the start, more than ten years after it, no number, or the "
+                   "same at all time points "
+                   "(known issue 241)")
+RESUME_PIXEL_SIZE = "its pixel size is not the one that the file states"
 # reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
 RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"
+
+
+def written_size_now(row: dict, rec: dict) -> tuple:
+    """(written, check): the pixel size in the OME-TIFF as its record holds it, and verify.check_pixel_size of it against the second
+    reading in the catalogue row (which holds none for some formats, or when an earlier version wrote it)."""
+    try:
+        enrich = row.get("enrich")
+        enrich = json.loads(enrich) if isinstance(enrich, str) and enrich.strip() else enrich if isinstance(enrich, dict) else {}
+        written = rec.get("physical_size_written") or pixel_sizes_written(rec.get("series_info") or {}, enrich)
+        vendor = enrich.get("vendor_pixel_size")
+        sizes = {f"physical_size_{ax}_um": (written.get(ax) or {}).get("um") for ax in "xyz"}
+        return written, check_pixel_size(sizes, vendor, os.path.splitext(str(row["path"]))[1])
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return {}, None
+
+
+def pixel_size_wrong(row: dict, rec: dict | None = None) -> str:
+    """Why the converted image of this series has another pixel size than its source file states, or "". rec: its conversion record, when
+    the caller has read it.
+
+    An earlier version compared the size for fewer formats, or not at all, so an output with the status "ok" can have a wrong one. The
+    size in the record of the conversion is compared with the second reading that `catalog` of this version put into the row, with the
+    tolerance of the format (verify.check_pixel_size). Nothing is said where one of the two is missing, and where that conversion found
+    the difference and the user chose the value of Bio-Formats (convert.on_pixel_size_mismatch: ome). A record that says itself that the size is wrong
+    (record_wrong_pixel_size) keeps saying it until the image is made again."""
+    if rec is None:
+        try:
+            with open(lp(record_path(row)), encoding="utf8") as fh:
+                rec = json.load(fh)
+        except (OSError, ValueError):
+            return ""
+    recorded = (rec.get("verification") or {}).get("pixel_size_check") or {}
+    # "ome" is a choice for this image only where that conversion saw the difference: 1.4.0 wrote the setting into every record, also into
+    # those of formats of which it had compared nothing
+    chosen = recorded.get("policy") == "ome" and any(a.get("outcome") in ("mismatch", "no_length") for a in (recorded.get("axes") or {}).values())
+    told = str(rec.get("status_reason") or RESUME_PIXEL_SIZE) if rec.get("status") == STATUS_WRONG_PIXEL_SIZE else ""
+    check = written_size_now(row, rec)[1] if (told or rec.get("status") == "ok") and not chosen else None
+    if check is None:
+        return told
+    # a size in Z that the file does not state is no reason to make an image of one plane again: nothing is measured with it
+    planes = (rec.get("series_info") or {}).get("size_z") or 0
+    wrong = [f"{ax.upper()} {a['bioformats_um']:.6g} um, " + (f"stated {a['vendor_um']:.6g} um" if a["outcome"] == "mismatch" else a["reason"])
+             for ax, a in check["axes"].items() if a["outcome"] == "mismatch" or a["outcome"] == "no_length" and (ax != "z" or planes > 1)]
+    if version_of_record(rec) < (1, 4, 0):         # it gave a smaller level of an .ims the size of the full image; 1.4.0 and later can have read the length in the file
+        wrong += [f"{ax.upper()} {a['bioformats_um']:.6g} um, by the full image {a['expected_um']:.6g} um" for ax, a in check["axes"].items()
+                  if a.get("expected_um") and relative_difference(a["bioformats_um"], a["expected_um"]) > 0.3]
+    return f"{RESUME_PIXEL_SIZE}: {', '.join(wrong)}" + (f" ({check['vendor_source']})" if check["vendor_source"] else "") if wrong else told
+
+
+def record_wrong_pixel_size(row: dict, why: str) -> None:
+    """Writes STATUS_WRONG_PIXEL_SIZE into the conversion record of an image that cannot be made again, because its source file is not there.
+    A person or a program that reads the record alone must not find "ok" beside a wrong size. The record as it was is moved to _superseded/;
+    nothing else in it changes ("status_before" and "status_reason" are added), and `convert` makes the image again when the source is back."""
+    path = record_path(row)
+    with open(lp(path), encoding="utf8") as fh:
+        rec = json.load(fh)
+    if rec.get("status") == STATUS_WRONG_PIXEL_SIZE:
+        return
+    new = {}
+    for k, v in rec.items():
+        new[k] = STATUS_WRONG_PIXEL_SIZE if k == "status" else v
+        if k == "status":
+            new.update(status_before=v, status_reason=why)
+    move_aside(path)
+    write_json_atomic(path, new, [], indent=1, default=str)
+
+
+def recorded_bar_size_check(row: dict) -> tuple | None:
+    """verify.bar_size_check for this converted series: what its record says of the size in X or, when an earlier version compared nothing,
+    what the second reading in the present catalogue says of the size that was written. None when the series is not "ok"."""
+    status, rec = recorded_conversion(row)
+    if status != "ok":
+        return None
+    written, now = written_size_now(row, rec)
+    check, later = (rec.get("verification") or {}).get("pixel_size_check") or {}, rec.get(COMPARED_LATER) or {}
+    recorded = bar_size_check(check, written)
+    filled = (written.get("x") or {}).get("source") == "vendor"          # Bio-Formats gave none: `now` is the reading that wrote it
+    again = bar_size_check(now, written) if now is not None and not filled else recorded
+    # confirmed both times: the words of this version also say how exactly the file fixes the size (known issue 151)
+    said = again if recorded[0] in (SIZE_NOT_COMPARED, SIZE_CHECK_NOT_RECORDED) or recorded[0] == again[0] == SIZE_CONFIRMED else recorded
+    # the second reading of 1.4.0 could be wrong itself (.ims: UPGRADING, entries 95 and 96): log, tables, pictures and methods text all say so
+    if said[0] == SIZE_CONFIRMED and of_an_earlier_catalogue(row):
+        return SIZE_NOT_COMPARED, f"{READ_BY_AN_EARLIER_VERSION}: run --steps catalog,convert with the source file. It found: {said[1]}"
+    if said is recorded and said[0] in (SIZE_CONFIRMED, SIZE_REPLACED) and later.get("outcome"):          # what this version found when it could read the size
+        return later["outcome"], str(later.get("note"))
+    if said is recorded and (said[0] == SIZE_CONFIRMED or said[0] == SIZE_REPLACED and again[0] == SIZE_NOT_COMPARED) and not check.get("catalog_version"):
+        why = "no second reading in the catalogue" if again is recorded else again[1]
+        return SIZE_NOT_COMPARED, f"{READ_BY_AN_EARLIER_VERSION}. The step catalog of this version could not read it: {why}. It found: {said[1]}"
+    return said
+
+
+READ_BY_AN_EARLIER_VERSION = "only version 1.4.0 or earlier read the size a second time, and that reading can be wrong itself"
+
+
+def of_an_earlier_catalogue(row: dict) -> bool:
+    """Whether 1.4.0 or an earlier version wrote this row of catalog_series.csv: since 1.4.1 it says which version did."""
+    v = row.get("catalog_version")
+    return not (isinstance(v, str) and v.strip())
+
+
+def pixel_size_lines(rows: list) -> tuple:
+    """(lines, number of images with a wrong size): the lines of run.log on the pixel size of the converted series `rows`: how many were confirmed
+    by a second reading of the file, and the names of those whose size is wrong, or rests on one reading alone. Nobody can see either in the
+    picture."""
+    found, wrong, own_line, unread = {}, [], set(), set()
+    for r in rows:
+        got, name = recorded_bar_size_check(r), f"{r['out_folder']}/{r['out_base']}"
+        if of_an_earlier_catalogue(r):
+            unread.add(name)
+        if got:
+            found.setdefault(got[0], []).append((name, got[1]))
+            if str(r.get("path") or "").lower().endswith(".ims") and ims_not_compared(r):
+                own_line.add(name)                 # the line on .ims files says what helps
+        elif pixel_size_wrong(r):
+            axes = re.findall(r"(?:: |, )([XYZ]) [-+.0-9e]+ um", pixel_size_wrong(r))
+            wrong.append(name + (f" ({', '.join(axes)})" if axes else ""))
+
+    def names(of):
+        return ", ".join(of[:20]) + (f", and {len(of) - 20} more" if len(of) > 20 else "")
+
+    n = {k: len(v) for k, v in found.items()}
+    assumed = sum(NO_UNIT in text for _, text in found.get(SIZE_CONFIRMED, []))
+    assumed = f" ({assumed} of them without a unit in the file)" if assumed else ""
+    lines = ["convert: pixel size of the " + f"{sum(n.values())} series ok or already done: confirmed by a second reading of the file "
+             f"{n.get(SIZE_CONFIRMED, 0)}{assumed}, not compared {n.get(SIZE_NOT_COMPARED, 0) + n.get(SIZE_CHECK_NOT_RECORDED, 0)}, no pixel size "
+             f"{n.get(SIZE_NONE, 0)}" + (f", replaced by the stated size {n[SIZE_REPLACED]}" if SIZE_REPLACED in n else "")
+             + (f", another size stated {n[SIZE_MISMATCH]}" if SIZE_MISMATCH in n else "")]
+    if wrong:
+        lines.append(f"WARNING convert: {len(wrong)} image(s) that an earlier version converted have a wrong pixel size, and could not be converted "
+                     f"again because their source file is not there or was refused (status {STATUS_WRONG_PIXEL_SIZE}; in brackets the axes): {names(wrong)}. Where X "
+                     "is wrong, the scale bar is, too. Put the whole source files back and run all steps again")
+    if SIZE_MISMATCH in found:
+        lines.append(f"WARNING convert: {n[SIZE_MISMATCH]} image(s) keep the pixel size of Bio-Formats although the file states another one "
+                     f"(convert.on_pixel_size_mismatch: ome): {names([x for x, _ in found[SIZE_MISMATCH]])}")
+    alone = [x for x in found.get(SIZE_NOT_COMPARED, []) + found.get(SIZE_CHECK_NOT_RECORDED, []) if x[0] not in own_line]
+    if alone:
+        lines.append(f"WARNING convert: the pixel size of {len(alone)} image(s) could not be confirmed by a second reading of the file with this version, "
+                     f"so their scale bars rest on one reading of it, or on what an earlier version compared: {names([x for x, _ in alone])}. Compare a scale bar with the software of the "
+                     "microscope before you use it. The reason is in the column pixel_size_x_note of conversion_log.csv (step report)")
+    if n_unread := sum(x in unread for x, _ in alone):
+        lines.append(f"WARNING convert: for {n_unread} of these {len(alone)} image(s) this version made no second reading, because 1.4.0 or an earlier version wrote the "
+                     "catalogue, and it did not read the second size of every file, or read it otherwise. Their pixel sizes can be wrong. Run --steps catalog,convert, then the other "
+                     "steps, with the source files in the folders of 'sources': an image with a wrong size is then converted again")
+    one = [name for of in found.values() for name, text in of if text.endswith(ONE_UM)]
+    if one:
+        lines.append(f"WARNING convert: {len(one)} image(s) have {ONE_UM}, before you use a scale bar: {names(one)}")
+    bare = [name for of in found.values() for name, text in of if NO_UNIT in text]
+    if bare:
+        lines.append(f"WARNING convert: the file of {len(bare)} image(s) names no unit for its lengths, and micrometres are assumed. Nothing in the "
+                     f"file can confirm it: compare a scale bar with the software of the microscope before you use it: {names(bare)}")
+    rough = [name for of in found.values() for name, text in of if any(float(p) > 1 for p in re.findall(r"([\d.]+) % larger", text))]
+    if rough:
+        lines.append(f"WARNING convert: the file of {len(rough)} image(s) states their pixel size with so few digits that it is not known to 1 %, and a "
+                     f"scale bar can be wrong by as much: {names(rough)}. How much is in the column pixel_size_x_note of conversion_log.csv (step report)")
+    return lines, len(wrong)
+
+
+def black_plane_lines(rows: list) -> list:
+    """The line of run.log that names the images of which some planes hold nothing but zeros (verify.planes_of_zeros), or none. Those with the
+    status "ok" only; the records of earlier versions say it, too."""
+    black = [f"{r['out_folder']}/{r['out_base']}" for r in rows for status, record in [recorded_conversion(r)]
+             if status == "ok" and (planes_of_zeros(record) or never_recorded(record))]
+    return [f"WARNING convert: in {len(black)} image(s) some planes hold nothing but zeros: they were never recorded, as when a recording was stopped, or "
+            "nothing was seen there: " + ", ".join(black[:20]) + (f", and {len(black) - 20} more" if len(black) > 20 else "") + ". Look which of the two it is: "
+            "leave planes that were never recorded out of measurements; zeros that were recorded are values. Which planes is in the column "
+            "source_check_note of conversion_log.csv (step report), for an .ims also in second_decoder_reason"] if black else []
+
+
+SIZES_COMPARED_SINCE = (1, 4, 1)          # the first version that compares the pixel size with a second reading in every format that allows it
+
+
+def version_of_record(rec: dict) -> tuple:
+    """The version of LmProc that wrote a conversion record, as numbers; () when it names none."""
+    return tuple(int(n) for n in re.findall(r"\d+", str((rec.get("versions") or {}).get("lmproc") or ""))[:3])
+
+
+def note_compared_sizes(rows: list, version: str) -> int:
+    """Writes into the conversion record of an image of 1.4.0 or earlier what this version found when it compared the pixel size with the second
+    reading in the catalogue: "pixel_size_compared_later". Without it the image counts as one that nothing was compared with as soon as its source
+    file is taken away, although an earlier run had confirmed it. Only once, and nothing else in the record changes. Number of records written."""
+    n, before = 0, min(SIZES_COMPARED_SINCE, version_of_record({"versions": {"lmproc": version}}))
+    for r in rows:
+        try:
+            with open(lp(record_path(r)), encoding="utf8") as fh:
+                rec = json.load(fh)
+            if of_an_earlier_catalogue(r) or rec.get("status") != "ok" or version_of_record(rec) >= before or COMPARED_LATER in rec:
+                continue
+            got = recorded_bar_size_check(r)
+            if got and got[0] not in (SIZE_CHECK_NOT_RECORDED, SIZE_NOT_COMPARED):          # nothing was compared: the image goes on being named
+                write_json_atomic(record_path(r), {**rec, COMPARED_LATER: dict(lmproc=version, outcome=got[0], note=got[1])}, [], indent=1, default=str)
+                n += 1
+        except (OSError, ValueError, AttributeError, TypeError):
+            continue                               # a record that cannot be read or written: other lines name it
+    return n
+
+
+COMPARED_LATER = "pixel_size_compared_later"      # key of the conversion record: note_compared_sizes
+
+
+def outside_the_catalogue(output_root: str, rows: list) -> tuple:
+    """(not_compared, wrong, moved, unread, interval, without_part): names of converted images that lie in the output folders and that the present catalogue does not hold as a
+    series to convert, because their source file is not there any more or the image has another name or folder now. `catalog` reads
+    source files only, so nothing in the run compares these images with anything. `not_compared`: an earlier version than
+    SIZES_COMPARED_SINCE wrote the record, which says "ok", and no later one compared the size (note_compared_sizes); `wrong`: the record says STATUS_WRONG_PIXEL_SIZE;
+    `moved`: the catalogue holds the same image under another name, (earlier name, name now, status of the new image: "ok" only while its OME-TIFF is
+    there), whichever version wrote the record (its date was put right, a name was confirmed, the .lif has more images now). The two records show whether it
+    is the same recording (_same_recording). The new image is looked for by the place of the source file, and then by the SHA-256 of the files that were used,
+    because a file or its folder can be renamed. Without a new image nothing shows it, so the earlier one is in `not_compared` and `interval`, too. An image of
+    another recording counts as one whose source file is not in the catalogue. `unread`: like
+    `not_compared`, but the source file is in its place and the catalogue has no image of it (an .ims that another release of Bio-Formats had
+    read, for example). `interval`: .oif and .oib images of an earlier version, but not those of `moved` with a new image, with another time between
+    their time points than their planes give (KNOWN_ISSUES 152), which their OME-TIFF alone shows. `without_part`: images of a later file of a divided
+    .czi, which was read without a file that is beside it now, the first one as a rule (not in `not_compared`): (name, whether an image of now was made
+    of the same files and more). The image of the whole recording has the name of the first file. It can be missing: not converted yet, or refused because another
+    file is not there. rows: the whole catalogue."""
+    from .czi_names import parts_not_read
+    from .report import STATUS_NOT_RUN, conversion_status
+
+    def place(path, series):
+        return re.split(r"[\\/]", str(path))[-1].lower(), int(series)
+
+    def files_of(rec):
+        """The SHA-256 of the source files of which an image was made; empty when the record does not hold them all."""
+        its = frozenset(map(str, (rec.get("source_used_files_sha256") or {}).values()))
+        return its if all(len(sha) == 64 for sha in its) else frozenset()
+
+    @functools.lru_cache(maxsize=None)
+    def images_of_now():
+        """{(files_of, number in the file): (row, "ok", record)} of the images of the catalogue that are there. Read only when an earlier image needs it."""
+        its = {}
+        for r in itertools.chain(*now.values()):
+            status, rec = conversion_status(r)
+            if status == "ok" and files_of(rec):
+                its.setdefault((files_of(rec), int(r["series"])), (r, status, rec))
+        return its
+
+    @functools.lru_cache(maxsize=None)
+    def files_of_now():
+        """file_key of each OME-TIFF of the catalogue."""
+        return {file_key(r["out_tif"]) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]} - {None}
+
+    def part_of_czi(rec, tif, base):
+        """Whether an image was made of files of a divided .czi that are all there, without another one that is there, too."""
+        source = str(rec.get("source"))
+        used = list(recorded_sources({"out_tif": tif, "out_base": base, "path": source}))
+        return bool(used) and all(os.path.isfile(lp(p)) for p in used) and any(True for _ in parts_not_read(source, used))
+    now = {}
+    for r in rows:
+        if r.get("action") == "convert" and isinstance(r.get("out_tif"), str) and r["out_tif"]:
+            now.setdefault(place(r["path"], r["series"]), []).append(r)
+    known = {path_key(r["out_tif"]) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]}
+    names_of_now = {(str(r.get("out_folder")), str(r.get("out_base"))) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]}
+    in_small_letters = {}
+    for its in names_of_now:
+        in_small_letters.setdefault((its[0].casefold(), its[1].casefold()), []).append(its)
+
+    def listed(folder, base):
+        """Whether output_root lists an OME-TIFF in these very letters. A disk that does not tell capitals apart opens it in others, too."""
+        its = os.path.join(output_root, folder, "tif")
+        return folder in os.listdir(lp(output_root)) and base + ".ome.tif" in os.listdir(lp(its))
+
+    def is_of_now(folder, base, tif):
+        """Whether an OME-TIFF is that of an image of the catalogue, also when output_root is written in another way than there (a link, a mapped drive), or
+        when the disk does not tell capitals apart."""
+        if path_key(tif) in known or (folder, base) in names_of_now:
+            return True
+        key, same = file_key(tif), in_small_letters.get((folder.casefold(), base.casefold()), ())
+        if key is None or key in files_of_now():
+            return key is not None or bool(same)
+        # some network and external disks give each spelling of a path a number of its own
+        return any(os.path.exists(lp(os.path.join(output_root, f, "tif", b + ".ome.tif"))) and not listed(f, b) for f, b in same)
+    with_images = {path_key(str(r.get("path"))) for r in rows}
+    old, wrong, moved, unread, interval, without_part, end = [], [], [], [], [], [], ".conversion.json"
+    for folder in sorted(e.name for e in os.scandir(lp(output_root)) if e.is_dir()) if os.path.isdir(lp(output_root)) else []:
+        meta = os.path.join(output_root, folder, "meta")
+        for name in sorted(n for n in os.listdir(lp(meta)) if n.endswith(end)) if os.path.isdir(lp(meta)) else []:
+            base = name[:-len(end)]
+            tif = os.path.join(output_root, folder, "tif", base + ".ome.tif")
+            if not os.path.exists(lp(tif)) or is_of_now(folder, base, tif):
+                continue
+            try:
+                with open(lp(os.path.join(meta, name)), encoding="utf8") as fh:
+                    rec = json.load(fh)
+                early = version_of_record(rec) < SIZES_COMPARED_SINCE
+                status = rec.get("status")
+                same = [(r, *conversion_status(r)) for r in now.get(place(rec.get("source"), rec.get("source_series")), []) if _same_source(rec.get("source"), r)]
+                same = [x for x in same if x[1] != "ok" or _same_recording(rec, x[2])]
+                same.sort(key=lambda x: (x[1] != "ok", path_key(str(x[0]["path"])) != path_key(str(rec["source"]))))
+                if status == "ok" and not (same and same[0][1] == "ok"):
+                    renamed = images_of_now().get((files_of(rec), int(rec["source_series"])))
+                    same = [renamed] if renamed else same
+                renewed = bool(same) and same[0][1] == "ok"
+            except (OSError, ValueError, AttributeError, TypeError):
+                continue
+            if status == STATUS_WRONG_PIXEL_SIZE:
+                wrong.append(f"{folder}/{base}")
+            elif status == "ok" and not same and str(rec.get("source")).lower().endswith(".czi") and (
+                    (in_the_whole := bool(files_of(rec)) and any(files_of(rec) < files for files, _ in images_of_now())) or part_of_czi(rec, tif, base)):
+                without_part.append((f"{folder}/{base}", in_the_whole))
+            elif status == "ok" and (same or early and COMPARED_LATER not in rec):
+                if same:
+                    moved.append((f"{folder}/{base}", f"{same[0][0]['out_folder']}/{same[0][0]['out_base']}", same[0][1] or STATUS_NOT_RUN))
+                if renewed or not early or COMPARED_LATER in rec:
+                    pass
+                elif not same and os.path.isfile(lp(str(rec.get("source")))) and path_key(str(rec.get("source"))) not in with_images:
+                    unread.append(f"{folder}/{base}")
+                else:
+                    old.append(f"{folder}/{base}")
+            if status == "ok" and early and not renewed and str(rec.get("source")).lower().endswith((".oif", ".oib")) and another_interval_in(tif, rec):
+                interval.append(f"{folder}/{base}")
+    return old, wrong, moved, unread, interval, without_part
+
+
+EARLIER_IMAGES = "earlier_images.csv"             # in work_dir: the images of an earlier run that have another folder or name now
+
+
+def _same_recording(rec: dict, other: dict) -> bool:
+    """Whether two conversion records are those of one recording: the source files that were used, or all planes, have the same SHA-256. The name of
+    the source file does not show it: Image0001.oib of the next day has the same, also when it replaced the first one. Images of one plane, or of planes that
+    are all the same, can be black: they must have the same time of acquisition, too. Without a time, planes of zeros show nothing."""
+    files = [sorted(map(str, (x.get("source_used_files_sha256") or {}).values())) for x in (rec, other)]
+    planes = [list(map(str, x.get("plane_sha256") or [])) for x in (rec, other)]
+    times = [str((x.get("series_info") or {}).get("acquisition_date")) for x in (rec, other)]
+    same_files, same_planes = (bool(a) and a == b and all(len(sha) == 64 for sha in a) for a, b in (files, planes))
+    return same_files or same_planes and (len(set(planes[0])) > 1 or times[0] == times[1] and (times[0] != "None" or not only_zeros(rec)))
+
+
+def _holds_only(folder: str, bases) -> bool:
+    """Whether every file below an output folder is the OME-TIFF, a record, a picture, a figure or a table that ImProc made of one of the images `bases`;
+    earlier ones in _superseded/ count, but no OME-TIFF there or in tif/_failed/: it can be the only one of another recording. A PNG says in its text of which
+    OME-TIFF it was made; a figure or table has one of the names of `analyse`; the OME-TIFF has the size that its record states. False when a folder
+    cannot be read."""
+    from .combine import ALL_SUFFIX, is_product, names_beside
+    from .naming import owner_of
+    from .render import made_of
+
+    def stop(error):
+        raise error
+
+    def ours(of, name, path, names):
+        if of in ("tif", "meta"):
+            ends = (".ome.tif",) if of == "tif" else (".conversion.json", ".original_metadata.json", ".proj.npz")
+            base = next((name[:-len(e)] for e in ends if name.endswith(e)), None)
+            if base not in bases or of == "meta":
+                return base in bases
+            with open(lp(os.path.join(folder, "meta", base + ".conversion.json")), encoding="utf8") as fh:
+                return json.load(fh).get("output_bytes") == os.path.getsize(path)
+        base = owner_of(name, bases)
+        if base is None or of not in ("png", "analysis", "analysis_ALL"):
+            return False
+        kind, ext = os.path.splitext(name[len(base) + 2:])
+        if of == "analysis" and name.endswith("__flim_summary.json"):    # that of `analyse` names the FLIM image; somebody can have put another one there
+            with open(lp(path), encoding="utf8") as fh:
+                made = json.load(fh)
+            own = name[:-len("__flim_summary.json")]                     # a copy under another name is no file of ImProc: it can be the only one of an earlier fit
+            return isinstance(made, dict) and not {"image_path", "flim_image"}.isdisjoint(made) and made.get("base", own) == own
+        return (made_of(path) == base + ".ome.tif" if of == "png" else name == base + ALL_SUFFIX if of == "analysis_ALL" else
+                name == base + "__analysis.json" or ext in (".json", ".csv", ".pdf", ".png") and is_product(kind, names_beside(names, base)))
+    try:
+        for d, _, names in os.walk(lp(folder), onerror=stop, followlinks=True):
+            of, *below = os.path.relpath(d, lp(folder)).split(os.sep)
+            plain = [re.sub(r"^\d{8}T\d{6}Z(_\d+)?__", "", n) for n in names] if below == ["_superseded"] else names
+            for name in names:
+                path = os.path.join(d, name)
+                if below == ["_superseded"] and of != "tif":
+                    name = re.sub(r"^\d{8}T\d{6}Z(_\d+)?__", "", name)
+                elif below:
+                    return False
+                if not ours(of, name, path, plain):
+                    return False
+        return True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def earlier_images(output_root: str, rows: list, moved: list, converted: bool) -> list:
+    """The rows of EARLIER_IMAGES for `moved` of outside_the_catalogue. The last column is True when the earlier folder can be deleted as a whole: each
+    image in it is one of `moved` with a new image, it holds no other file (_holds_only), and the catalogue puts no image into it, by whichever path and in
+    whichever capitals. An image whose source file is gone, was replaced or was refused can be the only one. converted: False after `catalog` alone, and then
+    nothing is True."""
+    folders = {os.path.dirname(os.path.dirname(r["out_tif"])) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]}
+    used = {of(f) for f in folders for of in (path_key, file_key)} - {None}
+    names = {str(r.get("out_folder")).casefold() for r in rows}
+    found, delete = {}, {}
+    for name, _, status in moved:
+        folder, base = name.split("/", 1)
+        found.setdefault(folder, {})[base] = status == "ok"
+    for folder, bases in found.items():
+        path = os.path.join(output_root, folder)
+        delete[folder] = converted and all(bases.values()) and not {path_key(path), file_key(path)} & used and folder.casefold() not in names and _holds_only(path, bases)
+    return [dict(earlier_image=name, image_now=now, image_now_status=status, earlier_folder_can_be_deleted=delete[name.split("/", 1)[0]])
+            for name, now, status in moved]
+
+
+def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = True) -> tuple:
+    """(lines of run.log, number of images with a wrong size, rows of EARLIER_IMAGES) for outside_the_catalogue; converted: see earlier_images. Up to 20
+    images are named; of more, the folders are, each with the number of its images, so that the list is complete. Those of `interval` are all named, as at
+    the end of `convert`: beside right ones in the same folder nothing else would show which they are."""
+    def names(of):
+        if len(of) <= 20:
+            return ", ".join(of)
+        per = {}
+        for x in of:
+            per[x.split("/", 1)[0]] = per.get(x.split("/", 1)[0], 0) + 1
+        return "in the folders " + ", ".join(f"{k} ({n})" for k, n in per.items())
+
+    old, wrong, moved, unread, interval, without_part = outside_the_catalogue(output_root, rows)
+    why = ("the catalogue does not hold them, because their source file is not in the folders of 'sources' or cannot be read, or they have another "
+           "name or folder now")
+    lines = []
+    if wrong:
+        lines.append(f"WARNING convert: {len(wrong)} image(s) in the output folders have a wrong pixel size (status "
+                     f"{STATUS_WRONG_PIXEL_SIZE}; where X is wrong, the scale bar is, too) and are not converted again: {why}. Put the source files back and run all steps, or "
+                     f"delete these images with their pictures: {names(wrong)}")
+    if old:
+        lines.append(f"WARNING convert: the pixel size of {len(old)} image(s) that an earlier version converted was not compared with anything: "
+                     f"{why}. Their pixel sizes and scale bars can be wrong although their records say ok (UPGRADING.md, \"From 1.4.0 to 1.4.1\"). Put "
+                     f"the source files back and run all steps, or compare a scale bar with the software of the microscope: {names(old)}")
+    if unread:
+        lines.append(f"WARNING convert: {len(unread)} image(s) that an earlier version converted were not compared with anything: their source file is "
+                     "there, but the catalogue has no image of it. This Bio-Formats cannot read it, or a setting leaves it out: see the columns file_class and "
+                     "reason of catalog_files.csv. Their pixels, pixel sizes and scale bars can be wrong although their records say ok, and --force "
+                     f"does not make them again. Compare them with the software of the microscope, or delete them with their pictures: {names(unread)}")
+    for replaced, what in (True, "The image of the whole recording is there now, under the name of its first file. Use that one, and delete these with their pictures and tables"), (
+            False, "There is no image now that holds their planes (not converted yet, or refused: see catalog_files.csv). Do not use them as images of the whole recording, "
+                   "and keep them until it is converted"):
+        those = [name for name, is_replaced in without_part if is_replaced == replaced]
+        if those:
+            lines.append(f"WARNING convert: {len(those)} image(s) of .czi files were made by an earlier run without a file of their recording that is there now "
+                         f"(known issue 162): planes, scenes or tiles are not in them, or black. {what} (UPGRADING.md, entry 149): {names(those)}")
+    if interval:                                  # those that the catalogue holds are named at the end of `convert` (other_times_in_file)
+        lines.append(f"WARNING convert: the time between two time points (TimeIncrement) in {len(interval)} .oif or .oib image(s) of an earlier version is not "
+                     f"the time that passed, or there is one although the image has one time point (known issue 152). They are not converted again: {why}. "
+                     "Put the source files back and run --steps catalog,convert --match \"[.](oif|oib)$\" --force, or take the interval of a time series from "
+                     f"the times of its planes (DeltaT) in the same OME-TIFF (UPGRADING.md, entry 92): {', '.join(interval)}")
+    if moved:
+        without = sum(status != "ok" for _, _, status in moved)
+        lines.append(f"WARNING convert: {len(moved)} image(s) that an earlier run converted have another folder or name now, because their date, "
+                     "their place, their source file, a name in sessions.csv or a setting is another one than then, or other files were put into their folder "
+                     "or taken out of it. They are converted under the new name"
+                     + (f", but for {without} of them there is no new image yet (not converted by this run, failed or refused), and it can be another recording whose "
+                        "file has the same name: keep the earlier one of each"
+                        if without else "")
+                     + ". The earlier files stay as they are, and no step looks at them any more: use the new ones, and delete the earlier ones with their "
+                     f"pictures and tables when you have checked them. {EARLIER_IMAGES} lists them all, and says which have a new image and which folder can be "
+                     "deleted as a whole (UPGRADING.md, entry 154; improc verify then names the deleted files as MISSING): "
+                     + names([f"{name} -> {now}" for name, now, _ in moved]))
+    return lines, len(wrong), earlier_images(output_root, rows, moved, converted)
 
 
 # what a record says of the independent second decode (verify.second_decoder_check). A series whose second decode
@@ -1354,6 +1981,51 @@ def lif_other_names_shown(row: dict) -> bool:
         return False
 
 
+def another_interval_in(tif: str, info: dict) -> bool:
+    """Whether the OME-TIFF of an .oif or .oib gives another time between its time points than the times of its planes (KNOWN_ISSUES 152). No source
+    file is needed. info: the conversion record or, without its series_info, the catalogue row, for the number of time points."""
+    import tifffile
+    from .plane_times import another_interval
+    try:
+        with tifffile.TiffFile(lp(tif)) as tf:
+            return another_interval(tf.ome_metadata or "<OME/>", int((info.get("series_info") or info).get("size_t") or 1))
+    except (OSError, SyntaxError, TypeError, ValueError):
+        return False
+
+
+def other_times_in_file(row: dict) -> bool:
+    """True for a converted series that has other times than its source file states, or times that the file does not prove, because an earlier version
+    wrote those of Bio-Formats: a time series of an .oir without the pauses between two scans (KNOWN_ISSUES 105), or a .czi with wrong exposure times
+    (KNOWN_ISSUES 93, 104). False when the source file is not there: nothing can be compared then. Or an .oif or .oib with another time between
+    its time points than the times of its own planes give (KNOWN_ISSUES 152); no source file is needed for that."""
+    import struct
+    import tifffile
+    from .plane_times import czi_exposures, oir_times, same, times_in
+    status, rec = recorded_conversion(row)
+    if str(row["path"]).lower().endswith((".oif", ".oib")):
+        return status == "ok" and another_interval_in(row["out_tif"], rec if rec.get("series_info") else row)
+    czi = str(row["path"]).lower().endswith(".czi")
+    files = [row["path"]] if czi else list(recorded_sources(row)) or [row["path"]]
+    n = int((rec.get("series_info") or row).get("size_t") or 0)
+    if (status != "ok" or not (czi or n > 1) or any(k.startswith(("Plane.DeltaT", "Plane.ExposureTime")) for k in rec.get("enriched") or {})
+            or not all(map(os.path.exists, files))):
+        return False
+    try:
+        with tifffile.TiffFile(lp(row["out_tif"])) as tf:
+            times = times_in(tf.ome_metadata or "<OME/>", "ExposureTime" if czi else "DeltaT")
+        if not times:
+            return False
+        try:
+            right = czi_exposures(row["path"]) if czi else oir_times(files, n)
+        except (TypeError, ValueError, struct.error):                               # the file does not prove its times
+            return True
+        at = 1 if czi else 2                                                        # the place of C and of T in (z, c, t)
+        last = 0.0 if czi else right[-1]
+        return any(v is None or k[at] >= len(right) or right[k[at]] is None or not same(v, right[k[at]], last) for k, v in times.items())
+    except (OSError, SyntaxError, TypeError, ValueError):                           # the OME-XML is damaged
+        return False
+
+
 def czi_of_other_files(row: dict) -> bool:
     """True for a converted series of a .czi for which Bio-Formats read other files too, or another one instead, because of the names
     (KNOWN_ISSUES 107), and which are no parts of one recording, or are not there now under these names, so that nothing can be compared.
@@ -1372,20 +2044,26 @@ def czi_of_other_files(row: dict) -> bool:
 
 
 def czi_of_one_tile(rows: list, of_the_file: list) -> list:
-    """Those of `rows`, converted series of one .czi, that hold one tile only of a mosaic (KNOWN_ISSUES 110). of_the_file: all rows of this
+    """Those of `rows`, converted series of one .czi, that hold one tile only of a mosaic (KNOWN_ISSUES 110), or whose rows are displaced because
+    a tile is stored in another size than Bio-Formats takes (175), or that hold black planes because the numbers of its planes do not run
+    from 0 (195). of_the_file: all rows of this
     .czi in the catalogue, also those that a run with --match-base or --limit leaves out. `convert` takes such images of 1.3.1 or before as
     done, because the source file is still the same. [] when the source file is not there now."""
     from .czi_names import is_czi
-    from .czi_tiles import PICTURES, tiles_left_out
+    from .czi_tiles import PICTURES, numbered_otherwise, stored_in_another_size, tiles_left_out
     path = os.path.normpath(str(rows[0]["path"]))
-    records = {int(r["series"]): rec for r in of_the_file for status, rec in [recorded_conversion(r)] if status == "ok"}
+    records = {int(r["series"]): rec for r in of_the_file if isinstance(r.get("out_tif"), str)      # not those that `catalog` skips
+               for status, rec in [recorded_conversion(r)] if status == "ok"}
     done = [r for r in rows if int(r["series"]) in records and r.get("name") not in PICTURES]
     if not done or not os.path.exists(path):
         return []
     sizes = [(int(i["size_x"]), int(i["size_y"])) for r in of_the_file if r.get("name") not in PICTURES
              for i in [records.get(int(r["series"]), {}).get("series_info") or r]]       # the file can be another one since `catalog`
     used = [p for p, _ in recorded_sources(done[0]).values() if os.path.exists(p) and is_czi(p)]
-    return done if tiles_left_out(path, used, sizes) else []
+    first = records.get(0, {}).get("series_info") or next((r for r in of_the_file if int(r["series"]) == 0), {})
+    planes = int(first.get("size_z") or 1) * int(first.get("size_t") or 1) * max(1, int(first.get("size_c") or 1) // int(first.get("rgb_channel_count") or 1))
+    return done if (tiles_left_out(path, used, sizes) or stored_in_another_size(path, used, planes)
+                    or numbered_otherwise(path, used)) else []
 
 
 def lif_channel_note(rep: dict) -> str:

@@ -17,6 +17,8 @@ DATE  (the acquisition day, in the lab's local time zone)
        converted from UTC to the configured zone (config `timezone`). The
        conversion matters: an image taken at 20:52 PST is stamped 04:52 UTC on
        the next day and would otherwise be filed under the wrong day.
+         Zeiss .lsm, Olympus .oif, .oib : the clock of the microscope's
+                         computer, used as it is (lmproc.catalog)
     2. Deconvolved derivatives (e.g. *_5ADVMLE.vsi) carry the time the
        deconvolution was RUN, not when the sample was imaged. They inherit
        the date of their raw parent (same stem without the suffix) when that
@@ -109,13 +111,15 @@ DATE_PATTERNS = [
 
 
 def parse_utc(ts: str | None) -> dt.datetime | None:
-    """ISO-8601 string (assumed UTC when naive) -> aware UTC datetime."""
+    """ISO-8601 string (assumed UTC when naive) -> aware UTC datetime; None for no date, also for a day in the year 1 or 9999."""
     if not isinstance(ts, str) or not ts.strip() or ts.strip().lower() in ("nan", "none"):
         return None
     s = ts.strip().replace("Z", "+00:00")
     try:
         d = dt.datetime.fromisoformat(s)
     except ValueError:
+        return None
+    if d.year in (1, 9999):                  # a placeholder: the first or the last day that a program can count
         return None
     if d.tzinfo is None:
         d = d.replace(tzinfo=dt.timezone.utc)
@@ -134,7 +138,7 @@ def parse_local_date(ts: str | None) -> dt.date | None:
         d = dt.datetime.fromisoformat(s.replace("T", " "))
     except ValueError:
         return None
-    if d.tzinfo is not None:
+    if d.tzinfo is not None or d.year in (1, 9999):
         return None
     return d.date()
 
@@ -386,6 +390,9 @@ def resolve_image(paths, name, occurrence: int = 0, spans=None, n_series: int | 
 
 
 def not_found_reason(name, occurrence: int, n_images: int, where: str = "") -> str:
-    """Text of the row written for an occurrence that does not exist (analysis_skipped.csv)."""
+    """Text of the row written for an occurrence that does not exist (analysis_skipped.csv). Below 0: `catalog` could not tell which one it is."""
+    if int(occurrence) < 0:
+        return (f"the file{(' ' + where) if where else ''} holds several images of the name '{name}', and liffile finds only {n_images} of them (leading "
+                "and trailing spaces ignored): it is not known which one belongs to this image, so none was used")
     return (f"LIF image '{name}' occurrence {int(occurrence) + 1} not found{(' in ' + where) if where else ''}: "
             f"the file holds {n_images} image(s) of that name (leading and trailing spaces ignored)")

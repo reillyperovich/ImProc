@@ -185,7 +185,7 @@ class TestNotAcceptedOutputIsNotShownAsConverted(Case):
                 said = [x for x in logs if "NOT ACCEPTED AS DONE" in x]
                 self.assertEqual(len(said), 1, logs)
                 self.assertIn(cv.RESUME_NO_HASH, said[0])
-                self.assertIn("stay as they are", said[0])
+                self.assertIn("the present file stays as it is", said[0])
                 with mock.patch.object(cv, "convert_series", side_effect=RuntimeError("the reader failed")):
                     failed, logs, root = self.run_convert(name)              # it can be opened, the conversion fails
                 self.check_failed(failed, logs, root, good, "the reader failed", cv.RESUME_NO_HASH)

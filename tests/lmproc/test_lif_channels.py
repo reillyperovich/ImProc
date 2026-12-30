@@ -455,7 +455,8 @@ class WithBioFormats(unittest.TestCase):
         failed = cli.run_steps(core.ns(**opts), self.cfg, self.cfg["work_dir"], list(steps), core.VERSIONS,
                                lambda *x, at=None: logs.append(" ".join(map(str, x))))
         self.assertFalse([k for k, v in failed.items() if v and k in steps], logs)
-        return logs
+        # the pixel size of an image that is not found in the .lif by its name is not compared either: not looked at here
+        return [x for x in logs if not x.startswith("WARNING convert: the pixel size of ")]
 
     def files(self, end):
         """name of the image -> path of its file <base><end>."""
@@ -557,6 +558,36 @@ class WithBioFormats(unittest.TestCase):
         self.assertEqual(self.names_of(lif.sequential("a b"), two),
                          [(lc.READ, DYES), (lc.READ, named)] if both else [left_out, (lc.NOT_CONFIRMED, [None] * 2)])
         self.assertEqual(self.names_of(lif.sequential("a  b"), two), [(lc.READ, DYES), (lc.READ, named)])
+
+    def test_two_images_of_one_name_do_not_get_the_dyes_or_the_place_of_each_other(self):
+        """Up to 1.4.0 the first one got the names, the colours and the identifiers of the last (known issue 166)."""
+        from lmproc import catalog
+        from lmproc.convert import RESUME_OTHER_NAMES, resume_state
+
+        def named(name, dyes, **more):
+            return lif.image(name, ("Blue", "Green"), lif.setting({1: ("", "Blue"), 2: ("", "Green")}, {405: 1}), properties=[
+                dict(DetectorName=f"HyD S {k + 1}", DyeName=d) for k, d in enumerate(dyes)], **more)
+        path = os.path.join(self.src, "a.lif")
+        lif.write_lif(path, [named("one", ("DAPI", "GFP")), named("one", ("mCherry", "Cy5"), xy=(20, 12)), named("scan", ("DAPI", "GFP"))])
+        rows, _ = catalog.probe_file(pd.Series(dict(path=path, name="a.lif", ext=".lif")), self.cfg)
+        self.assertEqual([[not c["name"] for c in json.loads(r["channels"])] for r in rows], [[True] * 2, [True] * 2, [False] * 2])
+        self.assertEqual([(r["lif_entry"], r.get("lif_uuid")) for r in rows[:2]], [(-1, None)] * 2)
+        self.assertEqual(rows[2]["lif_entry"], 0)
+        self.run_steps("catalog", "convert")
+        listed = pd.read_csv(os.path.join(self.cfg["work_dir"], "catalog_series.csv"))
+        row = dict(listed[listed.series == 0].iloc[0])
+        self.assertTrue(resume_state(row)[0], resume_state(row))
+        folder, base = os.path.dirname(os.path.dirname(row["out_tif"])), row["out_base"]
+        record = os.path.join(folder, "meta", base + ".conversion.json")
+        with open(record, encoding="utf8") as fh:
+            earlier = json.load(fh)
+        earlier["channels"][0]["name"] = "HyD S 1 (mCherry)"
+        with open(record, "w", encoding="utf8") as fh:
+            json.dump(earlier, fh)
+        self.assertEqual(resume_state(row), (False, RESUME_OTHER_NAMES))
+        logs = self.run_steps("catalog", "convert")
+        self.assertTrue([x for x in logs if base in x and RESUME_OTHER_NAMES in x], logs)
+        self.assertTrue(resume_state(row)[0], resume_state(row))
 
     def test_lmproc_verify_names_the_dyes_that_bio_formats_does_not_give(self):
         """LAS X 4 with detectors whose dye stands only beside the channel."""
@@ -733,11 +764,9 @@ class WithBioFormats(unittest.TestCase):
         self.assertFalse([x for x in self.run_steps("convert") if "known issue 101" in x], logs)
         self.assertEqual({r["status"] for r in map(lambda k: self.json_of(k, ".conversion.json"), rec)}, {"ok"})
 
-    def test_without_the_source_the_tables_stay(self):
-        """The laser lines are read from the source: without a whole one `analyse` cannot make them again, and says so."""
+    def test_a_source_that_is_another_file_now(self):
+        """The figures are not those of the file that stands under the name now (known issue 142): moved aside, until the file is back."""
         self.run_steps("catalog", "convert", "render", "analyse", "report")
-        self.edit("scan", "__analysis.json", lambda j: j["inputs"].pop(an.STATED_BITS))
-        self.assertEqual(self.statuses()["scan"], an.STATUS_OF_AN_EARLIER_READING)
         source = os.path.join(self.src, "a.lif")
         with open(source, "rb") as fh:
             whole = fh.read()
@@ -746,8 +775,27 @@ class WithBioFormats(unittest.TestCase):
         with open(os.path.join(self.src, "b.lif"), "rb") as fh:
             another = fh.read()                                         # a whole file with images of the same names
         os.remove(os.path.join(self.src, "b.lif"))
+        for state in (whole[:200] + b"\xff\xdc" * 50 + whole[300:], another):
+            self.put(source, state)
+            logs = self.run_steps("render", "analyse")
+            self.assertEqual(len([x for x in logs if x.startswith("WARNING: the source file of 5 image(s) is not the file")]), 1, logs)
+            self.assertEqual(self.files("__analysis.json"), {})
+            self.assertEqual({r["status"] for r in map(lambda k: self.json_of(k, ".conversion.json"), ("scan", "one"))}, {"ok"})
+            self.put(source, whole)
+            logs = self.run_steps("render", "analyse")
+            self.assertFalse([x for x in logs if x.startswith("WARNING: the source file")], logs)
+            self.assertEqual(set(self.statuses().values()), {"ok"})
+
+    def test_without_the_source_the_tables_stay(self):
+        """The laser lines are read from the source: without a whole one `analyse` cannot make them again, and says so."""
+        self.run_steps("catalog", "convert", "render", "analyse", "report")
+        self.edit("scan", "__analysis.json", lambda j: j["inputs"].pop(an.STATED_BITS))
+        self.assertEqual(self.statuses()["scan"], an.STATUS_OF_AN_EARLIER_READING)
+        source = os.path.join(self.src, "a.lif")
+        with open(source, "rb") as fh:
+            whole = fh.read()
         os.remove(source)
-        for state in (None, b"", whole[:5000], whole[:-100], whole[:200] + b"\xff\xdc" * 50 + whole[300:], another):
+        for state in (None, b"", whole[:5000], whole[:-100]):
             if state is not None:
                 self.put(source, state)
             self.assertEqual(self.statuses()["scan"], "ok")

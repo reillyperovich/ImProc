@@ -1,6 +1,6 @@
 # lmproc analysis block (STEP 'analyse'; lmproc/analysis.py, lmproc/spectral.py,
 # lmproc/flim.py). Loaded by `python -m lmproc ... --steps analyse` from
-#   cfg['analysis_config'] (path relative to the repo) or, by default, this file;
+#   cfg['analysis_config'] (the whole path of a file) or, by default, this file;
 # keys under `analysis:` in the run config override keys here (deep merge).
 # Every value below is copied into each figure's JSON sidecar.
 # Default location (lmproc.analysis.settings): config/lmproc/blocks/analysis.yaml of this repository.

@@ -27,7 +27,9 @@ Outputs (<work_dir>/versions/)
                           copies_outside_backup, only_in_backup, in_corrupt_folder, magic,
                           format, read_from
     versions_errors.csv   one row per root or folder that could not be walked: path, error
-                          (the OS message); written on every run, empty when nothing failed
+                          (the OS message); written on every run, empty when nothing failed. Since 1.4.1
+                          also a link to a folder outside the roots, which is not followed, and a session file that cannot
+                          be read (a link whose target is gone); a WARNING gives their number
 Notes
     "modified" is the file-system time and can be the time of a copy, not of the last save.
     Header layout: see emproc.vem.caifz.read_caifz_index. A magic other than CAIFZ means the reader
@@ -44,6 +46,7 @@ import os
 import pandas as pd
 
 from emproc.vem.caifz import describe_magic
+from emproc.vem.steps.inventory import left_out_link, printable
 
 HISTORY_COLUMNS = ["name", "GiB", "modified", "copies", "copies_outside_backup", "only_in_backup",
                    "in_corrupt_folder", "magic", "format", "read_from"]
@@ -73,7 +76,8 @@ def run(cfg) -> int:
     backup = cfg.get("versions", "backup_marker")
     damaged = cfg.get("versions", "damaged_marker")
     rows, errors, bad_roots = [], [], []
-    for root in cfg.require("versions", "roots"):
+    roots = cfg.require("versions", "roots")
+    for root in roots:
         if not os.path.isdir(root):
             errors.append((root, "root is not a readable directory"))
             bad_roots.append(root)
@@ -83,11 +87,22 @@ def run(cfg) -> int:
             errors.append((str(e.filename), str(e)))
             if os.path.normcase(os.path.abspath(str(e.filename))) == os.path.normcase(os.path.abspath(root)):
                 bad_roots.append(root)
-        for dirpath, _dirs, files in os.walk(root, onerror=on_error):
+        for dirpath, dirs, files in os.walk(root, onerror=on_error):
+            for name in dirs:                               # up to 1.4.0 such a folder was passed over without a word
+                if left_out_link(os.path.join(dirpath, name), roots):
+                    errors.append((os.path.join(dirpath, name), "link to a folder: not followed; name the folder itself in "
+                                                                "versions.roots"))
             for name in files:
                 if name.lower().endswith(".orssession") and key in name.lower():
                     full = os.path.join(dirpath, name)
-                    st = os.stat(full)
+                    if printable(full) != full:             # up to 1.4.0 one such name stopped the step
+                        errors.append((full, "the name is not UTF-8 text, so no table can hold it: rename it"))
+                        continue
+                    try:
+                        st = os.stat(full)
+                    except OSError as e:                    # a link whose target is gone ended the step up to 1.4.0
+                        errors.append((full, str(e)))
+                        continue
                     rows.append(dict(path=full, name=name, bytes=st.st_size,
                                      modified=dt.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M"),
                                      in_backup=bool(backup) and backup in dirpath,
@@ -104,12 +119,18 @@ def run(cfg) -> int:
     hist = pd.DataFrame(out_rows, columns=HISTORY_COLUMNS).sort_values(["modified", "name"]).reset_index(drop=True)
     out = cfg.out_dir("versions")
     hist.to_csv(out / "session_history.csv", index=False)
-    pd.DataFrame(errors, columns=["path", "error"]).to_csv(out / "versions_errors.csv", index=False)
+    pd.DataFrame([(printable(p), printable(e)) for p, e in errors], columns=["path", "error"]).to_csv(out / "versions_errors.csv", index=False)
     print(f"session files {len(files)}; distinct versions {len(hist)}; only in backup folders {int(hist.only_in_backup.sum())}")
     print("magic / format counts:", hist.groupby(["magic", "format"]).size().to_dict())
     if len(hist):
         print("modified from", hist.modified.min(), "to", hist.modified.max())
     print(f"wrote {out / 'session_history.csv'} and versions_errors.csv ({len(errors)} row(s))")
+    if len(errors) > len(bad_roots):
+        print(f"WARNING: {len(errors) - len(bad_roots)} folder(s) or file(s) below the roots were not read, so versions can be "
+              "missing: versions_errors.csv")
+    if not len(files) and not bad_roots:                     # nothing was read: no success (ok up to 1.4.0)
+        print(f"FAILED: no session file (.ORSSession) whose name contains {key!r} was found below the roots")
+        return 1
     if bad_roots:
         print(f"FAILED: {len(bad_roots)} configured root(s) could not be walked: {bad_roots}")
         return 1

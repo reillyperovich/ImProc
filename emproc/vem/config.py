@@ -25,7 +25,10 @@ Checks made here
       inventory.roots or versions.roots (outputs are never written into a source folder);
     * every section holds only known keys;
     * required keys are present, have the right type and are not still a "<placeholder>" of the
-      template (checked per step by Config.check_step before anything runs).
+      template (checked per step by Config.check_step before anything runs);
+    * the tag of the session, a part of file names, does not stand for another session yet
+      (Config.check_tag, since 1.4.1): the file session_tags.csv in the folder of a step names the
+      session of each tag, so that two sessions never replace each other's tables.
     Paths are used as written; a relative path is relative to the current working directory.
 
 Not a command-line script; import it:  from emproc.vem.config import load_config
@@ -34,6 +37,9 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import csv
+import hashlib
+import io
 import os
 import re
 from pathlib import Path
@@ -56,6 +62,8 @@ _TYPES = {
     "num": (lambda v: isinstance(v, (int, float)) and not isinstance(v, bool), "a number"),
     "strlist": (lambda v: isinstance(v, list) and all(isinstance(x, str) and x != "" for x in v),
                 "a list of text values"),
+    "roots": (lambda v: isinstance(v, list) and v != [] and all(isinstance(x, str) and x.strip() for x in v),
+              "a list with at least one folder"),
     "strmap": (lambda v: isinstance(v, dict) and all(isinstance(k, str) and isinstance(x, str) for k, x in v.items()),
                "a mapping of text to text"),
     "bool": (lambda v: isinstance(v, bool), "true or false"),
@@ -69,7 +77,7 @@ SESSION_KEYS = {"required": {"path": "str"}, "optional": {"tag": "str"}}
 # shared `session` section. The meaning of each key is documented in the step module and in
 # the configuration template.
 STEP_KEYS: dict[str, dict] = {
-    "inventory": {"required": {"roots": "strlist"}, "optional": {}, "session": False},
+    "inventory": {"required": {"roots": "roots"}, "optional": {}, "session": False},
     "mrc": {"required": {}, "optional": {"inventory_csv": "str", "crosscheck": "bool"}, "session": False},
     "truez": {"required": {"mrc": "str", "interpolation_xml": "str"},
               "optional": {"inventory_csv": "str", "margin_px": "int", "regime_step": "num"}, "session": False},
@@ -85,11 +93,17 @@ STEP_KEYS: dict[str, dict] = {
     "traced": {"required": {"object_roi_prefixes": "strlist", "rim_yes": "num", "rim_uncertain": "num",
                             "sparse_below": "num", "filled_from": "num", "round_multiple": "int"},
                "optional": {}, "session": True},
-    "versions": {"required": {"roots": "strlist", "name_contains": "str"},
+    "versions": {"required": {"roots": "roots", "name_contains": "str"},
                  "optional": {"backup_marker": "str", "damaged_marker": "str"}, "session": False},
     "mesh": {"required": {"multiroi_title": "str", "label_name": "str", "stl": "str"}, "optional": {},
              "session": True},
 }
+
+# <work_dir>/<step>/session_tags.csv: which session each tag stands for. No folder names: the path is kept as its SHA-256 only.
+TAG_FILE = "session_tags.csv"
+TAG_COLUMNS = ["tag", "source_session", "given_by", "bytes", "ends_sha256", "path_sha256"]
+# A table of the configured session has such a word at the end of its name, where another session has its tag.
+RESERVED_TAGS = ("summary", "comparison", "detector_validation")
 
 _PLACEHOLDER = re.compile(r"^<.*>$", re.S)
 
@@ -109,6 +123,21 @@ def tag_from_path(path: str | os.PathLike) -> str:
     return stem if len(stem) <= 48 else stem[:22] + "__" + stem[-24:]
 
 
+def session_identity(path: str | os.PathLike) -> dict | None:
+    """What tells one session file from another without reading it whole: its size, the SHA-256 of its first and last
+    1 MiB, and the SHA-256 of its full path. None when the file cannot be read (the step then says so)."""
+    try:
+        size, ends = os.path.getsize(path), hashlib.sha256()
+        with open(path, "rb") as fh:
+            ends.update(fh.read(1 << 20))
+            fh.seek(max(size - (1 << 20), 0))
+            ends.update(fh.read(1 << 20))
+        full = os.path.normcase(str(Path(path).resolve()))
+    except OSError:
+        return None
+    return dict(bytes=str(size), ends_sha256=ends.hexdigest(), path_sha256=hashlib.sha256(full.encode("utf-8", "replace")).hexdigest())
+
+
 class Config:
     """Validated configuration with accessors used by the steps.
 
@@ -125,7 +154,17 @@ class Config:
             raise ConfigError(f"{self._where}: the file must hold a YAML mapping (key: value pairs) at the top level")
         self.data = data
         self._session_override, self._tag_override = session, tag
+        if tag is not None:
+            self._check_file_name(tag, "--tag")
         self._validate_layout()
+
+    def _check_file_name(self, tag: str, given_as: str) -> None:
+        """A tag is a part of file names (since 1.4.1 of every table of a session): said before anything is computed."""
+        if not tag.strip() or tag != tag.strip() or re.search(r'[\\/:*?"<>|\x00-\x1f]', tag):
+            raise ConfigError(f"{given_as} {tag!r} cannot be a part of a file name: use letters, digits, '-', '_', '.' and spaces "
+                              "between them")
+        if len(tag.encode("utf-8")) > 100:                  # a file name holds 255 bytes, and the tables have names of their own
+            raise ConfigError(f"{given_as} is longer than 100 characters: choose a shorter one, because it is a part of file names")
 
     # ------------------------------------------------------------------ validation
     def _validate_layout(self) -> None:
@@ -156,6 +195,11 @@ class Config:
                 if resolved == rr or rr in resolved.parents:
                     raise ConfigError(f"{self._where}: 'work_dir' ({work}) is inside the source folder {root} "
                                       f"('{name}.roots'); outputs must not be written into a source folder")
+                for step in STEP_KEYS:                    # a source folder <work_dir>/mrc is the folder of the step mrc too
+                    if step in self.data and ((resolved / step).resolve() == rr or rr in (resolved / step).resolve().parents):
+                        raise ConfigError(f"{self._where}: the step '{step}' would write into the source folder {root} "
+                                          f"('{name}.roots'), because 'work_dir' ({work}) receives one folder per step; "
+                                          "choose another work_dir")
         for name, keys in [("session", SESSION_KEYS), *STEP_KEYS.items()]:
             if name not in self.data:
                 continue
@@ -201,6 +245,9 @@ class Config:
             elif "session" in self.data:
                 self._check_keys("session", {"required": {}, "optional": {**SESSION_KEYS["required"],
                                                                          **SESSION_KEYS["optional"]}})
+        for name in (step, "session") if keys["session"] and self._session_override is None else (step,):
+            if "tag" in self.data[name]:                     # the steps wrote their tables only after all the work up to 1.4.0
+                self._check_file_name(self.data[name]["tag"], f"{self._where}: '{name}.tag'")
 
     # ------------------------------------------------------------------ accessors
     def has(self, section: str) -> bool:
@@ -230,9 +277,12 @@ class Config:
         return Path(self.data["work_dir"])
 
     def out_dir(self, step: str) -> Path:
-        """Create and return <work_dir>/<step>, the only folder a step writes into."""
+        """Create and return <work_dir>/<step>, the only folder a step writes into. For a step that reads the session, the
+        folder then says which session the tag in the names of its tables stands for (session_tags.csv, since 1.4.1)."""
         out = self.work_dir / step
         out.mkdir(parents=True, exist_ok=True)
+        if STEP_KEYS.get(step, {}).get("session"):
+            self._note_tag(out)
         return out
 
     @property
@@ -251,6 +301,70 @@ class Config:
         if self._session_override is None and self.data.get("session", {}).get("tag"):
             return self.data["session"]["tag"]
         return tag_from_path(self.session_path)
+
+    @property
+    def table_suffix(self) -> str:
+        """What the tables of session-index, export-compare, morpho, traced and mesh have at the end of their names: "_<tag>" when the session or the tag
+        comes from the command line, so that one configuration used on several sessions keeps the tables of each (since 1.4.1;
+        before, the second session replaced those of the first); "" for the session of the configuration."""
+        return "" if self._session_override is None and self._tag_override is None else f"_{self.session_tag}"
+
+    def _tag_rows(self, step: str) -> list[dict]:
+        """The rows of <work_dir>/<step>/session_tags.csv ([] when there is none)."""
+        path = self.work_dir / step / TAG_FILE
+        if not path.is_file():
+            return []
+        with open(path, "r", encoding="utf-8-sig", newline="") as fh:
+            return [r for r in csv.DictReader(fh) if r.get("tag")]
+
+    def check_tag(self, steps) -> None:
+        """ConfigError, before anything is computed, when the tag of the session stands for another session in the folder of one
+        of the steps, whose tables this run would replace, or gives a table the name of another one (since 1.4.1).
+
+        A session is the same one when its path, or its size with its first and last 1 MiB, is the same: it can be saved
+        again, or moved. Only a new session.path in the configuration replaces the tables of the session named there before."""
+        tag, low = self.session_tag, re.sub(r"[^a-z0-9]+", "_", self.session_tag.casefold())
+        if self.table_suffix and any(low == w or low.startswith(w + "_") for w in RESERVED_TAGS):
+            raise ConfigError(f"the tag {tag!r} would give a table the name of another table: choose another one with --tag "
+                              f"(not beginning with {', '.join(RESERVED_TAGS)})")
+        me = session_identity(self.session_path)
+        for step in steps if me else ():
+            for r in self._tag_rows(step):
+                same_tag = r["tag"].casefold() == tag.casefold()    # Windows and macOS: "Monday" and "monday" are one file name
+                if r.get("path_sha256") == me["path_sha256"] or (r.get("bytes"), r.get("ends_sha256")) == (me["bytes"], me["ends_sha256"]):
+                    continue
+                # the tables of session-read alone have the tag in their names also without --session and --tag
+                if not self.table_suffix and r.get("given_by") == "configuration" and (same_tag or step != "session_read"):
+                    print(f"NOTE: session.path names another session than in the last run ({r.get('source_session')}): in {step}/ the "
+                          "tables of this one replace those of that one")
+                    continue
+                if not same_tag:
+                    continue
+                raise ConfigError(f"the tag {tag!r} stands for another session in {self.work_dir / step} ({r.get('source_session')}, see "
+                                  f"{TAG_FILE} there), whose tables would be replaced: give the session {Path(self.session_path).name} a tag "
+                                  "of its own with --tag. If both are the same session (moved and saved again), delete the row of "
+                                  "the tag in that file")
+
+    def _note_tag(self, folder: Path) -> None:
+        """Write in <folder>/session_tags.csv which session the tag stands for."""
+        me = session_identity(self.session_path)
+        if me is None:                                      # the step says why the session cannot be read
+            return
+        replaced = not self.table_suffix and folder.name != "session_read"          # the tables have no tag in their names
+        by = "command line" if self.table_suffix else "configuration"       # a tag can have a row of each: they stand for other tables
+        rows = [r for r in self._tag_rows(folder.name) if (r["tag"].casefold(), r.get("given_by")) != (self.session_tag.casefold(), by)
+                and not (replaced and r.get("given_by") == "configuration")]
+        rows.append(dict(tag=self.session_tag, source_session=Path(self.session_path).name, given_by=by, **me))
+        text = io.StringIO()
+        out = csv.DictWriter(text, TAG_COLUMNS, extrasaction="ignore", lineterminator="\n")
+        out.writeheader()
+        out.writerows(sorted(rows, key=lambda r: r["tag"]))
+        (folder / TAG_FILE).write_text(text.getvalue(), encoding="utf-8", newline="")
+
+    @property
+    def session_columns(self) -> dict:
+        """The columns that say which session a table describes (since 1.4.1): tag and source_session (the file name)."""
+        return {"tag": self.session_tag, "source_session": Path(self.session_path).name}
 
 
 def load_config(path: str | os.PathLike, session: str | None = None, tag: str | None = None) -> Config:

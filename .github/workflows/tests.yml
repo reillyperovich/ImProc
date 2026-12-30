@@ -16,9 +16,9 @@
 #           then python -m coverage combine ; python -m coverage report
 #           The job "wheel" builds the wheel and checks a pip installation of it from outside the clone
 #           (tools/check_install.py; docs/INSTALL.md, "Check the installation").
-# Notes   : The unit tests run on Windows (lock files environment-<arm>.lock.txt)
-#           and on Linux (x86-64), which checks that the same environment files solve and pass there; the wheel
-#           job runs on Windows only.
+# Notes   : The unit tests run on Windows (lock files environment-<arm>.lock.txt), on Linux (x86-64) and on macOS (Apple
+#           silicon, arm64), which checks that the same environment files solve and pass there; the wheel job runs on
+#           Windows only. macOS has no lock file.
 #           The coverage tool is test-only. This workflow installs it in each job after the environment is created;
 #           no environment or lock file names it. Its report goes to the job log and the job summary only: no
 #           threshold and no upload.
@@ -44,7 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         arm: [emproc, lmproc]
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest, macos-latest]
     env:
       PYTHONUTF8: "1"
       MPLBACKEND: Agg

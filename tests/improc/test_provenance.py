@@ -28,6 +28,8 @@ How to run (repository root; either environment)
     python -m unittest discover -s tests/improc -t . -v
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import contextlib
+import errno
 import getpass
 import hashlib
 import io
@@ -373,6 +375,51 @@ class TestInstallId(IsolatedConfig):
         for word in ("NOT recorded", "host name", "MAC address", "network", "install_id", "IMPROC_EMBED"):
             self.assertIn(word, exp.stdout)
 
+    def test_explain_names_every_field_of_a_manifest(self):
+        """Eight fields were not in --explain, although docs/PROVENANCE.md says that it prints every field."""
+        out = self.dir / "out"
+        out.mkdir()
+        pv.start_run(b"x")
+        pv.note_settings({"a": 1})
+        pv.snapshot_roots([out], "lmproc", "render")
+        (out / "a.csv").write_text("a", encoding="utf-8")
+        pv.note_finished([out / "a.csv"])                                  # and the run is stopped
+        pv.start_run(b"x")
+        before = pv.snapshot_roots([out], "lmproc", "render")               # the next run writes its manifest
+        docs = [json.loads((out / pv.MANIFEST_NAME).read_text(encoding="utf-8"))]
+        (out / "b.csv").write_text("b", encoding="utf-8")
+        pv.write_run_manifests([out], before, "lmproc", "render")
+        docs.append(json.loads((out / pv.MANIFEST_NAME).read_text(encoding="utf-8")))
+        self.assertTrue(docs[0]["stopped"])
+        self.assertEqual(docs[0]["run"]["settings_sha256"], pv.config_sha256({"0": {"a": 1}}))
+        self.assertNotIn("settings_sha256", docs[1]["run"])
+        fields = {k for d in docs for block in (d, d["run"], d["record"], *d["files"]) for k in block}
+        text = (ROOT / "docs" / "PROVENANCE.md").read_text(encoding="utf-8")
+        for name in sorted(fields):
+            self.assertRegex(pv.EXPLAIN, rf"\b{name}\b")
+            self.assertRegex(text, rf"\b{name}\b")
+
+    def test_the_hash_of_all_settings(self):
+        """config_sha256 is that of one file; a setting changed in a file that it names left it as it was."""
+        def of(*settings):
+            pv.start_run(b"the same file")
+            pv.note_settings(*settings)
+            return pv.run_block()
+        one, two, again_one = of({"a": 1}, lambda: {"p": 1.0}), of({"a": 1}, lambda: {"p": 50.0}), of({"a": 1}, lambda: {"p": 1.0})
+        self.assertEqual(one["config_sha256"], two["config_sha256"])
+        self.assertNotEqual(one["settings_sha256"], two["settings_sha256"])
+        self.assertEqual(one["settings_sha256"], again_one["settings_sha256"])
+        self.assertNotIn("settings_sha256", pv.record("lmproc", "render"))     # in the manifest only
+        self.assertNotIn("settings_sha256", of(lambda: 1 / 0))                 # not read: no hash, and the run goes on
+
+    def test_the_citation_is_the_one_of_the_documents(self):
+        cff = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+        self.assertIn(f"\ndoi: {pv.DOI}\n", cff)
+        self.assertTrue(pv.CITATION.endswith(f"[Computer software]. Zenodo. https://doi.org/{pv.DOI}"), pv.CITATION)
+        for name in ("README.md", "NOTICE"):
+            words = " ".join((ROOT / name).read_text(encoding="utf-8").replace("*", "").replace("\n> ", " ").split())
+            self.assertIn(f"Zenodo. https://doi.org/{pv.DOI}", words, name)
+
     def test_display_path_hides_the_account_folder(self):
         from improc.cli import display_path
         home = Path.home()
@@ -537,6 +584,39 @@ class TestManifest(IsolatedConfig):
         # a tampered file is detected
         (out / "t.csv").write_bytes(b"x,y\n1,2.6\n")
         self.assertEqual(pv.verify_manifest(m[0]), ["t.csv: changed"])
+
+    def test_an_error_on_a_file_is_listed_without_its_folders(self):
+        """A program that holds the file open: the error of the system names the file and the temporary one, with their folders."""
+        out = self.dir / "out"
+        out.mkdir()
+        before = pv.snapshot_roots([out])
+
+        def held(a, b):
+            raise PermissionError(errno.EACCES, "Permission denied", str(a), None, str(b))
+        refused = [mock.patch.object(pv.os, "replace", side_effect=held), mock.patch.object(pv.time, "sleep")]
+        made = {}
+        if Image is not None:
+            Image.fromarray(np.zeros((4, 4), np.uint8)).save(out / "a.png")
+            made["a.png"] = pv.embed_png
+        if tifffile is not None:
+            tifffile.imwrite(out / "a.tiff", np.zeros((4, 4), np.uint8), ome=True, metadata={"axes": "YX"})
+            made["a.tiff"] = pv.embed_tiff
+            refused.append(mock.patch.object(tifffile, "tiffcomment", side_effect=lambda f, comment: held(f, f)))
+        if HAVE_PYPDF:
+            w = pypdf.PdfWriter()
+            w.add_blank_page(20, 20)
+            w.write(str(out / "a.pdf"))
+            made["a.pdf"] = pv.embed_pdf
+        if not made:
+            self.skipTest("Pillow, tifffile or pypdf needed")
+        with contextlib.ExitStack() as held_open, self.assertLogs("improc.provenance", "WARNING"):
+            for r in refused:
+                held_open.enter_context(r)
+            self.assertEqual({f: embed(out / f, "lmproc", "render") for f, embed in made.items()}, dict.fromkeys(made, "skipped"))
+        text = pv.write_run_manifests([out], before, "lmproc", "render")[0].read_text(encoding="utf-8")
+        self.assertEqual({e["path"]: e["embedded"] for e in json.loads(text)["files"]},
+                         {f: f"{f[2:]}: skipped (PermissionError: [Errno {errno.EACCES}] Permission denied)" for f in made})
+        self.assertNotIn(self.dir.name, text)
 
     def test_rerun_keeps_previous_manifest(self):
         out = self.dir / "o"

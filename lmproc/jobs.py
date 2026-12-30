@@ -34,6 +34,10 @@ from multiprocessing.connection import wait
 from improc import provenance as _prov
 
 from . import complete
+from .czi_names import MOVED, parts_not_read
+from .czi_photos import cut_photo
+from .czi_tiles import PICTURES
+from .source_change import changed_since_catalog, other_image
 
 # Called in every worker process before its Java virtual machine starts (a function of a module that the worker
 # can import, or None). The tests use it to replace the reader and the conversion; a run leaves it None.
@@ -98,7 +102,7 @@ def check_source(path: str) -> dict:
 
 
 def refuse_source(path: str, records: list, found: dict, versions: dict, made_from_it, emit, log,
-                  suspect: bool = False) -> None:
+                  suspect: bool = False, move_pictures=None) -> None:
     """No series of an incomplete source file is converted; each is counted as failed.
 
     An output that an earlier run made from this same incomplete file can hold wrong planes, although its record says
@@ -108,11 +112,13 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, made_fr
 
     made_from_it(row): whether the output under the name of the series was made from the file as it is now.
     suspect: the file can be incomplete and convert.on_suspect_source is "refuse"; `records` are then the series without
-    an output that is accepted, and made_from_it says which outputs are not the file that was verified."""
+    an output that is accepted, and made_from_it says which outputs are not the file that was verified.
+    move_pictures(row): moves the pictures and tables that were made of an output which is moved to _superseded/; true when it did."""
     from .convert import (STATUS_REFUSED_SOURCE, STATUS_REFUSED_SUSPECT, is_of_another_series, was_not_moved,
                           write_refusal_record)
     reason = (f"the source file may be incomplete: {found['warning']}" if suspect else
-              f"the source file is incomplete: {found['reason']}")
+              complete.why_not(found["reason"]))
+    whole = complete.ANOTHER_COPY in reason
     aside, held, kept = [], [], 0                 # aside, held: (name, what the output is)
     for r in records:
         other = is_of_another_series(r)
@@ -120,27 +126,42 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, made_fr
                                    status=STATUS_REFUSED_SUSPECT if suspect else STATUS_REFUSED_SOURCE)
         what = ("this output is the image of another source file or series" if other else
                 "this output is not the file that was verified" if suspect else
-                "an earlier run made this output from the incomplete file, so planes can be wrong")
+                f"an earlier run made this output from {'this' if whole else 'the incomplete'} file, so planes can be wrong")
         if got == "set aside":
-            aside.append((f"{r['out_folder']}/{r['out_base']}", what))
+            pictures = move_pictures and move_pictures(r)
+            aside.append((f"{r['out_folder']}/{r['out_base']}", what + "; it is now in _superseded/" + (
+                "" if pictures else ". PNGs and analysis files made from it are still in png/ and analysis/")))
         elif got == "held":
             held.append((f"{r['out_folder']}/{r['out_base']}", what))
         kept += got == "kept"
     emit("fail", len(records))
-    log(f"ERROR {path}: {reason}. {len(records)} series not converted. Copy the file again from where it was first saved "
-        "and compare the two. " + (
+    copy_again = "" if whole else "Copy the file again from where it was first saved and compare the two. "
+    log(f"ERROR {path}: {reason}. {len(records)} series not converted. {copy_again}" + (
             "If the file is whole, convert it once with convert.on_suspect_source: convert (--match selects it); later "
             "runs then leave its outputs as they are" if suspect else
-            "If no complete file exists, convert.on_incomplete_source: convert converts what is there"))
+            "convert.on_incomplete_source: convert converts it all the same" if whole else
+            "If no complete file exists, convert.on_incomplete_source: convert converts what is there, unless the step catalog calls the file unreadable"))
     for name, what in aside:
-        log(f"SET ASIDE {name}: {what}; "
-            "it is now in _superseded/. PNGs and analysis files made from it are still in png/ and analysis/")
+        log(f"SET ASIDE {name}: {what}")
     for name, what in held:
         log(f"WARNING {name}: {what}, and it could "
             "not be moved to _superseded/ (is it open in another program?). Its record no longer says ok; do not use it")
     if kept:
         log(f"{kept} output(s) of an earlier conversion of {path} are left as they are: they were not made from the file "
             "as it is now, or their records do not show from which file")
+
+
+def refuse_photo(row: dict, reason: str, found: dict, versions: dict, emit, log) -> None:
+    """A photo of a slide of which Bio-Formats gives a part only (lmproc/czi_photos.py) is not written, and counted as failed. What an earlier
+    version made of it is moved to _superseded/."""
+    from .convert import STATUS_REFUSED_PHOTO, write_refusal_record
+    got = write_refusal_record(row, reason, found, versions, set_aside=True, status=STATUS_REFUSED_PHOTO)
+    emit("fail", 1)
+    log(f"ERROR {row['out_folder']}/{row['out_base']}: {reason}. No image is made of this photo; the other images of the file are converted. "
+        "ZEN shows the whole photo"
+        + ("; the picture that an earlier version made is now in _superseded/" if got == "set aside" else
+           "; the picture that an earlier version made could not be moved to _superseded/ (is it open in another program?). Do not use it"
+           if got == "held" else ""))
 
 
 def keep_error(row: dict, error: str, versions: dict, log, step: str | None = None) -> None:
@@ -161,12 +182,36 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     from . import bf
     from . import convert as cv
     from .bf import Source
-    from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_NO_HASH, RESUME_OTHER_SERIES, RESUME_PROJECTION,
-                          RESUME_SOURCE_CHANGED, convert_series, file_sha256, recorded_second_decode, resume_state,
-                          second_decode_status, source_state)
+    from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_LATE_DATE, RESUME_NEW_PART, RESUME_NO_HASH,
+                          RESUME_NO_TIMES, RESUME_OTHER_NAMES, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE, RESUME_PROJECTION, RESUME_SOURCE_CHANGED,
+                          convert_series, file_sha256, pixel_size_wrong, recorded_output_sha256,
+                          recorded_second_decode, recorded_sources, resume_state,
+                          second_decode_status, set_aside_pictures, source_state)
 
     def log(text):
         emit("log", dt.datetime.now(), text)
+
+    earlier_pictures = [0, 0]                     # images, files moved aside
+
+    def move_pictures(r):
+        """The pictures and tables of an earlier conversion of this series go to _superseded/; those that stay are named."""
+        try:
+            moved, held = set_aside_pictures(r, cfg)
+        except Exception as e:                    # never the end of a conversion that is good
+            bf.stop_if_jvm_gone()
+            moved, held = 0, [f"{type(e).__name__}: {e}"]
+        earlier_pictures[0] += bool(moved)
+        earlier_pictures[1] += moved
+        if held:
+            log(f"WARNING {r['out_folder']}/{r['out_base']}: {len(held)} picture(s) or table(s) of the earlier conversion could not be "
+                f"moved to _superseded/ (open in another program?): {', '.join(held)}. Do not use them")
+        return True
+
+    def pictures_moved():
+        if earlier_pictures[0]:
+            log(f"{path}: {earlier_pictures[1]} picture(s) and table(s) of the earlier conversion of {earlier_pictures[0]} image(s) are "
+                "moved to _superseded/, because these images were not accepted, or converted again. The steps render and analyse make "
+                "new ones, and report writes the tables again")
 
     read_now = set()                              # what --force has read here: it trusts no digest of an earlier run
 
@@ -185,6 +230,16 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         k = (f, size, mtime)
         return hcache.get(k) if not force or k in read_now else None
 
+    def wrong_size_stays(r):
+        """An image with a wrong pixel size that cannot be made again, because its source file is not there or was refused, is named at the end of the
+        step (cli.py), and its record says it, too (convert.record_wrong_pixel_size)."""
+        wrong = pixel_size_wrong(r)
+        if wrong:
+            try:
+                cv.record_wrong_pixel_size(r, wrong)
+            except (OSError, ValueError) as e:
+                log(f"WARNING {r['out_folder']}/{r['out_base']}: {wrong}; that could not be written into its record: {e!r}"[:600])
+
     # Is the source file complete? Asked before Bio-Formats opens it, which can give zeros for bytes that are not there
     # (lmproc/complete.py).
     found = check_source(path)
@@ -193,12 +248,17 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                         warning=found["warning"]))
     if found["outcome"] == complete.INCOMPLETE:
         if ((cfg.get("convert") or {}).get("on_incomplete_source", "refuse")) == "refuse":
-            refuse_source(path, records, found, versions, lambda r: source_state(r, known, digest)[0] == "same", emit, log)
+            refuse_source(path, records, found, versions, lambda r: source_state(r, known, digest)[0] == "same", emit, log,
+                          move_pictures=move_pictures)
+            for r in records:                     # an output of the whole file stays, and can be of an earlier version
+                wrong_size_stays(r)
+            pictures_moved()
             return
-        log(f"WARNING {path}: the source file is incomplete: {found['reason']}. It is converted all the same "
-            "(convert.on_incomplete_source: convert); planes can be black, scrambled or missing")
+        log(f"WARNING {path}: {complete.why_not(found['reason'])}. It is converted all the same "
+            "(convert.on_incomplete_source: convert); planes can be black, scrambled or missing" + (
+                ", and an output can hold another image than its name says" if path.lower().endswith(".vsi") else ""))
     elif found["warning"]:
-        log(f"WARNING {path}: {found['warning']}. Compare the file with the one that the microscope saved")
+        log(f"WARNING {path}: {found['warning']}" + ("" if found["warning"].startswith(MOVED) else ". Compare the file with the one that the microscope saved"))
     # a file that can be incomplete, and a configuration that does not convert such files
     refuse_suspect = (found["outcome"] in complete.TO_LOOK_AT
                       and (cfg.get("convert") or {}).get("on_suspect_source", "convert") == "refuse")
@@ -213,18 +273,63 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         except OSError as e:
             where = f"could not be moved to _superseded/ ({e!r})"[:300]
         log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; converted again, the present file {where}")
+        if why.startswith((RESUME_PIXEL_SIZE, RESUME_IN_DOUBT, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_OTHER_NAMES, RESUME_NEW_PART)):
+            move_pictures(r)                      # they show the fault; now, because the new conversion can fail or be stopped
 
-    rows, refused = [], []                        # refused: (row, why there is no output to accept)
+    def cut_as_recorded(r, state, text):
+        """cut_photo for an output that is taken as done, by the size in its record, which holds for the file as it was converted."""
+        rec = cv.recorded_conversion(r)[1].get("series_info") or {}
+        try:
+            if state == "same" or not recorded_sources(r):
+                return cut_photo(path, rec)
+        except OSError as e:
+            text = str(e)
+        if rec.get("name") in PICTURES and path.lower().endswith(".czi"):       # the source file is not there: what was made of it stays
+            log(f"WARNING {r['out_folder']}/{r['out_base']}: whether this photo of a slide is whole could not be checked: {text}"[:500])
+        return ""
+
+    def new_part(r):
+        """The name of a file of the same recording that is beside a .czi now and was not read with it when this output was made, or "". A file that was
+        only renamed since is none."""
+        was = recorded_sources(r)
+        try:
+            return next((os.path.basename(p) for p in parts_not_read(path, list(was)) if digest(p) not in {sha for _, sha in was.values()}), "")
+        except OSError:
+            return ""
+
+    rows, refused, photos = [], [], 0             # refused: (row, why there is no output to accept); photos: refused now as cut photos
     unproven = []                                 # (row, why) of the outputs that nothing shows to be wrong: see below
+    before = {id(r): recorded_output_sha256(r) for r in records}     # of the OME-TIFF from which the present pictures were made
     for r in records:
         # --force asks the same questions of the present output: it converts a good one again too, but one that is not
         # the image of this series, or not the file that was verified, must not stay with its "ok" record when the
         # new conversion does not pass (KNOWN_ISSUES 59)
         done, why = resume_state(r, cfg.get("output_root"))
+        if not done and why.startswith((RESUME_NO_HASH, RESUME_PROJECTION, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_OTHER_NAMES,
+                                        RESUME_LATE_DATE, RESUME_NO_TIMES)):
+            wrong = pixel_size_wrong(r)                          # resume_state gives one reason only; a wrong size is named beside it
+            if wrong:
+                state, text = source_state(r, known, digest)     # when the file was replaced since, the size was compared with that of another image
+                why = f"{why}; {text if state == 'changed' else wrong}"
         if done:
             state, text = source_state(r, known, digest)
+            wrong = pixel_size_wrong(r)
             if state == "changed":
                 done, why = False, text
+            elif wrong and (state == "same" or not recorded_sources(r)):
+                done, why = False, wrong
+            elif wrong:
+                wrong_size_stays(r)
+            if done:
+                cut = cut_as_recorded(r, state, text)
+                if cut:
+                    refuse_photo(r, cut, found, versions, emit, log)
+                    move_pictures(r)
+                    photos += 1
+                    continue
+            part = new_part(r) if done and path.lower().endswith(".czi") else ""
+            if part:
+                done, why = False, f"{RESUME_NEW_PART}: {part}"
         if done and force and not refuse_suspect:
             rows.append(r)
             continue
@@ -238,15 +343,33 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             refused.append((r, why))
         else:
             rows.append(r)
-            if why.startswith((RESUME_CHANGED, RESUME_SOURCE_CHANGED, RESUME_OTHER_SERIES)):
+            if why.startswith((RESUME_CHANGED, RESUME_SOURCE_CHANGED, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE)):
                 not_accepted(r, why)
-            elif why.startswith((RESUME_NO_HASH, RESUME_PROJECTION)):
+            elif why.startswith((RESUME_NO_HASH, RESUME_PROJECTION, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_OTHER_NAMES,
+                                  RESUME_LATE_DATE, RESUME_NEW_PART, RESUME_NO_TIMES)):
                 unproven.append((r, why))
-    emit("skip", len(records) - len(rows) - len(refused))
+                if not why.startswith(RESUME_NO_HASH):        # its pictures show another projection, whatever the OME-TIFF is
+                    before[id(r)] = ""
+    emit("skip", len(records) - len(rows) - len(refused) - photos)
     if refused:
-        changed = [id(r) for r, why in refused if why.startswith(RESUME_CHANGED)]
-        refuse_source(path, [r for r, _ in refused], found, versions, lambda r: id(r) in changed, emit, log, suspect=True)
+        changed = [id(r) for r, why in refused if why.startswith((RESUME_CHANGED, RESUME_PIXEL_SIZE))]
+        wrong_size = [id(r) for r, why in refused if why.startswith(RESUME_PIXEL_SIZE)]      # their pictures show it, too
+        refuse_source(path, [r for r, _ in refused], found, versions, lambda r: id(r) in changed, emit, log, suspect=True,
+                      move_pictures=lambda r: id(r) in wrong_size and move_pictures(r))
     if not rows:
+        pictures_moved()
+        return
+    late = changed_since_catalog(path, rows[0].get("source_stamp"))
+    if late:                                      # names, channels and dates would be those of the earlier file
+        emit("fail", len(rows))
+        log(f"ERROR {path}: {late}. {len(rows)} series not converted")
+        for r in rows:
+            keep_error(r, late, versions, log)
+        for r, why in unproven:
+            log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; it is not converted again before catalog has run, the "
+                "present file stays as it is")
+            wrong_size_stays(r)
+        pictures_moved()
         return
 
     xml_chars = [None]                            # characters of the OME-XML of the file (None: not known)
@@ -300,13 +423,29 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             keep_error(r, f"the source file could not be opened: {e!r}", versions, log)
         for r, why in unproven:
             log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; it could not be converted again, the "
-                "present file and its record stay as they are")
+                "present file stays as it is")
+            wrong_size_stays(r)
+        pictures_moved()
         return
     # Nothing shows that an output of an earlier version without a SHA-256 is wrong, or one of which only the projection was
     # changed. It is moved aside only now that its source file could be opened, so that a folder whose source files are not
     # there (another disk, an archive) keeps it.
+    kept = 0
     for r, why in unproven:
-        not_accepted(r, why)
+        if why.startswith(RESUME_NEW_PART) and set(sh.values()) == {sha for _, sha in recorded_sources(r).values()}:
+            before[id(r)] = recorded_output_sha256(r)     # Bio-Formats does not read the new file with this one: "Exp.czi" beside "Exp (1) 63x.czi"
+            if not force:
+                rows[:] = [x for x in rows if x is not r]
+                kept += 1
+                emit("second", recorded_second_decode(r))
+                cv.note_kept_outputs(r)
+        else:
+            not_accepted(r, why)
+    emit("skip", kept)
+    if not rows:
+        close_source()
+        pictures_moved()
+        return
     try:
         # Before the first series: the OME-XML text of the file is made (it is kept for the series) and its length
         # is compared with the heap. A file whose length cannot be had is converted without this check.
@@ -326,6 +465,18 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 heap_step = None
                 cv.set_step("")
                 try:
+                    info = src.series_info(int(r["series"]))
+                    cut = cut_photo(path, info)               # what Bio-Formats gives now, not when `catalog` ran
+                    if cut:
+                        refuse_photo(r, cut, found, versions, emit, log)
+                        move_pictures(r)
+                        break
+                    other = other_image(info, r)
+                    if other:
+                        emit("fail", 1)
+                        log(f"FAIL {r['out_folder']}/{r['out_base']}: {other}")
+                        keep_error(r, other, versions, log)
+                        break
                     rep = convert_series(src, r, cfg, sh, versions, source_check=found)
                     ok = rep["status"] == "ok"
                     if ok:
@@ -346,6 +497,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                             f"{second.get('reason')}")
                     if ok and second.get("warning"):
                         log(f"WARNING {r['out_folder']}/{r['out_base']}: {second['warning']}")
+                    if ok and rep.get("output_sha256") != before[id(r)]:
+                        move_pictures(r)
                     note = cv.lif_channel_note(rep) if ok else ""
                     if note:
                         log(f"note {r['out_folder']}/{r['out_base']}: {note}")
@@ -396,6 +549,29 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                     return
     finally:
         close_source()
+        pictures_moved()
+
+
+def not_decoded_twice(rows: list) -> dict:
+    """{why: ["<out_folder>/<out_base>", ...]} for the converted series of a .lif, .nd2 or .ims of which the second decoder compared
+    no plane (since 1.4.1; up to 1.4.0 only their number was said, KNOWN_ISSUES 184): their pixels rest on Bio-Formats alone. Not
+    those for which the configuration switched it off. From the conversion records, so also those of earlier runs."""
+    from .convert import recorded_conversion
+    from .verify import SECOND_DECODERS
+    out = {}
+    for r in rows:
+        status, rec = recorded_conversion(r)
+        second = ((rec.get("verification") or {}).get("second_decoder") or {}) if status == "ok" else {}
+        ext = str(r.get("ext") or os.path.splitext(str(r["path"]))[1]).lower()
+        if status != "ok" or ext not in SECOND_DECODERS or second.get("status", "not compared") != "not compared":
+            continue
+        why = str(second.get("reason") or "") if second.get("decoder") else "an earlier release converted them without a second decoder"
+        if "(for example M, the tiles of a tile scan)" in why:              # the words of 1.2.0 to 1.4.0 (verify.lif_not_compared_and_in_doubt)
+            why = ('1.4.0 or an earlier version did not compare tile scans and wavelength scans of a .lif; this version does, after --steps '
+                   'catalog,convert --match "[.]lif$" --force')
+        if "second_decoder.enabled: false" not in str(second.get("reason")):
+            out.setdefault((f"{second['decoder']}: {why}" if second.get("decoder") else why)[:300], []).append(f"{r['out_folder']}/{r['out_base']}")
+    return out
 
 
 def file_blockers(files: list) -> list:

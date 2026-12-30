@@ -45,24 +45,29 @@ uninformative.
 * **Criteria.** c1: in-mask mean of the expected channel above the maximum of the reference images. c2: fraction of
   mask pixels above the 99.9th percentile of the pooled reference pixels larger than in any single reference image.
   c3: ratio of the expected channel to every other evaluable fluorescence channel above the ratio in every reference.
-* **Decision.** "above control" = c1 and c2 and c3 with matched settings. "candidate" = c3 met but absolute evidence
+* **Decision.** "above control" = c1 and c2 and c3 with matched settings. Where no other fluorescence channel can be compared,
+  there is no c3: c1 and c2 decide alone, and the reason says "ratio not evaluable". "candidate" = c3 met but absolute evidence
   absent, not permitted by the tier, or met only on exposure-normalised signal. "not above control" = c3 evaluated and
   not met (also when c1 and c2 are met; such images are "borderline"). "not assessable" with a stated reason otherwise.
 * **Thresholds are control maxima.** With fewer than three references the bound is labelled as a maximum of n images,
-  not a statistical limit. No distributional limit is claimed for any n.
+  not a statistical limit. No distributional limit is claimed for any n. A reference that is named twice is one reference,
+  and a copy of another usable reference of the list, or an image derived from it, is not counted (since 1.4.1; `references_excluded`).
+  A reference that table 04 marks as not assessable is not used either (since 1.4.1).
 * **Checks.** Leave-one-out evaluation of every reference against the other references of its group (false-flag rate
   on tissue without label), evaluation of positive controls, and re-evaluation under alternative definitions
   (`stability`). Full definitions: `INTENSITY_METHODS.md`, written by intensity-report into `<qc>/intensity`.
-* **Verification.** intensity-metrics compares every raw statistic it recomputes with lmproc's
-  `__intensity_stats.csv`. A mismatch, a row that cannot be compared, or an item of which nothing was compared makes
+* **Verification.** intensity-metrics compares the raw statistics it recomputes with those in lmproc's
+  `__intensity_stats.csv`. A percentile that `analysis.intensity.table_percentiles` leaves out, and a channel without a row there, are not compared, and no message says so. A mismatch, a row that cannot be compared, or an item of which nothing was compared makes
   it end with exit code 1, and intensity-report stops on the same conditions (hard checks `verification_n_mismatch`,
   `verification_rows_not_compared`, `verification_n_items_compared`). intensity-report also checks the four tables
   it does not use for numbers (`thresholds_ratio.csv`, `per_image_channel_ratios.csv`, `sensitivity.csv`,
   `reference_leave_one_out.csv`): readable, required columns present, row keys matching the tables they come from
   (`thresholds.csv`, `per_image_channel_metrics.csv`, `intensity_flags.csv`, the catalogue), and not empty where
   those tables say they hold rows (hard check `input_table_problems`, one line per table on the error stream).
-  consolidate, review-select, avg-thumbnails and avg-build refuse intensity tables whose `qa_checks.json` lists a
-  failed hard check. The per-item cache is reused
+  consolidate, review-select, review-sheets, avg-thumbnails, avg-build and avg-summary refuse intensity tables whose
+  `qa_checks.json` lists a failed hard check. Since 1.4.1 they refuse them also when intensity-metrics recorded a failed
+  comparison in `verification_summary.json`, and when `intensity_flags.csv` or `per_image_channel_metrics.csv` is not
+  the table that intensity-report checked (`checked_tables` in `qa_checks.json`). The per-item cache is reused
   only while the OME-TIFF and the lmproc statistics file are unchanged (path, size, modification time) and, since 1.4.0, while the name,
   the emission class and the exposure time of every fluorescence channel in table 03 are those that it was made with.
 
@@ -76,47 +81,70 @@ uninformative.
   `p2_inputs_sha256` holds the SHA-256 of all that a fit depends on (the decay, the laser lines and their power, and of the settings under `flim`
   the repetition rate, the bin width, the longest lifetime, and the first value and the limits of the delay), and all decays are fitted again when one of them differs. A channel without a recorded excitation line (table 03 `excitation`
   missing, empty, or not a JSON list of `{"nm": ...}`, or no row of table 03 for the detector) is not assessable: its
-  pulses are not attributed to a laser line. Per-pixel phasor maps that cannot be read are reported (`ph_px_error`)
+  pulses are not attributed to a laser line. The per-pixel phasor (`ph_px_*`) is taken over all planes of a z-stack
+  (`ph_px_planes`; up to 1.4.0 only over the first plane when one detector was used). Per-pixel phasor maps that cannot be read are reported (`ph_px_error`)
   and make flim-flags end with exit code 1.
 * **Baseline.** Reference acquisitions grouped by detection band, excitation line and objective. Order of choice:
-  same date and excitation configuration; same date, other configuration of the same line if the configurations agree;
+  same date and excitation configuration; same date, other configuration of the same line if the configurations agree (where
+  the references of the date have one configuration only, nothing can be tested, and `baseline_match` says so);
   other dates pooled only if the dates agree (permutation tests on phasor and lifetime: exact up to 50,000 splits, otherwise 20,000 seeded Monte Carlo draws); otherwise every
   date-specific baseline separately, and a value counts as shifted only if it lies outside every one. Groups with
-  fewer than three usable reference acquisitions are never used.
+  fewer than three usable reference acquisitions are never used. A copy of a reference is not counted (since 1.4.1).
 * **Shift.** "Shifted beyond baseline dispersion" = the phasor lies outside the 95 % prediction region of the
-  baseline (Mahalanobis distance with the small-n Hotelling correction); the lifetime z-score is reported beside it.
+  baseline (Mahalanobis distance with the small-n Hotelling correction). Where the phasors of the baseline are identical or lie on
+  a line there is no such region, and the value is "not assessable". The lifetime z-score is reported beside it.
   A leave-one-out test of the references gives the empirical rate at which unlabelled tissue is called shifted.
 * **Fluorophore consistency.** A shifted value is tested for a shift toward the published lifetime of the expected
   fluorophore (`lmproc/qc/references/reference_lifetimes.csv`, rules `flim.reference_rules`). Where no published value
-  exists the test is not run, or is run against a substitute that is labelled low-confidence.
+  exists the test is not run, or is run against a substitute that is labelled low-confidence. `flim-flags all` does not run this
+  comparison: when the lifetime, the baseline, the treatment, the rule or the published value is another one than at the last
+  `flim-flags reference`, the flag is "pending" until that step is run again.
 * **Flags.** "lifetime consistent with fluorophore", "lifetime shifted, not toward fluorophore" (or the substitute
   wording), "not distinguishable from autofluorescence", "not assessable" with the reason. Cross-date comparisons are
   marked in `comparison_strength`; a flag is provisional when the class of its shift changes under the alternative
   settings (`sensitivity`). The comparison with the published lifetime is made with the reported setting only.
+* **No FLIM image.** When no row of table 04 has `flim` = y, flim-flags writes its tables without rows and says so. The step can also be left
+  out: consolidate then writes these tables. Tables that hold the lifetimes of an earlier run are not replaced by empty ones: the step says so and
+  ends with exit code 1 (since 1.4.1).
 * **Instrument.** Written for the Leica Stellaris 8 DIVE (HyD NDD 1-3, fixed 1045-nm line and tunable line).
 
 ## 5. Blinded visual review (review-select, review-sheets)
 
 Each selected image receives a random code. Round-1 sheets show the expected channel auto-scaled, the same channel on
 the control scale (white = twice the pooled reference 99.9th percentile) and a merge; round 2 shows the channel and the
-merge. No item number, treatment, flag or date is printed; references are mixed in and show their green channel (else
-red, else the first fluorescence channel). Rubric: S clear structured signal; S? possible signal; A
+merge of the fluorescence channels. An image so narrow or flat that nothing could be seen (a line scan) is stretched in
+that direction, and its scale bar says "(X)": it holds along X only. The bar stands in the lower right corner of the square
+panel, so beside or below an image that is not square, and on the image when it is
+square or nearly so. No item number, treatment, flag or date is printed; references are mixed in. The expected
+channel is the one that the intensity flag rests on: of several expected channels, the one that gave the flag. A reference is
+shown in the channel in which the intensity flags compared it, on the control scale of that comparison, so that its row
+looks like that of a treated image; a reference that no image was compared with shows its green channel (else red, else the
+first fluorescence channel) and has no control scale. An image of tier D has no control scale either. review-select says how
+many references and other images have none, and warns when the middle panel lets the scorer tell the two apart.
+(Until 1.4.0 no reference had a control scale, and a label that is not green could be shown in the green channel;
+consolidate names the images whose stored key says so.) Rubric: S clear structured signal; S? possible signal; A
 autofluorescence-like; N none; U unassessable; a one-line note with every score. Only S counts as visual evidence.
-Selection rules and seeds: module header of `lmproc/qc/review_select.py`. The scorer must not open the UNBLINDED key
-before the scores are saved. The number of scorers and who they are must be reported with the results.
+Selection rules and seeds: module header of `lmproc/qc/review_select.py`. Give the scorer the folder of the sheets only. The
+UNBLINDED key alone joins the codes and the items, and the scorer must not open it before the scores are saved. Round 2
+repeats as many images of a score as there are when round 1 has fewer than `review.round2_n_repeats_per_score`, and says so.
+The number of scorers and who they are must be reported with the results.
 
 ## 6. Consolidation and evidence classes (consolidate)
 
 `treatment_flags.csv` has one row per catalogue item. Evidence classes are descriptive and defined after unblinding:
 intensity and visual evidence (score S and an intensity flag "above control" / "candidate", or c1 and c2 met without
 c3); visual evidence only (S without those); intensity flag only (flag without S); not assessable; no evidence of
-signal above autofluorescence (everything else). The pre-specified intensity flag stays the primary column.
+signal above autofluorescence (everything else). An image that table 04 marks as not assessable (`assessability`), and its copies and derived
+images, are "not assessable", whatever their score. The pre-specified intensity flag stays the primary column. Where the keys of the
+visual review lie in `<qc>/visual_review`, consolidate names the images that were scored on another channel than the one of their flag
+(column `visual_basis`), and says so when the middle
+panels of round 1 let the scorer tell references and other images apart.
 
 ## 7. Duplicate acquisitions (dup-hash, dup-apply)
 
 dup-hash computes the SHA-1 of the pixel array (with shape and data type) of every OME-TIFF and lists sets of identical
 images. An item whose OME-TIFF is named in table 01 but is missing or unreadable has no hash and is absent from
-duplicate detection; dup-hash lists such items and ends with exit code 1. The study decides per set which member is kept (duplicates/duplicate_sets.csv); dup-apply marks every other
+duplicate detection; dup-hash lists such items and ends with exit code 1. The study decides per set which member is kept (duplicates/duplicate_sets.csv; not needed when there is no set); dup-apply marks every other
 member as a copy of the kept one and removes it from every reference list, always starting from the copy that it keeps of the
 untouched table 04, so it can be repeated. When that copy has fewer rows than table 04, is not complete or was
 changed after dup-apply had made it, dup-apply changes no file and ends with exit code 1. So it does when table 04
@@ -129,14 +157,28 @@ item.
 
 ## 8. Averaged analysis per group (avg-thumbnails, avg-build)
 
-One PDF and one CSV per sampling date x instrument family x treatment, and per reference class: cover, representative
-images with calibrated scale bars, signal in the expected channel against the references (absolute only for tiers A, B,
-C), emission and Z profiles, lifetimes (FLIM only), images with evidence by class, item table. Only independent
-acquisitions are averaged; references are exactly the images the intensity flags used; the centre of a group is the
+One PDF and one CSV per sampling date x organism x instrument family x treatment, and per reference class (since 1.4.1 also
+where one session folder holds several dates or organisms). Where two groups of a session would get the same file name, each
+name has a short code, and the cover has the full name. The parts of a document are: cover, representative
+images with calibrated scale bars (table 01 and the OME-TIFF have to agree within 1 %; since 1.4.1 the OME-TIFF has to state a
+size, and an image that an earlier version converted needs a catalogue of 1.4.1 or later that confirms its size, else the image
+says "no scale bar" and the console and `avg_build_log.csv` name it with the reason; the same holds for the review sheets, whose
+log is `render_log.csv`; where bar and label do not fit into a flat or narrow picture they stand below it, in black), signal in the expected channel against the references (absolute only where the flags
+compared every image of the group so: tier A, B or C, a reference of the same kind, plane or stack, and the same settings of the channel), emission and Z profiles, lifetimes (FLIM only), images with evidence by class, item table. Only independent
+acquisitions are averaged; references are exactly the images the intensity flags used, read in the channel and in the voxel
+population (all voxels, or the maximum projection) in which the flags compared them. A document describes one channel, the one that most flags of the group rest on. The document of a
+reference class describes the channel in which the flags compared these references most often; without a comparison it is green, or else the first channel. An image whose flag
+rests on another of several expected channels, also one of the same emission class, is named on the cover and has no value on
+the signal pages. Values in counts per second need the exposure time: an image without one has no such value and is named on the cover. The channel
+ratios are corrected for the exposure times, as in criterion c3 (section 3); an image without one of the two times has no ratio and is named on the cover. Where no image of the group, or no reference, has both times, the page and the CSV call the ratios raw grey values; where the absolute comparison is not permitted either, the cover says that they are not comparable. The medians of a group
+that holds single planes and stacks pool both and are called descriptive only. The brightness of reference images is called comparable only when their settings (`sig_strict`) and exposure times are equal. Channels without
+fluorescence are in no picture. Names of instruments come from table 04 (`instrument`) and from `averages.family_names`; the
+share of poor lifetime fits is counted from the table of the fits. An image that was scored by eye on
+another channel than that of its flag (`visual_basis`, section 6) is named on the cover and in the summary. The centre of a group is the
 median with the range, and a bootstrap interval over images (4000 resamples, percentile 2.5 to 97.5) is given for means
 and ratios of medians (suppressed when the reference median is close to zero). Random numbers are seeded per group
 (`averages.seed` plus a CRC-32 of the group name). `verify_against_flags()` stops the step if a plotted value differs
-from the value the flag was computed from; a geometric layout check is recorded per page.
+from the value the flag was computed from, and each document is checked again before it is written (a document that differs is an ERROR group). This compares the signal of each image and the maximum of the references; the channel ratios are drawn from `per_image_channel_ratios.csv` as they stand there; a geometric layout check is recorded per page.
 
 ## 9. Cross-date summary (avg-summary)
 

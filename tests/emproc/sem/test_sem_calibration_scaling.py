@@ -7,7 +7,7 @@ planned as 1.2.0).
 Purpose
     * catalog.calibration_tolerance (default 0.005 = 0.5 %) decides between ok and mismatch, is written to the
       column calibration_tolerance of micrographs.csv and to report/run_info.json, and is named in the report;
-      a value outside 0 < v < 1 is refused with exit code 2.
+      a value outside 0 < v <= 0.1 (since 1.4.1; 0 < v < 1 before) is refused with exit code 2.
     * SmartSEM defines "Pixel Size" (ap_pixel_size) for a 1024-pixel raster. When "Image Pixel Size"
       (ap_image_pixel_size) is absent, the pixel of the stored image is ap_pixel_size x 1024 / columns. The case
       recorded in paper/README.md is used with its literal numbers (512 columns, 5.825 nm in the header, field
@@ -15,9 +15,10 @@ Purpose
       scaled value would pass with either direction of the ratio; the opposite ratio gives 2.9125 nm and a
       mismatch here. A 2048-column frame gets half the key's value.
     * Unchanged from 1.1.0: ap_image_pixel_size and the Hitachi PixelSize are used as stored on any frame width;
-      a 1024-column frame with only ap_pixel_size keeps the key's value; a micrograph without a stored field
-      width stays not_checked even when a data bar is present (no data-bar cross-check: it would need text
-      recognition, which is not a dependency).
+      a 1024-column frame with only ap_pixel_size keeps the key's value; a micrograph without any second value
+      stays not_checked even when a data bar is present (no data-bar cross-check: it would need text
+      recognition, which is not a dependency). Since 1.4.1 the fourth unnamed value of the tag is such a second
+      value; see test_sem_pixel_size_checks.py.
 Inputs
     synthetic SmartSEM-like TIFF files and Hitachi sidecars written by emproc/sem/synthetic.py
 How to run
@@ -65,14 +66,16 @@ class ApPixelSizeScaling(unittest.TestCase):
         self.assertAlmostEqual(v["pixel_size_field_width_nm"], 5965.0 / 512, places=9)
 
     def test_2048_columns_gets_half_the_key(self):
-        case = {"AP_PIXEL_SIZE": "12.50 nm", "AP_WIDTH": "12.80 µm", "AP_HEIGHT": "9.600 µm"}
+        case = {"AP_PIXEL_SIZE": "12.50 nm", "AP_WIDTH": "12.80 µm", "AP_HEIGHT": "9.600 µm",
+                "DP_IMAGE_STORE": "2048 * 1536"}
         v, _m = fields.normalise("zeiss", zeiss_values(case, NOT_THE_IMAGE_KEY), rows=1536, cols=2048)
         self.assertAlmostEqual(v["pixel_size_x_nm"], 6.25, places=9)
         self.assertEqual(v["pixel_size_scaling"], "ap_pixel_size x 1024 / 2048")
         self.assertEqual(v["calibration_check"], "ok")
 
     def test_1024_columns_keeps_the_key(self):
-        case = {"AP_PIXEL_SIZE": "12.50 nm", "AP_WIDTH": "12.80 µm", "AP_HEIGHT": "9.600 µm"}
+        case = {"AP_PIXEL_SIZE": "12.50 nm", "AP_WIDTH": "12.80 µm", "AP_HEIGHT": "9.600 µm",
+                "DP_IMAGE_STORE": "1024 * 768"}
         v, _m = fields.normalise("zeiss", zeiss_values(case, NOT_THE_IMAGE_KEY), rows=768, cols=1024)
         self.assertEqual(v["pixel_size_x_nm"], 12.5)
         self.assertEqual(v["pixel_size_scaling"], "ap_pixel_size x 1024 / 1024")
@@ -148,21 +151,22 @@ class Tolerance(unittest.TestCase):
                          ("ok", "ap_pixel_size x 1024 / 512", "vendor"))
         self.assertAlmostEqual(float(row["pixel_size_x_nm"]), 11.65, places=6)
 
-    def test_values_outside_0_and_1_are_refused(self):
-        for bad in (0, 1, -0.01, 1.5, "0.5 %", True):
+    def test_values_outside_0_and_a_tenth_are_refused(self):
+        for bad in (0, 0.5, 1, -0.01, 1.5, "0.5 %", True):               # 0.5 (meant as 0.5 %) let a factor of 2 pass
             with self.subTest(value=bad):
                 code, text, _work, micro = self.run_all({"calibration_tolerance": bad})
                 self.assertEqual(code, 2, text)
-                self.assertIn("'catalog.calibration_tolerance' must be a number between 0 and 1", text)
+                self.assertIn("'catalog.calibration_tolerance' must be a number between 0 and 0.1", text)
                 self.assertEqual(micro, {})
 
 
-class NoFieldWidth(unittest.TestCase):
-    def test_no_field_width_stays_not_checked_with_a_data_bar(self):
+class NoSecondValue(unittest.TestCase):
+    def test_no_second_value_stays_not_checked_with_a_data_bar(self):
         frame = synth.add_smartsem_zone(synth.content(seed=4), 200, 40)
         base = Path(tempfile.mkdtemp(prefix="semproc_test_"))
         src, work = base / "source", base / "work"
-        synth.write_zeiss(src / "bar.tif", frame=frame, tag=synth.czsem_bytes(drop=("AP_WIDTH", "AP_HEIGHT")))
+        synth.write_zeiss(src / "bar.tif", frame=frame,
+                          tag=synth.czsem_bytes(drop=("AP_WIDTH", "AP_HEIGHT", "AP_PIXEL_SIZE"), unnamed=("0", "0", "0", "0", "0")))
         cfg = H.write_config(base / "pipeline.yaml", [src], work)
         code, out, err = H.run_cli(["--config", str(cfg), "--steps", "catalog"])
         self.assertEqual(code, 0, out + err)

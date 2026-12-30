@@ -44,6 +44,7 @@ from lmproc import catalog as cat  # noqa: E402
 from lmproc import cli  # noqa: E402
 from lmproc import convert as cv  # noqa: E402
 from lmproc import dedupe as dd  # noqa: E402
+from lmproc.render import GROUP_SKIP_VARIANT  # noqa: E402
 import test_core_failure_reporting as core  # noqa: E402
 import test_names_and_leftovers as nl  # noqa: E402
 import test_path_limit_and_errors as tp  # noqa: E402
@@ -79,7 +80,7 @@ class TestDamagedTables(tp.Case):
             failed, logs = self.steps(self.root, self.rows(self.root), [step], **opts)
         self.assertEqual({k: n for k, n in failed.items() if n}, {}, logs)
         self.said = self.manifests_of(roots, before, step)
-        return [x for x in logs if "WARNING" in x]
+        return [x for x in ts.tj.without_sizes(logs) if "WARNING" in x]
 
     def manifests_of(self, roots, before, step):
         """Write them as the command line does; returns what it said of files that something else changed. Every file that the
@@ -300,6 +301,57 @@ class TestDamagedTables(tp.Case):
         self.assertGreater(summary["pngs_without_scale_bar"], 0)
         with open(os.path.join(reports, "METHODS_batch_conversion.md"), encoding="utf8") as fh:
             self.assertIn("(an unknown number of PNGs)", fh.read())
+
+    def test_the_report_counts_the_png_files_of_now(self):
+        """An image that has another output folder now: the PNGs in the earlier folder, and their rows, stay. They were counted too."""
+        rows, seen = self.rows, []
+        for folder in ("", "another"):
+            with mock.patch.object(self, "rows", lambda root: [{k: v.replace(r["out_folder"], folder or r["out_folder"]) if k.startswith("out_") else v for k, v in r.items()}
+                                                               for r in rows(root)]):
+                for step in ("convert", "render"):
+                    self.run_of(step)
+                self.assertEqual(self.steps(self.root, self.rows(self.root), ["report"])[0]["report"], 0)
+            with open(os.path.join(self.wd, "reports", "summary.json"), encoding="utf8") as fh:
+                summary = json.load(fh)
+            tables = [pd.read_csv(os.path.join(self.wd, d, "scale_bar_missing.csv")) for d in ("reports", "")]
+            seen.append((summary["png_files"], summary["pngs_with_scale_bar"], summary["pngs_without_scale_bar"], len(tables[0])))
+        self.assertEqual((seen[0], len(tables[1])), (seen[1], 2 * len(tables[0])))
+        self.assertEqual(set(tables[0].out_folder), {"another"})
+
+    def test_the_report_keeps_every_other_row(self):
+        """A member of a display group that is no image of the catalogue has the row "folder/name": it was left out as one of an earlier folder. A table with a header only stays one."""
+        for step in ("convert", "render"):
+            self.run_of(step)
+        path, header = os.path.join(self.wd, "png_skipped.csv"), os.path.join(self.wd, "scale_bar_missing.csv")
+        table = pd.read_csv(path, dtype=str, keep_default_na=False)
+        table = pd.concat([table, pd.DataFrame([dict(base="a_folder/no_image", variant=GROUP_SKIP_VARIANT, reason="is not a series to convert in the catalogue"),
+                                                dict(base="gone", variant="all", reason="render failed")])], ignore_index=True).fillna("")
+        table.to_csv(path, index=False)
+        pd.read_csv(header, dtype=str)[:0].to_csv(header, index=False)
+        self.assertEqual(self.steps(self.root, self.rows(self.root), ["report"])[0]["report"], 0)
+        reported = pd.read_csv(os.path.join(self.wd, "reports", "png_skipped.csv"), dtype=str, keep_default_na=False)
+        self.assertEqual(reported.values.tolist(), table[:-1].values.tolist())
+        self.assertEqual(read(os.path.join(self.wd, "reports", "scale_bar_missing.csv")), read(header))
+
+    @unittest.skipUnless(hasattr(os, "chown"), "no owner and group of a file")
+    def test_the_rights_of_the_table_of_sessions(self):
+        """sessions.csv that a group shares: the new file had the group of the person who ran the program. In a folder without the right to make a file it is written in its place."""
+        path, table = os.path.join(self.wd, "sessions.csv"), pd.DataFrame([dict(session="a", date="2030-01-01")])
+        for text in ("before", "again"):
+            with open(path, "w") as fh:
+                fh.write(text)
+            os.chmod(path, 0o664)
+            was, given = os.stat(path), []
+            with mock.patch.object(os, "chown", side_effect=lambda p, *owner: given.append(owner)):
+                cat.write_sessions(table, path)
+            self.assertEqual((given, os.stat(path).st_mode), ([(was.st_uid, was.st_gid)], was.st_mode))
+            with mock.patch.object(os, "chown", side_effect=lambda p, *owner: given.append(owner) or (_ for _ in ()).throw(PermissionError())):
+                cat.write_sessions(table, path)
+            self.assertEqual(given[1:], [(was.st_uid, was.st_gid), (-1, was.st_gid)])
+        number = os.stat(path).st_ino
+        with mock.patch.object(cat, "written_whole", side_effect=PermissionError):
+            cat.write_sessions(table[:0], path)
+        self.assertEqual((os.stat(path).st_ino, read(path).split()), (number, [b"session,date"]))
 
 
 class TestTablesOfHashes(unittest.TestCase):

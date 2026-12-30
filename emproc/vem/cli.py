@@ -57,7 +57,7 @@ import time
 import traceback
 
 from emproc import __version__
-from emproc.vem.config import ConfigError, load_config
+from emproc.vem.config import STEP_KEYS, ConfigError, load_config
 from emproc.vem.caifz import UnsupportedSessionFormat
 from emproc.vem.steps import NOT_VERIFIED, STEP_ORDER, cli_name, load_step
 from improc import provenance as _prov   # disclosed provenance manifest (docs/PROVENANCE.md)
@@ -171,6 +171,9 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             cfg.check_step(name)                 # all problems are reported before anything runs
             todo.append((name, True))
+        of_session = [name for name, present in todo if present and STEP_KEYS[name]["session"]]
+        if of_session:
+            cfg.check_tag(of_session)            # refused when the tag stands for another session (since 1.4.1)
     except (ConfigError, ValueError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
@@ -178,6 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     # provenance: <work_dir>/<step>/improc_manifest.json per step that ran (work_dir holds step folders only)
     prov_roots = [cfg.work_dir / name for name, present in todo if present]
     _prov.start_run(args.config)
+    _prov.note_settings(cfg.data, steps, args.session, args.tag)
     prov_before = _prov.snapshot_roots(prov_roots)
     results: list[tuple[str, str]] = []
     for name, present in todo:

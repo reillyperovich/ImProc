@@ -24,8 +24,11 @@ other than `ok`) is skipped, and the reason is written to `<work_dir>/reports/an
 analysed again when its `<base>__analysis.json` records status `ok` for the same OME-TIFF size in bytes and the same
 digest of the plane SHA-256 list recorded at conversion, and, since 1.4.0, the same pixel size (in Y and Z only for an
 image with more than one row or Z plane) and channel names, for an image of a `.lif` the same SHA-256 of that file (the laser lines,
-the decays and the maps of LAS X are read from it), and when every file that it lists is there. `run.log` says why
-it is analysed again, and `--force` analyses it in any case. The files of the earlier analysis are first moved to
+the decays and the maps of LAS X are read from it), and when every file that it lists is there. An image is also analysed
+again when its image panels have another display range than `render` uses now (changed percentiles or display groups; since
+1.4.1). `run.log` says why it is analysed again, and `--force` analyses it in any case. Another changed setting under
+`analysis:` or `render:` is no such reason: the figures and tables keep the setting that they were made with, and since 1.4.1
+one `WARNING` in `run.log` names these series and settings. The files of the earlier analysis are first moved to
 `<folder>/_superseded/<UTC time>__<name>`, also those that are not made again (since 1.4.0; nothing is deleted or
 overwritten).
 
@@ -42,7 +45,7 @@ Per converted series `<base>`, in `<session folder>/analysis/`:
 | `<base>__chNN_intensity.{pdf,png,csv,json}` | MIP panel (linear greyscale, calibrated scale bar) and histogram of the raw counts of all voxels, one per channel |
 | `<base>__intensity_stats.csv` | one row per channel and population (`all_voxels`, `mip`): n, minimum, maximum, mean, median, SD, percentiles, saturation value and fraction, background, Otsu threshold and mask statistics |
 | `<base>__z_profile.*` | z-stacks only: mean and 99th percentile of each plane against z (µm) |
-| `<base>__t_profile.*` | time series only: mean of each time point against time (s); bleaching ratio last/first, raw and background-subtracted |
+| `<base>__t_profile.*` | time series only: mean of each time point against time (s); bleaching ratio last/first, raw and background-subtracted. Not for a `.lif` whose wavelengths, or a `.czi` whose phases (axis H), are stored as time points (since 1.4.1; listed in `analysis_skipped.csv`) |
 | `<base>__rgb_histogram.*` | colour-camera (RGB) images: R, G and B histograms only |
 | `<base>__spectral_windows.*` | excitation lines and detection windows recorded in the vendor metadata (section 4) |
 | `<base>__emission_profile.*` | background-subtracted mean of each fluorescence channel at its detection-band centre (section 5) |
@@ -81,8 +84,11 @@ grey value (offset for signed types). Wider integer types and floating-point dat
 exact, numpy method `inverted_cdf`: the smallest value v with CDF(v) ≥ p. The table lists the percentiles
 `intensity.table_percentiles` (0.1, 1, 5, 25, 50, 75, 95, 99, 99.9, 99.99); the histogram figure marks
 `intensity.percentiles` (1, 50, 99, 99.99). For plotting only, integer histograms are summed into equal integer-width
-bins so that at most `intensity.histogram_max_bins` (1024) bins are drawn; the CSV holds the drawn bins. Floating-point
-data use `intensity.float_bins` (256) bins for the histogram and the Otsu threshold.
+bins so that at most `intensity.histogram_max_bins` (1024) bins are drawn; the CSV holds the drawn bins. The width is the smallest
+whole number that is enough: 1 while the values of the channel span at most 1024 grey values. For wider bins the figure gives counts
+divided by the width (voxels per grey value), and the label of the axis names the width; a higher `histogram_max_bins` gives narrower
+bins. Up to 1.4.0 the bins of such images grew in width with the grey value (the figure said "log-spaced bins"); figures with them
+are named in `run.log` and made again with `--force`. Floating-point data use `intensity.float_bins` (256) bins for the histogram and the Otsu threshold.
 
 **Saturation.** Saturation value = 2^b − 1, with b the OME `SignificantBits` when it is present and smaller than the
 storage bit depth, otherwise the maximum of the storage type. Floating-point data have no saturation value. Saturated
@@ -108,13 +114,16 @@ integer histogram (256 bins for floating-point data); mask = MIP > threshold. Re
 pixels, mean of the MIP in the mask, and `mean above background` = mean(MIP[mask]) − background. A mask smaller than
 `intensity.otsu_min_mask_fraction` (0.001, i.e. 0.1 %) of the MIP pixels is flagged (`otsu_flag` in
 `intensity_stats.csv`, note in `analysis_index.csv`): a few very bright outliers (for example sCMOS hot pixels) can
-capture the threshold. Flagged statistics are reported, not hidden.
+capture the threshold. Flagged statistics are reported, not hidden. An image of one value has no mask, and the flag says so
+(since 1.4.1).
 
 **Z and T profiles.** Z-stacks: mean and the `intensity.z_profile_percentile` (99th) percentile of each plane at the
 first time point, against z = plane index × `PhysicalSizeZ`. Time series: mean over all planes of each time point
-against the OME `Plane DeltaT` of its first plane; bleaching ratio = last mean / first mean, raw and
-background-subtracted. Up to 1.4.0 these times are too short for some `.oir` files, and `.vsi`
-files have none ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), 105 and 106).
+against the OME `Plane DeltaT` of its first plane (the one that was recorded first), or, in a file without `DeltaT`, against time
+point index × `TimeIncrement` (the label of the axis says which); bleaching ratio = last mean / first mean, raw and
+background-subtracted. The times of an `.oir` are those that the microscope wrote into the frames (since 1.4.1). Up to 1.4.1 a `.vsi` has no times ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), 106).
+Bio-Formats counts the phases of a `.czi` (axis H, for example of structured illumination) as time points; such an image
+has no T profile and no bleaching ratio (since 1.4.1).
 
 **Channels that are not intensities.** Channels whose type is listed in `intensity.skip_channel_types`
 (`MeanArrivalTime`: Leica mean arrival time, unit s) are not analysed here; they are listed in `analysis_skipped.csv`
@@ -122,7 +131,9 @@ and left to the FLIM analysis.
 
 **Display.** No non-linear adjustment is applied. MIP panels use the same linear display range as the PNG renders of
 `render` (`render.fl_percentiles` 1 / 99.99 for fluorescence and unrecognised channels, `render.tl_percentiles`
-0.5 / 99.5 for transmitted light) of the same projection, in greyscale. For the figure only, panels are block-averaged
+0.5 / 99.5 for transmitted light) of the same projection, in greyscale. The panel of a member of a display group
+(`render.display_groups`) has the range of the group, like its PNG, and names the group (since 1.4.1; before, it always had its own
+percentiles); when `render` makes no PNG of this member on that range, the panel says that it has its own range. For the figure only, panels are block-averaged
 (mean of f × f pixels, f integer, recorded) to at most `figure_panel_max_px` (1024) pixels on the long side. The scale
 bar uses the OME pixel size × the render binning factor × f (`lmproc/scalebar.py`); an image without a calibration has
 no bar and is listed with the reason.
@@ -163,8 +174,8 @@ centre ± width/2; dichroic names match `spectral.cellsens_dichroic_regex`. A ba
 distinct band-pass of the channel's group contains that channel's OME `EmissionWavelength` (after the correction made
 by `convert`, see [WORKFLOW.md](WORKFLOW.md), section 3.2); it is then marked `band_confidence = inferred_validated`,
 otherwise it is listed as missing. cellSens does not record laser lines; they are listed as missing (an OME
-`ExcitationWavelength` is used if present). Exposure per channel = OME `Plane ExposureTime`; that of a `.czi` can be another
-one than the file records, and up to 1.4.0 it was 1000 times too long ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), 93 and 104).
+`ExcitationWavelength` is used if present). Exposure per channel = OME `Plane ExposureTime`; that of a `.czi` is the
+time that the file records for the channel (since 1.4.1), and empty when Bio-Formats gives none for it.
 
 **Other formats.** OME `ExcitationWavelength` (line) and `EmissionWavelength` (a single value without band edges, so
 the band is listed as missing).
@@ -200,7 +211,9 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
 * Inputs are the top-level `<base>__*.pdf` files of `analysis/` whose longest matching item base is `<base>` (so
   `X__DECON__*.pdf` never lands in item `X`); combined PDFs and `_superseded/` are never inputs. A figure of a kind that
   `analyse` makes and that `<base>__analysis.json` does not list is of an earlier analysis: it is left out and named in the
-  column `detail` (since 1.4.0). A PDF of any other kind, `<base>__<your name>.pdf`, is an input.
+  column `detail` (since 1.4.0). A PDF of any other kind, `<base>__<your name>.pdf`, is an input. (Do not
+  name files of your own `<base>__<name>__flim_summary.json`: beside such a file, a file `<base>__<name>__flim_…`
+  with a name that `analyse` uses, such as `flim_fits.csv`, counts as one of a FLIM image of the series.)
 * An item is skipped (`up-to-date`) when its combined PDF is newer than every input, the input list is unchanged and, since 1.4.0,
   the cover page would say the same of the image (output folder, series, instrument, organism, construct, date, pixel size; the PDF
   records them in its metadata as `/LmprocCover`), unless `--force`. The path of the source file and the versions on the cover are those of
@@ -238,8 +251,8 @@ percentile were computed per plane at the first time point and plotted against z
 time series, the mean over all planes of each time point was plotted against the OME Plane DeltaT of its first plane,
 and the bleaching ratio is the last/first mean (raw and background-subtracted). Mean-arrival-time channels (unit s)
 are not intensities and were left to the FLIM analysis. No non-linear adjustment was applied: MIP panels use the same
-linear display range as the PNG renders (1st/99.99th percentile for fluorescence, 0.5th/99.5th for transmitted light),
-are block-averaged (integer factor, recorded) only to fit the figure, and carry a scale bar computed from the OME
+linear display range as the PNG renders (1st/99.99th percentile for fluorescence, 0.5th/99.5th for transmitted light;
+members of a display group: the range of the group), are block-averaged (integer factor, recorded) only to fit the figure, and carry a scale bar computed from the OME
 physical pixel size; images without a calibration have no bar and are listed with the reason.
 
 **Detection windows.** Excitation and detection settings were read from vendor metadata only. For Leica LAS X files

@@ -18,14 +18,18 @@ How to run
     every test needs Java and Bio-Formats and skips itself without them)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import contextlib
 import csv
 import hashlib
+import io
 import json
 import os
+import re
 import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -185,6 +189,23 @@ class VerifyStep(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertTrue(any(r["fact"] == "pixel size X (um)" for r in self.failed(rows)))
 
+    def test_a_size_that_nothing_confirms_is_named_and_every_unit_is_read(self):
+        """Sources without a second reading of the size: the command said VERIFIED and nothing else (since 1.4.1 one line for each axis).
+        Inches and femtometres, which Bio-Formats can write, were not compared by tifffile."""
+        import contextlib
+        import io
+        from lmproc import verify as V
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.run_verify(write_copy(self.copy_path("alone"), self.data))[0], 0)
+        self.assertEqual(out.getvalue().count("NOT CONFIRMED: "), 3, out.getvalue())
+        self.assertIn("pixels of the source: NOT CONFIRMED: they rest on Bio-Formats alone: no second decoder for .tif", out.getvalue())
+        self.assertIn(f"pixel size X: NOT CONFIRMED: {META['PhysicalSizeX']:.6g} um rests on one reading of the source", out.getvalue())
+        for unit, um in (("in", 25400.0), ("fm", 1e-9)):
+            xml = (f'<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06"><Image ID="Image:0"><Pixels ID="Pixels:0" PhysicalSizeX="2" '
+                   f'PhysicalSizeXUnit="{unit}"/></Image></OME>')
+            self.assertEqual(V.ome_xml_facts(xml)["physical_um"]["x"], 2 * um)
+
     def test_missing_channel_name_exits_1(self):
         f = rewrite_description(write_copy(self.copy_path("noname"), self.data),
                                 lambda x: x.replace(' Name="GFP"', "", 1))
@@ -307,6 +328,49 @@ class VerifyStep(unittest.TestCase):
             code, rec, _ = self.run_verify(f)
         self.assertEqual((code, rec["status"]), (2, "refused"))
         self.assertIn("cannot decode series 0: RuntimeError: java.io.EOFException", rec["reason"])
+
+    def test_an_incomplete_source_exits_2(self):
+        """Bio-Formats can give zeros for what the source does not hold: a file with the same zeros is not "verified" by that."""
+        from unittest import mock
+
+        from lmproc import complete, verify_cli
+        f = write_copy(self.copy_path("source_cut"), self.data)
+        found = {"outcome": "incomplete", "reason": "the pixel data end at byte 9, the file has 5 bytes", "warning": ""}
+        with mock.patch.object(complete, "check", return_value=found) as check:
+            code, rec, _ = self.run_verify(f)
+        check.assert_called_once_with(self.source)
+        self.assertEqual((code, rec["status"]), (2, "refused"))
+        self.assertIn("the source file is incomplete: the pixel data end at byte 9, the file has 5 bytes", rec["reason"])
+        with mock.patch.object(complete, "check", side_effect=PermissionError("locked")):
+            code, rec, _ = self.run_verify(f)
+        self.assertEqual((code, "cannot be read: locked" in rec["reason"]), (2, True))
+        out = io.StringIO()
+        with mock.patch.object(complete, "check", return_value=dict(found, outcome="ends in zeros", warning="the last 5,000 bytes are zero")), \
+                contextlib.redirect_stdout(out):
+            code, rec, rows = self.run_verify(f)
+        self.assertEqual((code, rec["source_check"]["outcome"]), (0, "ends in zeros"))      # as convert: compared, with a warning
+        self.assertIn("WARNING the source: the last 5,000 bytes are zero", out.getvalue())
+        self.assertEqual([r["outcome"] for r in rows if r["reader"] == "source"], ["not compared: the last 5,000 bytes are zero"])
+
+    def test_a_source_whose_planes_a_second_reader_does_not_confirm_exits_2(self):
+        """Known issue 176: an OME-TIFF with the mixed stacks that Bio-Formats made of an .nd2 was "verified", because the source was decoded
+        by Bio-Formats only."""
+        from unittest import mock
+
+        from lmproc import verify as V
+        f = write_copy(self.copy_path("mixed"), self.data)
+        rec = {"decoder": "nd2 0", "status": "MISMATCH", "passed": False, "reason": "the file holds 11 time point(s), and Bio-Formats gives 1"}
+        with mock.patch.object(V, "second_decoder_check", return_value=rec) as check:
+            code, got, _ = self.run_verify(f)
+        self.assertEqual((code, got["status"]), (2, "refused"))
+        self.assertIn("are not confirmed by a second reader, so nothing was compared with them: the file holds 11 time point(s)", got["reason"])
+        source, ext, info, zct, hashes = check.call_args.args[:5]
+        self.assertEqual((source, ext, len(zct), len(hashes)), (self.source, ".tif", 6, 6))
+        for passed, outcome in ((True, "pass"), (None, "not compared: no such reader")):
+            with mock.patch.object(V, "second_decoder_check", return_value=dict(rec, passed=passed, reason="no such reader")):
+                code, got, rows = self.run_verify(f)
+            self.assertEqual((code, got["source_second_decoder"]["passed"]), (0, passed))
+            self.assertEqual([r["outcome"] for r in rows if r["fact"] == "planes of the source, by a second reader"], [outcome])
 
     def test_series_out_of_range_exits_2(self):
         code, rec, _ = self.run_verify(write_copy(self.copy_path("series"), self.data), series=3)
@@ -469,6 +533,9 @@ class VerifyStep(unittest.TestCase):
         code, rec, rows = self.run_verify(f, source=src)
         self.assertEqual(code, 0, json.dumps(self.failed(rows), indent=1))
         out = {(r["reader"], r["fact"]): r["outcome"] for r in rows}
+        nothing = rewrite_description(f, lambda xml: re.sub(r' PhysicalSizeZ(Unit)?="[^"]*"', "", xml))        # nor does this file: nothing is left unchecked
+        code, _, rows = self.run_verify(nothing, source=src)
+        self.assertEqual((code, {r["outcome"] for r in rows if r["fact"] == "pixel size Z (um)"}), (0, {"pass: neither states one"}))
         for reader in ("tifffile", "Bio-Formats"):
             self.assertIn("channels [1] not compared", out[(reader, "channel names")])
             self.assertTrue(out[(reader, "pixel size Z (um)")].startswith("not compared"))
@@ -478,6 +545,117 @@ class VerifyStep(unittest.TestCase):
         code, rec, rows = self.run_verify(f, source=src)
         self.assertEqual(code, 1)
         self.assertIn("channel names", [r["fact"] for r in self.failed(rows)])
+
+    def test_colours_wavelengths_magnification_and_date(self):
+        """KNOWN_ISSUES 184: up to 1.4.0 a file with exchanged colours, another emission wavelength, magnification or date was VERIFIED
+        without a row about it."""
+        def full(xml):
+            xml = xml.replace("<Image ", '<Instrument ID="Instrument:0"><Objective ID="Objective:0:0" NominalMagnification="63.0"/>'
+                              '</Instrument><Image ', 1)
+            xml = re.sub(r"(<Image [^>]*>)", r"\1<AcquisitionDate>2030-01-05T12:00:00</AcquisitionDate>", xml, count=1)
+            xml = xml.replace("<Pixels ", '<InstrumentRef ID="Instrument:0"/><ObjectiveSettings ID="Objective:0:0"/><Pixels ', 1)
+            xml = xml.replace('Name="DIC"', 'Name="DIC" Color="-1"')
+            return xml.replace('Name="GFP"', 'Name="GFP" Color="16711935" EmissionWavelength="509" EmissionWavelengthUnit="nm" '
+                                             'ExcitationWavelength="488" ExcitationWavelengthUnit="nm"')
+        source = rewrite_description(write_copy(self.copy_path("full"), self.data), full)
+
+        def facts(change):
+            f = rewrite_description(source, change)
+            code, _, rows = self.run_verify(f, source=source)
+            return code, {r["fact"]: r["outcome"] for r in rows if r["reader"] == "OME-XML"}
+        code, same = facts(lambda x: x.replace('Name="Image0"', 'Name="another"').replace("2030-01-05T12:00:00", "2030-01-05T12:00:00.250")
+                           .replace('"509"', '"0.509"').replace('EmissionWavelengthUnit="nm"', 'EmissionWavelengthUnit="µm"'))
+        self.assertEqual((code, same.pop("image name")), (0, "harmless: image_name"))
+        self.assertEqual({v.split(";")[0] for v in same.values()}, {"pass"}, same)
+        self.assertEqual(len(same), 5, same)
+        for time, outcome in (("11:59:59", "pass"), ("11:59:58", "FAIL")):              # one program cuts off the fraction of a second
+            self.assertTrue(facts(lambda x: x.replace("T12:00:00", "T" + time))[1]["acquisition date"].startswith(outcome), time)
+        for change, fact in ((lambda x: x.replace('Color="-1"', 'Color="16711935"'), "channel colours"),
+                             (lambda x: x.replace('"509"', '"610"'), "emission wavelengths (nm)"),
+                             (lambda x: x.replace('"63.0"', '"40.0"'), "magnification of the objective"),
+                             (lambda x: x.replace("2030-01-05T12", "2030-01-05T17"), "acquisition date")):
+            code, got = facts(change)
+            self.assertEqual((code, [k for k, v in got.items() if v.startswith("FAIL")]), (1, [fact]), got)
+        code, got = facts(lambda x: x.replace('"488"', '"561"'))
+        self.assertEqual(code, 0)
+        self.assertTrue(got["excitation wavelengths (nm)"].startswith("not compared: differs"), got)
+        code, got = facts(lambda x: re.sub(r' (Color|EmissionWavelength|EmissionWavelengthUnit)="[^"]*"', "", x))
+        self.assertEqual((code, got["channel colours"], got["emission wavelengths (nm)"]),
+                         (0, "not compared: the file states none", "not compared: the file states none"))
+
+    def test_the_times_of_the_planes(self):
+        """Up to 1.4.0 other times were neither compared nor named. They are proved for .oir and .czi only (test_plane_times), so here one that
+        differs is listed and named, and one that the file leaves out, which OME allows, is listed."""
+        def times(factor):
+            def change(xml):
+                planes = "".join(f'<Plane TheZ="{i // 2}" TheC="{i % 2}" TheT="0" DeltaT="{1.5 * i * factor}" ExposureTime="0.25"/>' for i in range(6))
+                return re.sub(r"<Plane [^>]*/>", "", xml).replace("</Pixels>", planes + "</Pixels>")
+            return rewrite_description(write_copy(self.copy_path(f"times{factor}"), self.data), change)
+        source = times(1)
+        out = io.StringIO()
+        for checked, code, said, row in ((times(1.0), 0, "", None), (times(60), 0, "DeltaT (s) of plane Z 0, C 1, T 0: not compared: differs",
+                                                                     ("1.5", "90.0")),
+                                         (write_copy(self.copy_path("no_times"), self.data), 0, "", ("", ""))):
+            out.truncate(0)
+            with contextlib.redirect_stdout(out):
+                got, _, rows = self.run_verify(checked, source=source)
+            found = [r for r in rows if r["fact"].startswith(("DeltaT", "ExposureTime"))]
+            self.assertEqual((got, said in out.getvalue(), "DeltaT" in out.getvalue()), (code, True, bool(said)), out.getvalue())
+            self.assertEqual([(r["source_value"], r["file_value"]) for r in found[:1]], [row] if row else [], found)
+        self.assertEqual({(r["fact"], r["outcome"]) for r in found}, {(f"{f} (s) of 6 of 6 planes", "not compared: the file states none")
+                                                                      for f in ("DeltaT", "ExposureTime")})
+
+    def test_times_that_are_no_number(self):
+        """NaN beside NaN is no difference, and a NaN among the times does not change how exactly the others are compared."""
+        def times(name, *delta):
+            planes = "".join(f'<Plane TheZ="{i // 2}" TheC="{i % 2}" TheT="0" DeltaT="{v}"/>' for i, v in enumerate(delta))
+            return rewrite_description(write_copy(self.copy_path(name), self.data),
+                                       lambda xml: re.sub(r"<Plane [^>]*/>", "", xml).replace("</Pixels>", planes + "</Pixels>"))
+        source = times("numbers", "NaN", 0.1, 1000.0, 0.2, 0.3, 0.4)
+        for name, first, second, found in (("same", "NaN", 0.10005, []), ("first", 0.0, 0.1, [("NaN", "0.0")]), ("second", "NaN", 0.2, [("0.1", "0.2")])):
+            code, _, rows = self.run_verify(times(name, first, second, 1000.0, 0.2, 0.3, 0.4), source=source)
+            got = [(r["source_value"].replace("nan", "NaN"), r["file_value"]) for r in rows if r["fact"].startswith("DeltaT")]
+            self.assertEqual((code, got), (0, found), name)
+
+    def test_a_time_between_time_points_that_the_source_does_not_state(self):
+        def without(xml):
+            return re.sub(r' TimeIncrement(Unit)?="[^"]*"', "", xml)
+        stated, same = (write_copy(self.copy_path(name), self.data) for name in ("interval", "same_interval"))
+        none, neither = (rewrite_description(write_copy(self.copy_path(name), self.data), without) for name in ("no_interval", "neither"))
+        for checked, source, line in ((stated, none, True), (neither, none, False), (same, stated, False)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = self.run_verify(checked, source=source)[0]
+            self.assertEqual((code, "time between time points: NOT CHECKED: the source states none, or the image has one time point; the file says 2.0 s" in out.getvalue()),
+                             (0, line), out.getvalue())
+
+    def test_the_bits_that_the_source_states(self):
+        """KNOWN_ISSUES 100: Bio-Formats writes 16 significant bits for .czi images of 12, although it reads the 12: a file with 12 is right."""
+        from lmproc import bf
+        real = bf.Source.pixel_facts
+
+        def sixteen(src, s):
+            return dict(real(src, s), **({"significant_bits": 16} if str(src.path) == self.source else {}))
+        for bits, code in ((12, 0), (16, 0), (14, 1)):
+            f = rewrite_description(write_copy(self.copy_path(f"stated{bits}"), self.data),
+                                    lambda x, b=bits: x.replace('SignificantBits="12"', f'SignificantBits="{b}" '))
+            with mock.patch.object(bf.Source, "pixel_facts", sixteen):
+                got, _, rows = self.run_verify(f)
+            self.assertEqual((got, [r["source_value"] for r in rows if r["fact"] == "significant bits that the source states"]),
+                             (code, ["12"] if bits == 12 else []), self.failed(rows))
+
+    def test_the_file_compared_with_itself(self):
+        code, rec, _ = self.run_verify(self.source)
+        self.assertEqual(code, 2)
+        self.assertIn("are the same file", rec["reason"])
+
+    def test_the_emission_wavelengths_of_a_vsi_are_listed_and_not_judged(self):
+        from lmproc import verify_cli
+        none = dict(colour=[None], emission_nm=[None], excitation_nm=[None], magnification=None, name=None, date=None)
+        rows = {ext: verify_cli.description_rows(dict(none, emission_nm=[670.0]), dict(none, emission_nm=[610.0]), ext)[0]["outcome"]
+                for ext in (".vsi", ".czi")}
+        self.assertTrue(rows[".vsi"].startswith("not compared: differs"))
+        self.assertEqual(rows[".czi"], "FAIL")
 
     def test_an_earlier_record_is_moved_aside_not_overwritten(self):
         f = write_copy(self.copy_path("twice"), self.data)

@@ -84,7 +84,8 @@ def parse_cz_sem_bytes(data: bytes) -> tuple[list[dict], list[str], list[str]]:
 
     Returns (entries, unnamed, anomalies). A key line is a line made only of upper-case letters,
     digits and '_'; the next line is its "label = value" line (split at the first '='; if the
-    line has no '=', at the first ':'). Lines before the first key line are unnamed values.
+    line has no '=', at the first ':'). Lines before the first key line are unnamed values. A later line that is neither
+    (the second line of a user text, for example) is an entry "<key before it> (line <number>)".
     """
     text, n_replaced = decode_tag_counted(data)
     entries: list[dict] = []
@@ -105,6 +106,8 @@ def parse_cz_sem_bytes(data: bytes) -> tuple[list[dict], list[str], list[str]]:
                 unnamed.append(s)
             else:
                 anomalies.append(f"line {lineno}: text outside a key/value pair: {s[:60]!r}")
+                entries.append({"key": f"{last} (line {lineno})", "label": "", "raw": s, "number": None, "unit": "",
+                                "order": len(entries)})
             continue
         if _KEY_RE.fullmatch(s) and "=" not in s and ":" not in s:
             anomalies.append(f"line {lineno}: key {pending} has no value line")
@@ -121,7 +124,8 @@ def parse_cz_sem_bytes(data: bytes) -> tuple[list[dict], list[str], list[str]]:
             anomalies.append(f"line {lineno}: value line of {pending} has no '=' or ':'")
         raw = raw.strip()
         number, unit = split_value(raw)
-        entries.append({"key": pending.lower(), "label": label.strip(), "raw": raw, "number": number,
+        last = pending.lower()
+        entries.append({"key": last, "label": label.strip(), "raw": raw, "number": number,
                         "unit": unit, "order": len(entries)})
         pending = None
     if pending is not None:
@@ -176,7 +180,7 @@ def read_zeiss(path: str | os.PathLike) -> dict:
         parser = "raw"
     else:
         parser = "tifffile+raw"
-        raw_labels = {e["key"]: e["label"] for e in entries}
+        raw_labels = {e["key"]: e["label"] for e in entries if " (line " not in e["key"]}      # not a lone line
         ref_labels = {k: (v[0] if isinstance(v, tuple) and v else "") for k, v in ref.items() if k}
         for k in sorted(set(ref_labels) - set(raw_labels)):
             anomalies.append(f"key {k} found by tifffile only")

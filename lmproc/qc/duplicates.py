@@ -15,7 +15,7 @@ Purpose
               after dup-hash; this step only applies them.
 Inputs
     dup-hash   <qc>/01_sheet_catalogue_reconciliation.csv (item_id, ome_tiff_relpath); OME-TIFFs under --root
-    dup-apply  <qc>/duplicates/duplicate_sets.csv; <qc>/04_control_assignment.csv
+    dup-apply  <qc>/duplicates/duplicate_sets.csv (not needed when dup-hash found no identical images); <qc>/04_control_assignment.csv
 Outputs
     dup-hash   <qc>/duplicates/pixel_hashes.csv        item_id, pixel_sha1, shape_dtype, status (one row per item)
                <qc>/duplicates/duplicate_sets_raw.csv  one row per member of a set with more than one item
@@ -36,6 +36,7 @@ Exit code
     dup-apply  1, and no file is changed, when the kept copy of table 04 was cut short or changed (known issues 77 and 79), when
                there is no copy yet and the last row of table 04 has too few cells and no line end, when table 04 has something that
                would be lost or is changed during the run (84), and when a decision takes its labels from an item that is not in it.
+               1 also when duplicate_sets.csv is missing and dup-hash was not run or found identical images.
     both       2 when --qc lies inside the code repository (both steps write into it).
     Item ids are read as text (lmproc.qc.schema.ID_DTYPES), so 001 stays 001 and matches 001 inside control_items.
 Parameters
@@ -255,6 +256,24 @@ def would_be_lost(table, copy, new: pd.DataFrame, qc) -> str | None:
     return min((differences(now, t, numbers) for t in (new, was)), key=lambda d: d[0])[1] or None
 
 
+DECISION_COLS = ["item_id", "dup_set", "keep_item", "action", "basis"]
+
+
+def decisions(qc) -> tuple:
+    """(the decisions of the study, "") or, when duplicates/duplicate_sets.csv is missing, (a table without rows, a sentence that says
+    which file to write; "" when dup-hash has found no identical images, because there is nothing to decide then)."""
+    from lmproc.qc.schema import ID_DTYPES
+    p, raw = (os.path.join(qc, "duplicates", n) for n in ("duplicate_sets.csv", "duplicate_sets_raw.csv"))
+    if os.path.exists(p):
+        return pd.read_csv(p, dtype=ID_DTYPES), ""
+    none = pd.DataFrame(columns=DECISION_COLS)
+    if not os.path.exists(raw):
+        return none, "duplicates/duplicate_sets.csv is missing, and dup-hash was not run: run dup-hash first"
+    n = pd.read_csv(raw, dtype=ID_DTYPES).dup_set.nunique()
+    return none, (f"duplicates/duplicate_sets.csv is missing, and dup-hash found {n} set(s) of identical images (duplicate_sets_raw.csv): write that file, "
+                  f"with the columns {', '.join(DECISION_COLS)} and one row for each image of a set") if n else ""
+
+
 def main_apply(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m lmproc.qc dup-apply", allow_abbrev=False, description="Apply duplicate decisions to table 04.")
     ap.add_argument("--qc", required=True)
@@ -283,7 +302,9 @@ def main_apply(argv=None) -> int:
                        "made again since. If table 04 is complete, move the copy to another folder and run dup-apply again.")
     # everything is read and computed before a file is written: a run that ends with an error here leaves no copy
     first = without_empty_rows(pd.read_csv(bak if again else p, low_memory=False, dtype=ID_DTYPES))
-    ds = pd.read_csv(os.path.join(a.qc, "duplicates", "duplicate_sets.csv"), dtype=ID_DTYPES)
+    ds, missing = decisions(a.qc)
+    if missing:                                                  # up to 1.4.0 a traceback (FileNotFoundError)
+        return stopped(missing)
     dup = ds[ds.action.astype(str).str.startswith("duplicate")]
     ids = set(first.item_id)
     unknown = [f"{r.item_id} from {r.keep_item}" for r in dup.itertuples()

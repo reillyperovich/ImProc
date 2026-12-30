@@ -25,9 +25,11 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import tifffile
@@ -37,6 +39,7 @@ try:
 except ImportError:
     import _helpers as H  # type: ignore
 
+from emproc import readback  # noqa: E402
 from emproc.sem import ometiff  # noqa: E402
 from emproc.sem.tables import pixel_sha256  # noqa: E402
 
@@ -114,6 +117,52 @@ class TestOmeStructure(unittest.TestCase):
             problems = ometiff.check_structure(data)
             self.assertTrue(any(fragment in pr for pr in problems), (fragment, problems))
         self.assertEqual(ometiff.check_structure("\u00e9".encode("latin-1")), ["ImageDescription is not UTF-8"])
+
+    def test_a_second_reader_reads_every_file(self):
+        """Up to 1.4.0 only tifffile read the file, which had written it: a fault that it makes and undoes would pass."""
+        for name, p in self.files.items():
+            px = None if name == "no_pixel_size" else 0.0125
+            with tifffile.TiffFile(p) as tif:
+                sha = pixel_sha256(tif.pages.first.asarray())
+            v = ometiff.verify(p, sha, px)
+            self.assertEqual((v["second_sha256"], v["second_problems"], v["second_note"]), (sha, [], ""), name)
+            wrong = ometiff.second_read(p, sha, 0.025, "uint8" if "16" not in name else "uint16")
+            self.assertEqual(wrong["second_problems"], ["physical pixel size read with Pillow differs"], name)
+        good = synth.content()
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "a.ome.tif"
+            bad = good.copy()
+            bad[3, 4] ^= 1                                                  # tifffile writes this and reads it as the source
+            ometiff.write(p, bad, name="a", px_um=0.0125, channel_name="SE", pairs=PAIRS, databar=None)
+            with mock.patch.object(tifffile.TiffPage, "asarray", lambda self, *a, **k: good):
+                v = ometiff.verify(p, pixel_sha256(good), 0.0125)
+            self.assertTrue(v["pixel_match"])
+            self.assertEqual(v["second_problems"], ["pixel SHA-256 of the read-back with Pillow differs from the source"])
+            p.write_bytes(p.read_bytes()[:200])
+            self.assertIn("Pillow cannot read the file", ometiff.second_read(p, "", 0.0125, "uint8")["second_problems"][0])
+
+    def test_the_second_reader_by_pixel_type(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "a.tif"
+            for kind in ("uint8", "uint16", "int16", "int32", "float32", "float64", "uint32"):
+                lim = np.iinfo(kind) if kind[0] in "ui" else np.finfo(kind)
+                a = np.array([[[lim.min, 0, lim.max], [1, 2, 3]], [[4, 5, 6], [7, 8, lim.max]]], kind)
+                tifffile.imwrite(p, a, photometric="minisblack", metadata=None, compression="zlib")
+                self.assertEqual(readback.not_read(kind) == "", kind not in ("float64", "uint32"), kind)
+                if not readback.not_read(kind):
+                    self.assertTrue(np.array_equal(np.stack(list(readback.second_planes(p, kind))), a), kind)
+                else:
+                    self.assertIn("not read with Pillow", ometiff.second_read(p, "", None, kind)["second_note"])
+
+    def test_without_pillow_the_file_is_kept_and_named(self):
+        """An installation without the dependencies: the file is checked with tifffile and said to have one reader only."""
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(sys.modules, {"PIL": None}):
+            good = synth.content()
+            p = Path(d) / "a.ome.tif"
+            ometiff.write(p, good, name="a", px_um=0.0125, channel_name="SE", pairs=PAIRS, databar=None)
+            v = ometiff.verify(p, pixel_sha256(good), 0.0125)
+        self.assertEqual((v["pixel_match"], v["second_sha256"], v["second_problems"], v["second_note"]),
+                         (True, None, [], "not read with a second reader: Pillow is not installed"))
 
     def test_bytes_deterministic(self):
         with tempfile.TemporaryDirectory() as d:

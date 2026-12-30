@@ -40,6 +40,10 @@ def parse_interpolation_xml(path: str | os.PathLike) -> dict:
         w                 File1Fraction of every virtual slice (float array)
         src1, src2        base names of the two source files ("" if absent)
         physical_z_um     sorted unique Z of every physical slice referenced
+        physical_dz_um    single milling steps (float array, since 1.4.1): distances between neighbours in physical_z_um that
+                          one virtual slice blends, or whose slice numbers follow each other. Slices that no virtual
+                          slice needs are not in the sidecar, so any other distance can span several milled slices
+        n_dz_left_out     number of distances left out for that reason
         n_physical_files  number of distinct source files referenced
         source_dir        folder of the first source file as written in the sidecar
     """
@@ -53,10 +57,23 @@ def parse_interpolation_xml(path: str | os.PathLike) -> dict:
         m2 = re.search(r"<SourceFile2>([^<]*)</SourceFile2>", b)
         s1.append(m1.group(1) if m1 else "")
         s2.append(m2.group(1) if m2 else "")
-    phys = sorted({float(m.group(1)) for s in s1 + s2 if s
-                   for m in [re.search(r"z=([-\d.]+)um", s)] if m})
+    def z_of(name):
+        m = re.search(r"z=([-\d.]+)um", name)
+        return float(m.group(1)) if m else None
+    numbers: dict[float, set] = {}                  # Z of a physical slice -> its number(s), "slice_<number>_z=<Z>um.tif"
+    for s in s1 + s2:
+        m = re.search(r"(\d+)_z=[-\d.]+um", s)
+        if z_of(s) is not None:
+            numbers.setdefault(z_of(s), set()).update({int(m.group(1))} if m else set())
+    phys = sorted(numbers)
+    # A number that stands for two slices is no slice number (the number of a run or a block, for example).
+    is_slice_number = sum(map(len, numbers.values())) == len(set().union(*numbers.values()))
+    blended = {tuple(sorted((z_of(a), z_of(b)))) for a, b in zip(s1, s2) if None not in (z_of(a), z_of(b))}
+    steps = [b - a for a, b in zip(phys, phys[1:]) if (a, b) in blended
+             or is_slice_number and any(abs(m - n) == 1 for m in numbers[a] for n in numbers[b])]
     src_dir = os.path.dirname(next(s for s in s1 if s)) if any(s1) else ""
     return dict(virtual_z_um=np.array(vz), w=np.array(w),
                 src1=[os.path.basename(s) for s in s1], src2=[os.path.basename(s) for s in s2],
-                physical_z_um=np.array(phys), n_physical_files=len({s for s in s1 + s2 if s}),
+                physical_z_um=np.array(phys), physical_dz_um=np.array(steps),
+                n_dz_left_out=max(len(phys) - 1, 0) - len(steps), n_physical_files=len({s for s in s1 + s2 if s}),
                 source_dir=src_dir)

@@ -21,7 +21,11 @@ Order
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import datetime
 import importlib
+import os
+
+from improc import provenance as _prov
 
 NOT_VERIFIED = 3     # return value of a checking step that compared nothing: never reported as success
 
@@ -34,6 +38,18 @@ def load_step(name: str):
     if name not in STEP_ORDER:
         raise KeyError(name)
     return importlib.import_module(f"emproc.vem.steps.{name}")
+
+
+def move_aside(table) -> str:
+    """Move a table of an earlier run to _superseded/ of its folder, so that it does not stay beside a run that makes none.
+    Returns its new name, or '' when there was none."""
+    if not table.exists():
+        return ""
+    aside = table.parent / "_superseded" / f"{datetime.datetime.now(datetime.timezone.utc):%Y%m%dT%H%M%SZ}__{table.name}"
+    aside.parent.mkdir(exist_ok=True)
+    os.replace(table, aside)
+    _prov.note_moved(table, aside)
+    return f"_superseded/{aside.name}"
 
 
 def cli_name(name: str) -> str:

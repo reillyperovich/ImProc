@@ -203,7 +203,7 @@ class TestGroupBuilderHelpers(unittest.TestCase):
         x = ax.lines[0].get_xdata()
         self.assertAlmostEqual(abs(x[1] - x[0]) * 1.7338, 100.0, places=6)      # the drawn bar has the stated length
         fig2, ax2 = plt.subplots(); self.m.scale_bar(ax2, float("nan"), 256, 256)
-        self.assertEqual(len(ax2.texts), 0)                  # no pixel size: no bar rather than a wrong one
+        self.assertEqual(([t.get_text() for t in ax2.texts], len(ax2.lines)), (["no scale bar"], 0))     # rather than a wrong one
         plt.close(fig); plt.close(fig2)
 
     def test_layout_check_and_fixed_page(self):

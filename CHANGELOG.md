@@ -5,11 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
-Not released, and not a part of 1.4.0. What a user of 1.4.0 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), entries 58
+Not released, and not a part of 1.4.1. What a user of 1.4.1 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), entries 58
 to 62.
 
 ### Added
-- Zenodo DOI of version 1.4.0, [10.5281/zenodo.25667065](https://doi.org/10.5281/zenodo.25667065), listed under `identifiers` in
+- Zenodo DOI of version 1.4.1, [10.5281/zenodo.25694278](https://doi.org/10.5281/zenodo.25694278), listed under `identifiers` in
   `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
 - **`python -m lmproc.tools.get_bioformats`** fetches Bio-Formats from the release page of its authors, checks its size and its
   SHA-256 against those in `lmproc/bf.py` (`BIOFORMATS`), and puts it into the environment that runs it, in the same way on
@@ -32,8 +32,11 @@ to 62.
   2026.12.16, which read `.czi`, `.oif`, `.oib` and `.oir` without Bio-Formats. No step uses the last three yet.
 
 ### Changed
-- **Bio-Formats 9.0.0, where it was 8.0.0** (UPGRADING, entries 59 and 61). Known issues 25, 26 and 104 to 106 (times) are
-  fixed by it, and 27 in part; the exposure time of a `.czi` can still be another number than the recorded one (93). The two releases, and 8.3.0, 8.4.0 and 8.5.0, read 126 public files, and each plane, size, pixel type, pixel size and
+- `publish.yml`: the job that builds and tests a release gets Bio-Formats and Java from `environment-lmproc.yml`, so that the tests that
+  need them run, and the same job runs in the pull request of a release, without an upload. ImProc itself is not changed.
+- **Bio-Formats 9.0.0, where it was 8.0.0** (UPGRADING, entries 59 and 61). Known issues 25, 26 and 106 are
+  fixed by it, and 27 in part. It also gives the unit of 104 and the times of 105 rightly, which ImProc corrects itself since 1.4.1; that correction
+  stays, because the exposure time of a `.czi` can still be another number than the recorded one (93). The two releases, and 8.3.0, 8.4.0 and 8.5.0, read 126 public files, and each plane, size, pixel type, pixel size and
   metadata entry was compared. By themselves, 8.0.0 and 9.0.0 give other planes for
   three files: a `.nd2` that `convert` refused with 8.0.0 and that is right with 9.0.0; an `.ims` for which 9.0.0 gives zeros in all 33
   planes (known issue 90); and an `.ims` for which it gives 5 planes of zeros where 8.0.0 ends with an error. With the cache
@@ -51,6 +54,333 @@ to 62.
   longer has the upper limit of 1.4.0. The results are the same as with 0.7, which the environment file keeps.
 - **LmProc: Bio-Formats 8.1.0 to 9.0.0 returns zeros for an `.ims` image of more than one Z plane that is stored in blocks of
   one plane** (known issue 90). ImProc switches the cause off, a cache of its Imaris reader, before it reads a plane.
+
+## 1.4.1 - 2026-12-27
+
+### Added
+- Zenodo DOI of version 1.4.0, [10.5281/zenodo.25667065](https://doi.org/10.5281/zenodo.25667065), listed under `identifiers` in
+  `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
+- **LmProc: the pixel size of every Zeiss `.czi` image is compared with the one that the file states** (UPGRADING, entry 76; new module
+  `lmproc/czi_pixel_size.py`), in `convert` and in `python -m lmproc verify`. In 119 images of 80 public files all are equal after the
+  corrections below.
+- **LmProc: the pixel size of every `.lsm`, `.oif`, `.oib` and `.oir` image is compared with the one that the file states** (known issue 5; UPGRADING,
+  entry 89; new modules `lmproc/lsm_pixel_size.py`, `oif_pixel_size.py` and `oir_pixel_size.py`). In 584 images of 570 public files every size that the file
+  states is equal, in X (584), Y (577) and Z (36), so their scale bars were right in the earlier releases too.
+- **LmProc: the pixel size of every `.nd2` and `.vsi` image is compared, too** (known issues 146 and 147; UPGRADING, entries 87 and 88; new modules `lmproc/nd2_pixel_size.py` and
+  `vsi_pixel_size.py`), and the Z step of a `.lif`.
+- **LmProc says of every scale bar whether a second reading of the file confirmed it** (UPGRADING, entry 78): in `run.log`, in the PNG text `PixelSize_check` and in the new columns `pixel_size_x_check` and
+  `pixel_size_x_note`. Images of exactly 1 µm per pixel are named, because programs also write this number when they know no size.
+- LmProc: where the width and the height of the pixels differ by more than 1 %, the label of its scale bar reads "5 µm (X)", because the bar holds along X only, and `run.log` names these images.
+- LmProc: `run.log` names the images of an earlier version that the catalogue no longer holds, because their source file is gone: nothing compared their pixel size (UPGRADING, entry 78).
+- **Tests that measure every kind of scale bar of LmProc in the pixels of the finished pictures** (`tests/lmproc/test_drawn_bars.py`): PNGs, figures, combined PDF, contact sheets and averages.
+- Tests that measure the drawn scale bar in finished SEmProc pictures and read its label (`tests/emproc/sem/test_drawn_bars.py`).
+- `lmproc.qc avg-build`: the averaged documents and their tables give the lowest and the highest value of a group and of its references, as the method document says (known issue 179; UPGRADING, entry 114). They also give the instrument
+  that table 04 names.
+- `lmproc.qc consolidate` names every image that was scored by eye in another channel than the one that its flag rests on, in a `WARNING` and in the column `visual_basis` (known issue 178; UPGRADING, entry 114). A derived image that takes over such a score says so in the same column. The cover of the averaged documents and the summary name these images too.
+- `lmproc.qc consolidate` says when the stored key of round 1 shows that the scorer could tell references and other images apart by the middle panel (known issue 178; UPGRADING, entry 114).
+- Tests of the blinded sheets and of the averaged documents for a label that is not green, for transmitted light, for several expected channels and for few scores (`tests/lmproc/qc/test_review_and_averages.py`).
+- `lmproc.qc validate` names more: images with an empty date, session, organism, family or treatment, a reference that is named twice or beside a copy of it, an image that is not counted and has no `parent_item`, and a word in `em_class` that is no fluorescence class, `transmitted` or `none` (known issues 180 and 181; UPGRADING, entry 115).
+- `lmproc.qc flim-flags`: the column `ph_px_planes` says over how many planes the per-pixel phasor of an image was taken (known issue 182; UPGRADING, entry 116).
+- Tests of the tables that a person fills in, of the counts and of the refused steps (`tests/lmproc/qc/test_tables_and_counts.py`), and further tests of the lifetime flags.
+- LmProc: new module `lmproc/config_values.py`, which checks the values, the words and the list entries of a configuration before a run starts (known issue 183; UPGRADING, entry 117).
+- **LmProc `convert` names the images of a `.lif`, `.nd2` or `.ims` that no second decoder compared**, in a `WARNING` for each reason, also those of earlier runs (known issue 184; UPGRADING, entry 117). The exit code does not change.
+- LmProc `report`: `summary.json` has `display_ranges_of_pngs`, `zlib_levels_of_conversions`, `analysis_of_series_converted_ok` and `pngs_without_scale_bar_switched_off`.
+- vEmProc `session-read`: every TIFF written with `export_titles` is read back with two readers, tifffile and Pillow, and compared voxel for voxel (known issue 187; UPGRADING, entry 119).
+- SEmProc `convert`: every OME-TIFF is read back with a second reader, Pillow, too: column `pixel_sha256_readback_2` in the table of the conversion (known issue 188; UPGRADING, entry 120).
+- The manifest of every step holds `settings_sha256`, the hash of all settings of the run (known issue 189; UPGRADING, entry 120).
+- vEmProc: all tables of the steps that read a session say which session they describe (`tag`, `source_session`; known issue 187; UPGRADING, entry 119).
+- vEmProc `mrc`: the column `zero_slices_at_end` and a `WARNING` name a volume that ends in slices of zeros, as a copy does that was stopped after its full size was reserved (known issue 187; UPGRADING, entry 119).
+- Tests of what vEmProc must not leave out (`tests/emproc/vem/test_nothing_left_out.py`).
+- LmProc `report`: the methods text and `summary.json` (`pixel_size_x_of_series_converted_ok`) say how many pixel sizes a second reading of the file confirmed, how many were replaced, and how many rest on Bio-Formats alone.
+- A test that every known issue and every UPGRADING entry that the code or a document names is there (`tests/tools/test_numbers_in_texts.py`).
+- vEmProc: `session_tags.csv` in the folder of each step that reads a session: which tag belongs to which session file (known issue 187; UPGRADING, entry 136).
+- The unit tests run on macOS with Apple silicon at every change, too, and the timed installation and the quick start when their files change (README, "Systems and versions tested"). A `.czi` that is stored with JPEG XR is not converted there (known issue 235).
+
+### Changed
+- The citation request in `README.md` "How to cite", `NOTICE` and `CITATION.cff` speaks of a coming preprint in place of a manuscript, and
+  the invitation to consider co-authorship also covers work whose figures were made with ImProc only. Both stay requests, not
+  licence conditions.
+- LmProc: `render`, `analyse` or `report` without a catalogue end with one line that says what to run first, and not with a Python error; an empty list in `render.scale_bar.allowed_mantissas`, which removed every scale bar, is refused.
+- LmProc: a merge in `render.merges` can hold `TL` beside colours (`[green, TL]`); it was never made, and `png_skipped.csv` said that there is no such channel. `render.max_png_px`, the colours of the scale bar and `font_path` are checked before the run.
+- SEmProc: `convert`, `render`, `analyse` and `report` refuse a catalogue of a version before 1.4.1 (UPGRADING, entry 135).
+- vEmProc: a tag that belongs to another session file is refused, and the tags of the configuration are checked as `--tag` is (UPGRADING, entry 136).
+- vEmProc: an empty `inventory.roots` or `versions.roots` is an error of the configuration (UPGRADING, entry 139).
+
+### Fixed
+- **LmProc: PALM images in Zeiss `.czi` files had a pixel size and a scale bar that were too large**, 10 times in one public file and 2.4 times in two
+  others (known issue 128; UPGRADING, entry 76). Also in all earlier releases. `convert` names such images of an earlier version, and gives the
+  command that makes them again.
+- **LmProc: the photos of the label and of the whole slide in Zeiss `.czi` files had the pixel size and the scale bar of the scan.** They have none now
+  (known issue 127; UPGRADING, entry 76). Also in all earlier releases.
+- **LmProc: a line scan in an `.oif`, `.oib` or `.lsm` had a pixel size in Y, although its rows are times**, and an image of one plane had a distance between
+  planes that the file does not state (1 µm in an `.oif` or `.oib`, 10⁻¹³ µm in an `.lsm`). They have none now (known issue 148; UPGRADING, entry 89).
+  Also in all earlier releases. The scale bar goes by X, and was right.
+- **LmProc: the scale bar of flat, narrow and very small images could lie outside the picture, or its label could be cut, so that "0.5 µm" read "5 µm"** (known issue 129; UPGRADING, entry 77). Also in all earlier
+  releases. Bar and label are always wholly in the picture now, the bar is counted after it is drawn, and an image without room for it is listed with the reason.
+- **LmProc `analyse`: the scale bar of FLIM maps that LAS X calculated with binning was too long**, 2 times in 29 of 77 FLIM images of five public files (known issue 149; UPGRADING, entry 90). Also in all
+  earlier releases.
+- LmProc: the label of a scale bar was rounded to whole micrometres with other `allowed_mantissas` (2.5 µm read "2 µm"; known issue 130; UPGRADING, entry 77).
+- **`lmproc.qc`: scale bars of the contact sheets were one pixel too long, images that are not square were squeezed**, and a pixel size in table 01 was not compared with the OME-TIFF (known issue 131; UPGRADING,
+  entry 77).
+- **LmProc: images that an earlier version converted with a wrong pixel size are found and made again** (UPGRADING, entry 78). One whose source file is gone gets the status `WRONG_PIXEL_SIZE`, and the exit code is 1.
+- **LmProc: a pixel size and a scale bar where the file states no length**: Leica snapshots and the rows of line scans (known issue 132), and the resolution of a screen, 72 or 96 dots per inch (known issue 133). They have none
+  now, with the reason. Also in all earlier releases.
+- **LmProc: images of a `.vsi` with a missing stack folder got the width, the height and the pixel size of another image.** Such a file is refused, and
+  an image whose folder holds the pixels of another one gets no pixel size (known issue 146; UPGRADING, entry 87). Also in all earlier releases.
+- **LmProc: an `.nd2` of which Bio-Formats gives other numbers of planes, time points, positions or colour values than the file holds is refused.** 1.2.0 to 1.4.0 wrote mixed or striped images with the status `ok` (known issue 176; UPGRADING, entry 113).
+  Images of these versions are found and not accepted. In a recording that was stopped before its end, the loops inside the outermost one are compared too. Time points that Bio-Formats gives as images of their own are compared
+  with the file now, and `second_decoder_reason` names the time point.
+- **LmProc: the step in Z of an `.nd2` is read from the file where Bio-Formats leaves it out**, and `pixel_size_x_note` says how far the pixel size of an `.ims` is known, because Imaris writes six digits only (known issues 147 and 151). A `WARNING` names
+  the images whose pixel size is not known to 1 %, and those of an `.ims` that names no unit for its lengths, where micrometres are assumed.
+- **A size that rests on one reading of the file is never called confirmed.** `run.log` and the PNGs said "confirmed by a second reading" for `.vsi` images whose size Bio-Formats leaves out and ImProc reads itself. `qa_full_run`, `verify`
+  and `render` alone name every image whose size nothing confirmed, and `qa_full_run` names a PNG that is gone (known issue 141; UPGRADING, entry 86).
+- LmProc `convert`: the pictures of an image that is not accepted go to `_superseded/` before the new conversion, so that none with a wrong scale bar stays when that fails (known issue 150; UPGRADING, entry 91).
+- **LmProc draws no scale bar by a catalogue of 1.4.0 or before** (UPGRADING, entry 122): `render`, `analyse` and `report` without `catalog` stop with exit code 1 until `catalog` and `convert` have run once over such an output. New
+  column `catalog_version` in `catalog_series.csv`.
+- LmProc: a warning on a wrong pixel size names the axis. Where only Y or Z was wrong, as in a line scan, the scale bar was right.
+- **LmProc: an `.nd2` image that was never calibrated got 1 µm per pixel and a scale bar** (known issue 147; UPGRADING, entry 88). Also in all earlier releases.
+- **LmProc: an `.nd2` that also holds a former calibration got that one in X.** In one of 836 public files the scale bar was 1.5 times too long. The valid size is put in (known issue 147; UPGRADING, entry 88; new
+  module `lmproc/pixel_size_corrections.py`). Also in all earlier releases.
+- **LmProc: three pixel sizes of Imaris `.ims`** (new module `lmproc/pixel_size_corrections.py`), also in all earlier releases: the distance between the planes of a stack of Andor Fusion, too small by one part in the number of
+  planes (known issue 155; UPGRADING, entry 95); smaller resolution levels, up to 1.5 % too large in X and Y (known issue 156; entry 96); and 1 µm on every axis with a scale bar, where the file only states its number of pixels as its
+  length. The last have no size now (known issue 158; entry 98).
+- LmProc: the pixel size of an `.ims` may no longer differ by up to 5 % from the one that the file states (tolerance 10⁻⁶; UPGRADING, entry 96). An `.ims` that Imaris made from a Zeiss `.lsm` gets its size with all digits.
+- **LmProc: values below 0 were drawn as 0 in the PNGs and in the image panels of `analyse`**, and the recorded display range was wrong, in signed and floating-point images; one pixel without a number (NaN) made the PNG black and stopped
+  `analyse` (known issue 137; UPGRADING, entry 82). Also in all earlier releases. The OME-TIFFs and the measured numbers were right.
+- **LmProc: the PNG of a colour-camera image of 12, 14 or 16 bits was cut at the grey value 255**, so nearly all of it was white, with the status `ok` (known issue 138; UPGRADING, entry 83). Also in all earlier releases. The OME-TIFFs were
+  right.
+- LmProc `render`: `label_display_range: true` no longer ends with an error at a colour-camera image.
+- **LmProc `analyse`: the image panel of an intensity figure without a scale bar was in false colours under the title "linear greyscale"** (known issue 139; UPGRADING, entry 84). Also in all earlier releases.
+- **`improc verify` said OK after a table was changed, when the name of the image or of its folder contained `_log_`**, or ended in `_log` (known issue 140; UPGRADING, entry 85). In 1.2.0 to 1.4.0.
+- LmProc `analyse`: with several raw FLIM images in one series, the files of the last one replaced those of the others (known issue 153; UPGRADING, entry 93).
+- LmProc: the pictures, figures and the combined PDF of an earlier conversion are moved to `_superseded/` together with its OME-TIFF (known issue 150; UPGRADING, entry 91).
+- LmProc `render`: a snapshot in colour in a `.lif` gets its picture; the step ended with an error at it.
+- **LmProc: the time between the time points of an `.oif`, `.oib` or `.lsm` was not the time that passed** (`TimeIncrement` in the OME-TIFF; known issue 152; UPGRADING, entry
+  92; new module `lmproc/plane_times.py`): 1 % too long for 100 time points of an `.oib`, 4 to 5 % too short in five public `.lsm`, and 1 s in images with one time point. It is now the mean of the times
+  between the planes. The time courses of `analyse` were right, and so was the time of each plane, except in images of the reference scan of an `.oif` or `.oib`, whose planes were numbered 0 s, 1 s, 2 s; they have no times now.
+- **LmProc: the times of the planes of an `.oir` time series are those of the microscope** (known issue 105; UPGRADING, entry 110). When the microscope waited between the scans, `DeltaT` in the OME-TIFF and the time axis of the time courses of
+  `analyse` were too short, by any factor. All planes of a time point have the time at which it began. Also in all earlier releases.
+- **LmProc: the exposure times of a Zeiss `.czi` are those that the file records for each channel** (known issues 93 and 104; UPGRADING, entry 110). They were 1000 times too long, and could be those of another channel. Where the file does not
+  record one time for the channel, or Bio-Formats gives none, there is none. Also in all earlier releases.
+- **LmProc: a Zeiss `.czi` of which Bio-Formats gives black, empty, incomplete, cut, moved or exchanged images is refused** (known issues 110 and 174; UPGRADING, entry 111). The place that Bio-Formats gives to each block of the file is compared with the file's own list of
+  blocks (new module `lmproc/czi_planes.py`). Three of 891 public files are concerned: a line scan over Z and time, a slide scan of which the file holds smaller copies only, and raw data of an ApoTome, of which one of three exposures was shown. Also in all earlier releases.
+- **LmProc says when a channel of a `.czi` mosaic lies some pixels beside the others** (known issue 207; UPGRADING, entry 111), in `run.log`, `conversion_log.csv`, the record of the image and the methods text. Two of 891 public files are so, by 3 pixels. Also in all
+  earlier releases, without a message.
+- **SEmProc compares every pixel size with a second value of the file**, names those that nothing confirms, and gives no size and no scale bar where a file contradicts itself or was cropped or resized after it was saved (known issues
+  134 and 135; UPGRADING, entry 80). Earlier releases drew a wrong bar for such edited files, with the status `ok`. On 816 public micrographs 789 sizes are confirmed, and all but two are those of 1.4.0.
+- **LmProc took a source file that had been replaced under its name for the earlier one when `source_hashes.csv` could not be written**, for example because it was open in Excel: new pictures showed the earlier image, with its scale bar and without a message (known issue 256; UPGRADING, entry 158). Also in 1.3.1 and 1.4.0.
+- **LmProc: a `.vsi` that holds several pictures in itself and has no `.ets` file gave one image of different pictures, or not all of them**, with the status `ok`. It is refused now, or left out as before when Bio-Formats gives small colour pictures only (known issue 258; UPGRADING, entry 159). Also in all earlier releases.
+- **SEmProc drew the old scale bar in new pictures when a table of `catalog` could not be written**, for example because it was open in Excel: the later steps used the tables of the run before. They do not start now (known issue 255; UPGRADING, entry 157). Also in all earlier releases.
+- SEmProc: the model and the serial number of older Zeiss instruments were split at the wrong place in the tables and in the methods paragraph (known issue 172; UPGRADING, entry 80).
+- **LmProc: tile scans and wavelength scans in a Leica `.lif` are compared with the second decoder** (known issues 159 and 160; UPGRADING, entry 99). They were left out, and Bio-Formats 8.0.0 gives wrong pixels for tiles whose width is no
+  multiple of 4 pixels and for colour tiles that are stored red first, and puts the planes of a wavelength scan at several Z positions in wrong places when it is stored wavelength by wavelength. Such images fail now. Also in 1.2.0 to 1.4.0, and
+  in the earlier releases, which had no second decoder. No image of 623 public `.lif` files is concerned.
+- LmProc: of several images with the same name in one `.lif`, none gets the channel names, colours or laser windows of another one any more, and none is left out as its duplicate (known issue 166; UPGRADING, entry 99). Their channels have no name. No
+  image of 11,941 in public files is concerned.
+- LmProc: line scans over time in a `.lif` are no longer refused.
+- SEmProc: a micrograph stored as WhiteIsZero, or with a colour table that runs from light to dark, came out as its negative, without a message (known issue 165; UPGRADING, entry 104). It is a failed item now, with the reason. Files of SmartSEM with
+  their usual grey table are not concerned.
+- **vEmProc: a region (ROI) of Dragonfly on a grid of more than 2³² voxels lost voxels**, because a second record of the file was not read (known issue 173; UPGRADING, entry 81). In a public example 0.12 % of a region were missing; a region that lies
+  wholly above the limit was empty. Also in all earlier releases.
+- **vEmProc names voxel sizes that are none** (zero, below zero, not a number, or the 1 Å that programs write when they know no size), compares the two sizes that a Dragonfly object holds, and refuses what contradicts itself (known issue 136;
+  UPGRADING, entry 81). Up to 1.4.0 `truez` passed with any distance between the slices.
+- vEmProc `truez`: the median, p95 and maximum of the milled slice spacing were too large with a coarse virtual spacing, because distances across slices that the sidecar does not name were counted (known issue 136; UPGRADING, entry 81). In a test with
+  the slice names of a public series 15.9 nm instead of 8.0. Voxel sizes were right.
+- SEmProc: an image of the ion beam is never called confirmed, and `catalog` prints how many TIFF files it does not read because they come from other microscopes.
+- **LmProc: a photo of a slide in a Zeiss `.czi` of which Bio-Formats gives a part only is refused** (known issue 157; UPGRADING, entry 97; new module `lmproc/czi_photos.py`). In five public files
+  the photo of the whole slide had 422 of its 2,900 columns, with the status `ok`. `catalog` also says when a file holds such a photo and Bio-Formats gives no image of it. Also in all earlier releases.
+- **LmProc: a `.czi` with a photo in 8-bit colour of at most 1,024 pixels no longer ends the run after `convert`** with a `TypeError` (1.4.0 only; UPGRADING, entry 97). The images were converted; `render`,
+  `analyse` and `report` did not run.
+- **LmProc: the date and time of every Zeiss `.lsm` were wrong** (known issue 164; UPGRADING, entry 100). Bio-Formats 8.0.0 converts the time of the file with an error of 5 hours, and LmProc took it as UTC, although it is the clock of the
+  microscope's computer. An image was filed under the next day when it was taken after 19:00 minus the offset of your
+  `timezone` from UTC: after 18:00 in Berlin (17:00 in summer), 13:30 in India, 10:00 in Tokyo, 9:00 in Sydney (8:00 in summer). West of New York, one taken in the first hours of a day was filed under
+  the day before: before 3:00 in Vancouver (2:00 in summer). Also in all earlier releases. The names that were confirmed in `sessions.csv` go with the images to the right day when all
+  images of a row had the same names. Where that is not certain, nothing is confirmed in the row any more and a `WARNING` asks you to write the names again, so that no image gets names that were confirmed for others (new module `lmproc/lsm_names.py`).
+- LmProc names the images of an earlier run that have another folder or name now, whichever version made them: after a change of the time zone or of a name in `sessions.csv`, for example, the earlier files stay beside the new ones. The same holds
+  when its source file or the folder of it was renamed or moved, and when other files were put into its folder or taken out of it. The new table `earlier_images.csv` in `work_dir` lists them with their new names, and says which earlier folders can be deleted as a whole (known issue 245; UPGRADING, entry 154).
+- LmProc `catalog`: a full disk, or a run that was stopped at that moment, cut `sessions.csv` short, and with it names that a person had confirmed. The table keeps its earlier content now until the new one is complete (known issue 247). Also in all earlier releases.
+- LmProc `report`: the PNGs in an earlier folder of an image were counted in the methods text and in `summary.json` too. Only those of the images of the present catalogue are counted now (known issue 246; UPGRADING, entry 155).
+- **LmProc: an Olympus `.oir` that was cut short was converted with planes missing or black, with the status `ok`** (known issue 161; UPGRADING, entry 101). Such a file is refused as incomplete now, like a `.lif` or `.czi`. Also in all earlier releases.
+- **LmProc: some `.czi` files with a calculated PALM image gave a picture with displaced rows**, with the status `ok`: those with more than two images, or without the mark of a localization microscope (known issue 175; UPGRADING, entry 112). Such a
+  file is refused now. Also in all earlier releases. No public file of this kind is known.
+- LmProc: one colour snapshot whose rows are filled up made a whole `.lif` `unreadable` (known issue 177). The other images of the file are converted now, and the snapshot too.
+- LmProc with a Bio-Formats 9.0.0 of your own: the scenes of some `.czi` files got another pixel size than the file states (known issue 126).
+- **LmProc: a source file that was changed or replaced between two steps gave pictures and records that mix two files, with the status `ok`.** `convert` refuses a file that changed after `catalog` read it ("run catalog"), and
+  `render`, `analyse` and `report` give an image of an earlier file the status `RECORD_OF_ANOTHER_SOURCE` until `convert` has run (known issue 142; UPGRADING, entry 123). Also in all earlier releases.
+- **The manifest could hold the path of a file, with the name of the user, when a picture was held open by another program.** It keeps the kind of error only (known issue 143). Also in all earlier releases.
+- **LmProc `analyse`: the LAS X lifetime maps of a FLIM z-stack were added over the planes**, so that five planes of 2.4 ns gave 12 ns, with the status `ok`. They are the mean of the planes now, weighted by the photons (known
+  issue 144; UPGRADING, entry 124). Also in all earlier releases.
+- **LmProc: a deconvolved cellSens file could get the date, the folder and the raw image of another file with the same name** in another folder. It takes the raw image beside it, else the one that can be it, and a `WARNING` names
+  both files (known issue 145; UPGRADING, entry 125). Also in all earlier releases.
+- **LmProc converted a `.czi` recording that ZEN had divided into several files when one of the files was missing**, with black or missing channels and the status `ok`; and an `.nd2` that is a TIFF inside and was cut short. Both are
+  refused now. So is a mosaic divided by its tiles, when a tile between those that are there is in none of the files. A `.czi` that holds fewer channels, Z positions, time points, scenes or tiles than its metadata state gets a `WARNING`, and so does one that was stopped within a stack or a mosaic: it says how many planes are black, or lack tiles, because they were never recorded (known issue 162; UPGRADING, entry 102). Also in all earlier releases.
+- **LmProc converted a `.czi` recording that ZEN had divided into several files when one of the files was cut short**: the part of this file was black, with the status `ok`, because only the first file was checked. Every file is checked now (the known issue names one case that is left), and what is found in one holds for the whole recording (known issue 251; UPGRADING, entry 156). Also in all earlier releases.
+- LmProc `analyse`: an image with a channel in which no pixel has a number fails with a message that says so. It was `ValueError('cannot convert float NaN to integer')`.
+- **LmProc did not say that planes of an image were never recorded**, as in a Leica `.lif` whose recording was stopped: they are black, and the status is `ok`. One `WARNING` at the end of `convert` and the column `source_check_note` name such images of every
+  format (known issue 231; UPGRADING, entry 145). Also in all earlier releases.
+- **`python -m lmproc verify` said VERIFIED for an OME-TIFF that was compared with a source file that had been cut short.** It refuses such a source file (exit code 2), as `convert` does (known issue 163; UPGRADING, entry 103).
+- **LmProc took a fluorescence channel for transmitted light when its name also holds `trans`, `tl`, `phase` or `PH`**, for example `GFP trans-Golgi`. Such a channel is `UNKNOWN` now: grey, in no merge (known issue 167; UPGRADING,
+  entry 105). Also in all earlier releases.
+- **LmProc `analyse`: the histogram of a colour-camera image of more than 8 bits rose with the width of its bins**, up to 16 times too high at the bright end. It gives pixels per grey value now. The tables were right (known issue
+  168; UPGRADING, entry 106). Also in all earlier releases.
+- **LmProc `render`: members of a display group could stay on an earlier range without a message** when only some of them were rendered again. They are named now, and the exit code is 1 (known issue 169; UPGRADING, entry 107).
+- LmProc refuses display percentiles that are no range (they gave black PNGs), follows `render.time_mode`, and says when a changed `render.max_png_px` needs `convert --force`. `analyse` says in one `WARNING` when figures that are there
+  were made with other settings (known issues 122 and 169; UPGRADING, entry 107).
+- **SEmProc `analyse`: the smallest and largest value and the histogram of a micrograph with float values were cut to whole numbers.** Tables of 8- and 16-bit images do not change (known issue 170; UPGRADING, entry 108).
+- **SEmProc `report`: the methods text said that the files had been converted losslessly and verified when `convert` had not run or had failed for all of them**, gave the dates that were read as the dates of all micrographs, and left out
+  the chamber pressure of Zeiss micrographs in variable pressure (known issue 170; UPGRADING, entry 108).
+- **SEmProc left things out without a message**: all images of a Hitachi TIFF but the first (now a failed item), a micrograph whose Hitachi sidecar has an encoding that the configuration does not allow (now an error, and more sidecars are
+  read), linked folders below a source (now a warning), and some lines of vendor text (now in the OME-TIFF) (known issue 170; UPGRADING, entry 108).
+- **LmProc: `<base>__rgb.png` of a colour image with several colour channels showed the highest value of all of them**; it shows the first, and each further one has a PNG and a table of its own. The OME-TIFF was right (known issue 171; UPGRADING, entry 109). In all earlier releases.
+- LmProc `render`: line scans of one or two rows get their PNGs; a series that ends with an error has a row in `png_skipped.csv` and leaves no PNG that no table describes (known issue 171;
+  UPGRADING, entry 109).
+- **`python -m improc verify` said OK after the folder `_superseded/` with the manifests of earlier runs had been deleted**, although it could no longer check the files of these runs. It names the missing manifest now, with exit code 1 (known
+  issue 193; UPGRADING, entry 126). Also in all earlier releases.
+- **LmProc `catalog` left out small colour images** (8-bit colour, at most 1,024 pixels on a side, for example a camera snapshot in a `.lif`) with exit code 0. They are converted like any other (known issue 194; UPGRADING, entry 127). Also in
+  all earlier releases.
+- **LmProc gave black planes, lost time points and exchanged channel names for a `.czi` whose planes are not numbered from 0**, with the status `ok`. Such a file is refused now, and `convert` names the images that an earlier version made of one
+  (known issue 195; UPGRADING, entry 128). Also in all earlier releases.
+- **LmProc: negative numbers in an Imaris `.ims` or a Nikon `.nd2` could come out as large ones, with the status `ok`**, when Bio-Formats gave another data type than the file holds. The values are compared now, and such an image fails (known
+  issue 196; UPGRADING, entry 129). Also in all earlier releases.
+- **`lmproc.qc review-select`: the blinded sheets showed the green channel of images whose label is in another channel**, with the control scale of the expected channel (known issue 178; UPGRADING, entry 114). Also in all earlier releases.
+  The sheets show the channel that the flag rests on now. Visual scores made from such sheets have to be made again.
+- **`lmproc.qc review-select`: the sheets of round 1 showed which images are references**, because only their middle panel was a grey field (known issue 178; UPGRADING, entry 114). Also in all earlier releases. A reference has the channel and the
+  control scale of the images that it was compared with now.
+- `lmproc.qc review-sheets` draws images that have a transmitted-light channel. Before, each of them was an error (known issue 178). Also in all earlier releases.
+- `lmproc.qc`: only the files with `UNBLINDED` in the name say which image belongs to a code. `render_list.csv` and `render_log.csv`, which lie beside the sheets, said it too (known issue 178; UPGRADING, entry 114). Also in all earlier releases.
+- `lmproc.qc review-select --round 2` works when round 1 has fewer images scored S or A than are to be repeated. It ended with a Python error before (known issue 178). Also in all earlier releases.
+- **`lmproc.qc avg-build` and `avg-summary`: the merge of the fluorescence channels held the transmitted light, in white** (known issue 179; UPGRADING, entry 114). Also in all earlier releases.
+- **`lmproc.qc avg-build` and `avg-summary` no longer print what is not in the tables**: names of microscopes that did not take the images, plants in a study without plants, and the sentence that most lifetime fits are poor, which was a result of another
+  study (known issue 179; UPGRADING, entry 114). Also in all earlier releases. The number of poor fits is counted now, and nothing is said about fits when there are none.
+- `lmproc.qc avg-summary` counts how many flagged images have references excited at the same laser lines, and how many treated images were reviewed by eye. Before, it said this of all images without a check (known issue 179; UPGRADING, entry 114).
+  Also in all earlier releases.
+- `lmproc.qc avg-build` builds its documents when an image has several expected channels and the flag does not come from the first one. Before, one such image stopped the whole step (known issue 179; UPGRADING, entry 114). Also in all earlier releases. Two expected
+  channels of the same colour are kept apart by their names. Before, the average of such a group could hold values of a channel that is not the one of the flag.
+- `lmproc.qc avg-summary` writes the summary when no treated image may be compared in absolute terms (all in tier D). It ended with a Python error before (known issue 179). Also in all earlier releases.
+- **`lmproc.qc`: a word typed in another case or with a space changed flags and counts without a message** ("Red" for `red`, "s" for `S`, "Duplicate" for `duplicate`, "Deconvolved" for `deconvolved`; known issue 180; UPGRADING, entry 115). Also in all earlier releases.
+  Such a word is refused now, with the name of the table, the column, the image, the row and the word to write. The same holds for an item id with a space or in another case (in table 03, table 04, `duplicate_sets.csv` and the tables of visual scores), and for a `ch_family` or `treatment` that differs in this way from its name in the configuration.
+- `lmproc.qc` refuses a configuration in which a `<placeholder>` of the template is left, and a rule in `flim.reference_rules` with an unknown key or mode, or with a number in place of a text (known issue 180; UPGRADING, entry 115). Also in all earlier releases.
+- **`lmproc.qc flim-flags` and `intensity-flags`: a copy of a reference image counted as one more independent reference**, and so did a reference that was named twice (known issue 181; UPGRADING, entry 116). Also in all earlier releases. The number of references, the limits and flags could change.
+- **`lmproc.qc consolidate` and `avg-summary` left images without a date, session, organism, family or treatment out of the counts** (known issue 181; UPGRADING, entry 116). Also in all earlier releases. They are counted in the group `(not recorded)` now.
+- `lmproc.qc consolidate`: the vendor projection of a duplicate takes the visual score of the original image, and an image without a recorded laser line is no longer said to share the laser lines of its references (known issue 181; UPGRADING, entry 116). Also in all earlier releases.
+- `lmproc.qc intensity-flags` works for a study in which every image has one fluorescence channel, and says so when no image has a usable reference or when `control_items` names an item that is not in table 04. All three ended in a Python error before (known issue 181). Also in all earlier releases.
+- **`lmproc.qc flim-flags` called a lifetime "not distinguishable from autofluorescence" where nothing could be tested**, because the references were nearly identical (known issue 182; UPGRADING, entry 116). Also in all earlier releases. The flag is "not assessable" now.
+- **`lmproc.qc flim-flags all` kept the flag of the earlier rule or published lifetime** after one of them was corrected (known issue 182; UPGRADING, entry 116). Also in all earlier releases. The flag is "pending" now until `flim-flags reference` has run.
+- `lmproc.qc flim-flags`: the per-pixel phasor of a z-stack that was taken with one detector is that of all planes, not of the first plane only. That of a z-stack taken with several detectors is computed too; before, a text said that the channel is not in the maps (known issue 182; UPGRADING, entry 116). Also in all earlier releases. No lifetime, flag or figure uses it.
+- **`lmproc.qc`: after a failed check of the measurements, later steps said "hard checks passed"** and ended with exit code 0 (known issue 182; UPGRADING, entry 115). Also in all earlier releases. They refuse the tables now, `review-sheets` and `avg-summary` too.
+- `lmproc.qc intensity-report` finds missing and repeated rows in the table of channel ratios, and repeated rows in the leave-one-out table (known issue 182). Also in all earlier releases.
+- The help of `lmproc.qc intensity-metrics` and `flim-flags` is printed when scipy is not installed. Without scipy these steps name the package to install and end with exit code 2 (known issue 182). Also in all earlier releases.
+- **LmProc: a wrong value or a misspelt word in a configuration was taken without a message** (known issue 183; UPGRADING, entry 117). A text in place of `true` or `false`, a pair of percentiles that is not between 0 and 100, a word that ImProc does not know and a misspelt key inside a list, as in
+  `constructs.windows` and `duplicates.rank_patterns`, are refused now, with exit code 2, before anything runs. So are a colour in `render.merges` that LmProc does not know, and two windows of the same name when one of them has a `no_match_label`. Also in all earlier releases that have these settings.
+- **LmProc: the file named in `analysis_config` was not checked.** With a wrong path or a misspelt key in it, `analyse` used the default settings and said nothing. Such a file is refused now, with exit code 2 (known issue 183; UPGRADING, entry 117). Also in 1.3.1 and earlier.
+- **LmProc `analyse`: some FLIM settings had no effect** (known issue 183; UPGRADING, entry 117). A `flim` block with only `display`, `max_ram_gb` or `ptu` was not read, and is used now. `phasor.harmonic` was never used, so a value other than 1 is refused. Also in 1.3.1 and earlier.
+- LmProc: a configuration with nothing below `constructs.windows` ended `catalog` with a Python error. It runs now (UPGRADING, entry 117). Also in 1.3.1 and earlier.
+- LmProc: a configuration that is not saved as UTF-8 ended with a Python error. It is refused with a sentence that says how to save it (known issue 183; UPGRADING, entry 117). Also in 1.3.1 and earlier.
+- LmProc `qa_full_run` and `crosscheck_lif` ended with a Python error when the configuration or the catalogue was not there or could not be read. They say so in one line now, with exit code 2 (`qa_full_run` without the catalogue: 1; known issue 183; UPGRADING, entry 117). Also in 1.3.1 and earlier.
+- **LmProc: what was confirmed in `sessions.csv` was not used after a spreadsheet program had saved the table**, because the program writes the dates in another form (known issue 184; UPGRADING, entry 117). Dates that can be read in one way only are
+  read now, as are semicolons and tabs between the cells. A date such as 1/5/2030, which can be two days, stops the run with exit code 1. A session folder that is itself named as a date is found again, or a `WARNING` names its row. Also in 1.3.1 and earlier.
+- **LmProc: when `sessions.csv` had two rows for one session and date, the last one counted, also when only the first was confirmed.** The confirmed row counts now, and two confirmed rows that contradict one another stop the run with exit code 1 (known issue 184; UPGRADING, entry 117). Also in 1.3.1 and earlier.
+- **LmProc `catalog`: folders were left out without a message** (known issue 184; UPGRADING, entry 117): links inside a source folder, also those that lead to nothing, and a source folder that lies inside `output_root`. They are named now, with exit code 1. Also in 1.3.1 and earlier.
+- LmProc: images without an acquisition date, which are not converted, are named in `run.log` in every run (known issue 184; UPGRADING, entry 117). Also in 1.3.1 and earlier.
+- **LmProc `catalog`: one `.nd2` whose end was never filled could keep the run busy for ever**, and no line named the file. Such a file is refused before Bio-Formats opens it, and any file that takes longer than a minute is named (known issue 184; UPGRADING, entry 117).
+- **`python -m lmproc verify` said VERIFIED when the colours of the channels, the emission wavelengths, the magnification or the date in the file differed from the source.** It compares them now (known issue 184; UPGRADING, entry 117).
+- **LmProc `analyse`: a wavelength scan in a Leica `.lif` was analysed as a time series**, with a time profile and a bleaching ratio along the wavelengths (known issue 185; UPGRADING, entry 118). Also in
+  all earlier releases. Such an image has no time profile now, and `analysis_skipped.csv` gives the reason.
+- **LmProc `analyse`: all bins of a histogram of whole numbers have one width**, as ANALYSIS_METHODS.md says. The bins of images that span more than 1024 grey values grew in width with the grey value; the
+  figure said so and its counts were right (known issue 185; UPGRADING, entry 118).
+- **LmProc `analyse`: the image panel of a member of a display group has the range of the group, like its PNG**, and names the group. It had the image's own percentiles and did not say so, so that a dark control
+  looked bright. The panel of a member that `render` refuses says that it has its own range. After a change of `render.fl_percentiles`, `render.tl_percentiles` or `render.display_groups` the panels are made again without `--force` (known issue 185; UPGRADING, entry 118).
+- LmProc `analyse`: in the figure of the spectral windows only a FLIM channel takes the colour of the channel with the same detector (known issue 185; UPGRADING, entry 118).
+- LmProc `analyse`: an image of 32-bit whole numbers with large values can be analysed. It needed up to 30 GB of memory and ended with an error (known issue 185). Also in all earlier releases.
+- LmProc `analyse`: fixed phrases say what was done: the phasor table and figure name the EMG response when that was fitted, an image of one value is no longer said to have bright outliers, and the time axis
+  names `TimeIncrement` when the file has no `DeltaT` (known issue 185). The numbers were right. Also in all earlier releases.
+- **LmProc `report`: the methods text and `summary.json` say what was done in this archive** (known issue 186; UPGRADING, entry 118): the gigabytes are those of the verified files alone; display ranges, scale bars
+  and compression level are those of the tables and records and not those of the present settings; display groups and colour cameras are named; images held without a date and images without a complete analysis are
+  named; there is no sentence about conversion, PNGs, `.lif`, `.vsi` or cellSens projections when there are none; and
+  when the tables of `render` are not there, the text has a `TODO` in place of the display ranges and scale bars. Also in all earlier releases.
+- **vEmProc `morpho` measures every label and every region.** Labels without a stored name, and regions that share a title, were in no table (known issue 187; UPGRADING, entry 119). Also in all earlier releases.
+- **vEmProc `morpho` no longer ends with `ok` when it compared nothing**, because of a mistyped title, label or prefix, or because `compare_roi_to_label` was not given (known issues 21 and 187; UPGRADING, entry 119). Also in all earlier releases.
+- **vEmProc `mesh` judges its comparison.** It ended with `ok` for a surface with gaps, for a shifted surface and for the surface of another label (known issue 187; UPGRADING, entry 119). Also in all earlier releases. A name that two labels have is refused.
+- **vEmProc: a second session with the same configuration no longer replaces the tables of the first** in `morpho`, `session-index`, `export-compare`, `traced` and `mesh` (known issue 187; UPGRADING, entry 119). Also in all earlier releases. The tag comes from `--tag`, or from the file name. Two session files of the same name need a `--tag` each; without it the second one is refused (UPGRADING, entry 136).
+- vEmProc `session-read` says which layout controls it could not make, and why; a region that fills its slices no longer fails a right session; a title in `export_titles` that no object has fails the step (known issue 187; UPGRADING, entry 119). Also in all earlier releases.
+- vEmProc `export-compare` compares the files that a second run of the export macro left as they were. Before, they were passed over (known issue 187; UPGRADING, entry 119). Also in all earlier releases.
+- **vEmProc `traced` no longer calls an interpolated slice traced by hand because its neighbour was erased.** Such a slice is `uncertain` now (known issue 187; UPGRADING, entry 119). Also in all earlier releases.
+- vEmProc `session-index` counts the regions, and lists objects with long titles and with the same title (known issue 187; UPGRADING, entry 119). Also in all earlier releases.
+- vEmProc `mrc`, `inventory`, `versions`, `truez` and `traced`: a folder called `NA` is read, a link to a folder outside the source folders and a file name that is not UTF-8 are listed, the reason of every refused volume is on the console, a margin that leaves nothing to measure is an error, and grids of one or two slices are read (known issue 187; UPGRADING, entry 119). Also in all earlier releases.
+- vEmProc `mrc` and `truez`: 8-bit voxels are read as signed when the header has the stamp of the program IMOD and its flag for signed bytes. Before, -60 was read as 196 (known issue 187; UPGRADING, entry 119). Also in all earlier releases.
+- vEmProc `mrc`: the cross-check says that it does not test the sign of 8-bit voxels, and the table of an earlier cross-check is moved to `_superseded/` when the check is off (known issue 187; UPGRADING, entry 119). Also in all earlier releases with the cross-check.
+- vEmProc refuses a configuration in which the folder of a step is a source folder (known issue 187; UPGRADING, entry 119). Also in all earlier releases.
+- SEmProc ends with exit code 1 when it finds no micrograph (known issue 188; UPGRADING, entry 120). Also in all earlier releases.
+- **`python -m improc verify` gives a damaged, edited or emptied `<image>.conversion.json` as `CHANGED`, with exit code 1** (known issue 189; UPGRADING, entry 120). Before, the check records of an image were "expected to differ". Also in all earlier releases.
+- The citation inside images and manifests has the DOI, as in `CITATION.cff`, and `python -m improc provenance --explain` names every field (known issue 189). Also in all earlier releases.
+- **`python -m lmproc verify` said VERIFIED for an OME-TIFF with the mixed stacks that Bio-Formats makes of some `.nd2` files** (known issue 176; UPGRADING, entry 113), because it decoded the source with
+  Bio-Formats only. It compares the planes of a `.lif`, `.nd2` or `.ims` with the second decoder of `convert` first, and refuses a source on which the two differ (exit code 2). In 1.2.0 to 1.4.0.
+- LmProc `convert` names an image of an earlier version whose source file is in its place but cannot be read any more, for example an LZ4-compressed `.ims` that another release of Bio-Formats had turned into zeros. The `WARNING` says that
+  its pixels, too, can be wrong, and that `--force` does not help.
+- LmProc `convert`: an `.ims` image that is refused because Bio-Formats gives it another number of pixels than the file holds says so in the reason.
+- **LmProc: the XML of an image file could make Java open a network connection**, against what README.md says, when it named an address in a network as its document type. Java asks for no http, https or ftp address any more (known issue 197, also for shared folders on Windows; UPGRADING, entry 130). Also in all earlier releases.
+- SEmProc `render`: when writing the PNGs of an image fails, for example on a full disk, those that this run had begun to write do not stay (known issue 198). One that is write-protected stays as it was; `errors.csv` names both. Also in all earlier releases.
+- `python -m lmproc.tools.check_sources --out` refuses a folder that is checked, or one inside it (known issue 199; UPGRADING, entry 131). In 1.3.1 and 1.4.0.
+- **LmProc `catalog` names the files of microscope formats that it does not read** (for example `.lof`, `.dv`, `.zvi`, `.svs`), and the confirmed rows of `sessions.csv` that fit no session any more (known issue 200; UPGRADING, entry 132). Also in all earlier releases.
+- `--identical-bytes` holds for `python -m lmproc.qc references` and for `python -m improc quickstart`, too (known issue 19; UPGRADING, entry 133).
+- **docs/PROVENANCE.md, "Sharing outputs", names all outputs that hold paths**, among them every OME-TIFF and every PNG of LmProc `render`, and says that the metadata of the microscope can hold a person's name (known issue 201). docs/INSTALL.md says how to install the Windows lock files exactly.
+- The documents name the nine formats that LmProc converts; "any other format that Bio-Formats reads" was not true (known issue 200).
+- Public sentences that promised more than the program does say what holds now: the exit code of files that end in zeros, the tracing of a picture that another program changed, the pixels drawn at full brightness, copies inside `.lif` files, the corrected metadata fields, "above control" with one fluorescence channel, and the lock files for Windows.
+- **LmProc: an Olympus `.oif` with a cut-short `.tif` in its folder was converted with black rows, with the status `ok`** (known issue 208; UPGRADING, entry 134). Every `.tif` file of the folder is checked now, and such an `.oif` is refused as
+  incomplete. Also in all earlier releases.
+- LmProc: a message on a cut or unfilled `.oif` or `.vsi` names the `.tif` or `.ets` file that it is about, and says how many others are so (known issue 208; UPGRADING, entry 134). The other formats are one file, and their messages are as before.
+- **LmProc: an `.nd2` that was cut just behind its images could give images of another width, height and number of channels**, with the status `ok` and the mark `not closed` (known issue 54; UPGRADING, entry 134). It is refused now. Also in
+  all earlier releases.
+- LmProc `analyse`: three tables did not hold every value that their figure shows: the fit that LAS X stored with a decay, the phasor plot, and the saturation line of the histogram of a colour camera. They have new columns and rows (known issue
+  220; UPGRADING, entry 140). The figures were right. Also in all earlier releases.
+- LmProc `render`: a snapshot in colour in a `.lif` that an earlier version converted gets its picture without a new conversion. It ended with an error at every run.
+- LmProc `catalog`: `olympus_oif.enabled: false` leaves `.oif` files out (known issue 221; UPGRADING, entry 141). It changed nothing.
+- **SEmProc: a Hitachi pixel size that contradicts the magnification gives no size and no scale bar** (known issue 134; UPGRADING, entry 135). Also in all earlier releases.
+- SEmProc `report`: the methods text and `summary.md` name refused pixel sizes, and say how many micrographs have a landing energy or a mixed second signal (known issue 210; UPGRADING, entry 135). Also in all earlier releases.
+- SEmProc: a float micrograph with infinite or missing values is named in one sentence (known issue 211). Also in all earlier releases.
+- SEmProc: an OME-TIFF that fails its check does not stay under its final name (UPGRADING, entry 135).
+- **vEmProc `export-compare` no longer compares the reader with itself** (known issue 212; UPGRADING, entry 137). Also in all earlier releases.
+- vEmProc `session-read`: a right session no longer fails because of a bright region in the middle of the image (known issue 187; UPGRADING, entry 137). Also in all earlier releases.
+- **vEmProc `mesh` works for labels that do not reach the sides of the grid, and on turned grids** (known issue 213; UPGRADING, entry 138). Also in all earlier releases.
+- vEmProc `traced` counts objects, not titles (known issue 214). Also in all earlier releases.
+- vEmProc `truez` reads signed bytes of IMOD, and names empty slices (known issue 215; UPGRADING, entry 139). Also in all earlier releases.
+- vEmProc `morpho` and `versions` fail when they compared or found nothing (known issue 216; UPGRADING, entry 139). Also in all earlier releases.
+- vEmProc `mrc`: no note on the space group for a header without the MAP stamp.
+- **LmProc `report` alone and `qa_full_run` said that all was in order for a copy of an archive, although they had looked at the files of the original** (known issue 222; UPGRADING, entry 142). They stop now. An OME-TIFF with another number of bytes than its record, an analysis that was refused, an empty PNG or figure and a failed `render` are failures. Also in all earlier releases.
+- `python -m improc verify` says `OK for the files checked; n file(s) NOT CHECKED` in its last line when the folder holds files that no manifest lists (known issue 222; UPGRADING, entry 142).
+- `python -m lmproc verify` names times of planes that differ, for each format, takes a 12-bit `.czi` that another program converted with the right number of bits as right, and refuses to compare a file with itself (UPGRADING, entry 142).
+- LmProc: an image that 1.3.1 or earlier made of an `.ims` whose unit is no length keeps no scale bar in micrometres: it is made again without one (known issue 158; UPGRADING, entry 98).
+- **LmProc: a `.vsi` that was itself cut short lost images without a word** (known issue 232; UPGRADING, entry 87). It is refused as incomplete. Also in all earlier releases.
+- **LmProc `catalog`: a whole `.vsi` was left out when a copy that was cut short lay beside it** (known issue 209; UPGRADING, entry 87), with exit code 0, or 1 for the cut copy only. The complete copy is converted now, and a cut `.vsi` alone is named, with exit code 1. Also in all earlier releases.
+- LmProc: over the output of an earlier version, `convert` names the `.oif` and `.oib` images whose OME-TIFF still has the wrong time between two time points (known issue 152; UPGRADING, entry 92), also those whose
+  source files are gone, so that the new catalogue does not hold them.
+- LmProc: an image of an earlier version whose pixel size a run of 1.4.1 has compared keeps that in its conversion record (`pixel_size_compared_later`), so it is not named as "not compared" when its source file is moved away later. A tile scan or
+  wavelength scan of a `.lif` that an earlier version did not compare is named with the command that does it (UPGRADING, entry 99).
+- **`lmproc.qc avg-build`: two treatments with similar names no longer share one document**, and images of different sampling dates or organisms are no longer averaged together (known issue 223; UPGRADING, entry 143). Also in all earlier releases.
+- **`lmproc.qc avg-build`: reference values, counts per second and channel ratios are those of the flags**, also for groups of single planes and stacks, for images without an exposure time, for different exposure times and for empty frames (known issue 224; UPGRADING, entry 143). The flags were right. Also in all earlier releases.
+- `lmproc.qc avg-build` calls an absolute comparison permitted only where the flags made it for every image, and describes a reference class in the channel in which it was compared (known issue 225; UPGRADING, entry 143). Also in all earlier releases.
+- `lmproc.qc avg-build` builds the documents of images without a recorded laser line and of references without a `session_folder`, and its lifetime page uses the repetition rate of the configuration (known issue 226; UPGRADING, entry 143). Also in all earlier releases.
+- **`lmproc.qc intensity-flags`: an image that table 04 marks as `not assessable: <reason>` kept its flag, and as a reference it still set the threshold** (known issue 227; UPGRADING, entry 144). Also in all earlier releases.
+- **`lmproc.qc avg-summary` counted copies as FLIM acquisitions, and said that no identical images were found when nobody had looked or decided** (known issue 228; UPGRADING, entry 144). Also in all earlier releases.
+- `lmproc.qc`: a study without a FLIM image, without per-pixel lifetimes, without stored decays or without a file of decisions on duplicates goes through all steps. An expected channel without fluorescence is refused by `validate`, and one sentence takes the place of the Python errors (known issue 229; UPGRADING, entry 144).
+- `lmproc.qc flim-flags`: the texts, the axis and the names of the sensitivity tables follow `flim.rep_rate_mhz` (known issue 230; UPGRADING, entry 144). The numbers were right.
+- **`lmproc.qc`: scale bars of flat, narrow and uncalibrated images** (UPGRADING, entry 146): no bar without a pixel size in the OME-TIFF; bar and label wholly inside the picture or below it; an image without a bar is named, with the reason.
+- **LmProc converted a divided `.czi` recording without a word when a file between the others was missing**, and a scene with a black corner or black time points had the status `ok`. The files are refused now, by the numbers of their parts and by the tiles of each scene, and the reason names the missing file
+  (known issue 240; UPGRADING, entry 149). Also in all earlier releases. When the file is copied back, `convert` makes the images that were made without it again.
+  A later file of a recording that Bio-Formats reads alone because of its name, `Exp (63x)(1).czi` beside `Exp (63x).czi` for example, is refused, too, and a `WARNING` names the images that an earlier run made of a later file without the first one.
+  Exact copies, several acquisitions in one file, tiles that are numbered on from scene to scene (in a recording with one phase and one view) and channels that a processing such as Airyscan left out are not taken for missing parts, and the reason for a
+  `.czi` that is not numbered from 0 says when a file can be missing.
+- `lmproc.qc review-sheets` names the sheets of an earlier, longer draw that are still in the folder (known issue 238). Their codes mean other images.
+- **LmProc `analyse`: the label of the scale bar can be read in the figures of images that are wider than high** (UPGRADING, entry 148). "50 µm" could look like "30 µm" there. Such figures of an earlier version are made again. An image over 1,024 pixels long and only a few pixels high has an image panel, and
+  such a FLIM image its figures.
+- **LmProc: times of the planes of a Zeiss `.czi` that are no times are left out** (known issue 241; UPGRADING, entry 150). A placeholder in the file gave every plane of a time series the same time, for example -63,891,976,353.559 s, in the OME-TIFF and in the
+  time course of `analyse`, or `NaN` in the OME-TIFF. Such images of an earlier version are converted again. A date in the year 1 is no date: such an image is held as undated, and does not end `catalog` with an `OverflowError`. Also in all earlier releases.
+- **LmProc `analyse`: the phases of a Zeiss `.czi` were analysed as a time series**, with a time profile and a bleaching ratio along the phases (known issue 242; UPGRADING, entry 151). Such an image has no time profile now, and `analysis_skipped.csv` gives the reason. Also in all earlier
+  releases.
+- `python -m lmproc verify` names a time between time points that the checked file has and the source does not state, and a time of a plane that Bio-Formats gives and ImProc leaves out (known issues 152 and 241; UPGRADING, entries 92 and 150). Two times that are both `NaN` are the same, and a pixel size that neither the source nor the file states is no longer
+  listed as one that cannot be checked.
+- **SEmProc: the scale bar does not cover the scale of the microscope** (UPGRADING, entry 147): it is at the top right where the microscope drew its own scale into the image. New column `place` in `scale_bars.csv`.
+- LmProc `analyse`: a lifetime fit no longer ends with "array must not contain infs or NaNs" when one step of the search is no number (seen on one test machine). It goes on from its other starts. The error was named in `run.log`, and no lifetime was wrong.
 
 ## 1.4.0 - 2026-12-26
 
@@ -1351,7 +1681,7 @@ passed before gives the same outputs, except where noted under "Changed".
   `pixel_size_accepted` or `refused_mismatch`; the report counts each decision and names it in the methods
   paragraph. Micrographs whose two values agree are unaffected. Existing configuration files need no change.
 - **LmProc `convert`: both read-backs now compare the pixel sizes, and the tifffile read-back compares the channel
-  names** (known issue 4, now closed). A pixel size (X, Y, Z) that the source has must read back with the same
+  names** (known issue 4 of 1.0.0, now closed). A pixel size (X, Y, Z) that the source has must read back with the same
   value (relative tolerance 1e-9, in micrometres) through tifffile's copy of the OME-XML and through Bio-Formats;
   a missing or different value fails the conversion. The tifffile read-back parses the OME-XML (it searched the
   text before) and fails when a channel name differs or the XML cannot be parsed. `conversion.json` gains

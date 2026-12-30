@@ -1,0 +1,381 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+tests/lmproc/qc/test_tables_and_counts.py -- the input tables and the counts of the QC steps (synthetic data only, offline).
+
+Covered (known issues 180 to 182; each group fails with 1.4.0)
+    * a word typed in another case, with a space or unknown (em_class, series_class, unit_role, channel_map_status, flim, control_tier,
+      reference_class, visual_score, action ...) is refused by validate and by every step that reads the column, and so is an
+      item id with a space or in another case, and a family or treatment that differs so from the configuration;
+    * a reference named twice, or a copy of a reference, is one reference;
+    * an image without a date, organism or family is in the counts;
+    * the visual score of an image reaches the projection of its duplicate; [] is no recorded excitation line;
+    * a study with one fluorescence channel per image gets its flags, and one without a usable reference is told so;
+    * a failed check of the measurements, or a check of earlier tables, is not called passed by any later step;
+    * a table of ratios without the rows of an image is found;
+    * placeholders, and unknown keys and modes of a lifetime rule, are refused;
+    * without scipy the help of every step is printed, and the step names the package.
+How to run (repository root)
+    python -m unittest discover -s tests/lmproc/qc -p test_tables_and_counts.py
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+for _p in (str(ROOT), str(HERE)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import qc_synth  # noqa: E402
+from lmproc.qc import schema  # noqa: E402
+from lmproc.qc.config import ConfigError, load_config  # noqa: E402
+from test_qc_failure_reporting import run  # noqa: E402
+
+V1 = "visual_review/visual_review_unblinded.csv"
+DUP = "duplicates/duplicate_sets.csv"
+
+
+class Base(unittest.TestCase):
+    """A copy of the synthetic archive with its metrics, made once."""
+    @classmethod
+    def setUpClass(cls):
+        cls.first = tempfile.mkdtemp(prefix="lmproc_qc_tables_")
+        cls.addClassCleanup(shutil.rmtree, cls.first, True)
+        cls.root, qc = qc_synth.make_archive(cls.first)
+        cls.cfg = qc_synth.write_config(cls.first)
+        rc, txt = run("intensity-metrics", "--qc", qc, "--workers", "2")
+        assert rc == 0, txt
+        cls.made = qc
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="lmproc_qc_tables_")
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.qc = os.path.join(self.d, "qc")
+        shutil.copytree(self.made, self.qc)
+
+    def table(self, name, **k):
+        return pd.read_csv(os.path.join(self.qc, name), dtype=schema.ID_DTYPES, **k)
+
+    def cell(self, name, item, column, value):
+        t = self.table(name)
+        t[column] = t[column].astype(object)
+        t.loc[t.item_id == item, column] = value
+        t.to_csv(os.path.join(self.qc, name), index=False)
+
+    def steps(self, *names, rc=0):
+        """The text of these steps; each has to end with rc."""
+        out = ""
+        for n in names:
+            opt = ["--config", self.cfg] if n in ("intensity-flags", "intensity-report", "review-select", "avg-build", "avg-summary", "validate") else []
+            opt += ["--root", self.root] if n in ("avg-build", "avg-summary") else []
+            opt += ["--round", "1", "--out", os.path.join(self.d, "work", "review")] if n == "review-select" else []
+            opt += ["--round", "1", "--work", os.path.join(self.d, "work")] if n == "review-sheets" else []
+            got, txt = run(n, "--qc", self.qc, *opt)
+            self.assertEqual(got, rc, f"{n}: {txt}")
+            out += txt
+        return out
+
+    def flags(self):
+        return self.table("intensity/intensity_flags.csv").set_index("item_id")
+
+
+class TestTypedWords(Base):
+    def test_a_word_in_another_case_is_refused_by_validate_and_by_the_steps(self):
+        for table, item, column, word, right, step in (
+                (schema.T03, "IT-04", "em_class", "Red", "red", "intensity-metrics"),
+                (schema.T03, "IT-04", "em_class", "red ", "red", "intensity-flags"),
+                (schema.T03, "IT-04", "em_class", "Far-Red", "farred", "intensity-metrics"),
+                (schema.T04, "IT-04", "series_class", "Deconvolved", "deconvolved", "intensity-flags"),
+                (schema.T04, "IT-04", "series_class", "deconvoluted", "deconvolved", "intensity-flags"),
+                (schema.T04, "IT-04", "unit_role", "Independent observation (raw)", "independent observation", "consolidate"),
+                (schema.T04, "IT-04", "channel_map_status", "Resolved", "resolved", "consolidate"),
+                (schema.T04, "IT-04", "channel_map_status", "found", "resolved", "consolidate"),
+                (schema.T04, "IT-04", "channel_map_status", "unresolved: Treatment", "unresolved: treatment", "intensity-flags"),
+                (schema.T04, "IT-04", "assessability", "Not converted", "not converted", "intensity-metrics"),
+                (schema.T04, "IT-04", "assessability", "Assessable", "assessable", "flim-flags"),
+                (schema.T04, "IT-04", "assessability", "not-assessable: out of focus", "not assessable", "intensity-flags"),
+                (schema.T04, "IT-04", "assessability", "not_converted", "not converted", "intensity-metrics"),
+                (schema.T04, "IT-04", "expected_colour", "Green", "green", "avg-build"),
+                (schema.T04, "IT-04", "flim", "Y", "y", "flim-flags"),
+                (schema.T04, "IT-04", "control_tier", "a same date", "tier code", "intensity-flags"),
+                (V1, "IT-04", "visual_score", "s", "S", "consolidate"),
+                (V1, "IT-04", "visual_score", "S ", "S", "consolidate")):
+            with self.subTest(column=column, word=word):
+                before = Path(self.qc, table).read_bytes()
+                self.cell(table, item, column, word)
+                for txt in (self.steps("validate", rc=1), run(step, "--qc", self.qc)):
+                    if isinstance(txt, tuple):
+                        self.assertEqual(txt[0], 1, txt[1])
+                        txt = txt[1]
+                    for part in (table, f"column {column}", "IT-04 (row ", repr(word)[1:-1], right):
+                        self.assertIn(part, txt)
+                Path(self.qc, table).write_bytes(before)
+
+    def test_a_decision_about_a_copy_in_another_case_is_refused(self):
+        for word in ("Duplicate", "copy", "duplicate; Relabelled from the kept one", "duplicate; relabeled"):
+            pd.DataFrame([dict(dup_set=1, item_id="IT-02", keep_item="IT-01", action=word, basis="x")]).to_csv(os.path.join(self.qc, DUP), index=False)
+            before = Path(self.qc, schema.T04).read_bytes()
+            rc, txt = run("dup-apply", "--qc", self.qc)
+            self.assertEqual(rc, 1, txt)
+            self.assertIn("column action", txt)
+            self.assertEqual(Path(self.qc, schema.T04).read_bytes(), before)
+
+    def test_an_item_id_with_a_space_or_in_another_case_is_refused(self):
+        """'IT-01; IT-02' names ' IT-02': intensity-flags ended in a traceback, and dup-apply left a copy in the list."""
+        for column, value, right, step in (("control_items", "IT-01; IT-02", "' IT-02', write 'IT-02'", "intensity-flags"),
+                                           ("control_items", "IT-01;it-02", "'it-02', write 'IT-02'", "dup-apply"),
+                                           ("parent_item", "IT-04 ", "'IT-04 ', write 'IT-04'", "consolidate")):
+            with self.subTest(column=column, value=value):
+                before = Path(self.qc, schema.T04).read_bytes()
+                self.cell(schema.T04, "IT-05", column, value)
+                for txt in (self.steps("validate", rc=1), self.steps(step, rc=1)):
+                    self.assertIn(f"column {column}, 1 item id(s)", txt)
+                    self.assertIn("IT-05 (row 6): " + right, txt)
+                Path(self.qc, schema.T04).write_bytes(before)
+        self.cell(schema.T04, "IT-05", "parent_item", "IT-77")                    # not in the table: a warning, as before
+        self.assertIn("1 parent_item value(s) are not in the table", self.steps("validate"))
+
+    def test_an_item_id_in_the_other_tables_is_refused_in_the_same_way(self):
+        """'IT-04 ' in the table of scores: the bright image was "not supported by eye"; in table 03: it had no channels."""
+        pd.DataFrame([dict(dup_set=1, item_id="IT-02 ", keep_item="IT-01", action="duplicate", basis="x"),
+                      dict(dup_set=1, item_id="IT-03", keep_item="it-01", action="duplicate", basis="x")]).to_csv(os.path.join(self.qc, DUP), index=False)
+        txt = self.steps("dup-apply", rc=1)
+        self.assertIn(f"{DUP}: column item_id, 1 item id(s)", txt)
+        self.assertIn("IT-03 (row 3): 'it-01', write 'IT-01'", txt)
+        os.remove(os.path.join(self.qc, DUP))
+        for table, step in ((V1, "consolidate"), (schema.T03, "intensity-metrics")):
+            before = Path(self.qc, table).read_bytes()
+            self.cell(table, "IT-04", "item_id", "IT-04 ")
+            for txt in (self.steps("validate", rc=1), self.steps(step, rc=1)):
+                self.assertIn("'IT-04 ', write 'IT-04'", txt)
+            Path(self.qc, table).write_bytes(before)
+
+    def test_a_word_of_the_configuration_in_another_case_is_refused(self):
+        self.cfg = qc_synth.write_config(self.d, flim=dict(reference_rules={"construct-A": dict(mode="none")}))
+        self.cell(schema.T04, "IT-04", "ch_family", "LasX")
+        self.assertIn("IT-04 (row 5): 'LasX', write 'LASX'", self.steps("intensity-flags", rc=1))
+        self.cell(schema.T04, "IT-04", "treatment", "Construct-A ")
+        self.assertIn("'Construct-A ', write 'construct-A'", self.steps("validate", rc=1))
+        rc, txt = run("flim-flags", "all", "--qc", self.qc, "--out-dir", os.path.join(self.d, "flim"), "--config", self.cfg)
+        self.assertEqual(rc, 1, txt)
+        self.assertIn("flim.reference_rules of the configuration", txt)
+
+    def test_a_reference_that_is_not_in_the_table_is_named(self):
+        self.cell(schema.T04, "IT-04", "control_items", "IT-01,IT-02")                    # before: a traceback (KeyError)
+        r = subprocess.run([sys.executable, "-m", "lmproc.qc", "intensity-flags", "--qc", self.qc, "--config", self.cfg], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("control_items of IT-04 in 04_control_assignment.csv name 'IT-01,IT-02'", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_a_word_for_a_channel_without_fluorescence_is_named(self):
+        self.assertNotIn("em_class", self.steps("validate"))
+        t = self.table(schema.T03)
+        t.loc[(t.item_id == "IT-04") & (t.channel == 1), "em_class"] = "gren"      # the other channel; the expected one has to have a class of fluorescence
+        t.to_csv(os.path.join(self.qc, schema.T03), index=False)
+        self.assertIn("used as channels without fluorescence: 'gren' (", self.steps("validate"))
+
+    def test_a_reason_without_the_words_not_assessable_is_named(self):
+        """The image keeps its flag, because any other text is allowed in the column."""
+        self.assertNotIn("assessability:", self.steps("validate"))
+        self.cell(schema.T04, "IT-05", "assessability", "not assessable: out of focus")
+        self.cell(schema.T04, "IT-04", "assessability", "out of focus")
+        said, = [x for x in self.steps("validate").splitlines() if "assessability:" in x]
+        self.assertRegex(said, "^WARNING .*1 item.*used by intensity-flags; flim-flags gives them no lifetime flag .*: IT-04 .'out of focus'")
+        self.cell(schema.T04, "IT-05", "assessability", "Not assessable: out of focus")       # refused: not named as used
+        said = [x for x in self.steps("validate", rc=1).splitlines() if "assessability" in x]
+        self.assertEqual([x.split()[0] for x in said if "IT-05" in x], ["ERROR"], said)
+
+    def test_texts_that_have_a_meaning_of_their_own_are_taken(self):
+        self.cell(schema.T03, "IT-05", "em_class", "Transmitted")
+        self.cell(schema.T04, "IT-05", "series_class", "header_only")
+        self.cell(schema.T04, "IT-05", "unit_role", "derived image (vendor projection)")
+        self.cell(schema.T04, "IT-05", "channel_map_status", "unresolved: treatment not named")
+        self.cell(schema.T04, "IT-04", "channel_map_status", "unresolved: two dyes in one band")
+        self.cell(V1, "IT-05", "visual_score", "S?")
+        self.assertNotIn("ERROR", self.steps("validate"))
+
+    def test_a_reference_class_outside_the_vocabulary_stops_the_steps_that_use_it(self):
+        self.cell(schema.T04, "IT-01", "reference_class", "Negative control")
+        self.assertIn("Negative control", self.steps("intensity-flags", rc=1))
+        self.assertFalse(os.path.exists(os.path.join(self.qc, "intensity", "intensity_flags.csv")))
+
+
+class TestReferencesAndCounts(Base):
+    def test_a_reference_named_twice_or_a_copy_of_one_is_one_reference(self):
+        for lists, copy in (("IT-01;IT-01;IT-02", None), ("IT-01;IT-02;IT-03", "IT-03")):
+            self.cell(schema.T04, "IT-04", "control_items", lists)
+            if copy:
+                self.cell(schema.T04, copy, "parent_item", "IT-02")
+                self.cell(schema.T04, copy, "unit_role", "duplicate acquisition of IT-02")
+            self.assertIn("control_items", self.steps("validate"))
+            self.steps("intensity-flags", "intensity-report")
+            f = self.flags().loc["IT-04"]
+            self.assertEqual((f.n_control, f.control_items_used), (2, "IT-01;IT-02"))
+            self.assertIn("not a statistical limit", f.bound_note)
+        self.assertIn("IT-03: the same acquisition as IT-02", self.flags().references_excluded["IT-04"])
+        self.cell(schema.T04, "IT-04", "control_items", "IT-01;IT-03")                    # the copy stands for its original
+        self.steps("intensity-flags", "intensity-report")
+        self.assertEqual(self.flags().control_items_used["IT-04"], "IT-01;IT-03")
+
+    def test_a_copy_stands_for_an_original_that_cannot_be_used(self):
+        self.cell(schema.T04, "IT-02", "parent_item", "IT-01")
+        self.cell(schema.T04, "IT-02", "unit_role", "duplicate acquisition of IT-01")
+        self.cell("intensity/per_image_mask.csv", "IT-01", "mask_fraction", 0.0)
+        self.steps("intensity-flags")
+        f = self.flags().loc["IT-04"]
+        self.assertEqual((f.control_items_used, f.references_excluded), ("IT-02;IT-03", "IT-01: tissue mask failed"))
+
+    def test_an_image_without_a_date_or_family_is_counted(self):
+        self.cell(schema.T04, "IT-04", "acq_date", np.nan)
+        self.cell(schema.T04, "IT-05", "ch_family", np.nan)
+        self.cell(schema.T04, "IT-05", "organism", np.nan)
+        self.assertIn("acq_date is empty for 1 item(s)", self.steps("validate"))
+        self.steps("intensity-flags", "intensity-report", "consolidate", "avg-thumbnails", "avg-build", "avg-summary")
+        by_date = self.table("treatment_flags_summary_by_date.csv")
+        self.assertEqual((by_date.n_images.sum(), by_date.n_any_evidence.sum()), (2, 1))
+        self.assertIn("(not recorded)", set(by_date.acq_date))
+        for name in ("treatment_flag_summary_by_group.csv", "treatment_flag_summary_by_treatment.csv"):
+            self.assertEqual(self.table(name).n_images.sum(), 2, name)
+        log = pd.read_csv(os.path.join(self.qc, "averages", "avg_build_log.csv"))
+        self.assertEqual(log[log.label == "construct-A"].n_images.sum(), 2)
+
+    def test_an_image_without_a_session_is_named_by_avg_build(self):
+        self.steps("intensity-flags", "intensity-report", "consolidate", "avg-thumbnails")
+        self.cell("treatment_flags.csv", "IT-04", "session_folder", np.nan)
+        self.assertIn("session_folder of table 04 is empty: IT-04", self.steps("avg-build", rc=1))
+
+    def test_the_score_reaches_the_projection_of_a_duplicate(self):
+        for item, parent in (("IT-06", "IT-04"), ("IT-05", "IT-06")):
+            self.cell(schema.T04, item, "parent_item", parent)
+            self.cell(schema.T04, item, "unit_role", "derived")
+        self.table(V1).query("item_id not in ('IT-05', 'IT-06')").to_csv(os.path.join(self.qc, V1), index=False)
+        self.steps("intensity-flags", "intensity-report", "consolidate")
+        t = self.table("treatment_flags.csv").set_index("item_id").loc["IT-05"]
+        self.assertEqual((t.visual_score, t.visual_basis, t.evidence_summary_posthoc),
+                         ("S", "inherited from parent acquisition", "intensity and visual evidence"))
+
+    def test_a_circle_of_parents_ends(self):
+        from lmproc.qc.consolidate import scored_ancestor
+        self.assertIsNone(scored_ancestor("a", {"a": "b", "b": "a"}, set()))
+        self.assertEqual(scored_ancestor("a", {"a": "b", "b": "c", "c": np.nan}, {"c"}), "c")
+
+    def test_an_empty_list_of_excitation_lines_is_not_recorded(self):
+        for items in (["IT-04"], list(qc_synth.GREEN)):
+            for i in items:
+                self.cell(schema.T03, i, "excitation", "[]")
+            self.steps("intensity-flags", "intensity-report", "consolidate")
+            t = self.table("treatment_flags.csv").set_index("item_id").loc["IT-04"]
+            self.assertEqual(t.reference_excitation_match, "excitation not recorded")
+            self.assertTrue(np.isnan(t.reference_excitation_match_fraction))
+
+    def test_a_study_without_a_usable_reference_is_told_so(self):
+        t = self.table(schema.T04)
+        t["control_items"] = np.nan
+        t.to_csv(os.path.join(self.qc, schema.T04), index=False)
+        txt = self.steps("intensity-flags", rc=1)                                 # before: KeyError: 'group_id'
+        self.assertIn("no image could be compared with a reference image", txt)
+        self.assertNotIn("Traceback", txt)
+
+    def test_one_fluorescence_channel_per_image(self):
+        t = self.table(schema.T03)
+        t.assign(em_class=t.em_class.replace({"red": "transmitted"})).to_csv(os.path.join(self.qc, schema.T03), index=False)
+        self.steps("intensity-metrics", "intensity-flags", "intensity-report", "consolidate")
+        f = self.flags()
+        self.assertEqual((f.flag["IT-04"], f.flag["IT-05"]), ("above control", "not above control"))
+        self.assertIn("ratio not evaluable", f.reason["IT-04"])
+
+
+class TestChecksThatFailed(Base):
+    LATER = ("consolidate", "review-select", "review-sheets", "avg-thumbnails", "avg-build", "avg-summary")
+
+    def test_no_later_step_calls_a_failed_check_passed(self):
+        self.steps("intensity-flags", "intensity-report", *self.LATER)
+        p = os.path.join(self.qc, "intensity", "verification_summary.json")
+        good = Path(p).read_text(encoding="utf8")
+        for wrong in (dict(n_mismatch=2), dict(n_errors=1), dict(other_status={"no lmproc row": 3}), dict(n_items_compared=5, items_not_compared=["IT-04"])):
+            Path(p).write_text(json.dumps({**json.loads(good), **wrong}), encoding="utf8")
+            for step in self.LATER if "n_mismatch" in wrong else self.LATER[:1]:
+                txt = self.steps(step, rc=1)                       # the record of intensity-report is that of the good tables
+                self.assertIn("refused: the check of the measurements by intensity-metrics failed", txt)
+                self.assertNotIn("hard checks passed", txt)
+        self.assertIn("WARNING: the check of the measurements", self.steps("intensity-flags"))
+        self.steps("intensity-report", rc=1)
+        for step in self.LATER:
+            self.assertIn("refused: intensity-report hard checks failed", self.steps(step, rc=1))
+
+    def test_a_check_of_earlier_tables_is_not_taken(self):
+        self.steps("intensity-flags", "intensity-report", "consolidate")
+        self.cell("intensity/intensity_flags.csv", "IT-05", "flag", "above control")
+        self.assertIn("refused: intensity_flags.csv changed after intensity-report checked it", self.steps("consolidate", rc=1))
+        p = Path(self.qc, "intensity", "qa_checks.json")           # a record of 1.4.0 does not name the tables
+        p.write_text(json.dumps({k: v for k, v in json.loads(p.read_text(encoding="utf8")).items() if k != "checked_tables"}), encoding="utf8")
+        self.assertIn("does not say which tables were checked", self.steps("consolidate"))
+
+    def test_missing_and_repeated_rows_are_found(self):
+        self.steps("intensity-flags", "intensity-report")
+        for name, change, what in (("per_image_channel_ratios.csv", lambda t: t[t.item_id != "IT-05"], "without a row: IT-05/"),
+                                   ("per_image_channel_ratios.csv", lambda t: pd.concat([t, t.iloc[:1]]), "more than one row"),
+                                   ("reference_leave_one_out.csv", lambda t: pd.concat([t, t.iloc[:1]]), "repeat a group")):
+            p = Path(self.qc, "intensity", name)
+            before = p.read_bytes()
+            change(pd.read_csv(p)).to_csv(p, index=False)
+            rc, txt = run("intensity-report", "--qc", self.qc, "--config", self.cfg)
+            self.assertNotEqual(rc, 0, txt)
+            self.assertIn(what, txt)
+            p.write_bytes(before)
+
+
+class TestConfiguration(unittest.TestCase):
+    def config(self, text):
+        d = tempfile.mkdtemp(prefix="lmproc_qc_config_")
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, "qc.yaml")
+        Path(p).write_text(text, encoding="utf-8")
+        return load_config(p)
+
+    def test_placeholders_and_wrong_rules_are_refused(self):
+        for text, named in (("averages: {footer_note: '<note>'}", "averages.footer_note"),
+                            ("flim: {reference_rules: {'<treatment 1>': {mode: none}}}", "<treatment 1>"),
+                            ("flim: {reference_rules: {dye: {mode: direct, exact: '<fluorophore row>'}}}", "dye.exact"),
+                            ("flim: {reference_rules: {dye: {mode: direct, exct: x}}}", "dye.exct"),
+                            ("flim: {reference_rules: {dye: {mode: dirct, exact: x}}}", "dye.mode"),
+                            ("flim: {reference_rules: {dye: {mode: direct}}}", "dye.exact"),
+                            ("flim: {reference_rules: {dye: {mode: substitute, exact: x}}}", "dye.prefix"),
+                            ("flim: {reference_rules: {dye: {mode: [direct], exact: x}}}", "dye.mode"),
+                            ("flim: {reference_rules: {dye: {mode: substitute, prefix: 488}}}", "dye.prefix"),
+                            ("flim: {reference_rules: {dye: }}", "dye"),
+                            ("flim: {reference_rules: {dye: {mode: none, context_prefix: x}}}", "dye.context_name")):
+            with self.assertRaises(ConfigError, msg=text) as e:
+                self.config(text)
+            self.assertIn(named, str(e.exception))
+
+    def test_right_rules_are_taken(self):
+        rules = self.config("flim: {reference_rules: {a: {mode: direct, exact: x, label: 'n < 3'}, b: {mode: substitute, prefix: y}, c: {mode: none}}}")
+        self.assertEqual(set(rules["flim"]["reference_rules"]), {"a", "b", "c"})
+
+
+class TestHelpWithoutScipy(unittest.TestCase):
+    def test_help_is_printed_and_the_step_names_the_package(self):
+        """docs/INSTALL.md: the core is enough to print the help of every command."""
+        code = ("import sys; sys.modules['scipy'] = None\n"            # `import scipy` then ends with ModuleNotFoundError
+                "from lmproc.qc.cli import main\nsys.exit(main(sys.argv[1:]))")
+        for argv, rc, part in ((["flim-flags", "--help"], 0, "usage:"), (["intensity-metrics", "--help"], 0, "usage:"),
+                               (["flim-flags", "selftest"], 2, "improc-microscopy[qc]"), (["intensity-metrics", "--qc", "none"], 2, "improc-microscopy[qc]")):
+            r = subprocess.run([sys.executable, "-c", code, *argv], cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(r.returncode, rc, r.stderr)
+            self.assertIn(part, r.stdout + r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,8 +17,7 @@ FUNCTIONS (inputs, outputs, parameters)
         info: the series description of `lmproc.bf.Source.series_info`; enrich: the vendor values of the catalogue;
         filled: the record of `convert.enrich_metadata`. The pixel size of each axis as the written OME-XML holds
         it (the Bio-Formats value of the source and, only where Bio-Formats gives none, the vendor value that
-        `convert.enrich_metadata` fills in) and its source ("bioformats", "vendor", "vendor_on_mismatch" or
-        "none"). The only function that decides this value: the read-backs compare with it and the scale bar uses
+        `convert.enrich_metadata` fills in) and its source (PIXEL_SIZE_SOURCES). The only function that decides this value: the read-backs compare with it and the scale bar uses
         it (since after 1.1.0).
     expected_physical_um(info, enrich=None, filled=None) -> {"x", "y", "z": micrometres or None}
         The values of pixel_sizes_written(), without their sources.
@@ -79,10 +78,10 @@ FUNCTIONS (inputs, outputs, parameters)
         the OME pixel size, not its reading of the file. Record
         {"outcome" ("ok" | "mismatch" | "not_checked"), "tolerance_relative", "tolerance_reason", "vendor_source",
         "convention", "axes": {axis: {"bioformats_um", "vendor_um", "relative_difference", "outcome", "reason"}}};
-        `convert` adds "policy" (convert.on_pixel_size_mismatch: PIXEL_SIZE_POLICIES) and "refused".
-        Tolerance per format (pixel_size_tolerance): .lif 1e-9 (measured on public files) and .vsi 1e-9 (measured
-        on the maintainer's own files; three public .vsi agreed too, their licence is not established); any other format PIXEL_SIZE_REL_TOLERANCE =
-        1e-4, provisional (TODO), used by no check today.
+        `convert` adds "policy" (convert.on_pixel_size_mismatch: PIXEL_SIZE_POLICIES) and "refused". What was put right or taken out in a .czi when the
+        file was opened (lmproc.czi_pixel_size) is in the record under "enriched".
+        Tolerance per format (pixel_size_tolerance; the reasons are in PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT): .lif, .vsi and .czi
+        1e-9, .ims 1e-6; any other format PIXEL_SIZE_REL_TOLERANCE = 1e-4, provisional (TODO), used by no check today.
     Each record is a dict {"reader", "checks", "passed"}; "passed" is True only if every compared fact agrees.
     plane_hashes: the SHA-256 (hex) of each source plane in C order, IFD i = plane i. band_rows: rows read at a
     time for large planes (memory bound only; the digest is the same for any band height).
@@ -129,16 +128,19 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import functools
 import hashlib
+import json
 import math
 import os
 
 import numpy as np
 
 from .bf import BIOFORMATS, IMARIS_CACHE_NOT_OFF, Source
+from .czi_names import NEVER_RECORDED
 
 _UM_PER_UNIT = {"µm": 1.0, "μm": 1.0, "um": 1.0, "nm": 1e-3, "pm": 1e-6, "Å": 1e-4, "mm": 1e3, "cm": 1e4,
-                "dm": 1e5, "m": 1e6}       # micro sign and Greek mu both occur; other units are not compared
+                "dm": 1e5, "m": 1e6, "fm": 1e-9, "in": 25400.0}       # micro sign and Greek mu both occur; other units are not compared
 
 
 def _same_size(a, b) -> bool:
@@ -148,10 +150,13 @@ def _same_size(a, b) -> bool:
 
 # Where the pixel size written into the OME-XML comes from (conversion.json "physical_size_written", the
 # projection sidecar, scale_bars.csv and the PNG text). "none": no length that converts to micrometres is written.
-PIXEL_SIZE_SOURCES = ("bioformats", "vendor", "vendor_on_mismatch", "none")
+PIXEL_SIZE_SOURCES = ("bioformats", "bioformats_corrected", "vendor", "vendor_on_mismatch", "none")
 # filled-record key of an axis whose Bio-Formats value was replaced by the vendor value on a mismatch
 # (convert.on_pixel_size_mismatch: vendor; see check_pixel_size)
 REPLACED_ON_MISMATCH = "Pixels.PhysicalSize{AX}(replaced on mismatch)"
+# filled-record key of an axis whose Bio-Formats value was left out, because the axis is no length in this image (time in a line scan, for
+# example) or the file states none (vendor_pixel_size["no_length"]; see check_pixel_size)
+REMOVED_NO_LENGTH = "Pixels.PhysicalSize{AX}(removed)"
 
 
 def pixel_sizes_written(info: dict, enrich: dict | None = None, filled: dict | None = None) -> dict:
@@ -160,14 +165,15 @@ def pixel_sizes_written(info: dict, enrich: dict | None = None, filled: dict | N
     The one place that decides this value: `convert.convert_series` uses it for the read-back comparison and for
     the value saved for the scale bar, so the bar and the OME-XML always carry the same number.
 
-    Returns {"x" | "y" | "z": {"um": micrometres or None, "source": "bioformats" | "vendor" | "none"}}.
+    Returns {"x" | "y" | "z": {"um": micrometres or None, "source": one of PIXEL_SIZE_SOURCES}}.
     Rule (that of `convert.enrich_metadata`): the value of the source as Bio-Formats gives it; only where Bio-Formats
     gives none, the vendor value that the catalogue parsed (`enrich`) fills the empty field.
     filled: the record returned by `convert.enrich_metadata` (keys "Pixels.PhysicalSizeX" and so on). When given,
     the vendor value counts for exactly the axes listed there, that is, for what was written. When None, the rule
     above is applied to `info` and `enrich`. An axis listed under REPLACED_ON_MISMATCH (the vendor value written
     over the Bio-Formats value because convert.on_pixel_size_mismatch is `vendor`; since after 1.1.0) has the
-    source "vendor_on_mismatch" and the value enrich["physical_size_<axis>_um"]."""
+    source "vendor_on_mismatch" and the value enrich["physical_size_<axis>_um"]. An axis of a .czi that lmproc.czi_pixel_size put
+    right when the file was opened (`info` has the right value) has the source "bioformats_corrected"."""
     enrich = enrich or {}
     out = {}
     for ax in ("x", "y", "z"):
@@ -176,6 +182,9 @@ def pixel_sizes_written(info: dict, enrich: dict | None = None, filled: dict | N
         if filled is not None and REPLACED_ON_MISMATCH.format(AX=ax.upper()) in filled:
             out[ax] = {"um": float(enrich[key]), "source": "vendor_on_mismatch"}
             continue
+        if filled is not None and REMOVED_NO_LENGTH.format(AX=ax.upper()) in filled:
+            out[ax] = {"um": None, "source": "none", "removed": filled[REMOVED_NO_LENGTH.format(AX=ax.upper())]}
+            continue
         if filled is not None:
             vendor = f"Pixels.PhysicalSize{ax.upper()}" in filled
         else:
@@ -183,7 +192,10 @@ def pixel_sizes_written(info: dict, enrich: dict | None = None, filled: dict | N
         if vendor:
             out[ax] = {"um": float(enrich[key]), "source": "vendor"}
         elif bf is not None:
-            out[ax] = {"um": bf, "source": "bioformats"}
+            corrected = f"Pixels.PhysicalSize{ax.upper()}(corrected)" in (filled or {})
+            out[ax] = {"um": bf, "source": "bioformats_corrected" if corrected else "bioformats"}
+        elif "Pixels.PhysicalSize(removed)" in (filled or {}):       # when the file was opened (lmproc.bf, lmproc.czi_pixel_size)
+            out[ax] = {"um": None, "source": "none", "removed": filled["Pixels.PhysicalSize(removed)"]}
         else:
             out[ax] = {"um": None, "source": "none"}
     return out
@@ -258,6 +270,8 @@ def expected_pixel_facts(source_facts: dict | None, written: dict | None = None)
     for ax, v in (written or {}).items():
         if v.get("source") in ("vendor", "vendor_on_mismatch"):       # Bio-Formats gives a very small length in nm
             units[ax] = "µm"
+        elif v.get("removed"):
+            units[ax] = None
     want["units"] = {k: units.get(k) for k in ("x", "y", "z", "t")}
     return want
 
@@ -316,8 +330,8 @@ def compare_pixel_facts(want: dict | None, got: dict, harmless: dict | None = No
 # converters wrote, whose image file directories need not follow the plane order of the source)
 # ---------------------------------------------------------------------------------------------------------------
 # Differences that do not change the image. The verify step reports them by class and they never fail the check;
-# anything not in this list that differs fails. Each entry states why the class cannot change a pixel or a
-# compared fact.
+# any other difference in a fact that it compares fails (docs/lmproc/WORKFLOW.md, section 3.8, names what it does not
+# compare). Each entry states why the class cannot change a pixel or a compared fact.
 HARMLESS_CLASSES = {
     "compression": "lossless compression of the stored planes: the planes are compared after decoding",
     "tiling": "tiles or strips of another size: the planes are compared after decoding, as whole planes",
@@ -332,6 +346,8 @@ HARMLESS_CLASSES = {
                                  "pixel type: the attribute is optional in the OME schema (2016-06) and a value "
                                  "equal to the width of the type says nothing the pixel type does not; a smaller "
                                  "source value that the file leaves out still fails",
+    "image_name": "the name of the image is given by the program that writes the file (tifffile writes Image0): it changes no "
+                  "pixel and no other fact",
     "sub_resolutions": "reduced-resolution copies in SubIFDs: only the full resolution is compared, and the record "
                        "says so",
 }
@@ -789,11 +805,59 @@ def lif_axes_as_bioformats(dims) -> dict:
     A frame of liffile is the innermost two axes (and S for RGB). For a LAS X XZ scan (XZ, XZT, XZY) those are Z
     and X: liffile names the scanned depth Z, and for an XZY scan names the slower step Y. Bio-Formats gives the
     same frames as planes of Y by X, so it names the depth Y and the slower step Z. The pixels of each frame are
-    the same; only the names of the axes differ (KNOWN_ISSUES 24 of 1.2.0)."""
+    the same; only the names of the axes differ (KNOWN_ISSUES 24 of 1.2.0).
+
+    The same holds for a line scan over time (XT, XTY: liffile's T is Bio-Formats' Y, and its Y is Bio-Formats' T) and for a
+    wavelength scan, whose wavelengths (liffile's λ or Λ) Bio-Formats counts as time points, together with those of the
+    file. A tile scan keeps its dimension M: its tiles are series of their own in Bio-Formats (second_decode_lif)."""
     frame = [d for d in dims if d != "S"][-2:]
-    if frame == ["Z", "X"]:
-        return {"Z": "Y", "Y": "Z"}
-    return {}
+    out = {"Z": "Y", "Y": "Z"} if frame == ["Z", "X"] else {"T": "Y", "Y": "T"} if frame == ["T", "X"] else {}
+    return out | {d: "T" for d in dims if d not in ("Z", "C", "T", "Y", "X", "S", "M")}
+
+
+def lif_not_compared_and_in_doubt(record: dict) -> str:
+    """Why the pixels of an "ok" conversion of a .lif by 1.4.0 or earlier can be wrong (known issues 159 and 160), or "".
+
+    Those versions did not compare tile scans and wavelength scans with liffile, and Bio-Formats 8.0.0 reads some of them
+    wrongly: the tiles of a scan whose width is no multiple of 4 pixels, colour tiles that are stored red first (the
+    record does not say which are, so all colour tiles are meant), and wavelength scans that were recorded wavelength by
+    wavelength at each Z. The second decode of this version compares them all."""
+    second = (record.get("verification") or {}).get("second_decoder") or {}
+    dims, info = str(second.get("liffile_dims") or ""), record.get("series_info") or {}
+    if second.get("status") != "not compared" or "(for example M, the tiles of a tile scan)" not in str(second.get("reason")):
+        return ""                                 # the words of 1.2.0 to 1.4.0 for these images, and of no other version
+    if "M" in dims:
+        if int(info.get("size_x") or 0) % 4:
+            return f"a tile scan whose tiles are {info.get('size_x')} pixels wide, which is no multiple of 4"
+        if int(info.get("rgb_channel_count") or 1) > 1:
+            return "a tile scan in colour"
+        if dims[0] != "M":
+            return "a tile scan whose tiles were not recorded one after the other"
+    waves = [d for d in dims if d in "λΛ"]
+    if waves and "Z" in dims and max(dims.index(d) for d in dims if d in "TλΛ") > dims.index("Z"):
+        return "a wavelength scan at several Z positions"
+    return ""
+
+
+def nd2_not_compared_and_in_doubt(record: dict) -> str:
+    """The same for an .nd2 (known issue 176): 1.2.0 to 1.4.0 passed an image of which the file holds other numbers of planes, time points,
+    positions or samples than Bio-Formats gave. This version refuses it, or says "not compared" in other words."""
+    second = (record.get("verification") or {}).get("second_decoder") or {}
+    reason = str(second.get("reason"))
+    if second.get("status") != "not compared" or not str(second.get("decoder")).startswith("nd2"):
+        return ""
+    if "do not cut the file alike" in " ".join(reason.split()):
+        return "nd2 and Bio-Formats did not give the same numbers of planes, time points and positions"
+    return "several colour channels in one file" if "Bio-Formats may order their samples" in reason else ""
+
+
+def values_not_compared_and_in_doubt(record: dict) -> str:
+    """The same for an .nd2 or .ims (known issue 196): 1.4.0 or earlier passed an image without a comparison when the second reader found
+    another data type in the file than Bio-Formats gave, so that a negative number could come out as a large one."""
+    second = (record.get("verification") or {}).get("second_decoder") or {}
+    if second.get("status") != "not compared" or "the two readers give other data types" not in " ".join(str(second.get("reason")).split()):
+        return ""
+    return "Bio-Formats gave another data type than the file holds"
 
 
 def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: str | None = None,
@@ -811,9 +875,11 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
       status "MISMATCH", passed False: at least one plane differs (each listed with its index, Z, C, T and both
           digests, at most `max_listed`), or the image found by its UniqueID has another data type or other sizes;
       status "not compared", passed None, with the reason: no image found; an image found only by name whose
-          data type or sizes differ (the pairing may be wrong); a FLIM (TCSPC) image; a dimension other than Z,
-          C, T, Y, X and S (for example M, the tiles of a tile scan); or liffile cannot decode the image
-          ("exception" holds its text). A disagreement found before such an exception still fails."""
+          data type or sizes differ (the pairing may be wrong); a FLIM (TCSPC) image; an axis beside Z, C, T, Y and X
+          that Bio-Formats does not count as time points; another number of images of that name in the two decoders (which
+          one is meant is not known); or liffile cannot decode the image ("exception" holds its text). A disagreement
+          found before such an exception still fails.
+    Tile k of a tile scan (dimension M) is compared with the k-th Bio-Formats series of the scan ("tile" in the record)."""
     import time
     t0 = time.time()
     try:
@@ -835,7 +901,13 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
         return done(reason=f"liffile cannot open the file: {type(err).__name__}: {err}"[:300],
                     exception=f"{type(err).__name__}: {err}"[:300])
     try:
-        im, how, why = lif_image_for_series(list(lf.images), info, uid, occurrence, n_series)
+        from . import naming as nm
+        images = list(lf.images)
+        paths = [getattr(x, "path", None) for x in images]
+        im, how, why = lif_image_for_series(images, info, uid, occurrence, n_series)
+        if im is None:                            # a name that Bio-Formats spells otherwise than the file (known issue 5)
+            paths = [nm.as_bioformats_spells(p) for p in paths]
+            im, how, why = lif_image_for_series(images, info, uid, occurrence, n_series, spelling=nm.as_bioformats_spells)
         rec["match"] = how
         if im is None:
             return done(reason=why)
@@ -844,16 +916,25 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
         if getattr(im, "is_flim", False):
             return done(reason="a FLIM (TCSPC histogram) image: liffile does not give it as the planes that "
                                "Bio-Formats gives")
-        extra = [d for d in dims if d not in ("Z", "C", "T", "Y", "X", "S")]
-        if extra:
-            return done(reason=f"liffile dimension(s) {extra} (for example M, the tiles of a tile scan) have no "
-                               "counterpart in the planes of one Bio-Formats series")
+        tiles = [lif_tiles(x) for x in images]
+        named = sum(n for p, n in zip(paths, tiles) if nm.name_key(p) == nm.name_key(info.get("name")))
+        if n_series is not None and 0 < named != int(n_series):    # liffile keeps one of two images of the same path
+            return done(reason=f"Bio-Formats gives {n_series} image(s) or tile(s) of the name {info.get('name')!r} and liffile "
+                               f"{named}, so it is not known which of them belong together")
         rename = lif_axes_as_bioformats(dims)
+        fixed = {}
+        if "M" in dims:
+            hit = nm.resolve_image(paths, info.get("name"), occurrence, tiles, n_series)
+            fixed = {"M": hit[1] if hit and images[hit[0]] is im else 0}      # by its UniqueID: only tile 1 has that
+            rec["tile"] = fixed["M"] + 1
         if rename:
             rec["axes_renamed"] = {d: rename[d] for d in dims if d in rename}
         lif_to_bf = {d: rename.get(d, d) for d in dims}
         bf_to_lif = {b: d for d, b in lif_to_bf.items()}
         sizes = {lif_to_bf[d]: int(v) for d, v in zip(dims, im.shape)}          # by Bio-Formats' axis names
+        # Bio-Formats counts the time points and the wavelengths in one row, in the order in which the file stores them
+        times = {d: int(v) for d, v in zip(dims, im.shape) if lif_to_bf[d] == "T"}
+        sizes["T"] = int(np.prod(list(times.values()) or [1]))
         rgb = int(info.get("rgb_channel_count", 1) or 1)
         want = {"Z": int(info["size_z"]), "C": int(info["size_c"]) // rgb, "T": int(info["size_t"]),
                 "Y": int(info["size_y"]), "X": int(info["size_x"]), "S": rgb}
@@ -863,15 +944,17 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
         if got != want or got_dtype != want_dtype or len(zct) != len(bf_hashes):
             what = (f"Bio-Formats sizes {want} and data type {want_dtype}, liffile sizes {got} and data type "
                     f"{got_dtype}")
-            if how == "uuid":                     # the same image by its UniqueID: the decoders disagree
+            if how == "uuid" and "T" not in rename.values():       # the same image by its UniqueID: the decoders disagree
                 return done(status="MISMATCH", passed=False, reason="the two decoders disagree: " + what)
-            return done(reason="the image found by its path has other sizes or another data type, so the "
-                               "pairing may be wrong: " + what)
+            return done(reason=("the axes of the image have other sizes in the two decoders, so the planes are not paired: " if how == "uuid" else
+                                "the image found by its path has other sizes or another data type, so the pairing may be wrong: ") + what)
         bad = []
         n = 0
         try:
             for i, (z, c, t) in enumerate(zct):
-                idx = {bf_to_lif[d]: int(v) for d, v in (("Z", z), ("C", c), ("T", t)) if d in bf_to_lif}
+                idx = {**fixed, **{bf_to_lif[d]: int(v) for d, v in (("Z", z), ("C", c)) if d in bf_to_lif}}
+                if times:
+                    idx.update(zip(times, map(int, np.unravel_index(int(t), tuple(times.values())))))
                 fr = np.ascontiguousarray(im.frame(**idx))
                 fr = fr.astype(fr.dtype.newbyteorder("="), copy=False)
                 digest = hashlib.sha256(fr.tobytes()).hexdigest()
@@ -912,53 +995,65 @@ ND2_LOOP_AXES = ("T", "P", "Z")             # the nd2 package's names of the loo
 ND2_FRAME_AXES = ("C", "Y", "X", "S")       # ... and of the axes inside one frame
 
 
-def nd2_layout(nd, info: dict) -> tuple:
+def nd2_layout(nd, info: dict, n_series: int | None = None) -> tuple:
     """(layout, reason): where the planes of one Bio-Formats series of a .nd2 lie among the frames of the nd2
-    package, or (None, reason) when the two readers do not cut the file alike.
+    package, or (None, reason) when the planes are not paired. When the file holds another number of planes, time points,
+    positions, pixels or samples than Bio-Formats gives, `layout` has only "sizes" and "disagrees" (nd2_disagrees).
 
     `nd`: an open nd2.ND2File (or a stand-in with sizes, attributes, loop_indices, dtype and read_frame). `info`:
-    the Bio-Formats series (lmproc.bf.Source.series_info; "series" is its number).
+    the Bio-Formats series (lmproc.bf.Source.series_info; "series" is its number). `n_series`: how many series Bio-Formats gives.
 
     Bio-Formats gives each XY position of a .nd2 as a series, so series k is position P = k of nd2 (a file
-    without positions holds series 0 only). A frame of nd2 holds every channel of one (T, P, Z), stored as
+    without positions holds series 0 only). Where the only difference is that Bio-Formats gives T time points of one position
+    as T series, series k is time point T = k, and the reason says so. A frame of nd2 holds every channel of one (T, P, Z), stored as
     (channels, Y, X, components); components is 3 for RGB. The planes pair:
       "planes"            Bio-Formats gives the same channels: its channel c is nd2 channel c; for RGB (one
                           channel of 3 components, Bio-Formats rgb_channel_count 3), the whole (Y, X, 3) plane;
       "samples_as_channels"  one RGB channel that Bio-Formats gives as three channels of one sample each (its
                           rgb_channel_count is 1): its channel c is component c of nd2.
+    Of a recording that was stopped before its end, only the outermost loop holds fewer steps than it states: the numbers of
+    the loops inside it must be those of Bio-Formats too.
     The sizes of Z, T, Y and X must be equal, every Z and T of the position must have one frame, and the loops
     must be T, P and Z only; several RGB channels in one file (which Bio-Formats may order otherwise) are not
     paired. Otherwise the reason says what differs and nothing is compared."""
     sizes = {str(k): int(v) for k, v in dict(nd.sizes).items()}
     attrs = nd.attributes
     n_ch = int(getattr(attrs, "channelCount", None) or 1)
-    comps = int(getattr(attrs, "componentCount", None) or n_ch) // n_ch
+    samples = int(getattr(attrs, "componentCount", None) or n_ch)
+    comps = samples // n_ch
     height, width = int(attrs.heightPx), int(getattr(attrs, "widthPx", None) or -1)
     extra = [a for a in sizes if a not in ND2_LOOP_AXES + ND2_FRAME_AXES]
     if extra:
         return None, f"nd2 axes {extra} have no counterpart in the planes of one Bio-Formats series"
-    if comps not in (1, 3):
-        return None, f"nd2 gives {comps} components per channel (only 1 and 3 are paired)"
     loops = [dict(d) for d in (nd.loop_indices or ())] or [{}]
     other = sorted({k for d in loops for k, v in d.items() if k not in ND2_LOOP_AXES and int(v)})
     if other:
         return None, f"nd2 loop(s) {other} have no counterpart in the planes of one Bio-Formats series"
-    series = int(info.get("series", 0) or 0)
-    positions = sizes.get("P", 1)
+    series, own = int(info.get("series", 0) or 0), "P"           # own: the loop of which each Bio-Formats series is one step
+    if not getattr(nd, "is_legacy", False):
+        disagrees = nd2_disagrees(sizes, samples, height, width, info, n_series)
+        whole = math.prod(sizes.get(ax, 1) for ax in ND2_LOOP_AXES) == int(getattr(attrs, "sequenceCount", None) or len(loops))
+        if not whole:                              # stopped before its end: the outermost loop states more steps than were made, those inside it are complete
+            disagrees.pop(next((ax for ax in sizes if ax in ND2_LOOP_AXES), None), None)
+        elif disagrees == {"T": (1, sizes.get("T")), "P": (sizes.get("T"), 1)}:
+            own, disagrees = "T", {}               # each time point is a series of its own, and holds all of its planes
+        if disagrees:
+            return {"sizes": sizes, "disagrees": disagrees}, nd2_size_verdict(disagrees, f"{n_ch} channel(s) of {comps}" if n_ch > 1 and comps > 1 else "")
+    positions = sizes.get(own, 1)
+    if comps not in (1, 3):
+        return None, f"nd2 gives {comps} components per channel (only 1 and 3 are paired)"
     if series >= positions:
-        return None, (f"Bio-Formats series {series}, but nd2 gives {positions} position(s): the two readers do "
-                      "not cut the file alike")
+        return None, f"Bio-Formats series {series}, but nd2 gives {positions} position(s), so the planes are not paired"
     frames = {}
     for i, d in enumerate(loops):
-        if int(d.get("P", 0)) == series:
-            frames[(int(d.get("Z", 0)), int(d.get("T", 0)))] = i
+        if int(d.get(own, 0)) == series:
+            frames[(int(d.get("Z", 0)), 0 if own == "T" else int(d.get("T", 0)))] = i
     rgb = int(info.get("rgb_channel_count", 1) or 1)
     size_c = int(info["size_c"])
     want = {"Z": int(info["size_z"]), "T": int(info["size_t"]), "Y": int(info["size_y"]), "X": int(info["size_x"])}
-    got = {"Z": sizes.get("Z", 1), "T": sizes.get("T", 1), "Y": height, "X": width}
+    got = {"Z": sizes.get("Z", 1), "T": 1 if own == "T" else sizes.get("T", 1), "Y": height, "X": width}
     if comps == 3 and n_ch > 1:
-        return None, (f"nd2 gives {n_ch} channels of 3 components each; Bio-Formats may order their samples "
-                      "otherwise, so they are not paired")
+        return None, f"nd2 gives {n_ch} channels of 3 components each, whose order in Bio-Formats is not known, so they are not paired"
     if rgb == comps and size_c // rgb == n_ch:
         mode = "planes"
     elif rgb == 1 and comps == 3 and size_c == 3:
@@ -966,11 +1061,36 @@ def nd2_layout(nd, info: dict) -> tuple:
     else:
         mode = None
     if got != want or mode is None or len(frames) != want["Z"] * want["T"]:
-        return None, (f"the two readers do not cut the file alike: Bio-Formats series {series} has sizes {want}, "
+        return None, (f"the planes of the two readers are not paired: Bio-Formats series {series} has sizes {want}, "
                       f"{size_c} channel(s) with {rgb} sample(s) each; nd2 gives sizes {sizes}, {n_ch} channel(s) "
                       f"with {comps} component(s) each and {len(frames)} frame(s) for this position")
+    note = (f"Bio-Formats gives each of the {positions} time points as an image of its own: this one is time point {series + 1}" if own == "T" else "")
     return {"position": series, "frames": frames, "mode": mode, "shape": (n_ch, height, width, comps),
-            "nd2_sizes": sizes}, ""
+            "nd2_sizes": sizes}, note
+
+
+ND2_WORDS = {"T": "time point(s)", "Z": "plane(s) in a stack", "P": "position(s)", "X": "pixel(s) in X", "Y": "pixel(s) in Y", "samples": "sample(s) per pixel"}
+
+
+def nd2_disagrees(sizes: dict, samples: int, height: int, width: int, info: dict, n_series: int | None) -> dict:
+    """{axis: (Bio-Formats, the file)} for the numbers in which the two readers differ, by the words of ND2_WORDS (since 1.4.1, known issue
+    176). A position is a series of Bio-Formats, and a sample one value of a pixel: 3 for a colour image, 1 for each other channel."""
+    series = int(info.get("series", 0) or 0)
+    given = {"T": int(info["size_t"]), "Z": int(info["size_z"]), "P": max(int(n_series or 0), series + 1),
+             "X": int(info["size_x"]), "Y": int(info["size_y"]), "samples": int(info["size_c"])}
+    held = {"T": sizes.get("T", 1), "Z": sizes.get("Z", 1), "P": sizes.get("P", 1), "X": width, "Y": height, "samples": samples}
+    if not n_series and series < held["P"]:
+        del given["P"]                             # how many Bio-Formats gives is not known
+    return {ax: (n, held[ax]) for ax, n in given.items() if n != held[ax] and held[ax] > 0}
+
+
+def nd2_size_verdict(disagrees: dict, channels: str = "") -> str:
+    """nd2_disagrees in words. channels: the channels that make up the samples, for example "4 channel(s) of 3"."""
+    held = ", ".join(f"{n} {ND2_WORDS[ax]}" + (f" ({channels})" if channels and ax == "samples" else "") for ax, (_, n) in disagrees.items())
+    given = ", ".join(str(n) for n, _ in disagrees.values())
+    what = ("the image would mix planes that do not belong together" if set(disagrees) & set("TZP") else
+            "the image would not hold the pixels of the file")
+    return f"the file holds {held}, and Bio-Formats gives {given}: {what}"
 
 
 def nd2_plane(frame, layout: dict, c: int):
@@ -983,20 +1103,38 @@ def nd2_plane(frame, layout: dict, c: int):
     return fr[c] if layout["shape"][3] > 1 else fr[c, :, :, 0]
 
 
-def second_decode_nd2(path: str, info: dict, zct: list, bf_hashes: list, nd=None, max_listed: int = 20) -> dict:
+def in_the_type_of(pl: np.ndarray, dtype: np.dtype) -> tuple:
+    """A plane as the second reader gives it, in the data type that Bio-Formats gives, and how many of its values this type cannot hold (known
+    issue 196). Two readers can agree on every byte and not on the values: int16 -500 has the bytes of uint16 65036."""
+    pl = pl.astype(pl.dtype.newbyteorder("="), copy=False)
+    if pl.dtype == dtype:
+        return pl, 0
+    with np.errstate(invalid="ignore", over="ignore"):
+        out = pl.astype(dtype)
+        kept = ((out == pl) & ((out < 0) == (pl < 0))) | ((out != out) & (pl != pl))      # NaN stays NaN
+    return out, int(pl.size - np.count_nonzero(kept))
+
+
+def other_values(n: int, got: np.dtype, want: np.dtype, reader: str) -> str:
+    return (f"{n:,} value(s) of the file are others in the output: it holds {got} by {reader}, and Bio-Formats gives {want}, "
+            "which cannot hold them (a negative number becomes a large one)")
+
+
+def second_decode_nd2(path: str, info: dict, zct: list, bf_hashes: list, nd=None, max_listed: int = 20, n_series: int | None = None) -> dict:
     """Decode the planes of one series of a .nd2 with the nd2 package and compare their SHA-256 with `bf_hashes`
     (the digests of the same planes as Bio-Formats decodes them, C order, RGB samples interleaved; zct: the
-    (z, c, t) of each). `nd`: an open nd2.ND2File (else the file is opened here). One frame is in memory at a
-    time.
+    (z, c, t) of each). `nd`: an open nd2.ND2File (else the file is opened here). `n_series`: how many series Bio-Formats
+    gives. One frame is in memory at a time.
 
     Returns {"decoder", "status", "passed", "reason", "match", "nd2_sizes", "channel_pairing", "planes",
     "n_mismatched", "mismatched_planes", "seconds"}:
       status "identical", passed True: every plane gives the same digest, with the same data type;
       status "MISMATCH", passed False: at least one plane differs (each listed with its index, Z, C, T and both
-          digests, at most `max_listed`);
-      status "not compared", passed None, with the reason: the two readers do not cut the file alike
-          (nd2_layout), they give other data types, or nd2 cannot open or decode the file ("exception" holds its
-          text). A disagreement found before such an exception still fails."""
+          digests, at most `max_listed`), or the file holds another number of planes, time points, positions, pixels or samples
+          than Bio-Formats gives (nd2_disagrees; no plane is listed), or values that the data type of Bio-Formats cannot hold
+          (in_the_type_of; with two data types the values are compared, and "data_types" names both);
+      status "not compared", passed None, with the reason: the planes are not paired (nd2_layout), or nd2 cannot open or decode the file ("exception" holds its text). A disagreement found
+          before such an exception still fails."""
     import time
     t0 = time.time()
     try:
@@ -1020,27 +1158,28 @@ def second_decode_nd2(path: str, info: dict, zct: list, bf_hashes: list, nd=None
         return done(reason=f"nd2 cannot open the file: {type(err).__name__}: {err}"[:300],
                     exception=f"{type(err).__name__}: {err}"[:300])
     try:
-        layout, why = nd2_layout(f, info)
+        layout, why = nd2_layout(f, info, n_series)
         if layout is None:
             return done(reason=why)
+        if "disagrees" in layout:
+            return done(status="MISMATCH", passed=False, reason=why, nd2_sizes=layout["sizes"])
         rec.update(match="position", nd2_sizes=layout["nd2_sizes"], channel_pairing=layout["mode"])
         want_dtype = np.dtype(BF_NUMPY_DTYPES.get(info.get("pixel_type"), str(info.get("pixel_type"))))
         got_dtype = np.dtype(f.dtype).newbyteorder("=")
         if len(zct) != len(bf_hashes):
             return done(reason=f"{len(zct)} plane(s) named but {len(bf_hashes)} Bio-Formats digest(s) given")
         if got_dtype != want_dtype:
-            return done(reason=(f"the two readers give other data types (Bio-Formats {want_dtype}, nd2 "
-                                f"{got_dtype}), so the planes are not paired"))
+            rec["data_types"] = f"nd2 {got_dtype}, Bio-Formats {want_dtype}: the values are compared"
         bad = []
-        n = 0
+        n = lost = 0
         cached = (None, None)                    # (frame index, frame): the channels of one frame are read once
         try:
             for i, (z, c, t) in enumerate(zct):
                 idx = layout["frames"][(int(z), int(t))]
                 if cached[0] != idx:
                     cached = (idx, f.read_frame(idx))
-                pl = np.ascontiguousarray(nd2_plane(cached[1], layout, int(c)))
-                pl = pl.astype(pl.dtype.newbyteorder("="), copy=False)
+                pl, k = in_the_type_of(np.ascontiguousarray(nd2_plane(cached[1], layout, int(c))), want_dtype)
+                lost += k
                 digest = hashlib.sha256(pl.tobytes()).hexdigest()
                 n += 1
                 if digest != bf_hashes[i]:
@@ -1057,7 +1196,9 @@ def second_decode_nd2(path: str, info: dict, zct: list, bf_hashes: list, nd=None
             return done(status="MISMATCH", passed=False, planes=n, n_mismatched=len(bad),
                         mismatched_planes=bad[:max_listed],
                         reason=f"{len(bad)} of {n} plane(s) decode differently in Bio-Formats and nd2")
-        return done(status="identical", passed=True, planes=n)
+        if lost:
+            return done(status="MISMATCH", passed=False, planes=n, reason=other_values(lost, got_dtype, want_dtype, "nd2"))
+        return done(status="identical", passed=True, planes=n, reason=why)         # why: time points as images
     except Exception as err:
         text = f"{type(err).__name__}: {err}"[:300]
         return done(reason=f"nd2 cannot decode this series: {text}", exception=text)
@@ -1132,7 +1273,7 @@ def _ims_int(attrs, key):
         return None
 
 
-# Imaris DataSetInfo/Image "Unit" -> micrometres. An empty or absent unit is um, as Imaris takes it.
+# Imaris DataSetInfo/Image "Unit" -> micrometres. For an empty or absent unit um is assumed (NO_UNIT).
 IMS_UM_PER_UNIT = {"": 1.0, "um": 1.0, "\u00b5m": 1.0, "\u03bcm": 1.0, "micron": 1.0, "microns": 1.0,
                    "nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6,
                    **{prefix + word: um for prefix, um in (("micro", 1.0), ("nano", 1e-3), ("milli", 1e3), ("centi", 1e4),
@@ -1142,14 +1283,20 @@ IMS_UM_PER_UNIT = {"": 1.0, "um": 1.0, "\u00b5m": 1.0, "\u03bcm": 1.0, "micron":
 def ims_extent(path: str) -> dict:
     """{"x", "y", "z": length of the image in um}, from the corners that an Imaris .ims states (DataSetInfo/Image, ExtMin0
     to ExtMax2; a mirrored axis has them the other way round), read with h5py. An axis without two numbers is left out.
-    "um_per_unit": the unit of the file in um (Bio-Formats takes every number for um). "reason": why there is no
-    length at all; with "no_length_unit": True the unit that the file states is no length ("Pixel"), or none that is known
+    "pixels": {axis: number of pixels of the image that the file states with this length}. "z_step": the distance of the planes of a stack of Andor
+    Fusion (_ims_step), only where there is one. "rounded": {axis: text} the pixel size in the recording block of a Zeiss LSM, where Imaris kept it.
+    "unsure": {axis: how much the last digit of the ends can change the length, relative} (_ims_unsure).
+    "um_per_unit": the unit of the file in um (Bio-Formats takes every number for um); with "no_unit": True the file names none, and um
+    is assumed. "reason": why there is no length at all; with "no_length_unit": True the unit that the file states is no length ("Pixel"), or none that is known
     here, so that no pixel size in micrometres can be taken from it."""
     try:
         with _open_ims(path) as f:
             a = f["DataSetInfo/Image"].attrs
             unit = (_ims_text(a, "Unit") or "").replace("\x00", "").strip()
             corners = [(_ims_text(a, f"ExtMin{i}"), _ims_text(a, f"ExtMax{i}")) for i in range(3)]
+            pixels, settings = {ax: _ims_int(a, ax.upper()) for ax in "xyz"}, _ims_fusion_settings(f)
+            zeiss = getattr(f["DataSetInfo"].get("SubblockRecording"), "attrs", {})
+            rounded = {ax: _ims_text(zeiss, f"RecordingEntry{word}Spacing") for ax, word in (("x", "Sample"), ("y", "Line"), ("z", "Plane"))}
     except ImportError:
         return {"reason": "h5py is not installed, so the length of the image was not read from the file"}
     except Exception as err:                       # another layout
@@ -1158,7 +1305,9 @@ def ims_extent(path: str) -> dict:
         return {"no_length_unit": True, "reason": f"the file gives the size of its image in the unit {unit[:40]!r}, which is "
                                                   "no unit of length that ImProc knows: no pixel size in micrometres is taken "
                                                   "from it"}
-    out = {"um_per_unit": IMS_UM_PER_UNIT[unit.lower()]}
+    out = {"um_per_unit": IMS_UM_PER_UNIT[unit.lower()], "pixels": {ax: n for ax, n in pixels.items() if n}, "rounded": {ax: v for ax, v in rounded.items() if v}}
+    if not unit:
+        out["no_unit"] = True
     for ax, (lo, hi) in zip("xyz", corners):
         try:
             size = abs(float(hi) - float(lo)) * out["um_per_unit"]
@@ -1166,7 +1315,49 @@ def ims_extent(path: str) -> dict:
             continue
         if math.isfinite(size) and size > 0:
             out[ax] = size
+            out.setdefault("unsure", {})[ax] = _ims_unsure(lo, hi)
+    step = _ims_step(settings, corners[2], pixels["z"]) if out["um_per_unit"] == 1 else None
+    if step:
+        out["z_step"] = step
     return out
+
+
+def _ims_unsure(*ends) -> float:
+    """How much the length between two ends can be wrong, relative to it, because Imaris writes a number with six digits: 25636.2 stands for any
+    number from 25636.15 to 25636.25. The ends are places on the stage, so a small image far from its origin has few digits left (27.2 um in
+    a public file, known to 0.4 %; KNOWN_ISSUES 151). More digits than six are taken as they are."""
+    half = 0.0
+    for text in ends:
+        value, shown = abs(float(text)), text.strip().lower().partition("e")[0]
+        digits = max(6, len(shown.lstrip("+-0.").replace(".", "")))
+        half += 0.5 * 10.0 ** (math.floor(math.log10(value)) + 1 - digits) if value else 0.0
+    return half / abs(float(ends[1]) - float(ends[0]))
+
+
+def _ims_fusion_settings(f) -> str:
+    """The text that Andor Fusion (Dragonfly) writes into its .ims files, an attribute or a data set of DataSetInfo/CustomData; "" without it."""
+    group, name = f["DataSetInfo"].get("CustomData"), "PSF Settings Configuration V2"
+    if group is None:
+        return ""
+    where = group.attrs if name in group.attrs else {name: group[name][()]} if name in group else {}
+    return (_ims_text(where, name) or "").replace("\x00", "")
+
+
+def _ims_step(settings: str, ends: tuple, planes):
+    """The distance of the planes that the settings of Andor Fusion state (ResolutionZ), when the length in Z agrees with it: Fusion writes the
+    first and the last focus position as the ends, so the length is that of planes - 1 steps. None without these settings, for one plane, and when
+    the numbers do not agree (a stack that was cropped or resampled since). The ends are stored with six digits, so the last digit that they show
+    is allowed for."""
+    try:
+        step, (lo, hi) = float(json.loads(settings)["ResolutionZ"]), ends
+        length = abs(float(hi) - float(lo))
+        digit = max(10.0 ** -len(t.strip().partition(".")[2]) for t in ends)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if not (planes and planes > 1 and math.isfinite(step) and step > 0 and length > 0):
+        return None
+    off, off_n = abs(length / (planes - 1) - step), abs(length / planes - step)
+    return step if off < off_n and off <= step * (0.002 + digit / length) else None
 
 
 def _ims_numbered(group, prefix: str) -> dict:
@@ -1197,7 +1388,7 @@ def ims_layout(h5, info: dict) -> tuple:
     `h5`: an open h5py.File (or a stand-in with the same mapping interface). `info`: the Bio-Formats series
     (lmproc.bf.Source.series_info). Bio-Formats gives the image itself, resolution level 0, as series 0; its plane
     (z, c, t) is data set TimePoint t / Channel c at index z, cropped to the image size. A smaller level is a resolution of
-    that series, or, when it has fewer Z planes, a series of its own: since after 1.4.0 it is paired with the one level of
+    that series, or, when it has fewer Z planes, a series of its own: since after 1.4.1 it is paired with the one level of
     the file (1, 2, ...) that states its size in X, Y and Z ("level" in `layout`).
     Paired only when: every channel group of the level states the same ImageSizeX/Y/Z, which equal those of
     Bio-Formats (and, for the image itself, DataSetInfo/Image where it states them); every data set is three-dimensional,
@@ -1352,10 +1543,11 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
       status "identical", passed True: every plane gives the same digest, with the same data type;
       status "MISMATCH", passed False: at least one plane differs (each listed with its index, Z, C, T and both
           digests, at most `max_listed`), or Bio-Formats gives an image of another size than the file states
-          (ims_size_verdict; no plane is listed);
+          (ims_size_verdict; no plane is listed), or the file holds values that the data type of Bio-Formats cannot hold
+          (in_the_type_of; with two data types the values are compared, and "data_types" names both);
       status "not compared", passed None, with the reason: h5py is not installed; a data set needs a compression
           filter that this HDF5 cannot use (hdf5plugin not installed, for example); the two readers do not cut
-          the file alike (ims_layout); they give other data types; or h5py cannot open or decode the file
+          the file alike (ims_layout); or h5py cannot open or decode the file
           ("exception" holds its text). A disagreement found before such an exception still fails.
     A time point or channel that Bio-Formats gives and the file has no data set for was never recorded. Bio-Formats
     gives zeros for its planes; they are counted in "planes_not_recorded", with a "warning", and are not among "planes".
@@ -1434,8 +1626,7 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
         if len(zct) != len(bf_hashes):
             return done(reason=f"{len(zct)} plane(s) named but {len(bf_hashes)} Bio-Formats digest(s) given")
         if layout["dtype"] != want_dtype:
-            return done(reason=(f"the two readers give other data types (Bio-Formats {want_dtype}, h5py "
-                                f"{layout['dtype']}), so the planes are not paired"))
+            rec["data_types"] = f"h5py {layout['dtype']}, Bio-Formats {want_dtype}: the values are compared"
         # Planes are read channel by channel and time point by time point, in slabs of whole chunks along Z (at most
         # IMS_SLAB_BYTES), so that every compressed chunk is decoded once whatever order Bio-Formats lists the
         # planes in; the digests are then compared in Bio-Formats' order. When one layer of chunks is larger than that
@@ -1453,14 +1644,14 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
                 f"{n_absent:,} of the {len(zct):,} planes were never recorded: the .ims has no data for "
                 + ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")
                 + " (counted from 0). They are zeros in the output"))
-            zeros = zero_plane_sha256(plane_bytes)
+            zeros = zero_plane_sha256(sizes["Y"] * sizes["X"] * want_dtype.itemsize)       # as Bio-Formats gives them
             made_up = [dict(plane=i, zct=[int(v) for v in zct[i]], bioformats_sha256=bf_hashes[i], h5py_sha256=None)
                        for key in absent for _, i in sorted(by_key.pop(key)) if bf_hashes[i] != zeros]
             if made_up:
                 return done(status="MISMATCH", passed=False, n_mismatched=len(made_up), mismatched_planes=made_up[:max_listed],
                             reason=f"Bio-Formats gives pixels for {len(made_up)} plane(s) that the file does not hold")
         digests = [None] * len(zct)
-        error = None
+        error, lost = None, 0
         try:
             for key in sorted(by_key):
                 d = layout["data"][key]
@@ -1479,8 +1670,9 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
                     for y0 in range(0, sizes["Y"], band):
                         slab = np.asarray(d[z0: z1, y0: min(y0 + band, sizes["Y"]), : sizes["X"]])
                         for z, i in planes:
-                            pl = np.ascontiguousarray(slab[z - z0])
-                            running[i].update(pl.astype(pl.dtype.newbyteorder("="), copy=False).tobytes())
+                            pl, k = in_the_type_of(np.ascontiguousarray(slab[z - z0]), want_dtype)
+                            lost += k
+                            running[i].update(pl.tobytes())
                         del slab
                     for i, h in running.items():
                         digests[i] = h.hexdigest()
@@ -1502,6 +1694,8 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
             return done(status="MISMATCH", passed=False, planes=n, n_mismatched=len(bad),
                         mismatched_planes=bad[:max_listed],
                         reason=f"{len(bad)} of {n} plane(s) decode differently in Bio-Formats and h5py")
+        if lost:
+            return done(status="MISMATCH", passed=False, planes=n, reason=other_values(lost, layout["dtype"], want_dtype, "h5py"))
         return done(status="identical", passed=True, planes=n)
     except Exception as err:
         text = f"{type(err).__name__}: {err}"[:300]
@@ -1519,7 +1713,7 @@ TESTED_BIOFORMATS = BIOFORMATS["version"]          # the release that ImProc ins
 
 def ims_not_confirmed(rec: dict, info: dict, bf_hashes: list, imaris_cache: str | None, enabled: bool,
                       bioformats: str | None = TESTED_BIOFORMATS) -> dict:
-    """The rules for an .ims whose planes the second decoder did not compare (`rec`, passed None; since after 1.4.0, the last
+    """The rules for an .ims whose planes the second decoder did not compare (`rec`, passed None; since after 1.4.1, the last
     one since after 1.3.1). In every release from 8.1.0 to 9.0.0 Bio-Formats can give zeros for a part of an .ims, without an error: whole planes
     (KNOWN_ISSUES 90; ImProc switches off the cache that does it, lmproc.bf.imaris_cache_off), and parts of planes for
     some files that are compressed with LZ4 (KNOWN_ISSUES 91). The series fails (passed False, with the reason):
@@ -1564,6 +1758,55 @@ def ims_not_confirmed(rec: dict, info: dict, bf_hashes: list, imaris_cache: str 
     return rec
 
 
+BYTES_OF_A_SAMPLE = {"int8": 1, "uint8": 1, "int16": 2, "uint16": 2, "int32": 4, "uint32": 4, "float": 4, "double": 8}
+
+
+@functools.lru_cache(maxsize=256)
+def _sha256_of_zeros(n: int) -> str:
+    digest, piece = hashlib.sha256(), memoryview(bytes(2 ** 20))
+    for k in range(0, n, len(piece)):
+        digest.update(piece[:n - k])
+    return digest.hexdigest()
+
+
+def never_recorded(record: dict) -> bool:
+    """True when the record of a converted image says already that some of its planes were never recorded (an .ims, a .czi: known issue 162)."""
+    second = (record.get("verification") or {}).get("second_decoder") or {}
+    return bool(second.get("planes_not_recorded")) or NEVER_RECORDED in str((record.get("source_check") or {}).get("warning"))
+
+
+def only_zeros(record: dict) -> bool:
+    """Whether every plane of a converted image holds nothing but zeros. record: that of its conversion."""
+    info = record.get("series_info") or {}
+    try:
+        size = BYTES_OF_A_SAMPLE[info["pixel_type"]] * int(info["size_x"]) * int(info["size_y"]) * int(info.get("rgb_channel_count") or 1)
+    except (KeyError, TypeError, ValueError):
+        return False
+    return set(record.get("plane_sha256") or []) == {_sha256_of_zeros(size)}
+
+
+def planes_of_zeros(record: dict) -> str:
+    """How many planes of a converted image hold nothing but zeros while others hold a picture, in words, or "" (since 1.4.1; known issue 231).
+    record: that of its conversion.
+
+    A recording that was stopped keeps its full size in a Leica .lif, and every reader gives zeros for the planes that were never recorded, so no
+    comparison of two readers finds them. The SHA-256 of each plane shows it, also in the records of earlier versions. Zeros can be real, too: a dark
+    end of a computed stack, a channel without any signal. So this is something to look at, and no fault. "" when all planes are so."""
+    info, hashes, zct = record.get("series_info") or {}, record.get("plane_sha256") or [], record.get("plane_zct") or []
+    if len(hashes) < 2:
+        return ""
+    try:
+        size = BYTES_OF_A_SAMPLE[info["pixel_type"]] * int(info["size_x"]) * int(info["size_y"]) * int(info.get("rgb_channel_count") or 1)
+    except (KeyError, TypeError, ValueError):
+        return ""
+    black = [k for k, digest in enumerate(hashes) if digest == _sha256_of_zeros(size)]
+    if not 0 < len(black) < len(hashes):
+        return ""
+    named = [" ".join(f"{axis} {int(v) + 1}" for axis, v in zip("ZCT", zct[k])) for k in black[:4] if k < len(zct)]
+    return (f"{len(black):,} of the {len(hashes):,} planes hold{'s' * (len(black) == 1)} nothing but zeros ({', '.join(named)}{', ...' if len(black) > 4 else ''}, "
+            "counted from 1): they were never recorded, as when a recording was stopped, or nothing was seen there")
+
+
 def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_hashes: list,
                          uid: str | None = None, occurrence: int = 0, enabled: bool = True,
                          n_series: int | None = None, imaris_cache: str | None = None,
@@ -1588,7 +1831,7 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
         rec["filters"] = ims_filters(path)
         return ims_not_confirmed(rec, info, bf_hashes, imaris_cache, enabled, bioformats)
     if ext == ".nd2":
-        return second_decode_nd2(path, info, zct, bf_hashes)
+        return second_decode_nd2(path, info, zct, bf_hashes, n_series=n_series)
     if ext == ".ims":
         rec = second_decode_ims(path, info, zct, bf_hashes)
         if rec.get("chunks_not_stored"):
@@ -1609,7 +1852,7 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
 # vendor metadata without Bio-Formats' pixel-size code (lmproc.catalog: the LAS X dimension description of a .lif
 # through liffile; the cellSens "Calibration" entry of a .vsi, which Bio-Formats itself reads into its original
 # metadata from the numbers that also set its pixel size, so for a .vsi only Bio-Formats' step from that entry to
-# the OME pixel size is checked). Both values follow the convention of the format, so
+# the OME pixel size is checked; the Scaling entry of a .czi, read by lmproc.czi_pixel_size). Both values follow the convention of the format, so
 # like values are compared (the record names the convention). A wrong value of the decoder is otherwise written,
 # read back and compared with itself.
 PIXEL_SIZE_POLICIES = ("refuse", "ome", "vendor")      # convert.on_pixel_size_mismatch
@@ -1621,8 +1864,25 @@ PIXEL_SIZE_POLICIES = ("refuse", "ome", "vendor")      # convert.on_pixel_size_m
 PIXEL_SIZE_TOLERANCE_BY_FORMAT = {
     ".lif": 1e-9,
     ".vsi": 1e-9,
-    ".ims": 0.05,
+    ".ims": 1e-6,
+    ".czi": 1e-9,
+    ".nd2": 1e-9,
+    ".lsm": 1e-9,
+    ".oif": 1e-9,
+    ".oib": 1e-9,
+    ".oir": 1e-9,
 }
+# Z of a .lif: Bio-Formats takes it from another entry than the second reading, with other digits
+PIXEL_SIZE_Z_TOLERANCE_BY_FORMAT = {".lif": 1e-5}
+PIXEL_SIZE_Z_TOLERANCE_REASON_BY_FORMAT = {
+    ".lif": ("measured on 803 stacks of 45 public .lif files (2026-12-26): at most 4.4e-7 for the 55 with the entry dblStepSize, because the "
+             "length of the stack is stored with seven digits, and at most 2.2e-16 for the others. 1e-5 is below 1 / N for every stack of "
+             "fewer than 100,000 planes, so the other convention (length / N) always shows."),
+}
+_OIF_TOLERANCE_REASON = (
+    "measured on 198 images of 192 public .oif and .oib files (2026-12-26): relative differences 0 to 1.4e-16 on all 395 axes that were "
+    "compared, floating-point rounding. X and Y are stated twice in the file, as the length of the scan and as the size of a pixel, and "
+    "Bio-Formats takes the second. 1e-9 is the tolerance of the read-back comparison of pixel sizes.")
 PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
     ".lif": ("measured on the 9 series to convert of the 5 public .lif files of paper/demo/open_data_sources.json "
              "(2026-12-12): relative differences 0 to 2.0e-16 on every axis compared, floating-point rounding, "
@@ -1639,13 +1899,24 @@ PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
              "repository. TODO: repeat on a public .vsi whose licence allows it."),
     ".ims": ("the length of the image that the file states / the number of pixels of the series. Bio-Formats can give a "
              "smaller resolution level the pixel size of the full image (wrong by a factor of 2 or more), can take the "
-             "length of another image in the file, and does not look at the unit. 0.05 finds each of these and leaves "
-             "room for corners that are stored as text with six digits (stage coordinates: on 5 public files the "
-             "values were equal, because Bio-Formats reads the same text). It does not check the calibration."),
+             "length of another image in the file, and does not look at the unit. Measured on 19 public .ims files (2026-12-27): "
+             "after the corrections of lmproc.pixel_size_corrections the relative difference is 0 for the image itself in all but one, which "
+             "holds 22 images and is refused, because both readers take the same text. It does not check the calibration."),
+    ".czi": ("measured on 119 images of 80 public .czi files that state a pixel size (2026-12-26): the relative difference is 0 on all "
+             "295 axes, because both readers multiply the same text by 10^6. 1e-9 is the tolerance of the read-back comparison of "
+             "pixel sizes."),
+    ".nd2": ("measured on 42 public .nd2 files (2026-12-26): the relative difference is 0 on every axis, because both readers give the "
+             "stored number. 1e-9 is the tolerance of the read-back comparison of pixel sizes."),
+    ".lsm": ("measured on 332 images of 325 public .lsm files (2026-12-26): the relative difference is 0 on all 677 axes that were compared, "
+             "because both readers multiply the same stored number by 10^6. 1e-9 is the tolerance of the read-back comparison of pixel sizes."),
+    ".oif": _OIF_TOLERANCE_REASON,
+    ".oib": _OIF_TOLERANCE_REASON,
+    ".oir": ("measured on 54 images of 54 public .oir files (2026-12-26): the relative difference is 0 on all 125 axes that were compared, because "
+             "both readers take a number as the file stores it: for X and Y the same entry, for the 17 stacks the length of a pixel in Z against "
+             "the step of the stack, which are the same text in these files. 1e-9 is the tolerance of the read-back comparison of pixel sizes."),
 }
-# For a format not listed above: PROVISIONAL (TODO). No such format has a vendor reader of the pixel size today
-# (FluoView .oif/.oib are not checked), so no check uses this value until a reader is added; the value is fixed by
-# a measurement before then.
+# For a format not listed above: PROVISIONAL (TODO). No such format has a vendor reader of the pixel size today, so no check uses this
+# value until a reader is added; the value is fixed by a measurement before then.
 PIXEL_SIZE_REL_TOLERANCE = 1e-4
 PIXEL_SIZE_REL_TOLERANCE_REASON = (
     "provisional (TODO: to be fixed from a measurement; no public file of this format was measured): small enough "
@@ -1662,16 +1933,22 @@ def pixel_size_tolerance(ext: str | None) -> tuple:
     return PIXEL_SIZE_REL_TOLERANCE, PIXEL_SIZE_REL_TOLERANCE_REASON
 
 
-_NOT_CHECKED_BY_FORMAT = {
-    ".oif": "TODO: the FluoView keys that hold the pixel size were not confirmed; not checked",
-    ".oib": "TODO: the FluoView keys that hold the pixel size were not confirmed; not checked",
-}
-
-
 def relative_difference(a: float, b: float) -> float:
     """|a - b| / max(|a|, |b|): symmetric, 0 for equal values."""
     m = max(abs(a), abs(b))
     return 0.0 if m == 0 else abs(a - b) / m
+
+
+def screen_resolution(um) -> str:
+    """Why a pixel size is no measurement: 25,400 um / 72 or / 96 is the resolution of a screen, which a program writes when it knows no
+    size (KNOWN_ISSUES 133; the reader of the image, and the file itself, then give it as a length). "" for every other value.
+    A file can hold it as whole pixels per metre (2,834 or 2,835 and 3,779 or 3,780, up to 0.023 % beside) or per centimetre (28 and 38)."""
+    for dpi in (72, 96):
+        for size in (25400.0 / dpi, 10000.0 / round(dpi / 2.54)):
+            if um is not None and relative_difference(float(um), size) <= 2.5e-4:
+                about = "" if relative_difference(float(um), 25400.0 / dpi) <= 1e-4 else "about "
+                return f"{float(um):.6g} um is {about}25.4 mm / {dpi}, the resolution of a screen that a program writes when it knows no pixel size"
+    return ""
 
 
 def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
@@ -1683,29 +1960,43 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
     Returns {"outcome": "ok" | "mismatch" | "not_checked", "tolerance_relative", "tolerance_reason",
     "vendor_source", "convention", "axes": {axis: {"bioformats_um", "vendor_um", "relative_difference",
     "outcome", "reason"}}}. An axis is "ok" when both values exist and differ by at most `tolerance` (relative),
-    "mismatch" when they differ by more, "not_checked" (with the reason) when one value is missing. The outcome is
+    "mismatch" when they differ by more, "not_checked" (with the reason) when one value is missing, "no_length" when Bio-Formats gives a
+    value although the axis is no length, or the file states none (vendor["no_length"] = {axis: reason}), and when X or Y is the
+    resolution of a screen (screen_resolution; Z then too, where it has that value). Since 1.4.1. vendor["only_differs"] = {axis: reason}: a
+    value that is not independent; an axis that fits it is "not_checked" with this reason, and one that does not is a "mismatch";
+    vendor["within"] = {axis: tolerance}, where the value is not exact; vendor["expected"] = {axis: um} for an axis under "not_checked": a value that is no reading
+    of the file. Where it differs, "expected_um" and the reason say so. The outcome is
     "mismatch" if any axis is, else "ok" if any axis is, else "not_checked". tolerance None: the tolerance of the
     format (pixel_size_tolerance); a number is used as given (reason "given by the caller")."""
     vendor = vendor if isinstance(vendor, dict) else None
     ext = (ext or "").lower()
+    z_tolerance = PIXEL_SIZE_Z_TOLERANCE_BY_FORMAT.get(ext) if tolerance is None else None
     if tolerance is None:
         tolerance, reason = pixel_size_tolerance(ext)
     else:
         tolerance, reason = float(tolerance), "given by the caller"
     rec = {"tolerance_relative": tolerance, "tolerance_reason": reason,
+           **({"tolerance_relative_z": z_tolerance, "tolerance_reason_z": PIXEL_SIZE_Z_TOLERANCE_REASON_BY_FORMAT[ext]} if z_tolerance else {}),
            "vendor_source": (vendor or {}).get("source"), "convention": (vendor or {}).get("convention"),
            "y_dimension": (vendor or {}).get("y_dimension"), "axes": {}}
-    gaps = (vendor or {}).get("not_checked") or {}
+    gaps, no_length = (vendor or {}).get("not_checked") or {}, dict((vendor or {}).get("no_length") or {})
+    screen = {ax: screen_resolution(info.get(f"physical_size_{ax}_um")) or screen_resolution((vendor or {}).get(f"{ax}_um")) for ax in "xyz"}
+    if screen["x"] or screen["y"]:
+        no_length = {**{ax: why for ax, why in screen.items() if why}, **no_length}
     for ax in ("x", "y", "z"):
         bf = info.get(f"physical_size_{ax}_um")
         v = (vendor or {}).get(f"{ax}_um")
         a = {"bioformats_um": bf, "vendor_um": v, "relative_difference": None}
-        if vendor is None:
-            a.update(outcome="not_checked", reason=_NOT_CHECKED_BY_FORMAT.get(
-                ext, "no vendor value in the catalogue row (no vendor reader of the pixel size for this format, "
-                     "the vendor metadata hold none, or the catalogue was written before this check)"))
+        if ax in no_length:
+            a.update(outcome="no_length" if bf is not None else "not_checked", reason=no_length[ax])
+        elif vendor is None:
+            a.update(outcome="not_checked", reason="no vendor value in the catalogue row (no vendor reader of the pixel size for this "
+                                                   "format, the vendor metadata hold none, or the catalogue was written before this check)")
         elif ax in gaps:
             a.update(outcome="not_checked", reason=gaps[ax])
+            other = ((vendor or {}).get("expected") or {}).get(ax)
+            if other and bf is not None and relative_difference(float(bf), other) > tolerance:
+                a.update(expected_um=other, reason=f"{gaps[ax]}. By the size that Bio-Formats gives for the full image it would be {other:.6g} um: at least one of the two is wrong")
         elif v is None:
             a.update(outcome="not_checked", reason="the vendor metadata hold no value for this axis")
         elif bf is None:
@@ -1713,8 +2004,50 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
                                                    "fills the empty field, it is the only value)")
         else:
             d = relative_difference(float(bf), float(v))
-            a.update(relative_difference=d, outcome="ok" if d <= tolerance else "mismatch", reason="")
+            allowed = ((vendor or {}).get("within") or {}).get(ax) or (z_tolerance if ax == "z" and z_tolerance else tolerance)
+            a.update(relative_difference=d, outcome="ok" if d <= allowed else "mismatch", reason="")
+            if d <= allowed and ax in ((vendor or {}).get("only_differs") or {}):        # a value that can show an error and confirms nothing
+                a.update(outcome="not_checked", reason=vendor["only_differs"][ax])
         rec["axes"][ax] = a
     outs = [a["outcome"] for a in rec["axes"].values()]
     rec["outcome"] = "mismatch" if "mismatch" in outs else ("ok" if "ok" in outs else "not_checked")
     return rec
+
+
+# what the check says of the pixel size in X, which the scale bar uses (PNG text PixelSize_check, column pixel_size_x_check)
+SIZE_CONFIRMED, SIZE_REPLACED, SIZE_NOT_COMPARED = "confirmed", "replaced", "NOT COMPARED"
+SIZE_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_NONE = "MISMATCH", "not recorded", "no pixel size"
+
+
+NO_UNIT = "the file names no unit for its lengths, and micrometres are assumed, by Bio-Formats, too"      # in the text of an .ims
+ONE_UM = "exactly 1 um per pixel, which programs also write into a file when they know no size: make sure that it is the true one"
+
+
+def bar_size_check(check: dict | None, written: dict | None = None) -> tuple:
+    """what_the_check_says(), with a remark on a size of exactly 1 um in X and Y: the file states it, so nothing in it can show that it
+    stands for "not known"."""
+    outcome, text = what_the_check_says(check, written)
+    one = all(((written or {}).get(ax) or {}).get("um") == 1.0 for ax in "xy")
+    return outcome, f"{text}; {ONE_UM}" if one else text
+
+
+def what_the_check_says(check: dict | None, written: dict | None = None) -> tuple:
+    """(outcome, text) for the pixel size in X of a converted series, from its record: check = verification["pixel_size_check"], written =
+    physical_size_written. SIZE_CONFIRMED: a second reading of the file, not by Bio-Formats, gives the same size. SIZE_REPLACED: the two
+    differed, and that of the second reading was written. SIZE_NOT_COMPARED: nothing in the file could confirm the size, so it rests on
+    Bio-Formats alone. SIZE_MISMATCH: they differ, and that of Bio-Formats was kept (convert.on_pixel_size_mismatch: ome). SIZE_NONE: the
+    image has no pixel size, so no scale bar. SIZE_CHECK_NOT_RECORDED: the record was written before the check."""
+    x = (written or {}).get("x") or {}
+    if written and x.get("um") is None:
+        return SIZE_NONE, x.get("removed") or "the OME-TIFF holds no pixel size in micrometres"
+    if not isinstance(check, dict) or not isinstance((check.get("axes") or {}).get("x"), dict):
+        return SIZE_CHECK_NOT_RECORDED, "converted by a version without this check"
+    a, source = check["axes"]["x"], check.get("vendor_source") or "a second reading of the file"
+    if a.get("outcome") == "ok":
+        return SIZE_CONFIRMED, f"equal to {source}"
+    if a.get("outcome") == "mismatch":
+        text = f"Bio-Formats gives {a['bioformats_um']:.6g} um, the file states {a['vendor_um']:.6g} um ({source})"
+        return (SIZE_REPLACED, text + "; the stated size is used") if x.get("source") == "vendor_on_mismatch" else (SIZE_MISMATCH, text)
+    if x.get("source") == "vendor":
+        return SIZE_NOT_COMPARED, f"Bio-Formats gives none; the only value is that of {source}"
+    return SIZE_NOT_COMPARED, str(a.get("reason") or "no second reading")

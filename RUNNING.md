@@ -66,7 +66,7 @@ python -m improc check-update
 | Configuration lives outside the repository | Copy the arm's template to your own folder and fill in every `<placeholder>`. An unfilled placeholder, an unknown key or step name, or an output folder inside the repository stops the run before any step starts (exit code `2`). |
 | Sources are read-only | Source folders are only read. Everything is written under the output folders you configure. |
 | Sizes come from the data | Pixel and voxel sizes are read from each file's metadata, never assumed (SEmProc never infers pixel size from magnification). |
-| Exit codes | `0` everything requested succeeded and was verified; `1` at least one item (series, step or micrograph) failed or could not be verified, the rest still ran, or a run manifest could not be written; `2` command line or configuration refused, nothing started. Exceptions known in this release: [KNOWN_ISSUES.md](KNOWN_ISSUES.md). |
+| Exit codes | `0` everything requested succeeded and was verified; `1` at least one item (series, step or micrograph) failed or could not be verified, the rest still ran (except after a `catalog` that could not finish), or a run manifest could not be written; `2` command line or configuration refused, nothing started. Exceptions known in this release: [KNOWN_ISSUES.md](KNOWN_ISSUES.md). |
 | Run manifest | Every run, `lmproc.qc` steps included, writes `improc_manifest.json` into each output folder: every file it created or changed, with its SHA-256 and its class (`data` or `run-record`). Check a folder later, or after copying it, with `python -m improc verify <folder>` (exit code `0` all data files as written, `1` a file differs or is missing, `2` no readable manifest, or one that lists no file). See [docs/PROVENANCE.md](docs/PROVENANCE.md). |
 | Same input, same bytes, on request | By default the record embedded in every PNG, OME-TIFF and PDF names its run (run identifier, start time), so a file found on its own says which run wrote it. Add `--identical-bytes` to the command line, or set `IMPROC_IDENTICAL_BYTES=1` (worker processes inherit it), and two runs of one version on the same source with the same settings write the same bytes into every file of class `data`, whatever the thread count; the run identifier and start time then stay in the manifest only. Every command line takes the option; a value of the variable other than `1`, `0` or empty is refused with exit code `2`. Run logs, conversion times and other run records differ by design and are named in the manifest. See [docs/PROVENANCE.md](docs/PROVENANCE.md), "Two runs, the same bytes". |
 | Tests need no microscope data | The tests generate synthetic inputs and run offline. |
@@ -75,7 +75,7 @@ python -m improc check-update
 
 ## LmProc: light microscopy (`python -m lmproc`)
 
-Reads Evident cellSens `.vsi`/`.ets`, Leica LAS X `.lif` and any other format Bio-Formats reads.
+Reads Evident cellSens `.vsi`/`.ets`, Leica LAS X `.lif`, `.oif`/`.oib`, `.oir`, `.czi`, `.nd2`, `.lsm` and `.ims`; files of other formats are not converted.
 
 ```bat
 :: 1. once per machine: environment and tests (the Bio-Formats tests use the Java of the environment)
@@ -180,8 +180,8 @@ python -m unittest discover -s tests/improc -t .
 python -m unittest discover -s tests/tools -t .
 ```
 
-The `tests` workflow (`.github/workflows/tests.yml`) runs these in each arm's pinned environment on Windows and
-Linux for every pull request. It reports the number of tests run as an annotation and fails if none ran, whatever exit
+The `tests` workflow (`.github/workflows/tests.yml`) runs these in each arm's pinned environment on Windows, Linux and macOS for every
+pull request. It reports the number of tests run as an annotation and fails if none ran, whatever exit
 code Python gives.
 
 Maintainers also run the private-reference check, `python tools/check_private_refs.py --denylist <file kept outside

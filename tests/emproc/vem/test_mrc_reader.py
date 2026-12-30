@@ -28,6 +28,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 import contextlib
 import importlib.util
 import io
+import json
 import struct
 import sys
 import tempfile
@@ -261,6 +262,34 @@ class CrossCheck(unittest.TestCase):
         sha = compared[compared.field == "voxel_sha256"].set_index("file")
         self.assertEqual(sha.loc["le_mode0.mrc", "improc"], mrc.array_sha256(volume(0)))
 
+    def test_a_size_that_is_no_size_is_no_difference(self):
+        """A header with -10 Angstrom per voxel (a public file has it): the size is left empty and named; the second reader gives the
+        stored -1 nm. Both read the same header, so the step must not say that they differ. A real size against none does differ."""
+        def with_x(cell_x: float) -> bytes:
+            data = bytearray(mrc_bytes(0))
+            struct.pack_into("<f", data, 40, cell_x)
+            return bytes(data)
+
+        nx = SHAPE[2]
+        with mock.patch.object(mrc, "second_reader", return_value=StandInReader()):
+            code, console, hd = run_mrc_step(self.dir, {"minus.mrc": with_x(-10.0 * nx), "zero.mrc": with_x(0.0)}, crosscheck=True)
+        self.assertEqual(code, 0, console)
+        self.assertTrue(hd.voxel_x_nm.isna().all())
+        self.assertIn("no voxel size stored for X", hd.voxel_size_note["minus.mrc"])
+        cc = self.table()
+        self.assertEqual(set(cc.result), {"agree"}, cc.to_string())
+        self.assertEqual(float(cc[(cc.file == "minus.mrc") & (cc.field == "voxel_x_nm")].second_reader.iloc[0]), -1.0)
+
+        class OtherSize(StandInReader):
+            def mmap(self, *args, **kwargs):
+                opened = super().mmap(*args, **kwargs)
+                opened.enter_result.voxel_size.x = 10.0
+                return opened
+        path = self.dir / "one.mrc"
+        path.write_bytes(with_x(0.0))
+        rows = {r["field"]: r["result"] for r in mrc.crosscheck_mrc(path, OtherSize())}
+        self.assertEqual(rows["voxel_x_nm"], "DIFFER")
+
     def test_differing_reader_fails_the_step(self):
         for alter, field in (("nz", "nz"), ("voxel", "voxel_sha256")):
             with self.subTest(alter=alter):
@@ -297,6 +326,101 @@ class CrossCheck(unittest.TestCase):
         code, console, _hd = run_mrc_step(self.dir, {"a.mrc": mrc_bytes(0)})
         self.assertEqual(code, 0, console)
         self.assertFalse((self.dir / "work" / "mrc" / "mrc_crosscheck.csv").exists())
+
+    def test_the_sign_of_8_bit_voxels_is_named_as_not_checked(self):
+        """The two readers return different numbers above 127 and the bytes are compared: the row must say so (since 1.4.1)."""
+        with mock.patch.object(mrc, "second_reader", return_value=StandInReader()):
+            run_mrc_step(self.dir, {k: v for k, v in self.files.items() if k != "cut.mrc"}, crosscheck=True)
+        cc = self.table().fillna("")
+        note = cc[cc.field == "voxel_sha256"].set_index("file").note
+        self.assertIn("whether they are signed is not checked", note["le_mode0.mrc"])
+        self.assertNotIn("signed", note["be_mode1.mrc"])
+
+    def test_cross_check_of_an_earlier_run_is_moved_aside(self):
+        """Without crosscheck: true the table describes the volumes as they were then: not beside new headers (since 1.4.1)."""
+        with mock.patch.object(mrc, "second_reader", return_value=StandInReader()):
+            run_mrc_step(self.dir, {"a.mrc": mrc_bytes(0)}, crosscheck=True)
+        out = self.dir / "work" / "mrc"
+        old = (out / "mrc_crosscheck.csv").read_bytes()
+        cfg = Config({"work_dir": str(self.dir / "work"), "mrc": {}})
+        code, console = run_quiet(load_step("mrc").run, cfg)
+        self.assertEqual(code, 0, console)
+        self.assertFalse((out / "mrc_crosscheck.csv").exists())
+        moved = list((out / "_superseded").glob("*__mrc_crosscheck.csv"))
+        self.assertEqual([p.read_bytes() for p in moved], [old])
+        self.assertIn("does not belong to these headers", console)
+        self.assertEqual(run_quiet(load_step("mrc").run, cfg)[0], 0)              # nothing left to move
+
+    def test_the_cross_check_that_was_moved_aside_is_not_missing(self):
+        """python -m improc verify: the run that moved the table says so in its manifest, so nothing is lost."""
+        from emproc.vem import cli as vem_cli
+        from improc import cli as improc_cli
+        data, work = self.dir / "data", self.dir / "work"
+        data.mkdir()
+        (data / "a.mrc").write_bytes(mrc_bytes(0))
+        config = self.dir / "p.yaml"
+
+        def runs(crosscheck):
+            config.write_text(json.dumps({"work_dir": str(work), "inventory": {"roots": [str(data)]}, "mrc": {"crosscheck": crosscheck}}))
+            code, console = run_quiet(vem_cli.main, ["--config", str(config), "--steps", "inventory,mrc"])
+            self.assertEqual(code, 0, console)
+            return run_quiet(improc_cli.main, ["verify", str(work)])
+        with mock.patch.object(mrc, "second_reader", return_value=StandInReader()):
+            self.assertEqual(runs(True)[0], 0)
+            for _ in range(2):                                              # the run that moves it, and one after that
+                code, text = runs(False)
+                self.assertEqual(code, 0, text)
+        table = next((work / "mrc" / "_superseded").glob("*__mrc_crosscheck.csv"))
+        table.rename(work / "mrc" / "mrc_crosscheck.csv")
+        self.assertEqual(run_quiet(improc_cli.main, ["verify", str(work)])[0], 0)
+        (work / "mrc" / "mrc_headers.csv").unlink()                         # a table that is really gone is still missing
+        self.assertEqual(run_quiet(improc_cli.main, ["verify", str(work)])[0], 1)
+
+    def test_bytes_that_the_header_calls_signed_are_read_signed(self):
+        for order in "<>":
+            with self.subTest(order=order):
+                raw = bytearray(mrc_bytes(0, order))
+                raw[1024:1026] = b"\xc4\x05"                        # -60 and 5, or 196 and 5
+                endian = {"<": "little", ">": "big"}[order]            # a file of its own each time: Windows writes to none that is still open
+                path = self.dir / f"plain_{endian}.mrc"
+                path.write_bytes(raw)
+                self.assertEqual(mrc.open_mrc(path)[0, 0, :2].tolist(), [196, 5])
+                struct.pack_into(order + "2i", raw, 152, 1146047817, 1)     # the stamp of IMOD and its flag "bytes are signed"
+                path = self.dir / f"signed_{endian}.mrc"
+                path.write_bytes(raw)
+                self.assertEqual(mrc.open_mrc(path)[0, 0, :2].tolist(), [-60, 5])
+                self.assertEqual(mrc.read_mrc_header(path)["voxel_mode"], "8-bit, signed (IMOD flag)")
+                vol = mrc.open_mrc_uint8(path)                       # for truez: value + 128
+                self.assertEqual((vol[0, 0, :2].tolist(), vol.shape, vol.dtype), ([68, 133], SHAPE, np.uint8))
+                self.assertTrue(np.array_equal(vol[1:], (mrc.open_mrc(path)[1:].astype(int) + 128)))
+
+    def test_a_volume_whose_last_slices_were_never_copied_is_named(self):
+        whole = mrc_bytes(1, ">")
+        one = int(np.prod(SHAPE[1:])) * 2                                           # bytes of one slice
+        code, console, table = run_mrc_step(self.dir, {"half.mrc": whole[:-2 * one] + bytes(2 * one), "whole.mrc": whole})
+        self.assertEqual(code, 0)
+        self.assertEqual({Path(p).name: n for p, n in zip(table.path, table.zero_slices_at_end)}, {"half.mrc": 2, "whole.mrc": 0})
+        self.assertRegex(console, r"WARNING: .*half.mrc: the last 2 of 3 slices hold only zeros")
+        self.assertNotRegex(console, r"whole.mrc: the last")
+
+    def test_the_console_names_the_reason_of_a_refused_file(self):
+        code, console, _table = run_mrc_step(self.dir, {"zeros.mrc": bytes(3000), "cut.mrc": self.files["cut.mrc"]})
+        self.assertEqual(code, 1)
+        self.assertRegex(console, "zeros.mrc: byte order unknown")
+        self.assertRegex(console, r"cut.mrc: \d+ bytes, the header promises \d+")
+
+    def test_folder_names_are_text(self):
+        """A folder called 20260101 or NA was read back as a number or as a missing value (up to 1.4.0): TypeError."""
+        for name in ("20260101", "001", "NA", "1e5"):
+            with self.subTest(folder=name):
+                src, work = self.dir / name / "source", self.dir / name / "work"
+                (src / name).mkdir(parents=True)
+                (src / name / "v.mrc").write_bytes(mrc_bytes(0))
+                cfg = Config({"work_dir": str(work), "inventory": {"roots": [str(src)]}, "mrc": {}})
+                self.assertEqual(run_quiet(load_step("inventory").run, cfg)[0], 0)
+                code, console = run_quiet(load_step("mrc").run, cfg)
+                self.assertEqual(code, 0, console)
+                self.assertEqual(pd.read_csv(work / "mrc" / "mrc_headers.csv").path.tolist(), [str(src / name / "v.mrc")])
 
     def test_setting_must_be_true_or_false(self):
         cfg = Config({"work_dir": str(self.dir / "work"), "mrc": {"crosscheck": "yes"}})

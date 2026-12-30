@@ -212,7 +212,7 @@ class JobsCase(unittest.TestCase):
             pv.snapshot_roots([root], "lmproc", "convert")
         with mock.patch.object(jobs, "worker_init", worker_setup), worker_setup():
             failed = cli.run_steps(core.ns(jobs=n_jobs, force=force), cfg, wd, ["convert"], core.VERSIONS, log)
-        return failed, logs, root
+        return failed, without_sizes(logs), root
 
     @staticmethod
     def outputs(root):
@@ -235,6 +235,11 @@ class JobsCase(unittest.TestCase):
                         text = fh.read().replace(json.dumps(root)[1:-1], "<root>")
                     found[n] = strip_times(json.loads(text))
         return found
+
+
+def without_sizes(lines) -> list:
+    """The log without its two lines on the pixel size: the sources of these tests have no second reading (test_confirmed_pixel_sizes)."""
+    return [x for x in lines if not x.startswith(("convert: pixel size of the ", "WARNING convert: the pixel size of "))]
 
 
 TAG = re.compile(r"^\[file (\d+)/(\d+)\] ")

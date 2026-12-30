@@ -19,8 +19,8 @@ python -m emproc.vem --list-steps
 | Sources are never modified | Source files are opened read-only; every output is written under `work_dir`, which is refused inside the repository and inside a source folder |
 | A truncated or half-copied volume is not analysed | `mrc` compares the size promised by the header with the size on disk; a truncated volume or an unreadable header makes `mrc` fail (exit code 1) |
 | A volume is read in its own byte order and voxel mode, or refused | `mrc` takes the byte order from the machine stamp (bytes 212 to 215) and reads big-endian files as big-endian; a volume whose byte order cannot be found, or whose voxel mode is not read (modes read: 0, 1, 2, 6), makes `mrc` fail (exit code 1) with a line naming the reason. Since 1.2.0; 1.1.0 read every header as little-endian |
-| A session is decoded completely or not at all | `session-read` walks every record to the last byte of the file and checks every run table against the totals stored in the file; any failure is reported and gives a non-zero exit code |
-| The voxel layout is tested, not assumed | Layout controls with swapped axes are run on every session and written to the validation table (see `SESSION_FORMAT.md`, section 4). With `session_read.controls: enforce` (the default since 1.2.0) a failed control ends `session-read` with exit code 1; with `report` it is written to that table and the exit code is not changed, as in 1.1.0: then read the `control` rows |
+| A session is decoded completely or not at all | `session-read` walks every record to the last byte of the file and checks the run table of every label image against the total stored in the file (for a region the file stores none, [SESSION_FORMAT.md](SESSION_FORMAT.md), section 6); any failure is reported and gives a non-zero exit code |
+| The voxel layout is tested, not assumed | Layout controls with swapped axes are run on every session and written to the validation table (see `SESSION_FORMAT.md`, section 4). Where a control cannot be made (an image with as many columns as rows, no image on the grid of the labels) the table says so in a row `not applicable`, and a session without any control gets a `WARNING` (since 1.4.1). With `session_read.controls: enforce` (the default since 1.2.0) a failed control ends `session-read` with exit code 1; with `report` it is written to that table and the exit code is not changed, as in 1.1.0: then read the `control` rows |
 | Interpolated labels are not mistaken for annotation | `traced` separates slices drawn by hand from slices filled in by interpolation, and says for each object what kind of evidence it has |
 | Unknowns are stated | Every table that reports a check lists what was not checked; unverified behaviour is labelled in code and documents |
 | Nothing data-specific is in the code | Paths, titles, name patterns and thresholds come from the configuration file, kept outside the repository |
@@ -37,13 +37,24 @@ explained by a comment in the template. `work_dir` receives one sub-folder per s
 | Unknown section or key, missing required key, wrong type, or a `<placeholder>` left from the template | Reported before the first step starts; exit code 2 |
 | `work_dir` lies inside the repository | Refused; exit code 2 (results must not be committable) |
 | `work_dir` lies inside (or is) a folder of `inventory.roots` or `versions.roots` | Refused; exit code 2, nothing written (outputs are never written into a source folder) |
+| The folder of a step (`<work_dir>/mrc` and so on) is, or lies inside, such a folder | Refused; exit code 2, nothing written (since 1.4.1) |
 | A step fails or reports a failed hard check | The failure is printed, the remaining steps still run; exit code 1 |
-| A checking step had nothing to compare (`export-compare` without an export) | Shown as `NOT VERIFIED` in the summary; exit code 1. A check that compared nothing is never reported as a success |
+| A checking step had nothing to compare (`export-compare` without an export, or with files that `session-read` wrote itself) | Shown as `NOT VERIFIED` in the summary; exit code 1. A check that compared nothing is never reported as a success |
 | A run manifest (`improc_manifest.json`) cannot be written into a step folder | The reason is printed; exit code 1 (since 1.2.0) |
 | Every step that ran succeeded (steps skipped under `--steps all` do not count) and at least one step ran | Exit code 0 |
 
 `--session <file>` and `--tag <name>` replace `session.path` and `session.tag` for one run, so the same configuration
-can be used on several saved versions of a session. After each step the elapsed time and the peak memory of the process
+can be used on several saved versions of a session. Since 1.4.1 the tables of `session-index`, `export-compare`, `morpho`,
+`traced` and `mesh` of such a run have `_<tag>` at the end of their names, as those of `session-read` have in every run, and all
+of these tables say in `tag` and `source_session` which session they describe (in `mesh_vs_voxels.csv` and
+`traced_slices_detector_validation.csv` as two rows; `source_session` of `traced_slices.csv` is the session that the evidence is
+from). Up to 1.4.0 the second session replaced the tables of the first. Without `--tag` the tag is made from the file name. The
+file `session_tags.csv` in each of these folders says which session a tag stands for (file name, size, SHA-256 of the first and
+last 1 MiB and of the path, no folder name). A run with a tag that stands for another session there is refused before anything is
+computed (exit code 2), and asks for a `--tag`; so two session files of one name keep their tables apart. A session that was
+moved, or saved again at its place, is the same session. When `session.path` in the configuration is changed, the tables of the
+new session replace those of the old one, as before, and a `NOTE` says so. A tag that no file name can hold, such as `5/12`, or
+that begins with `summary`, `comparison` or `detector_validation` with `--tag` (names of other tables), is refused too. After each step the elapsed time and the peak memory of the process
 are printed (measured values).
 
 ## 3. Steps
@@ -53,7 +64,9 @@ are printed (measured values).
 - **`inventory`**: walks the source folders; one row per readable file (folder, name, size, modification time), one row
   per folder or file that could not be read, and a flag for copies that share name and size. Unreadable folders are
   recorded, never silently skipped, and a root, folder or file that cannot be read makes the step fail (exit code 1):
-  the inventory is then incomplete.
+  the inventory is then incomplete. A link to a folder is not followed; since 1.4.1 one that leads out of the roots is listed in
+  `inventory_errors.csv` like an unreadable folder: name the folder itself in `inventory.roots`. So is a file whose name is
+  not UTF-8 text.
 - **`mrc`**: reads the fixed header of every MRC volume listed by `inventory`: dimensions, mode, voxel size, and whether
   the file is complete. Files named `.mrc` are always read. Files named `.map` or `.mrcs` are read when their header
   carries the `MAP ` stamp of MRC2014 (since 1.1.0; earlier versions left them out); one without the stamp is another format
@@ -65,7 +78,19 @@ are printed (measured values).
   every complete volume of a mode that is read is opened again with the independent library `mrcfile` and the header
   fields and a SHA-256 of the voxel values are compared (`mrc_crosscheck.csv`); a difference fails the step. `mrcfile`
   is not in the environment files: where it is not installed the cross-check is recorded as `not run` and does not
-  change the exit code.
+  change the exit code. The voxels of 8-bit volumes are compared as bytes, because `mrcfile` reads mode 0 as signed and
+  vEmProc as unsigned: the row says that the sign is not checked. Only when the header has the stamp of the program IMOD and
+  its flag for signed bytes are they read as signed (since 1.4.1). A run without `mrc.crosscheck: true` moves the
+  `mrc_crosscheck.csv` of an earlier run to `mrc/_superseded/` (both since 1.4.1). It reads the same header, so it shows that the header was read right, not that the voxel size in
+  it is right.
+  An MRC header holds its voxel size once: `mrc` lists what the file says and nothing in the file can confirm it. Since
+  1.4.1 the column `voxel_size_note` and a `WARNING` name the headers whose size is no size: a cell or grid sampling of
+  zero, below zero or not a number (the size is then empty, earlier 0.0), 1 Angstrom on every axis (written by programs
+  that do not know the size), a size outside 0.01 nm to 0.1 mm, an image stack (its Z value is no distance), and axes
+  stored in another order. The exit code does not change.
+  Some programs reserve the full size of a file before they copy it. A copy that was stopped then has the right size and
+  zeros at its end. Since 1.4.1 the column `zero_slices_at_end` and a `WARNING` name such a volume; an aligned volume can
+  also end in empty slices, so the exit code does not change.
 - **`truez`**: a stack resampled onto a regular depth grid is not the raw data: each resampled slice is a weighted blend
   of two physical slices, and the weights are stored in a sidecar file. The step reports physical and resampled slice
   spacing, then measures the noise of every resampled slice inside the region that is valid in all slices and tests the
@@ -73,53 +98,111 @@ are printed (measured values).
   prediction holds, noise is slice-dependent and shared between neighbouring slices, which matters for denoising
   (see `DENOISING_EVALUATION.md`). The spacing table lists every sidecar found by `inventory` and the configured
   `truez.interpolation_xml`; identical copies are counted once, so the table is not empty when a sidecar is configured.
+  A sidecar names only the physical slices that a virtual slice needs. Since 1.4.1 `physical_dz_nm_*` count a distance only
+  where the two slices are neighbours (one virtual slice blends them, or their slice numbers follow each other), and
+  `n_physical_dz_left_out` says how many do not. Before, median, `p95` and `max` could be several times too large when the
+  virtual spacing was about twice the milled one or more. Wide steps are named more often than narrow ones, so with irregular
+  milling and a coarse virtual spacing the median is still an upper estimate.
+  Since 1.4.1 the step fails when the slice spacing of the MRC header and of the sidecar differ by more than 1 % (the
+  distance is compared without its sign, for a stack whose Z falls), when a slice holds only zeros (a stopped copy; the
+  slices are named), and when `truez.margin_px` leaves nothing of the region that is valid in all slices. Bytes that IMOD
+  stored as signed are read as value + 128, as IMOD shows them.
   If more than 1 % of the pixels inside the valid region are zero in any slice (zero padding left in the crop), the
   noise values are biased and the step fails (exit code 1) after writing its tables.
 
 ### Segmentation session
 
+An object of a session holds its voxel size twice, in its box and in the matrix from voxel to position. Since 1.4.1 every
+step that decodes objects compares the two: `session-read`, `morpho` and `mesh` print how many are confirmed, an object
+with one value only is named in a `WARNING`. An object whose two values differ, whose grid is sheared, or that holds
+no size above zero is named too and cannot be used: `session-read` and `traced` leave it out and end with exit code 1,
+the other steps stop when they need it. Agreement shows that the file is consistent; it cannot show that the
+images were loaded into Dragonfly with the right voxel size.
+
+A region (ROI) on a grid of more than 2^32 voxels (2048 x 2048 from 1025 slices on) can have a second record with the
+runs above that limit. Versions up to 1.4.0 left it out, so voxel count, volume and slice range of such a region were
+too small; 1.4.1 reads both, and names the regions on such grids that have one record. A label image (multi-ROI) on such
+a grid is refused where it stores its run limits a second time, because the layout of these records is not known.
+
 - **`session-index`**: reads only the XML index of a session: object classes, titles, grid size and spacing. Sessions in
   the older `ORSZ` container (written by Dragonfly versions before the `CAIFZ` container) are not read: the step stops
   with one line that names the format, and `versions` lists which saved sessions use which container.
+  Titled objects without a usable voxel size or box are named in a `WARNING` and are not in the table. Since 1.4.1 the
+  regions (`CxvVolume_ROI`) are in the class table, titles are written as Dragonfly shows them, and the column `objects`
+  says how many objects have the same title and grid.
 - **`session-read`**: decodes image channels, regions and label images; writes an object catalogue (one row per object and
   label: voxels, runs, slice range) and a validation table (hard checks and layout controls). A failed record walk or
   hard check is written to the validation table and gives exit code 1. A failed layout control gives exit code 1 under
   `session_read.controls: enforce` (the default since 1.2.0) and is reported only under `report` (the
-  behaviour of 1.1.0). With `session_read.export_titles` set, the
+  behaviour of 1.1.0). Since 1.4.1 a layout control fails only when the exchanged order of x and y fits better than the assumed
+  one. Where the assumed order fits better, but by less than the control asks for, the row is `not applicable` with the note
+  "not decisive": a bright region in the middle of a volume lies partly on itself after the exchange, and failed right sessions
+  before. With `session_read.export_titles` set, the
   named objects are also written as TIFF to `<work_dir>/session_read/export_<tag>/`, in the layout used by the
-  Dragonfly export macro.
+  Dragonfly export macro. Since 1.4.1 every file is read back with two readers (tifffile and Pillow) and compared with
+  the decoded object voxel for voxel; a file that differs, or a title that no object has, fails the step. Where Pillow is not
+  installed or does not know the pixel type, the validation table says that the file was not read with a second reader.
 - **`export-compare`**: compares decoded objects with an export made inside Dragonfly by
   `macros/emproc/dragonfly_export_session.py`, object by object and voxel for voxel; where they differ it tests simple
   explanations (flips, intensity scaling) and names the one that fits. Every object that is not identical is printed
-  with its diagnosis. Dragonfly can return objects that it creates when it loads a session and that are not stored in
-  the session file (seen with Dragonfly 2027.1: a channel titled `volume_roi_channel <multi-ROI title>`); an exported
+  with its diagnosis. The table is `reader_vs_export_<export_compare.tag>.csv` (`dragonfly_export` when no tag is given). Since 1.4.1 the files that a second run of the macro left as they were (manifest status
+  `skipped (file exists)`) are compared too, and a TIFF that cannot be read is one row `different`. Since 1.4.1 the order of the axes and the proportions of the voxel are compared too, and a
+  voxel size that differs by one factor on every axis gets a `WARNING`. Dragonfly can return objects that it creates
+  when it loads a session and that are not stored in the session file (seen with Dragonfly 2027.1: a channel titled `volume_roi_channel <multi-ROI title>`); an exported
   object with no match in the session that the export marks as not representable is listed as
   `runtime-only (not compared)` and does not fail the step. Any other unmatched object, and any voxel difference,
   fails it. An object the macro failed to export (manifest status `ERROR`) is listed as
   `export failed (not compared)` with the macro's error, and while any exist the step is `NOT VERIFIED` (exit code 1).
-  Without an export (no `export_manifest.csv`) the step is `NOT VERIFIED`.
+  Without an export (no `export_manifest.csv`) the step is `NOT VERIFIED`. Files that `session-read` wrote
+  (`session_read.export_titles`) are listed as `written by this reader (not compared)` since 1.4.1: comparing the reader with
+  itself verifies nothing, and with no other file the step is `NOT VERIFIED`.
 - **`morpho`**: voxel count, volume and number of connected components for every label of a chosen label image, for
   chosen regions, and per object where the number of objects is small. A surface area from marching cubes is included
-  and is labelled as such: it overestimates smooth surfaces and need not agree with other software. The step fails
-  (exit code 1) when a voxel set differs from the ROI in `compare_session`, a title in `class_roi_titles` is not
-  found exactly once (listed in `morphometrics_comparison.csv`), or a configured `compare_session` does not exist.
+  and is labelled as such: it overestimates smooth surfaces and need not agree with other software (more so where the
+  voxels are not cubes; the step then prints a `WARNING`). Since 1.4.1 the last five columns of `morphometrics.csv` are
+  the voxel size that the volumes were computed with, the tag and the session file. A label without a stored name is measured with an
+  empty `class_name`; regions that share a title are all measured, with the beginning of their identifier behind the
+  title (up to 1.4.0 both were left out). The step fails
+  (exit code 1) when a voxel set or (since 1.4.1) the grid (size, spacing, origin, directions) differs from the ROI in `compare_session`, a title in `class_roi_titles` is not
+  found exactly once (listed in `morphometrics_comparison.csv`), or a configured `compare_session` does not exist. Since
+  1.4.1 it also fails when an entry of `compare_roi_to_label` cannot be compared (`NOT COMPARED`), when only one of `compare_session` and
+  `compare_roi_to_label` is given, and when no region begins with an entry of `object_roi_prefixes`.
 - **`traced`**: for objects annotated on sparse slices and then interpolated. Direct evidence is the undo buffer of an
   object, which holds its state before the last edit; where none exists, a slice-shape detector is used and its calls
   are scored against the objects that do have direct evidence. Since 1.2.0 the step fails (exit code 1)
   when an entry of `traced.object_roi_prefixes` matches no named ROI of the session (1.1.0 wrote empty tables and
   exit code 0, so a mistyped prefix went unnoticed); single-slice multi-ROIs that cannot be placed on the full grid
   (empty, no z origin, or an origin off the grid) are counted and named on the console and in
-  `traced_slices_detector_validation.csv` instead of being left out without a word.
+  `traced_slices_detector_validation.csv` instead of being left out without a word. Since 1.4.1 this holds for a frame
+  on a grid tilted against z too, and a session with images of different slices gets a `WARNING` that says which image the
+  slice numbers belong to; so do objects whose slice numbers count from a cropped grid of their own, and label images of
+  2 or 3 slices, which are in no table. A slice inside an object that has an empty slice on one side only is now
+  `uncertain` (earlier `yes`): it can be interpolated and its neighbour erased afterwards.
 - **`versions`**: lists the distinct saved versions of a session found under the source folders (same name and size = one
   version), where the copies are, and the container magic and format number in each header.
+  Since 1.4.1 a link to a folder outside the roots, which is not followed, and a session file that cannot be read are listed in
+  `versions_errors.csv`, with a `WARNING`; the exit code does not change. When no session file has `versions.name_contains` in
+  its name, the step fails (exit code 1).
 - **`mesh`**: measures a binary STL surface exported from Dragonfly (closed or not, enclosed volume, area, bounding box)
-  and compares it with the decoded voxels of one label. Agreement confirms voxel count, voxel size and grid origin. It
-  does not test orientation: a mirrored volume has the same volume and box.
+  and compares it with the decoded voxels of one label. Agreement confirms voxel count, voxel size and grid origin within
+  the limits of the test: 5 % in volume, one voxel in the place of the lower corner, two voxels (or 1 %) in each side of the
+  box. It does not test orientation (a mirrored volume has the same volume and box), nor which label the surface is from
+  (another one of nearly the same volume and box agrees too). Since 1.4.1 the label may lie anywhere in the grid; before, the
+  unit was tested against the box of the whole grid, so the step stopped unless the label reached every border. Since 1.4.1 a title that several multi-ROIs
+  of the session have, and a name that several labels have, is refused (before, the first one was taken), and the
+  comparison is judged: the step fails when the box or its place is outside these limits, or when the volume is neither
+  within 5 % of that of the voxels nor within 5 % of that of their marching-cubes surface (a surface cuts the corners of each
+  object off, which is more than 5 % for many small objects). A surface that was smoothed or thinned out can lose more, and
+  fails. A surface with a gap, or with triangles turned against their neighbours, encloses no volume: the table then gives
+  none and the step is `NOT VERIFIED` (exit code 1). So it is when the session stores no origin of the grid, and when a surface
+  does not fit a grid that was turned or mirrored in Dragonfly: in which coordinates Dragonfly writes such a surface was not
+  tested. The table of an earlier run is moved to `mesh/_superseded/` first.
 
 ## 4. Outputs
 
 All outputs are CSV tables (and optional TIFF exports) under `<work_dir>/<step name with underscores>/`. Nothing is
-written next to the sources and nothing is written into the repository. `<tag>` is `session.tag` or `--tag`.
+written next to the sources and nothing is written into the repository. `<tag>` is `session.tag` or `--tag`. With `--session` or
+`--tag` the names of `session-index`, `export-compare`, `morpho`, `traced` and `mesh` end in `_<tag>` too (since 1.4.1).
 
 | Step | Folder under `work_dir` | Files |
 |---|---|---|
@@ -133,6 +216,9 @@ written next to the sources and nothing is written into the repository. `<tag>` 
 | `traced` | `traced/` | `traced_slices.csv`, `traced_slices_summary.csv`, `traced_slices_detector_validation.csv` |
 | `versions` | `versions/` | `session_history.csv`, `versions_errors.csv` |
 | `mesh` | `mesh/` | `mesh_vs_voxels.csv` |
+
+The folders of `session-index`, `session-read`, `export-compare`, `morpho`, `traced` and `mesh` also hold `session_tags.csv` (since
+1.4.1, see section 2).
 
 Every step folder also receives `improc_manifest.json`: each file the step wrote, with its size, SHA-256 and class
 (`data` or `run-record`), the provenance record (tool, version, step, citation) and the run block (run id, start time,

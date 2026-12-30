@@ -45,7 +45,8 @@ Exit code
     A file of class "run-record" (a log, a file with a clock time; docs/PROVENANCE.md) that differs is
     printed with its class and does not change the exit code. A folder: a line NOT CHECKED gives the number of
     files that no manifest lists (made by a run that was stopped or by a tool that writes no manifest, or put there
-    by somebody), and a line NOTE names a folder in which a run was stopped, or goes on; the exit code stays.
+    by somebody), and a line NOTE names a folder in which a run was stopped, or goes on; the exit code stays. When the
+    manifest of an earlier run is gone too (_superseded/ was deleted or not copied), it is a missing file: 1.
     quickstart: 0 converted and verified; 1 a conversion or the verification failed; 2 wrong command line, a
     folder that is not new or empty or lies inside the code folder, or no arm can run here (improc.quickstart).
     check-update: 0 up to date; 1 a newer release exists; 2 the check could not be made (no connection, a
@@ -57,6 +58,7 @@ Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as _dt
 import json
 import os
@@ -206,7 +208,9 @@ _STAMP = re.compile(r"^(\d{8}T\d{6}Z)")
 # that passed tif/<base>.ome.tif
 _FAILED_DIR, _FAILED, _GOOD = "_failed", ".FAILED.ome.tif", ".ome.tif"
 _EARLIEST = _dt.datetime.min.replace(tzinfo=_dt.timezone.utc)
-_HASH_TABLES = ("content_hashes.csv", "source_hashes.csv")       # of LmProc, in the output folder itself
+# Tables in the output folder itself that a later run moves aside without a new one: the hashes of LmProc and, since 1.4.1, the
+# cross-check of the vEmProc step mrc and the images under an earlier name of LmProc
+_NOT_MADE_AGAIN = ("content_hashes.csv", "source_hashes.csv", "mrc_crosscheck.csv", "earlier_images.csv")
 
 
 class UnreadableManifest(ValueError):
@@ -315,7 +319,8 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
         of its entry (moved_aside; 1.3.1 and earlier did not list what they moved).
     A PNG, a figure or a table that is gone from its place is left out too when a newer manifest says that its run moved it
     aside: LmProc `render` and `analyse` do that with what they do not make again, and a table of hashes that was changed is
-    not made again when no file needs a hash. A run that was stopped writes no manifest,
+    not made again when no file needs a hash. So is mrc_crosscheck.csv of the vEmProc step `mrc`, which is not made without
+    `crosscheck: true`, and earlier_images.csv of LmProc when no image has an earlier name any more. A run that was stopped writes no manifest,
     so what it moved and did not write again is still found missing. The OME-TIFF and its record are always looked for.
     In every other case the entry is returned, so a file that is lost is still found missing.
 
@@ -360,7 +365,7 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
             name, name_of_1_3_0 = name[:-len(_FAILED)], True
         else:
             session, kind = os.path.split(folder)
-            return bool(session or rel in _HASH_TABLES) and kind not in ("tif", "meta", _FAILED_DIR) and key in gone
+            return bool(session or rel in _NOT_MADE_AGAIN) and kind not in ("tif", "meta", _FAILED_DIR) and key in gone
         stem = os.path.join(folder, name)                                   # <folder>/tif/<base>
         record = os.path.join(os.path.dirname(folder), "meta", name)       # <folder>/meta/<base>
         if (_path_key(base, record + ".conversion.json") not in listed
@@ -380,8 +385,23 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
     return out
 
 
+def as_last_written(folder: Path) -> set:
+    """The keys of the run records below `folder` that are as the last run that wrote them left them, by the manifests that the default check uses."""
+    now = find_manifests(folder, False)[0]
+    earlier = earlier_entries(now, [m for m in find_manifests(folder, True)[0] if m not in now])      # UnreadableManifest, also for one of now
+    last = {**{m: pv.manifest_entries(m)[1] for m in now}, **earlier}
+    found = {}
+    for m, files in last.items():
+        for e in files:
+            if pv.output_class(e["path"]) == pv.RUN_RECORD:
+                with contextlib.suppress(OSError):             # verify() names the file that cannot be read
+                    found.setdefault(_path_key(pv.manifest_base(m), e["path"]), set()).add(pv.check_entry(pv.manifest_base(m) / e["path"], e)["status"])
+    return {key for key, said in found.items() if said == {"same"}}
+
+
 def verify(args) -> int:
-    """`python -m improc verify`: 0 all data files match and none is missing; 1 a difference; 2 nothing to check
+    """`python -m improc verify`: 0 all files match (but for run.log, source_hashes.csv and run_config.used.yaml, which a
+    later command may change: improc.provenance.RUN_RECORDS_REWRITTEN) and none is missing; 1 a difference; 2 nothing to check
     (no manifest, or a manifest that lists no file) or an unreadable manifest. One line per file that differs,
     then a summary. Paths are printed relative to the folder given (or to the manifest's folder), so the output
     can be shared without the account name.
@@ -421,7 +441,13 @@ def verify(args) -> int:
     else:
         print(f"python -m improc verify: {display_path(target)} does not exist", file=sys.stderr)
         return 2
-    counts = {"files": 0, "data_bad": 0, "record_changed": 0, "missing": 0, "earlier": 0}
+    try:
+        rewritten = as_last_written(pv.manifest_base(target / pv.MANIFEST_NAME if os.path.isdir(pv.long_path(str(target))) else target)) \
+            if args.include_superseded or "_superseded" in (target.name, target.parent.name, target.parent.parent.name) else set()
+    except UnreadableManifest as err:
+        print(f"python -m improc verify: cannot read {display_path(err.manifest)}: {type(err.reason).__name__}: {err.reason}", file=sys.stderr)
+        return 2
+    counts = {"files": 0, "data_bad": 0, "record_bad": 0, "record_changed": 0, "missing": 0, "earlier": 0}
 
     def shown(m: Path) -> str:
         return m.relative_to(shown_base).as_posix() if m.is_relative_to(shown_base) else m.name
@@ -444,9 +470,15 @@ def verify(args) -> int:
                 aside = moved_aside(base, entries[r["path"]], copies)
                 print(f"  MISSING  {r['class']:<10s} {r['path']}"
                       + (f"  (a later run moved it to {aside.relative_to(base).as_posix()})" if aside else ""))
-            elif r["class"] == pv.RUN_RECORD:
+            elif r["expected"]:
                 counts["record_changed"] += 1
                 print(f"  changed  {r['class']:<10s} {r['path']}  (run record: expected to differ; not counted)")
+            elif r["class"] == pv.RUN_RECORD and _path_key(base, r["path"]) in rewritten and not os.path.isfile(pv.long_path(m.parent / r["path"])):
+                counts["record_changed"] += 1
+                print(f"  changed  {r['class']:<10s} {r['path']}  (a later run wrote it again, and it is as that run left it; not counted)")
+            elif r["class"] == pv.RUN_RECORD:
+                counts["record_bad"] += 1
+                print(f"  CHANGED  {r['class']:<10s} {r['path']}  (not as the last run that wrote it left it)")
             else:
                 counts["data_bad"] += 1
                 print(f"  CHANGED  {r['class']:<10s} {r['path']}")
@@ -476,24 +508,35 @@ def verify(args) -> int:
     if not counts["files"]:                        # manifests of runs that only moved files: nothing was checked
         print("python -m improc verify: the manifest(s) list no file: nothing to check", file=sys.stderr)
         return 2
+    alone = []
     if os.path.isdir(pv.long_path(str(target))):   # no manifest, nothing to compare with: said, and no difference
         notes: list = []
-        alone = pv.files_in_no_manifest(target, find_manifests(target, True)[0], notes)
+        every = find_manifests(target, True)[0]
+        alone = pv.files_in_no_manifest(target, every, notes)
         for folder in notes:
             print(f"NOTE: a run in {display_path(folder)} was stopped, or goes on. Until the same steps have run again there, to "
                   "their end, files that it made again can be given above as CHANGED or MISSING")
         if alone:
             names = [f.relative_to(target).as_posix() for f in alone[:3]]
+            for m in pv.manifests_gone(every):         # only when files are left over: else nothing depends on it
+                n = sum(f.is_relative_to(pv.manifest_base(m)) for f in alone)
+                if n:
+                    counts["missing"] += 1
+                    print(f"  MISSING  manifest   {m.relative_to(target).as_posix()}  (of an earlier run; it can list some of the {n} files "
+                          "below that are not checked. Put the folder _superseded/ back, or copy it again with the archive; or run all "
+                          "steps again with --force, then qa_full_run if it was used)")
             print(f"NOT CHECKED: {len(alone)} file(s) that no manifest below this folder lists: " + ", ".join(names)
                   + (", ..." if len(alone) > 3 else "") + " (made by a run that was stopped or by a tool that writes no "
-                  "manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one)")
-    bad = counts["data_bad"] + counts["missing"]
+                  "manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one; or the "
+                  "folder _superseded/ is not there, which holds the manifests of earlier runs)")
+    bad = counts["data_bad"] + counts["record_bad"] + counts["missing"]
     print(f"verify: {len(manifests) + len(earlier)} manifest(s), {counts['files']} files; "
           f"{counts['data_bad']} data file(s) changed, "
+          + (f"{counts['record_bad']} run-record file(s) damaged or edited, " if counts["record_bad"] else "") +
           f"{counts['missing']} missing; {counts['record_changed']} run-record file(s) changed (not counted)"
           + (f"; {counts['earlier']} file(s) checked against an earlier run's manifest" if counts["earlier"] else "")
           + (f"; {left_out} superseded manifest(s) not checked (--include-superseded)" if left_out else "")
-          + (": OK" if not bad else ": DIFFERENCES FOUND"))
+          + (": DIFFERENCES FOUND" if bad else f": OK for the files checked; {len(alone)} file(s) NOT CHECKED" if alone else ": OK"))
     return 1 if bad else 0
 
 

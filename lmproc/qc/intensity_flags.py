@@ -52,6 +52,8 @@ RULES IMPLEMENTED (full text: INTENSITY_METHODS.md)
                                  known exposure on both sides only) + ratio  -> at most 'candidate'
                      D           ratio only                           -> at most 'candidate'
                      no like-for-like reference geometry: ratio only (MIP image on both sides) -> at most 'candidate'
+    references       the images of control_items, each once; of a reference and its copy, or an image derived from it, only the
+                     reference is used (since 1.4.1; not so for deconvolved items, whose references are always derived ones)
     decision         ratio evaluated and not met                      -> 'not above control'
                      ratio met, matched absolute met                  -> 'above control'
                      ratio met, otherwise                             -> 'candidate'
@@ -84,6 +86,9 @@ NO_CPS_FAMILIES = ("LASX",)
 SAT_LIMIT = 0.001            # >= 0.1 % of mask pixels saturated: p99.9 is the saturation value -> image unusable as reference
 MASK_MIN_FRACTION = 0.001    # tissue mask smaller than 0.1 % of the frame: mask failed
 MATCHED, RELAXED = ("A", "B", "C"), ("A-", "B-", "C-")
+# columns of thresholds_ratio.csv, for a study without any ratio (one fluorescence channel per image)
+THR_RATIO_COLUMNS = ["group_id", "tier", "expected_channel_name", "other_channel_name", "other_em_class", "n_control", "comparison_level",
+                     "ratio_units", "ctrl_ratio_min", "ctrl_ratio_max", "reference_items", "example_item"]
 RANK = {"above control": 3, "candidate": 2, "not above control": 1, "not assessable": 0}
 
 # alternative definitions (step 3). 'required' = the four families named in the task.
@@ -105,7 +110,7 @@ REQUIRED_ALTS = ("alt_bound_log_mean3sd", "alt_pixel_p99", "alt_without_ratio", 
 # ------------------------------------------------------------------------------------------------
 class Data:
     def __init__(self, qc: str, out: str):
-        from lmproc.qc.schema import ID_DTYPES                   # item ids are text: 001 stays 001 and matches lists
+        from lmproc.qc.schema import ID_DTYPES, copies_of_items  # item ids are text: 001 stays 001 and matches lists
         self.ca = pd.read_csv(os.path.join(qc, "04_control_assignment.csv"), dtype=ID_DTYPES)
         acq = pd.read_csv(os.path.join(qc, "03_acquisition_settings_per_channel.csv"), dtype=ID_DTYPES)
         self.acq = acq[acq["em_class"].isin(FL_CLASSES)].copy()
@@ -122,6 +127,8 @@ class Data:
         self._npz = {}
         self.pool_cache = {}
         self.cai = self.ca.set_index("item_id")
+        self.copies = copies_of_items(self.ca)
+        self.parent = dict(zip(self.ca["item_id"], self.ca["parent_item"]))
         self.ca["tier"] = self.ca["control_tier"].fillna("").map(lambda s: s.split(" ")[0].rstrip(":") if s else "")
 
     def hist(self, iid: str, c: int, pop: str, masked: bool = True):
@@ -353,6 +360,20 @@ def pops_for(cls: str, ref_cls: str, opt: dict, like: bool) -> tuple:
     return "mip", "mip"                                   # projection vs MIP of reference stacks
 
 
+def marked_by_the_study(d: Data, iid: str):
+    """The reason when table 04 says that image iid, or for a copy or derived image one that it comes from, is not assessable
+    (since 1.4.1), else None."""
+    from lmproc.qc.schema import marked_not_assessable
+    seen = set()
+    while isinstance(iid, str) and iid in d.cai.index and iid not in seen:
+        why = marked_not_assessable(d.cai.loc[iid, "assessability"])
+        if why or iid not in d.copies:
+            return why
+        seen.add(iid)
+        iid = d.parent.get(iid)
+    return None
+
+
 def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
     """Assemble target + reference observations for item row x and expected channel E, evaluate,
     decide. With loo=True also evaluates every reference against the remaining references."""
@@ -361,9 +382,16 @@ def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
     a = d.acq_by[iid]
     exp_all = [int(float(e)) for e in str(x.expected_channels).split(";")]
     sec = [int(float(e)) for e in str(x.secondary_channels).split(";")] if pd.notna(x.secondary_channels) else []
+    if E not in a.index:                        # up to 1.4.0 a traceback (KeyError)
+        raise SystemExit(f"intensity-flags: expected_channels of {iid} in 04_control_assignment.csv name channel {E}, which is not a fluorescence channel "
+                         "in 03_acquisition_settings_per_channel.csv (column em_class); nothing was written")
     Erow = a.loc[E]
     other_rows = {int(c): a.loc[c] for c in a.index if c not in exp_all and c not in sec}
-    assigned = [c for c in str(x.control_items).split(";") if c]
+    assigned = list(dict.fromkeys(c for c in str(x.control_items).split(";") if c))      # one named twice is one image (since 1.4.1)
+    unknown = [c for c in assigned if c not in d.cai.index]
+    if unknown:                                 # up to 1.4.0 a traceback (KeyError)
+        raise SystemExit(f"intensity-flags: control_items of {iid} in 04_control_assignment.csv name '{unknown[0]}', which is no item_id of that table "
+                         "(ids are separated by ';'); nothing was written")
     out = dict(item_id=iid, E=E, E_name=Erow["name"], tier=tier, comp_class=cls, n_assigned=len(assigned),
                excluded=[], notes=[])
     want = {"plane": "plane", "stack": "stack", "projection": "stack", "deconvolved": "deconvolved"}[cls]
@@ -373,10 +401,19 @@ def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
         if (rc == "deconvolved") != (cls == "deconvolved"):
             out["excluded"].append(f"{c}: deconvolved versus raw")
             continue
+        why = marked_by_the_study(d, c)
+        if why:                                 # up to 1.4.0 such a reference set the threshold all the same
+            out["excluded"].append(f"{c}: not assessable according to table 04 ({why.replace(';', ',')})")
+            continue
         if c not in d.mask.index or not (d.mask.loc[c, "mask_fraction"] >= MASK_MIN_FRACTION):
             out["excluded"].append(f"{c}: tissue mask failed")
             continue
         usable.append((c, rc))
+    if cls != "deconvolved":                    # a copy of another usable reference, or an image derived from it, is no further reference
+        from lmproc.qc.schema import same_acquisition              # (since 1.4.1); deconvolved images are always derived ones and are compared with each other
+        again = same_acquisition([c for c, _ in usable], d.parent, d.copies)
+        out["excluded"] += [f"{c}: the same acquisition as {o}" for c, o in again.items()]
+        usable = [(c, rc) for c, rc in usable if c not in again]
     like_refs = [c for c, rc in usable if rc == want]
     like = len(like_refs) > 0
     out["n_like"] = len(like_refs)
@@ -474,6 +511,9 @@ def pre_reason(d: Data, x) -> str | None:
         return cms
     if "empty" in s:
         return "empty frame (Phase 1: frame mostly empty)"
+    from lmproc.qc.schema import marked_not_assessable
+    if marked_not_assessable(s):
+        return f"not assessable according to table 04: {marked_not_assessable(s)}"
     if cms.startswith("unresolved: treatment"):
         return "treatment unresolved (treatment or fluorophore not named)"
     if cms.startswith("unresolved: channels unnamed"):
@@ -566,8 +606,12 @@ def main(argv=None):
     configure(load_config(a.config))
     out = a.out or os.path.join(a.qc, "intensity")
     from lmproc.qc.guards import refuse_inside_repository
-    from lmproc.qc.schema import ID_DTYPES                       # item ids are text
+    from lmproc.qc.schema import ID_DTYPES, marked_not_assessable                       # item ids are text
     refuse_inside_repository({"--out" if a.out else "--qc (output <qc>/intensity)": out})
+    from lmproc.qc.guards import metrics_not_verified
+    wrong = metrics_not_verified(out)
+    if wrong:                                       # the flags can be looked at; intensity-report and every later step refuse them
+        print(f"intensity-flags: WARNING: the check of the measurements by intensity-metrics failed: {wrong}", file=sys.stderr)
     d = Data(a.qc, out)
     ca = d.ca
     t0 = time.time()
@@ -654,11 +698,16 @@ def main(argv=None):
                                          c3_ratio_above=e2.get("c3"), ratio_n_tested=e2.get("ratio_n_tested"),
                                          ratio_n_above=e2.get("ratio_n_above"), ratio_min_fold=e2.get("ratio_min_fold")))
             item_group[(x.item_id, r["E"])] = groups[key]
+    if not thr_rows:                                # up to 1.4.0 a traceback (KeyError: 'group_id')
+        why = next((f" (for example {i}: {o['reason']})" for i, o in own.items() if not str(o["reason"]).startswith("reference image")), "")
+        print("intensity-flags: no image could be compared with a reference image, and nothing was written (tables of an earlier run stay as they are): "
+              f"name the references in control_items of 04_control_assignment.csv, and check that they can be used{why}", file=sys.stderr)
+        return 1
     thr = pd.DataFrame(thr_rows)
     grp_n_items = pd.Series(list(item_group.values())).value_counts()
     thr["n_items_in_group"] = thr["group_id"].map(grp_n_items)
     thr.to_csv(os.path.join(out, "thresholds.csv"), index=False)
-    pd.DataFrame(thr_ratio_rows).to_csv(os.path.join(out, "thresholds_ratio.csv"), index=False)
+    pd.DataFrame(thr_ratio_rows, columns=None if thr_ratio_rows else THR_RATIO_COLUMNS).to_csv(os.path.join(out, "thresholds_ratio.csv"), index=False)
     loo = pd.DataFrame(loo_rows)
     loo.to_csv(os.path.join(out, "reference_leave_one_out.csv"), index=False)
     ev_loo = loo[loo["n_other_references"] > 0]
@@ -684,7 +733,7 @@ def main(argv=None):
     def resolved(src: dict, iid: str):
         """Flag of item iid after inheritance from parent_item (when the parent is in the catalogue)."""
         x = d.cai.loc[iid]
-        if "not converted" in str(x["assessability"]):
+        if "not converted" in str(x["assessability"]) or marked_not_assessable(x["assessability"]):
             return src[iid]["flag"], None
         root, seen = iid, {iid}
         while True:                                       # follow the parent chain to the raw acquisition

@@ -61,10 +61,11 @@ def made_from(tif, channels, um):
     thumbnail is old."""
     if not (isinstance(tif, str) and os.path.exists(tif)): return None
     from lmproc.convert import recorded_sha256
+    from lmproc.qc.earlier_sizes import SIZE_ASKED
     record = conversion(tif)[1]
     planes = record.get("plane_sha256") if recorded_sha256(record) else None
     sha = hashlib.sha256("".join(planes).encode()).hexdigest() if planes else file_sha256(tif)
-    return json.dumps(dict(image_sha256=sha, channels=[[int(float(c)), str(k)] for c, k in channels], pixel_size_um=str(um)))
+    return json.dumps(dict(image_sha256=sha, channels=[[int(float(c)), str(k)] for c, k in channels], pixel_size_um=str(um), **{SIZE_ASKED: True}))
 
 def conversion(tif):
     """(catalogue row, conversion record) of an OME-TIFF of LmProc; the record is {} for a file without one. ValueError for
@@ -92,20 +93,27 @@ def thumbnail_source(path):
 
 def run(QC):
     """Write the thumbnails; returns the log (list of dicts, one per item, status 'ok', 'cached' or 'ERROR ...')."""
-    from lmproc.qc.schema import ID_DTYPES                       # item ids are text
+    from lmproc.qc.guards import pixel_size_for_bar
+    from lmproc.qc.schema import FL_CLASSES, ID_DTYPES           # item ids are text
     OUT = os.path.join(QC, "averages", "_thumbs"); os.makedirs(OUT, exist_ok=True)
     tf = pd.read_csv(os.path.join(QC, "treatment_flags.csv"), low_memory=False, dtype=ID_DTYPES)
     ca = pd.read_csv(os.path.join(QC, "04_control_assignment.csv"), low_memory=False,
                      dtype=ID_DTYPES).set_index("item_id")
     st = pd.read_csv(os.path.join(QC, "03_acquisition_settings_per_channel.csv"), low_memory=False, dtype=ID_DTYPES)
-    px = pd.read_csv(os.path.join(QC, "01_sheet_catalogue_reconciliation.csv"), low_memory=False, dtype=ID_DTYPES).set_index("item_id").pixel_size_um_xyz.astype(str).str.split(";").str[0]
+    st = st[st.em_class.isin(FL_CLASSES)]                        # no transmitted light in a merge of fluorescence channels
+    px = pd.read_csv(os.path.join(QC, "01_sheet_catalogue_reconciliation.csv"), low_memory=False, dtype=ID_DTYPES).set_index("item_id").pixel_size_um_xyz
     chs = {k: d.sort_values("channel")[["channel", "em_class"]].values.tolist() for k, d in st.groupby("item_id")}
     items = tf[tf.independent_observation.astype(str).str.lower().isin(["true", "1", "yes"]) & tf.item_id.isin(chs)].item_id.tolist()
-    log = []; n_gone = n_blind = 0
+    log = []; n_gone = n_blind = 0; no_bar = []
     for it in items:
         dst = os.path.join(OUT, it + ".npz"); rec = dict(item_id=it, status="ok"); t0 = time.time()
         try:
-            source = made_from(ca.tif_path.get(it), chs[it], px.get(it))
+            tif = ca.tif_path.get(it); um, why = np.nan, ""
+            if isinstance(tif, str) and os.path.exists(tif):
+                try: um = pixel_size_for_bar(tif, px.get(it))
+                except ValueError as e: why = str(e)
+            if why: no_bar.append(f"{it}: {why}"); rec["no_scale_bar"] = why
+            source = made_from(tif, chs[it], um)
             if os.path.exists(dst) and (source is None or source == thumbnail_source(dst)):
                 rec["status"] = "cached"; log.append(rec); note_kept(dst); n_gone += source is None; continue
             n_blind += not refuse_changed(ca.loc[it, "tif_path"])
@@ -113,8 +121,7 @@ def run(QC):
             small = []; f = 1
             for c in ks:
                 s_, f = area_mean(a[c], P); small.append(s_)
-            try: um = float(px.get(it)) * f                                          # pixel size of the down-sampled image
-            except Exception: um = np.nan
+            um *= f                                                                  # pixel size of the down-sampled image
             savez(dst, compressed=True, finished=[], chs=np.stack(small), ch_keys=np.array(ks), classes=np.array(cl), um_per_px=um, shape_yx=np.array(a.shape[1:]), made_from=np.array(source or ""))
         except Exception as e:
             rec["status"] = "ERROR " + type(e).__name__ + ": " + str(e)[:300]
@@ -123,6 +130,8 @@ def run(QC):
         pd.DataFrame(log).to_csv(os.path.join(OUT, "_log.csv"), index=False)
     pd.DataFrame(log).to_csv(os.path.join(OUT, "_log.csv"), index=False)
     print(len(items), "items;", pd.Series([x["status"][:20] for x in log]).value_counts().to_dict())
+    if no_bar:
+        print(f"{len(no_bar)} image(s) get no scale bar: " + "; ".join(no_bar))
     if n_gone:
         print(f"{n_gone} thumbnail(s) kept without a comparison: the OME-TIFF that table 04 names is not there")
     if n_blind:
@@ -133,7 +142,11 @@ def run(QC):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m lmproc.qc avg-thumbnails", allow_abbrev=False, description="Cache per-channel thumbnails for the averaged analyses.")
     ap.add_argument("--qc", required=True, help="QC folder (reads treatment_flags.csv and tables 01, 03, 04)")
-    qc = ap.parse_args(argv).qc
+    ap.add_argument("--work-dir", action="append", default=[], help="work_dir of the lmproc run (catalog_series.csv), when it is not in output_root")
+    a = ap.parse_args(argv)
+    qc = a.qc
+    from lmproc.qc import earlier_sizes
+    earlier_sizes.WORK_DIRS[:] = a.work_dir
     from lmproc.qc.guards import intensity_hard_checks, refuse_inside_repository
     refuse_inside_repository({"--qc (output <qc>/averages/_thumbs)": qc})
     refusal, note = intensity_hard_checks(os.path.join(qc, "intensity"))

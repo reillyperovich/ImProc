@@ -28,7 +28,8 @@ Run manifest (since 1.2.0)
     itself, where the manifest of the lmproc run lies). A step that stops with an error still lists what it wrote.
     Check a folder later with `python -m improc verify <folder>`.
 Exit code
-    0 success; 1 the step reported a failure, or a run manifest could not be written; 2 wrong command line or
+    0 success; 1 the step reported a failure, an input table holds a word that the steps do not know (since 1.4.1:
+    lmproc.qc.schema.WORDS; the message names table, column, item and row, and nothing is computed), or a run manifest could not be written; 2 wrong command line or
     configuration (including an output folder inside the code repository, an option that is not written in full, or a
     value of IMPROC_IDENTICAL_BYTES other than 0 or 1). Every step function returns an
     explicit exit code; a step that returns None is treated as a failure (1), so a forgotten return value can
@@ -44,7 +45,7 @@ import sys
 
 from improc import provenance as _prov   # run manifest (docs/PROVENANCE.md)
 from lmproc.qc import __version__
-from lmproc.qc.config import ConfigError
+from lmproc.qc.config import ConfigError, load_config
 
 # options of the steps that name a folder the step writes into (each step's own parser checks them)
 OUTPUT_OPTIONS = ("--qc", "--qc-dir", "--out", "--out-dir", "--work")
@@ -104,6 +105,17 @@ def run_folders(step: str, step_argv: list) -> tuple[list, str | None]:
     return roots, known.config
 
 
+def refused_words(step: str, step_argv: list, config) -> list:
+    """lmproc.qc.schema.refuse_words() for the QC folder of this step; nothing for validate, which lists them itself, and for --help."""
+    ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    ap.add_argument("--qc", "--qc-dir", dest="qc", default=None)
+    qc = ap.parse_known_args([x for x in step_argv if x not in ("-h", "--help")])[0].qc
+    if step == "validate" or not qc or {"-h", "--help"} & set(step_argv):
+        return []
+    from lmproc.qc.schema import refuse_words
+    return refuse_words(qc, step, config)
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     _prov.show_every_name()
@@ -128,13 +140,17 @@ def main(argv=None) -> int:
     func = getattr(importlib.import_module(mod), fn)
     roots, config = run_folders(step, step_argv)
     _prov.start_run(config)
+    _prov.note_settings(lambda: load_config(config), [step, *step_argv])
     before = _prov.snapshot_roots(roots, "lmproc", f"qc.{step}")
 
     def write_manifests():       # a file that only other steps have listed is not one of this step; dup-apply notes all that it writes
         return _prov.write_run_manifests(roots, before, "lmproc", f"qc.{step}",
                                          lambda _rel, steps: step == "dup-apply" or f"qc.{step}" not in steps)
     try:
-        rc = func(step_argv)
+        words = refused_words(step, step_argv, config)     # words typed by hand in the input tables (since 1.4.1)
+        for line in words:
+            print(f"refused: {line}", file=sys.stderr)
+        rc = 1 if words else func(step_argv)
     except ConfigError as e:
         print(f"configuration error: {e}", file=sys.stderr)
         rc = 2

@@ -11,7 +11,9 @@ Purpose
     by the steps that use them and are refused with a message that names the key.
 Inputs
     A YAML file shaped like config/lmproc/qc/qc.example.yaml (copy it outside the repository and fill it in).
-    Unknown sections or keys are an error (a typing mistake must not be ignored silently).
+    Unknown sections or keys are an error (a typing mistake must not be ignored silently). So are, since 1.4.1, a
+    '<placeholder>' of the template that is still there, and a rule of flim.reference_rules with an unknown key or mode
+    or without a value that its mode needs.
 Outputs
     A plain nested dict (load_config) and the helper require(cfg, "section.key").
 Parameters (sections)
@@ -84,10 +86,10 @@ DEFAULTS = {
     "averages": {
         "seed": None,                        # integer; group seed = [seed, CRC-32 of the group title]
         "organism_names": {},                # organism code -> name printed on the cover page
-        "family_names": {"LASX": "Leica Stellaris 8, LAS X (multiphoton / confocal)", "SpinSR_SD": "Evident SpinSR, spinning disk",
-                         "SpinSR_SR": "Evident SpinSR, super-resolution mode", "widefield_filterset": "widefield, filter sets",
-                         "RGB": "colour camera (BX53)"},
-        "family_short_names": {"LASX": "Stellaris", "SpinSR_SD": "SpinSR disk", "SpinSR_SR": "SpinSR SR", "widefield_filterset": "widefield"},
+        "family_names": {"LASX": "LAS X (Leica)", "SpinSR_SD": "spinning disk",
+                         "SpinSR_SR": "super-resolution mode", "widefield_filterset": "widefield, filter sets",
+                         "RGB": "colour camera"},
+        "family_short_names": {"LASX": "LAS X", "SpinSR_SD": "spinning disk", "SpinSR_SR": "super-resolution", "widefield_filterset": "widefield"},
         "visual_score_note": "Visual scores are blinded scores on down-sampled renders (S = clear structured signal), not an expert annotation.",
         "flim_page_note": "",                # extra line under the lifetime page (for example missing published lifetimes)
         "footer_note": "unpublished data",
@@ -100,7 +102,7 @@ DEFAULTS = {
         "open_items": [
             "Lifetime references: a measurement of each fluorophore expressed alone (or the purified protein) on the same instrument would replace missing published values.",
             "Visual scores: the images with evidence, and a sample of those without, should be confirmed by a second observer; the review sheets are stored with the analysis.",
-            "Replication: plant and field identifiers are needed for a per-plant analysis; statements are per image.",
+            "Replication: identifiers of the biological replicates and of the fields are needed for an analysis per replicate; statements are per image.",
             "Intensity rule: the pre-specified rule requires the expected channel to exceed the references relative to every other channel; bright expression that also raises a neighbouring channel fails this criterion. The rule is kept as the primary column and the two absolute criteria are reported beside it.",
         ],
     },
@@ -110,6 +112,41 @@ DEFAULTS = {
 # mappings whose keys are chosen by the user (merged by update, keys not checked)
 FREE_MAPPINGS = {"delta_seed_ns", "reference_rules", "organism_names", "family_names", "family_short_names",
                  "organism_short_names"}
+
+
+# mode of a rule of flim.reference_rules -> the keys that it needs; and every key that a rule can have
+RULE_NEEDS = {"direct": ("exact",), "substitute": ("prefix",), "none": ()}
+RULE_KEYS = ("mode", "exact", "prefix", "label", "context_prefix", "context_name")
+
+
+def _placeholder_keys(obj, where="") -> list:
+    """Dotted keys of the mappings whose own name is still a '<placeholder>' (lmproc.cli.placeholders looks at the values)."""
+    from lmproc.cli import placeholders
+    if isinstance(obj, list):
+        return [x for v in obj for x in _placeholder_keys(v, where)]
+    if not isinstance(obj, dict):
+        return []
+    return [f"{where}{k}" for k in obj if placeholders(str(k), "x")] + [x for k, v in obj.items() for x in _placeholder_keys(v, f"{where}{k}.")]
+
+
+def _check_rules(rules: dict) -> None:
+    """Refuse a rule that the lifetime step would take for another one, or for none."""
+    for treatment, rule in (rules or {}).items():
+        at = f"flim.reference_rules.{treatment}"
+        if not isinstance(rule, dict):
+            raise ConfigError(f"'{at}' must be a mapping with the key mode ({', '.join(RULE_NEEDS)})")
+        unknown = [str(k) for k in rule if k not in RULE_KEYS]
+        if unknown:
+            raise ConfigError(f"unknown key '{at}.{unknown[0]}' (known: {', '.join(RULE_KEYS)})")
+        if str(rule.get("mode")) not in RULE_NEEDS:
+            raise ConfigError(f"'{at}.mode' is '{rule.get('mode')}' (known: {', '.join(RULE_NEEDS)})")
+        number = [k for k in ("exact", "prefix", "context_prefix") if rule.get(k) is not None and not isinstance(rule[k], str)]
+        if number:                               # compared with a column of texts: 488 is not '488' there
+            raise ConfigError(f"'{at}.{number[0]}' must be a text: write it in quotes")
+        needs = RULE_NEEDS[rule["mode"]] + (("context_name",) if rule.get("context_prefix") else ())
+        missing = [k for k in needs if rule.get(k) in (None, "")]
+        if missing:
+            raise ConfigError(f"'{at}.{missing[0]}' is not given (needed by " + (f"mode {rule['mode']}" if missing[0] != "context_name" else "context_prefix") + ")")
 
 
 def _merge(base: dict, new: dict, where: str) -> dict:
@@ -142,9 +179,17 @@ def load_config(path: str | None) -> dict:
             data = yaml.safe_load(fh) or {}
         except yaml.YAMLError as e:
             raise ConfigError(f"configuration file is not valid YAML: {path}: {e}") from e
+        except UnicodeDecodeError as e:
+            raise ConfigError(f"configuration file is not a text in UTF-8: {path}: {e}; save it with the encoding UTF-8") from e
     if not isinstance(data, dict):
         raise ConfigError(f"configuration file must hold a mapping of sections: {path}")
-    return _merge(DEFAULTS, data, "")
+    from lmproc.cli import placeholders
+    unfilled = placeholders(data) + _placeholder_keys(data)
+    if unfilled:
+        raise ConfigError(f"'<placeholder>' of the template not filled in: {', '.join(unfilled)} ({path})")
+    cfg = _merge(DEFAULTS, data, "")
+    _check_rules(cfg["flim"]["reference_rules"])
+    return cfg
 
 
 def require(cfg: dict, dotted: str):

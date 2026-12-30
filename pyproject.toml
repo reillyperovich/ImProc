@@ -6,7 +6,7 @@
 #           `python -m improc provenance ...`), and three console scripts.
 # Build   : python -m pip install build ; python -m build          (writes dist/*.whl and dist/*.tar.gz)
 # Install : see docs/INSTALL.md. Short form:
-#             pip install "improc-microscopy[all] @ git+https://github.com/reillyperovich/ImProc@v1.4.0"
+#             pip install "improc-microscopy[all] @ git+https://github.com/reillyperovich/ImProc@v1.4.1"
 # Name    : the PyPI name `improc` belongs to an unrelated project; the distribution is therefore
 #           called `improc-microscopy`. The import names (lmproc, emproc) are not changed by this.
 #
@@ -34,7 +34,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "improc-microscopy"
-version = "1.4.0"                                  # keep equal to lmproc.__version__ and emproc.__version__
+version = "1.4.1"                                  # keep equal to lmproc.__version__ and emproc.__version__
 description = "Checked, repeatable processing of light- and electron-microscopy files: lossless vendor-to-OME-TIFF conversion with verification, calibrated renders, intensity/spectral/FLIM analysis and quality control (lmproc), volume EM and 2D SEM processing (emproc)."
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.12"                          # czifile, oiffile, oirfile and tifffile 2026.12 need 3.12
@@ -73,7 +73,7 @@ dependencies = [
     "pandas>=3.1",         # lmproc (cli, catalog), lmproc.qc, lmproc.tools, emproc.vem steps (module level)
     "PyYAML>=6.0",         # configuration loaders of every arm (module level in lmproc.cli, emproc.*.config)
     "tifffile>=2026.3",    # OME-TIFF write/read-back: lmproc convert/verify, emproc.sem (all steps), emproc.vem export-compare
-    "Pillow>=13.0",        # lmproc.render (module level), lmproc.scalebar, lmproc.qc review-sheets
+    "Pillow>=13.0",        # lmproc.render (module level), lmproc.scalebar, lmproc.qc review-sheets; second reader of emproc (emproc.readback)
     "matplotlib>=3.11",    # lmproc.analysis figures, lmproc.qc averages (module level), scale-bar font (DejaVu Sans)
     "liffile>=2026.2.16",  # Leica .lif second reader: lmproc catalog/analysis/spectral/flim, lmproc.qc flim-flags, crosscheck_lif
     "pypdf>=7.1",          # lmproc analyse: combined per-micrograph PDF (built after every analyse run)
@@ -115,7 +115,7 @@ qc = [
     "scipy>=1.17",
     "requests>=2.34",
 ]
-# Volume EM beyond the core (emproc.vem): scipy for truez, morpho and traced; scikit-image for morpho;
+# Volume EM beyond the core (emproc.vem): scipy for truez, morpho and traced; scikit-image for morpho and mesh;
 # zstandard to decode Dragonfly session records in session-read, export-compare, morpho, traced and mesh.
 # emproc.sem needs nothing beyond the core.
 em = [
@@ -139,8 +139,8 @@ semproc = "emproc.sem.cli:main"     # same as: python -m emproc.sem (2D SEM, SEm
 Homepage = "https://github.com/reillyperovich/ImProc"
 Source = "https://github.com/reillyperovich/ImProc"
 Documentation = "https://github.com/reillyperovich/ImProc#readme"
-Installation = "https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/INSTALL.md"
-Changelog = "https://github.com/reillyperovich/ImProc/blob/v1.4.0/CHANGELOG.md"
+Installation = "https://github.com/reillyperovich/ImProc/blob/v1.4.1/docs/INSTALL.md"
+Changelog = "https://github.com/reillyperovich/ImProc/blob/v1.4.1/CHANGELOG.md"
 Issues = "https://github.com/reillyperovich/ImProc/issues"
 "Author ORCID" = "https://orcid.org/0009-0002-2767-9060"
 "Author GitHub" = "https://github.com/reillyperovich"

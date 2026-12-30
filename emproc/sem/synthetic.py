@@ -55,7 +55,7 @@ ZEISS_ENTRIES = [
     ("DP_STAGE_BIAS_HIGH", "Beam deceleration", "Off"),
     ("DP_CRYO_STAGE_FITTED", "Cryo stage fitted", "No"),
     ("AP_IMAGE_PIXEL_SIZE", "Image Pixel Size", "12.50 nm"),
-    ("AP_PIXEL_SIZE", "Pixel Size", "12.50 nm"),
+    ("AP_PIXEL_SIZE", "Pixel Size", "3.906 nm"),          # on a 1024-pixel raster: 4.000 um / 1024
     ("AP_WIDTH", "Width", "4.000 \u00b5m"),
     ("AP_HEIGHT", "Height", "3.200 \u00b5m"),
     ("AP_MAG", "Mag", "1.00 K X"),
@@ -83,13 +83,15 @@ ZEISS_ENTRIES = [
     ("SV_OPERATOR", "Operator", ""),
     ("SV_SAMPLE_ID", "Sample ID", ""),
 ]
-UNNAMED = ["0", "0", "0", "1.250000e-08", "1.000000e+02"]
+UNNAMED = ["0", "0", "0", "3.906250e-09", "1.000000e+02"]      # the fourth: metres per pixel of a 1024-pixel raster
 
 
-def czsem_bytes(overrides: dict | None = None, drop: tuple = (), extra: list | None = None) -> bytes:
-    """CZ_SEM tag bytes. overrides: KEY -> value text; drop: KEYs left out; extra: added (KEY, label, value)."""
+def czsem_bytes(overrides: dict | None = None, drop: tuple = (), extra: list | None = None,
+                unnamed: tuple | None = None) -> bytes:
+    """CZ_SEM tag bytes. overrides: KEY -> value text; drop: KEYs left out; extra: added (KEY, label, value);
+    unnamed: the leading unnamed lines (default UNNAMED)."""
     overrides = overrides or {}
-    lines = list(UNNAMED)
+    lines = list(UNNAMED if unnamed is None else unnamed)
     for key, label, value in ZEISS_ENTRIES + list(extra or []):
         if key in drop:
             continue
@@ -183,6 +185,29 @@ def add_hitachi_overlay(frame: np.ndarray, height: int, alpha: float = 0.5, dens
     for x in np.linspace(x0, x1 - 1, 6).astype(int):
         f[y - max(2, height // 8):y + 1, x] = mx                  # ticks
     return f
+
+
+def add_hitachi_legend(frame: np.ndarray, places=None, tall: bool = False) -> tuple[np.ndarray, int, int]:
+    """The legend that some Hitachi models draw straight into the image, without a bar behind it: at full white, eleven
+    upright strokes at equal distances at the lower right, blocks in the place of the length below them, and blocks of
+    text at the lower left. places: first column and distance of the strokes in fractions of the columns (default:
+    those of an SU8200, 0.66 and 0.0315); tall: the first, sixth and last stroke are longer (SU8000).
+    Returns (frame, first row, first column of the strokes)."""
+    f = frame.copy()
+    mx = 65535 if f.dtype == np.uint16 else 255
+    H, W = f.shape
+    x0, step = places or (0.66, 0.0315)
+    wide, high = max(2, W // 256), max(4, H // 80)
+    y = int(0.935 * H)
+    for n in range(11):
+        x = int(round((x0 + n * step) * W))
+        f[y - (high // 2 if tall and n % 5 == 0 else 0):y + high, x:x + wide] = mx
+    t, b = int(0.96 * H), int(0.985 * H)
+    for left, right in ((0.02, 0.45), (0.885, 0.98)):              # letters: strokes of several widths with gaps
+        x = np.arange(int(left * W), int(right * W))
+        f[t:b, x[(x // wide) % 7 < 3]] = mx
+        f[(t + b) // 2:(t + b) // 2 + wide, x[(x // wide) % 7 < 5]] = mx
+    return f, y - (high // 2 if tall else 0), int(round(x0 * W))
 
 
 def write_zeiss(path, frame=None, tag: bytes | None = None, pages: int = 1) -> Path:

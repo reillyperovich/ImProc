@@ -51,11 +51,21 @@ analysis results of LAS X are child images of that element.
   value is `f16 / factor` (factor 1e9 for time quantities, i.e. stored in ns, internal SI seconds). Each child is
   compared with the XML statistics (`Minimum`/`Maximum`, SI) of the same `UniqueIdentifier` (`unit_check`, relative
   tolerance `lasx.unit_check_rtol`); `Fast Flim` is checked against `FastFlimImage/Mean`. The result is written to
-  `<base>__flim_lasx_mapstats.csv` and the sidecars.
-* **Pixel size.** LAS X child images store pixel indices as "metres" (Length = N − 1 m) and are not calibrated; they
-  share the pixel grid of the acquisition. Scale bars use the OME `PhysicalSizeX` of the converted series (argument
-  `um_per_px`), else the acquisition's `RawData/VoxelSizeX`; the source is recorded. When neither exists, no bar is
-  drawn and the reason is stated.
+  `<base>__flim_lasx_mapstats.csv` and the sidecars. For `FlimAmplitude` of a z-stack the comparison itself is wrong
+  and says `mismatch` ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 254).
+* **Pixel size.** Scale bars use the OME `PhysicalSizeX` of the converted series (argument `um_per_px`), else the
+  acquisition's `RawData/VoxelSizeX`; the source is recorded. The maps of LAS X can have fewer pixels than the series
+  (calculated with binning), each then f × f pixels of the image. Many state their own size in the file, others only
+  pixel indices or a field of 1 m as "metres". A map with the pixels of the series, or of a part of it, has the pixel
+  size of the series; a map with 1/f as many in both directions has f times that size, and only when the file states this
+  size for a map of that shape. The sidecar gives the pixel size used and f. When there is no size, when the shapes do not
+  fit or when the sizes differ by more than 1 % (and the 1.5 pixels that a field from edge to edge can differ), no bar is
+  drawn and the reason is in the notes. Up to version 1.4.0 a map with fewer pixels had a bar f times too long
+  (known issue 149).
+* **Several FLIM images in one series.** The files of each are named `<base>__<name of the FLIM image>__flim_...`; with one
+  FLIM image, the usual case, they are named `<base>__flim_...`. When several have the same name in the `.lif`, only the last
+  one is analysed, and nothing says so. When the analysis of one failed or was stopped, its `flim_summary.json` says
+  `"status": "begun"` and nothing else but the name, and the next `analyse` replaces it.
 
 ## 2. LAS X results (section A of the module)
 
@@ -73,6 +83,11 @@ brightness = photons; amplitude maps), `lasx_tauhist`, `lasx_fitqc` (χ², IRF s
 `fastflim`. Per acquisition: `lasx_phasorplot`, `lasx_fitparams.csv`, `lasx_mapstats.csv`. Map statistics and
 histograms use pixels with at least `lasx.min_photons_per_pixel` photons (`lasx.hist_bins` bins); the maps themselves
 are not masked.
+
+When the LAS X images have a Z axis, each figure shows one map of all planes: photons (`Phasor Intensity`, `Intensity`,
+`FlimIntensity`) and amplitudes are added; every other quantity (lifetimes, `Fast Flim`, phasors, χ²) is the mean of the
+planes, weighted by the photons of the pixel in each plane, without the planes in which LAS X did not fit the pixel. The notes of the
+figure give the number of planes. Up to version 1.4.0 all of them were added, so 5 planes of 2.4 ns gave 12 ns (known issue 144).
 
 ## 3. Decay-curve fits (section B)
 
@@ -317,7 +332,7 @@ that are not set keep these values. Sub-blocks are merged one level deep.
 | `fit.headline_default` | `tau_amp` | headline lifetime when no component is sub-bin |
 | `fit.mask_min_photons_per_pixel` | `20` | raw per-pixel source: photons per pixel and z-plane needed to enter the summed decay |
 | `fit.z_mode` | `sum_all_z` | raw per-pixel source: sum_all_z or per_z |
-| `phasor.harmonic` | `1` | harmonic of the laser repetition frequency |
+| `phasor.harmonic` | `1` | harmonic of the laser repetition frequency; 1 is the only value, another one is refused (up to 1.4.0 it was accepted and had no effect) |
 | `phasor.median_size` | `3` | median filter size (pixels, square) |
 | `phasor.median_repeat` | `1` | median filter repetitions |
 | `phasor.min_photons_per_pixel` | `20` | photon threshold after filtering |
@@ -325,7 +340,7 @@ that are not set keep these values. Sub-blocks are merged one level deep.
 | `phasor.calibration` | `fitted_gaussian_irf` | calibration by the phasor of the fitted IRF of the selected fit (no reference dye) |
 | `phasor.frame_check_tol` | `0.01` | tolerance of the LAS X phasor frame check (phasor distance) |
 | `phasor.hist_bins` | `256` | bins per axis of the 2-D phasor histogram |
-| `ptu.search_dirs` | `[]` | folders searched read-only for PTU exports. Set `fit.source` too: a `flim` block with none of `fit`, `phasor` and `lasx` is not read |
+| `ptu.search_dirs` | `[]` | folders searched read-only for PTU exports (up to 1.4.0 a `flim` block with none of `fit`, `phasor` and `lasx` was not read) |
 | `ptu.name_pattern` | `{image_path_safe}.ptu` | PTU file name pattern ({image_path_safe}, {lif_stem}) |
 
 ## References

@@ -29,7 +29,10 @@ work_dir: "<folder outside the repository that receives all outputs>"
 
 # ---------------------------------------------------------------------------------------------
 # The Dragonfly session used by the steps session_index, session_read, export_compare, morpho,
-# traced and mesh. Can be replaced for one run with --session PATH (and --tag NAME).
+# traced and mesh. Can be replaced for one run with --session PATH (and --tag NAME); the tables of
+# session_index, export_compare, morpho, traced and mesh then have _<tag> at the end of their names
+# (since 1.4.1). Without --tag the tag is made from the file name. A run whose tag stands for another
+# session in work_dir (session_tags.csv in the folder of the step) is refused: give it a tag of its own.
 session:
   # The .ORSSession (or .ORSObject) file. Read-only.
   path: "<path to a Dragonfly .ORSSession>"
@@ -45,7 +48,8 @@ inventory:
     - "<data folder 1>"
     - "<data folder 2>"
 
-# Step `mrc`: header and completeness of every .mrc file listed by `inventory`.
+# Step `mrc`: header and completeness of every .mrc file listed by `inventory`, and of every .mrcs and .map
+# file whose header has the MRC2014 stamp.
 # A volume whose voxel mode is not read (modes read: 0, 1, 2, 6) makes the step fail (exit code 1).
 mrc: {}
   # Optional keys (replace `{}` by a mapping to use them):
@@ -94,7 +98,7 @@ session_read:
 export_compare:
   # Folder written by macros/emproc/dragonfly_export_session.py (holds export_manifest.csv).
   # While this folder has no manifest the step reports that nothing was compared: NOT VERIFIED,
-  # exit code 1. Objects that Dragonfly creates at load time (not representable, not in the session
+  # exit code 1; the same holds for files that `session_read` wrote (export_titles). Objects that Dragonfly creates at load time (not representable, not in the session
   # file) are listed as "runtime-only (not compared)" and do not fail the step. Objects the macro
   # failed to export (status ERROR) are listed as "export failed (not compared)": NOT VERIFIED,
   # exit code 1.
@@ -164,5 +168,5 @@ mesh:
   multiroi_title: "<title of the multi-ROI to analyse>"
   # Name of the class (label) the mesh was made from.
   label_name: "<label name used for the mesh comparison>"
-  # The binary STL file. Its unit is tested to be millimetres against the grid box.
+  # The binary STL file. Its unit is tested to be millimetres against the box of the voxels of the label.
   stl: "<path to a binary .stl exported from Dragonfly>"

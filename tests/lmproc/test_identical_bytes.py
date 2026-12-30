@@ -159,6 +159,17 @@ class TestTwoRunsSameBytes(TwoRuns):
             self.assertIs(doc["run"]["identical_bytes"], True)
             self.assertEqual(tuple(doc["record"]), pv.RECORD_KEYS)
 
+    def test_the_source_of_two_quick_starts(self):
+        """`python -m improc quickstart --identical-bytes` twice: the OME-TIFF of 1.4.0 differed, because its synthetic source did."""
+        from improc.quickstart import synthetic_lm_source
+        again = os.path.join(tempfile.mkdtemp(prefix="lmproc_identical_"), "again.ome.tif")
+        synthetic_lm_source(again)
+        with open(self.src, "rb") as a, open(again, "rb") as b:
+            x, y = a.read(), b.read()
+        name = os.path.basename(self.src).encode()
+        self.assertEqual(x.replace(name, b"again.ome.tif"), y)
+        shutil.rmtree(os.path.dirname(again))
+
     def test_data_outputs_identical_with_another_thread_count(self):
         (a, _ra), (b, _rb) = self.runs
         da, db = self.files(a, pv.DATA), self.files(b, pv.DATA)

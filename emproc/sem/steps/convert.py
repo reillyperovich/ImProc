@@ -9,13 +9,15 @@ Purpose
     source has not changed), write tif/<id>.ome.tif (emproc.sem.ometiff: same dtype, no crop, no
     rescale; PhysicalSizeX/Y in um from the vendor pixel size; all vendor keys of
     catalog/metadata_long.csv as an OME MapAnnotation when convert.write_original_metadata is true;
-    the data bar as an OME ROI), read it back and compare the pixel SHA-256 and the physical size, and
+    the data bar as an OME ROI), read it back with two readers (tifffile and, since 1.4.1, Pillow: columns
+    pixel_sha256_readback and pixel_sha256_readback_2) and compare the pixel SHA-256 and the physical size, and
     check the OME-XML structure offline (emproc.sem.ometiff.check_structure).
     A micrograph without a vendor pixel size is converted without PhysicalSize (calibration =
     missing); that is reported, not guessed. The same holds for a micrograph whose pixel size the
     catalog step refused because it contradicts the stored field width (calibration =
-    refused_mismatch). The column `calibration` otherwise names where the value came from:
-    vendor, field_width or pixel_size_accepted (see catalog.on_calibration_mismatch).
+    refused_mismatch) or because the sidecars of its copies state different sizes (refused_sidecars).
+    The column `calibration` otherwise names where the value came from: vendor, field_width or
+    pixel_size_accepted (see catalog.on_calibration_mismatch).
 Inputs
     catalog/micrographs.csv, catalog/metadata_long.csv, the source files
 Outputs (<work_dir>/convert/)
@@ -33,13 +35,14 @@ import os
 
 from emproc.sem import ometiff
 from improc import provenance as _prov   # provenance record in the OME-XML (docs/PROVENANCE.md)
-from emproc.sem.steps._common import Errors, need_table, read_frame, rel_to
+from emproc.sem.steps._common import Errors, need_table, read_frame, rel_to, remove_begun, stamp, warn_earlier_files
 from emproc.sem.tables import file_sha256, num, pixel_sha256, write_csv
 
 COLUMNS = ["id", "source_file", "out_file", "rows", "cols", "dtype", "pixel_sha256_source",
            "pixel_sha256_readback", "pixel_match", "physical_size_x_um", "readback_physical_size_x_um",
            "readback_physical_size_y_um", "physical_match", "calibration", "n_vendor_keys", "n_map_entries",
-           "databar_roi", "xml_replaced_chars", "ome_structure", "out_sha256", "status", "message"]
+           "databar_roi", "xml_replaced_chars", "ome_structure", "out_sha256", "status", "message",
+           "pixel_sha256_readback_2"]              # the second reader (emproc.readback), since 1.4.1; empty: see message
 
 
 def map_pairs(meta_rows: list[dict]) -> list[tuple[str, str]]:
@@ -70,6 +73,7 @@ def run(cfg) -> int:
         rid = m["id"]
         row = {"id": rid, "source_file": m["file"], "rows": m["rows"], "cols": m["cols"], "dtype": m["dtype"],
                "pixel_sha256_source": m["pixel_sha256"], "status": "failed", "message": ""}
+        begun = {}                                      # the OME-TIFF, once this run is about to write it
         try:
             frame = read_frame(m["file"])
             if pixel_sha256(frame) != m["pixel_sha256"]:
@@ -84,12 +88,14 @@ def run(cfg) -> int:
             # of this source file (improc.provenance.conversion_id: its SHA-256, series 0, the version)
             rec = _prov.record("sem", "convert",
                                conversion_id=_prov.conversion_id({os.path.basename(m["file"]): m["sha256"]}, 0))
+            begun = {out: stamp(out)}
             w = ometiff.write(out, frame, name=rid, px_um=px_um, channel_name=m["detector"] or "SEM",
                               pairs=pairs, databar=bar, compression=cfg.get("convert", "compression"),
                               description=f"SEM micrograph {rid}; vendor {m['vendor']}; source file SHA-256 {m['sha256']}",
                               record=rec)
             v = ometiff.verify(out, m["pixel_sha256"], px_um)
             row.update(out_file=rel_to(out, cfg.work_dir), pixel_sha256_readback=v["pixel_sha256"],
+                       pixel_sha256_readback_2=v["second_sha256"],
                        pixel_match=v["pixel_match"], physical_size_x_um=px_um,
                        readback_physical_size_x_um=v["physical_size_x_um"],
                        readback_physical_size_y_um=v["physical_size_y_um"], physical_match=v["physical_match"],
@@ -106,6 +112,7 @@ def run(cfg) -> int:
                 problems.append("read-back physical pixel size differs")
             if v["structure_problems"]:
                 problems.append("OME-XML structure: " + "; ".join(v["structure_problems"]))
+            problems += v["second_problems"]
             if not v["is_ome"]:
                 problems.append("tifffile does not recognise the output as OME-TIFF")
             if write_meta and v["n_map_entries"] != len(pairs):
@@ -115,12 +122,22 @@ def run(cfg) -> int:
             row["status"] = "ok"
             if w["xml_replaced_chars"]:
                 row["message"] = f"{w['xml_replaced_chars']} XML-forbidden characters replaced by U+FFFD"
+            if v["second_note"]:
+                row["message"] = "; ".join(x for x in (row["message"], v["second_note"]) if x)
+                errors.add(m["file"], v["second_note"], "warning", id_=rid)
         except Exception as err:
             msg = f"{type(err).__name__}: {err}"
             row["message"] = msg[:300]
             errors.add(m["file"], msg, id_=rid)
+            if begun and remove_begun(errors, begun, m["file"], rid):
+                row["out_file"] = ""
         rows.append(row)
+    warn_earlier_files(errors, tif_dir, "*.ome.tif", {f"{r['id']}.ome.tif" for r in rows if r["status"] == "ok"},
+                       "OME-TIFFs", "conversion.csv")
     write_csv(out_dir / "conversion.csv", sorted(rows, key=lambda d: d["id"]), COLUMNS)
     errors.write(out_dir / "errors.csv")
-    print(f"convert: {sum(r['status'] == 'ok' for r in rows)} of {len(rows)} converted and verified")
+    good = [r for r in rows if r["status"] == "ok"]
+    twice = sum(bool(r["pixel_sha256_readback_2"]) for r in good)
+    print(f"convert: {len(good)} of {len(rows)} converted and verified (read back with tifffile"
+          + (" and Pillow)" if twice == len(good) else f"; {len(good) - twice} of them not with a second reader, reasons in convert/errors.csv)"))
     return 1 if errors.failed else 0

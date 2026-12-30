@@ -15,7 +15,8 @@ from a default. Unconfirmed items are marked `TODO`.
 
 **Volumes (read by vEmProc, `emproc/vem/`).** Atlas 5 writes one image per slice (TIFF) plus run metadata; aligned
 volumes are often exchanged as MRC (`.mrc`), optionally with a depth-resampling sidecar. Segmentation done in
-Dragonfly is stored in `.ORSSession` session files.
+Dragonfly is stored in `.ORSSession` session files. vEmProc reads the aligned MRC volume, its sidecar and the session file, not the
+single slice images.
 
 **Single SEM micrographs (SmartSEM TIFF; read by SEmProc, `emproc/sem/`).** SmartSEM stores its metadata in the
 private TIFF tag 34118 (`CZ_SEM`): a numeric header, then about 800 `label = value unit` parameters (latin-1 text).
@@ -64,5 +65,6 @@ excitation lines active in each acquisition are read from its own LAS X settings
 
 ### Other light-microscopy formats
 
-LmProc reads any other format that Bio-Formats reads, including Olympus FluoView `.oif` with its `.oif.files`
-companion folder.
+LmProc also reads, through Bio-Formats: Olympus FluoView `.oif` with its `.oif.files` companion folder, `.oib` and `.oir`; Zeiss
+`.czi` and `.lsm`; Nikon `.nd2`; and Imaris `.ims`. Files of other formats are not converted, also when Bio-Formats can read them
+(`.lof`, `.dv`, `.zvi`, `.svs` and others); `catalog` names them.

@@ -51,7 +51,7 @@ TABLES = {
         columns=[
             ("item_id", ALL_STEPS, "unique identifier of the catalogue item (any text without ';')"),
             ("ome_tiff_relpath", ("dup-hash",), "path of the OME-TIFF relative to --root of dup-hash; empty when not converted"),
-            ("pixel_size_um_xyz", ("review-select", "avg-thumbnails"), "pixel size in um, 'x;y;z' (the first value is used)"),
+            ("pixel_size_um_xyz", ("review-select", "avg-thumbnails"), "pixel size in um, 'x;y;z' (x and y are compared with the OME-TIFF; an image whose pixels are not square gets no scale bar)"),
             ("raw_rel", ("intensity-metrics",), "raw source file of the item (used to document output-name collisions)"),
         ]),
     T03: dict(
@@ -97,7 +97,7 @@ TABLES = {
             ("series_class", ("intensity-flags",), "raw, cs_projection (vendor maximum projection) or deconvolved"),
             ("parent_item", ("intensity-flags", "intensity-report", "consolidate"),
              "item this one is derived from or a copy of (empty for independent acquisitions)"),
-            ("unit_role", ("intensity-flags", "consolidate"),
+            ("unit_role", ("intensity-flags", "consolidate", "flim-flags"),
              "text starting 'independent observation' for independent acquisitions; anything else is not counted"),
             ("treatment", ("intensity-flags", "flim-flags", "review-select", "consolidate", "avg-build"),
              "treatment label of the item (free text; the FLIM reference rules are keyed on it)"),
@@ -115,7 +115,8 @@ TABLES = {
             ("flim", ("flim-flags", "review-select", "consolidate"), "'y' for FLIM acquisitions, else 'n'"),
             ("flim_no_stored_decay", ("flim-flags",), "True when a FLIM acquisition has no stored decay histogram"),
             ("assessability", ("intensity-metrics", "intensity-flags", "flim-flags", "review-select", "consolidate", "avg-build"),
-             "'assessable', or a reason: text containing 'not converted' (no OME-TIFF) or 'empty' (frame mostly empty)"),
+             "'assessable', or a reason: 'not assessable: <reason>' (the image gets no flag and is no reference), or text containing "
+             "'not converted' (no OME-TIFF) or 'empty' (frame mostly empty)"),
             ("objective", ("review-select",), "objective name"),
             ("control_tier", ("intensity-flags", "flim-flags", "consolidate", "avg-build"),
              "first word = tier code A, B, C, A-, B-, C-, D or none, followed by its description"),
@@ -153,6 +154,51 @@ TABLES = {
 ID_DTYPES = {c: str for c in ("item_id", "keep_item", "parent_item", "control_items", "control_items_used",
                               "inherited_from", "colliding_item_not_converted")}
 
+NOT_RECORDED = "(not recorded)"          # the group of the images whose date, session, organism, family or treatment is not given
+
+
+def with_groups(t, columns=("acq_date", "session_folder", "organism", "ch_family", "treatment")):
+    """The table with NOT_RECORDED in the empty cells of the columns by which images are counted. pandas leaves rows with an empty
+    key out of every count: up to 1.4.0 such an image was missing from the summaries without a message."""
+    return t.assign(**{c: t[c].astype(object).where(t[c].notna(), NOT_RECORDED) for c in columns if c in t})
+
+
+def marked_not_assessable(assessability):
+    """The reason that the study gives in table 04 when it says that an image cannot be used ('not assessable: out of focus', or a text
+    with 'empty'), else None. Up to 1.4.0 the intensity flags did not look for the words 'not assessable'."""
+    s = " ".join(str(assessability).split())
+    if "not converted" in s or not ("not assessable" in s or "empty" in s):
+        return None
+    return (s[len("not assessable"):].lstrip(": ") if s.startswith("not assessable") else s) or "no reason given"
+
+
+def copies_of_items(t04) -> set:
+    """The items of table 04 that are a copy of another item of the table or derived from one (unit_role does not start with
+    'independent observation', and parent_item is in the table). They are no references of their own."""
+    if not {"unit_role", "parent_item"} <= set(t04.columns):
+        return set()
+    return set(t04.loc[~t04["unit_role"].astype(str).str.startswith("independent observation") & t04["parent_item"].isin(set(t04["item_id"])), "item_id"])
+
+
+def same_acquisition(assigned, parent: dict, copies: set) -> dict:
+    """{reference: the other one} for each reference of a list that is a copy of another one of this list, or derived from it, or that
+    comes from the same acquisition: it is no further reference. A copy whose original is not in the list stands for it and
+    stays. parent: {item: parent_item}; copies: copies_of_items()."""
+    def root(i):
+        seen = {i}
+        while isinstance(parent.get(i), str) and parent[i] in parent and parent[i] not in seen:
+            i = parent[i]
+            seen.add(i)
+        return i
+    first, out = {}, {}
+    for c in sorted(dict.fromkeys(assigned), key=lambda c: c in copies):                # the independent ones first
+        r = root(c)
+        if c in copies and r in first:
+            out[c] = first[r]
+        first.setdefault(r, c)
+    return out
+
+
 OPTIONAL_04 = ("instrument", "treatment_source", "treatment_rule", "expected_channel_names", "expected_band_nm", "band_check")
 
 
@@ -166,6 +212,197 @@ def _ids(s) -> list:
 def _examples(series, k=5) -> str:
     v = [str(x) for x in list(series)[:k]]
     return ", ".join(v) + (" ..." if len(series) > k else "")
+
+
+# ---- words typed by hand -----------------------------------------------------------------------------------------
+# The steps compare these words exactly. Up to 1.4.0 'Red' in place of 'red', 'S ' in place of 'S' or 'Duplicate' in
+# place of 'duplicate' was taken for another word without a message, and flags and counts changed. Since 1.4.1 such a
+# cell is refused, by validate and by every step that reads the column (refuse_words). It is not corrected silently:
+# the table is a statement of the study.
+_CHANNEL_STATUS = ("resolved", "reference", "no fluorescence channel", "unresolved: treatment",
+                   "unresolved: channels unnamed", "expected channel not acquired")
+SCORES = ("S", "S?", "A", "N", "U")
+
+
+def _plain(s: str) -> str:
+    """The word without case, spaces, hyphens and underscores: 'Far-red ' and 'farred' are the same word."""
+    return "".join(ch for ch in s.lower() if ch not in " \t\r\n\xa0-_")
+
+
+def _one_of(words):
+    """The cell has to be one of the words."""
+    def test(s):
+        if s in words:
+            return None
+        near = [w for w in words if _plain(w) == _plain(s)]
+        return f"write '{near[0]}'" if near else "known: " + ", ".join(words)
+    return test
+
+
+def _series_class(s):
+    """The catalogue of lmproc has further classes (header_only, lasx_derived ...), which are used like raw images. A text about
+    a deconvolution or a projection that is not one of the two words would be used like a raw image too: that is refused."""
+    why = _near_word(("raw", "cs_projection", "deconvolved"))(s)
+    if why is None and s not in ("cs_projection", "deconvolved"):
+        why = next((f"write '{w}'" for part, w in (("deconv", "deconvolved"), ("projection", "cs_projection")) if part in s.lower()), None)
+    return why
+
+
+def _near_word(words):
+    """Any other text is allowed (it has a meaning of its own), but not one of the words in another case or spelling."""
+    def test(s):
+        near = [w for w in words if _plain(w) == _plain(s)]
+        return f"write '{near[0]}'" if near and s not in words else None
+    return test
+
+
+def _starts(words, closed):
+    """The cell has to start with one of the words. closed: another text is not allowed."""
+    def test(s):
+        if s.startswith(tuple(words)):
+            return None
+        near = [w for w in words if _plain(s).startswith(_plain(w))]
+        return f"it has to start with '{near[0]}'" if near else "it has to start with one of: " + ", ".join(words) if closed else None
+    return test
+
+
+NOT_USABLE = ("not converted", "not assessable", "empty")          # the words in the column assessability of an image that cannot be used
+
+
+def _contains(words, alone):
+    """The steps look for these words inside the text; the same word in another case would not be found. alone: a word that
+    has to be the whole cell."""
+    def test(s):
+        if s != alone and _plain(s) == _plain(alone):
+            return f"write '{alone}'"
+        near = [w for w in words if w not in s and _plain(w) in _plain(s)]
+        return f"write '{near[0]}'" if near else None
+    return test
+
+
+def _action(s):
+    why = _starts(("keep", "duplicate"), True)(s)
+    if why is None and s.startswith("duplicate") and "relabel" in s.lower() and "relabelled" not in s:
+        why = "write 'relabelled'"
+    return why
+
+
+def _channel_status(s):
+    """'unresolved: ' and any other reason is a statement of its own (no expected channel); any other text is not allowed."""
+    why = _starts(_CHANNEL_STATUS, True)(s)
+    return None if why and why.startswith("it has to start with one of") and s.startswith("unresolved: ") else why
+
+
+_SCORE_TABLES = ("visual_review/visual_review_unblinded.csv", "visual_review/visual_review_round2_unblinded.csv",
+                 "visual_review/visual_scores_blind.csv")
+# (table, column, test): the test gives None, or what to write
+WORDS = [
+    (T03, "em_class", _near_word(FL_CLASSES)),
+    (T04, "series_class", _series_class),
+    (T04, "unit_role", _starts(("independent observation",), False)),
+    (T04, "channel_map_status", _channel_status),
+    (T04, "assessability", _contains(NOT_USABLE, "assessable")),
+    (T04, "expected_colour", lambda s: next((w for w in map(_near_word(FL_CLASSES), s.split(";")) if w), None)),
+    (T04, "control_tier", lambda s: None if s.split(" ")[0] in TIER_CODES else
+     f"it does not start with a tier code ({', '.join(TIER_CODES[:8])})"),
+    (T04, "flim", _one_of(("y", "n"))),
+    ("duplicates/duplicate_sets.csv", "action", _action),
+] + [(t, "visual_score", _one_of(SCORES)) for t in _SCORE_TABLES]
+
+
+# item ids typed by hand: 'IT-01; IT-02' names ' IT-02', which no step finds. Up to 1.4.0 dup-apply left such a copy in the list of
+# references, intensity-flags ended in a traceback, and an image with such a parent_item was evaluated on its own; an image whose id
+# stood so in a table of scores was "not reviewed", and one in table 03 had no channels
+_ID_COLUMNS = [(T04, "control_items"), (T04, "parent_item"), (T03, "item_id"), (_SCORE_TABLES[0], "item_id"), (_SCORE_TABLES[1], "item_id"),
+               ("duplicates/duplicate_sets.csv", "item_id"), ("duplicates/duplicate_sets.csv", "keep_item")]
+
+
+def _read_by(name, col, steps) -> bool:
+    """Does one of the steps read this column?"""
+    return any(c == col and set(u) & set(steps) for c, u, _ in TABLES[name]["columns"])
+
+
+def word_problems(tabs: dict, steps) -> list:
+    """[(table, message)] for every cell of WORDS that a step of `steps` reads and that holds a word the steps would take for
+    something else. The message names the column, the item (or code) with the line of the file, and the word. Empty cells are
+    not looked at. tabs: {table name: DataFrame}."""
+    out = []
+    for name, col, test in WORDS:
+        df = tabs.get(name)
+        if df is None or col not in df.columns or not _read_by(name, col, steps):
+            continue
+        key = next((c for c in ("item_id", "code") if c in df.columns), None)
+        bad = []
+        for n, (v, row) in enumerate(zip(df[col], df[key] if key else df.index), start=2):     # line 1 is the header
+            why = test(str(v)) if v == v and v is not None and str(v) != "" else None
+            if why:
+                bad.append(f"{row} (row {n}): '{v}', {why}")
+        if bad:
+            out.append((name, f"column {col}, {len(bad)} cell(s) with a word that is not known: {_examples(bad)}"))
+    t04 = tabs.get(T04)
+    items = set(t04["item_id"].dropna().astype(str)) if t04 is not None and "item_id" in t04 else set()
+    near = {i.strip().lower(): i for i in items}
+    for name, col in _ID_COLUMNS if items else ():
+        df = tabs.get(name)
+        if df is None or not {col, "item_id"} <= set(df.columns) or not _read_by(name, col, steps):
+            continue
+        bad = [f"{i} (row {n}): '{x}', write '{near[x.strip().lower()]}'" for n, (v, i) in enumerate(zip(df[col], df["item_id"]), start=2)
+               for x in _ids(v) if x not in items and x.strip().lower() in near]
+        if bad:
+            out.append((name, f"column {col}, {len(bad)} item id(s) typed in another way than in item_id of {T04}: {_examples(bad)}"))
+    return out
+
+
+def unknown_classes(t04, cfg) -> list:
+    """The values of reference_class that are not in the vocabulary of the configuration."""
+    allowed = set(cfg["vocabulary"]["reference_classes"]) | {cfg["vocabulary"]["positive_control_class"]}
+    rc = t04["reference_class"].dropna()
+    return sorted({str(v) for v in rc[~rc.isin(allowed)]})
+
+
+def config_words(t04, cfg, steps) -> list:
+    """Messages for the cells of table 04 that differ only in case or spaces from a word of the configuration with which a step compares
+    them: such a family got exposure-normalised thresholds that the configuration rules out, and such a treatment had no lifetime rule."""
+    plain = lambda s: " ".join(s.split()).lower()
+    out = []
+    for col, words, key, step in (("ch_family", cfg["intensity"]["families_without_exposure_normalisation"], "intensity.families_without_exposure_normalisation", "intensity-flags"),
+                                  ("treatment", cfg["flim"]["reference_rules"], "flim.reference_rules", "flim-flags")):
+        if step not in steps or not {col, "item_id"} <= set(t04.columns):
+            continue
+        known = [w for w in (words or ()) if isinstance(w, str)]
+        near = {plain(w): w for w in known}
+        bad = [f"{i} (row {n}): '{v}', write '{near[plain(v)]}'" for n, (v, i) in enumerate(zip(t04[col], t04["item_id"]), start=2)
+               if isinstance(v, str) and v not in known and plain(v) in near]
+        if bad:
+            out.append(f"column {col}, {len(bad)} cell(s) typed in another way than in {key} of the configuration: {_examples(bad)}")
+    return out
+
+
+# the steps that compare reference_class with the vocabulary of --config (the others only ask whether the cell is empty)
+VOCABULARY_STEPS = ("intensity-flags", "intensity-report", "flim-flags", "review-select")
+
+
+def refuse_words(qc: str, step: str, config=None) -> list:
+    """The problems of word_problems() in the tables of a QC folder that `step` reads, as lines. Called by python -m lmproc.qc
+    before a step starts, because validate is a step of its own that may not have been run. A table that is missing or cannot
+    be read is left to the step."""
+    import pandas as pd
+    from lmproc.qc.config import load_config
+    tabs = {}
+    for name in dict.fromkeys(n for n, col in [w[:2] for w in WORDS] + _ID_COLUMNS + [(T04, "item_id")] if _read_by(n, col, (step,))):
+        try:
+            tabs[name] = pd.read_csv(os.path.join(qc, name), low_memory=False, dtype=ID_DTYPES)
+        except Exception:                                       # the step reports it in its own words
+            continue
+    out = [f"{t}: {m}" for t, m in word_problems(tabs, (step,))]
+    if step in VOCABULARY_STEPS and T04 in tabs:
+        out += [f"{T04}: {m}" for m in config_words(tabs[T04], load_config(config), (step,))]
+    if step in VOCABULARY_STEPS and "reference_class" in tabs.get(T04, ()):
+        bad = unknown_classes(tabs[T04], load_config(config))
+        if bad:
+            out.append(f"{T04}: reference_class value(s) not in the configured vocabulary (vocabulary.reference_classes / "
+                       f"positive_control_class): {_examples(bad)}")
+    return out
 
 
 def validate(qc: str, steps=None, cfg=None) -> list:
@@ -186,7 +423,8 @@ def validate(qc: str, steps=None, cfg=None) -> list:
         p = os.path.join(qc, name)
         if not os.path.exists(p):
             lvl = "ERROR" if name in (T01, T03, T04) else "WARNING"
-            out.append((lvl, name, f"file missing (needed by: {', '.join(sorted({s for c, u, _ in spec['columns'] for s in u} & set(steps)))})"))
+            out.append((lvl, name, f"file missing (needed by: {', '.join(sorted({s for c, u, _ in spec['columns'] for s in u} & set(steps)))}"
+                                   + (" when dup-hash finds identical images" if name.startswith("duplicates/") else "") + ")"))
             continue
         try:
             df = pd.read_csv(p, low_memory=False, dtype=ID_DTYPES)          # ids as text (see ID_DTYPES)
@@ -225,6 +463,12 @@ def validate(qc: str, steps=None, cfg=None) -> list:
             out.append(("ERROR", T03, f"item_id + channel repeated in {len(d)} row(s): {_examples(d['item_id'])}"))
         if "em_class" in t03 and not t03["em_class"].isin(FL_CLASSES).any():
             out.append(("WARNING", T03, "no channel has a fluorescence emission class (" + ", ".join(FL_CLASSES) + ")"))
+        if "em_class" in t03:                     # any text is allowed there, so that 'gren' cannot be refused: it is named
+            other = t03["em_class"].dropna().astype(str)
+            other = other[~other.isin(FL_CLASSES + ("transmitted", "none"))].value_counts()
+            if len(other):
+                out.append(("WARNING", T03, "em_class: channels with these words are used as channels without fluorescence: "
+                                            + _examples([f"'{w}' ({n} channel(s))" for w, n in other.items()], 12)))
         if "excitation" in t03:
             def _ok(s):
                 if not isinstance(s, str):
@@ -237,14 +481,21 @@ def validate(qc: str, steps=None, cfg=None) -> list:
             if len(bad):
                 out.append(("WARNING", T03, f"excitation is not a JSON list of {{\"nm\": ...}} in {len(bad)} row(s) "
                                             f"(treated as not recorded): {_examples(bad['item_id'])}"))
+            if "flim-flags" in steps and t04 is not None and {"item_id", "flim"} <= set(t04.columns):
+                bad = t03[t03["excitation"].isna() & t03["item_id"].isin(t04.loc[t04["flim"] == "y", "item_id"])]
+                if "em_class" in t03:                # a transmitted-light channel has no lifetime
+                    bad = bad[bad["em_class"].isin(FL_CLASSES)]
+                if len(bad):
+                    out.append(("WARNING", T03, f"excitation is empty in {len(bad)} row(s) of FLIM images "
+                                                f"(the lifetimes of such a channel are not assessable): {_examples(bad['item_id'].unique())}"))
+    out += [("ERROR", t, m) for t, m in word_problems(tabs, steps)]
     if t04 is not None:
-        allowed = set(cfg["vocabulary"]["reference_classes"]) | {cfg["vocabulary"]["positive_control_class"]}
+        out += [("ERROR", T04, m) for m in config_words(t04, cfg, steps)]
         if "reference_class" in t04:
-            rc = t04["reference_class"].dropna()
-            bad = rc[~rc.isin(allowed)]
-            if len(bad):
+            bad = unknown_classes(t04, cfg)
+            if bad:
                 out.append(("ERROR", T04, f"reference_class value(s) not in the configured vocabulary "
-                                          f"(vocabulary.reference_classes / positive_control_class): {_examples(sorted(set(bad)))}"))
+                                          f"(vocabulary.reference_classes / positive_control_class): {_examples(bad)}"))
         if "control_items" in t04:
             refs = {r for s in t04["control_items"] for r in _ids(s)}
             if refs - ids:
@@ -254,37 +505,69 @@ def validate(qc: str, steps=None, cfg=None) -> list:
                 notref = sorted(r for r in refs & ids if not (isinstance(rcl.get(r), str) and rcl.get(r) in cfg["vocabulary"]["reference_classes"]))
                 if notref:
                     out.append(("WARNING", T04, f"{len(notref)} item(s) are used in control_items but have no reference class: {_examples(notref)}"))
+            twice = [i for i, s in zip(t04["item_id"], t04["control_items"]) if len(set(_ids(s))) < len(_ids(s))]
+            if twice:
+                out.append(("WARNING", T04, f"control_items name a reference more than once for {len(twice)} item(s) (it is used once): {_examples(twice)}"))
+            copies = copies_of_items(t04)
+            if copies:                               # deconvolved images are derived ones and are compared with each other
+                raw = t04[t04["series_class"] != "deconvolved"] if "series_class" in t04 else t04
+                parent = dict(zip(t04["item_id"], t04["parent_item"]))
+                again = {c: o for s in raw["control_items"] for c, o in same_acquisition(_ids(s), parent, copies).items()}
+                if again:
+                    out.append(("WARNING", T04, f"control_items name {len(again)} copy or derived image beside the item that it comes from (used once): "
+                                                + _examples([f"{c} of {o}" for c, o in sorted(again.items())])))
             if "n_control" in t04:
                 n = pd.to_numeric(t04["n_control"], errors="coerce").fillna(0).astype(int)
                 m = t04["control_items"].map(lambda s: len(_ids(s)))
                 if (n != m).any():
                     out.append(("WARNING", T04, f"n_control differs from the number of control_items in {int((n != m).sum())} row(s)"))
-        if "control_tier" in t04:
-            code = t04["control_tier"].dropna().astype(str).str.split(" ").str[0]
-            bad = code[~code.isin(TIER_CODES)]
-            if len(bad):
-                out.append(("ERROR", T04, f"control_tier does not start with a tier code ({', '.join(TIER_CODES[:8])}): {_examples(sorted(set(bad)))}"))
+        empty = {c: list(t04.loc[t04[c].isna(), "item_id"]) for c in ("acq_date", "session_folder", "organism", "ch_family", "treatment")
+                 if c in t04 and {"consolidate", "avg-build", "avg-summary"} & set(steps)}
+        for c, items in empty.items():
+            if items:
+                out.append(("WARNING", T04, f"{c} is empty for {len(items)} item(s) (counted in a group '{NOT_RECORDED}'): {_examples(items)}"))
         if "parent_item" in t04:
             p = t04["parent_item"].dropna()
             bad = p[~p.isin(ids)]
             if len(bad):
                 out.append(("WARNING", T04, f"{len(bad)} parent_item value(s) are not in the table (such items are evaluated on their own): {_examples(bad)}"))
-        if "flim" in t04:
-            bad = t04["flim"].dropna()[~t04["flim"].dropna().isin(["y", "n"])]
-            if len(bad):
-                out.append(("ERROR", T04, f"flim must be 'y' or 'n': {_examples(sorted(set(bad.astype(str))))}"))
+        if {"unit_role", "parent_item"} <= set(t04.columns) and {"intensity-flags", "consolidate"} & set(steps):
+            alone = t04[~t04["unit_role"].astype(str).str.startswith("independent observation") & t04["parent_item"].isna()]
+            if len(alone):
+                out.append(("WARNING", T04, f"{len(alone)} item(s) are not counted (unit_role does not start with 'independent observation') "
+                                            f"and have no parent_item: {_examples(alone['item_id'])}"))
         if "expected_channels" in t04 and t03 is not None and {"item_id", "channel"} <= set(t03.columns):
             chs = t03.groupby("item_id")["channel"].apply(lambda s: set(pd.to_numeric(s, errors="coerce").dropna().astype(int)))
-            bad = []
+            em = {(i, int(c)): k for i, c, k in zip(t03["item_id"], pd.to_numeric(t03["channel"], errors="coerce").fillna(-1), t03["em_class"])} if "em_class" in t03 else {}
+            bad, dark = [], []
+            # an item with one of these words is not compared, whatever its expected channel is
+            idle = set(t04.loc[t04["channel_map_status"].astype(str).str.startswith(_CHANNEL_STATUS[1:]), "item_id"]) if "channel_map_status" in t04 else set()
+            if "assessability" in t04:               # nor is one that was not converted or that the study marked
+                idle |= set(t04.loc[t04["assessability"].map(lambda s: "not converted" in str(s) or marked_not_assessable(s) is not None), "item_id"])
+            if "control_items" in t04:               # nor one without a reference
+                idle |= set(t04.loc[t04["control_items"].isna(), "item_id"])
+            if "control_tier" in t04:                # nor one of tier "none", or without a tier (pre_reason of intensity-flags)
+                idle |= set(t04.loc[t04["control_tier"].fillna("none").astype(str).str.split(" ").str[0].str.rstrip(":").isin(("", "none")), "item_id"])
             for i, s in zip(t04["item_id"], t04["expected_channels"]):
                 for e in _ids(s):
                     try:
                         if int(float(e)) not in chs.get(i, set()):
                             bad.append(i)
+                        elif em and i not in idle and em[i, int(float(e))] not in FL_CLASSES:
+                            dark.append(f"{i} (channel {int(float(e))}, em_class {em[i, int(float(e))]})")
                     except ValueError:
                         bad.append(i)
             if bad:
                 out.append(("ERROR", T04, f"expected_channels not present in {T03} for {len(bad)} item(s): {_examples(sorted(set(bad)))}"))
+            if dark:                                 # up to 1.4.0 intensity-flags ended in a traceback (KeyError: 0)
+                out.append(("ERROR", T04, f"expected_channels name a channel that is not a fluorescence channel in {T03} for {len(dark)} item(s): {_examples(dark)}"))
+        if "assessability" in t04 and _read_by(T04, "assessability", steps):      # any text is allowed there, so a reason without the words is named
+            t = t04["assessability"].dropna().astype(str)
+            t = t[~t.map(lambda s: _plain(s) == "assessable" or any(_plain(w) in _plain(s) for w in NOT_USABLE))]      # one that is refused has its ERROR
+            if len(t):
+                out.append(("WARNING", T04, f"assessability: {len(t)} item(s) with another text than 'assessable' or 'not assessable: <reason>' are used by "
+                                            "intensity-flags; flim-flags gives them no lifetime flag and leaves them out of the baselines, and review-select "
+                                            f"draws none of them as a reference: {_examples([f'{t04.item_id[n]} ({s!r})' for n, s in t.items()])}"))
         if "tif_path" in t04 and "intensity-metrics" in steps and "assessability" in t04:
             conv = t04[~t04["assessability"].astype(str).str.contains("not converted")]
             miss = conv[~conv["tif_path"].map(lambda p: isinstance(p, str) and os.path.exists(p))]

@@ -18,7 +18,7 @@ Covered
      background = 1st percentile of the MIP (camera rule), mean above
      background in the Otsu mask, calibrated scale bar (length/um_per_px)
   D  time series: time from Plane DeltaT, bleaching ratio last/first
-  E  uncalibrated image: no scale bar, reason in analysis_index notes
+  E  uncalibrated image: no scale bar, reason in analysis_index notes; its panel is grey, as that of an image with a bar
   F  RGB (colour camera): histograms only, no image panel
   G  spectral: LIF XML band lookup (Spectro and Spectro_RLD, master-only
      flag for sequence > 0), laser lines; cellSens light-path band accepted
@@ -38,6 +38,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -224,6 +225,34 @@ class TestIntensity(unittest.TestCase):
         self.assertIn("no scale bar", img[0]["notes"])
         self.assertIn("uncalibrated", img[0]["notes"])
 
+    def test_the_panel_is_grey_with_and_without_a_scale_bar(self):
+        """Known issue 139: without a bar it was drawn in the colours of matplotlib, stretched to its own lowest and highest value.
+        Such a figure of an earlier version is made again; one with a bar is not."""
+        from PIL import Image
+        plane = np.tile(np.arange(100, 164, dtype=np.uint16), (64, 1))
+        for base, size, bar in (("with", dict(PhysicalSizeX=0.5, PhysicalSizeXUnit="\u00b5m", PhysicalSizeY=0.5, PhysicalSizeYUnit="\u00b5m"), True),
+                                ("without", {}, False)):
+            with self.subTest(base=base):
+                r = row_for(self.tmp, base, "raw/img.ims", chans=[dict(index=0, name="GFP", role="FL", colour="green")])
+                write_ome(r["out_tif"], plane[None], "CYX", **size)
+                an.analyse_series(r, self.cfg, VERSIONS, self.acfg)
+                stem = os.path.join(an.analysis_dir(r, self.acfg), base + "__ch00_intensity")
+                with Image.open(stem + ".png") as im:
+                    rgb = np.asarray(im.convert("RGB")).astype(int)
+                panel = rgb[:, :rgb.shape[1] // 3]
+                self.assertLessEqual((panel.max(axis=2) - panel.min(axis=2)).max(), 2)
+                self.assertGreater(len(np.unique(panel[panel.shape[0] // 2])), 30)      # the ramp of the image is there
+                self.assertEqual(an.analysis_status(r, self.acfg)[0], "ok")
+                with open(stem + ".json", encoding="utf8") as fh:
+                    side = json.load(fh)
+                self.assertEqual(side["display"].pop("colours"), "gray")
+                with open(stem + ".json", "w", encoding="utf8") as fh:                  # as 1.4.0 wrote it
+                    json.dump(side, fh)
+                self.assertEqual(an.analysis_status(r, self.acfg)[0], "ok" if bar else an.STATUS_IN_FALSE_COLOURS)
+                self.assertEqual(an.already_analysed(r, self.acfg), bar)
+                if not bar:
+                    self.assertIn("known issue 139", an.why_again(r, self.acfg))
+
     def test_rgb(self):
         rng = np.random.default_rng(3)
         d = rng.integers(0, 256, (30, 40, 3)).astype(np.uint8)
@@ -236,6 +265,36 @@ class TestIntensity(unittest.TestCase):
         st = pd.read_csv(os.path.join(an.analysis_dir(r, self.acfg), "bf__intensity_stats.csv"))
         self.assertEqual(st.n_pixels.tolist(), [1200, 1200, 1200])
         self.assertAlmostEqual(st[st.name == "G"]["mean"].iloc[0], float(d[..., 1].mean()))
+
+    def test_rgb_of_more_than_8_bits(self):
+        """Up to 1.4.0 the bins grew in width with the grey value above 1024 grey values, and the curve with them. It gives pixels per
+        grey value now. Figures of an earlier version without this are made again; those of an 8-bit image are right and stay."""
+        import matplotlib.axes
+        rng = np.random.default_rng(0)
+        for base, dtype, top in (("wide", np.uint16, 16384), ("narrow", np.uint8, 256)):
+            with self.subTest(base=base), mock.patch.object(matplotlib.axes.Axes, "step", autospec=True,
+                                                            side_effect=matplotlib.axes.Axes.step) as step:
+                r = row_for(self.tmp, base, "raw/img.czi", chans=[dict(index=0, name="RGB", role="RGB", colour=None)])
+                write_ome(r["out_tif"], rng.integers(0, top, (300, 400, 3)).astype(dtype), "YXS", photometric="rgb",
+                          PhysicalSizeX=1.0, PhysicalSizeY=1.0)
+                an.analyse_series(r, self.cfg, VERSIONS, self.acfg)
+                stem = os.path.join(an.analysis_dir(r, self.acfg), base + "__rgb_histogram")
+                table = pd.read_csv(stem + ".csv")
+                self.assertEqual(table["count"].sum(), 3 * 300 * 400)
+                x, y = step.call_args_list[0].args[1:3]
+                np.testing.assert_allclose(y, table[table["sample"] == "R"]["drawn"])
+                self.assertAlmostEqual(y[x > 0.9 * top].mean() / y[(x > 0.03 * top) & (x < 0.1 * top)].mean(), 1, delta=0.15)
+                with open(stem + ".json", encoding="utf8") as fh:
+                    side = json.load(fh)
+                self.assertEqual(side.pop("histogram_binning")["R"], "equal" if base == "wide" else "linear")
+                self.assertEqual(an.analysis_status(r, self.acfg)[0], "ok")
+                with open(stem + ".json", "w", encoding="utf8") as fh:             # as 1.4.0 wrote it
+                    json.dump(side, fh)
+                if base == "wide":
+                    pd.DataFrame(dict(sample="R", bin_lo=[0, 1, 64], bin_hi=[0, 63, 16383], count=[1, 9, 90])).to_csv(stem + ".csv", index=False)
+                self.assertEqual(an.analysis_status(r, self.acfg)[0], an.STATUS_DRAWN_OTHERWISE if base == "wide" else "ok")
+                self.assertEqual(an.already_analysed(r, self.acfg), base == "narrow")
+        self.assertIn("rise with the width of the bins", an.why_again(row_for(self.tmp, "wide", "raw/img.czi"), self.acfg))
 
 
 def lif_xml():
@@ -478,6 +537,12 @@ class TestCliAnalyse(unittest.TestCase):
         logs.clear()
         cli.run_analyse(ns, cfg, wd, series, series, VERSIONS, logs.append)
         self.assertIn("already analysed 1", logs[-1])
+        # the names of its figures come from the record: a listing of the folder for each image takes longer the more images it holds
+        acfg = an.settings(cfg, REPO)
+        with mock.patch.object(an.glob, "glob", side_effect=AssertionError("the folder was listed")):
+            status, record, _ = an.analysis_status(r1, acfg)
+            self.assertEqual((status, len(an.panel_sides(r1, acfg, record))), ("ok", 1))
+        self.assertEqual(an.panel_sides(r1, acfg, {}), an.panel_sides(r1, acfg, record))            # a record without a list
         idx2 = pd.read_csv(os.path.join(wd, "reports", "analysis_index.csv"))
         self.assertEqual(len(idx2), len(idx))
         # --force: re-analysed, previous outputs moved to _superseded (never deleted)
@@ -486,6 +551,67 @@ class TestCliAnalyse(unittest.TestCase):
         out = an.analysis_dir(r1, an.settings(cfg, REPO))
         sup = os.path.join(out, "_superseded")
         self.assertTrue(os.path.isdir(sup) and any(f.endswith("a1__ch00_intensity.png") for f in os.listdir(sup)))
+
+
+    def test_the_reason_names_the_version_that_wrote_the_record(self):
+        for version, named in (("1.3.1", True), ("1.2.0", True), (None, True), ("1.4.0", False)):
+            said = an.why_an_earlier_reading({"software": {"lmproc": version}} if version else {})
+            self.assertEqual("1.3.1 or earlier" in said, named, version)
+            self.assertIn("scale bar", said)
+
+    def test_a_changed_setting_is_said(self):
+        """KNOWN_ISSUES 122: figures that are there keep the settings that they were made with. One WARNING names the series and the settings;
+        without a change, and for settings that change no figure of the image, there is none."""
+        import copy
+        from lmproc import cli
+        tmp = tempfile.mkdtemp()
+        cfg = base_cfg(tmp)
+        r = row_for(tmp, "a1", "raw/img.ims", chans=[dict(index=0, name="GFP", role="FL", colour="green")])
+        write_ome(r["out_tif"], np.arange(32 * 48, dtype=np.uint16).reshape(1, 32, 48), "CYX", PhysicalSizeX=0.25, PhysicalSizeY=0.25)
+        md = os.path.join(tmp, r["out_folder"], "meta")
+        os.makedirs(md, exist_ok=True)
+        with open(os.path.join(md, "a1.conversion.json"), "w") as fh:
+            json.dump({"status": "ok", "plane_sha256": ["x"]}, fh)
+        series, ns = pd.DataFrame([r]), argparse.Namespace(force=False, match=None, limit=None)
+
+        def warned(change=None, force=False):
+            now, logs = copy.deepcopy(cfg), []
+            for path, value in (change or {}).items():
+                *parents, last = path.split(".")
+                d = now
+                for k in parents:
+                    d = d.setdefault(k, {})
+                d[last] = value
+            ns.force = force
+            cli.run_analyse(ns, now, now["work_dir"], series, series, VERSIONS, logs.append)
+            return [x for x in logs if "other settings" in x]
+        self.assertEqual(warned(), [])
+        self.assertEqual(warned(), [])
+        percentile = {"analysis.intensity.background.unknown": {"method": "mip_percentile", "percentile": 50}}
+        for change, names in ((percentile, "analysis.intensity.background.unknown.percentile"),
+                              ({"render.scale_bar": {"enabled": False}}, "render.scale_bar.enabled")):
+            with self.subTest(names=names):
+                said = warned(change)
+                self.assertEqual(len(said), 1)
+                self.assertIn(f"({names}): {r['out_folder']}/a1.", said[0])
+        # the figures are made again for another display range, so that their panels are like the PNGs: nothing to say (known issue 185)
+        self.assertEqual(warned({"render.fl_percentiles": (20, 80)}), [])
+        self.assertEqual(an.analysis_record(r, an.settings(cfg))["render_display"]["fl_percentiles"], [20, 80])
+        self.assertEqual(warned(), [])
+        self.assertEqual(warned({"analysis.flim": {"max_ram_gb": 2, "fit": {"n_workers": 1, "n_starts": 3}, "phasor": {"median_size": 5}},
+                                 "analysis.combined_dir": "all_pdfs", "render.fl_percentiles": (1, 99.99)}), [])       # no FLIM figure
+        self.assertEqual(warned(percentile, force=True), [])
+        self.assertEqual(warned(percentile), [])
+        self.assertEqual(len(warned()), 1)
+        # a record of 1.4.0 holds only whether its panels have a scale bar; one of 1.3.1 not even that
+        acfg = an.settings(cfg)
+        rec = an.analysis_record(r, acfg)
+        del rec["render_display"]["scale_bar"]
+        off = {**cfg, "render": {**cfg.get("render", {}), "scale_bar": {"enabled": False}}}
+        self.assertNotIn("render.scale_bar.enabled", an.other_settings(rec, cfg, acfg))
+        self.assertIn("render.scale_bar.enabled", an.other_settings(rec, off, acfg))
+        del rec["index"]
+        self.assertNotIn("render.scale_bar.enabled", an.other_settings(rec, off, acfg))
 
 
 class TestSelectTodo(unittest.TestCase):
@@ -520,6 +646,20 @@ class TestSelectTodo(unittest.TestCase):
         digits = pd.DataFrame(dict(path=["c/20301201/1.vsi", "c/20301201/2.vsi"], out_base=["20301201", "1234"]))
         self.assertEqual(cli.select_todo(digits, None, r"^(2030)").out_base.tolist(), ["20301201"])
         self.assertTrue(cli.select_todo(todo.iloc[:0], "x", "y").empty)
+
+
+class ColoursOfTheSpectralWindows(unittest.TestCase):
+    def test_only_a_flim_channel_takes_the_colour_of_its_detector(self):
+        """A channel without a colour is grey, as in its PNG, also when the camera recorded a red one, or when no detector is recorded."""
+        for detector in ("camera 1", None):
+            with self.subTest(detector=detector), tempfile.TemporaryDirectory() as tmp:
+                rows = [dict(channel=k, name=name, role=role, colour=colour, detector=detector, band_begin_nm=500 + 50 * k, band_end_nm=540 + 50 * k,
+                             band_confidence="exact") for k, (name, role, colour) in
+                        enumerate((("GFP trans-Golgi", "UNKNOWN", None), ("mCherry", "FL", "red"), ("Lifetime Contrast", "FLIM_AUX", None)))]
+                acfg = an.settings(base_cfg(tmp), REPO)
+                with mock.patch.object(an, "chan_colour", side_effect=an.chan_colour) as seen:
+                    spx.windows_figure("a", dict(channels=rows, lasers=[], meta=dict(source="x"), missing=[]), tmp, acfg, VERSIONS, {})
+                self.assertEqual([c.args[0]["colour"] for c in seen.call_args_list][:3], [None, "red", "red"])
 
 
 if __name__ == "__main__":
