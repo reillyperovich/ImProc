@@ -950,6 +950,10 @@ given.
 - **472.** `python -m improc verify <work_dir>`, in all earlier releases: `OK` and exit code 0 when a whole step folder of vEmProc is gone, because its manifest is gone with
   it, and no word about files behind a link to a folder, which is not followed. Both are named in a line since then; the exit code stays 0, because a step that the
   configuration does not have looks the same. `tools/compare_bioformats.py` ended with exit code 1 in place of 2 for a missing file or folder, and called two folders without a result the same (UPGRADING, entry 220).
+- **488.** `python -m improc verify`, only in unreleased versions after 1.4.2: after `session-read` of vEmProc with other `export_titles`, the TIFFs that the second run had moved to
+  `export_<tag>/_superseded/` (329) counted as missing, with exit code 1.
+- **489.** `python -m improc verify`, only in unreleased versions after 1.4.2: a first run of vEmProc or SEmProc that was stopped was not named, and `step_status` was `ok` for the steps of a run that had
+  failed because the session was saved meanwhile. `tools/check_install.py`, in all releases that have it: a `WARNING` of the quick start, about another Bio-Formats for example, was not shown.
 - **25.** LmProc `convert`, Nikon `.nd2`: 8-bit and 32-bit multichannel files are decoded rightly, by Bio-Formats 9.0.0 (entry 61).
 - **26.** LmProc `convert`, Zeiss `.czi`: the OME-XML that was not valid is valid, by Bio-Formats 9.0.0 (entry 61).
 - **27, in part.** LmProc, Imaris `.ims`: files that are compressed with LZ4 are read (but see 91) and compared with h5py, and so are two files

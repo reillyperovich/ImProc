@@ -320,6 +320,9 @@ class WhatWasNotChecked(Case):
             code, text = run("morpho,session-index")
         self.assertEqual(code, 1, text)
         self.assertIn("was changed while this run read it", text)
+        words = {json.loads(m.read_text(encoding="utf-8"))["step_status"]
+                 for m in (self.work / step / "improc_manifest.json" for step in ("morpho", "session_index"))}
+        self.assertEqual(words, {"FAILED"})                        # known issue 489: it said ok
 
     def test_two_versions_of_one_name_and_size_have_two_rows(self):
         """Known issue 402: they were counted as two copies of one version."""
@@ -549,6 +552,18 @@ class StatusInTheFolder(Case):
             manifest.write_text(json.dumps(doc), encoding="utf-8")
             code, steps, last = self.verify()
             self.assertEqual((code, len(steps)), (expected, expected), last)
+
+    def test_verify_after_an_export_of_other_objects(self):
+        """Known issue 488: the TIFFs that the second run moved to export_<tag>/_superseded/ counted as missing, for good."""
+        session = {"path": synth.write_session(self.data / "s.ORSSession")["path"], "tag": "a"}
+        for titles in (["object 1", "object 2"], ["object 2"]):
+            code, text = self.steps("session-read", session=session, session_read={"export_titles": titles, "label_controls": 0})
+            self.assertEqual(code, 0, text)
+        moved = list((self.work / "session_read" / "export_a" / "_superseded").iterdir())
+        self.assertTrue(moved)
+        self.assertEqual(self.verify()[::2], (0, self.verify()[2]), self.verify())
+        moved[0].write_bytes(b"damaged")                                   # the copy is not the file any more: missing, as before
+        self.assertEqual(self.verify()[0], 1)
 
     def test_verify_names_a_step_that_failed_before_it_wrote_anything(self):
         """The manifest is then that of the earlier run, which says ok; the mark of the step says that it began again."""

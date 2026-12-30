@@ -2058,7 +2058,8 @@ Where it is written:
   Also in the manifest: manifest_schema ("{MANIFEST_SCHEMA}"), record, run, hash_algorithm (sha256),
   n_files (how many files are listed), classes (what "data" and "run-record" mean), files, and for each file
   embedded (whether the record is in the file, or why not); embedding_enabled (whether embedding was on),
-  statement (the above in two sentences), replaces (the manifest of the run before, now in _superseded/; since 1.4.1)
+  statement (the above in two sentences), replaces (the manifest of the run before, now in _superseded/; since 1.4.1),
+  of vEmProc and SEmProc step_status (how each step ended; since 1.5)
   and, of a stopped run, listed_utc (when its manifest was written).
   PNG: iTXt chunk "{PNG_KEYWORD}". OME-TIFF: OME-XML MapAnnotation, Namespace "{SCHEMA}".
   PDF: document information key {PDF_INFO_KEY} and XMP (incremental update).

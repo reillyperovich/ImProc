@@ -320,7 +320,8 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
         of its entry (moved_aside; 1.3.1 and earlier did not list what they moved).
     A PNG, a figure or a table that is gone from its place is left out too when a newer manifest says that its run moved it
     aside: LmProc `render` and `analyse` do that with what they do not make again, and a table of hashes that was changed is
-    not made again when no file needs a hash. So is mrc_crosscheck.csv of the vEmProc step `mrc`, which is not made without
+    not made again when no file needs a hash. So is a TIFF in export_<tag>/ of the vEmProc step `session-read` that the run after it did
+    not export (known issue 488; only when the same bytes lie in `_superseded/`). So is mrc_crosscheck.csv of the vEmProc step `mrc`, which is not made without
     `crosscheck: true`, and earlier_images.csv of LmProc when no image has an earlier name any more. A run that was stopped writes no manifest,
     so what it moved and did not write again is still found missing. The OME-TIFF of LmProc and its record are always looked for; an OME-TIFF of SEmProc (convert/tif/, since
     1.5) is left out only when a newer manifest says that its run moved it aside, and the same bytes lie in `_superseded/`.
@@ -367,6 +368,8 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
             name, name_of_1_3_0 = name[:-len(_FAILED)], True
         else:
             session, kind = os.path.split(folder)
+            if not session and kind.startswith("export_") and name.endswith(".tif"):       # session-read of vEmProc with other export_titles
+                return key in gone and moved_aside(base, entry, copies) is not None
             if rel.startswith("convert/tif/") and name.endswith(_GOOD) and _path_key(
                     base, f"convert/meta/{name[:-len(_GOOD)]}.conversion.json") not in listed:       # of SEmProc: LmProc lists such a record
                 return key in gone and moved_aside(base, entry, copies) is not None
@@ -500,10 +503,12 @@ def verify(args) -> int:
             left_out -= len(earlier)
         if not manifests and not earlier:
             print(f"python -m improc verify: no {pv.MANIFEST_NAME} below {display_path(target)}", file=sys.stderr)
-            pv.files_in_no_manifest(target, [], notes := [])
+            pv.files_in_no_manifest(target, [], notes := [], marks := [])
             for folder in notes:
                 print(f"NOTE: a run in {display_path(folder)} was stopped, or goes on. The next run there writes the manifest of "
                       "what it had finished")
+            for folder, step in marks:                  # of vEmProc and SEmProc (known issue 489)
+                print(f"NOTE: the step {step} in {display_path(folder)} was stopped, ended with an error or goes on: run it again")
             return 2
     elif os.path.isfile(pv.long_path(str(target))):
         manifests, left_out, shown_base = [target], 0, target.parent

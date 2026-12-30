@@ -138,6 +138,15 @@ class TestQuickstartCheck(unittest.TestCase):
         for arm in q.ARMS:
             self.assertIn(("PASS" if arm in can else "SKIP") + "  python -m improc quickstart", out.getvalue())
 
+    def test_a_warning_of_the_quick_start_is_shown(self):
+        """An installation with another Bio-Formats passed without a word (known issue 489)."""
+        c, out = ci.Checker(), io.StringIO()
+        done = [mock.Mock(returncode=0, stdout='{"lm": null}\n', stderr=""),
+                mock.Mock(returncode=0, stdout="WARNING: another Bio-Formats\nquickstart: OK\n", stderr="WARNING: another Bio-Formats\n")]
+        with mock.patch.object(ci.subprocess, "run", side_effect=done), contextlib.redirect_stdout(out):
+            ci.quickstart_check(c, self.tmp, self.env)
+        self.assertEqual((c.passed, out.getvalue().count("WARNING: another Bio-Formats")), (1, 1), out.getvalue())
+
     def test_no_arm_that_can_run_is_a_failure(self):
         c, out = ci.Checker(), io.StringIO()
         reasons = '{"sem": "module x not found", "lm": "no Java runtime found"}'

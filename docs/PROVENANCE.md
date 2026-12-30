@@ -560,5 +560,6 @@ well as under the name given above.
   stopped. The name of the schema stays `improc-manifest/2`: no field that was there has changed, and a manifest without
   them is read as before.
 * Since 1.4.1, the manifest holds `replaces`, the place of the manifest that it replaces (`""` when there was none), and the block `run` holds `settings_sha256`, the hash of all settings.
+* Since 1.5, the manifests of vEmProc and SEmProc hold `step_status`, how the steps of the run ended.
 
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060

@@ -248,7 +248,8 @@ def run_steps(args, cfg, steps: list[str], todo: list) -> int:
               f"state, and those of this run the present one: run --steps {','.join(cli_name(s) for s in older)} again before you compare them")
     print("\nsummary: " + ", ".join(f"{n} {r}" for n, r in results))
     manifests = _prov.write_run_manifests(prov_roots, prov_before, "vem", ",".join(cli_name(n) for n, _p in todo),
-                                          status={cfg.work_dir / n: r for (n, _p), (_s, r) in zip(todo, results)})
+                                          status={cfg.work_dir / n: "FAILED" if changed and r == "ok" and STEP_KEYS[n]["session"] else r
+                                                  for (n, _p), (_s, r) in zip(todo, results)})     # its tables describe two states of the session
     if manifests.failed:                         # since 1.2.0: a run without its manifest is not a complete run
         print(f"FAILED: {len(manifests.failed)} run manifest(s) not written (reason above); exit code 1")
         return 1

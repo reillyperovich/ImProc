@@ -1216,6 +1216,13 @@ class WhatNoManifestCanTell(Case):
         self.assertIn("asked for morpho, session_read, too, which are not here", said)
         self.assertNotIn("NOTE", self.verify(self.out / "mrc")[1])                            # one step folder alone
 
+    def test_a_first_run_that_was_stopped(self):
+        """Known issue 489: there is no manifest yet, and the mark of the step was not mentioned."""
+        self.write(self.out / "morpho", {"_unfinished/morpho.txt": b"", "t.csv": b"t"})
+        code, said = self.verify()
+        self.assertEqual(code, 2, said)
+        self.assertRegex(said, "NOTE: the step morpho in .*morpho was stopped, ended with an error or goes on")
+
     def test_other_commands_have_no_such_note(self):
         pv.start_run(None)
         before = pv.snapshot_roots([self.out])
