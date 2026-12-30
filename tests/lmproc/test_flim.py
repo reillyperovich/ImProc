@@ -93,6 +93,15 @@ def _periodic_decay_matches_brute_force():
     assert np.allclose(got, ref, rtol=2e-3, atol=1e-6)
 
 
+def _periodic_decay_of_a_broad_irf():
+    """An IRF as broad as 2 ns (sigma_bounds_ns can be raised to it): the closed form against the plain sum over 400 earlier pulses. Its tail reaches over
+    the end of the period, so pulses on both sides count."""
+    t = (np.arange(256) + .5) * 12.5 / 256
+    for tau in (.3, 1., 4., 20.):
+        ref = sum(F._emg(t - 5 + n * 12.5, tau, 2.) for n in range(-6, 400))
+        np.testing.assert_allclose(F.periodic_decay(t, 5, tau, 2., 12.5), ref, rtol=0, atol=1e-9 * ref.max())
+
+
 def _mono_fit_recovers_tau_within_2pct():
     y = simulate([2.5e-9], [1.0], seed=11)
     r = F.fit_all_models(y, TC, STEP, T, fc(models=[1, 2]))
@@ -374,6 +383,9 @@ class TestFlim(unittest.TestCase):
 
     def test_periodic_decay_matches_brute_force(self):
         _periodic_decay_matches_brute_force()
+
+    def test_periodic_decay_of_a_broad_irf(self):
+        _periodic_decay_of_a_broad_irf()
 
     def test_mono_fit_recovers_tau_within_2pct(self):
         _mono_fit_recovers_tau_within_2pct()
