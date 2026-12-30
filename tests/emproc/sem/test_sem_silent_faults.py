@@ -501,5 +501,26 @@ class MicrographsWithoutConversion(Case):
         self.assertIn("the step render has not seen this micrograph", text)
         self.assertNotIn("the step analyse", text)
 
+class CopiesWithOtherTextFiles(Case):
+    """Known issue 465. One picture lies in two folders, and the text files name two samples: the first was used, the second named nowhere."""
+
+    def test_the_keys_and_both_files_are_named(self):
+        for folder, sample, volt in (("A", "wild type", "5000 Volt"), ("B", "mutant", "15000 Volt")):
+            synth.write_hitachi(self.src / folder, "im", overrides={"SampleName": sample, "AcceleratingVoltage": volt})
+        code, text = self.steps("catalog")
+        self.assertEqual(code, 0, text)                                 # the size is not in doubt
+        self.assertIn("WARNING: 1 image(s) with equal copies whose text files say different things", text)
+        row, = [r for r in read_csv(self.work / "catalog" / "errors.csv") if "copies of this image" in r["message"]]
+        for part in ("differ in 2 key(s)", "SampleName: wild type (", "mutant (", "AcceleratingVoltage: 5000 Volt ("):
+            self.assertIn(part, row["message"])
+        self.assertEqual(read_csv(self.work / "catalog" / "micrographs.csv")[0]["sample_id"], "wild type")
+
+    def test_a_renamed_copy_is_no_contradiction(self):
+        for name in ("im", "copy of im"):
+            synth.write_hitachi(self.src, name, overrides={"AcceleratingVoltage": "5000 Volt" if name == "im" else "5000.0 Volt"})
+        self.assertNotIn("say different things", self.steps("catalog")[1])
+        self.assertEqual(len(read_csv(self.work / "catalog" / "micrographs.csv")), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

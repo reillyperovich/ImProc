@@ -81,6 +81,7 @@ The numbers of the entries never change.
 | 298 | vEmProc `session-index`, `session-read` | [A file with nothing that can be read is named](#298-vemproc-a-file-with-nothing-that-can-be-read-is-named) | | one more row in `reader_validation_<tag>.csv` for such a file | none |
 | 299 | SEmProc `catalog` | [The true reason for text files of another form](#299-semproc-the-true-reason-for-text-files-of-another-form) | | `note` in `files.csv`, messages in `errors.csv` for such files | none |
 | 320 | SEmProc `render`, `analyse`, `report` | [Micrographs that were not converted are named](#320-semproc-micrographs-that-were-not-converted-are-named) | 0 → 1 when the catalogue holds a micrograph that `convert` has not seen | | rows in `errors.csv` and `summary.md` |
+| 321 | SEmProc `catalog` | [Text files of equal copies that say different things are named](#321-semproc-text-files-of-equal-copies-that-say-different-things-are-named) |  | | a `WARNING`, and a row in `errors.csv` and `summary.md` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -602,6 +603,14 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** `render: ERROR: 1 micrograph(s) of the catalogue are not converted, so this step left them out`, and `1 of 2 rendered`. `report` names in the same way the micrographs that a step has not seen that was run earlier; a step that was never run is not looked at.
 
 **What to do.** Run `convert` and the steps after it, or all steps. To see whether an earlier output folder lacks something, compare the number of rows with status `ok` in `catalog/micrographs.csv` with the first lines of `report/summary.md`, or run `--steps report`.
+
+### 321. SEmProc: text files of equal copies that say different things are named
+
+**What changed.** Two byte-identical Hitachi pictures count as one micrograph, and the text file of the first is used. When the text files gave different sizes, SEmProc refused the pixel size; when they named another sample, voltage or date, the second was dropped without a message (known issue 465).
+
+**What you see.** `WARNING: 1 image(s) with equal copies whose text files say different things`, and in `errors.csv` each key with both values and both files. `ImageName` and `Directory`, which differ in every renamed or moved copy, are not compared. The first text file is used as before.
+
+**What to do.** One picture cannot show two samples: look which text file belongs to it, and take the other one out of the source folder.
 
 # From 1.4.2 to the version after it
 

@@ -68,6 +68,7 @@ DATABAR_COLUMNS = ["id", "method", "kind", "present", "first_row", "band_last_ro
 NOTE_COLUMNS = ["id", "file", "note"]
 NOT_UTF8 = "the name is not UTF-8 text, so no table can hold it and the file is not read: rename it"
 SIZE_KEYS = ("PixelSize", "DataSize", "FOV", "Magnification")       # sidecar keys that decide the pixel size
+PLACE_KEYS = ("ImageName", "Directory")                             # sidecar keys that a copy under another name or in another folder may have changed
 
 
 def _walk(cfg, errors: Errors) -> list[dict]:
@@ -436,6 +437,26 @@ def _sidecars_disagree(group: list[dict]) -> str:
             + "): no pixel size is used. Keep the sidecar that belongs to the image")
 
 
+def _copies_say(group: list[dict]) -> str:
+    """'' or a sentence with the keys in which the sidecars of byte-identical copies of an image differ, sizes and places left out: the sample, the
+    voltage, the date. Only one of them can belong to the image; up to 1.4.2 the others were dropped without a word (known issue 465)."""
+    said = [(c["sidecar_file"], hitachi.entry_map(c["sidecar"]["entries"])) for c in group if c["sidecar"]]
+    differ = []
+    for key in dict.fromkeys(k for _f, values in said for k in values):
+        if key in (*SIZE_KEYS, *PLACE_KEYS):
+            continue
+        stated: dict = {}
+        for file, values in said:
+            text = values.get(key, "").strip()
+            stated.setdefault(_as_number(text), (text, file))
+        if len(stated) > 1:
+            differ.append(f"{key}: " + ", ".join(f"{text or 'nothing'} ({file})" for text, file in stated.values()))
+    if not differ:
+        return ""
+    return (f"copies of this image have text files that differ in {len(differ)} key(s): {'; '.join(differ[:5])}{'; ...' if len(differ) > 5 else ''}. The first file, "
+            f"{said[0][0]}, was used. Only one can belong to the image: look which, and keep that one")
+
+
 def _day_first(cands: list[dict]) -> set[str]:
     """Serial numbers of the Hitachi microscopes with a date such as 21/01/2015. A TM3000 writes the date as its Windows is set, and a
     date such as 06/01/2015 of the same microscope is then 6 January, not 1 June (known issue 426)."""
@@ -531,6 +552,9 @@ def run(cfg) -> int:
                                   f"({row['pixel_size_x_nm']:g} nm) holds only if the image was "
                        + ("resized, not cropped" if row["calibration_decision"] == "field_width" else
                           "cropped, not resized"), "warning", id_=rid)
+        differ = _copies_say(group)
+        if differ:
+            errors.add(r["file"], differ, "warning", id_=rid)
         refused = fields.apply_drawn_scale(row, info["drawn_scale"], policy)
         if refused:
             errors.add(r["file"], refused, id_=rid)
@@ -639,6 +663,7 @@ def run(cfg) -> int:
     for line in fields.calibration_lines(micro):
         print("catalog: " + line)
     for start, what in (("taken with the tilt correction", "image(s) taken with tilt correction, so that X and Y do not have the same scale for every surface"),
+                        ("copies of this image have text files", "image(s) with equal copies whose text files say different things, for example another sample"),
                         ("read with the sidecar", "image(s) read with a sidecar of another name that names them"),
                         ("files hold these pixels", "image(s) whose pixels another file holds with another pixel size")):
         named = sorted({r["file"] for r in errors.rows if start in r["message"]})
