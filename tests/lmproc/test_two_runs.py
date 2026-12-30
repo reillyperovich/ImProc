@@ -7,6 +7,7 @@ Up to 1.4.2 both ran, the tables of the first held the images of the second, and
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import contextlib
+import errno
 import io
 import os
 import subprocess
@@ -78,6 +79,14 @@ class TwoRuns(unittest.TestCase):
             self.assertEqual(len(held), 1)
             one_run.release(held)
         self.assertEqual(len(seen), 4)
+
+    def test_another_error_while_a_run_ends_is_tried_again(self):
+        """macOS gave an error of another kind for a folder that was taken away at that moment (known issue 403). Only a drive without locks is not asked again."""
+        for errors, held_now, left in (([OSError(22, "Invalid argument"), OSError(66, "Directory not empty"), None], 1, 0), ([OSError(errno.ENOTSUP, "no locks"), None], 0, 1)):
+            with self.subTest(errors=errors), mock.patch.object(one_run, "_lock", side_effect=errors) as lock, contextlib.redirect_stderr(io.StringIO()) as said:
+                held = one_run.hold(self.wd)
+                self.assertEqual((len(held), len(errors) - lock.call_count, "cannot be locked" in said.getvalue()), (held_now, left, bool(left)))
+            one_run.release(held)
 
     @staticmethod
     def end(_, result):
