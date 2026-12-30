@@ -1010,6 +1010,12 @@ given.
 - Corrected: at most 256 MB are read at once (one row of tiles at least), and at most 64 MB are averaged at once. With a made-up colour plane of 36,000 x 17,000 pixels and the factor 11, reading and averaging took 0.5 GB in place of 3.1 GB. Pixels and projections are the same, bit for bit.
 - With 1.4.2: convert this image with a configuration of its own (another `output_root`) in which the factor divides `tiff.tile`, for example 16: `render.max_png_px: 5210` for the image above. An unfinished file can be left in `tif/_staging/`: do not use it.
 
+#### 350. LmProc QC `review-sheets`: an image that was converted again after its measurement was shown as if it were the measured one
+
+- The sheets of round 1 show each image on the control scale of the tables of `intensity-metrics`. When the image was replaced between the two steps, only the column `raw_max_matches_metrics` of `render_log.csv` could show it (`False`): the status was `ok`, the exit code 0, and no line said it. When the highest value was the same, for example that of a saturated image, the column said `True`.
+- Corrected: the lowest, highest and mean value of the shown projection are compared with the table. An image that differs is still drawn, and has the status `not the image that intensity-metrics measured`, with exit code 1.
+- Up to 1.4.2: look for `False` in the column `raw_max_matches_metrics`, and run the steps again from `intensity-metrics` on after every new conversion.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

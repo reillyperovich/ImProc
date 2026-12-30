@@ -28,6 +28,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 HERE = Path(__file__).resolve().parent
@@ -136,6 +137,27 @@ class TestPipeline(unittest.TestCase):
         log = pd.read_csv(os.path.join(out, "render_log.csv"))
         self.assertTrue((log.status == "ok").all())
         self.assertTrue(log.raw_max_matches_metrics.all())
+        # an image that was converted again after it was measured (known issue 350): one other pixel, the highest value is the same
+        import tifffile
+        key = pd.read_csv(os.path.join(out, "review_key_UNBLINDED.csv")).set_index("item_id").loc["IT-04"]
+        with open(key.tif_path, "rb") as fh:
+            whole = fh.read()
+        try:
+            shown = pd.read_csv(os.path.join(out, "render_list.csv")).set_index("code").display_channel[key.code]
+            with tifffile.TiffFile(key.tif_path) as tf:
+                img, xml = tf.asarray(), tf.ome_metadata
+            y, x = np.unravel_index(int(np.argsort(img[shown], axis=None)[img[shown].size // 2]), img[shown].shape)
+            img[shown, y, x] += 1
+            tifffile.imwrite(key.tif_path, img, photometric="minisblack", description=xml.encode("utf8"), metadata=None)
+            rc, txt = run("review-sheets", "--round", "1", "--work", os.path.join(self.base, "work"), "--qc", self.qc)
+        finally:
+            with open(key.tif_path, "wb") as fh:
+                fh.write(whole)
+        self.assertEqual(rc, 1, txt)
+        log = pd.read_csv(os.path.join(out, "render_log.csv")).set_index("code")
+        self.assertRegex(log.status[key.code], "^not the image that intensity-metrics measured: min, max, mean ")
+        self.assertTrue((log.status.drop(key.code) == "ok").all(), log.status)
+        self.assertEqual(run("review-sheets", "--round", "1", "--work", os.path.join(self.base, "work"), "--qc", self.qc)[0], 0)
 
     def test_08_averages(self):
         if not os.path.exists(os.path.join(self.qc, "treatment_flags.csv")):

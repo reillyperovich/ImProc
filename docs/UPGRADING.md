@@ -49,6 +49,7 @@ converted again.
 | 183 | LmProc `catalog`, `convert` | [A later file of a divided .CZI recording is refused on Linux, too](#183-a-later-file-of-a-divided-czi-recording-is-refused-on-linux-too) | 0 → 1 for such files | no image of the later files any more | the image of the first file is unchanged |
 | 184 | LmProc `catalog`, `convert` | [A damaged file of a divided .czi recording is found with any numbers in the names](#184-a-damaged-file-of-a-divided-czi-recording-is-found-with-any-numbers-in-the-names) | 0 → 1 for such files | unchanged | no image of such a recording |
 | 185 | LmProc `convert` | [One worker process converts the files when a .czi holds JPEG XR pixels](#185-one-worker-process-converts-the-files-when-a-czi-holds-jpeg-xr-pixels) | a crash of Java → 1 | unchanged | unchanged |
+| 230 | LmProc QC `review-sheets` | [An image that is not the measured one is an error](#230-an-image-that-is-not-the-measured-one-is-an-error) | 0 → 1 for such an image |  | another `status` in `render_log.csv` |
 
 ### 58. Python 3.12
 
@@ -344,6 +345,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What changed.** The library that Bio-Formats uses for JPEG XR can crash with a damaged block, and the whole run ended there when it had one job (known issue 257). `convert` with one job now converts the files in one worker process when a `.czi` among them holds such pixels, and says so in `run.log`. When the library crashes, the series of this file are counted as failed, the other files are converted, and the exit code is 1. Files, names and pixels are the same as before.
 
 **What to do.** Nothing. The worker process has a Java virtual machine of its own, with the memory of `jvm_heap`. `catalog` still reads all files in one process.
+
+### 230. An image that is not the measured one is an error
+
+**What changed.** Round 1 compares the lowest, highest and mean value of each shown image with `per_image_channel_metrics.csv` (known issue 350).
+
+**What you see.** `not the image that intensity-metrics measured: min, max, mean ... now, ... in the table` in `render_log.csv`, and exit code 1.
+
+**What to do.** Run the steps again from `intensity-metrics` on, then `review-select` with the same seed and `review-sheets`.
 
 # From 1.4.1 to 1.4.2
 
