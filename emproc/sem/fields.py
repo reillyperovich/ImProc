@@ -475,6 +475,10 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
             else:
                 out["serial"] = raw
                 codes["instrument"] = "format_unknown:sv_serial_number"
+        model = (values_by_key.get("dp_sem") or "").strip()
+        if out["instrument"] is None and model:             # the serial number is blank or without a model, and the header names the model
+            out["instrument"] = model                       # a second time (since 1.5, known issue 424)
+            codes.pop("instrument", None)
         _special("date", "ap_date", values_by_key, _zeiss_date, out, codes)
         _special("time", "ap_time", values_by_key, _time, out, codes)
         decel = _bool(values_by_key.get("dp_stage_bias_high", ""))

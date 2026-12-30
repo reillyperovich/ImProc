@@ -253,6 +253,15 @@ class TestZeiss(unittest.TestCase):
             v, _m = self._norm(overrides={"SV_SERIAL_NUMBER": raw})
             self.assertEqual((v["instrument"], v["serial"], v["serial_raw"]), (*split, raw))
 
+    def test_model_from_the_second_entry(self):
+        """Known issue 424: public files with a blank serial number name the model in DP_SEM; the methods text said it was not recorded."""
+        for serial, want in (("", (None, "empty")), ("TestModel0042", ("TestModel0042", None))):
+            v, missing = self._norm(overrides={"SV_SERIAL_NUMBER": serial}, extra=[("DP_SEM", "Sem", "Test Model 40")])
+            self.assertEqual((v["instrument"], v["serial"], dict(missing).get("serial")), ("Test Model 40", *want))
+            self.assertNotIn("instrument", dict(missing))
+        v, _m = self._norm(extra=[("DP_SEM", "Sem", "Test Model 40")])                  # the serial number still goes first
+        self.assertEqual(v["instrument"], "TestModel 000")
+
     def test_unit_unknown_and_no_pixel_size_from_magnification(self):
         v, missing = self._norm(overrides={"AP_WD": "5.1 furlong"},
                                 drop=("AP_IMAGE_PIXEL_SIZE", "AP_PIXEL_SIZE"))
