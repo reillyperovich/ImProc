@@ -59,7 +59,8 @@ Parameters (edit the block "USER SETTINGS" below)
                                or any one of several texts if a tuple is given
     COMPRESS_LABELS            True writes ROI / multi-ROI TIFFs with lossless zlib compression
     SKIP_EXISTING              True leaves a file untouched when the manifest of the run before has the same object with the
-                               same grid, voxel size, voxel count and names (safe to re-run); any other file is written again
+                               same grid, voxel size, voxel count of every label and names, and an image also the same values
+                               (safe to re-run); any other file is written again
                                (since 1.5; before, every existing file was left, also with a former voxel size)
 
 How to run
@@ -213,18 +214,40 @@ SAME_GRID = ("title", "output_file", "nx", "ny", "nz", "nt", "spacing_x", "spaci
 CHECKED = ("dtype", "array_route", "file_bytes")            # empty in a manifest whose counts were lost by a second run before 1.5
 
 
+def same_values(path, array):
+    """True when the TIFF at `path` holds exactly this (z, y, x) array; read plane by plane, so that a large image is not in memory twice."""
+    try:
+        with tifffile.TiffFile(path) as tif:
+            if len(tif.pages) != len(array):
+                return False
+            for page, plane in zip(tif.pages, array):
+                stored = page.asarray()
+                if (stored.dtype, stored.shape) != (plane.dtype, plane.shape) or stored.tobytes() != plane.tobytes():      # bytes: NaN equals NaN
+                    return False
+        return True
+    except Exception:                           # not a whole TIFF: it is written again
+        return False
+
+
 def still_valid(before, row, path, obj):
     """True when the file at `path` was written for this object as it is now: the run before says so, and the size on disk is the one it wrote.
-    A change in Dragonfly that keeps the number of labelled voxels, such as a label exchanged with another one, is not seen."""
+    The values of an image are compared with those in the file. Of a label image only the sizes are, so that an
+    interrupted export is resumed quickly: a change that keeps the number of voxels of every label, such as an object that was moved, is not seen."""
     if not before or before["status"] not in ("exported", "skipped (file exists)") or not all(before.get(k) for k in CHECKED):
         return False
     if before["file_bytes"] != str(os.path.getsize(path)) or any(before[k] != ("" if row[k] is None else str(row[k])) for k in SAME_GRID):
         return False
     if row["kind"] == "channel":
-        return (before["value_slope"], before["value_offset"]) == (str(obj.getSlope()), str(obj.getOffset()))
+        return (before["value_slope"], before["value_offset"]) == (str(obj.getSlope()), str(obj.getOffset())) \
+            and same_values(path, _as_zyx(obj.getNDArray(0), row))
     if before["total_voxel_count_dragonfly"] != str(obj.getTotalVoxelCount()):
         return False
-    return row["kind"] != "multiroi" or json.loads(before["label_names"]) == {str(n): obj.getLabelName(n) for n in json.loads(before["label_numbers"])}
+    if row["kind"] != "multiroi":
+        return True
+    numbers = json.loads(before["label_numbers"])
+    return (before["label_count"] == str(obj.getLabelCount())
+            and json.loads(before["label_names"]) == {str(n): obj.getLabelName(n) for n in numbers}
+            and json.loads(before["label_sizes_dragonfly"]) == {str(n): int(obj.getLabelSize(n)) for n in numbers})
 
 
 # ---------------------------------------------------------------------------- 3. Dragonfly object model (run inside version 2027.1.0.2243 only)

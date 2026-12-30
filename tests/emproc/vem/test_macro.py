@@ -290,6 +290,22 @@ class MacroStandInTests(unittest.TestCase):
         self.assertEqual(json.loads(three["labels 1"]["label_names"]),
                          {str(k): v for k, v in labelled.names.items()})
 
+    def test_voxels_moved_to_another_label_and_changed_grey_values_are_written_again(self):
+        """Known issue 484: both changes keep the total number of labelled voxels, the grid and the names."""
+        by_title = {o.title: o for o in install_stand_in(self.scene)}
+        self._run()
+        labelled, image = by_title["labels 1"], by_title["image 1"]
+        labelled.array, image.array = labelled.array.copy(), image.array.copy()
+        first, second = sorted(labelled.names)[:2]
+        total = labelled.getTotalVoxelCount()
+        labelled.array[tuple(np.argwhere(labelled.array == first)[0])] = second
+        self.assertEqual(labelled.getTotalVoxelCount(), total)
+        image.array[-1, -1, -1] ^= 1
+        _mod, two = self._run()
+        self.assertEqual({t for t, r in two.items() if r["status"] == "exported"}, {"labels 1", "image 1"})
+        for obj in (labelled, image):
+            np.testing.assert_array_equal(tifffile.imread(self.out / two[obj.title]["output_file"]), obj.array)
+
     def test_a_second_run_that_is_stopped_keeps_the_rows_of_the_first(self):
         """Known issue 484."""
         mod, _rows = self._run()
