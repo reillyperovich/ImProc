@@ -56,8 +56,8 @@ For every series with action == 'convert' in catalog_series.csv:
        which says what each reader shares with Bio-Formats. Other formats, an
        image or series the second decoder does not give as the same planes, or the key
        second_decoder.enabled: false are recorded as "not compared" with the
-       reason, which neither passes nor fails (but an .ims read by another
-       release of Bio-Formats than the tested one fails).
+       reason, which neither passes nor fails (but an .ims that h5py did not
+       compare can fail: lmproc.verify.ims_not_confirmed).
     f. (since after 1.1.0) the check of the pixel size against the vendor
        metadata: the Bio-Formats value of X and Y against the value the
        catalogue read from the vendor metadata (.lif: the LAS X dimension description,
@@ -1078,8 +1078,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         # second decode of the source (Leica .lif: liffile; Nikon .nd2: nd2; Imaris .ims: h5py; lmproc/verify.py. Zeiss .czi:
         # czifile, .lsm: tifffile; Olympus .oib, .oif: oiffile, .oir: read there; lmproc/second_decode.py): every plane must give
         # the digest that Bio-Formats gave. Other formats, or switched off by second_decoder.enabled: false, are recorded as
-        # "not compared" with the reason; that neither passes nor fails, but for an .ims with another release of Bio-Formats
-        # (ims_not_confirmed). A disagreement fails the conversion.
+        # "not compared" with the reason; that neither passes nor fails, but for an .ims (ims_not_confirmed). A disagreement fails the conversion.
         uid = row.get("lif_uuid") if isinstance(row.get("lif_uuid"), str) and row.get("lif_uuid").strip() else None
         ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else None
         occurrence, n_named = 0, None
@@ -2096,13 +2095,18 @@ def ims_not_compared(row: dict) -> bool:
     """True for a series of an .ims whose conversion is "ok" without one of the two checks that need h5py: the second
     decode, and the pixel size against the length that the file states (KNOWN_ISSUES 64, 65). h5py was not installed when
     `catalog` or `convert` ran, or hdf5plugin was not and the file is compressed in a way that needs it (LZ4), or the record
-    is of 1.3.1 or before, which had neither check."""
+    is of 1.3.1 or before, which had neither check. True also for a series that no second decoder compared, of a version that
+    did not switch off the cache of Bio-Formats 8.1.0 or later, which can give zeros (KNOWN_ISSUES 90): 1.4.0 with a Bio-Formats
+    of the user's own and second_decoder.enabled: false."""
     status, rec = recorded_conversion(row)
     v = (rec.get("verification") or {}) if status == "ok" else None
     if v is None:
         return False
-    size = v.get("pixel_size_check") or {}
-    why = [(v.get("second_decoder") or {}).get("reason"), *(a.get("reason") for a in (size.get("axes") or {}).values())]
+    size, second = v.get("pixel_size_check") or {}, v.get("second_decoder") or {}
+    release = str((rec.get("versions") or {}).get("bioformats") or "8.0.")
+    if second.get("passed") is not True and "bioformats_imaris_cache" not in second and not release.startswith("8.0."):
+        return True
+    why = [second.get("reason"), *(a.get("reason") for a in (size.get("axes") or {}).values())]
     return not size.get("vendor_source") or any(text in str(w) for w in why
                                                 for text in ("h5py is not installed", "pip install hdf5plugin"))
 

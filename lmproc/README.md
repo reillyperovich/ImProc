@@ -139,7 +139,8 @@ repository root in that case (`set PYTHONPATH=%CD%` in `cmd`, `$env:PYTHONPATH =
    (no conversion record), and the exit code is 1.
 4. Read the exit code, `<work_dir>/run.log` and `<work_dir>/reports/`: 0 = every requested step ran and no series failed
    (a series that no second decoder compared passes, except an `.ims` with planes of zeros or with LZ4, or that another
-   release of Bio-Formats than 9.0.0 read; `run.log` counts those apart); 1 = at least one series failed (counts
+   release of Bio-Formats than 9.0.0 read; with `second_decoder.enabled: false` these give a `WARNING`, but an `.ims` of which every
+   plane is zeros is refused; `run.log` counts the series that were not compared apart); 1 = at least one series failed (counts
    per step in `run.log`; the series are listed in `conversion_log.csv` and `analysis_skipped.csv`) or an exception
    stopped the run; 130 = stopped with Ctrl+C, and `run.log` has no last line `run ended: ...` or `exit code 1: ...` then
    (unless it was stopped after the last step, while it wrote the run manifests); what was not finished is not recorded as

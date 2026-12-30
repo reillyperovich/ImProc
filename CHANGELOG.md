@@ -42,7 +42,9 @@ to 64.
 - **LmProc `convert`: planes of zeros of an `.ims` need a second reader that confirms them** (known issue 90; UPGRADING, entry
   60). Without one the series fails its verification. The record has `bioformats_imaris_cache` and `zero_planes_not_confirmed`. The
   same holds for an `.ims` that is compressed with LZ4, for which Bio-Formats can give zeros in a part of the image (known issue 91). The rule of 1.4.0 for another release of
-  Bio-Formats than the tested one stays, and the tested one is now 9.0.0.
+  Bio-Formats than the tested one stays, and the tested one is now 9.0.0. With `second_decoder.enabled: false` these rules give a
+  `WARNING`, except that a series of which every plane is zeros is refused all the same. The `WARNING` of `convert` on `.ims` files that no
+  second decoder compared also counts those that 1.4.0 accepted with the decoder switched off and a Bio-Formats from 8.1.0 on.
 - `lmproc verify` decodes an `.ims` source a second time with h5py, and refuses it when the two readers do not agree.
 - LmProc `convert`: the smaller resolution levels of an `.ims` that Bio-Formats lists as series of their own are compared with h5py
   too (`ims_resolution_level`).

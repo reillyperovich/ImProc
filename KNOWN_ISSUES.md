@@ -149,7 +149,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
     or earlier for that: from 8.1.0 to 9.0.0 it can give planes of zeros for an `.ims`, without an error. With 1.4.0 and
     any release other than 8.0.0, an `.ims` series that the second decoder did not compare is `FAILED_VERIFICATION`, with exit code 1
     (UPGRADING, entry 73). An output that 1.3.1 or earlier made with such a release stays `ok` until it is converted again with
-    `--force`; the `WARNING` of `convert` on `.ims` files counts it, but in 1.4.0 speaks of scale bars only.
+    `--force`; the `WARNING` of `convert` on `.ims` files counts it, but in 1.4.0 speaks of scale bars only. For a file in LZ4,
+    `--force` with 1.4.0 changes nothing: 8.0.0 cannot open the file, `catalog` ends with exit code 1, no `WARNING` names the earlier output,
+    and it stays `ok`. Do not use that output. Move its files out of the archive, or convert the file again with the version after 1.4.1.
     `pip install hdf5plugin` in the lmproc environment lets the second decoder read LZ4.
   - A file that holds several datasets of different sizes: the Imaris reader of Bio-Formats takes the X, Y and Z
     sizes of the first series from any attribute named `X`, `Y` or `Z` in the file, the last one read winning, so
@@ -172,7 +174,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   seen in a real file). Since 1.4.0 the sizes are compared too, and such a series fails its verification.
 - **After 1.4.1:** fixed in part. With Bio-Formats 9.0.0, which ImProc installs now, the three files with LZ4 are read (entry 91 gives a limit), and the two
   others that were `unreadable` (UPGRADING, entry 60). The rule for another release holds now for every release but 9.0.0, 8.0.0 too,
-  and the environment has `hdf5plugin`. The second kind is as it was: 9.0.0 takes the sizes in the same way, the first plane of
+  and the environment has `hdf5plugin`. `--force` makes an earlier output of zeros right for a file in LZ4 as well, but for the blocks of entry 91. The second kind is as it was: 9.0.0 takes the sizes in the same way, the first plane of
   the public file of this kind cannot be read, and its first series is failed. The third and fourth fault are in 9.0.0 too, and
   `convert` finds them as before. The third is in one of 24 public files: its two smaller levels get 0.143 µm, where 0.571 and 1.143 µm
   are right, and `convert` refuses them.
@@ -815,7 +817,8 @@ given.
   public file, in which all 33 planes were zeros. ImProc switches that memory off before it reads a plane, and the 33 planes are
   those of Bio-Formats 8.0.0 and of h5py. In a second public file, the one of 27 that no release can read whole, the same memory
   gave 5 planes of zeros in the place of an error; switched off, they end with the error. Should that fail
-  in another release, or the zeros have another cause, the series is not accepted: planes of zeros of an `.ims` need a second reader that finds the same (entry 60). Any other program that reads `.ims`
+  in another release, or the zeros have another cause, the series is not accepted: planes of zeros of an `.ims` need a second reader that finds the same (entry 60).
+  With `second_decoder.enabled: false` that holds for a series of which every plane is zeros; fewer give a `WARNING`. Any other program that reads `.ims`
   files with these releases of Bio-Formats can be concerned.
 - **104**, **105.** LmProc, Zeiss `.czi` and Olympus `.oir`: 1.4.1 corrected these times from what the file records (entry 110). Bio-Formats 9.0.0 now gives
   the unit of 104 and the times of 105 rightly by itself; the correction stays, because the number of 93 can still be another one than the recorded.
@@ -1509,8 +1512,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   open when the image was saved before those of the sequences, and drops a dye that comes twice. The names, roles and
   colours that LmProc itself uses, in its PNGs, figures and tables, come from another part of the file and were right, but for images that LmProc could not
   match with their entry there: those whose name has a letter beyond Latin-1 (a Greek one, a typographic apostrophe), a tab or a line
-  break, and the second of two images of one name. For these, LmProc 1.3.1 and earlier took them from Bio-Formats too, so a PNG named `DAPI` can show another channel. Such images are in 1 of 95 public `.lif` files, and have no dyes. In one
-  `.lif` of each of 92 public records, names were wrong in 18 files and wavelengths in 38, most of them sequential scans.
+  break, and the second of two images of one name. For these, LmProc 1.3.1 and earlier took them from Bio-Formats too, so a PNG named `DAPI` can show another channel. Such images are in 1 of 95 public `.lif` files, and have no dyes. Of
+  93 public `.lif` files, names were wrong in 18 and wavelengths in 37, most of them sequential scans.
   Now both are read from the setting of each channel. A name is left out where the file does not show which channel is which,
   and a wavelength also where more than one laser line was on (entry 70). In an older LAS AF file without sequences, only the
   detectors inside the scan head have a dye. An archive of an earlier version is not converted again

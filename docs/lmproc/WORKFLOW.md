@@ -411,8 +411,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    decoder compared the series, it fails its verification if whole planes are zeros (`zero_planes_not_confirmed`), or if
    the file is compressed with a filter that HDF5 does not have itself, such as LZ4, of which Bio-Formats can give a part as
    zeros (known issue 91), or if another release of Bio-Formats than the one that `get_bioformats` installs read it ([UPGRADING.md](../UPGRADING.md),
-   entries 60 and 73); with `second_decoder.enabled: false` these three are only a `WARNING`. It fails in any case if the
-   cache could not be switched off. `lmproc verify` applies the same rules to its source. The record holds the sizes (`ims_sizes`), the filters, and how many chunks of the image the file
+   entries 60 and 73); with `second_decoder.enabled: false` these three are only a `WARNING`, but a series that was not
+   compared fails all the same if every plane is zeros, or if the cache could not be switched off. `lmproc verify` applies the same rules to its source. The record holds the sizes (`ims_sizes`), the filters, and how many chunks of the image the file
    holds (`chunks_in_planes`) and does not hold (`chunks_not_stored`). HDF5 gives the fill value, as a rule 0, for a chunk
    that was never written, and so does Bio-Formats: the two agree on such planes. When there is one, a `WARNING` in
    `run.log` and the column `second_decoder_reason` say so: look at the image. For a Zeiss `.czi` or `.lsm` and an Olympus
@@ -420,7 +420,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    end of this section. The key `second_decoder.enabled: false`
    switches the second decode off; each record then says so. A series that no second decoder compared (any other format,
    the second decode switched off, or no pairing) is "not compared" and passes when every other check passes (an `.ims` with
-   planes of zeros or with LZ4, or that another release of Bio-Formats than 9.0.0 read, does not, see above); `run.log`
+   planes of zeros or with LZ4, or that another release of Bio-Formats than 9.0.0 read, does not, see above for the rules with the second
+   decode switched on and off); `run.log`
    counts these apart ("convert: second decode of the N series ok or already done: compared and equal A, not compared B"),
    and so do `summary.json` (`second_decode_of_series_converted_ok`) and `conversion_log.csv` (column `second_decoder`).
    Since 1.4.1 each run of `convert` also names, in a `WARNING` for each reason, the images of a `.lif`, `.nd2` or `.ims` that the
