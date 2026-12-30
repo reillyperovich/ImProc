@@ -34,10 +34,10 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
   conversion whose two values differ is not verified, and an image for which the file gives no second value is named (`NOT COMPARED` in the tables and in its PNGs).
 - Conversions are lossless and checked by reading the written file back with two readers; for Leica `.lif`,
   Nikon `.nd2`, Imaris `.ims`, Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif`, `.oir` and `.vsi` sources, a second reader that
-  shares no code with Bio-Formats must also give every source plane unchanged (for a `.czi` with JPEG or JPEG XR and a `.vsi` with JPEG both use the
-  same codec library); an image that it cannot compare is converted, and a `WARNING` names it. For every other format the check
-  compares with Bio-Formats' own decoding of the source, and the record says so. Faults
-  of Bio-Formats itself are outside ImProc's control; those known for the pinned version and still open are entries 27, 91, 92, 95 to 97 and 103 of
+  shares no code with Bio-Formats must also give every source plane unchanged (for a `.czi` with JPEG or JPEG XR and a `.vsi` with JPEG
+  both use the same codec library); an image that it cannot compare is converted, and a `WARNING` names it. For such an image the check
+  compares with Bio-Formats' own decoding of the source only, and the record says so. Faults
+  of Bio-Formats itself are outside ImProc's control; those known for the pinned version and still open are entries 27, 91, 92, 95 to 97, 103, 159, 160, 339 and 436 of
   [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.5.0.dev0/KNOWN_ISSUES.md), and `convert` refuses or reports
   entries 27, 91, 92, 95 and 96. At the names with `GST` of entry 97 `catalog` stops. No check finds the missing metadata of entry 103.
 - A configuration with an unfilled `<placeholder>` in a section that the run uses, an unknown key or an unknown step name is refused before
@@ -84,7 +84,7 @@ are not tested. On Apple silicon a `.czi` that is stored with JPEG XR is not con
 
 Readers and vendor software: vendor files are decoded by Bio-Formats 9.0.0 with Java 17.0.18 (LmProc; Leica `.lif`,
 Nikon `.nd2`, Imaris `.ims`, Zeiss `.czi` and `.lsm`, and Olympus `.oib`, `.oif`, `.oir` and `.vsi` files are decoded a second time, by
-`liffile`, `nd2`, `h5py`, `czifile`, `tifffile`, `oiffile`, `imagecodecs` and, for `.oir`, by ImProc's own code); SEmProc reads Zeiss SmartSEM and Hitachi
+`liffile`, `nd2`, `h5py`, `czifile`, `tifffile`, `oiffile`, `imagecodecs` and, for `.oir` and `.vsi`, by ImProc's own code); SEmProc reads Zeiss SmartSEM and Hitachi
 SU micrographs itself, and vEmProc reads Dragonfly sessions itself. The instrument models and software versions
 whose files were read are listed in
 [docs/INSTRUMENTS.md](https://github.com/reillyperovich/ImProc/blob/v1.5.0.dev0/docs/INSTRUMENTS.md) and in each arm's handover. Besides the runners above, the release candidates of 1.3.0 were
@@ -248,8 +248,8 @@ python -m improc quickstart <new folder>
 
 It builds the synthetic inputs of the unit tests in that folder, converts them, and verifies the outputs against
 their run manifest (SEmProc in the emproc environment; SEmProc and LmProc in the lmproc environment). In the
-lmproc environment it prints these lines and ends with exit code 0 (the emproc environment prints the `[sem]`
-lines only):
+lmproc environment it prints these lines and ends with exit code 0 (the emproc environment prints only the lines of
+SEmProc, after one line that says why the LmProc part was not run):
 
 ```text
 [sem] python -m emproc.sem --config pipeline.yaml --steps all   (synthetic SEM tree in sem/source)
