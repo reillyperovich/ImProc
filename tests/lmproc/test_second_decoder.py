@@ -33,8 +33,10 @@ import json
 import os
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
+from xml.etree import ElementTree
 
 import numpy as np
 import pandas as pd
@@ -125,6 +127,40 @@ class SecondDecodeLif(unittest.TestCase):
         rec = V.second_decode_lif("x.lif", info, [(0, 0, 0)], [sha(rgb)], "u-1", 0,
                                   lif=StandInLif([StandInImage(rgb, "YXS", uuid="u-1")]))
         self.assertEqual(rec["status"], "identical", rec)
+
+    def test_a_colour_picture_with_bytes_between_its_rows(self):
+        """Known issue 297: LAS X fills the rows of a snapshot up to a multiple of 4 bytes, and liffile refuses its sizes ("stride=... % dim.bytes_inc=...")."""
+        rgb = np.random.default_rng(6).integers(0, 255, size=(6, 7, 3), dtype=np.uint8)
+        rows = np.full((6, 24), 99, np.uint8)
+        rows[:, :21] = rgb[:, :, ::-1].reshape(6, 21)                       # blue, green, red in the file
+
+        def image(rows=rows, tags=(3, 2, 1), bits=8, planes=1, cut=0):
+            data = rows.tobytes()[:rows.size - cut]
+            xml = "<Element><Data><Image><ImageDescription><Channels>" + "".join(
+                f'<ChannelDescription DataType="0" ChannelTag="{t}" Resolution="{bits}" BytesInc="{k}"/>' for k, t in enumerate(tags)) + "</Channels><Dimensions>" + "".join(
+                f'<DimensionDescription DimID="{d}" NumberOfElements="{n}" BytesInc="{s}"/>' for d, n, s in ((1, 7, 3), (2, 6, 24), (3, planes, 144))) + (
+                "</Dimensions></ImageDescription></Image></Data></Element>")
+
+            class Refused(StandInImage):
+                dims = property(lambda self: (_ for _ in ()).throw(ValueError("stride=21 % dim.bytes_inc=24 != 0")), lambda self, value: None)
+            its = Refused(rgb, "YXS", uuid="u-1")
+            its.xml_element = ElementTree.fromstring(xml)
+            its.memory_block = types.SimpleNamespace(size=len(data), read=lambda: data)
+            return its
+
+        def compared(its):
+            return V.second_decode_lif("x.lif", info_of(size_c=3, rgb=3, pixel_type="uint8"), [(0, 0, 0)], [sha(rgb)], "u-1", 0, lif=StandInLif([its]))
+        for its in image(), image(cut=3), image(np.pad(rgb.reshape(6, 21), ((0, 0), (0, 3))), tags=(1, 2, 3)):
+            rec = compared(its)
+            self.assertEqual((rec["status"], rec["planes"]), ("identical", 1), rec)
+            self.assertIn("the places of the rows in its XML", rec["decoder"])
+        other = rows.copy()
+        other[5, 20] ^= 1
+        self.assertEqual(compared(image(other))["status"], "MISMATCH")
+        for its in image(bits=16), image(planes=2), image(cut=4), image(tags=(1, 1, 2)), image(tags=(0, 0, 0)):          # all else stays with liffile
+            rec = compared(its)
+            self.assertEqual(rec["status"], "not compared")
+            self.assertIn("liffile cannot decode this image: ValueError: stride=21", rec["reason"])
 
     def test_other_sizes_fail_for_the_same_uniqueid_and_are_not_compared_for_a_name_match(self):
         wrong = self.data[:2]                                    # two Z planes instead of three

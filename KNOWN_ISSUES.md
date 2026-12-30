@@ -1003,6 +1003,12 @@ given.
 - Corrected: one line, exit code 2.
 - With 1.4.1: install Java (docs/lmproc/WORKFLOW.md) when the last line is `FileNotFoundError` or `JVMNotFoundException`.
 
+#### 297. LmProc: colour snapshots in a `.lif` were not compared by the second decoder
+
+- LAS X fills the rows of a colour picture up to a multiple of 4 bytes. When a row is then no whole number of pixels, `liffile` refuses the picture (`stride=2730 % dim.bytes_inc=2732`), and the record says `not compared`. The pixels were right in the four public files that were read by hand.
+- Corrected: such a picture of one plane is read by the places of its rows, which its XML states, and compared. Shown with a public file (Zenodo 3896128): identical.
+- With 1.4.1: nothing. The images are converted, and the end of `convert` counts them as decoded by Bio-Formats alone.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0
