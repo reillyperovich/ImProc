@@ -864,6 +864,8 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **408.** vEmProc `mesh`, in all earlier releases: `stl_area_um2` had 3 decimals and the volumes 6, whatever the size, so a vesicle of 40 nm got 0.006 um2 instead of 0.00565. The verdict used the full values (UPGRADING, entry 286).
 - **409.** vEmProc `morpho`, in all earlier releases: nothing marked an object that the border of the image cuts, so means over objects took parts for whole ones (UPGRADING, entry 285).
 - **410.** vEmProc `morpho`, in all earlier releases: the documents said that surface areas are too large for smooth objects. For objects with a radius below about 2 voxels they are too small, by 22 % at 1 voxel; the bias stays, a `WARNING` names such objects now (UPGRADING, entry 285).
+- **411.** SEmProc `report`, in all earlier releases: the methods text of Zeiss pictures gave the line and the frame count although only the one of the noise-reduction mode took effect, and a dwell time of 50 or 100 ns, which SmartSEM stores at every scan speed and which is not the time per pixel, 0.45 to 258 µs in public pictures (UPGRADING, entry 287).
+- **412.** SEmProc `catalog` and `report`, in all earlier releases: `I Probe = 200.0 nA`, which SmartSEM writes when it has no value, was taken for the probe current, in 110 of 312 public headers (UPGRADING, entry 288).
 
 ## Fixed for the version after 1.4.2
 
