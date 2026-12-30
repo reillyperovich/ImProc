@@ -55,6 +55,7 @@ converted again.
 | 233 | LmProc `catalog` | [Copies with the same pixel files and another pixel size are named](#233-copies-with-the-same-pixel-files-and-another-pixel-size-are-named) | unchanged |  | a new `WARNING`, and its text in `reason` |
 | 234 | LmProc `render` | [The display range of signed colour pictures](#234-the-display-range-of-signed-colour-pictures) | unchanged |  | such a picture is twice as bright |
 | 235 | LmProc `convert`, `render`, `report` | [Odd pixel sizes are named](#235-odd-pixel-sizes-are-named) | unchanged |  | a new `WARNING`, and its text in `pixel_size_x_note` and in the PNG text |
+| 236 | LmProc `convert` | [Colour snapshots of some widths are not refused any more](#236-colour-snapshots-of-some-widths-are-not-refused-any-more) | 1 → 0 for such a file |  | an image that was missing |
 
 ### 58. Python 3.12
 
@@ -400,6 +401,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `WARNING convert: 1 image(s) have pixels that are not square: ... (X 0.17 um, Y 0.77 um)` or `... have a size that no light microscope has`. Of 341 images of 142 public files that were converted, none is named for a size outside the limits, and none that has a pixel size in the output is named for pixels that are not square.
 
 **What to do.** Compare the size with the software of the microscope. A scan along Z has pixels that are not square, and is right.
+
+### 236. Colour snapshots of some widths are not refused any more
+
+**What changed.** The second decoder reads a colour snapshot of a `.lif` whose rows are followed by 3 bytes at the right places (known issue 355).
+
+**What you see.** A snapshot that had the status `FAILED_VERIFICATION` is converted.
+
+**What to do.** Run `convert` again, then the other steps.
 
 # From 1.4.1 to 1.4.2
 

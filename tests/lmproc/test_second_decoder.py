@@ -28,6 +28,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import contextlib
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -127,6 +128,26 @@ class SecondDecodeLif(unittest.TestCase):
         rec = V.second_decode_lif("x.lif", info, [(0, 0, 0)], [sha(rgb)], "u-1", 0,
                                   lif=StandInLif([StandInImage(rgb, "YXS", uuid="u-1")]))
         self.assertEqual(rec["status"], "identical", rec)
+
+    @unittest.skipUnless(importlib.util.find_spec("liffile"), "liffile is not installed")
+    def test_colour_pictures_of_every_width_with_liffile_itself(self):
+        """Known issue 355: with 3 bytes between the rows (a width of 23, 27 ...) liffile takes them for a pixel, and a right image was refused."""
+        import lif_files
+        from test_published_promises import colour_snapshot
+        r, named = np.random.default_rng(8), {}
+        for x in range(16, 32):
+            named[f"photo {x}"] = r.integers(0, 256, (9, x, 3), np.uint8)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "photos.lif")
+            lif_files.write_lif(path, [colour_snapshot(n, a) for n, a in named.items()])
+            for name, a in named.items():
+                info = dict(info_of(size_c=3, rgb=3, pixel_type="uint8"), name=name, size_x=a.shape[1], size_y=9)
+                with self.subTest(name):
+                    rec = V.second_decode_lif(path, info, [(0, 0, 0)], [sha(a)])
+                    self.assertEqual((rec["status"], rec["planes"]), ("identical", 1), rec)
+                    wrong = a.copy()
+                    wrong[4, 3, 1] ^= 1
+                    self.assertEqual(V.second_decode_lif(path, info, [(0, 0, 0)], [sha(wrong)])["status"], "MISMATCH")
 
     def test_a_colour_picture_with_bytes_between_its_rows(self):
         """Known issue 297: LAS X fills the rows of a snapshot up to a multiple of 4 bytes, and liffile refuses its sizes ("stride=... % dim.bytes_inc=...")."""

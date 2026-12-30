@@ -1057,6 +1057,12 @@ given.
 - What it cannot find: a wrong number that is the same in X and Y and lies between these limits (known issue 5).
 - Up to 1.4.2: look at `physical_size_x_um` and `physical_size_y_um` in `catalog_series.csv`.
 
+#### 355. LmProc `convert`: a good colour snapshot of some widths in a Leica `.lif` was refused
+
+- LAS X fills the rows of a colour picture up to a multiple of 4 bytes. When 3 bytes are added (a width of 1,063 pixels, or any other that leaves 3 when it is divided by 4), `liffile` takes them for one more pixel, and each row is moved against the one before. Bio-Formats reads the picture rightly, so the two disagreed: `FAILED_VERIFICATION`, `1 of 1 plane(s) decode differently in Bio-Formats and liffile`, exit code 1, and no image. Known issue 297 is the case in which liffile refuses the picture.
+- Corrected: such a picture is read by the places of its rows, which its XML states. Shown with a public file (Zenodo 5895076) and with made-up pictures of 16 widths.
+- Up to 1.4.2: set `second_decoder.enabled: false` for this file alone (`--match`), or export the snapshot from LAS X.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

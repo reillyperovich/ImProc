@@ -890,10 +890,15 @@ class LifPaddedRows:
 
 
 def lif_with_sizes(image):
-    """The image, or its LifPaddedRows when liffile cannot say its sizes."""
+    """The image, or its LifPaddedRows when liffile cannot say its sizes, or says them and has more bytes than they need: when the bytes between two rows are as
+    many as one pixel, liffile 2026.2.16 takes them for pixels, and each row is moved against the one before (known issue 355)."""
     try:
-        image.dims
+        fits = tuple(image.dims) != ("Y", "X", "S") or image.memory_block.size <= math.prod(image.shape) * np.dtype(image.dtype).itemsize
     except ValueError:
+        fits = False
+    except (AttributeError, TypeError):                          # nothing is known of its block
+        fits = True
+    if not fits:
         with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
             return LifPaddedRows(image)
     return image
