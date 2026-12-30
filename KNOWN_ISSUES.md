@@ -675,6 +675,11 @@ Also in all earlier releases, without a message.
 - `render`: when the number of columns cannot be divided by `downsample`, `bar_fraction` relates the bar to the reduced picture, whose last column stands for fewer pixels, and `field_width_display_um` to the source columns. The two differ by less than one reduced column (0.24994 and 0.25006 in a trial).
   The bar and its label are not affected.
 
+#### 545. vEmProc `session-read`: regions along whole rows cannot show an exchange of x and y
+
+A level layer across the image, or two label classes one above the other, that were stored with x and y exchanged look like a right session with a bright edge, so the layout control does not fail. Nor does it for a region that lies on a bright edge of the image when it is read in the wrong order. No file that stores its
+regions in this way is known. Until fixed: if the `WARNING` says that no control of a region was decisive, lay one exported region over the image and look.
+
 #### 543. vEmProc: two cases that the files do not settle
 
 - `session-read` can pass a layout control for a region by luck. In made-up sessions of plain noise, 56 of 100 had a passed row, so the `WARNING` that the order of x and y was not tested was missing. This matters only when the control of the image itself decides nothing, as in a square image. Until fixed: trust the
@@ -948,6 +953,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **540.** vEmProc, up to 1.4.2: `versions` counted session files that could not be opened as copies of each other, `inventory` listed such files as readable, links with another name counted as further files, and three small messages of `morpho`, `truez` and `export-compare` were incomplete (UPGRADING, entry 365).
 - **541.** vEmProc `session-read`, up to 1.4.2: a right session could fail its layout control when a strip at an edge of the image, shading or scan lines made the exchanged order of x and y look better. No voxel was read wrongly (UPGRADING, entry 366).
 - **542.** SEmProc, up to 1.4.2: after an update `report` named the new version for files that the earlier one had made; the methods text did not count pictures that `catalog` left out; a picture with mixed-up text files took its right copy with it (UPGRADING, entry 367).
+- **544.** SEmProc `report`, up to 1.4.2: the methods text did not name pictures without metadata, whose text file was perhaps lost, and gave the version that ran `report` as that of all files; vEmProc `session-read`: no word when no region decided the order of x and y (UPGRADING, entry 368).
 
 ## Fixed for the version after 1.4.2
 

@@ -111,6 +111,7 @@ CHANCE_CONTRAST = 0.05         # inside minus outside, as a share of the standar
 ALIKE = 0.10                   # relative, for the two controls with labels
 LEFT_BY_LINES = 1 / 3            # of the value of the swapped order: less than this is left when whole rows and columns made it
 HIDDEN = 1.5                    # times the limit of chance: a wrong order that the image as it is does not show must stand out more
+SECOND_LOOK = 32                # slices at most in the look without lines and edges, which is slow
 LINE_OUTSIDE = 0.1              # share of a line that must lie outside a region for a median without the region
 MOST_TOGETHER = 100            # regions that are judged together when one alone does not decide
 CHECK_COLUMNS = ["check", "kind", "value", "expected", "passed", "note"]
@@ -153,7 +154,7 @@ def eta_squared(image: np.ndarray, labels: np.ndarray) -> float:
     return between / total if total > 0 else float("nan")
 
 
-def contrast(image: np.ndarray, begin: np.ndarray, end: np.ndarray, swapped: bool) -> tuple[float, float] | None:
+def contrast(image: np.ndarray, begin: np.ndarray, end: np.ndarray, swapped: bool, most: int | None = None) -> tuple[float, float] | None:
     """(mean grey value inside minus outside of a region, standard deviation of its middle slice), over the slices that the region reaches.
     swapped: its runs are laid out as if x and y were exchanged. None when nothing is inside or nothing outside. Works in the box around the
     region, slice by slice (since 1.5; before, several copies of the whole image were held)."""
@@ -162,6 +163,8 @@ def contrast(image: np.ndarray, begin: np.ndarray, end: np.ndarray, swapped: boo
     if swapped:
         box, y0, x0 = box.transpose(0, 2, 1), x0, y0
     slices = [z for z in range(len(box)) if box[z].any()]
+    if most:                                             # evenly spread ones, for the second look of a layout control
+        slices = slices[::max(1, -(-len(slices) // most))]
     inside = total = 0.0
     n_in = 0
     for z in slices:
@@ -614,15 +617,15 @@ def run(cfg) -> int:
                   "or it is read wrongly")
 
     # ------------------------------------------------------------------ label layout controls
-    wanted, tried, undecided = n_controls, 0, False
+    wanted, tried, undecided, first_label = n_controls, 0, False, len(checks)
 
     def inside_minus_outside(what, grid, b, e, note):
         """One control: the contrast of a region in the assumed and in the exchanged order. False when it has no inside or no outside."""
         nonlocal undecided
 
-        def measured_on(img):
+        def measured_on(img, most=None):
             """(assumed, swapped, chance, alike) on this image, or None."""
-            both = [contrast(img, b, e, swapped) for swapped in (False, True)]
+            both = [contrast(img, b, e, swapped, most) for swapped in (False, True)]
             if None in both:
                 return None
             return both[0][0], both[1][0], max(CHANCE_CONTRAST * both[1][1], CHANCE_SD * chance_contrast(img, b, e)), ALIKE * abs(both[0][0])
@@ -632,7 +635,7 @@ def run(cfg) -> int:
         *diffs, chance, alike = found
         control(f"{what} grey level inside minus outside, assumed vs swapped", *diffs, "{:+.2f} vs {:+.2f}",
                 "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0, f"{note}, in image '{image_title[grid]}'",
-                chance=chance, alike=alike, levelled=lambda: measured_on(Levelled(images[grid], b, e)))
+                chance=chance, alike=alike, levelled=lambda: measured_on(Levelled(images[grid], b, e), SECOND_LOOK))
         undecided = undecided or checks[-1]["kind"] != "control"
         return True
 
@@ -671,19 +674,22 @@ def run(cfg) -> int:
         b, e, lab = caifz.read_caifz_multiroi_runs(session, records, o)
         img = images[(nx, ny, nz)]
 
-        def explained(img):
-            eta = [eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, ny, nx))),
-                   eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, nx, ny)).transpose(0, 2, 1))]
+        def explained(img, step=1):
+            eta = [eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, ny, nx))[::step]),
+                   eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, nx, ny)).transpose(0, 2, 1)[::step])]
             return *eta, CHANCE_CONTRAST ** 2, ALIKE * eta[0]
         *eta, chance, alike = explained(img)
         control(f"multi-ROI '{o['title']}' image variance explained by labels, assumed vs swapped", *eta, "{:.4f} vs {:.4f}",
-                "assumed >= 3 x swapped", eta[0] >= 3 * eta[1], chance=chance, alike=alike, levelled=lambda: explained(Levelled(img)))
+                "assumed >= 3 x swapped", eta[0] >= 3 * eta[1], chance=chance, alike=alike, levelled=lambda: explained(Levelled(img[::-(-nz // SECOND_LOOK)]), -(-nz // SECOND_LOOK)))
     else:
         check("multi-ROIs: image variance explained by labels, assumed vs swapped", "not applicable", "not made", "n/a", True,
               f"no multi-ROI that labels every voxel of an image channel of two or more slices with nx != ny ({square})")
     if not any(c["kind"] == "control" for c in checks):
         print("WARNING: no layout control could be made on this session, or none was decisive (rows 'not applicable' of the validation table say why): "
               "that x and y are read in the right order was not tested on it")
+    elif (tried or full) and not any(c["kind"] == "control" for c in checks[first_label:]):       # known issue 544
+        print("WARNING: no layout control of a region or label image was decisive (rows 'not applicable' of the validation table say why): that x and y of the "
+              "regions are read in the right order was tested on the image only")
 
     # ------------------------------------------------------------------ optional local export
     titles = cfg.get("session_read", "export_titles", [])

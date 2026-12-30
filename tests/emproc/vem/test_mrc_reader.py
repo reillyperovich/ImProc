@@ -600,9 +600,23 @@ class SessionReadControls(unittest.TestCase):
                 with self.subTest(seed=seed, name=name):
                     code, console = self.edges(f"{name}_{seed}", image, **more)
                     self.assertEqual(code, 0, console)
+            code, console = self.edges(f"told_{seed}", np.where(x >= 184, 235, tissue), rois=[("layer", y >= 140)])
+            self.assertIn("WARNING: no layout control of a region or label image was decisive", console)      # known issue 544
+            code, console = self.edges(f"decided_{seed}", standing_out, rois=cells)
+            self.assertNotIn("was decisive", console)
             for name, image in (("wrong", standing_out), ("wrong_resin", np.where(x >= 184, 235, standing_out))):
                 with self.subTest(seed=seed, name=name):
                     self.assertEqual(self.edges(f"{name}_{seed}", image, rois=cells, exchanged=True)[0], 1)
+
+    def test_the_second_look_takes_32_slices_at_most(self):
+        z, y, x = np.mgrid[:70, :60, :90]
+        image = np.where(x >= 82, 235, 120 + np.random.default_rng(0).normal(0, 9, z.shape))
+        seen, real = [], session_read.Levelled.__getitem__
+        with mock.patch.object(session_read.Levelled, "__getitem__", lambda self, k: seen.append(k) or real(self, k)):
+            code, console = self.edges("deep", image, rois=[("layer", y >= 56)], multis=[("L", np.where(y < 30, 1, 2).astype(np.uint8), {1: "a", 2: "b"})])
+        self.assertEqual(code, 0, console)
+        self.assertTrue(seen)
+        self.assertLessEqual(len(seen), 32 * 9)
 
     def test_exchanged_regions_in_an_image_of_more_than_256_columns_fail(self):
         """The limit is calculated on a reduced image: a first version gave a larger one, and hardly any wrong order failed."""

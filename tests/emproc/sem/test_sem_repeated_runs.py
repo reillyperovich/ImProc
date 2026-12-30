@@ -394,6 +394,34 @@ class FifthReading(Case):
         self.assertEqual(len(out), 2, out)
         self.assertEqual(self.text("report/METHODS_sem.md").count("Not described: 1 file of this folder that could not be read as micrographs or were left out"), 2)
 
+    def test_only_pictures_that_are_missing_are_counted(self):
+        """Known issue 544: PNG exports and the companion files of macOS counted, and pictures whose text file was lost did not."""
+        from PIL import Image
+        for i in range(4):
+            made = synth.write_hitachi(self.src, f"c{i}", seed=i)
+            if i > 1:
+                made["sidecar"].unlink()                                            # lost
+                continue
+            with Image.open(made["image"]) as im:
+                im.save(made["image"].with_suffix(".png"))
+            made["image"].with_name("._" + made["image"].name).write_bytes(b"\0\5\x16\7\0\2\0\0" + b"\0" * 4088)
+        self.assertEqual(self.steps()[0], 0)
+        text = self.text("report/METHODS_sem.md")
+        self.assertIn("2 micrographs were recorded", text)
+        self.assertNotIn("Not described:", text)
+        self.assertIn("2 further picture files of this folder have no metadata of a microscope and no text file, so they are not described", text)
+
+    def test_the_version_of_the_catalogue_is_compared_and_named(self):
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps()[0], 0)
+        for step in ("catalog", "convert", "render", "analyse"):                      # all of one other version: nothing is mixed
+            (self.work / step / "made_by.csv").write_text("tool,version\nemproc.sem,1.5.7\n", encoding="utf-8")
+        code, text = self.steps("report")
+        self.assertEqual((code, "another version" in text), (0, False), text)
+        self.assertIn("with SEmProc (emproc.sem 1.5.7, ", self.text("report/METHODS_sem.md"))
+        code, text = self.steps("convert,render,analyse,report")                       # the catalogue stays that of 1.5.7
+        self.assertEqual((code, "the catalogue by 1.5.7" in text), (1, True), text)
+
     def test_a_size_that_contradicts_the_field_width_and_the_drawn_scale(self):
         frame, _r, _c = synth.add_hitachi_legend(synth.content(960, 1280), places=(0.62, 0.03125))       # 400 pixels are 5 um at 12.5 nm
         big = np.repeat(np.repeat(frame, 3, 0), 3, 1)[::2, ::2]                                          # enlarged 1.5 times
