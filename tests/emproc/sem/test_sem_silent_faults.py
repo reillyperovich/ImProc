@@ -187,7 +187,7 @@ class NamedInTheTexts(Case):
 
     def test_the_histogram_of_a_float64_picture_is_exact(self):
         """Known issue 385."""
-        a = 1 + np.random.default_rng(0).integers(0, 50, (64, 64)) * 2.0 ** -40
+        a = 1 + np.random.default_rng(0).integers(0, 50, (synth.ROWS, synth.COLS)) * 2.0 ** -40
         synth.write_zeiss(self.src / "a.tif", frame=a)
         code, text = self.steps("catalog,convert,analyse")
         self.assertEqual(code, 0, text)
