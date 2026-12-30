@@ -4,7 +4,7 @@
 tests/emproc/vem/test_silent_faults.py -- vEmProc runs that said nothing, or "ok", although something was wrong.
 
 Purpose
-    Each test repeats one fault of 1.4.1 (known issues 305 to 309, 329 and 370) on synthetic files:
+    Each test repeats one fault of 1.4.1 (known issues 305 to 309, 329, 370, 375 and 376) on synthetic files:
     305  `mrc` and `truez` read the inventory of an earlier run after an `inventory` that did not finish;
     306  one export file that is open in another program stopped `session-read`: the manifest and the other files stayed those of
          the run before;
@@ -12,7 +12,9 @@ Purpose
     308  `mrc` ended ok when the inventory lists no MRC file;
     309  nothing in the folder of a step said that the step had failed;
     329  the TIFFs of an earlier choice of objects, or of an earlier state of the session, stayed beside those of this run;
-    370  an image and the regions on its grid had different voxel sizes, and every step called each of them confirmed.
+    370  an image and the regions on its grid had different voxel sizes, and every step called each of them confirmed;
+    375  tables did not list what was not compared;
+    376  the intensity scale of an image was in the manifest of the export only.
 How to run
     python -m unittest tests.emproc.vem.test_silent_faults
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -171,7 +173,7 @@ class RoundedBox(Case):
 class UnequalSizes(Case):
     """Known issue 370, as in a public session: the scale of the regions was corrected, that of the image was not."""
 
-    def session(self, factor):
+    def session(self, factor, slope="1", offset="0"):
         a = np.arange(4 * 5 * 6, dtype=np.uint8).reshape(4, 5, 6)
         mask = np.zeros((4, 5, 6), bool)
         mask[1:3, 1:4, 1:4] = True
@@ -179,8 +181,8 @@ class UnequalSizes(Case):
         x, y, z = synth.SPACING_NM
         image = synth.Node("CxvChannel", {"GUID": synth.guid_of("image") + "CxvChannel", "isRepresentable": "true"},
                            children=synth._common("CxvChannel", "image") + [
-                               synth.Node("DataType", text="0"), synth.Node("TSize", text="1"), synth.Node("ValueSlope", text="1"),
-                               synth.Node("ValueOffset", text="0"), synth._geometry((6, 5, 4))], records=[[a.tobytes()]])
+                               synth.Node("DataType", text="0"), synth.Node("TSize", text="1"), synth.Node("ValueSlope", text=slope),
+                               synth.Node("ValueOffset", text=offset), synth._geometry((6, 5, 4))], records=[[a.tobytes()]])
         with mock.patch.object(synth, "SPACING_NM", (x, y * factor, z)):
             nodes = [image, synth._roi("pores", mask), synth._multiroi("labels", mask.astype(np.uint8), {1: "p"}, np.random.default_rng(1))[0]]
         synth.write_nodes(path, nodes)
@@ -198,10 +200,24 @@ class UnequalSizes(Case):
         table = pd.read_csv(self.work / "session_read" / "reader_validation_t.csv")
         self.assertFalse(table["check"].str.contains("one voxel size").any())     # of the last run, factor 1
 
+    def test_an_intensity_scale_is_named(self):
+        """Known issue 376: the values in the TIFF are the stored ones, whatever slope and offset the session gives."""
+        for slope, offset, said in (("0.078", "153.1", True), ("1", "-1024", True), ("1.000000000000000e+00", "0.0", False)):
+            with self.subTest(slope=slope, offset=offset):
+                code, text = self.steps("session-read", session=self.session(1.0, slope, offset), session_read={"label_controls": 0, "export_titles": ["image"]})
+                self.assertEqual(code, 0, text)
+                self.assertEqual(f"slope {float(slope):.6g}, offset {float(offset):.6g}): it is not applied" in text, said, text)
+                table = pd.read_csv(self.work / "session_read" / "reader_validation_t.csv")
+                self.assertEqual(bool(table["note"].astype(str).str.contains("intensity scale").any()), said)
+
     def test_the_sizes_and_their_titles(self):
         note, = caifz.unequal_size_notes([("a", (5, 4, 3), (10, 10, 20)), ("b", (5, 4, 3), (10, 12.2, 20)), ("c", (5, 4, 3), (10.0001, 10, 20)),
                                           ("d", (5, 4, 2), (1, 1, 1))])
         self.assertIn("10 x 10 x 20: 'a', 'c'; 10 x 12.2 x 20: 'b'.", note)
+
+    def test_the_thickness_of_a_single_image_is_not_compared(self):
+        self.assertEqual(caifz.unequal_size_notes([("a", (80, 80, 1), (14, 14, 4)), ("b", (80, 80, 1), (14, 14, 838))]), [])
+        self.assertEqual(len(caifz.unequal_size_notes([("a", (80, 80, 1), (14, 14, 4)), ("b", (80, 80, 1), (14, 17, 4))])), 1)
 
     def test_scans_that_lie_in_other_directions_are_not_compared(self):
         """Time points of a public session: one number of voxels, other sizes and other directions."""

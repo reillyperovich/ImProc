@@ -25,6 +25,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc `mrc`, `truez`: 8-bit volumes whose header gives a minimum below 0 are read as signed (known issue 371; UPGRADING, entry 251).
 - vEmProc: label images with label numbers above 32767 are read, and `morpho` measures sessions without a label image (known issues 373 and 374; UPGRADING, entry 253).
 - vEmProc: the tables of `export-compare`, `session-read`, `traced`, `truez` and `morpho` list what was not compared (known issue 375; UPGRADING, entry 254).
+- vEmProc `session-read`: an image with an intensity scale (slope and offset) of its own is named; the exported values are the stored ones, as before (known issue 376; UPGRADING, entry 255).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).
 - SEmProc `catalog`, `report`: micrographs taken with the tilt correction of the microscope are named, because one pixel size does not hold for X and Y then (known issue 372; UPGRADING, entry 252).
 

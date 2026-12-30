@@ -14,7 +14,8 @@ every hard check listed below. The details of that validation belong to the data
 **Compared with Dragonfly.** On one real session (container format 1619, Dragonfly 2027.1) every stored object
 exported with `macros/emproc/dragonfly_export_session.py` was voxel-identical to this reader's decoding (step
 `export-compare`, 119 of 119 objects), so the orientation conventions (direction of z, flips) agree for that version.
-Other Dragonfly versions, and objects whose intensity slope and offset differ from 1 and 0, have not been compared.
+Exports of other Dragonfly versions, and of images whose intensity slope and offset differ from 1 and 0, have not been compared; public sessions
+of other versions agree with other sources (sections 5 to 8).
 
 ## 1. File layout
 
@@ -193,6 +194,8 @@ Records in order: `UserInfo`; `TreeData` x 7; `Labels`; `BeginInt`; `EndInt`; `L
   corner of the first voxel (45 to 54 % do when the labels are moved by two voxels along one axis, 0 to 12 % when they are mirrored). This
   confirms the voxel size, the origin, the half voxel, and the order and direction of the three axes. Two of the surfaces, written as STL files, pass
   the step `mesh` with volumes within 0.06 % of those of the voxels.
+- An image against the raw file it was loaded from (doi 10.5281/zenodo.8262662, Dragonfly 2022.1, `ORSD`): 4,800,000 of 4,800,000 voxels at sixteen random places
+  are equal, and the voxel size, 21.5327 µm, is that of the scanner's own reconstruction file (21.53266 µm).
 - A table that a study published with its session (doi 10.5281/zenodo.13490759) agrees with the step `morpho`: all 7,162 pores that it lists have
   the same label, the same voxel count and, to the digits given, the same volume; so do its three total volumes, which are of regions. A region with runs beyond 2^31 (doi 10.5281/zenodo.13382997) has 809,537,753 voxels here, which
   is 21.86 mm3, the volume that this study gives.

@@ -244,11 +244,13 @@ module (`emproc/vem/steps/<step>.py`).
 
 ## 5. Limits
 
-- The session reader handles image channels of 8 or 16 bits (unsigned) and of 32-bit floats, axis-aligned objects and single time points, in the
-  containers `CAIFZ`, `ORSZ` and `ORSD`.
+- The session reader handles image channels of 8 or 16 bits (unsigned) and of 32-bit floats, and single time points, in the
+  containers `CAIFZ`, `ORSZ` and `ORSD`. An intensity scale (slope and offset) that the session gives an image is named in a `WARNING` and not applied.
 - Agreement with Dragonfly has been tested on real sessions with one Dragonfly version (2027.1.0.2243, see
   `HANDOVER.md`): every stored object of one session was voxel-identical to Dragonfly's own export, and the voxel
-  counts of 57 of 57 labels and regions equalled the counts Dragonfly reports. Other versions are untested.
+  counts of 57 of 57 labels and regions equalled the counts Dragonfly reports. No export of another version was compared.
+  Public sessions of 2022.1 to 2024.1 agree with other sources: published volumes, surfaces made by Dragonfly, and the files that their images
+  were loaded from ([`SESSION_FORMAT.md`](SESSION_FORMAT.md)).
 - Marching-cubes surface areas (Lewiner case table) are biased upwards on smooth surfaces and need not equal
   Dragonfly's: on eight labels of one real session they were 0.03 % below to 2.2 % above Dragonfly's printed values
   (the classic case table reproduces the two largest of these differences), and one label was 18 % above because

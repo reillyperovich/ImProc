@@ -573,7 +573,8 @@ def unequal_size_notes(grids) -> list[str]:
         directions = tuple(round(float(v), 3) + 0.0 for axis in (axes[0] if axes else ()) for v in axis)
         sizes = of_grid.setdefault((tuple(int(v) for v in n), directions), [])
         for size, titles in sizes:
-            if np.allclose(size, spacing, rtol=SAME_SIZE, atol=0):
+            flat = 2 if n[2] == 1 else 3                             # the thickness that a single image was given is no scale of it
+            if np.allclose(size[:flat], spacing[:flat], rtol=SAME_SIZE, atol=0):
                 titles.append(title)
                 break
         else:
@@ -588,6 +589,20 @@ def unequal_sizes(objects: list[dict]) -> list[str]:
     """unequal_size_notes() of the images, regions and label images of a session, without the undo buffers."""
     return unequal_size_notes((o["title"], o["geom"]["n"], o["geom"]["spacing_nm"], o["geom"]["axes"]) for o in objects
                               if o["cls"] in (CLASS_CHANNEL, CLASS_ROI, CLASS_MULTIROI) and not geometry_error(o) and o["geom"] and not is_undo_buffer(o))
+
+
+def intensity_scales(objects: list[dict]) -> list[str]:
+    """One sentence per image whose <ValueSlope> is not 1 or whose <ValueOffset> is not 0 (known issue 376): the reader gives the stored
+    values, and the file does not say in which unit the scaled ones are. In the only public images with such a scale that were
+    compared with their source (doi 10.5281/zenodo.16927937) the stored values are those of the source."""
+    notes = []
+    for o in objects:
+        if o["cls"] == CLASS_CHANNEL and not is_undo_buffer(o):
+            slope, offset = ((o["obj"].findtext(tag) or "").strip() or nothing for tag, nothing in (("ValueSlope", "1"), ("ValueOffset", "0")))
+            if (float(slope), float(offset)) != (1.0, 0.0):
+                notes.append(f"image {o['title']!r} has an intensity scale in the session (slope {float(slope):.6g}, offset {float(offset):.6g}): it is not "
+                             "applied, the values that are read and exported are the stored ones")
+    return notes
 
 
 def beyond_32_bits(geom: dict) -> bool:
@@ -856,6 +871,17 @@ def stored_label_volumes(path: str | os.PathLike, records: list[dict], entry: di
         if numbers is None or len(numbers) <= k or numbers[k] != nothing:
             return None
     return doubles(f"ScalarValues_{k}")
+
+
+def voxels_per_label(labels: np.ndarray, lengths: np.ndarray, stored: np.ndarray) -> np.ndarray:
+    """The number of voxels of each label from the labels and lengths of its runs, for compare_label_volumes. Position = label number up to the
+    last one that `stored` has; larger numbers follow without gaps, so that one very large number needs no memory of its size."""
+    labels, n = np.asarray(labels, dtype=np.int64), len(stored)
+    beyond = labels >= n
+    if beyond.any():
+        labels = labels.copy()
+        labels[beyond] = n + np.unique(labels[beyond], return_inverse=True)[1]
+    return np.bincount(labels, weights=lengths, minlength=1)
 
 
 def compare_label_volumes(stored: np.ndarray, voxels: np.ndarray, spacing_nm) -> tuple[str, int, int, float]:
