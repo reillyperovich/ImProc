@@ -35,8 +35,8 @@ import os
 
 from emproc.sem import ometiff
 from improc import provenance as _prov   # provenance record in the OME-XML (docs/PROVENANCE.md)
-from emproc.sem.steps._common import Errors, changed_sources, need_table, read_frame, rel_to, set_aside_earlier
-from emproc.sem.tables import file_sha256, num, pixel_sha256, write_csv
+from emproc.sem.steps._common import Errors, changed_sources, need_table, read_frame, rel_to, set_aside_earlier, write_tables
+from emproc.sem.tables import file_sha256, num, pixel_sha256
 
 COLUMNS = ["id", "source_file", "out_file", "rows", "cols", "dtype", "pixel_sha256_source",
            "pixel_sha256_readback", "pixel_match", "physical_size_x_um", "readback_physical_size_x_um",
@@ -144,8 +144,7 @@ def run(cfg) -> int:
         rows.append(row)
     set_aside_earlier(errors, tif_dir, "*.ome.tif", {f"{r['id']}.ome.tif" for r in rows if r["status"] == "ok"},
                        "OME-TIFFs", "conversion.csv")
-    write_csv(out_dir / "conversion.csv", sorted(rows, key=lambda d: d["id"]), COLUMNS)
-    errors.write(out_dir / "errors.csv")
+    write_tables(errors, out_dir, [("conversion.csv", sorted(rows, key=lambda d: d["id"]), COLUMNS)])
     good = [r for r in rows if r["status"] == "ok"]
     twice = sum(bool(r["pixel_sha256_readback_2"]) for r in good)
     print(f"convert: {len(good)} of {len(rows)} converted and verified (read back with tifffile"

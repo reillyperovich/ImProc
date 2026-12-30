@@ -30,7 +30,6 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import json
-import math
 import platform
 import sys
 from pathlib import Path
@@ -50,7 +49,6 @@ ACQ_COLUMNS = ["id", "vendor", "source_index", "folder", "file", "instrument", "
                "calibration_check", "calibration_decision", "databar_present", "twin_of", "duplicate_of", "catalog_status",
                "conversion_status"]
 
-TILT_SHORTENING = 0.005             # as much as catalog.calibration_tolerance: 5.7 degrees and more
 
 
 def _g(v: float) -> str:
@@ -145,18 +143,6 @@ def tolerance_text(rows: list[dict]) -> str:
     return " / ".join(f"{format(v * 100, '.6g')} %" for v in vals) if vals else "0.5 %"
 
 
-def tilt_text(rows: list[dict]) -> str:
-    """A sentence on the micrographs whose stage was so far tilted that lengths up the slope come out more than 0.5 % too short, or ''."""
-    tilts = [abs(float(r["stage_tilt_deg"])) for r in rows if r.get("stage_tilt_deg")]
-    tilts = [t for t in tilts if 1 - math.cos(math.radians(t)) > TILT_SHORTENING]
-    if not tilts:
-        return ""
-    low, high = _g(min(tilts)), _g(max(tilts))
-    return (f" The stage was tilted by {low if low == high else f'{low} to {high}'} degrees for {len(tilts)} micrograph{'s' if len(tilts) != 1 else ''}: "
-            "on a surface parallel to the stage, lengths up the slope appear shorter by the cosine of this angle, unless the tilt correction of the "
-            "microscope was on.")
-
-
 def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     """Generated methods text for the micrographs of one folder (see module header). done: ids with status ok of the steps
     convert, render and analyse (empty for a step that was not run); the text states only what was done."""
@@ -177,6 +163,8 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     n_unc = sum(1 for r in rows if r.get("pixel_size_x_nm") and r.get("calibration_check") == "not_checked")
     n_ion = sum(1 for r in rows if split_basis(r)[1])           # also one whose size was refused
     decel = [r for r in rows if r["landing_energy_kv"]]
+    tilts = [{"tilt": abs(num(r.get("stage_tilt_deg")) or 0.0)} for r in rows if r.get("pixel_size_x_nm")]      # the direction does not matter
+    tilted = [t for t in tilts if t["tilt"] >= 1.0]
     gas = [r for r in rows if in_gas(r)]
     n_converted = sum(r["id"] in done["convert"] for r in rows)
     without_bar = " and ".join(what for step, what in (("render", "the rendered valid region"),
@@ -218,7 +206,9 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
             "which was used all the same." if n_unc else "")
          + (f" {n_ion} micrograph{'s were' if n_ion != 1 else ' was'} recorded with the ion beam according to the header, and it is not "
             "known whether the pixel size of the header holds for such an image." if n_ion else "")
-         + tilt_text(rows),
+         + (f" The stage was tilted by {num_range(tilted, 'tilt', 'degrees')} for {len(tilted)} micrograph{'s' if len(tilted) != 1 else ''}; one pixel size "
+            "is used for X and Y, so that lengths along a surface that was tilted with the stage are up to 1/cos(tilt) times as long as they measure in the image, unless "
+            "the microscope corrected the tilt." if tilted else ""),
          (f"A burned-in information bar was detected in {n_bar} micrograph{'s' if n_bar != 1 else ''}"
           + (f"; its rows were excluded from {without_bar} but kept in the converted files" if without_bar else "") + ". "
           if n_bar else "")
@@ -285,8 +275,9 @@ def run(cfg) -> int:
     conv_by = {c["id"]: c for c in conv or []}
     stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"))
     cut = [s for s in ("convert", "render", "analyse") if unfinished(cfg.work_dir / s, s)]     # since 1.5; without catalog there is no report
+    said = {s for s, why in getattr(cfg, "failed_steps", []) if why}              # of this run: named below with the error
     tables["report"] = stale + [{"severity": "warning", "id": "", "file": s, "message": f"the last run of the step {s} did not finish: its tables and "
-                          "files can be missing, cut short or of an earlier run. Run it again"} for s in cut]
+                          "files can be missing, cut short or of an earlier run. Run it again"} for s in cut if s not in said]
     out_dir = cfg.out_dir("report")
 
     acq = []
@@ -341,6 +332,9 @@ def run(cfg) -> int:
                      f"{c.get('physical_match', '')} | {c.get('calibration', '')} | {c['status']} |")
     L += ["", "## Errors and warnings", ""]
     any_err = False
+    for step, why in getattr(cfg, "failed_steps", []):                 # of this run, before `report`: a step that ended early left no line in errors.csv
+        any_err = True
+        L.append(f"- {step} [error]: the step ended with FAILED in this run" + (f" and did not finish: {why}. Its tables can be missing, cut short or those of an earlier run" if why else ""))
     for step, rows in tables.items():
         for r in rows or []:
             any_err = True
@@ -353,6 +347,12 @@ def run(cfg) -> int:
     for m in micro:
         if m["status"] == "ok":
             groups.setdefault((int(m["source_index"]), m["folder"]), []).append(m)
+    copies = {}                                        # {folder that holds nothing but copies: their number}: it gets a paragraph, too
+    for f in files:
+        if f["role"] == "duplicate":
+            folder = (int(f["source_index"]), Path(f["relpath"]).parent.as_posix())
+            copies[folder] = copies.get(folder, 0) + 1
+    described = {(int(m["source_index"]), m["folder"]) for m in micro}
     M = ["# Methods paragraphs (generated by SEmProc; edit a copy, not this file)", "",
          "One paragraph per source folder, generated from the vendor metadata of the micrographs in it. "
          "Ranges are minimum to maximum; 'not recorded' means that the metadata hold no value, or none that SEmProc "
@@ -361,6 +361,11 @@ def run(cfg) -> int:
             for step, rows in (("convert", conv), ("render", disp), ("analyse", qual))}
     for (si, folder), rows in sorted(groups.items()):
         M += [f"## Source {si}, folder `{folder}`", "", methods_paragraph(rows, done), ""]
+    for (si, folder), n in sorted(copies.items()):
+        if (si, folder) not in described:
+            M += [f"## Source {si}, folder `{folder}`", "", (f"The {n} micrograph files here are byte-identical copies of files in other folders" if n != 1 else
+                                                             "The micrograph file here is a byte-identical copy of a file in another folder")
+                  + " (role duplicate in catalog/files.csv): nothing was converted a second time.", ""]
     (out_dir / "METHODS_sem.md").write_bytes(("\n".join(M) + "\n").encode("utf-8"))
 
     import numpy

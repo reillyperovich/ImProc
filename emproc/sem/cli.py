@@ -115,10 +115,11 @@ def main(argv: list[str] | None = None) -> int:
     prov_roots = [cfg.work_dir]
     prov_before = _prov.snapshot_roots(prov_roots)
     results: list[tuple[str, str]] = []
+    cfg.failed_steps = []                          # (step, error with which it ended, or ""), for summary.md
     for name in steps:
         print(f"\n=== step {name} ===")
         t0 = time.time()
-        old_tables = False
+        old_tables, ended_with = False, ""
         try:
             if name != "catalog":                  # catalog writes its own mark, after its inputs are checked
                 begin(cfg.work_dir / name, name)   # stays when the step is stopped by an error (since 1.5)
@@ -127,18 +128,21 @@ def main(argv: list[str] | None = None) -> int:
                 finish(cfg.work_dir / name, name)
         except StepInputError as err:              # a table is missing or of an earlier version: one sentence
             print(f"error: {err}", file=sys.stderr)
-            code = 1
-        except Exception:                          # report, then go on with the remaining steps, but not without a catalogue
+            code, ended_with = 1, str(err)
+        except Exception as err:                   # report, then go on with the remaining steps, but not without a catalogue
             traceback.print_exc()
-            code = 1
+            code, ended_with = 1, f"{type(err).__name__}: {err}"
             old_tables = name == "catalog"
         status = "ok" if code == 0 else "FAILED"
         print(f"--- step {name}: {status}; elapsed {time.time() - t0:.1f} s")
         results.append((name, status))
+        if code:
+            cfg.failed_steps.append((name, ended_with))
         if old_tables:                             # a new picture with the scale bar of the earlier run (up to 1.4.0)
             print("catalog did not finish (reason above): its tables in catalog/ can be missing, cut short or those of an earlier run. No later "
                   "step runs without them, because it could take the pixel sizes of an earlier run. If a table is open in another program, for "
-                  "example Excel, close it there; then run the same steps again, with catalog.")
+                  "example Excel, close it there; then run the same steps again, with catalog. A later step that is run alone "
+                  "stops until then.")
             results += [(s, "NOT RUN") for s in steps if s != name]
             break
     print("\nsummary: " + ", ".join(f"{n} {r}" for n, r in results))

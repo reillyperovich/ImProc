@@ -13,7 +13,7 @@ Purpose
     each compressed chunk is read once whatever order the planes are listed in; that chunks the file never
     stored are counted (HDF5 gives them as zeros without an error, so two readers agree there); and that a file
     the two readers cut differently, a missing h5py, a missing compression filter and a file
-    h5py cannot open are recorded as "not compared" (never as passed). Since after 1.4.1 also: a smaller resolution level
+    h5py cannot open are recorded as "not compared" (never as passed). Since after 1.4.2 also: a smaller resolution level
     that Bio-Formats gives as a series of its own is compared; planes of zeros that no second reader confirmed fail; and with
     the pinned Bio-Formats, whose cache gives such planes, a file in blocks one plane deep is converted right, because ImProc
     switches the cache off (lmproc.bf.imaris_cache_off; needs Java).

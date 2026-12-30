@@ -68,7 +68,7 @@ FUNCTIONS (inputs, outputs, parameters)
         "reason", ...}; any other format, an image or series that the second decoder does not give as the same
         planes, or enabled=False is "not compared" (passed None). `convert` fails on "MISMATCH";
         lmproc.tools.crosscheck_lif runs the same comparison for a .lif. The formats of Zeiss (.czi, .lsm) and of
-        Olympus (.oib, .oif, .oir) have their second decode in lmproc/second_decode.py (since after 1.4.1).
+        Olympus (.oib, .oif, .oir) have their second decode in lmproc/second_decode.py (since after 1.4.2).
     check_pixel_size(info, vendor, ext=None, tolerance=None) -> record
         The check of the pixel size against the vendor metadata (since after 1.1.0): per axis, the Bio-Formats
         value against the vendor value that the catalogue read without Bio-Formats' pixel-size code
@@ -732,7 +732,7 @@ def verify_with_bioformats(path: str, info: dict, plane_hashes: list, band_rows:
 # each frame's offset); it is by the author of tifffile and carries adapted copies of some tifffile helpers. nd2 is
 # pure Python as well (its own parse of the chunk map; raw or inflated bytes of each frame). A misreading of the
 # format that both decoders make is not found. What the readers share: the module docstring, READERS.
-# Zeiss .czi and .lsm and Olympus .oib, .oif and .oir (after 1.4.1) have their readers in lmproc/second_decode.py.
+# Zeiss .czi and .lsm and Olympus .oib, .oif and .oir (after 1.4.2) have their readers in lmproc/second_decode.py.
 SECOND_DECODERS = {".lif": "liffile", ".nd2": "nd2", ".ims": "h5py",   # file extension -> library; others: "not compared"
                    **{ext: reader.library for ext, reader in READERS.items()}}
 
@@ -799,7 +799,7 @@ def lif_image_for_series(images: list, info: dict, uid: str | None = None, occur
     key = nm.name_key(info.get("name"))
     n = sum(1 for p in paths if nm.name_key(p) == key)
     return None, "none", (f"no liffile image with UniqueID {uid!r}, and {n} image(s) with the path "
-                          f"{info.get('name')!r} for occurrence {occurrence}")
+                          f"{info.get('name')!r}: none belongs to occurrence {int(occurrence) + 1} of that name")
 
 
 def lif_axes_as_bioformats(dims) -> dict:
@@ -1391,7 +1391,7 @@ def ims_layout(h5, info: dict) -> tuple:
     `h5`: an open h5py.File (or a stand-in with the same mapping interface). `info`: the Bio-Formats series
     (lmproc.bf.Source.series_info). Bio-Formats gives the image itself, resolution level 0, as series 0; its plane
     (z, c, t) is data set TimePoint t / Channel c at index z, cropped to the image size. A smaller level is a resolution of
-    that series, or, when it has fewer Z planes, a series of its own: since after 1.4.1 it is paired with the one level of
+    that series, or, when it has fewer Z planes, a series of its own: since after 1.4.2 it is paired with the one level of
     the file (1, 2, ...) that states its size in X, Y and Z ("level" in `layout`).
     Paired only when: every channel group of the level states the same ImageSizeX/Y/Z, which equal those of
     Bio-Formats (and, for the image itself, DataSetInfo/Image where it states them); every data set is three-dimensional,
@@ -1716,7 +1716,7 @@ TESTED_BIOFORMATS = BIOFORMATS["version"]          # the release that ImProc ins
 
 def ims_not_confirmed(rec: dict, info: dict, bf_hashes: list, imaris_cache: str | None, enabled: bool,
                       bioformats: str | None = TESTED_BIOFORMATS) -> dict:
-    """The rules for an .ims whose planes the second decoder did not compare (`rec`, passed None; since after 1.4.1, the last
+    """The rules for an .ims whose planes the second decoder did not compare (`rec`, passed None; since after 1.4.2, the last
     one since after 1.3.1). In every release from 8.1.0 to 9.0.0 Bio-Formats can give zeros for a part of an .ims, without an error: whole planes
     (KNOWN_ISSUES 90; ImProc switches off the cache that does it, lmproc.bf.imaris_cache_off), and parts of planes for
     some files that are compressed with LZ4 (KNOWN_ISSUES 91). The series fails (passed False, with the reason):
@@ -1825,7 +1825,7 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
     """The second decode of `convert` for one series: second_decode_lif() for a .lif source, second_decode_nd2()
     for a .nd2 source (since 1.2.0), second_decode_ims() for an .ims source (since after 1.3.1; "warning" says when the
     file does not hold every block of the image, because both readers then agree on zeros), and
-    second_decode.second_decode() for .czi, .lsm, .oib, .oif and .oir (since after 1.4.1; source_facts:
+    second_decode.second_decode() for .czi, .lsm, .oib, .oif and .oir (since after 1.4.2; source_facts:
     bf.Source.second_decode_facts); for any other format, or when switched off by the configuration
     (second_decoder.enabled: false), a record with status "not compared" and the reason. Never "passed" without a
     comparison (passed None). An .ims that was not compared can fail (ims_not_confirmed; `imaris_cache`:

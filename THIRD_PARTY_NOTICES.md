@@ -103,10 +103,10 @@ Both are pinned in `environment-lmproc.yml` and installed by conda from conda-fo
 | liffile | 2026.2.16 / - | second decoder of Leica `.lif` sources (no code in common with Bio-Formats) | BSD-3-Clause | P |
 | nd2 | 0.12.1 / - | second decoder of Nikon `.nd2` sources (no code in common with Bio-Formats; since 1.2.0) | BSD-3-Clause (P: `BSD 3-Clause License`, licence file in dist-info) | P (Linux) |
 | h5py | 3.16.0 / - | second decoder of Imaris `.ims` sources (no HDF5 code in common with Bio-Formats; since 1.4.0) | BSD-3-Clause; the wheel holds the HDF5 library (2.0.0) and libaec, and the licences of HDF5 and of the code that h5py took over in `licenses/` of its dist-info | P (Linux) |
-| czifile | 2026.12.12 / - | second decoder of Zeiss `.czi` sources (no code in common with Bio-Formats; JPEG and JPEG XR are decoded with the same libraries by both; after 1.4.1) | BSD-3-Clause | P (Linux) |
-| oiffile | 2026.10.15 / - | second decoder of Olympus `.oib` and `.oif` sources (no code in common with Bio-Formats; after 1.4.1) | BSD-3-Clause | P (Linux) |
+| czifile | 2026.12.12 / - | second decoder of Zeiss `.czi` sources (no code in common with Bio-Formats; JPEG and JPEG XR are decoded with the same libraries by both; after 1.4.2) | BSD-3-Clause | P (Linux) |
+| oiffile | 2026.10.15 / - | second decoder of Olympus `.oib` and `.oif` sources (no code in common with Bio-Formats; after 1.4.2) | BSD-3-Clause | P (Linux) |
 | hdf5plugin | 7.1.0 / - | compression filters that HDF5 itself lacks, for Imaris `.ims` sources that are compressed with LZ4 | MIT for its own code; each filter library that it bundles keeps its own licence (`doc/information.rst` of its source) | P (Linux) |
-| oirfile | 2026.12.16 / - | reader of Olympus/Evident `.oir` files, used by a test only, which compares ImProc's own reader with it (no code in common with Bio-Formats; after 1.4.1) | BSD-3-Clause | P (Linux) |
+| oirfile | 2026.12.16 / - | reader of Olympus/Evident `.oir` files, used by a test only, which compares ImProc's own reader with it (no code in common with Bio-Formats; after 1.4.2) | BSD-3-Clause | P (Linux) |
 | zarr | 3.1.6 / - | tiled read-back of OME-TIFF in `convert` | MIT | P |
 | phasorpy | 0.7 / - | FLIM phasor analysis | MIT | P |
 | pypdf | 7.1.0 / - | combined PDF per micrograph | BSD-3-Clause (P metadata; LICENSE text is a three-clause BSD with "The name of the author may not be used") | P |

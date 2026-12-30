@@ -123,6 +123,6 @@ it is on PyPI.
   core like `pip install improc-microscopy`; the extras and Java are installed alongside it, and
   `python -m lmproc.tools.get_bioformats` fetches Bio-Formats, as INSTALL.md shows. The pinned environment files remain the
   route for full functionality.
-* **A new lowest version of Python.** `requires-python` in `pyproject.toml` is 3.12 after 1.4.1: the recipe must say so too.
+* **A new lowest version of Python.** `requires-python` in `pyproject.toml` is 3.12 after 1.4.2: the recipe must say so too.
 
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060

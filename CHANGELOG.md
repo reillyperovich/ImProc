@@ -16,10 +16,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc `convert`: a Hitachi text file or a Zeiss header that was changed after `catalog` is found, and the text file is part of the `conversion_id` (known issue 314; UPGRADING, entry 196).
 - SEmProc: the pixel size of a SmartSEM header that writes it with too few digits, or without names, is read from the fourth unnamed value (known issues 315 and 316); the scale bar of upright pictures is not thicker than long, and wide, low pictures get a larger label (known issue 317; UPGRADING, entry 197).
 - SEmProc `catalog`: the information bar of a float picture with grey values between 0 and 1 is found (known issue 253).
-- SEmProc: a warning for a TIFF whose name has no TIFF ending (known issue 318); the methods text names a tilted stage (known issue 319).
+- SEmProc: a warning for a TIFF whose name has no TIFF ending (known issue 318).
 - vEmProc `mrc`: `.rec`, `.st`, `.ali` and `.preali` files of IMOD are read, and the second pixel size of FEI1 and FEI2 extended headers is compared (known issues 320 and 321); `session-read`: a layout control that only chance decides is no failure (known issue 322; UPGRADING, entry 198).
 - vEmProc: Dragonfly images of 16 bits and of 32-bit floats are read (known issue 323), and label images with voxels from 2^31 on (known issue 324; UPGRADING, entry 199).
-- SEmProc `report`: `summary.md` names a step that did not finish (known issue 325). The Dragonfly export macro gives a TIFF its name when it is whole (known issue 326; UPGRADING, entry 200).
+- SEmProc `report`: `summary.md` names a step that did not finish in an earlier run (known issue 325). The Dragonfly export macro gives a TIFF its name when it is whole (known issue 326; UPGRADING, entry 200).
 
 ### Added
 - vEmProc reads the older Dragonfly containers `ORSZ` and `ORSD` (known issue 327; UPGRADING, entry 201).
@@ -29,12 +29,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
-Not released, and not a part of 1.4.1. What a user of 1.4.1 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), entries 58
+Not released, and not a part of 1.4.2. What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), entries 58
 to 64.
 
 ### Added
-- Zenodo DOI of version 1.4.1, [10.5281/zenodo.25694278](https://doi.org/10.5281/zenodo.25694278), listed under `identifiers` in
-  `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
 - **Second decoders in `convert` for Zeiss `.czi` (czifile) and `.lsm` (tifffile) and Olympus `.oib`, `.oif` (oiffile) and `.oir`
   (ImProc's own code)** (UPGRADING, entry 63; new module `lmproc/second_decode.py`). Every plane is decoded again and must have the SHA-256
   that Bio-Formats gave. The planes are paired by their place in the file, put together from its blocks, strips and tiles, and
@@ -106,13 +104,40 @@ to 64.
   longer has the upper limit of 1.4.0. The results are the same as with 0.7, which the environment file keeps.
 - **LmProc: Bio-Formats 8.1.0 to 9.0.0 returns zeros for an `.ims` image of more than one Z plane that is stored in blocks of
   one plane** (known issue 90). ImProc switches the cause off, a cache of its Imaris reader, before it reads a plane.
-- **LmProc `catalog`: a long Olympus `.oir` could be taken for the copy of an incomplete one.** Only the `.oir` itself was compared, not
-  the files in which the recording goes on (`<name>_00001`, ...). Of two recordings with the same first file, of which one lacked a further file or
-  had another one, a single one was converted. The further files now count as a part of the recording, as those of a `.vsi` or an
-  `.oif` do. One that is changed between `catalog` and `convert` is noticed, too.
+- LmProc: an archive of 1.4.0 or earlier in which an image of a `.lif` has the channel names of another image of the same name (known issue 166) is
+  put right also with liffile 2026.10.3 and later, which an installation with pip gets. This liffile finds every image of a repeated name, and 1.4.1
+  then took the wrong names for right ones. New column `lif_images_of_name` in `catalog_series.csv`, for these images only.
 - LmProc `convert`: an image with planes whose data are damaged in the source file, as the second decoder of the format reads them, stays
   converted, but is not counted as one that was only not compared. The record, `run.log` and the end of the run say which planes to look at:
   Bio-Formats gives pixels for them without an error.
+
+## 1.4.2 - unreleased
+
+No pixel size, scale bar, measured value or file name differs from 1.4.1. Images are made again only in an archive of 1.2.0 or earlier (known issue 267), and one can be added for a long `.oir` (known issue 265).
+
+### Added
+- Zenodo DOI of version 1.4.1, [10.5281/zenodo.25694278](https://doi.org/10.5281/zenodo.25694278), listed under `identifiers` in
+  `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
+- `tools/compare_intensity_metrics.py`: compares the numbers of `lmproc.qc intensity-metrics` with those of an earlier version on random images.
+- LmProc `catalog`: a `WARNING` for two files with the same pixels and different pixel sizes, of which one is converted (known issue 269; UPGRADING, entry 168).
+- LmProc: a `WARNING` in `run.log` for a source file that is there and cannot be read, for a conversion record or a run manifest that cannot be read, and for PNGs of an earlier run that cannot be read (known issues 260 and 262; UPGRADING, entry 161).
+- vEmProc `session-index`: a `WARNING` when the box of an object is no whole number of voxels (known issue 268; UPGRADING, entry 166).
+- SEmProc: `summary.md` lists the steps that ended with `FAILED`; `METHODS_sem.md` names folders of copies and a tilted stage, and the methods text of LmProc the number of images whose source file was not checked for completeness (known issues 264 and 266; UPGRADING, entries 164 and 165).
+
+### Changed
+- `lmproc.qc intensity-metrics` reads one plane at a time and finds the exact median by counting: 0.23 to 0.30 GB for an image that took 3.1 to 6.4 GB, with the same numbers (known issue 259; UPGRADING, entry 160). It names an image that can need more
+  than 1 GB before it reads it.
+- LmProc: wrong or missing words in messages, and exit code 2 in place of a traceback for `python -m lmproc.tools.crosscheck_lif` without Java (known issue 263; UPGRADING, entry 163).
+- The configuration template says that `deconvolved_suffixes` is required, and `[]` where there are none.
+- `publish.yml`: the job that builds and tests a release gets Bio-Formats and Java from `environment-lmproc.yml`, so that the tests that
+  need them run, and the same job runs in the pull request of a release, without an upload.
+
+### Fixed
+- LmProc `catalog`: a long `.oir` could be taken for the copy of an incomplete one, because the files in which it goes on (`<name>_00001`) were not compared (known issue 265; UPGRADING, entry 169).
+- LmProc `convert`: the first run over an archive of 1.2.0 or earlier took images as done that the next run made again, because their times, projections, names or pixels can be wrong (known issue 267; UPGRADING, entry 167).
+- LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written (known issue 261; UPGRADING, entry 162). One that cannot be read at all still stops a run over a finished output folder.
+- SEmProc: `errors.csv` is written before the other tables of a step and names every file that must not be used (known issue 264; UPGRADING, entry 164).
+- KNOWN_ISSUES 256 says what 1.4.0 did with two or more jobs.
 
 ## 1.4.1 - 2026-12-27
 

@@ -34,8 +34,8 @@ import numpy as np
 from emproc.sem import databar, png
 from improc import provenance as _prov   # provenance record in the PNGs (docs/PROVENANCE.md)
 from emproc.sem.steps._common import (Errors, catalogue_row, need_table, read_converted, rel_to, same_size, set_aside_earlier,
-                                       warn_replaced_sources)
-from emproc.sem.tables import num, write_csv
+                                       warn_replaced_sources, write_tables)
+from emproc.sem.tables import num
 
 PERCENTILES = (0.1, 99.9)
 DISPLAY_COLUMNS = ["id", "valid_rows", "cols", "dtype", "mapping", "p_low", "p_high", "display_low", "display_high",
@@ -120,8 +120,7 @@ def run(cfg) -> int:
     done = {r["id"] for r in disp if r["status"] == "ok"}
     set_aside_earlier(errors, png_dir, "*.png", {f"{i}__{k}.png" for i in done for k in ("valid", "frame")},
                        "pictures", "display_ranges.csv")
-    write_csv(out_dir / "display_ranges.csv", sorted(disp, key=lambda d: d["id"]), DISPLAY_COLUMNS)
-    write_csv(out_dir / "scale_bars.csv", sorted(bars, key=lambda d: d["id"]), BAR_COLUMNS)
-    errors.write(out_dir / "errors.csv")
+    write_tables(errors, out_dir, [("display_ranges.csv", sorted(disp, key=lambda d: d["id"]), DISPLAY_COLUMNS),
+                                   ("scale_bars.csv", sorted(bars, key=lambda d: d["id"]), BAR_COLUMNS)])
     print(f"render: {sum(r['status'] == 'ok' for r in disp)} of {len(disp)} rendered")
     return 1 if errors.failed else 0

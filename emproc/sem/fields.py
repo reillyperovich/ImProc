@@ -348,7 +348,7 @@ def second_field_width_um(vendor: str, values_by_key: dict[str, str], px: float 
         return photo, f"{photo_mm:g} {PHOTO_WIDTH} {model}"
     said = (values_by_key.get("Magnification") or "").strip()
     return None, ("no readable FOV in the sidecar, and " + (f"the Magnification {said!r} cannot be read" if said and number is None or mag == 0 and unit
-                                                            else "no Magnification") if photo is None else
+                                                            else "no readable Magnification") if photo is None else
                   f"no readable FOV in the sidecar, and PixelSize x DataSize is {width / photo:.4g} times {photo_mm:g} mm / Magnification"
                   + ("" if model in HITACHI_PHOTO_WIDTH_OF_MODEL else f", a rule not tested for the model {model or '(not named)'}"))
 
@@ -633,7 +633,7 @@ def apply_calibration_policy(values: dict, policy: str) -> str | None:
             f"{values['calibration_rel_diff']:.2%}: treated as uncalibrated (no physical pixel size, no scale bar). "
             + ("The width and the height give different pixel sizes, so field_width cannot be used; pixel_size holds if the image "
                "was only cropped (its data bar cut off, for example)" if both else
-               "The file stores no field width that can be read, and no pixel size is taken from the magnification, so field_width cannot be used; pixel_size "
+               "The file holds no field width that can be read, and no pixel size is taken from the magnification, so field_width cannot be used; pixel_size "
                "holds if the bar in the picture agrees with the header" if from_magnification else
                f"{width:g} nm is no pixel size of an SEM image (1 pm to 1 mm), so the stored field width is wrong and field_width cannot be "
                "used; pixel_size holds if the bar in the picture agrees with the header" if impossible else

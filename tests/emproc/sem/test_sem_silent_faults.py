@@ -30,7 +30,7 @@ except ImportError:  # run as a script from this folder
 
 from improc import provenance  # noqa: E402
 from emproc.sem import fields, hitachi, synthetic as synth  # noqa: E402
-from emproc.sem.steps import catalog as catalog_step  # noqa: E402
+from emproc.sem.steps import _common  # noqa: E402
 from emproc.sem.tables import read_csv  # noqa: E402
 
 # 1280 x 960, x10000: 127 mm / 10000 = 12.7 um = 1280 x 9.921875 nm (relation of a real S-4800 sidecar)
@@ -99,14 +99,14 @@ class UnfinishedCatalogue(Case):
     def test_later_steps_refuse_it_until_catalog_has_finished(self):
         synth.write_zeiss(self.src / "a.tif")
         self.assertEqual(self.steps()[0], 0)
-        real = catalog_step.write_csv
+        real = _common.write_csv
 
         def full(path, rows, columns):                                      # the disk is full at the fifth table
             if Path(path).name == "metadata_long.csv":
                 Path(path).write_bytes(b"id,vendor,order,section,key,label,value,number,unit\n")
                 raise OSError(28, "No space left on device")
             return real(path, rows, columns)
-        with mock.patch.object(catalog_step, "write_csv", full):
+        with mock.patch.object(_common, "write_csv", full):
             self.assertEqual(self.steps("catalog")[0], 1)
         for step in ("convert", "render", "analyse", "report"):
             with self.subTest(step=step):
@@ -119,7 +119,7 @@ class UnfinishedCatalogue(Case):
 
     def test_the_mark_is_in_no_manifest(self):
         synth.write_zeiss(self.src / "a.tif")
-        with mock.patch.object(catalog_step, "write_csv", side_effect=OSError(28, "No space left on device")):
+        with mock.patch.object(_common, "write_csv", side_effect=OSError(28, "No space left on device")):
             self.assertEqual(self.steps("catalog")[0], 1)
         manifest = self.work / "improc_manifest.json"
         self.assertNotIn("unfinished", manifest.read_text(encoding="utf-8") if manifest.is_file() else "")
@@ -131,14 +131,21 @@ class StoppedStep(Case):
         self.assertEqual(self.steps()[0], 0)
         summary = self.work / "report" / "summary.md"
         self.assertIn("## Errors and warnings\n\nnone", summary.read_text(encoding="utf-8"))
-        from emproc.sem.steps import render
-        with mock.patch.object(render, "write_csv", side_effect=OSError(28, "No space left on device")):
+        real = _common.write_csv
+
+        def full(path, rows, columns):
+            if Path(path).name in ("display_ranges.csv", "scale_bars.csv"):
+                raise OSError(28, "No space left on device")
+            return real(path, rows, columns)
+        with mock.patch.object(_common, "write_csv", full):
             self.assertEqual(self.steps("catalog,convert,render,report")[0], 1)
         for steps in (None, "report"):                                      # the same run, and the report alone after it
             if steps:
                 self.steps(steps)
             text = summary.read_text(encoding="utf-8")
-            self.assertIn("the last run of the step render did not finish", text)
+            self.assertIn("the last run of the step render did not finish" if steps else
+                          "- render [error]: the step ended with FAILED in this run and did not finish: OSError", text)
+            self.assertEqual(text.count("cut short or"), 1)                  # said once
             self.assertIn("- render: 1 of 1 rendered (the last run did not finish, so this can be of an earlier one)", text)
             self.assertNotIn("the last run of the step convert", text)
         self.assertEqual(self.steps("render,report")[0], 0)
@@ -175,11 +182,11 @@ class NamedInTheTexts(Case):
 
     def test_the_methods_text_names_a_tilted_stage(self):
         """Known issue 319."""
-        for i, tilt in enumerate(("0.0", "-45.0", "54.0", "5.0")):                   # 5 degrees: 0.4 % shorter, not named
+        for i, tilt in enumerate(("0.0", "-45.0", "54.0", "0.5")):                   # below 1 degree: not named
             synth.write_zeiss(self.src / f"{i}.tif", frame=synth.content(seed=i), tag=synth.czsem_bytes({"AP_STAGE_AT_T": f"{tilt} \u00b0"}))
         self.assertEqual(self.steps()[0], 0)
         text = (self.work / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
-        self.assertIn("The stage was tilted by 45 to 54 degrees for 2 micrographs", text)
+        self.assertIn("The stage was tilted by 45\u201354 degrees for 2 micrographs", text)
 
 
 class ReplacedSource(Case):

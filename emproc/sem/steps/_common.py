@@ -144,6 +144,21 @@ def warn_replaced_sources(cfg, errors, conv: list[dict], micro: dict[str, dict])
               f"converted: {names_text(unread)}")
 
 
+def write_tables(errors, out_dir: Path, tables: list) -> None:
+    """Write errors.csv, then the other tables of a step, (name, rows, columns). errors.csv is the first, because it names what must not be used, and a
+    table that cannot be written (open in another program, full disk) ends the step: up to 1.4.1 errors.csv was the last one and stayed that of the
+    earlier run. When errors.csv itself cannot be written, the others are written all the same before the step ends with that error."""
+    held = None
+    try:
+        errors.write(out_dir / "errors.csv")
+    except OSError as err:
+        held = err
+    for name, rows, columns in tables:
+        write_csv(out_dir / name, rows, columns)
+    if held is not None:
+        raise held
+
+
 def rel_to(path: Path, root: Path) -> str:
     """Path relative to root with '/' separators (used for every output path in tables)."""
     return Path(os.path.relpath(path, root)).as_posix()

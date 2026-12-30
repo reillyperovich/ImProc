@@ -182,7 +182,7 @@ Choose `field_width` or `pixel_size` only after checking one micrograph of the s
 bar or a calibration specimen; the choice applies to every mismatching micrograph of the run, or, with `catalog.on_calibration_mismatch_of` (since 1.5), to single files. `field_width` is
 refused where the stored height contradicts the stored width, and a warning names each micrograph whose frame is not
 the raster of its header: there `pixel_size` is right for a cropped and wrong for a resized picture, `field_width` the
-other way round (both since 1.4.1). `field_width` is also refused where the file stores no field width and only the magnification
+other way round (both since 1.4.1). `field_width` is also refused where the file holds no field width that can be read and only the magnification
 contradicts the pixel size: no size is taken from the magnification. The same holds for a field width that gives pixels outside 1 pm to 1 mm.
 
 **Steps that are run apart** (since 1.4.1). `render` stops for a micrograph whose OME-TIFF holds another pixel size than
@@ -430,11 +430,11 @@ amplitude. These are descriptive, not calibrated, measures.
 
 ## 5. report
 
-`summary.md` (counts per step, conversion log, every error and warning), `acquisition_table.csv`,
+`summary.md` (counts per step, conversion log, every error and warning, since 1.4.2 also each step of the run that ended with `FAILED`), `acquisition_table.csv`,
 `METHODS_sem.md` (one generated paragraph per source folder: instrument, kV, landing energy if
 used, WD, detector, vacuum/pressure, probe current, dwell, averaging, noise-reduction mode,
 magnification, frame size and pixel size as ranges, data bars, conversion; "not recorded" where the
-metadata hold no value, "not used" where the values in the file contradict each other) and `run_info.json` (versions, configuration SHA-256, steps, code commit
+metadata hold no value; since 1.4.2 also a stage tilt of 1 degree or more, and a paragraph for a folder that holds only copies; "not used" where the values in the file contradict each other) and `run_info.json` (versions, configuration SHA-256, steps, code commit
 read from `.git` when available, timestamp; since 1.2.0 also `calibration_tolerance` and
 `on_calibration_mismatch`).
 
@@ -449,7 +449,7 @@ read from `.git` when available, timestamp; since 1.2.0 also `calibration_tolera
 | deterministic | sorted rows, fixed formatting, no timestamps outside run_info.json, improc_manifest.json and, by default, the record embedded in OME-TIFFs and PNGs | yes (two runs with `--identical-bytes`, identical bytes) |
 
 Limits: no calibration-specimen check; the pixel size holds across the beam: on a surface parallel to a tilted stage, lengths up the slope are
-too short by the cosine of the angle, unless the tilt correction of the microscope was on (the methods text names such micrographs, since 1.5); multi-frame SmartSEM TIFFs are only listed; a Hitachi TIFF with more than one
+too short by the cosine of the angle, unless the tilt correction of the microscope was on (the methods text names such micrographs, since 1.4.2); multi-frame SmartSEM TIFFs are only listed; a Hitachi TIFF with more than one
 image is a failed item (since 1.4.1; a page marked as a smaller copy does not count); the grey
 values of a JPEG are those that the file holds, close to but not equal to those of the detector (reader note), and damage inside a JPEG that
 is not cut short cannot be seen; a colour picture is a failed item unless red, green and blue are equal in every pixel (since 1.5); image-quality measures are

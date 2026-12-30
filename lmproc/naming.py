@@ -267,7 +267,7 @@ def how_to_shorten(folders) -> str:
     return ("the longest is " + " and ".join(f"{n} characters, with an {key} of {len(folder)} characters" for key, folder, n in long)
             + ". Shorten " + " and ".join(f"{key} by at least {n - MAX_OUTPUT_PATH} characters" for key, _, n in long)
             + ", or shorten the descriptions of these sessions in sessions.csv (description_confirmed), and run the catalog "
-            "step again")
+            "step again. A short link to the whole folder works, too, as the value of the same key")
 
 
 def lp(path: str) -> str:
