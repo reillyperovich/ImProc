@@ -134,11 +134,18 @@ class WithBioFormats(unittest.TestCase):
         self.assertEqual([round(v["x_um"], 9) if "x_um" in v else sorted(v["no_length"]) for v in sizes], [0.1, ["x", "y"], 0.1])
 
     def test_two_images_of_one_name_are_not_compared_and_the_reason_is_true(self):
-        """liffile gives one of them only, and which one is not known."""
+        """liffile before 2026.10.3 gives one of them only, and which one is not known. A later one gives both: each has its own size."""
+        import liffile
+
         from lmproc.catalog import probe_file
         wide = ((1, 24, "4.6e-006", "m"), (2, 16, "3.0e-006", "m"))
         lif.write_lif(self.path, [image("a", METRES), image("b", METRES), image("a", wide)])
         sizes = [json.loads(r["enrich"])["vendor_pixel_size"] for r in probe_file(row_of(self.path), {})[0]]
+        with liffile.LifFile(self.path) as f:
+            both = len(f.images) == 3
+        if both:
+            self.assertEqual([round(v["x_um"], 9) for v in sizes], [0.1, 0.1, 0.2])
+            return
         self.assertEqual(["x_um" in v for v in sizes], [False, True, False])
         for v in (sizes[0], sizes[2]):
             self.assertIn("2 image(s) or tile(s) of the name 'a', and liffile gives 1", v["not_checked"]["x"])

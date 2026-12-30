@@ -1760,6 +1760,16 @@ def changed_since_listed(paths, *folders) -> list:
     return [p for p, found in last if all(check_entry(p, e)["status"] == "changed" for e in found)]
 
 
+def unreadable_manifest(folder) -> str:
+    """Why a manifest of this output folder, present or superseded, cannot be read (the first one), or "". changed_since_listed
+    passes such a manifest over, so that what only it lists cannot be compared: the caller says so."""
+    try:
+        _listed_as_files(folder, strict=True)
+    except (OSError, ValueError) as err:
+        return str(err)
+    return ""
+
+
 def listed_beginning(path, folder) -> int | None:
     """For a file to which rows are only added: its size in the last manifest in `folder` that lists it, when it is longer now
     and still begins with the very bytes that were listed; else None. What follows them, no manifest lists."""

@@ -37,7 +37,7 @@ from . import complete
 from .czi_names import MOVED, parts_not_read
 from .czi_photos import cut_photo
 from .czi_tiles import PICTURES
-from .source_change import SourceChanged, Unchanged, changed_since_catalog, other_image
+from .source_change import SourceChanged, Unchanged, changed_since_catalog, not_compared_line, other_image
 
 # Called in every worker process before its Java virtual machine starts (a function of a module that the worker
 # can import, or None). The tests use it to replace the reader and the conversion; a run leaves it None.
@@ -306,6 +306,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
 
     rows, refused, photos = [], [], 0             # refused: (row, why there is no output to accept); photos: refused now as cut photos
     unproven = []                                 # (row, why) of the outputs that nothing shows to be wrong: see below
+    not_read = {}                                 # why -> names of outputs taken as done whose source file is there and cannot be read
     before = {id(r): recorded_output_sha256(r) for r in records}     # of the OME-TIFF from which the present pictures were made
     for r in records:
         # --force asks the same questions of the present output: it converts a good one again too, but one that is not
@@ -321,8 +322,6 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         if done:
             state, text = source_state(r, known, digest)
             wrong = pixel_size_wrong(r)
-            if text.startswith(cv.SOURCE_NOT_READ):
-                log(f"WARNING {r['out_folder']}/{r['out_base']}: taken as done, and not compared with its source: {text}"[:500])
             if state == "changed":
                 done, why = False, text
             elif wrong and (state == "same" or not recorded_sources(r)):
@@ -352,6 +351,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         if done:
             emit("second", recorded_second_decode(r))
             cv.note_kept_outputs(r)
+            if state == "not compared" and text.startswith(cv.SOURCE_NOT_READ):
+                not_read.setdefault(text, []).append(f"{r['out_folder']}/{r['out_base']}")
         elif refuse_suspect:
             refused.append((r, why))
         else:
@@ -364,6 +365,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 if not why.startswith(RESUME_NO_HASH):        # its pictures show another projection, whatever the OME-TIFF is
                     before[id(r)] = ""
     emit("skip", len(records) - len(rows) - len(refused) - photos)
+    for why, names in not_read.items():
+        log(not_compared_line(why, names))
     if refused:
         changed = [id(r) for r, why in refused if why.startswith((RESUME_CHANGED, RESUME_PIXEL_SIZE))]
         wrong_size = [id(r) for r, why in refused if why.startswith(RESUME_PIXEL_SIZE)]      # their pictures show it, too

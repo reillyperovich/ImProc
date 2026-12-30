@@ -105,6 +105,19 @@ class SessionIndex(Base):
         self.assertIn("1 object(s) share title and grid with another one", text)
         self.assertNotIn("WARNING", text)
 
+    def test_a_box_that_is_no_whole_number_of_voxels_is_named(self):
+        """nx, ny and nz are rounded: up to 1.4.1 without a word (KNOWN_ISSUES 268)."""
+        s = Path(self.session(rois=[("even", labels() == 1), ("odd", labels() == 2)]))
+        data = s.read_bytes()
+        at = data.index(b"direction0Size=", data.index(b"<title>odd"))         # in the box of the second object
+        value = data[at:].split(b'"')[1]
+        half = f"{float(value) * 48.5 / 48:.{len(value) - 6}e}".encode()         # half a voxel more, in as many characters: 2.42...e-07
+        self.assertEqual(len(half), len(value))
+        s.write_bytes(data[:at] + data[at:].replace(value, half, 1))
+        code, text = self.step("session_index", str(s))
+        self.assertEqual(code, 0)
+        self.assertIn("WARNING: the box of 1 object(s) is no whole number of voxels: nx, ny, nz are rounded: 'odd'", text)
+
 
 class Morpho(Base):
     def morpho(self, session, **section):

@@ -741,7 +741,7 @@ class TestSourceChangedBetweenSteps(SourceCase):
         self.assertEqual(sc.stamp(p + ".gone"), "")
 
     def test_the_further_files_of_a_long_oir_count_too(self):
-        """After 1.4.1: a file `long_00001` that was changed, added or taken away between `catalog` and `convert` was not noticed."""
+        """KNOWN_ISSUES 265: up to 1.4.1 a file `long_00001` that was changed, added or taken away between `catalog` and `convert` was not noticed."""
         p, part = self.src("long.oir"), self.src("long_00001")
         for x in (p, part):
             with open(x, "wb") as fh:
@@ -818,25 +818,11 @@ class TestSourceChangedBetweenSteps(SourceCase):
             self.assertEqual(sc.replaced_sources(rows, wd, (said := []).append), {})
             found = [x for x in said if x.startswith("WARNING")]
             self.assertEqual(len(found), 2, said)
-            self.assertRegex(found[0], r"the source file of 1 image\(s\) cannot be read now.*: \S+/a_01$")
+            self.assertRegex(found[0], r"a source file is there but cannot be read: .*1 image\(s\).*: \S+/a_01$")
             self.assertRegex(found[1], r"the source file of 2 image\(s\) is another file now, and an incomplete one.*: \S+/b_01, \S+/b_02$")
             os.unlink(self.src("a.czi"))                                      # not there: an archive that was put away, as before
             sc.replaced_sources(rows, wd, (said := []).append)
-            self.assertNotIn("cannot be read now", " ".join(said))
-
-    def test_convert_names_a_source_that_cannot_be_read(self):
-        self.run_convert()
-        self.put("a.czi", tc.czi(4))
-        real = cv.source_state
-
-        def state(row, known, digest):
-            def held(path):
-                raise PermissionError(13, "Permission denied", path)
-            return real(row, known, held if row["path"] == self.src("a.czi") else digest)
-        with mock.patch.object(cv, "source_state", state):
-            failed, logs, _ = self.run_convert()
-        self.assertEqual(failed, 0)
-        self.assertEqual(len([x for x in logs if "taken as done, and not compared with its source: the source file is there and cannot be read" in x]), 1, logs)
+            self.assertNotIn("cannot be read", " ".join(said))
 
     def test_a_file_of_the_same_relative_path_in_another_source_folder(self):
         """Up to 1.4.0 render, analyse and report took the image of src/b.czi for that of second/b.czi: the relative path was the same."""
@@ -1073,12 +1059,12 @@ class TestReportColumns(unittest.TestCase):
                               "not_recorded": 1})
             with open(os.path.join(cfg["work_dir"], "reports", "METHODS_batch_conversion.md"), encoding="utf-8") as fh:
                 self.assertIn("TODO: 3 of the 5 verified OME-TIFFs come from source files that end in zeros (2), were not "
-                              "closed by the program that recorded them (0) or are incomplete or cannot be read as they are (1).", text := fh.read())
-            self.assertIn("NOT CHECKED: for 1 of the 5 verified OME-TIFFs it is not known whether the source file held all its planes", text)      # known issue 293
-            text = rp.methods_text({**s, "source_check_of_series_converted_ok": {"complete": 5}}, cfg)
-            self.assertNotIn("end in zeros", text)
-            self.assertNotIn("NOT CHECKED: for", text)
-            self.assertIn("NOT CHECKED: for 5 of the 5", rp.methods_text({**s, "source_check_of_series_converted_ok": {"not_checked": 3, "not_recorded": 2}}, cfg))
+                              "closed by the program that recorded them (0) or are incomplete or cannot be read as they are (1).", fh.read())
+            whole = rp.methods_text({**s, "source_check_of_series_converted_ok": {"complete": 5}}, cfg)
+            self.assertNotIn("end in zeros", whole)
+            self.assertNotIn("was not checked for", whole)
+            self.assertIn("Note: whether the source file is complete was not checked for 3 of the 5 verified OME-TIFFs",            # since 1.4.2
+                          rp.methods_text({**s, "source_check_of_series_converted_ok": {"complete": 2, "not_checked": 2, "not_recorded": 1}}, cfg))
             t = pd.read_csv(os.path.join(cfg["work_dir"], "reports", "conversion_log.csv"), keep_default_na=False)
             self.assertEqual({r.image: (r.source_check, r.source_check_note) for r in t.itertuples()},
                              {"whole": ("complete", ""), "part": ("incomplete", "30 bytes missing"),

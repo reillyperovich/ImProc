@@ -101,7 +101,7 @@ class TestColourCamera(unittest.TestCase):
             with mock.patch("lmproc.analysis.bits_of_the_file", side_effect=error):
                 _, row, text = self.draw(a, "uint16", stated=16)["rgb"]
             self.assertEqual(row["hi"], 1023)
-            self.assertEqual(row["range_source"], "full range of 10 bits (colour camera; the fewest that hold this image: what the file states cannot be read)")
+            self.assertEqual(row["range_source"], "full range of 10 bits (colour camera); original_metadata.json could not be read, so the bits that the file states are not known")
 
     def test_floating_point_and_nan(self):
         a = GRADIENT * 0.8

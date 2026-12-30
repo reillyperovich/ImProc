@@ -129,8 +129,8 @@ def main(argv=None):
         import liffile
         start_jvm("1g")
         other_release = not_the_tested_bioformats(bf_version())
-    except Exception as e:                               # no Java, no Bio-Formats, no liffile: nothing was compared
-        print(f"crosscheck_lif: could not start, nothing was checked: {type(e).__name__}: {e}"[:500], file=sys.stderr)
+    except Exception as e:                               # no Java, no Bio-Formats, no liffile: nothing was checked
+        print(f"crosscheck_lif: {'' if isinstance(e, FileNotFoundError) else type(e).__name__ + ': '}{e}"[:500], file=sys.stderr)
         return 2
     if other_release:
         print(f"crosscheck_lif: WARNING: {other_release}", file=sys.stderr, flush=True)

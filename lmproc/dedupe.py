@@ -32,7 +32,7 @@ Passes (lmproc.catalog.classify_files / build_catalog):
         .lif  -> the .lif + '<stem>.lifext' when present (LAS X extension
                  file; config duplicates.lif_include_lifext, default true)
         .oir  -> the .oir + the files <stem>_00001, _00002 ... in which a long
-                 recording goes on (after 1.4.1; lmproc/complete.py, oir_parts)
+                 recording goes on (since 1.4.2; lmproc/complete.py, oir_parts)
         other single-file formats -> the file itself
     content key = SHA-256 over the sorted list of (path relative to the
     container, size, SHA-256 of the file). Two containers are duplicates
@@ -210,13 +210,21 @@ def file_sha256(path: str, chunk: int = 16 << 20) -> str:
     return h.hexdigest()
 
 
-def hash_rows(csv_path: str, key: tuple) -> dict:
+def hash_rows(csv_path: str, key: tuple, log=None) -> dict:
     """{(path, bytes, time): SHA-256} of a table to which rows are only added (content_hashes.csv, source_hashes.csv); key:
     the column of the time and its type. A row that is not complete is passed over: a full disk or a power cut can leave a
-    part of one."""
+    part of one. log: a table that cannot be read (closed to this user, locked) is named and counts as empty, because it only
+    saves reading the files again; without log it is an OSError."""
     out, (column, kind) = {}, key
     if not os.path.exists(csv_path):
         return out
+    if log is not None:
+        try:
+            return hash_rows(csv_path, key)
+        except OSError as e:
+            log(f"WARNING: {csv_path} cannot be read ({type(e).__name__}: {e.strerror or e}). If it is open in another program, close it there. "
+                "This run reads the source files again to compare them")
+            return out
     with open(csv_path, encoding="utf-8", errors="replace", newline="") as fh, contextlib.suppress(csv.Error):
         for r in csv.DictReader(fh):
             with contextlib.suppress(TypeError, ValueError):
@@ -258,8 +266,9 @@ def keep_hash_row(csv_path: str, row: dict, log, refused: list) -> None:
     except OSError as e:
         if csv_path not in refused:
             refused.append(csv_path)
-            log(f"WARNING: {csv_path} cannot be written ({type(e).__name__}: {e.strerror or e}). If it is open in another program, close it there. "
-                "This run compares the source files all the same; a later run reads them again")
+            with contextlib.suppress(OSError):     # run.log on the same full disk: its error must not be taken for one of the source file
+                log(f"WARNING: {csv_path} cannot be written ({type(e).__name__}: {e.strerror or e}). If it is open in another program, close it there. "
+                    "This run compares the source files all the same; a later run reads them again")
 
 
 class HashCache:
@@ -276,8 +285,8 @@ class HashCache:
     """
 
     def __init__(self, csv_path: str | None, seed_csv: str | None = None, log=print):
-        self.csv, self.log, self.refused = csv_path, log, []
-        self.d = hash_rows(csv_path, ("mtime_ns", int)) if csv_path else {}
+        self.csv, self.log, self.refused = csv_path, log, []           # refused: the table, when it takes no row (keep_hash_row)
+        self.d = hash_rows(csv_path, ("mtime_ns", int), log) if csv_path else {}
         self.n_seeded = 0
         if seed_csv:
             self.seed(seed_csv)
@@ -407,7 +416,7 @@ def find_content_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_cs
     cand = df[df.file_class.isin(classes) & (df.payload_bytes > 0)]
     sizes = cand.payload_bytes.value_counts()
     coll = cand[cand.payload_bytes.isin(sizes[sizes > 1].index)]
-    cache = HashCache(cache_csv, dcfg.get("hash_seed_manifest"), log=log)
+    cache = HashCache(cache_csv, dcfg.get("hash_seed_manifest"), log)
     if cache.n_seeded:
         log(f"  content dedupe: {cache.n_seeded} file hashes seeded from {dcfg.get('hash_seed_manifest')}")
     log(f"  content dedupe: {len(coll)} of {len(cand)} containers share a payload size -> hashing")
@@ -456,7 +465,7 @@ def find_pixel_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_csv:
     ser = pd.Series(sizes, dtype="int64")
     vc = ser.value_counts()
     coll = ser[ser.isin(vc[vc > 1].index)]
-    cache = HashCache(cache_csv, dcfg.get("hash_seed_manifest"), log=log)
+    cache = HashCache(cache_csv, dcfg.get("hash_seed_manifest"), log)
     log(f"  pixel dedupe: {len(coll)} of {len(ser)} containers share a pixel-file size -> hashing")
     keys = {}
     for p in coll.index:

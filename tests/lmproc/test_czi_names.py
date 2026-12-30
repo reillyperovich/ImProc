@@ -498,7 +498,8 @@ class Names(unittest.TestCase):
             said, log = numbered_otherwise(p, files), []
             self.assertIn("time points in the file are 0, 1, 2, 6, 7, 8", said)
             missing = "the recording was divided into several files, and 1 of them is not there: Exp (1).czi"
-            self.assertTrue(why_not_opened(p, OtherRecording(said), log.append).startswith(f"the source file is incomplete: {missing}; "))
+            self.assertEqual(why_not_opened(p, OtherRecording(said), log.append), f"the source file is incomplete: {missing}; {said}")
+            self.assertIn(". ImProc refuses it", log[-1])            # Bio-Formats does open it: up to 1.4.1 the line said that it cannot
             self.assertIn(missing, log[0])
 
     def test_scenes_and_single_tiles_that_are_missing(self):

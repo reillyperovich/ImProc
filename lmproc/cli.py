@@ -718,7 +718,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
     catalogue_of_another_place (series selected; nothing was done) without catalog in a copied or moved archive, and
     catalogue_of_an_earlier_version (the same) without catalog when 1.4.0 or before wrote the catalogue."""
     failed = {}
-    name_unreadable_manifests([wd, cfg.get("output_root")], log)
+    name_unreadable_manifests([wd, None if "convert" in steps else cfg.get("output_root")], log)          # `convert` names that one itself
 
     if {"catalog", "report"} & set(steps):        # before any file is read: what a person confirmed there has to be usable
         sessions_csv = os.path.join(cfg["config_dir"], "sessions.csv")
@@ -876,7 +876,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .verify import h5py_installed
         hpath = os.path.join(wd, "source_hashes.csv")
         usable = check_hash_table(hpath, log)
-        hcache = read_hash_rows(hpath, ("mtime", float)) if usable else {}
+        hcache = read_hash_rows(hpath, ("mtime", float), log) if usable else {}
         set_aside_changed(["source_checks.csv"], wd, log, ROWS_AWAY.format("convert"))
         refused = []               # source_hashes.csv, when it takes no row
         second = []                # second decode of every series that is ok or already done, one status each
@@ -918,6 +918,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
         spelled = _prov._spelled_below(cfg.get("output_root", wd))      # the catalogue can have another spelling of this folder: a link, a mapped drive
         compared = {spelled(record_path(r)) or record_path(r): r for _, records in files for r in records}
         edited = {p: stamp(_prov.long_path(compared[p]["out_tif"])) for p in _prov.changed_since_listed(list(compared), cfg.get("output_root", wd))}
+        if compared and (unread := _prov.unreadable_manifest(cfg.get("output_root", wd))):
+            log(f"WARNING convert: a run manifest of the output folder cannot be read, so records and images that were changed after the run that it "
+                f"describes may not be found: {unread}. The manifest that this run writes does not show it. If there is a copy of the manifest, put it back")
         n_jobs = min(convert_jobs(a, cfg), len(files))
         if n_jobs < convert_jobs(a, cfg):
             log(f"convert: note: {convert_jobs(a, cfg)} jobs were asked for; a source file is converted by one process, and "
@@ -1088,7 +1091,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .source_change import mark, replaced_sources
         groups_ = (cfg.get("render") or {}).get("display_groups")
         replaced = replaced_sources((series[series.action == "convert"] if groups_ or "report" in steps else todo).to_dict("records"), wd, log,
-                                    usable if "convert" in steps else None)
+                                    usable if "convert" in steps else None, **({"read": hcache, "refused": refused} if "convert" in steps else {}))
         if replaced:
             names = [f"{f}/{b}" for f, b in replaced]
             log(f"WARNING: the source file of {len(names)} image(s) is not the file that was converted: it was changed or replaced since. "

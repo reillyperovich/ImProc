@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
-"""Second decode of Zeiss .czi and .lsm and of Olympus .oib, .oif and .oir (added after 1.4.1).
+"""Second decode of Zeiss .czi and .lsm and of Olympus .oib, .oif and .oir (added after 1.4.2).
 
 PURPOSE
     `lmproc.convert` decodes every plane of a source with Bio-Formats and compares what it wrote with that reading. A

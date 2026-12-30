@@ -67,7 +67,7 @@ def tables_in_use(steps, work_dir: str) -> list:
 
 def name_unreadable_manifests(folders, log=print) -> None:
     """A WARNING for the last run manifest of each folder that is there and cannot be read. set_aside_changed and the check of the
-    conversion records then find nothing to compare with, and up to 1.4.1 no line said so (known issue 294)."""
+    conversion records then find nothing to compare with, and up to 1.4.2 only `convert` said so, for the output folder (known issue 294)."""
     for m in dict.fromkeys(os.path.join(os.path.abspath(f), MANIFEST_NAME) for f in folders if f):
         if os.path.lexists(long_path(m)):
             try:

@@ -32,7 +32,7 @@ RUN_CATALOG = "Its names, channels and dates in the catalogue can be those of th
 
 def stamp(path: str) -> str:
     """"<bytes>@<time of change in ns>" of a source file; for a .vsi or .oif also "+<files>:<bytes>@<latest time>" of its folder of pixel
-    files, and for an .oir of the files in which it goes on (after 1.4.1; "+0:0@0" when there are none, so that a stamp of 1.4.1, which
+    files, and for an .oir of the files in which it goes on (since 1.4.2; "+0:0@0" when there are none, so that a stamp of 1.4.1, which
     did not look at them, can be told from it). "" when it cannot be read."""
     from .complete import oir_parts
     def one(p):
@@ -137,22 +137,24 @@ def other_image(info: dict, row: dict) -> str:
     return (f"image {row.get('series')} of the source file is {words(a, now)} now, and {words(b, then)} in the catalogue. {RUN_CATALOG}")
 
 
-def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None = None) -> dict:
+def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None = None, read: dict | None = None, refused: list | None = None) -> dict:
     """{(out_folder, out_base): why} for the converted series of `rows` whose source file is not the file that was converted.
 
     The SHA-256 of a file comes from source_hashes.csv while its size and time are the same. Any other file is read once, and added there.
     usable: what check_hash_table said about that table when `convert` ran in this same run. It must not be asked again: the rows that `convert`
     has just added are not in the last manifest, and would be taken for those of a run that was stopped.
-    A source file that is incomplete now (lmproc.complete) replaces nothing: `convert` keeps the image that was made of the whole file. These
-    images, and those whose source file is there and cannot be read, are named in a WARNING (known issue 280)."""
+    read, refused: the hashes that `convert` holds in this same run, {(path, bytes, time): SHA-256}, and the tables that took no row then (keep_hash_row):
+    no file is read a second time, and no table named a second time.
+    A source file that is incomplete now (lmproc.complete) replaces nothing: `convert` keeps the image that was made of the whole file. A WARNING
+    names these images (known issue 280)."""
     from . import complete
     from .convert import SOURCE_NOT_READ, file_sha256, recorded_sources, source_state
     from .dedupe import check_hash_table, hash_rows, keep_hash_row
     table = os.path.join(work_dir, "source_hashes.csv")
     if usable is None:
         usable = check_hash_table(table, log)
-    have = hash_rows(table, ("mtime", float)) if usable else {}
-    to_read, refused = {}, []
+    have = {**(hash_rows(table, ("mtime", float), log) if usable else {}), **(read or {})}
+    to_read, refused, not_read = {}, [] if refused is None else refused, {}
     for r in rows:
         for path, (was, _) in recorded_sources(r).items():
             try:
@@ -173,11 +175,9 @@ def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None =
             if usable:
                 keep_hash_row(table, dict(path=path, bytes=st.st_size, mtime=st.st_mtime, sha256=have[key]), log, refused)
         return have[key]
-    found, cut, not_compared, kept = {}, {}, [], []
+    found, cut, kept = {}, {}, []
     for r in rows:
         state, why = source_state(r, lambda *key: have.get(key), digest)
-        if why.startswith(SOURCE_NOT_READ):
-            not_compared.append(f"{r['out_folder']}/{r['out_base']}")
         if state == "changed":
             path = r["path"]
             if path not in cut:
@@ -189,12 +189,21 @@ def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None =
                 found[str(r["out_folder"]), str(r["out_base"])] = why
             else:
                 kept.append(f"{r['out_folder']}/{r['out_base']}")
-    for names, text in ((not_compared, "cannot be read now, so whether it is still the file that was converted is not known"),
-                        (kept, "is another file now, and an incomplete one")):
-        if names:
-            log(f"WARNING: the source file of {len(names)} image(s) {text}. The image of the earlier conversion is used: "
-                + ", ".join(names[:20]) + (f", and {len(names) - 20} more" if len(names) > 20 else ""))
+        elif why.startswith(SOURCE_NOT_READ):
+            not_read.setdefault(why, []).append(f"{r['out_folder']}/{r['out_base']}")
+    if read is None:                                          # else `convert` said it (lmproc/jobs.py)
+        for why, names in not_read.items():
+            log(not_compared_line(why, names))
+    if kept:
+        log(f"WARNING: the source file of {len(kept)} image(s) is another file now, and an incomplete one. The image of the earlier conversion is used: "
+            + ", ".join(kept[:20]) + (f", and {len(kept) - 20} more" if len(kept) > 20 else ""))
     return found
+
+
+def not_compared_line(why: str, names: list) -> str:
+    """The line on images that are taken as done although their source file is there and cannot be read."""
+    return (f"WARNING {why}. Whether it is still the file that was converted is not known: {len(names)} image(s) that an earlier run made of it are taken as "
+            "they are. When the file can be read again, run the same steps once more: " + ", ".join(names[:20]) + (f", and {len(names) - 20} more" if len(names) > 20 else ""))
 
 
 def mark(table, found: dict):

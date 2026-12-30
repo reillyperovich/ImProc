@@ -561,7 +561,9 @@ class WithBioFormats(unittest.TestCase):
         self.assertEqual(self.names_of(lif.sequential("a  b"), two), [(lc.READ, DYES), (lc.READ, named)])
 
     def test_two_images_of_one_name_do_not_get_the_dyes_or_the_place_of_each_other(self):
-        """Up to 1.4.0 the first one got the names, the colours and the identifiers of the last (known issue 166)."""
+        """Up to 1.4.0 the first one got the names, the colours and the identifiers of the last (known issue 166). liffile before 2026.10.3 keeps
+        one of the two, then nothing is said of either; a later one keeps both, and each has its own."""
+        import liffile
         from lmproc import catalog
         from lmproc.convert import RESUME_OTHER_NAMES, resume_state
 
@@ -571,8 +573,16 @@ class WithBioFormats(unittest.TestCase):
         path = os.path.join(self.src, "a.lif")
         lif.write_lif(path, [named("one", ("DAPI", "GFP")), named("one", ("mCherry", "Cy5"), xy=(20, 12)), named("scan", ("DAPI", "GFP"))])
         rows, _ = catalog.probe_file(pd.Series(dict(path=path, name="a.lif", ext=".lif")), self.cfg)
-        self.assertEqual([[not c["name"] for c in json.loads(r["channels"])] for r in rows], [[True] * 2, [True] * 2, [False] * 2])
-        self.assertEqual([(r["lif_entry"], r.get("lif_uuid")) for r in rows[:2]], [(-1, None)] * 2)
+        with liffile.LifFile(path) as f:
+            both = len(f.images) == 3
+        names = [[c["name"] for c in json.loads(r["channels"])] for r in rows]
+        if both:
+            self.assertEqual(names, [[f"HyD S {k} ({d})" for k, d in enumerate(dyes, 1)] for dyes in (("DAPI", "GFP"), ("mCherry", "Cy5"), ("DAPI", "GFP"))])
+            self.assertEqual([r["lif_entry"] for r in rows[:2]], [0, 1])
+            self.assertEqual(len({r["lif_uuid"] for r in rows}), 3)
+        else:
+            self.assertEqual([[not n for n in x] for x in names], [[True] * 2, [True] * 2, [False] * 2])
+            self.assertEqual([(r["lif_entry"], r.get("lif_uuid")) for r in rows[:2]], [(-1, None)] * 2)
         self.assertEqual(rows[2]["lif_entry"], 0)
         self.run_steps("catalog", "convert")
         listed = pd.read_csv(os.path.join(self.cfg["work_dir"], "catalog_series.csv"))
@@ -583,6 +593,12 @@ class WithBioFormats(unittest.TestCase):
         with open(record, encoding="utf8") as fh:
             earlier = json.load(fh)
         earlier["channels"][0]["name"] = "HyD S 1 (mCherry)"
+        earlier["versions"]["lmproc"] = "1.4.1"
+        with open(record, "w", encoding="utf8") as fh:
+            json.dump(earlier, fh)
+        if both:                                              # 1.4.1 and later never gave such names: one that a person typed since then stays
+            self.assertTrue(resume_state(row)[0], resume_state(row))
+        earlier["versions"]["lmproc"] = "1.4.0"
         with open(record, "w", encoding="utf8") as fh:
             json.dump(earlier, fh)
         self.assertEqual(resume_state(row), (False, RESUME_OTHER_NAMES))

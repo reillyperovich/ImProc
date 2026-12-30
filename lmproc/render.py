@@ -134,7 +134,7 @@ def scale(img, lo, hi):
 
 
 RANGE_NATIVE = "native values (colour camera)"
-BITS_NOT_READ = "the fewest that hold this image: what the file states cannot be read"
+BITS_NOT_READ = "original_metadata.json could not be read, so the bits that the file states are not known"
 
 
 def colour_range(row: dict, img: np.ndarray) -> tuple:
@@ -155,15 +155,16 @@ def colour_range(row: dict, img: np.ndarray) -> tuple:
     top = max(float(fin.max()), 0.0) if fin.size else 0.0
     if kind in ("float", "double"):
         return top or 1.0, "0 to the highest value (colour camera, floating-point values)"
+    unread = ""
     try:
-        stated, camera = bits_of_the_file(row, 1) if file_type(row) in STATES_BITS else None, "colour camera"
+        stated = bits_of_the_file(row, 1) if file_type(row) in STATES_BITS else None
     except (OSError, ValueError):
-        stated, camera = None, f"colour camera; {BITS_NOT_READ}"
+        stated, unread = None, f"; {BITS_NOT_READ}"
     facts = ((rec.get("verification") or {}).get("checks") or {}).get("pixel_facts") or {}
     hi = saturation_value(kind, (facts.get("significant_bits") or {}).get("read_back"), stated, top)[0]
     if hi == np.iinfo(kind).max and stated != np.iinfo(kind).bits:
         hi = next((2.0 ** b - 1 for b in (8, 10, 12, 14, 16) if top <= 2 ** b - 1), hi)
-    return float(hi), f"native values ({camera})" if hi == 255 else f"full range of {int(hi).bit_length()} bits ({camera})"
+    return float(hi), (RANGE_NATIVE if hi == 255 else f"full range of {int(hi).bit_length()} bits (colour camera)") + unread
 
 
 # ---- display groups (render.display_groups) -------------------------------------------------------------------
@@ -474,15 +475,15 @@ def save_png(path, arr, text: dict):
         _prov.embed_png(tmp, "lmproc", "render", name=nm.lp(path))         # iTXt chunk only; IDAT unchanged
 
 
-def made_of(path: str) -> str:
-    """The file name of the OME-TIFF from which `render` made a PNG, by the text in it; "" for any other file.
-    Raises OSError when the system does not let it be read (no permission, or held by another program): it can be one of an image."""
+def made_of(path: str, say: bool = False) -> str:
+    """The file name of the OME-TIFF from which `render` made a PNG, by the text in it; "" for any other file. say: OSError for a file that the
+    system does not let us read; what it shows is then not known (a file that is no PNG is "" all the same)."""
     limit, Image.MAX_IMAGE_PIXELS = Image.MAX_IMAGE_PIXELS, None              # its own PNGs, of any size (max_png_px); only the text is read
     try:
         with Image.open(path) as im:
             of = str(im.info.get("OME-TIFF") or "")
-    except (OSError, SyntaxError, ValueError) as e:          # no whole PNG: not known to be of an image
-        if getattr(e, "errno", None) and not isinstance(e, (FileNotFoundError, IsADirectoryError)):      # an error of the system, not of the content (known issue 281)
+    except (OSError, SyntaxError, ValueError) as e:          # no PNG that can be read: not known to be of an image
+        if say and isinstance(e, OSError) and e.errno is not None and not isinstance(e, (FileNotFoundError, IsADirectoryError)):       # Pillow's own errors have no number
             raise
         return ""
     finally:
@@ -502,7 +503,7 @@ class EarlierPngs:
     def set_aside(self, row: dict, made=(), look_again: bool = False) -> tuple:
         """Move the PNGs of this series that are not in `made` (paths) to png/_superseded/; nothing is deleted. A PNG
         belongs to the series when it says so: its text "OME-TIFF" names the file of this series. Every other file
-        stays. Returns (number moved, [names that could not be moved]). A PNG of the series that is not there and lies in
+        stays. Returns (number moved, [names that could not be moved, or not be read]). A PNG of the series that is not there and lies in
         png/_superseded/ from an earlier run is noted for the manifest of this run: a run that was stopped can have moved
         it (improc.provenance.note_absent). `look_again`: read the folder again, for the PNGs of this run too."""
         from .convert import move_aside, note_absent, superseded_names
@@ -514,7 +515,7 @@ class EarlierPngs:
 
         def of_this_series(f, path):
             return (f.startswith(row["out_base"] + "__") and f.lower().endswith(".png") and f not in made
-                    and made_of(path) == os.path.basename(row["out_tif"]))
+                    and made_of(path, say=True) == os.path.basename(row["out_tif"]))
         n, held = 0, []
         for f in self._names[folder]:
             p = nm.lp(os.path.join(folder, f))
@@ -524,7 +525,7 @@ class EarlierPngs:
             except OSError:                       # on Windows, a file that another program holds open
                 held.append(f)
         for f, p in self._aside[folder].items():
-            with contextlib.suppress(OSError):    # one that cannot be read is not noted
+            with contextlib.suppress(OSError):    # it lies in _superseded/, where nobody takes it for a current one
                 if f not in self._names[folder] and of_this_series(f, nm.lp(p)):
                     note_absent(os.path.join(folder, f), p)
         return n, held

@@ -66,7 +66,7 @@ def run(cfg) -> int:
     end = cfg.table_suffix
     cls.assign(**cfg.session_columns).to_csv(out / f"session_index_classes{end}.csv", index=False)
 
-    rows, no_size = [], []
+    rows, no_size, uneven = [], [], []
     found = [(html.unescape(title), attrs) for title, attrs in _BOX.findall(xml)]      # "A &amp; B" is titled "A & B"
     for title, attrs in found:
         a = {k: float(v) for k, v in _ATTR.findall(attrs)}
@@ -75,6 +75,8 @@ def run(cfg) -> int:
             continue
         sp = [a[f"direction{i}Spacing"] for i in range(3)]      # metres
         sz = [a[f"direction{i}Size"] for i in range(3)]         # metres
+        if any(abs(s / p - round(s / p)) > 0.01 for s, p in zip(sz, sp)):
+            uneven.append(title)                                # nx, ny, nz are rounded (without a word up to 1.4.1)
         rows.append(dict(title=title, spacing_x_nm=round(sp[0] * 1e9, 5), spacing_y_nm=round(sp[1] * 1e9, 5),
                          spacing_z_nm=round(sp[2] * 1e9, 5),
                          nx=round(sz[0] / sp[0]), ny=round(sz[1] / sp[1]), nz=round(sz[2] / sp[2])))
@@ -87,6 +89,9 @@ def run(cfg) -> int:
     if len(rows) > len(obj):
         print(f"{len(rows) - len(obj)} object(s) share title and grid with another one: column objects")
     print("The voxel sizes are listed as stored; session-read, morpho and mesh compare them with the second value of the file.")
+    if uneven:
+        print(f"WARNING: the box of {len(uneven)} object(s) is no whole number of voxels: nx, ny, nz are rounded: "
+              + ", ".join(repr(t) for t in uneven[:10]) + (f" and {len(uneven) - 10} more" if len(uneven) > 10 else ""))
     if no_size:
         print(f"WARNING: {len(no_size)} titled object(s) without a usable voxel size or box size are not in the table: "
               + ", ".join(repr(t) for t in no_size[:10]) + (f" and {len(no_size) - 10} more" if len(no_size) > 10 else ""))

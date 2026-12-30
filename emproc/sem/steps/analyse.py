@@ -21,7 +21,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 from emproc.sem import quality
-from emproc.sem.steps._common import Errors, catalogue_row, need_table, read_converted
+from emproc.sem.steps._common import Errors, catalogue_row, need_table, read_converted, write_tables
 from emproc.sem.tables import write_csv
 
 COLUMNS = ["id", "rows_analysed", "cols", "dtype", "min", "max", "mean", "std", "saturated_count",
@@ -59,7 +59,6 @@ def run(cfg) -> int:
             row["message"] = msg[:300]
             errors.add(c["out_file"], msg, id_=rid)
         rows.append(row)
-    write_csv(out_dir / "image_quality.csv", sorted(rows, key=lambda d: d["id"]), COLUMNS)
-    errors.write(out_dir / "errors.csv")
+    write_tables(errors, out_dir, [("image_quality.csv", sorted(rows, key=lambda d: d["id"]), COLUMNS)])
     print(f"analyse: {sum(r['status'] == 'ok' for r in rows)} of {len(rows)} analysed")
     return 1 if errors.failed else 0

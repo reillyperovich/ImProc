@@ -163,7 +163,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    planes in another container (`decoded_series`). A LAS X image that has a possible copy in another
    `.lif` and whose memory block, or that of the copy, cannot be hashed is not compared: it is kept, and
    `duplicate_check` in `catalog_series.csv` and a row `duplicate-check-not-done (kept)` in `<work_dir>/duplicates.csv`
-   say why (since 1.4.0). So it is with tile 2 to N of a LAS X tile scan: only tile 1 is compared. Canonical copy: one that is
+   say why (since 1.4.0). Copies that state another pixel size stay copies; both sizes are in `duplicate_check` and in a `WARNING` (since 1.4.2, known issue 269). So it is with tile 2 to N of a LAS X tile scan: only tile 1 is compared. Canonical copy: one that is
    complete before one that was cut short (since 1.4.1, known issue 209), then a `duplicates.prefer` path, then `rank_patterns`, then a name not matching `deprioritize_name_patterns`, then a path
    without a `backup_patterns` component, then the shortest path, then source-root order. Hashes are cached in
    `<work_dir>/content_hashes.csv` (key: path, bytes, mtime_ns); `hash_seed_manifest` can pre-fill the cache.
@@ -216,6 +216,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
      `lif_tile` (0 for tile 1) record the match; the LIF identifiers and duplicate detection stay with tile 1.
      When several images of a `.lif` have the same path, liffile gives only one of them, and which one is not known. Since
      1.4.1 none is taken for any of them: their channels are UNKNOWN, `lif_entry` is −1, and they are never a duplicate.
+     liffile 2026.10.3 and later, which an installation with pip can have, gives all of them: each has its own channels, and the
+     column `lif_images_of_name` says how many there are.
    * cellSens projections store no channel names; their channels are UNKNOWN unless `csmip.py` proves that the
      channel count and order equal those of the projected parent (every channel's pixels equal the parent MIP in at
      least `cs_projection.inherit_min_equal_fraction` of the pixels, unique best match). Only names are inherited; the
@@ -341,7 +343,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    zlib (Deflate) compression at `tiff.zlib_level` (lossless at every level), `tiff.tile`-px tiles when the longer side
    exceeds `tiff.tile_above`, BigTIFF when the uncompressed series exceeds `tiff.bigtiff_above_gb` GB, the UTF-8 OME-XML
    in the first IFD's ImageDescription. Tiled planes are read in full-width row bands, so memory use stays bounded on
-   large overview scans; band-wise hashing gives the same digest as hashing the whole plane. Nothing is rescaled or
+   large overview scans (but see known issue 330 for the largest ones); band-wise hashing gives the same digest as hashing the whole plane. Nothing is rescaled or
    cast: dtype, bit depth and every value are preserved.
 3. **Verification.** The file is written to `tif/_staging/` under its final name (Bio-Formats treats a file as
    OME-TIFF only when the UUID FileName in its XML matches). Then (a) tifffile reads every IFD: count, dtype, Y/X size and
@@ -405,7 +407,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    and such a series is paired with the one level (`DataSet/ResolutionLevel k`) that has its sizes (`ims_resolution_level` in
    the record). Also recorded as `not compared`, with the reason: a series whose sizes no level or more than one level has,
    a layout that is not this one, a compression filter that is not installed,
-   and a file that h5py cannot read. **Planes of zeros of an `.ims`** (after 1.4.1, known issue 90): Bio-Formats from 8.1.0 to
+   and a file that h5py cannot read. **Planes of zeros of an `.ims`** (after 1.4.2, known issue 90): Bio-Formats from 8.1.0 to
    9.0.0 can give zeros for planes that hold an image, because of a fault in the cache of its Imaris reader. `convert`
    switches that cache off (`lmproc.bf.imaris_cache_off`) and records it (`bioformats_imaris_cache`). When no second
    decoder compared the series, it fails its verification if whole planes are zeros (`zero_planes_not_confirmed`), or if
@@ -416,7 +418,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    holds (`chunks_in_planes`) and does not hold (`chunks_not_stored`). HDF5 gives the fill value, as a rule 0, for a chunk
    that was never written, and so does Bio-Formats: the two agree on such planes. When there is one, a `WARNING` in
    `run.log` and the column `second_decoder_reason` say so: look at the image. For a Zeiss `.czi` or `.lsm` and an Olympus
-   `.oib`, `.oif` or `.oir` (after 1.4.1), the readers, the pairing of the planes and what is not compared are described at the
+   `.oib`, `.oif` or `.oir` (after 1.4.2), the readers, the pairing of the planes and what is not compared are described at the
    end of this section. The key `second_decoder.enabled: false`
    switches the second decode off; each record then says so. A series that no second decoder compared (any other format,
    the second decode switched off, or no pairing) is "not compared" and passes when every other check passes (an `.ims` with
@@ -548,9 +550,9 @@ itself, without Java and by reading a few small parts of it:
 * An `.oif` keeps each plane in a `.tif` file of its folder `<name>.oif.files`; the tables of each `.tif` are compared with its size (since 1.4.1).
 * The message on an `.oif` or a `.vsi` begins with the name of the `.tif` or `.ets` file that it is about, and says how many others of its files have the same outcome (since 1.4.1).
 * An `.oir` (since 1.4.1) is checked by the size of the file and the place of its block index, which its head gives. A long
-  recording goes on in the files `<name>_00001`, `<name>_00002` ... beside it: after 1.4.1 each is checked, and a gap in their
+  recording goes on in the files `<name>_00001`, `<name>_00002` ... beside it: after 1.4.2 each is checked, and a gap in their
   numbers is a `WARNING`. A file whose head was not completed, because the program stopped, is *not closed*.
-* An `.lsm` of 4 GiB or more gives only 32 bits of each position. After 1.4.1 it is refused when its pixels, not
+* An `.lsm` of 4 GiB or more gives only 32 bits of each position. After 1.4.2 it is refused when its pixels, not
   compressed, are longer than the file, and *not checked* otherwise.
 * A structure that the check does not know is *not checked*, never refused. So are `.oib` and every other format. The second
   decode of an `.oib`, `.oif` or `.oir` names planes and rows that the file does not hold.
@@ -751,7 +753,7 @@ slow disk or a network share, and 4 jobs with a lower `tiff.threads`.
 x86-64: the metadata of the installed packages, the bytecode of the Bio-Formats 8.0.0 jar (`javap`), and a trace of
 liffile reading a synthetic `.lif` (every Python function and C function called while frames are read and hashed as
 step 3 (e) does). Windows and macOS builds were not checked (TODO). The checks were made with a script that is not
-yet part of this repository (TODO). The table gives the versions of that day. Since after 1.4.1 the environment has
+yet part of this repository (TODO). The table gives the versions of that day. Since after 1.4.2 the environment has
 Bio-Formats 9.0.0, tifffile 2026.12.12 and imagecodecs 2026.11.11 (libdeflate 1.26 in the Linux build); the package metadata
 were read again and state the same authors, licences and requirements, and the trace was not repeated.
 
@@ -783,10 +785,10 @@ which is written in Java, and inflates with `java.util.zip` (read in the bytecod
 two share no HDF5 code. Both inflate with a zlib library, so a fault of zlib would be in both. ImProc's own code names
 the datasets and cuts the image out of the chunks. On 24 public `.ims` files 11,445 planes were equal. Some `.ims` are
 compressed with LZ4: h5py needs the package hdf5plugin (7.1.0, MIT, by the European Synchrotron Radiation Facility) for them,
-which the environment has after 1.4.1, and Bio-Formats reads them from 8.1.0 with a decoder in Java (`io.airlift`
+which the environment has after 1.4.2, and Bio-Formats reads them from 8.1.0 with a decoder in Java (`io.airlift`
 aircompressor), so the two share no LZ4 code either.
 
-**The second decoders of the Zeiss and Olympus formats** (after 1.4.1; `lmproc/second_decode.py`). Read in the sources of
+**The second decoders of the Zeiss and Olympus formats** (after 1.4.2; `lmproc/second_decode.py`). Read in the sources of
 Bio-Formats 8.0.0 and 9.0.0 and of the Python libraries, and in the installed files, on 2026-12-25 (Linux x86-64; Windows and
 macOS: TODO). czifile, oiffile and tifffile are by Christoph Gohlke (BSD-3-Clause), as liffile is, and decode compressed data with
 imagecodecs (C, same author). None holds code of Bio-Formats. An `.oir` is read by ImProc's own code.
@@ -1209,7 +1211,7 @@ original metadata (*Image > Show Info*) are present. Fiji reads the file with Bi
   `.nd2` or `.ims` are first compared with those of the second decoder; what follows holds for the other formats. When the file was written by a converter
   that decodes with Bio-Formats as well (for example `bfconvert`), an error of that decoder is in both and is not
   found; `verify` then shows that the file holds what the decoder gave, not that the decode is right. An `.ims` source is
-  the exception after 1.4.1: it is decoded with h5py as well (section 3.8, step 1).
+  the exception after 1.4.2: it is decoded with h5py as well (section 3.8, step 1).
 - The cellSens wavelength correction assumes that cellSens lists fluorescence channels in channel order; it is applied
   only when the counts match.
 - Dye names and excitation wavelengths of a `.lif` are those of the acquisition setting in the file: which dye was

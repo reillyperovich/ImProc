@@ -50,7 +50,7 @@ For every series with action == 'convert' in catalog_series.csv:
        (neither has code in common with Bio-Formats) decodes every plane
        again and each must give the SHA-256 that Bio-Formats gave; a
        difference fails ("second_decoder", status MISMATCH, planes and both
-       digests listed). Since after 1.3.1 also .ims (h5py), since after 1.4.1
+       digests listed). Since after 1.3.1 also .ims (h5py), since after 1.4.2
        also Zeiss .czi (czifile) and .lsm (tifffile) and Olympus .oib, .oif
        (oiffile) and .oir (read by lmproc itself): lmproc/second_decode.py,
        which says what each reader shares with Bio-Formats. Other formats, an
@@ -794,11 +794,14 @@ def projection_of_an_earlier_version(record: dict, projection) -> str:
 
 def names_of_another_lif_image(record: dict, row: dict) -> bool:
     """True when a .lif holds several images of this name of which liffile finds fewer (lif_entry -1, lmproc.catalog.probe_file), and
-    the record has other channel names than the catalogue has now: they were those of the image that liffile keeps."""
-    try:
-        if float(row.get("lif_entry")) != -1:
-            return False
-    except (TypeError, ValueError):               # no .lif, or a catalogue without this column
+    the record has other channel names than the catalogue has now: they were those of the image that liffile keeps. The same when liffile
+    (2026.10.3 and later) now finds all of them (lif_images_of_name), and the record is one of 1.4.0 or earlier, made with a liffile that did not."""
+    def number(column):
+        try:
+            return float(row.get(column))
+        except (TypeError, ValueError):           # no .lif, or a catalogue without this column
+            return float("nan")
+    if number("lif_entry") != -1 and not (number("lif_images_of_name") > 1 and version_of_record(record) < (1, 4, 1)):
         return False
     now = row.get("channels") or "[]"
     now = json.loads(now) if isinstance(now, str) else now
@@ -1306,7 +1309,7 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
     run that converted the series lists the OME-TIFF with its SHA-256 (manifest_evidence), and the file has that
     size and that SHA-256 now. Then the digest is written into the record ("output_sha256", and
     "output_sha256_from", which names the manifest; the record as it was is moved to _superseded/) and the series
-    is done; the reason starts with RESUME_ADOPTED and the command line logs it. Size alone is never accepted.
+    is done, unless one of the other questions says no; the reason starts with RESUME_ADOPTED and the command line logs it. Size alone is never accepted.
     The reason names what was found; the command line logs it whenever an output with an "ok" record is not
     accepted."""
     meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
@@ -1357,10 +1360,13 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
                              "size and that SHA-256 when it was read again at recorded_utc.")
             move_aside(rp)                                   # the record as it was written is kept
             write_json_atomic(rp, new, [], indent=1, default=str)
-            return True, f"{RESUME_ADOPTED} {ev['manifest']} (run {ev['run_id']})"
-        got = file_sha256_remembered(row["out_tif"])          # for the manifest, when no earlier one lists the file
-        if got != want.lower():
-            return False, f"{RESUME_CHANGED}: SHA-256 {got}, the record has {want}"
+            r, taken = new, f"{RESUME_ADOPTED} {ev['manifest']} (run {ev['run_id']})"
+            # the questions below hold for this record, too: up to 1.4.1 only the next run asked them (KNOWN_ISSUES 267)
+        else:
+            taken = "verified output unchanged (size and SHA-256 as recorded)"
+            got = file_sha256_remembered(row["out_tif"])      # for the manifest, when no earlier one lists the file
+            if got != want.lower():
+                return False, f"{RESUME_CHANGED}: SHA-256 {got}, the record has {want}"
         proj = series_records(meta_dir, row["out_base"])[2]
         why = projection_changed(r, file_sha256_now(proj)) if os.path.exists(lp(proj)) else ""
         if why:
@@ -1377,7 +1383,7 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
             return False, RESUME_LATE_DATE
         if czi_has_no_times(r, row):
             return False, RESUME_NO_TIMES
-        return True, "verified output unchanged (size and SHA-256 as recorded)"
+        return True, taken
     except Exception as e:
         return False, f"the record or the output could not be read ({e!r})"
 
@@ -1433,7 +1439,6 @@ def recorded_sources(row: dict) -> dict:
         return {}
 
 
-SOURCE_NOT_READ = "the source file is there and cannot be read"
 
 
 def source_state(row: dict, known, digest) -> tuple:
@@ -1444,8 +1449,8 @@ def source_state(row: dict, known, digest) -> tuple:
     change (source_hashes.csv), or None; digest(path) reads the file. A file is read only when no earlier digest
     fits, so an archive that nobody touched, or that was moved with its times, costs no reading. Every recorded file
     is looked at: "changed" when one that can be read differs, also beside one that is not there. "not compared":
-    the record holds no digest, or a file is not there now or cannot be read (SOURCE_NOT_READ) and no other differs; such a
-    series is taken as done, as before."""
+    the record holds no digest, or a file is not there now, or cannot be read (the text begins with SOURCE_NOT_READ), and no
+    other differs; such a series is taken as done, as before."""
     recorded = recorded_sources(row)
     if not recorded:
         return "not compared", "the record holds no SHA-256 of the source"
@@ -1455,15 +1460,16 @@ def source_state(row: dict, known, digest) -> tuple:
             st = os.stat(path)
             got = known(path, st.st_size, st.st_mtime) or known(was, st.st_size, st.st_mtime) or digest(path)
         except OSError as e:
-            there = "" if isinstance(e, (FileNotFoundError, NotADirectoryError)) else SOURCE_NOT_READ + ": "
-            if not not_read or there and not not_read.startswith(there):
-                not_read = f"{there}{path}: {e.strerror or e}"
+            there = not isinstance(e, (FileNotFoundError, NotADirectoryError)) and os.path.lexists(path)
+            text = f"{SOURCE_NOT_READ}: " * there + f"{path}: {e.strerror or e}"
+            not_read = text if not_read is None or there and not not_read.startswith(SOURCE_NOT_READ) else not_read
             continue
         if got != want:
             return "changed", f"{RESUME_SOURCE_CHANGED}: {path} has SHA-256 {got}, the record has {want}"
     return ("not compared", not_read) if not_read else ("same", "")
 
 
+SOURCE_NOT_READ = "a source file is there but cannot be read"           # source_state: not compared, and no file that is away
 # reasons of resume_state that the command line reports: an output with an "ok" record that is not accepted
 OUTPUT_NOT_READ = "the OME-TIFF or its projection cannot be read"      # output_changed: nothing was compared
 RESUME_CHANGED = "the output is not the file that was verified"
@@ -1740,8 +1746,8 @@ def note_compared_sizes(rows: list, version: str) -> int:
 COMPARED_LATER = "pixel_size_compared_later"      # key of the conversion record: note_compared_sizes
 
 
-def outside_the_catalogue(output_root: str, rows: list) -> tuple:
-    """(not_compared, wrong, moved, unread, interval, without_part, no_record): names of converted images that lie in the output folders and that the present catalogue does not hold as a
+def outside_the_catalogue(output_root: str, rows: list, no_record: list | None = None) -> tuple:
+    """(not_compared, wrong, moved, unread, interval, without_part): names of converted images that lie in the output folders and that the present catalogue does not hold as a
     series to convert, because their source file is not there any more or the image has another name or folder now. `catalog` reads
     source files only, so nothing in the run compares these images with anything. `not_compared`: an earlier version than
     SIZES_COMPARED_SINCE wrote the record, which says "ok", and no later one compared the size (note_compared_sizes); `wrong`: the record says STATUS_WRONG_PIXEL_SIZE;
@@ -1755,7 +1761,7 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
     their time points than their planes give (KNOWN_ISSUES 152), which their OME-TIFF alone shows. `without_part`: images of a later file of a divided
     .czi, which was read without a file that is beside it now, the first one as a rule (not in `not_compared`): (name, whether an image of now was made
     of the same files and more). The image of the whole recording has the name of the first file. It can be missing: not converted yet, or refused because another
-    file is not there. `no_record`: those whose conversion record cannot be read, so that nothing of this can be told. rows: the whole catalogue."""
+    file is not there. rows: the whole catalogue. no_record: a list that receives the names of the images whose conversion record cannot be read."""
     from .czi_names import parts_not_read
     from .report import STATUS_NOT_RUN, conversion_status
 
@@ -1813,7 +1819,7 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
         # some network and external disks give each spelling of a path a number of its own
         return any(os.path.exists(lp(os.path.join(output_root, f, "tif", b + ".ome.tif"))) and not listed(f, b) for f, b in same)
     with_images = {path_key(str(r.get("path"))) for r in rows}
-    old, wrong, moved, unread, interval, without_part, no_record, end = [], [], [], [], [], [], [], ".conversion.json"
+    old, wrong, moved, unread, interval, without_part, end = [], [], [], [], [], [], ".conversion.json"
     for folder in sorted(e.name for e in os.scandir(lp(output_root)) if e.is_dir()) if os.path.isdir(lp(output_root)) else []:
         meta = os.path.join(output_root, folder, "meta")
         for name in sorted(n for n in os.listdir(lp(meta)) if n.endswith(end)) if os.path.isdir(lp(meta)) else []:
@@ -1834,7 +1840,8 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
                     same = [renamed] if renamed else same
                 renewed = bool(same) and same[0][1] == "ok"
             except (OSError, ValueError, AttributeError, TypeError):
-                no_record.append(f"{folder}/{base}")
+                if no_record is not None:
+                    no_record.append(f"{folder}/{base}")
                 continue
             if status == STATUS_WRONG_PIXEL_SIZE:
                 wrong.append(f"{folder}/{base}")
@@ -1852,7 +1859,7 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
                     old.append(f"{folder}/{base}")
             if status == "ok" and early and not renewed and str(rec.get("source")).lower().endswith((".oif", ".oib")) and another_interval_in(tif, rec):
                 interval.append(f"{folder}/{base}")
-    return old, wrong, moved, unread, interval, without_part, no_record
+    return old, wrong, moved, unread, interval, without_part
 
 
 EARLIER_IMAGES = "earlier_images.csv"             # in work_dir: the images of an earlier run that have another folder or name now
@@ -1948,7 +1955,8 @@ def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = 
             per[x.split("/", 1)[0]] = per.get(x.split("/", 1)[0], 0) + 1
         return "in the folders " + ", ".join(f"{k} ({n})" for k, n in per.items())
 
-    old, wrong, moved, unread, interval, without_part, no_record = outside_the_catalogue(output_root, rows)
+    no_record = []
+    old, wrong, moved, unread, interval, without_part = outside_the_catalogue(output_root, rows, no_record)
     why = ("the catalogue does not hold them, because their source file is not in the folders of 'sources' or cannot be read, or they have another "
            "name or folder now")
     lines = []
@@ -1960,15 +1968,15 @@ def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = 
         lines.append(f"WARNING convert: the pixel size of {len(old)} image(s) that an earlier version converted was not compared with anything: "
                      f"{why}. Their pixel sizes and scale bars can be wrong although their records say ok (UPGRADING.md, \"From 1.4.0 to 1.4.1\"). Put "
                      f"the source files back and run all steps, or compare a scale bar with the software of the microscope: {names(old)}")
+    if no_record:
+        lines.append(f"WARNING convert: the conversion record of {len(no_record)} image(s) in the output folders that the catalogue does not hold cannot be read "
+                     "(meta/<name>.conversion.json is damaged, or closed to this user). Nothing says whether they were verified, nor whether their pixel size was "
+                     f"compared: do not use them before their source files were converted again: {names(no_record)}")
     if unread:
         lines.append(f"WARNING convert: {len(unread)} image(s) that an earlier version converted were not compared with anything: their source file is "
                      "there, but the catalogue has no image of it. This Bio-Formats cannot read it, or a setting leaves it out: see the columns file_class and "
                      "reason of catalog_files.csv. Their pixels, pixel sizes and scale bars can be wrong although their records say ok, and --force "
                      f"does not make them again. Compare them with the software of the microscope, or delete them with their pictures: {names(unread)}")
-    if no_record:
-        lines.append(f"WARNING convert: the conversion record of {len(no_record)} image(s) in the output folders cannot be read, or is damaged: nothing shows from which file "
-                     f"they were made and whether their pixels and pixel sizes were checked. They are not converted again: {why}. Put the source files back and run all "
-                     f"steps, or do not use these images: {names(no_record)}")
     for replaced, what in (True, "The image of the whole recording is there now, under the name of its first file. Use that one, and delete these with their pictures and tables"), (
             False, "There is no image now that holds their planes (not converted yet, or refused: see catalog_files.csv). Do not use them as images of the whole recording, "
                    "and keep them until it is converted"):

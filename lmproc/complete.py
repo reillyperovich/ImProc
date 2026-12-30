@@ -25,7 +25,7 @@ What is checked
          .ims   an Imaris file is an HDF5 file: its head (the superblock) gives the position where the data of the
                 file end;
          .oir   the size of the file and the position of its block index, which its head gives (since 1.4.1), for the file
-                and, after 1.4.1, for each of the files in which a long recording goes on (name_00001, name_00002 ...,
+                and, after 1.4.2, for each of the files in which a long recording goes on (name_00001, name_00002 ...,
                 without an extension); "warning" says when the numbers of these have a gap. The head of a file that the program did
                 not finish gives no numbers: its blocks are followed instead, and the file is "not closed";
          .vsi   for every .ets file with its pixels: the table of its tiles, their offsets and lengths. The folders of
@@ -49,7 +49,7 @@ What is checked
 
 What is not checked
     Damage in the middle of a file, and pixel values. .oib has no check of kind 1: Bio-Formats refused every damaged .oib in
-    the tests of 1.3.1 or gave the right planes, and the second decode of `convert` (after 1.4.1, lmproc/second_decode.py)
+    the tests of 1.3.1 or gave the right planes, and the second decode of `convert` (after 1.4.2, lmproc/second_decode.py)
     names planes and rows that an .oib, .oif or .oir does not hold.
     A structure that this module does not know gives "not checked", never "incomplete": an unknown file is not refused.
 
@@ -190,7 +190,7 @@ def check_lsm(f, size: int, order: str = "<") -> tuple:
     they name. order: ">" for a big-endian file (check_nd2). The lengths of compressed strips are not used: .lsm files hold the lengths before compression there.
     Of a compressed strip only two things can be told without decoding it: that its first byte is in the file, and
     that it does not begin with ZERO_START zero bytes, which neither LZW nor Deflate data do (an unfilled place).
-    From 4 GiB on the positions of the strips are cut to 32 bits. What can be told of such a file (after 1.4.1) is that its
+    From 4 GiB on the positions of the strips are cut to 32 bits. What can be told of such a file (after 1.4.2) is that its
     pixels, when they are not compressed, are not longer than the file; it is "not checked" otherwise."""
     large = size >= 2 ** 32
     try:

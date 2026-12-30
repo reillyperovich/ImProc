@@ -545,13 +545,13 @@ class TestCrosscheckLif(unittest.TestCase):
         self.assertIn("crosscheck_lif: WARNING: this run reads the files with Bio-Formats 8.0.0 (x.jar)", self.said.getvalue())
 
     def test_without_java_it_says_so_and_ends_with_2(self):
-        """Known issue 296: a traceback and exit code 1, which stands for images that are not identical."""
+        """Known issue 263: a traceback and exit code 1, which stands for images that are not identical."""
         from lmproc.tools import crosscheck_lif as cc
         out, said = os.path.join(self.tmp, "x.csv"), io.StringIO()
         with mock.patch.object(cc, "start_jvm", side_effect=FileNotFoundError("no Java here")), mock.patch.dict(sys.modules, {"liffile": self.fake_liffile}), \
                 contextlib.redirect_stderr(said):
             self.assertEqual(cc.main(["--catalog", self.catalog(["good.lif"]), "--out", out]), 2)
-        self.assertEqual(said.getvalue(), "crosscheck_lif: could not start, nothing was checked: FileNotFoundError: no Java here\n")
+        self.assertEqual(said.getvalue(), "crosscheck_lif: no Java here\n")
         self.assertFalse(os.path.exists(out))
 
     def test_every_other_status_is_1_and_every_file_is_checked(self):
@@ -1040,6 +1040,22 @@ class TestRecordWithoutDigestAndRunManifest(TestResumeChecksTheOutput):
         # from now on the record itself is the evidence, with or without the manifest
         self.assertEqual(resume_state(self.row)[0], True)
         self.assertFalse(resume_state(self.row)[1].startswith(RESUME_ADOPTED))
+
+    def test_an_output_that_this_version_calls_wrong_is_not_done_in_the_first_run_either(self):
+        """KNOWN_ISSUES 267: up to 1.4.1 the first run took it as done, and only the second one asked these questions."""
+        self.write_manifest()
+        for question, answer in (("projection_of_an_earlier_version", "why"), ("lif_not_compared_and_in_doubt", "why"),
+                                 ("nd2_not_compared_and_in_doubt", "why"), ("values_not_compared_and_in_doubt", "why"),
+                                 ("names_of_another_lif_image", True), ("lsm_date_was_late", True), ("czi_has_no_times", True)):
+            with self.subTest(question=question), mock.patch("lmproc.convert." + question, return_value=answer):
+                with open(self.record_path, "wb") as fh:                 # as 1.2.0 wrote it: each time a first run
+                    fh.write(self.old_record)
+                first, second = self.state(), self.state()
+                self.assertFalse(first[0], first)
+                self.assertEqual(first, second)
+        with open(self.record_path, "wb") as fh:
+            fh.write(self.old_record)
+        self.assertTrue(self.state()[0])                                 # no question says no: done
 
     def test_without_the_output_root_or_without_a_manifest_it_is_not_done(self):
         from lmproc.convert import RESUME_NO_HASH, resume_state
