@@ -422,7 +422,8 @@ On the valid rows (`emproc/sem/quality.py`): exact histogram (`analysis/<id>__hi
 fractions of pixels at the dtype maximum and at 0, and since 1.5 at the values where the picture is clipped (many microscopes clip white at
 254, not 255: `white_level`, `white_fraction`, `black_level`, `black_fraction`); noise sigma = 1.4826 · MAD(r) / 6 with r the
 residual of the kernel [[1,−2,1],[−2,4,−2],[1,−2,1]], over 3 × 3 windows touching no clipped pixel
-(white-noise assumption; scan-correlated noise is underestimated); variance of the 4-neighbour
+(white-noise assumption; scan-correlated noise is underestimated; the value goes in steps of 0.247 grey levels, because the grey
+values are whole numbers, so a noise below about 1.2 can be more than 10 % off); variance of the 4-neighbour
 Laplacian and that divided by the region variance; stripe index = share of the row-mean power
 spectrum (linear trend removed, Hann window) at ≥ 0.1 cycles/row, with the standard deviation of
 the row means minus their 9-row running mean and the peak period; drift = slope of the row means
