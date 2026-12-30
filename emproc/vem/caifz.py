@@ -14,6 +14,7 @@ Purpose
       * read_caifz_channel()       image channel -> (z, y, x) uint8, uint16 or float32
       * read_caifz_roi_runs()      ROI -> run table (begin, end)
       * read_caifz_multiroi_runs() multi-ROI -> run table (begin, end, label)
+      * label_lists()              the labels of these runs against a second record of the file
       * read_caifz_label_names()   multi-ROI class names
       * runs_to_volume(), merge_touching_runs()   run tables -> dense label volume / canonical runs
 
@@ -818,6 +819,38 @@ def read_caifz_multiroi_runs(path: str | os.PathLike, records: list[dict],
     if int((e - b + 1).sum()) != total:
         raise ValueError(f"multi-ROI live runs cover {int((e - b + 1).sum())} voxels, TotalLabelSize is {total}")
     return b, e, lab
+
+
+def label_lists(path: str | os.PathLike, records: list[dict], entry: dict, begin: np.ndarray, label: np.ndarray) -> tuple[int, str] | None:
+    """Compare the label of each run (begin, label of read_caifz_multiroi_runs) with the lists that Dragonfly keeps for each label. Since 1.5.
+    Returns (runs whose label the lists confirm, '' or what does not fit), or None when the object has no such lists.
+    Storage: LabelIntervalsStart[k] = place in LabelIntervals where the list of label k begins (0: none). LabelIntervals (both uint32) holds at a
+    place, always odd, the node of a run, and after it the place of the next one (0: end). Places that are not used hold node 0.
+    The lists do not enter the decoding, so they test it. VERIFIED on 53 label images in 11 public files (docs/emproc/vem/SESSION_FORMAT.md,
+    section 7). Not seen by this test: a wrong begin or end of a run (TotalLabelSize tests their sum)."""
+    if ("LabelIntervals", 0) not in entry["rec"] or ("LabelIntervalsStart", 0) not in entry["rec"] or not label.size:
+        return None
+    start, cells, labels, first = (_u32(path, records, entry, s) for s in ("LabelIntervalsStart", "LabelIntervals", "Labels", "BeginInt"))
+    node = cells[1::2]
+    after = np.zeros(node.size, np.int64)
+    after[:cells[2::2].size] = cells[2::2]
+    used = node > 0
+    if int(np.count_nonzero(used)) != label.size:
+        return 0, f"the lists hold {np.count_nonzero(used)} runs, the tree {label.size}"
+    if node.max() >= min(labels.size, first.size):
+        return 0, "the lists name a node that does not exist"
+    if entry["obj"].find("LabelData/LLBeginInt") is None and not np.array_equal(np.sort(first[node[used]]), begin):
+        return 0, "the lists name other runs than the tree"
+    of = labels[node].astype(np.int64)                      # label of the run at each place
+    heads = np.flatnonzero(start[1:]) + 1
+    entry_at, linked = start[heads].astype(np.int64), np.flatnonzero(used & (after > 0))
+    if np.any(after[linked] % 2 == 0) or np.any(entry_at % 2 == 0) or max(after.max(), entry_at.max(initial=0)) // 2 >= node.size:
+        return 0, "a list points to a place that holds no run"
+    said = np.zeros(node.size, np.int64)                    # label by the lists: of the first run by the start, of the others by the run before
+    said[after[linked] // 2] = of[linked]
+    said[entry_at // 2] = heads
+    good = int(np.count_nonzero(used & (said == of)))
+    return good, "" if good == label.size else f"{label.size - good} run(s) have another label in the lists, or are in none"
 
 
 def read_caifz_label_names(path: str | os.PathLike, records: list[dict], entry: dict) -> dict[int, str]:

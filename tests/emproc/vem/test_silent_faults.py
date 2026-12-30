@@ -4,7 +4,7 @@
 tests/emproc/vem/test_silent_faults.py -- vEmProc runs that said nothing, or "ok", although something was wrong.
 
 Purpose
-    Each test repeats one fault of 1.4.1 (known issues 305 to 309, 329, 370, 375 to 377, 382) on synthetic files:
+    Each test repeats one fault of 1.4.1 (known issues 305 to 309, 329, 370, 375 to 377, 382, 383) on synthetic files:
     305  `mrc` and `truez` read the inventory of an earlier run after an `inventory` that did not finish;
     306  one export file that is open in another program stopped `session-read`: the manifest and the other files stayed those of
          the run before;
@@ -16,6 +16,7 @@ Purpose
     375  tables did not list what was not compared;
     376  the intensity scale of an image was in the manifest of the export only;
     377  `truez` measured the noise of slices with clipped bright pixels without a word;
+    383  a run with a wrong label number passed: only the number of labelled voxels was compared;
     382  an index with bytes that are no text, as in a damaged copy, was read with replaced letters.
 How to run
     python -m unittest tests.emproc.vem.test_silent_faults
@@ -294,6 +295,51 @@ class ClippedSlices(Case):
         after = pd.read_csv(self.work / "truez" / "noise_vs_blend.csv")
         self.assertTrue((after.sigma[4:7] < 0.8 * before.sigma[4:7]).all())
         self.assertTrue(np.array_equal(after.sigma.drop([4, 5, 6]), before.sigma.drop([4, 5, 6])))
+
+
+class LabelsStoredTwice(Case):
+    """Known issue 383: Dragonfly keeps the runs of each label in lists of their own; the label of each run is compared with them."""
+    CHECK = "labels of the runs against the list of runs of each label"
+
+    def run_with(self, change):
+        path = Path(synth.write_session(self.data / "s.ORSSession")["path"])
+        read = caifz._u32
+
+        def damaged(path, records, entry, slot, k=0):
+            return change(slot, read(path, records, entry, slot, k).copy(), entry)
+        with mock.patch.object(caifz, "_u32", damaged):
+            code, text = self.steps("session-read", session={"path": str(path), "tag": "s"}, session_read={})
+        return code, text, pd.read_csv(self.work / "session_read" / "reader_validation_s.csv").set_index("check")
+
+    def test_a_sound_session(self):
+        code, text, table = self.run_with(lambda slot, a, entry: a)
+        n, total = table.loc[self.CHECK, "value"].split(" runs")[0].split(" of ")
+        self.assertEqual((code, table.loc[self.CHECK, "kind"], n), (0, "hard", total), text)
+        self.assertGreater(int(n), 500)
+
+    def test_changes_that_no_other_check_sees(self):
+        def label(slot, a, entry):                          # one run gets the label of another one: the number of voxels stays
+            if slot == "Labels" and entry["title"] == "labels 1":
+                root = int(entry["obj"].find("LabelData/TreeData").attrib["Root"])
+                a[root] = a[root] % 3 + 1
+            return a
+
+        def start(slot, a, entry):
+            if slot == "LabelIntervalsStart" and len(a) > 2:
+                a[1], a[2] = a[2], a[1]
+            return a
+
+        def cells(slot, a, entry):
+            if slot == "LabelIntervals" and a.size:
+                a[np.flatnonzero(a[1::2])[0] * 2 + 1] = 0
+            return a
+        for change, words in ((label, "have another label in the lists"), (start, "have another label in the lists"), (cells, "the lists hold")):
+            with self.subTest(change.__name__):
+                code, text, table = self.run_with(change)
+                self.assertEqual((code, bool(table.loc[self.CHECK, "passed"])), (1, False), text)
+                self.assertIn(words, table.loc[self.CHECK, "note"])
+                others = table[(table.kind == "hard") & (table.index != self.CHECK)]
+                self.assertTrue(others.passed.astype(bool).all())
 
 
 class DamagedIndex(Case):

@@ -77,7 +77,7 @@ class ContainerTests(unittest.TestCase):
         self.assertEqual(recs[-1]["end"], self.idx["file_bytes"])       # consumed to the last byte
         for a, b in zip(recs[:-1], recs[1:]):
             self.assertEqual(a["end"], b["offset"])                     # back to back
-        self.assertEqual(sum(r["raw_len"] == 0 for r in recs), 10)      # the empty multi-ROI: 7 + 3 records
+        self.assertEqual(sum(r["raw_len"] == 0 for r in recs), 12)      # the empty multi-ROI: 7 + 3 records and the 2 of its lists
         self.assertTrue(all(not r["segs"] for r in recs if r["raw_len"] == 0))
         self.assertGreater(max(len(r["segs"]) for r in recs), 5)        # one frame flushed in many segments
         self.assertEqual(max(len(r["frames"]) for r in recs), 3)        # the name slot: one frame per label

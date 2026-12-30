@@ -21,7 +21,8 @@ Checks (written to reader_validation_<tag>.csv; kind = "hard", "control" or "not
              every array object has record length == <size> * item size; every channel record
              has the bytes of nx*ny*nz voxels; every ROI / multi-ROI passes the run-table checks of
              emproc.vem.caifz (for multi-ROIs these include: live runs sum to the XML attribute
-             TotalLabelSize). Any failed hard check makes the step return 1.
+             TotalLabelSize); since 1.5 the label of every run is the one of the lists that the file keeps for
+             each label. Any failed hard check makes the step return 1.
              If the record walk itself fails (for example on a truncated file) that is recorded
              as a failed hard check, the tables are still written, and the step returns 1.
     control  evidence for the voxel layout (x fastest, then y, then z), each with a deliberately
@@ -447,7 +448,7 @@ def run(cfg) -> int:
     rois = [o for o in objs if o["cls"] == caifz.CLASS_ROI]
     multis = [o for o in objs if o["cls"] == caifz.CLASS_MULTIROI]
     roi_fail, multi_fail, n_empty = [], [], 0
-    roi_sizes, measured = [], []
+    roi_sizes, measured, listed, no_lists = [], [], [], []
     for o in rois + multis:
         nx, ny, nz = o["geom"]["n"]
         sl = nx * ny
@@ -468,6 +469,10 @@ def run(cfg) -> int:
                 if b.size == 0:
                     n_empty += 1
                     rows.append(dict(base, label=None, name="(empty)", runs=0, voxels=0, z_first=None, z_last=None))
+                elif (second := caifz.label_lists(session, records, o, b, lab)) is None:
+                    no_lists.append(o["title"])
+                else:
+                    listed.append((o["title"], b.size, *second))
                 stored = caifz.stored_label_volumes(session, records, o) if b.size and not caifz.is_undo_buffer(o) else None
                 if stored is not None:
                     measured.append((o["title"], *caifz.compare_label_volumes(stored, caifz.voxels_per_label(lab, ln, stored),
@@ -480,6 +485,15 @@ def run(cfg) -> int:
     check("ROIs passing the run-table checks", "hard", len(rois) - len(roi_fail), len(rois), not roi_fail, "; ".join(roi_fail)[:200])
     check("multi-ROIs passing the tree / TotalLabelSize checks", "hard", len(multis) - len(multi_fail), len(multis),
           not multi_fail, (f"{n_empty} empty; " if n_empty else "") + "; ".join(multi_fail)[:200])
+
+    # The label of each run, against the list of runs that the session keeps for each label (since 1.5)
+    if listed:
+        wrong = [f"{title}: {what}" for title, _n, _good, what in listed if what]
+        check("labels of the runs against the list of runs of each label", "hard", f"{sum(x[2] for x in listed)} of {sum(x[1] for x in listed)} runs",
+              "all runs", not wrong, f"{len(listed)} multi-ROIs" + (": " + "; ".join(wrong)[:300] if wrong else ""))
+    if no_lists:
+        check("labels of the runs against the list of runs of each label" + (" (others)" if listed else ""), "not applicable", "not made", "n/a", True,
+              f"{len(no_lists)} multi-ROI(s) without such lists: {', '.join(map(repr, no_lists[:5]))}")
 
     # ------------------------------------------------------------------ volumes of the labels that the session stores
     for title, verdict, equal, n, factor in measured:

@@ -239,6 +239,29 @@ def build_run_tree(begin, end, label, rng, n_free: int = 9) -> dict:
                 free_stack=free, begin=b, end=e, label=lab, root=root, n_live=n_live, n_free=len(free))
 
 
+def label_lists(tree: dict, n_labels: int) -> tuple[np.ndarray, np.ndarray]:
+    """The lists of runs of each label (LabelIntervalsStart, LabelIntervals): node and place of the next one, at odd places in mixed order."""
+    pool = tree["n_live"] + tree["n_free"] + 1
+    nodes = np.sort(_live_nodes(tree))
+    place = 2 * np.random.default_rng(3).permutation(np.arange(0, pool - 1))[:len(nodes)] + 1
+    starts, cells = np.zeros(max(n_labels, int(tree["label"].max())) + 1, np.int64), np.zeros(2 * pool, np.int64)
+    cells[place] = nodes
+    for k in np.unique(tree["label"][nodes]):
+        own = place[tree["label"][nodes] == k]
+        starts[k] = own[0]
+        cells[own[:-1] + 1] = own[1:]
+    return starts, cells
+
+
+def _live_nodes(tree: dict) -> np.ndarray:
+    """Nodes in the order of the runs, from the first one along `next`."""
+    out, node = [], int(np.setdiff1d(np.setdiff1d(np.arange(1, len(tree["next"])), tree["free_stack"]), tree["next"])[0])
+    while node:
+        out.append(node)
+        node = int(tree["next"][node])
+    return np.array(out)
+
+
 def _multiroi(title, vol, names, rng, origin_nm=ORIGIN_NM, total_delta: int = 0, extra=()) -> tuple[Node, dict]:
     """XML element + records of a multi-ROI built from a dense label volume (z, y, x)."""
     nz, ny, nx = vol.shape
@@ -248,9 +271,12 @@ def _multiroi(title, vol, names, rng, origin_nm=ORIGIN_NM, total_delta: int = 0,
         tree_records = [[_u32(tree[k])] for k in ("parent", "left", "right", "next", "prev")]
         tree_records += [[tree["colour"].tobytes()], [_u32(tree["free_stack"])]]
         run_records = {k: [[_u32(tree[k])]] for k in ("label", "begin", "end")}
+        if label.max() < 10 ** 6:                   # LabelIntervalsStart has one entry for each number up to the largest label
+            starts, cells = label_lists(tree, max(names, default=0))
+            run_records.update(starts=[[_u32(starts)]], cells=[[_u32(cells)]])
     else:                                           # empty object: zero-length records
         tree_records = [[] for _ in range(7)]
-        run_records = {k: [[]] for k in ("label", "begin", "end")}
+        run_records = {k: [[]] for k in ("label", "begin", "end", "starts", "cells")}
     # name slot: ONE record made of one frame per label, <u64 LE number><UTF-16 BE text, NUL>
     name_frames = [struct.pack("<Q", k) + (v + "\x00").encode("utf-16-be") for k, v in sorted(names.items())]
     label_data = Node("LabelData", children=[
@@ -258,6 +284,7 @@ def _multiroi(title, vol, names, rng, origin_nm=ORIGIN_NM, total_delta: int = 0,
         Node("Labels", records=run_records["label"]),
         Node("BeginInt", records=run_records["begin"]),
         Node("EndInt", records=run_records["end"]),
+        *([Node("LabelIntervalsStart", records=run_records["starts"]), Node("LabelIntervals", records=run_records["cells"])] if "cells" in run_records else []),
     ])
     scalars = Node("InternalScalars", children=[Node("ScalarValues_2", records=[name_frames] if name_frames else [])])
     node = Node("CxvLabeledMultiROI",
