@@ -88,6 +88,7 @@ to 64, and from 170.
 - **LmProc `verify` says in its first line when no second reader compared the source** (known issue 273; UPGRADING, entry 172), and its table counts the planes that the source does not hold. Tests: `tests/lmproc/test_verify.py`.
 - **LmProc `convert`: a change of `convert.on_pixel_size_mismatch` reaches images that are converted already** (known issue 274; UPGRADING, entry 173): they are made again, or named when the setting is `refuse`. Tests: `tests/lmproc/test_confirmed_pixel_sizes.py`.
 - **LmProc names planes that are copies of an earlier plane** (known issue 236; UPGRADING, entry 174). Tests: `tests/lmproc/test_repeated_planes.py`.
+- **LmProc `catalog` refuses a `.vsi` or `.oif` whose folder of pixel files cannot be read** (known issue 252; UPGRADING, entry 175), also behind a link. Tests: `tests/lmproc/test_left_out.py`.
 
 ## 1.4.1 - 2026-12-27
 

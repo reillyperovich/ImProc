@@ -109,6 +109,31 @@ class TestFolders(Case):
         self.link(os.path.join(self.tmp, "disk2"), os.path.join(self.src, "s1", "_slide_"))
         self.assertEqual(self.catalog()[1]["denied"], [])
 
+    def test_a_folder_of_pixel_files_that_cannot_be_read(self):
+        """Known issue 252: behind a link nothing named it, and Bio-Formats gave the small preview picture of the .vsi, which was converted."""
+        real = os.scandir
+        for linked in (True, False):
+            with self.subTest(linked=linked):
+                name = "linked" if linked else "beside"
+                self.file(self.src, "s1", name + ".vsi")
+                folder = os.path.join(self.src, "s1", f"_{name}_")
+                self.file(*((self.tmp, "disk3") if linked else (folder,)), "stack1", "frame_t.ets")
+                if linked:
+                    self.link(os.path.join(self.tmp, "disk3"), folder)
+
+                def scandir(path=".", folder=folder):                  # permissions do not hold for root, who runs the tests in a container
+                    if os.fspath(path) == os.path.join(folder, "stack1"):
+                        raise PermissionError(13, "Permission denied", path)
+                    return real(path)
+                with mock.patch("os.scandir", scandir):
+                    given, res = self.catalog()
+                self.assertNotIn(name + ".vsi", given)                  # Bio-Formats does not see it
+                self.assertEqual([d["path"] for d in res["denied"]], [os.path.join(folder, "stack1")])
+                f = res["files"].set_index("name")
+                self.assertEqual((f.file_class[name + ".vsi"], res["n_unreadable"] >= 1), ("unreadable", True))
+                self.assertIn("a folder of its pixel files cannot be read", f.reason[name + ".vsi"])
+                self.assertEqual(len(self.said("UNREADABLE", name + ".vsi", "stack1")), 1)
+
     def test_an_excluded_path_that_is_not_there(self):
         self.file(self.src, "_temp", "a.lif")
         self.catalog(exclude_paths=[os.path.join(self.src, "_tmp")])

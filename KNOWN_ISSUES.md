@@ -578,12 +578,6 @@ Also in all earlier releases, without a message.
 - What the user sees: the names and the status `CONFIRMED`, without a `WARNING` of `catalog`; when the image had been converted before, `convert` names it as one that has another folder or name now. Pixels, sizes and scale bars are right. None of 922 public files is a deconvolved `.lsm`.
 - What to do: keep a raw image beside what was made of it, in every run.
 
-#### 252. LmProc `catalog`: a `.vsi` whose folder of pixel files is a link to a folder that you may not read gives its small preview picture
-
-- What happens: when `_<name>_` beside a `.vsi` is a link, and the folder that it points to, or one below it, cannot be read, Bio-Formats finds no pixel files. Most such `.vsi` files are then left out: they have the class `header_only` and stand in `missing_pixel_data.csv` (10 of 15 public files). Of others Bio-Formats gives the small picture that the `.vsi` itself holds, and `convert` writes it with the status `ok` (3 of 15; one more holds its only image in the `.vsi` itself and is right, and one ended with exit code 1).
-- What the user sees: the folder is not in `access_denied.csv`, and the exit code is 0. `source_check` in `conversion_log.csv` is `not checked`, and the small image is much smaller than the recording. A folder that is no link is named, with exit code 1.
-- What to do: see that the user who runs ImProc can open the folders behind such links. Planned: such folders are listed, too, and the `.vsi` is refused.
-
 #### 257. LmProc `convert`: a damaged `.czi` stored with JPEG XR can end the whole run
 
 - What happens: ZEN can store the pixels of a `.czi` with the compression JPEG XR. When such a block is damaged, the library that Bio-Formats uses for it can crash, and Java and ImProc end with it. This depends on chance: with a copy of a public file whose last part was
@@ -861,6 +855,13 @@ given.
 - Of 1,066 public images with several planes, 11 hold a plane more than once.
 - Corrected: `convert` ends with a `WARNING` that names these images, and the column `source_check_note` of `conversion_log.csv` says which planes. See [docs/UPGRADING.md](docs/UPGRADING.md), entry 174.
 - With 1.4.1: planes with equal pixels have equal values in `plane_sha256` in the `<name>.conversion.json` of the image.
+
+#### 252. LmProc `catalog`: a `.vsi` whose folder of pixel files is a link to a folder that you may not read gave its small preview picture
+
+- When `_<name>_` beside a `.vsi` was a link, and the folder that it points to, or one below it, could not be read, nothing named the folder. Of some of these files Bio-Formats gives the small picture that the `.vsi` itself holds, and `convert` wrote it with the status `ok` and exit code 0 (3 of 15 public files).
+- A folder that is no link was named, with exit code 1, but its `.vsi` was opened and could be converted in the same way.
+- Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 175.
+- With 1.4.1: see that the user who runs ImProc can open the folders behind such links. A `.vsi` image that is much smaller than the recording is such a picture.
 
 ## Closed in this release
 

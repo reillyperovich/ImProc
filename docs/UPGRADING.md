@@ -37,6 +37,7 @@ converted again.
 | 172 | LmProc `verify` | [The first line says when Bio-Formats alone read the source](#172-the-first-line-says-when-bio-formats-alone-read-the-source) | unchanged |  | one more row in `<name>.verify.csv` for planes that the source does not hold |
 | 173 | LmProc `convert` | [A change of `convert.on_pixel_size_mismatch` reaches converted images](#173-a-change-of-converton_pixel_size_mismatch-reaches-converted-images) | unchanged |  | images whose size the setting decides are made again after a change to `ome` or `vendor` |
 | 174 | LmProc `convert`, `report` | [Planes that are copies of an earlier plane are named](#174-planes-that-are-copies-of-an-earlier-plane-are-named) | unchanged |  | text in the column `source_check_note` of `conversion_log.csv` |
+| 175 | LmProc `catalog` | [A `.vsi` whose pixel files may not be read is refused](#175-a-vsi-whose-pixel-files-may-not-be-read-is-refused) | 0 → 1 for a link to a folder that cannot be read |  | no image instead of the small preview picture |
 
 ### 58. Python 3.12
 
@@ -260,6 +261,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `WARNING convert: in N image(s) some planes hold exactly the picture of an earlier plane`, and in `source_check_note`: `4 of the 10 planes hold exactly the picture of an earlier plane (C 1 T 2 = C 1 T 1, ...)`.
 
 **What to do.** Leave these planes out of curves over time or depth: a copy is no measurement.
+
+### 175. A `.vsi` whose pixel files may not be read is refused
+
+**What changed.** `catalog` lists the folders behind a linked `_<name>_` or `<name>.oif.files`, too. A `.vsi` or `.oif` of which one such folder cannot be read is not opened (known issue 252).
+
+**What you see.** The folder in `access_denied.csv`, the file with the class `unreadable` in `catalog_files.csv`, a line `UNREADABLE ...` in `run.log`, and exit code 1.
+
+**What to do.** Give the user who runs ImProc the right to read the folder, and run `catalog` and `convert` again. For an image that an earlier version made of the preview picture, add `--force` and `--match`.
 
 # From 1.4.0 to 1.4.1
 

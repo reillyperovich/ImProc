@@ -270,8 +270,9 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
                 why, target = excl(os.path.join(dp, d)), link_target(os.path.join(dp, d))
                 if why:
                     excluded.append(dict(path=os.path.join(dp, d), rule=why))
-                elif target and is_companion(d, fn):  # read with its .vsi or .oif, through the link
-                    pass
+                elif target and is_companion(d, fn):  # read with its .vsi or .oif, through the link; what of it cannot be listed goes to `denied`
+                    for _ in os.walk(os.path.join(dp, d), onerror=onerr):
+                        pass
                 elif target and any(dd.is_under(target, os.path.realpath(x)) for x in (*roots, *exclude) if x):
                     excluded.append(dict(path=os.path.join(dp, d), rule=f"link:{target}"))
                 elif target:
@@ -565,6 +566,12 @@ def containers_to_open(files: pd.DataFrame, cfg: dict, log=print):
 
 class UnfilledFile(Exception):
     """An .nd2 whose end was never filled: it is not given to Bio-Formats."""
+
+
+def closed_pixel_folder(path: str, ext: str, denied: list) -> str:
+    """The first folder in `denied` (walk_sources) that holds pixel files of this .vsi or .oif, or "" (known issue 252)."""
+    folder = {".vsi": vsi_pixel_dir(path), ".oif": path + ".files"}.get(ext)
+    return next((d["path"] for d in denied if d["path"] and dd.is_under(d["path"], folder)), "") if folder else ""
 
 
 def refuse_unfilled_nd2(path: str, ext: str, cfg: dict) -> None:
@@ -1541,6 +1548,13 @@ def build_catalog(cfg: dict, log=print) -> dict:
     srows = []
     n_unreadable = 0           # vendor files Bio-Formats could not open (not the documented stubs and headers)
     for n, (i, r) in enumerate(containers_to_open(files, cfg, log), 1):
+        closed = closed_pixel_folder(r.path, r.ext, denied)
+        if closed:                                # Bio-Formats would give the small preview picture in the .vsi for the image
+            files.at[i, "file_class"], files.at[i, "reason"] = "unreadable", f"a folder of its pixel files cannot be read: {closed}"
+            log(f"UNREADABLE {r.path}: a folder of its pixel files cannot be read, so it is not opened: {closed}. See that you may open this "
+                "folder, and run catalog again")
+            n_unreadable += 1
+            continue
         try:
             seen = stamp(r.path)                  # before it is opened, so that a change from here on is found (lmproc/source_change.py)
             with named_when_slow(r.path, log):
