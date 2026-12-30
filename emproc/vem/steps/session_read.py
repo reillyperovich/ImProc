@@ -602,7 +602,7 @@ def run(cfg) -> int:
         check("ROIs: grey level inside minus outside, assumed vs swapped", "not applicable", "not made", "n/a", True, "session_read.label_controls is 0")
     elif not tried:
         check("ROIs: grey level inside minus outside, assumed vs swapped", "not applicable", "not made", "n/a", True,
-              f"no ROI on the grid of an image channel with nx != ny ({square})")
+              f"no ROI on the grid of an image channel of two or more slices with nx != ny ({square})")
     full = [o for o in multis if int(o["obj"].attrib["TotalLabelSize"]) == int(np.prod(o["geom"]["n"]))
             and tuple(o["geom"]["n"]) in images and o["geom"]["n"][0] != o["geom"]["n"][1]
             and not caifz.is_undo_buffer(o)]
@@ -617,7 +617,7 @@ def run(cfg) -> int:
                 "assumed >= 3 x swapped", eta[0] >= 3 * eta[1], chance=CHANCE_CONTRAST ** 2, alike=ALIKE * eta[0])
     else:
         check("multi-ROIs: image variance explained by labels, assumed vs swapped", "not applicable", "not made", "n/a", True,
-              f"no multi-ROI that labels every voxel of an image channel with nx != ny ({square})")
+              f"no multi-ROI that labels every voxel of an image channel of two or more slices with nx != ny ({square})")
     if not any(c["kind"] == "control" for c in checks):
         print("WARNING: no layout control could be made on this session, or none was decisive (rows 'not applicable' of the validation table say why): "
               "that x and y are read in the right order was not tested on it")

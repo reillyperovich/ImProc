@@ -38,7 +38,7 @@ from emproc.outputs import unfinished
 from emproc.sem import __version__
 from emproc.sem.config import REPO_ROOT
 from emproc.sem.fields import split_basis, tilt_correction_text
-from emproc.sem.steps._common import former_names, need_table, optional_table, other_text_file, same_size
+from emproc.sem.steps._common import FORMER_NAME, former_names, need_table, optional_table, other_text_file, same_size
 from emproc.sem.tables import num, write_csv
 
 VENDOR_NAME = {"zeiss": "Zeiss SmartSEM", "hitachi": "Hitachi"}
@@ -207,8 +207,8 @@ def copies_text(copies: list[dict], where: dict[str, tuple], here: tuple) -> str
 
 
 def not_read_text(n: int) -> str:
-    """The sentence on micrograph files of a folder that catalog could not read, copies of them included (known issue 508)."""
-    return (f" Not described: {n} micrograph file{'s' if n != 1 else ''} of this folder that could not be read (reasons in catalog/errors.csv)." if n else "")
+    """The sentence on the files of a folder that catalog could not read, copies of them included (known issue 508)."""
+    return (f" Not described: {n} file{'s' if n != 1 else ''} of this folder that could not be read as micrographs (reasons in catalog/errors.csv)." if n else "")
 
 
 def methods_paragraph(rows: list[dict], done: dict[str, set], same_pixels: dict[str, str] | None = None) -> str:
@@ -403,6 +403,7 @@ def run(cfg) -> int:
     conv = optional_table(cfg, "convert", "conversion.csv")
     disp = optional_table(cfg, "render", "display_ranges.csv")
     qual = optional_table(cfg, "analyse", "image_quality.csv")
+    tables["catalog"] = [r for r in tables["catalog"] or [] if FORMER_NAME not in r["message"]]        # looked at again below: convert may have run since
     conv_by = {c["id"]: c for c in conv or []}
     stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"), qual)
     missed = left_out(micro, conv, disp, qual)
@@ -496,6 +497,10 @@ def run(cfg) -> int:
     for m in micro:
         if m["status"] != "ok":
             failed[(int(m["source_index"]), m["folder"])] = failed.get((int(m["source_index"]), m["folder"]), 0) + 1
+    for f in files:                                     # TIFFs that were to be micrographs and could not be opened or whose header could not be read
+        if f["kind"] in ("tiff_unreadable", "zeiss_tag_unreadable"):
+            place = (int(f["source_index"]), Path(f["relpath"]).parent.as_posix())
+            failed[place] = failed.get(place, 0) + 1
     for place, some in list(copies.items()):
         copies[place] = [f for f in some if f["id"] in where]
         if len(copies[place]) < len(some):

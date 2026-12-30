@@ -673,7 +673,7 @@ def run(cfg) -> int:
         if not stem.endswith("_raw"):
             continue
         ann = hitachi_info.get((si, folder, stem[:-4]))
-        if ann is None or any((t["annotated_id"], t["raw_id"]) == (ann["id"], raw["id"]) for t in twin_rows):      # the pair was copied as a pair
+        if ann is None or ann["id"] == raw["id"] or any((t["annotated_id"], t["raw_id"]) == (ann["id"], raw["id"]) for t in twin_rows):      # one file under both names, or a pair that was copied as a pair
             continue
         diff = [k for k in HITACHI_TWIN_KEYS if ann["values"].get(k) != raw["values"].get(k)]
         status = "paired" if not diff else "keys_differ"

@@ -534,10 +534,12 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
         vac = values_by_key.get("Vacuum")
         if vac is None:
             codes["vacuum_mode"] = codes["chamber_pressure_pa"] = "absent"
+        elif not vac.strip() and _tabletop(values_by_key):          # no public file has this; a high vacuum would be a guess (known issue 508)
+            codes["vacuum_mode"] = codes["chamber_pressure_pa"] = "ambiguous:Vacuum"
         elif not vac.strip():
             out["vacuum_mode"] = "high vacuum"
             codes["chamber_pressure_pa"] = "not_applicable:high_vacuum"
-        elif _tabletop(values_by_key) and (vac.strip().lower() == "high" or 0 < float(split_value(vac)[0] or 0) < TABLETOP_LEAST_PA):
+        elif _tabletop(values_by_key) and (vac.strip().lower() == "high" or 0 <= float(split_value(vac)[0] or -1) < TABLETOP_LEAST_PA):
             # known issue 508: these models have modes and no high vacuum, so the word, or a number that is no pressure of theirs, is given as it is
             out["vacuum_mode"] = f"setting {vac.strip()} (pressure not recorded)"
             codes["chamber_pressure_pa"] = "ambiguous:Vacuum"

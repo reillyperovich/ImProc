@@ -939,6 +939,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **506.** vEmProc, Dragonfly macro, up to 1.4.2: an export in parts into one folder deleted the manifest rows of the parts before; in trials of 1.5 a manifest with the names of some thousand labels counted as missing (UPGRADING, entry 362).
 - **507.** vEmProc `session-read`, up to 1.4.2 and in trials of 1.5: a layout control failed right sessions when a region was small or had no grey level of its own, and the table did not say which of several images was used (UPGRADING, entry 363).
 - **508.** SEmProc, up to 1.4.2 and in part trials of 1.5: a pair was lost when one of its files had been copied to an earlier folder; `Vacuum=High` of a tabletop microscope was given as high vacuum and `Vacuum=1` as 1 Pa; two sentences of the methods text were wrong for pictures without a size and for copies of unreadable files; pictures taken for copies were not named; and `calibration_agreement` could pass over a mismatch (UPGRADING, entry 364).
+- **540.** vEmProc, up to 1.4.2: `versions` counted session files that could not be opened as copies of each other, `inventory` listed such files as readable, links with another name counted as further files, and three small messages of `morpho`, `truez` and `export-compare` were incomplete (UPGRADING, entry 365).
 
 ## Fixed for the version after 1.4.2
 
