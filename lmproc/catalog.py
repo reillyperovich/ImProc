@@ -1717,7 +1717,8 @@ def build_catalog(cfg: dict, log=print) -> dict:
     wd = cfg["work_dir"]
     os.makedirs(wd, exist_ok=True)
     denied, excluded = [], []
-    walked = walk_sources(cfg["sources"], [cfg["output_root"]] + list(cfg.get("exclude_paths") or []),
+    left, outside = dd.as_in_sources(cfg.get("exclude_paths"), cfg["sources"])
+    walked = walk_sources(cfg["sources"], [cfg["output_root"]] + left,
                           exclude_dir_names=cfg.get("exclude_dir_names") or [],
                           exclude_match=cfg.get("exclude_match", "components"),
                           denied=denied, excluded=excluded,
@@ -1733,6 +1734,9 @@ def build_catalog(cfg: dict, log=print) -> dict:
             gone = [p for p in cfg.get(key) or [] if p and not os.path.lexists(p)]
             if gone:
                 log(f"WARNING: {key} names what is not there, so it excludes nothing (misspelt?): " + ", ".join(gone))
+        outside = [p for p in outside if os.path.lexists(p)]
+        if outside:
+            log("WARNING: exclude_paths names folders that lie in none of the sources, so they exclude nothing: " + ", ".join(outside))
     if denied:
         log(f"WARNING: {len(denied)} folder(s) or file(s) could not be read (listed in access_denied.csv):")
         for d in denied:
@@ -1823,6 +1827,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
         if nm.safe(r.stem) in nm.READ_AS_MISSING and r.out_base.startswith(nm.stand_in(r.stem)):
             log(f"  {r.path}: its outputs are named {r.out_base}, because the file name has no letter from A to Z and no digit, "
                 "or is a word that a table gives back as missing (NA, for example)")
+    say_lost_signs(series, log)
     files["converted_copy"] = converted_copies(files, set() if series.empty else set(series[series.action == "convert"].path))
     lost = files[(files.file_class == "header_only") & (files.converted_copy == "")]
     if len(lost):
@@ -1847,6 +1852,23 @@ def build_catalog(cfg: dict, log=print) -> dict:
     # Not counted, because they are documented outcomes of a readable file: a container with no image series
     # (empty LAS X project stub) and a .vsi or .oif header without its folder of pixel files (header_only).
     return dict(files=files, series=series, denied=denied, excluded=excluded, n_unreadable=n_unreadable, n_left_out=left_out)
+
+
+def say_lost_signs(series: pd.DataFrame, log=print) -> None:
+    """A WARNING for the images whose folder or file name holds a sign or letter that says something and that no output name keeps
+    (naming.lost_signs): `-Auxin` and `+Auxin`, `10 µM` and `10 M` (known issue 581). The names stay as they are."""
+    if series.empty:
+        return
+    said = {}
+    for r in series[series.action == "convert"].itertuples():
+        parts = os.path.splitext(str(r.rel))[0].replace("\\", "/").split("/") + ([str(r.name)] if r.ext == ".lif" and isinstance(r.name, str) else [])
+        if lost := sorted({x for p in parts for x in nm.lost_signs(p)}):
+            said.setdefault(r.path, (lost, r.out_folder, r.out_base))
+    if said:
+        log(f"  WARNING: {len(said)} source file(s) have signs or letters in their folder or file name that output names cannot hold, so the output name can say less than "
+            "the source or something else (-Auxin becomes Auxin): "
+            + "; ".join(f"{p} -> {f}/{b} (without {' '.join(x)})" for p, (x, f, b) in list(said.items())[:10]) + (f"; and {len(said) - 10} more" if len(said) > 10 else "")
+            + ". The tables name the source of every image; rename the folders or files if the difference matters")
 
 
 def sources_inside_the_output(cfg: dict, excluded: list, log=print) -> int:
