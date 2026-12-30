@@ -31,7 +31,8 @@ Conventions (they change the numbers, so they are fixed here and written to the 
                   the tilt of the surface; the step prints a warning. It depends on the size, too: spheres of cubic
                   voxels get -22 % at a radius of 1 voxel, -4 % at 1.5, +1 % at 2, +5 % at 3, +8 % at 5
                   and +9 % from 10 on, however fine the voxels are; a box along the axes gets -71 % at
-                  1 voxel, -12 % at 5 and -3 % at 20. So areas are comparable only between objects of
+                  1 voxel, -12 % at 5 and -3 % at 20. In flat voxels a small object is off in both directions (1 x 1 x 5, radius 1:
+                  -50 % to more than +100 %). So areas are comparable only between objects of
                   like size and shape that were measured the same way, not with areas from another
                   estimator; objects of fewer than 113 voxels get a warning (since 1.5). Measure the bias at your own voxel size before quoting an area.
 
@@ -103,7 +104,7 @@ SLAB = 32
 TABLE_COLUMNS = ["source", "class_name", "label", "object_id", "voxels", "volume_um3", "surface_area_um2",
                  "n_objects", "z_first", "z_last"]
 SIZE_COLUMNS = ["voxel_x_nm", "voxel_y_nm", "voxel_z_nm"]       # the voxel size that the row was computed with
-SMALL_OBJECT = 113       # voxels of a sphere with a radius of 3 voxels: areas of smaller objects are too small (see AREA BIAS)
+SMALL_OBJECT = 113       # voxels of a sphere with a radius of 3 voxels: areas of smaller objects have another bias (see AREA BIAS)
 UNEQUAL_VOXELS = 1.5     # largest to smallest edge of a voxel above which a warning about the surface areas is printed
 
 
@@ -352,7 +353,8 @@ def run(cfg) -> int:
               "are those of the part inside (column touches_border)")
     if len(small):
         print(f"WARNING: {len(small)} of {len(single)} single objects have fewer than {SMALL_OBJECT} voxels: their surface areas are not comparable with "
-              "those of larger objects (a sphere with a radius of 1 voxel gets about 22 % too little, one of 20 voxels 9 % too much)")
+              "those of larger objects (in cubic voxels a sphere with a radius of 1 voxel gets about 22 % too little, one of 20 voxels 9 % too much; in flat "
+              "voxels the area of a small object can be far too small or far too large)")
     end = cfg.table_suffix
     table.to_csv(out_dir / f"morphometrics{end}.csv", index=False)
     pd.DataFrame(comp).assign(**cfg.session_columns).to_csv(out_dir / f"morphometrics_comparison{end}.csv", index=False)

@@ -18,7 +18,8 @@ Purpose
     For every object listed as "exported" in export_manifest.csv:
       1. find the same object in the session (by GUID; else by class + title + grid if unique),
       2. decode it with emproc.vem.caifz (channel -> volume; ROI -> 0/1; multi-ROI -> label image),
-      3. load the TIFF and compare shape and every voxel.
+      3. load the TIFF and compare shape and every voxel, and for a multi-ROI the names of the labels
+         (column label_names of the manifest; since 1.5).
     If an object differs, simple explanations are tested and named in the `diagnosis` column:
       channel   a flip along z, y or x; Dragonfly having applied ValueSlope / ValueOffset
       labels    a flip along z, y or x; same foreground but different label numbers
@@ -63,6 +64,7 @@ Runtime: every exported object is decoded and its TIFF read once. Memory: about 
     volume of the largest object while it is compared.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import json
 import re
 from pathlib import Path
 
@@ -123,6 +125,19 @@ def diagnose(kind, exported, reader, entry) -> str:
     if np.array_equal(exported != 0, reader != 0):
         return "same foreground, different label numbers"
     return "unexplained"
+
+
+def names_differ(text: str, names: dict[int, str]) -> tuple[str, int]:
+    """(the labels that Dragonfly and the session give different names, or ''; number of labels whose two names were compared). text: label_names of the
+    manifest, a JSON object {label: name}. A label without a name on one side is not compared: Dragonfly may show a name of its own for it."""
+    try:
+        said = {int(k): str(v).strip() for k, v in json.loads(text or "{}").items()}
+    except (ValueError, AttributeError):
+        return "", 0
+    both = [k for k in sorted(said) if said[k] and (names.get(k) or "").strip()]
+    other = [k for k in both if said[k] != names[k].strip()]
+    return "; ".join(f"label {k} is {said[k]!r} in the export and {names[k]!r} in the session" for k in other[:5]) + (
+        f"; and {len(other) - 5} more" if len(other) > 5 else ""), len(both)
 
 
 def run(cfg) -> int:
@@ -227,6 +242,14 @@ def run(cfg) -> int:
         row.update(voxels_different=ndiff, identical=ndiff == 0)
         row["diagnosis"] = "identical" if ndiff == 0 else diagnose(r.kind, tif, reader, entry)
         row["result"] = "identical" if ndiff == 0 else "different"
+        if r.kind == "multiroi":                        # since 1.5: with exchanged names every volume would stand under a wrong class
+            other, n_names = names_differ(r.get("label_names", ""), caifz.read_caifz_label_names(session, records, entry))
+            if other:
+                row.update(result="different", diagnosis=(f"the names of the labels differ: {other}" + ("; the voxels are identical" if ndiff == 0 else f"; {row['diagnosis']}"))[:1000])
+                rows.append(row)
+                print(f"  {r.kind:<8s} {r.title[:50]:<50s} DIFFERENT: {row['diagnosis']}")
+                continue
+            print(f"  {r.kind:<8s} {r.title[:50]:<50s} {n_names} label name(s) compared, the same")
         rows.append(row)
         print(f"  {r.kind:<8s} {r.title[:50]:<50s} {'IDENTICAL' if ndiff == 0 else f'{ndiff} voxels differ; ' + row['diagnosis']}")
     for _, r in export_errors.iterrows():

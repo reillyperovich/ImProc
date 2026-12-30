@@ -262,6 +262,22 @@ class CrossCheck(unittest.TestCase):
         sha = compared[compared.field == "voxel_sha256"].set_index("file")
         self.assertEqual(sha.loc["le_mode0.mrc", "improc"], mrc.array_sha256(volume(0)))
 
+    def test_a_stack_of_volumes_is_named(self):
+        """Known issue 471: space group 401 and 2 slices per volume: the depth is that of 2 slices, not of all sections."""
+        def with_group(group: int, mz: int) -> bytes:
+            data = bytearray(mrc_bytes(0))
+            struct.pack_into("<i", data, 88, group)
+            struct.pack_into("<i", data, 36, mz)
+            data[208:212] = b"MAP "
+            return bytes(data)
+
+        nz = SHAPE[0]
+        code, console, hd = run_mrc_step(self.dir, {"stack.mrc": with_group(401, 2), "one.mrc": with_group(401, nz), "volume.mrc": with_group(1, 2)})
+        self.assertEqual(code, 0, console)
+        named = {n for n, t in hd.voxel_size_note.fillna("").items() if "stack of volumes" in t}
+        self.assertEqual(named, {"stack.mrc"}, console)
+        self.assertIn(f"{nz} sections are {nz / 2:g} volumes of 2 slices", hd.voxel_size_note["stack.mrc"])
+
     def test_a_size_that_is_no_size_is_no_difference(self):
         """A header with -10 Angstrom per voxel (a public file has it): the size is left empty and named; the second reader gives the
         stored -1 nm. Both read the same header, so the step must not say that they differ. A real size against none does differ."""

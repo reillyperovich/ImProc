@@ -248,7 +248,7 @@ TIFF exports of `session-read` keep the export macro's description and do not ca
 manifest). See [`docs/PROVENANCE.md`](../../PROVENANCE.md).
 
 `mrc` and `truez` read the table written by `inventory` (or the table named by their key `inventory_csv`). Empty inputs
-give empty tables, not an error. The columns of every table are listed in the header of the step's
+give empty tables, not an error; `mrc` ends `NOT VERIFIED` (exit code 1) when the inventory lists no MRC file (since 1.5). The columns of every table are listed in the header of the step's
 module (`emproc/vem/steps/<step>.py`).
 
 ## 5. Limits
@@ -261,14 +261,17 @@ module (`emproc/vem/steps/<step>.py`).
   Public sessions of 2022.1 to 2024.1 agree with other sources: published volumes, surfaces made by Dragonfly, and the files that their images
   were loaded from ([`SESSION_FORMAT.md`](SESSION_FORMAT.md)).
 - The bias of the marching-cubes surface areas depends on the size of the object in voxels, and does not go away with finer voxels.
-  Spheres at random places, against the exact area (means of up to 600 places; a single sphere with a radius of 1 voxel lies up to 18 points
-  or more from the mean, one of 5 voxels 1 point):
+  Spheres at random places, against the exact area (means of up to 4,000 places, only spheres that hold at least one voxel, because no other is in
+  a table; ± is the standard deviation of a single sphere):
 
   | Radius (voxels across the slice) | 1 | 1.5 | 2 | 3 | 5 | 10 | 20 | 40 |
   |---|---|---|---|---|---|---|---|---|
-  | voxels 1 x 1 x 1 | −22 % | −4 % | +1 % | +5 % | +8 % | +9 % | +9 % | +9 % |
-  | voxels 1 x 1 x 2 | −39 % | −12 % | −2 % | +6 % | +10 % | +12 % | +12 % | +12 % |
-  | voxels 1 x 1 x 5 | −48 % | −29 % | −23 % | +2 % | +15 % | +20 % | +21 % | +21 % |
+  | voxels 1 x 1 x 1 | −22 ± 18 % | −4 ± 9 % | +1 ± 4 % | +5 ± 2 % | +8 ± 1 % | +8 % | +9 % | +9 % |
+  | voxels 1 x 1 x 2 | −33 ± 30 % | −13 ± 12 % | −2 ± 9 % | +6 ± 4 % | +10 ± 3 % | +12 % | +12 % | +12 % |
+  | voxels 1 x 1 x 5 | +45 ± 63 % | +25 ± 46 % | +8 ± 38 % | +1 ± 13 % | +14 ± 6 % | +20 % | +21 % | +21 % |
+
+  With voxels of 1 x 1 x 5, 64 % of the spheres with a radius of 1, 41 % with 1.5 and 24 % with 2 hold no voxel at all: such objects are lost between
+  the slices, and those that are left get areas that are mostly too large.
 
   Boxes along the axes: −71 % for one voxel, −21 % for a side of 3 voxels, −12 % for 5, −6 % for 10, −3 % for 20. So a difference in area,
   or in a ratio of area to volume, between small and large objects can come from this alone. The step warns of objects with fewer than 113 voxels

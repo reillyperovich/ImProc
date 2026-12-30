@@ -152,10 +152,8 @@ class IndexAndRecordsBelongTogether(Case):
             _idx, records, objs = caifz.load_session(path)
             by_title = {o["title"]: o for o in objs}
             self.assertEqual(sum(e - b + 1 for b, e in zip(*caifz.read_caifz_roi_runs(path, records, by_title["full"]))), mask.sum())
-            if container == "CAIFZ":                                    # there an object without a record is not in the list at all
-                self.assertNotIn("empty", by_title)
-            else:
-                self.assertEqual(caifz.read_caifz_roi_runs(path, records, by_title["empty"])[0].size, 0)
+            # up to 1.4.2 an object without a record was left out of the list of a CAIFZ file without a word (known issue 470)
+            self.assertEqual(caifz.read_caifz_roi_runs(path, records, by_title["empty"])[0].size, 0)
 
     def test_names_of_dragonfly_2021(self):
         """Its slot has another name and holds the texts alone, from label 0 on."""

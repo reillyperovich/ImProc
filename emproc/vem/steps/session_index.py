@@ -109,7 +109,7 @@ def run(cfg) -> int:
               + ", ".join(repr(t) for t in no_size[:10]) + (f" and {len(no_size) - 10} more" if len(no_size) > 10 else ""))
     if xml.count("<orientationBox ") != len(found):
         print(f"WARNING: {xml.count('<orientationBox ') - len(found)} box(es) of the index belong to an object with no title, or a "
-              "title too far away: not in the table (session-read lists every object)")
+              "title too far away: not in the table (session-read lists every image, region and label image)")
     if len(obj):
         geo = obj.groupby(["spacing_x_nm", "spacing_y_nm", "spacing_z_nm", "nx", "ny", "nz"])["objects"].sum().reset_index()
         print(geo.sort_values("objects", ascending=False).head(8).to_string(index=False))

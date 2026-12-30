@@ -106,8 +106,8 @@ could not be made is a row `not applicable` with the reason, and a file without 
 
 - ASSUMED: objects have a single time point; time series are **not handled**.
 - The box also holds the direction of each axis (`direction0..2` as unit vectors) and the element `VoxelIndexToRCSMatrix` the
-  matrix from voxel index to position. Since 1.4.1 the two are read and compared (size, direction and origin); in the 595
-  image, region and label objects of 41 public files they agree. The voxels are decoded along the axes of the object's own
+  matrix from voxel index to position. Since 1.4.1 the steps read the voxel size from both and compare it. Direction and
+  origin were compared once, not by the steps: in the 595 image, region and label objects of 41 public files they agree, as the sizes do. The voxels are decoded along the axes of the object's own
   grid, whatever its direction in space: the reader does not turn or resample anything. `traced`, `morpho` and `mesh` use the
   directions to notice an object that is turned or mirrored against another grid.
 - A single-slice object carries its own z origin, from which its slice index in a larger grid follows.
@@ -224,6 +224,6 @@ Records in order: `UserInfo`; `TreeData` x 7; `Labels`; `BeginInt`; `EndInt`; `L
 | Same content in two encodings | `session-read` on two sessions | label image against separately stored regions | anything outside the reader |
 | Surfaces kept in a session (section 8) | none | voxel size, origin, half voxel, order and direction of the axes, the border of the label | labels without such a surface |
 | Surface mesh exported from Dragonfly | `mesh` | voxel count, voxel size, grid origin (5 % in volume, one voxel in place) | orientation; which label the surface is from |
-| Export made inside Dragonfly | `export-compare` | everything, voxel for voxel | Dragonfly versions other than the one compared |
+| Export made inside Dragonfly | `export-compare` | every voxel, the voxel size, the order of the axes and (since 1.5) the names of the labels | Dragonfly versions other than the one compared |
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060

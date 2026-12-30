@@ -73,6 +73,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc: the methods text and `summary.md` name pictures that were stored as JPEG, also inside a TIFF (known issue 466; UPGRADING, entry 323).
 - SEmProc `catalog`: a `WARNING` for a TIFF that is marked as turned or mirrored (known issue 468; UPGRADING, entry 324).
 - SEmProc `catalog`: every kind of picture that is left out or looks damaged is named on the screen (known issue 467; UPGRADING, entry 325).
+- vEmProc `export-compare` compares the names of the labels, too (known issue 469; UPGRADING, entry 326).
+- vEmProc names an image or a region without data in sessions of the newer form, too (known issue 470; UPGRADING, entry 327).
+- vEmProc `mrc`: a `WARNING` for a file that holds a stack of volumes (known issue 471; UPGRADING, entry 328).
 - vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
 - vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).

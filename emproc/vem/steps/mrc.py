@@ -148,7 +148,7 @@ def run(cfg) -> int:
         print("NOT VERIFIED: the inventory lists no MRC file, so nothing was read: check inventory.roots")
     if len(df):
         # An MRC file holds its voxel size once; nothing in it can confirm the value.
-        n = int((df.second_pixel_size_nm.notna() & ~df.voxel_size_note.fillna("").str.contains("contradict")).sum())
+        n = int((df.second_pixel_size_nm.notna() & ~df.voxel_size_note.fillna("").str.contains("contradict|holds another pixel size|no voxel size stored for X")).sum())
         print("The voxel sizes are those of the file headers and are not confirmed: the header holds them once."
               + (f" In {n} file(s) the extended header of the microscope holds the same pixel size in X and Y; Z has no second value." if n else ""))
         for path in df.path[df.voxel_mode == reader.UNFIT_MINIMUM]:

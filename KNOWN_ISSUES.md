@@ -866,7 +866,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **407.** SEmProc `analyse`, in all earlier releases: `stripe_index` of a picture of one grey value was up to 0.27, with a period, instead of 0, from rounding (UPGRADING, entry 284).
 - **408.** vEmProc `mesh`, in all earlier releases: `stl_area_um2` had 3 decimals and the volumes 6, whatever the size, so a vesicle of 40 nm got 0.006 um2 instead of 0.00565. The verdict used the full values (UPGRADING, entry 286).
 - **409.** vEmProc `morpho`, in all earlier releases: nothing marked an object that the border of the image cuts, so means over objects took parts for whole ones (UPGRADING, entry 285).
-- **410.** vEmProc `morpho`, in all earlier releases: the documents said that surface areas are too large for smooth objects. For objects with a radius below about 2 voxels they are too small, by 22 % at 1 voxel; the bias stays, a `WARNING` names such objects now (UPGRADING, entry 285).
+- **410.** vEmProc `morpho`, in all earlier releases: the documents said that surface areas are too large for smooth objects. For objects with a radius below about 2 voxels they are too small in cubic voxels, by 22 % at 1 voxel, and off in both directions in flat ones; the bias stays, a `WARNING` names such objects now (UPGRADING, entry 285).
 - **411.** SEmProc `report`, in all earlier releases: the methods text of Zeiss pictures gave the line and the frame count although only the one of the noise-reduction mode took effect, and a dwell time of 50 or 100 ns, which SmartSEM stores at every scan speed and which is not the time per pixel, 0.45 to 258 µs in public pictures (UPGRADING, entry 287).
 - **412.** SEmProc `catalog` and `report`, in all earlier releases: `I Probe = 200.0 nA`, which 10 of 25 instruments write in every picture and which is above the largest probe current in the data sheets, was taken for the probe current, in 110 of 312 public headers (UPGRADING, entry 288).
 - **413.** SEmProc `catalog` and `report`, in all earlier releases: a Zeiss picture that was saved after the high voltage had been switched off got 0 kV, and `scan_rotation_deg` held the stored angle also where the scan rotation was off; a Hitachi microscope without a motor stage got the stage position 0, and a probe current of 0 pA was taken for a value (UPGRADING, entry 289).
@@ -892,6 +892,9 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **466.** SEmProc, up to 1.4.2: a TIFF whose picture is stored as JPEG, with loss, is converted without a note; the methods text says nothing of it (UPGRADING, entry 323).
 - **467.** SEmProc `catalog`, up to 1.4.2: files that were left out (a TIFF that cannot be opened, a SmartSEM file with several images) stood in the tables only; a JPEG or BMP without its text file, and a SmartSEM TIFF with the ending `.jpg` or `.bmp`, were named nowhere (UPGRADING, entry 325).
 - **468.** SEmProc, up to 1.4.2: a TIFF that is marked as turned or mirrored (tag `Orientation`) is converted without the mark and without a message, so it can look mirrored against what a viewer shows (UPGRADING, entry 324).
+- **469.** vEmProc `export-compare`, up to 1.4.2: the names of the labels in the export were not compared with those that the reader finds, and the documents said that everything is compared (UPGRADING, entry 326).
+- **470.** vEmProc, up to 1.4.2: an image or a region without a data record in a session of the newer form (CAIFZ) was left out of every table without a message (UPGRADING, entry 327).
+- **471.** vEmProc `mrc`, up to 1.4.2: a file that is a stack of volumes by its header (space group 401 to 630) was listed as one volume without a note (UPGRADING, entry 328).
 
 ## Fixed for the version after 1.4.2
 

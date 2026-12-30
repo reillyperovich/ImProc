@@ -161,6 +161,9 @@ def voxel_size_note(f: dict) -> str:
     elif all(ok) and n[2] > 1 and f["ispg"] == 0 and f["mrc2014"] and not math.isclose(f["cell"][2] / f["m"][2], f["cell"][0] / f["m"][0], rel_tol=1e-3):
         notes.append("the header calls the file an image stack (space group 0) and Z differs from X: the Z value may be no "
                      "distance between the slices")
+    if f["mrc2014"] and 401 <= f["ispg"] <= 630 and 1 < f["m"][2] < n[2]:                          # MRC2014: 400 + space group of each volume
+        notes.append(f"the header calls the file a stack of volumes (space group {f['ispg']}): {n[2]} sections are {n[2] / f['m'][2]:g} volumes of {f['m'][2]} slices, "
+                     "not one volume, so the depth is not nz times the Z value")
     one_voxel = f["m"] == (1, 1, 1) and n[2] > 1
     if one_voxel and all(ok) and not notes:                 # tilt series of SerialEM named .mrc look like this (known issue 381)
         notes.append("the grid sampling is 1 on every axis, so the header does not say if the sections are slices of a volume or images of a "

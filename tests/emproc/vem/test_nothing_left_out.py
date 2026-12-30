@@ -24,6 +24,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import contextlib
 import io
+import json
 import os
 import shutil
 import struct
@@ -90,6 +91,31 @@ class Base(unittest.TestCase):
 
     def table(self, name: str) -> pd.DataFrame:
         return pd.read_csv(self.work / name, keep_default_na=False)
+
+
+class ObjectsWithoutData(Base):
+    """Known issue 470. In a CAIFZ session an image and a region without a data record were in no table and in no message."""
+
+    def test_both_are_named_and_an_undo_buffer_is_not(self):
+        mask = labels() == 1
+        node = synth.Node
+        def image(title):
+            return node("CxvChannel", {"GUID": synth.guid_of(title) + "CxvChannel", "isRepresentable": "true"},
+                        children=synth._common("CxvChannel", title) + [node("DataType", text="0"), node("TSize", text="1"), node("ValueSlope", text="1"),
+                                                                       node("ValueOffset", text="0"), synth._geometry(mask.shape[::-1])], records=[[image_of(mask).tobytes()]])
+        for container in ("CAIFZ", "ORSD"):
+            with self.subTest(container):
+                nodes = [image("image A"), image("image B"), synth._roi("region A", mask), synth._roi("region B", mask), synth._roi("undoROI1", mask)]
+                for n in (nodes[1], nodes[3], nodes[4]):
+                    n.records = []
+                path = self.dir / f"{container}.ORSSession"
+                path.write_bytes(synth.container_bytes(node("XVision_Objects", {"Version": "s"}, children=nodes), container))
+                code, text = self.step("session_read", str(path), tag=container)
+                self.assertEqual(code, 1, text)                          # the image has no voxels, and its size says that it should
+                self.assertIn("image B", text)
+                table = self.table(f"session_read/session_objects_{container}.csv").set_index("title")
+                self.assertEqual({"image A", "region A", "region B"} - set(table.index), set())
+                self.assertEqual("undoROI1" in table.index, container == "ORSD")
 
 
 class SessionIndex(Base):
@@ -613,6 +639,24 @@ class ExportCompare(Base):
         code, text = self.step("export_compare", s, export_dir=str(exp))
         self.assertEqual(code, 1, text)
         self.assertEqual(self.results().result.to_dict(), {"img": "identical", "a": "different", "b": "identical"})
+
+    def test_the_names_of_the_labels_are_compared(self):
+        """Known issue 469: exchanged names were "identical". The export is Dragonfly's own word for them; the place of the names in the file is assumed."""
+        s = self.session(multis=[("seg", labels(), {1: "cell", 2: "nucleus"})])
+        code, text = self.step("session_read", s, export_titles=["seg"])
+        self.assertEqual(code, 0, text)
+        exp = synth.as_dragonfly(next((self.work / "session_read").glob("export_*")))
+        manifest = pd.read_csv(exp / "export_manifest.csv", dtype=str, keep_default_na=False)
+        for names, want, words in (({"1": "cell", "2": "nucleus"}, "identical", ""), ({"1": "cell", "2": ""}, "identical", ""),
+                                   ({"1": "nucleus", "2": "cell"}, "different", "label 1 is 'nucleus' in the export and 'cell' in the session")):
+            with self.subTest(names):
+                manifest.loc[manifest.title == "seg", "label_names"] = json.dumps(names)
+                manifest.to_csv(exp / "export_manifest.csv", index=False)
+                code, text = self.step("export_compare", s, export_dir=str(exp))
+                row = self.results().loc["seg"]
+                self.assertEqual((code, row.result), (int(want == "different"), want), text)
+                self.assertIn(words, row.diagnosis)
+                self.assertEqual("the voxels are identical" in row.diagnosis, want == "different")
 
     def test_two_sessions_keep_a_table_each(self):
         s, exp = self.export(["exported"] * 3, {})

@@ -86,6 +86,9 @@ The numbers of the entries never change.
 | 323 | SEmProc `catalog`, `convert`, `report` | [Pictures that were stored as JPEG are named in the results](#323-semproc-pictures-that-were-stored-as-jpeg-are-named-in-the-results) |  | | `source_format` can be `TIFF with JPEG`; a sentence in the methods text and a row in `summary.md` |
 | 324 | SEmProc `catalog` | [A TIFF marked as turned or mirrored is named](#324-semproc-a-tiff-marked-as-turned-or-mirrored-is-named) |  | | a `WARNING`, and a row in `errors.csv` and `summary.md` |
 | 325 | SEmProc `catalog` | [Pictures that are left out or damaged are named on the screen](#325-semproc-pictures-that-are-left-out-or-damaged-are-named-on-the-screen) |  | | lines on the screen; a row in `errors.csv` for a SmartSEM TIFF named `.jpg` or `.bmp` |
+| 326 | vEmProc `export-compare` | [The names of the labels are compared](#326-vemproc-the-names-of-the-labels-are-compared) | 0 → 1 when Dragonfly and the session give a label different names | | the result `different`, with both names in `diagnosis` |
+| 327 | vEmProc, steps that read a Dragonfly session | [An image or region without data is named in newer sessions, too](#327-vemproc-an-image-or-region-without-data-is-named-in-newer-sessions-too) | 0 → 1 for `session-read` when an image has no data | | a row for each such object |
+| 328 | vEmProc `mrc` | [A stack of volumes is named](#328-vemproc-a-stack-of-volumes-is-named) |  | | a text in `voxel_size_note`, and a `WARNING` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -474,7 +477,7 @@ without stripes has a stripe index of about 0.8, noise adds to the sharpness, an
 
 ### 285. vEmProc `morpho`: objects at the border and small objects are named
 **What changed.** An object that the border of the image cuts had a row like any other, so a mean volume took parts of objects for whole ones. And the documents said that the surface area is too
-large for smooth objects; for small ones it is too small: 22 % for a sphere with a radius of 1 voxel, against 9 % too much for one of 10 voxels or more.
+large for smooth objects; for small ones in cubic voxels it is too small: 22 % for a sphere with a radius of 1 voxel, against 9 % too much for one of 20 voxels or more. In flat voxels small objects are off in both directions.
 
 **What you see.** A new column `touches_border` in `morphometrics.csv`, and a `WARNING` with the number of such objects and with that of objects of fewer than 113 voxels. The numbers do not change.
 
@@ -647,6 +650,30 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** For example `WARNING: 1 TIFF(s) left out, because they could not be opened (reasons in catalog/errors.csv): ...`, and `2 JPEG or BMP file(s) are not named by a Hitachi sidecar, so they are not read`. The exit code is the same as before.
 
 **What to do.** Copy the text file of a Hitachi picture together with the picture. Give a SmartSEM TIFF its ending back.
+
+### 326. vEmProc: the names of the labels are compared
+
+**What changed.** The macro that runs in Dragonfly writes the name of each label into the manifest of the export. The step compared the voxels of a label image and not the names, so exchanged names were `identical` (known issue 469). A wrong name would put right volumes under a wrong class. Where the names lie in a session file is an assumption of the reader ([`SESSION_FORMAT.md`](emproc/vem/SESSION_FORMAT.md), section 7), and an export is the check that does not depend on it.
+
+**What you see.** For each label image the number of names that were compared, or `DIFFERENT: the names of the labels differ: label 1 is 'nucleus' in the export and 'cell' in the session; the voxels are identical`. A label without a name on one side is not compared. No export with other names is known.
+
+**What to do.** Run the step again if you use the names of labels. When names differ, trust neither before you have looked in Dragonfly.
+
+### 327. vEmProc,: an image or region without data is named in newer sessions, too
+
+**What changed.** A region that is empty, or an image whose data are missing, has no data record in the session file. In sessions of the older forms (ORSD, ORSZ) such an object is listed, in the newer form (CAIFZ) it was in no table and no message (known issue 470). It is listed in both now. The hidden undo buffers of Dragonfly, which are often empty, stay out: apart from them, no object without data was found in three public sessions of the newer form.
+
+**What you see.** A region without voxels has a row with 0 voxels in `session_objects_<tag>.csv` and in `morphometrics.csv`. An image without data is a failed check of `session-read`, exit code 1.
+
+**What to do.** For an image without data, open the session in Dragonfly and look whether the image is there.
+
+### 328. vEmProc: a stack of volumes is named
+
+**What changed.** An MRC file can hold several volumes one behind the other (space group 401 to 630 of the MRC2014 standard). It was listed as one volume, so its depth looked several times too large (known issue 471).
+
+**What you see.** `the header calls the file a stack of volumes (space group 401): 32 sections are 4 volumes of 8 slices, not one volume`. None of the public files that were looked at is such a stack; averages of small parts of tomograms can be.
+
+**What to do.** Take the number of slices per volume from the message when you compute a depth.
 
 # From 1.4.2 to the version after it
 

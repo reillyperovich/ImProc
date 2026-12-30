@@ -500,8 +500,8 @@ def _geometry_or_reason(obj: ET.Element):
 def caifz_objects(root: ET.Element, records: list[dict]) -> list[dict]:
     """Group the records by the top-level XML object that owns them.
 
-    Returns one dict per top-level object that has at least one record (and, in an older container, per image, region and
-    label image without any):
+    Returns one dict per top-level object that has at least one record (and per image, region and
+    label image without any, but for the undo buffers of a CAIFZ file):
         obj    the XML element          cls   its tag, e.g. "CxvChannel"
         guid   32 hex digits            title text of <title> (may be None)
         geom   caifz_object_geometry(obj) or None; where that raises, a stand-in that raises the same when it is used
@@ -533,10 +533,10 @@ def caifz_objects(root: ET.Element, records: list[dict]) -> list[dict]:
         else:
             slot = ("LabelScalars/" if id(el) in measures else "") + el.tag
         entry["rec"][(slot, k)] = i
-    if older:                                         # an object of which the file holds no data is named all the same
-        for obj in root:
-            if obj.tag in (CLASS_CHANNEL, CLASS_ROI, CLASS_MULTIROI) and id(obj) not in table:
-                table[id(obj)] = dict(older=True, obj=obj, cls=obj.tag, guid=obj.attrib.get("GUID", "")[:32], title=obj.findtext("title"),
+    for obj in root:                                  # an object of which the file holds no data is named all the same; in a CAIFZ file since 1.5, but
+        if obj.tag in (CLASS_CHANNEL, CLASS_ROI, CLASS_MULTIROI) and id(obj) not in table:             # for the undo buffers, which are often empty there
+            if older or not (obj.findtext("title") or "").startswith(UNDO_TITLE_PREFIX):
+                table[id(obj)] = dict(older=older, obj=obj, cls=obj.tag, guid=obj.attrib.get("GUID", "")[:32], title=obj.findtext("title"),
                                       geom=_geometry_or_reason(obj), rec={})
     return list(table.values())
 
@@ -708,9 +708,10 @@ def read_caifz_roi_runs(path: str | os.PathLike, records: list[dict], entry: dic
     """
     nx, ny, nz = entry["geom"]["n"]
     own = sorted(k for slot, k in entry["rec"] if slot == "(self)")
-    if not own and entry.get("older") and not any(entry["obj"].find(n) is not None for n in ("RecordOffset", "RecordOffsetLL")):
-        # An older container writes nothing for an empty region (the state before its first edit, for example). No data can be
-        # overlooked by this: record_slots_by_offset has made sure that every record of the file has its owner.
+    if not own and (not entry.get("older") or not any(entry["obj"].find(n) is not None for n in ("RecordOffset", "RecordOffsetLL"))):
+        # Nothing is written for an empty region (the state before its first edit, for example). No data can be overlooked by this:
+        # caifz_objects has made sure that every record of the file has its owner (by its place, or by the numbers that the index declares).
+        # RecordOffset says something in an older container only; in a CAIFZ file it is 2^64 - 1 for every region.
         return np.zeros(0, np.int64), np.zeros(0, np.int64)
     if own != ([0] if entry["obj"].find("RecordOffsetLL") is None else [0, 1]):
         raise ValueError(f"ROI {entry['title']!r} has {len(own)} record(s) of its own: layout unknown")
