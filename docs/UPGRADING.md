@@ -67,6 +67,7 @@ converted again.
 | 245 | LmProc `render` | [Merged pictures with other channels than before are named](#245-merged-pictures-with-other-channels-than-before-are-named) | unchanged |  | one more line in `run.log` |
 | 246 | LmProc `convert`, `verify` | [The planes of a cellSens `.vsi` are decoded a second time](#246-the-planes-of-a-cellsens-vsi-are-decoded-a-second-time) | 1 for a `.vsi` whose planes differ |  | `second_decoder` of a `.vsi`: `identical` in place of `not compared` |
 | 248 | LmProc `analyse` | [A setting that does nothing is named: `z_mode: per_z`](#248-a-setting-that-does-nothing-is-named-z_mode-per_z) | unchanged |  | one more line in `run.log` |
+| 249 | LmProc `convert`, `verify` | [A compressed tile with a lost part is named](#249-a-compressed-tile-with-a-lost-part-is-named) | unchanged |  | `not compared` in place of `identical` for such an image, with the reason |
 
 ### 58. Python 3.12
 
@@ -510,6 +511,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What changed.** `analysis.flim.fit.z_mode: per_z` never gave a lifetime for each plane (known issue 364). It is still accepted, and `analyse` now says that it does nothing.
 
 **What to do.** Set it to `sum_all_z`. The results stay the same.
+
+### 249. A compressed tile with a lost part is named
+
+**What changed.** Zeros in the middle of the compressed data of a tile show that a part was lost (known issue 365). Such planes are now reported as damaged.
+
+**What you see.** The usual `WARNING` for damaged data at the end of `convert`, with the image and the planes. `second_decoder` is `not compared`.
+
+**What to do.** Compare the file with the one that the microscope saved, and copy it again. Do not measure in these planes.
 
 # From 1.4.1 to 1.4.2
 

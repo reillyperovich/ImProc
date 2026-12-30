@@ -96,7 +96,9 @@ class _Entry:
         xml, _, size = struct.unpack_from("<iiq", d, at)
         start = at + max(256, 16 + 32 + 20 * len(self._raw)) + xml
 
-        def data(copy=True):
+        def data(copy=True, raw=False):
+            if raw:
+                return d[start: start + size]
             if self.compression:
                 raise RuntimeError("the stand-in decodes no compressed blocks")
             a = np.frombuffer(d, self.pixel_type.dtype, int(np.prod(self.stored_shape)), start).reshape(self.stored_shape)

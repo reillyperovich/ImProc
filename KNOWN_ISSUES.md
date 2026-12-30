@@ -1121,6 +1121,13 @@ Also in 1.4.0 and earlier.
 - Corrected: the documents say so, and `analyse` writes one `WARNING`. A lifetime for each plane is still not made.
 - What to do: fit planes separately only with another program, or export one PTU file for each plane.
 
+#### 365. LmProc `convert`, `verify`: a compressed tile that lost a part was taken as good
+
+- When a part of the compressed data of a `.czi` tile was not written or not copied, zeros can stand in its place. A decoder of JPEG or JPEG XR can give pixels for such data without an error. Bio-Formats and the second decoder use the same library for these two, so both gave the same wrong pixels: status `ok`, `identical`. A public slide with 600 zeros in the middle of one JPEG XR tile passed.
+- Corrected: a tile with 512 or more zeros in a row inside its compressed data counts as damaged, in `.czi` and `.vsi`. In good public files the longest run was 302.
+- Not found: a lost part of fewer than 512 bytes, or one that holds other bytes; and lossless JPEG, in which a flat area is many zeros. Tiles without compression can hold zeros as pixels: planes of zeros are named, as before.
+- Up to 1.4.2: run `lmproc verify` of the new version on the converted image, with its source.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

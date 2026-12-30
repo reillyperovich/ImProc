@@ -158,11 +158,13 @@ class SecondReader:
     must_have = "__name__"             # what the package has when it is not too old
     dtype = None                       # data type of the planes, native byte order
     fill_byte = 0                      # what Bio-Formats gives where the file holds nothing
+    fill_pixel = None                  # the same as the bytes of one pixel, when it is not one value for all bytes
     elsewhere = ""                     # the file holds the image, but not the pixels of this series: in words, how
 
     def __init__(self, path: str, info: dict, zct: list):
         self.path, self.info = path, info
         self.zct = [tuple(int(v) for v in p) for p in zct]
+        self.empty = ""                # what stands where the file holds nothing, in words, when it is not zeros or white
         self.facts = {}                # what the record says beside the result (sizes, compression)
         self.warnings = []             # what the file lacks and what to look at, in words
 
@@ -243,11 +245,13 @@ def _messages_of(*libraries: str):
 
 
 @functools.lru_cache(maxsize=8)
-def _plane_sha256(n: int, byte: int = 0) -> str:
-    """SHA-256 of n bytes of one value: of an empty plane."""
-    h, mib = hashlib.sha256(), bytes([byte]) * 2 ** 20
-    for k in range(0, n, 2 ** 20):
-        h.update(mib[: min(2 ** 20, n - k)])
+def _plane_sha256(n: int, value: int | bytes = 0) -> str:
+    """SHA-256 of n bytes of one value, or of one pixel again and again: of an empty plane."""
+    pixel = value if isinstance(value, bytes) else bytes([value])
+    many = pixel * (2 ** 20 // len(pixel))
+    h = hashlib.sha256()
+    for k in range(0, n, len(many)):
+        h.update(many[: min(len(many), n - k)])
     return h.hexdigest()
 
 
@@ -311,6 +315,35 @@ def second_decode(path: str, ext: str, info: dict, zct: list, bf_hashes: list, m
     return rec
 
 
+ZEROS = 512          # bytes, a sector of a disk. The longest run of zeros in the good tiles of public files is in the comment of zeros_in()
+
+
+def zeros_in(data: bytes, codec: str) -> str:
+    """Why these compressed data are damaged: they hold ZEROS or more zero bytes in a row, as a part that was not written or not copied has; "" when they do not.
+    A decoder can give pixels for them without an error, and with the codec that Bio-Formats uses too, both readers give the same wrong ones (known issue 365).
+    Zeros at the end are not counted: they can fill up the data. Not for "lossless JPEG", where a flat area is many zeros, not for PNG, which has checksums, and not for a JPEG whose
+    Huffman table 0 of the AC coefficients has the end of a block as its first code, where they can be a flat area too. In the good tiles of public
+    files the longest run was 91 (JPEG XR), 17 (Zstandard), 10 (JPEG 2000) and 8 (JPEG), and 302 in a collection of 4,008 other tiles."""
+    if codec in ("lossless JPEG", "PNG") or (codec == "JPEG" and _first_ac_code(data) == 0):
+        return ""
+    at = data.find(b"\0" * ZEROS)
+    return f"{ZEROS} or more zeros in a row from byte {at:,} of its compressed data on: this part was lost" if 0 <= at and data[at:].strip(b"\0") else ""
+
+
+def _first_ac_code(data: bytes) -> int | None:
+    """What the shortest code of the Huffman table 0 for AC coefficients of a JPEG means (0: the end of a block); None when there is no such table."""
+    i, found = 2, None
+    while data[i:i + 1] == b"\xff" and data[i + 1:i + 2] != b"\xda" and i + 4 <= len(data):
+        end = i + 2 + int.from_bytes(data[i + 2:i + 4], "big")
+        j = i + 4
+        while data[i + 1] == 0xC4 and j + 17 < min(end, len(data)):
+            if data[j] == 0x10:
+                found = data[j + 17]
+            j += 17 + sum(data[j + 1:j + 17])
+        i = max(end, i + 2)
+    return found
+
+
 def _compare(reader, rec: dict, bf_hashes: list, max_listed: int) -> dict:
     """The planes of an open SecondReader against the digests of Bio-Formats: what second_decode puts into its record."""
     lib, info, zct = reader.library, reader.info, reader.zct
@@ -327,7 +360,7 @@ def _compare(reader, rec: dict, bf_hashes: list, max_listed: int) -> dict:
     # by the index of a plane. bad: (its digest or None, cause); undecided: why it cannot be compared
     bad, absent, gaps, damaged, undecided, n, error, other = {}, [], {}, {}, {}, 0, "", ""
     beside = {}                                    # planes of the same pixels that lie a few pixels beside the others
-    blank = _plane_sha256(plane_bytes, reader.fill_byte)
+    blank = _plane_sha256(plane_bytes, reader.fill_pixel or reader.fill_byte)
 
     def digest(i):
         """SHA-256 of plane i as the second reader gives it, None when the file holds nothing of it."""
@@ -399,7 +432,7 @@ def _compare(reader, rec: dict, bf_hashes: list, max_listed: int) -> dict:
 
     def named(planes, text=lambda i: ""):
         return _some((_name(zct[i]) + text(i) for i in sorted(planes)[:LISTED]), len(planes)) + " (counted from 0)"
-    empty = "zeros" if reader.fill_byte == 0 else "white"
+    empty = reader.empty or ("zeros" if reader.fill_byte == 0 else "white")
     if absent:
         rec["planes_not_recorded"] = len(absent)
         reader.warnings.append(f"{len(absent):,} of the {len(zct):,} planes are not in the file: {named(absent)}"
@@ -1935,6 +1968,10 @@ class CziReader(SecondReader):
                 data = b.entry.read_segment_data(czi)
                 if data.data_offset + data.data_size > czi.filesize:
                     raise Unreadable(f"{name} is cut short by the end of the file")
+                if b.code:
+                    lost = zeros_in(bytes(data.data(raw=True)), CZI_COMPRESSION.get(b.code, ""))
+                    if lost:
+                        raise Unreadable(f"{name} has {lost}")
                 a = data.data(copy=False)
             except (Unreadable, *NOT_THE_FILE):
                 raise
@@ -2139,7 +2176,8 @@ def loses_by_rounding(data: bytes) -> bool:
 def ets_layout(path: str) -> dict:
     """The head and the tiles of the image (not of its smaller copies) of an .ets file: {"samples", "dtype", "compression", "tile": (width, height),
     "background": bytes, "blue_first", "size": (width, height) or None, "axes": how many further axes a place has, "tiles": {(further axes): {(column,
-    row): (position, length)}}, "twice": the places that stand twice}. NotCompared: a head that is not known."""
+    row): (position, length)}}, "twice": the further axes of the places that stand twice,
+    "shared": the positions of tiles that have bytes in common with another tile or with the table, which no public file has}. NotCompared: a head that is not known."""
     size = os.path.getsize(path)
     with open(path, "rb") as f:
         head = f.read(64).ljust(64, b"\0")
@@ -2159,6 +2197,8 @@ def ets_layout(path: str) -> dict:
         row = np.dtype([("a", "<i4"), ("place", "<i4", (ndim,)), ("at", "<i8"), ("n", "<i4"), ("b", "<i4")])
         rows = np.frombuffer(f.read(row.itemsize * count), row, count=count)
     tiles, twice = {}, set()
+    parts = sorted({(at, n) for at, n in zip(rows["at"].tolist(), rows["n"].tolist())} | {(table, row.itemsize * count)})
+    shared = {p[0] for a, b in zip(parts, parts[1:]) if a[0] + a[1] > b[0] for p in (a, b)}
     for place, at, n in zip(rows["place"].tolist(), rows["at"].tolist(), rows["n"].tolist()):
         if pyramid and place[-1] != 0:
             continue
@@ -2168,7 +2208,7 @@ def ets_layout(path: str) -> dict:
             twice.add(further)
         its[tuple(place[:2])] = (at, n)
     return dict(samples=samples, dtype=dtype, compression=compression, tile=(width, height), background=second[108:148], blue_first=order == 1,
-                size=(across, down) if version >= 6 and 2 <= dims < 32 and across > 0 and down > 0 else None, axes=ndim - 2 - bool(pyramid), tiles=tiles, twice=twice)
+                size=(across, down) if version >= 6 and 2 <= dims < 32 and across > 0 and down > 0 else None, axes=ndim - 2 - bool(pyramid), tiles=tiles, twice=twice, shared=shared)
 
 
 class VsiReader(SecondReader):
@@ -2221,6 +2261,8 @@ class VsiReader(SecondReader):
         self.fh = open(ets, "rb")
         pixel = its["samples"] * its["dtype"].itemsize
         self.fill = np.frombuffer(its["background"][:pixel], its["dtype"]).astype(self.dtype)
+        self.fill_pixel = self.fill.tobytes()    # so Bio-Formats gives a plane without any tile
+        self.empty = f"the background that the file states ({', '.join(f'{v:g}' for v in self.fill)})"
 
     def _picture(self):
         import tifffile
@@ -2261,6 +2303,8 @@ class VsiReader(SecondReader):
 
     def _tile(self, at, n):
         (tx, ty), samples, kind = self.its["tile"], self.its["samples"], self.its["compression"]
+        if at in self.its["shared"]:
+            raise Unreadable(f"the tile at byte {at:,} has bytes in common with another one: its position or its length is wrong")
         self.fh.seek(max(at, 0))
         data = self.fh.read(n) if at > 0 else b""
         whole = tx * ty * samples * self.dtype.itemsize
@@ -2270,6 +2314,9 @@ class VsiReader(SecondReader):
             a = np.frombuffer(data, self.its["dtype"], tx * ty * samples)
         else:
             import imagecodecs
+            lost = zeros_in(data, VSI_COMPRESSION[kind])
+            if lost:
+                raise Unreadable(f"the tile at byte {at:,} has {lost}")
             self.real_numbers = self.real_numbers or (kind == 3 and loses_by_rounding(data))
             try:
                 a = getattr(imagecodecs, VSI_DECODERS[kind])(data)

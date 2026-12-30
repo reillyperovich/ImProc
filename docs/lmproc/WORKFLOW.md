@@ -836,8 +836,9 @@ or the metadata of the file state; two tiles at the same place, of which the out
 output lays on each other; time points whose numbers have gaps; parts of one image in several files, and a copy (`name (1).czi`)
 that lies beside its original, also when Bio-Formats opened the original in its place; reference images that Bio-Formats leaves out; an `.oif` whose planes come from the folder of another one.
 
-*What is* `not compared`: a file that the second reader cannot open; planes whose compressed data are damaged, or that the
-reader does not know (the others are compared, and a difference among them fails); another data type; labels and previews of a
+*What is* `not compared`: a file that the second reader cannot open; planes whose compressed data are damaged (also
+512 or more zeros in a row inside them, for which a decoder can give pixels without an error: known issue 365), a tile of an `.ets` file that shares bytes
+with another one, or data that the reader does not know (the others are compared, and a difference among them fails); another data type; labels and previews of a
 `.czi`; the raw images of a Zeiss ApoTome (compression number 121); a `.czi` whose directory and blocks contradict each other; an
 `.lsm` of 4 GiB or more whose 32-bit positions cannot be completed without doubt; an installation without the library, which a
 `WARNING` at the end of `convert` names. The reason is in `second_decoder_reason` and in `run.log`, as a `WARNING` when the output

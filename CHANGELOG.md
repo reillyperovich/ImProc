@@ -140,6 +140,7 @@ to 64, and from 170.
 - **LmProc `convert`: a `.czi` or `.lsm` that lost some bytes among its pixels is refused; it could be taken as whole** (known issue 360, UPGRADING entry 244).
 - **LmProc `render`: names the images whose merged pictures show other channels or colours than before** (known issue 361, UPGRADING entry 245).
 - **LmProc `analyse` says that `analysis.flim.fit.z_mode: per_z` does nothing** (known issue 364, UPGRADING entry 248). `docs/lmproc/WORKFLOW.md` also says that the label with the display range shortens names of more than 48 characters.
+- **LmProc `convert`, `verify`: a compressed tile of a `.czi` or `.vsi` with a lost part is named as damaged** (known issue 365, UPGRADING entry 249).
 
 ## 1.4.2 - unreleased
 

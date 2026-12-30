@@ -80,7 +80,7 @@ def ets(planes, tile=(16, 12), code=None, compression=0, background=(), without=
             rows.append(((c, r, *further, *((0,) if levels else ())), begin + len(body), len(data)))
             body += data
     if levels:
-        rows.append(((0,) * (len(rows[0][0]) - 1) + (1,), begin, 10))
+        rows.append(((0,) * (len(rows[0][0]) - 1) + (1,), begin + len(body), 0))
     if order:
         order.shuffle(rows)
     table = b"".join(struct.pack(f"<i{len(p)}iqii", 0, *p, at, n, 0) for p, at, n in rows)
@@ -172,6 +172,46 @@ class Vsi(unittest.TestCase):
             self.assertEqual((rec["status"], rec.get("planes_incomplete")), ("identical", 1), rec)
             self.assertIn("1 of 9 tiles missing", rec["warning"])
             self.assertEqual(self.decode([a])["status"], "MISMATCH")
+
+    def test_a_plane_without_a_tile_is_the_background(self):
+        """Bio-Formats gives the background that the file states, 4095 in a public recording, and not zeros."""
+        a = self.r.integers(0, 4000, (30, 40), "uint16")
+        self.put([image(1, 40, 30, "Z")], {1: ets({(0,): a, (1,): a}, background=(4095,), without={((0,), c, r) for c in range(3) for r in range(3)})})
+        rec = self.decode([np.full_like(a, 4095), a], [(0, 0, 0), (1, 0, 0)], Z=2)
+        self.assertEqual((rec["status"], rec["planes_not_recorded"], rec["planes"]), ("identical", 1, 1), rec)
+        self.assertIn("1 of the 2 planes are not in the file", rec["warning"])
+        self.assertIn("the background that the file states (4095)", rec["warning"])
+        self.assertEqual(self.decode([a, a], [(0, 0, 0), (1, 0, 0)], Z=2)["status"], "MISMATCH")
+
+    def test_a_wrong_position_and_lost_parts_of_a_tile(self):
+        import imagecodecs as ic
+        a = self.r.integers(0, 256, (30, 40), "uint8")
+        good = ets({(): a})
+        at, = struct.unpack("<q", good[32:40])
+        for step in (1, -1, 100):                                            # both readers would take the same wrong bytes
+            data = bytearray(good)
+            place = at + 28 * 4 + 12
+            data[place:place + 8] = struct.pack("<q", struct.unpack("<q", good[place:place + 8])[0] + step)
+            self.put([image(1, 40, 30)], {1: bytes(data)})
+            rec = self.decode([a])
+            self.assertEqual((rec["status"], rec["planes_unreadable"]), ("not compared", 1), rec)
+            self.assertIn("look at the image", rec["warning"])
+        big = self.r.integers(0, 256, (200, 200, 3), "uint8")
+        jpeg = ic.jpeg8_encode(big, 95)
+        for n, damaged in ((sd.ZEROS, True), (sd.ZEROS - 1, False)):
+            data = jpeg[:9000] + b"\0" * n + (b"\1" + jpeg[9001 + n:])
+            self.put([image(1, 200, 200)], {1: ets({(): big}, tile=(200, 200), code=lambda t, d=data: d, compression=2)})
+            rec = self.decode([ic.jpeg8_decode(data)])                       # the library gives pixels, and Bio-Formats uses the same one
+            self.assertEqual(rec["status"], "not compared" if damaged else "identical", rec)
+            self.assertEqual("zeros in a row" in rec["reason"], damaged)
+
+    def test_zeros_that_are_no_loss(self):
+        import imagecodecs as ic
+        flat = np.zeros((2048, 2048), "uint8")
+        for codec, data in (("JPEG", ic.jpeg8_encode(flat, 90)), ("JPEG", ic.jpeg8_encode(flat, 90, optimize=True)), ("lossless JPEG", ic.ljpeg_encode(flat)),
+                            ("JPEG 2000", ic.jpeg2k_encode(flat, level=0, reversible=True)), ("JPEG XR", ic.jpegxr_encode(flat)), ("Zstandard", ic.zstd_encode(flat)),
+                            ("LZW", ic.lzw_encode(flat)), ("PNG", ic.png_encode(flat)), ("JPEG", b"\xff\xd8" + b"\1" * 99 + b"\0" * 5000)):
+            self.assertEqual(sd.zeros_in(bytes(data), codec), "", codec)
 
     def test_compressed_tiles(self):
         import imagecodecs as ic
