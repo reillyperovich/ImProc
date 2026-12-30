@@ -1077,7 +1077,7 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 
 **What changed.** LmProc finds such an image in the `.lif` now (known issue 439), as every other image: its detectors, dyes and colours are read, its spectral windows and lifetimes are analysed, and it is compared with the images of other `.lif` files. Images that LAS X calculated from others are left out, unless `lasx_derived: convert` is on.
 
-**What you see.** `convert` does not take such an image of an earlier version as done: `NOT ACCEPTED AS DONE` names known issue 439, the image is converted again, and its earlier pictures and tables go to `_superseded/`. Grey PNGs are replaced by coloured ones, with other file names. In files of older LAS AF versions a channel was named by the dye of its setting (`Leica/DAPI`); it is named by its number and colour now, as in every other image of these files. The pixels are the same. All other images are not concerned.
+**What you see.** `convert` does not take such an image of an earlier version as done: `NOT ACCEPTED AS DONE` names known issue 439, the image is converted again, and its earlier pictures and tables go to `_superseded/`. Grey PNGs are replaced by coloured ones, with other file names. In files of older LAS AF versions a channel was named by the dye of its setting (`Leica/DAPI`); it is named by its number and colour now, as in every other image of these files. The pixels are the same. All other images are not concerned, but for the tiles of tile scans that 1.1.0 or earlier converted: they had no channel names either and are converted again, too.
 
 **What to do.** Run `catalog` and then all steps, with the `.lif` files in place. Look for the new names where you refer to these PNGs.
 
