@@ -540,7 +540,8 @@ def second_reading(source: str, src, info: dict, zct: list, hashes: list) -> dic
         occurrence, n = V.lif_series_occurrence(src, info["series"])
     # imaris_cache and the release: an .ims that h5py did not compare is refused where Bio-Formats can give zeros (KNOWN_ISSUES 90, 91)
     return V.second_decoder_check(source, ext, info, zct, hashes, None, occurrence, n_series=n, imaris_cache=src.imaris_cache,
-                                  bioformats=bf_version().get("bioformats"))
+                                  bioformats=bf_version().get("bioformats"),
+                                  source_facts=src.second_decode_facts() if hasattr(src, "second_decode_facts") else None)
 
 
 def verify_file(source: str, series: int, ome_tiff: str) -> dict:

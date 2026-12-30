@@ -38,26 +38,27 @@ def segment(name: str, body: bytes) -> bytes:
     return name.encode().ljust(16, b"\0") + struct.pack("<qq", room, len(body)) + body.ljust(room, b"\0")
 
 
-def write_czi(path, tiles, info="", part=0, recording=b"\1", before="", notes=(), xml="", front=0):
+def write_czi(path, tiles, info="", part=0, recording=b"\1", before="", notes=(), xml="", front=0, elsewhere=()):
     """tiles: [(array of uint16, or (Y, X, 3) of uint8 for blue, green and red, {axis: start or (start, size)}, 2 for a smaller copy)]; info: XML in <Information>; before: XML ahead of it;
     part, recording: see read_heads; notes: the metadata (XML) of each tile; xml: all the
     metadata of the file, in place of info and before; front: the list of the blocks and the metadata stand before the blocks, as in some files of ZEN (Zenodo 17252016). The stored size of a tile is that of its array; its attribute `way`, if any, is the number of the way in
-    which the pixels are stored (compression)."""
+    which the pixels are stored (compression). elsewhere: tiles that the directory lists as blocks of part 1 and that are not in this file."""
     out, entries = bytearray(32 + 512 + front), []
-    for (a, at, *smaller), note in itertools.zip_longest(tiles, notes, fillvalue=""):
+    for k, ((a, at, *smaller), note) in enumerate(itertools.zip_longest([*tiles, *elsewhere], notes, fillvalue="")):
+        here = k < len(tiles)
         axes = {"X": (0, a.shape[1]), "Y": (0, a.shape[0])}
         stored = {k: n for k, (_, n) in axes.items()}
         axes.update({k: v if isinstance(v, tuple) else (v, stored.get(k, 1)) for k, v in at.items()})
-        entry = b"DV" + struct.pack("<iqii", 1 if a.ndim == 2 else 3, len(out), part, getattr(a, "way", 0)) + bytes([*(smaller or [0]), 0, 0, 0, 0, 0]) + struct.pack("<i", len(axes))
+        entry = b"DV" + struct.pack("<iqii", 1 if a.ndim == 2 else 3, len(out), part if here else 1, getattr(a, "way", 0)) + bytes([*(smaller or [0]), 0, 0, 0, 0, 0]) + struct.pack("<i", len(axes))
         entry += b"".join(k.encode().ljust(4, b"\0") + struct.pack("<iifi", *v, 0.0, stored.get(k, v[1])) for k, v in axes.items())
         data = a.astype("<u2" if a.ndim == 2 else "u1").tobytes()
-        out += segment("ZISRAWSUBBLOCK", (struct.pack("<iiq", len(note), 0, len(data)) + entry).ljust(256, b"\0") + note.encode() + data)
+        out += segment("ZISRAWSUBBLOCK", (struct.pack("<iiq", len(note), 0, len(data)) + entry).ljust(256, b"\0") + note.encode() + data) if here else b""
         entries.append(entry)
     blocks = segment("ZISRAWDIRECTORY", struct.pack("<i", len(entries)).ljust(128, b"\0") + b"".join(entries))
     text = (xml or f"<ImageDocument><Metadata>{before}<Information>{info}</Information></Metadata></ImageDocument>").encode()
     lists = blocks + segment("ZISRAWMETADATA", struct.pack("<ii", len(text), 0).ljust(256, b"\0") + text)
     if front not in (0, len(lists)):
-        return write_czi(path, tiles, info, part, recording, before, notes, xml, len(lists))     # now it is known where the blocks begin
+        return write_czi(path, tiles, info, part, recording, before, notes, xml, len(lists), elsewhere)     # now it is known where the blocks begin
     directory = 32 + 512 if front else len(out)
     metadata = directory + len(blocks)
     out[directory: directory + front] = lists
@@ -143,6 +144,9 @@ class Names(unittest.TestCase):
         self.assertEqual(other_recording(numbered[0], numbered), "")      # one identifier and numbers of their own
         own = [self.put(f"Exp({k}).czi", [(picture(k), {"X": 18 * k, "M": k})], info=info.replace("SizeM>4", f"SizeM>{k}")) for k in range(2)]
         self.assertEqual(other_recording(own[0], own), "")                # one time; each states its own number of tiles
+        tiles = [(picture(k), {"X": 18 * k, "M": k}) for k in range(4)]                            # the first file lists the tiles of both
+        both = [self.put("Slide.czi", tiles[:2], info=info, elsewhere=tiles[2:]), self.put("Slide (1).czi", tiles[2:], info=info, part=1)]
+        self.assertEqual([other_recording(p, both) for p in both], ["", ""])
         copies = [self.put("Copy.czi", [(picture(1), {})])]
         copies.append(self.copy(copies[0], "Copy (1).czi"))
         self.assertEqual([other_recording(p, copies) for p in copies], ["", ""])

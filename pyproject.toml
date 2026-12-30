@@ -87,7 +87,8 @@ dependencies = [
 # because tifffile 2026.12.12 cannot serve the partial reads of zarr 3.5.0: known issue 111); nd2
 # decodes Nikon .nd2 sources a second time in convert (since 1.2.0; it brings dask, ome-types, pydantic);
 # h5py does so for Imaris .ims sources (since 1.4.0), with the filters of hdf5plugin for files that are
-# compressed with LZ4; czifile, oiffile and oirfile read Zeiss .czi and Olympus/Evident .oif, .oib and .oir.
+# compressed with LZ4; czifile does so for Zeiss .czi and oiffile for Olympus .oib and .oif sources (after 1.4.1);
+# oirfile is used by a test only, which compares the reader of .oir in lmproc with it.
 # STILL NEEDED and NOT installable with pip: a JVM (conda: openjdk) and bioformats_package.jar
 # (python -m lmproc.tools.get_bioformats).
 bioformats = [

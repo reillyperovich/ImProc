@@ -29,7 +29,7 @@ from PIL.PngImagePlugin import PngInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(os.path.dirname(HERE)), HERE]
-from lmproc import __version__, bf, cli, complete, czi_planes, czi_tiles, report, verify_cli      # noqa: E402
+from lmproc import __version__, bf, cli, complete, czi_planes, czi_tiles, report, verify, verify_cli      # noqa: E402
 from lmproc.catalog import why_not_opened                               # noqa: E402
 from lmproc.czi_names import MOVED                                      # noqa: E402
 from test_czi_names import write_czi                                    # noqa: E402
@@ -87,6 +87,14 @@ def without_the_earlier_rules():
     return mock.patch.multiple(czi_tiles, numbered_otherwise=lambda *a: "", tiles_left_out=lambda *a: "")
 
 
+@contextlib.contextmanager
+def without_a_second_decoder():
+    """As in 1.4.1 and before: the second decoder of .czi finds what those versions converted wrongly, and here they have to convert it."""
+    with mock.patch.dict(verify.SECOND_DECODERS):
+        del verify.SECOND_DECODERS[".czi"]
+        yield
+
+
 class Planes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -123,6 +131,12 @@ class Planes(unittest.TestCase):
         self.right(scenes([40] * 6, [30], smaller=True), [[{100 + m: 960 for m in range(6)}], [{200: 720}]])        # one tile: it needs no corner
         self.wrong(scenes([40] * 6, [20] * 2, smaller=True), [[{100 + m: 960 for m in range(6)}], [{0: 960}]],
                    "the corner of another scene for that of the scene of 40 x 24 pixels")
+        # the copy before it is 40 pixels wide, less than 1.5 times the 30 of the scene: 8.0.0 takes it for the full size of the scene, 9.0.0 does not
+        tiles, first = scenes([20] * 4, [15] * 2, smaller=True), {100 + m: 480 for m in range(4)}
+        if bf.bf_version()["bioformats"] == "8.0.0":
+            self.wrong(tiles, [[first], [{0: 720}]], "the corner of another scene for that of the scene of 30 x 24 pixels")
+        else:
+            self.right(tiles, [[first], [{200: 360, 201: 360}]])
 
     def test_tiles_of_several_sizes(self):
         self.right(square((1, 20, 24, 0, 0), (2, 20, 20, 0, 24), (3, 14, 24, 20, 0), (4, 14, 20, 20, 24)), [[{1: 480, 2: 400, 3: 336, 4: 280}]])
@@ -327,7 +341,7 @@ class Planes(unittest.TestCase):
                     bf.Source(path)
 
     def test_a_smaller_copy_over_the_image(self):
-        """LZW: Bio-Formats does not notice that the last block is a smaller copy."""
+        """LZW: Bio-Formats does not notice that the last block is a smaller copy. 8.0.0 draws it over the whole image, 9.0.0 over a part of it."""
         import imagecodecs
 
         def lzw(value, w, h):
@@ -335,12 +349,13 @@ class Planes(unittest.TestCase):
         tiles = [(lzw(2 * c + m + 1, 24, 24), {"X": 24 * m, "M": m, "C": c}, 0) for c in (0, 1) for m in (0, 1)]
         self.right(tiles, [[{1: 576, 2: 576}, {3: 576, 4: 576}]])
         path, got = self.bio_formats(tiles + [(lzw(9, 24, 12), {"X": (0, 48), "Y": (0, 24), "C": c}, 2) for c in (0, 1)])
-        self.assertEqual([1 in got[0][0], 9 in got[0][0]], [False, True], got)
+        self.assertIn(9, got[0][0], got)
         with self.assertRaisesRegex(bf.OtherRecording, "draws a smaller copy of the image over the image"):
             bf.Source(path)
 
     def test_images_that_are_stored_larger(self):
-        """The calculated image of a localization microscope (PALM): Bio-Formats gives the first image its stored size, and no other."""
+        """The calculated image of a localization microscope (PALM): Bio-Formats gives the first image its stored size, and no other.
+        9.0.0 no longer displaces the rows, but it cuts the second image to its size on the slide, and of two tiles the last one hides the first."""
         def large(value, **at):
             y, x = np.mgrid[:72, :40]
             return ((value * 1000 + x).astype("uint16"), {"Y": (0, 24), **at, "X": (at.get("X", 0), 20)}, 0)
@@ -352,8 +367,8 @@ class Planes(unittest.TestCase):
                            ([large(1, C=0, M=0), large(2, C=0, M=1, X=20)], "rows are displaced")):
             write_czi(path, tiles, before=palm)
             with mock.patch.object(czi_planes, "wrongly_read", return_value=""), bf.Source(path) as src:
-                last = src.read_plane(src.series_count - 1, 0)
-            whole = (last == large(len(tiles), C=0)[0]).all() if last.shape == (72, 40) else (last == 2).all()
+                images = [src.read_plane(s, 0) for s in range(src.series_count)]
+            whole = [t[0].shape for t in tiles] == [a.shape for a in images] and all((a == t[0]).all() for a, t in zip(images, tiles))
             self.assertEqual(bool(whole), not why)
             if why:
                 with self.assertRaisesRegex(bf.OtherRecording, why):
@@ -448,7 +463,7 @@ class Planes(unittest.TestCase):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
                 code = cli.main(["--config", config, "--steps", steps])
             return code, [x for x in out.getvalue().splitlines() if "that an earlier version converted" in x], out.getvalue()
-        with mock.patch.object(czi_planes, "wrongly_read", return_value=""):
+        with mock.patch.object(czi_planes, "wrongly_read", return_value=""), without_a_second_decoder():
             self.assertEqual(run("catalog,convert")[:2], (0, []))
         for folder, _, names in os.walk(cfg["output_root"]):
             for name in names:
@@ -497,7 +512,7 @@ class Planes(unittest.TestCase):
                 self.assertTrue(all("it was made without a file of its recording that is there now" in x and " (1).czi; converted again" in x for x in again), again)
                 return code, len(again), shown
             with mock.patch.object(complete, "missing_parts", return_value=("", "")), without_the_earlier_rules(), mock.patch.object(
-                    czi_planes, "wrongly_read", return_value=""):                         # 1.4.0
+                    czi_planes, "wrongly_read", return_value=""), without_a_second_decoder():      # 1.4.0
                 self.assertEqual(run(), (0, 0, {(0, 1, 2, 5), (1, 2, 3), (0, 11, 13)}))
             if order == "after":
                 self.assertEqual(run(), (1, 0, {(0, 1, 2, 5)}))                              # the tiles are refused; the time points are not in the catalogue
@@ -581,7 +596,8 @@ class Planes(unittest.TestCase):
             self.assertEqual({k: v for k, (v, _) in now.items() if k not in alone}, whole)
             said = [x for x in lines if "were made by an earlier run without a file of their recording that is there now" in x]
             self.assertTrue(len(said) == 1 and "6 image(s) of .czi files" in said[0] and "is there now, under the name of its first file" in said[0] and all(f"/{name}" in said[0] for name in alone), lines)
-            self.assertFalse([x for x in lines if x not in said and "] OK   " not in x and any(f"/{name}" in x for name in alone)])
+            self.assertFalse([x for x in lines if x not in said and "] OK   " not in x and any(f"/{name}" in x for name in alone)
+                              and "Bio-Formats puts 2 files together into one image" not in x])         # the second decoder: of every divided recording
             self.assertIn(f"convert: ok {0 if n else 6}, failed 0, already done {12 if n else 6}", "\n".join(lines))
         with open(os.path.join(cfg["work_dir"], "catalog_files.csv"), encoding="utf-8-sig") as fh:
             why = {row["name"]: row["reason"] for row in csv.DictReader(fh) if row["file_class"] == "unreadable"}
@@ -684,11 +700,11 @@ class Planes(unittest.TestCase):
 
 class Rules(unittest.TestCase):
     """What the files above do not show, without Bio-Formats."""
-    def said(self, *blocks, core=((20, 24, 2, 1),), known=True, larger=False, way=0):
+    def said(self, *blocks, core=((20, 24, 2, 1),), release="8.0.0", larger=False, way=0):
         """blocks: (type of pixels, {axis: number}, the plane of image 0 that Bio-Formats gives it to, or None); larger: they are stored larger than they are; way: compression"""
         listed = {("a", k): (False, {**{a: (v, 1) for a, v in at.items()}, "X": (0, 20), "Y": (0, 24)}, kind, larger, way, core[0][:2] if larger else (20, 24)) for k, (kind, at, _) in enumerate(blocks)}
         given = [czi_planes.GIVEN("a", k, 0, p, 0, 0, 0, 20, 24) for k, (_, _, p) in enumerate(blocks) if p is not None]
-        return czi_planes.compare(listed, given, list(core), False, 0, known)
+        return czi_planes.compare(listed, given, list(core), False, 0, release)
 
     def test_compare(self):
         self.assertEqual(self.said((1, {"C": 0}, 0), (1, {"C": 1}, 1)), "")

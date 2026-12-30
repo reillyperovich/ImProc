@@ -169,12 +169,14 @@ def collect_versions(repo_dir: str, git_state: dict | None = None) -> dict:
     v = {"lmproc": __version__, "python": sys.version.split()[0], **bf_version()}
     for mod, name in (("numpy", "numpy"), ("tifffile", "tifffile"), ("imagecodecs", "imagecodecs"),
                       ("PIL", "pillow"), ("liffile", "liffile"), ("nd2", "nd2"), ("h5py", "h5py"), ("jpype", "jpype"),
-                      ("pandas", "pandas"), ("zarr", "zarr")):
+                      ("pandas", "pandas"), ("zarr", "zarr"), ("czifile", "czifile"), ("oiffile", "oiffile")):
         try:
             m = __import__(mod)
             v[name] = getattr(m, "__version__", "?")
         except ImportError:
             v[name] = None
+        except Exception as e:                    # installed for another version of a package that it needs, for example
+            v[name] = f"cannot be loaded ({type(e).__name__})"
     try:
         from jpype import java
         v["java"] = str(java.lang.System.getProperty("java.version"))
@@ -854,8 +856,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .complete import TO_LOOK_AT
         from .convert import (CATALOGUE_OUTPUTS, black_plane_lines, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
                               lif_other_names_shown, note_compared_sizes, other_times_in_file, path_key, pixel_size_lines, record_path,
-                              second_decode_counts)
+                              second_decode_counts, second_reader_missing)
         from .dedupe import check_hash_table, hash_rows as read_hash_rows, keep_hash_row
+        from .second_decode import how_to_install
         from .jobs import convert_file, run_jobs
         from .source_change import stamp
         from .verify import h5py_installed
@@ -945,7 +948,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         # "ok" and "already done" include series with no independent second decode; they are counted here
         log(f"convert: second decode of the {len(second)} series ok or already done: {second_decode_counts(second)}")
         for why, names in _jobs.not_decoded_twice([r for path, records in files for r in records
-                                                 if not (path.lower().endswith(".ims") and ims_not_compared(r))]).items():     # those have a line of their own
+                                                 if not (path.lower().endswith(".ims") and ims_not_compared(r)) and not second_reader_missing(r)]).items():     # those have a line of their own
             log(f"WARNING convert: {len(names)} image(s) were decoded by Bio-Formats alone, because the second decoder did not compare them "
                 f"({why}). Nothing shows that they are wrong, and nothing but Bio-Formats shows that they are right: " + ", ".join(names[:20])
                 + (f" and {len(names) - 20} more" if len(names) > 20 else ""))
@@ -1005,12 +1008,25 @@ def run_steps(a, cfg, wd, steps, versions, log):
                   "files were the parts of one recording. Take exact copies out of the folder, leave the names of the parts of one "
                   "recording as they are, and give the other files names without brackets, or a folder of their own. Then run "
                   '--steps catalog,convert --match "[.]czi$" --force, then the other steps (UPGRADING.md, entry 71)')
-        czi = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(".czi")
+        tile = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(".czi")
                for r in czi_of_one_tile(records, series[series.path == path].to_dict("records"))]
-        if czi:
-            log(f"WARNING convert: {len(czi)} .czi image(s) hold one tile only of a mosaic, hold black planes, or have displaced rows, "
-                "because Bio-Formats read their tiles wrongly (known issues 110, 175 and 195): " + ", ".join(czi)
+        if tile:
+            log(f"WARNING convert: {len(tile)} .czi image(s) hold one tile only of a mosaic, hold black planes, or have displaced rows, "
+                "because Bio-Formats read their tiles wrongly (known issues 110, 175 and 195): " + ", ".join(tile)
                 + ". Do not use them. What to do: UPGRADING.md, entries 74, 112 and 128")
+        # what the two warnings above name cannot be compared: such a file is refused now, with the pictures of its label and overview too
+        lacks = [(path, {w for w in map(second_reader_missing, (r for r in records if f"{r['out_folder']}/{r['out_base']}" not in czi)) if w})
+                 for path, records in files if not any(f"{r['out_folder']}/{r['out_base']}" in tile for r in records)]
+        lacks = [(path, why) for path, why in lacks if why]
+        if lacks and (cfg.get("second_decoder") or {}).get("enabled", True):
+            need = sorted({w for _, why in lacks for w in why} - {"earlier"})
+            missing = [text for text in map(how_to_install, need) if text]
+            kinds = sorted({os.path.splitext(path)[1].lower()[1:] for path, _ in lacks})
+            log(f"{'WARNING ' if need else ''}convert: {'' if need else 'note: '}{len(lacks)} file(s) ({', '.join('.' + k for k in kinds)}) are ok "
+                "without the second decode, because "
+                + (f"{' and '.join(need)} {'were' if len(need) > 1 else 'was'} not installed or too old" if need else
+                   "an earlier version converted them") + ". " + (f"First: {', '.join(missing)}. " if missing else "")
+                + f'To compare them, run --steps convert --match "[.]({"|".join(kinds)})$" --force, then the other steps')
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
             look = [x for x in checked if x["outcome"] == outcome]

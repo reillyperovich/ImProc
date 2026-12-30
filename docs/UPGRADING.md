@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.1: read [From 1.4.1 to the version after it](#from-141-to-the-version-after-it) (entries 58 to 62). These changes
+- From 1.4.1: read [From 1.4.1 to the version after it](#from-141-to-the-version-after-it) (entries 58 to 64). These changes
   are not released yet.
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entry 76 and those after it). It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
@@ -17,7 +17,8 @@ The numbers of the entries never change.
 
 # From 1.4.1 to the version after it
 
-Both environments change, and LmProc reads vendor files with a newer Bio-Formats. **Make new environments, and in the LmProc
+Both environments change, LmProc reads vendor files with a newer Bio-Formats, and `convert` decodes the Zeiss and Olympus formats a
+second time (entry 63). **Make new environments, and in the LmProc
 environment run `python -m lmproc.tools.get_bioformats` once** (entries 58 and 59). No setting was added, removed or renamed, so a
 configuration file of 1.4.1 is accepted as it is. An archive of an earlier version is continued: what is done and unchanged is not
 converted again.
@@ -29,12 +30,13 @@ converted again.
 | 60 | LmProc `convert`, `verify` | [Imaris `.ims`: more files, more checks](#60-imaris-ims-more-files-more-checks) | 1 → 0 for files that Bio-Formats 8.0.0 could not read; 0 → 1 for planes of zeros that no second reader confirmed, for a wrong smaller level, and for a file whose image is not stored in blocks; with another Bio-Formats than 9.0.0, 8.0.0 too: 0 → 1 for a series that was not compared, 0 → 2 with `python -m lmproc verify` | | files with LZ4 are converted |
 | 61 | LmProc `catalog`, `convert` | [What Bio-Formats 9.0.0 reads differently](#61-what-bio-formats-900-reads-differently) | 1 → 0 for some `.nd2` and `.czi` | | corrected exposure times (`.czi`) and plane times (`.oir`), more metadata; in `analyse` `exposure_s` of `spectral_windows.csv` (`.czi`) and `time_s` of `t_profile.csv` (`.oir`, `.vsi`) |
 | 62 | all | [Other versions of the packages](#62-other-versions-of-the-packages) | | | none in the images and tables; `versions` in the records names them |
+| 63 | LmProc `convert` | [Second decoders for Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif` and `.oir`](#63-second-decoders-for-zeiss-czi-and-lsm-and-olympus-oib-oif-and-oir) | 0 → 1 for a series with a wrong, missing or empty plane | the image of such a series is in `tif/_failed/` | a failed series where the image was wrong |
+| 64 | LmProc `convert`, `catalog`, `check_sources` | [Further files of a long Olympus `.oir`, and `.lsm` of 4 GiB or more: refused when cut short](#64-further-files-of-a-long-olympus-oir-and-lsm-of-4-gib-or-more-refused-when-cut-short) | 0 → 1 for such a file | no output of such a file | `REFUSED_INCOMPLETE_SOURCE` where the tables said `ok` |
 
 ### 58. Python 3.12
 
 **What changed.** Both environments have Python 3.12.16, where they had 3.11.18, and the Python package needs 3.12 or newer. The
-readers for `.czi`, `.oif`, `.oib` and `.oir` that share no code with Bio-Formats, which the LmProc environment has now, do not run
-on 3.11.
+packages that read `.czi`, `.oif` and `.oib` without Bio-Formats, which `convert` uses now (entry 63), do not run on 3.11.
 
 **What you see.** `pip install` with Python 3.11 ends with `requires a different Python` or takes ImProc 1.4.1. A clone of the
 new version still starts in an environment of 1.4.1, but it reads the files with Bio-Formats 8.0.0 and says so in a `WARNING`
@@ -165,6 +167,48 @@ had made, one of them with combined PDFs, were continued with this version: noth
 every file unchanged. The SEM example of `python -m improc quickstart` gives the same bytes in every image with Python 3.11 and 3.12.
 
 **What to do.** Nothing.
+
+### 63. Second decoders for Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif` and `.oir`
+
+**What changed.** `convert` decodes every plane of these files a second time with another reader than Bio-Formats, and both must
+be equal, as for `.lif`, `.nd2` and `.ims`: czifile for `.czi`, tifffile for `.lsm`, oiffile for `.oib` and `.oif`, and
+ImProc's own code for `.oir`. They share no code with Bio-Formats; the codecs of JPEG and JPEG XR, in some `.czi`, are the same
+libraries in both ([WORKFLOW.md](lmproc/WORKFLOW.md), section 3.2). czifile and oiffile are in the new environment
+and in the pip extra `bioformats`.
+
+**What you see.**
+- `second_decoder` = `identical` in `conversion_log.csv` for these files, where it was `not compared`.
+- A series that Bio-Formats reads wrongly fails: status `FAILED_VERIFICATION`, the image in `tif/_failed/`, exit code 1, the planes
+  with both digests in the record, and the cause, where it is known, in `second_decoder_reason`. Most `.czi` files of this kind are
+  refused by `catalog` since 1.4.1 (entry 111), before anything is decoded; the second decoder is a check that does not depend on it.
+  Known issues 95 to 97 list what was found.
+- A `WARNING` in `run.log` and a text in `second_decoder_reason`, with the status `ok`, for planes, rows or tiles that the file does
+  not hold and that are zeros in the output, for a mosaic of which one channel lies a few pixels beside the others (known issue 207; it is converted, as in
+  1.4.1), for a recording that was stopped or that holds fewer planes than its settings state,
+  for planes that were recorded at several places, for a `.czi` that Bio-Formats puts together with the other parts of its recording or
+  with an exact copy (every other `.czi` that it confuses because of the names is refused, entry 71), and for an `.oif` whose planes are in the folder of another one. The `WARNING` is now also given for a series that fails, where it was left out.
+- `not compared` with the reason, also in a line `note:` or `WARNING` of `run.log`, for a file that the second reader cannot decode and
+  for the label and the preview of a slide; and in an environment without these packages, such as one of 1.4.1 (`czifile is not installed ...`). A line at the end of `convert` counts the files
+  that were not compared for this reason, or because an earlier version converted them, and gives the command that does it.
+- `convert` takes longer: the source is decoded twice.
+
+**What to do.** Nothing for new conversions. **To check images that an earlier version converted, convert them again:**
+`--steps convert --force` with `--match` for these files. For a series that fails, see known issues 95 to 97. To convert it
+nevertheless, set `second_decoder.enabled: false` for this run; the record then says that the image was not compared.
+
+### 64. Further files of a long Olympus `.oir`, and `.lsm` of 4 GiB or more: refused when cut short
+
+**What changed.** 1.4.1 refuses an `.oir` that is shorter than its head says (entry 101), but looks at the first file of a long
+recording only. Now the files in which it goes on (`<name>_00001`, `<name>_00002` ...) are checked too. Bio-Formats reads a cut
+file without an error: the lost planes are missing or black. A file whose head was not completed, because the program stopped
+during the recording, is marked `not closed`; in 1.4.1 it was `not checked`. An `.lsm` of 4 GiB or more, which was not checked, is refused when its uncompressed pixels are longer than
+the file.
+
+**What you see.** Status `REFUSED_INCOMPLETE_SOURCE`, no output, exit code 1, and the reason in `source_checks.csv`; `incomplete`
+from `python -m lmproc.tools.check_sources`. When the numbers of the further files have a gap, a `WARNING`. Of 252
+public `.oir` files whose heads were read, all agree with their head but one, which was not closed.
+
+**What to do.** Copy the file again from the microscope computer, with all its further files, and run `convert`.
 
 # From 1.4.0 to 1.4.1
 
