@@ -205,6 +205,7 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     unitless = [{"tilt": abs(num(r.get("stage_tilt_stored")) or 0.0)} for r in rows if r.get("pixel_size_x_nm")]
     unitless = [t for t in unitless if t["tilt"] >= 1.0]
     gas = [r for r in rows if in_gas(r)]
+    n_jpeg = sum("JPEG" in (r.get("source_format") or "") for r in rows)
     n_converted = sum(r["id"] in done["convert"] for r in rows)
     without_bar = " and ".join(what for step, what in (("render", "the rendered valid region"),
                                                        ("analyse", "the image-quality measures"))
@@ -257,6 +258,8 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
          (f"A burned-in information bar was detected in {n_bar} micrograph{'s' if n_bar != 1 else ''}"
           + (f"; its rows were excluded from {without_bar} but kept in the converted files" if without_bar else "") + ". "
           if n_bar else "")
+         + (f"{n_jpeg} of the micrographs {'were' if n_jpeg != 1 else 'was'} stored as JPEG before {'they were' if n_jpeg != 1 else 'it was'} converted, so the grey values "
+            "are not exactly those of the detector, and noise and sharpness measured from them are those of the compressed picture. " if n_jpeg else "")
          + "Files were catalogued"
          + (f" and {'' if n_converted == len(rows) else f'{n_converted} of them '}converted losslessly to OME-TIFF (pixel "
             f"SHA-256 verified on read-back) ({n_converted} of {len(rows)} converted)" if n_converted else "")
@@ -386,6 +389,7 @@ def run(cfg) -> int:
          f"| pixel-identical sets of different files | {len({d['set_id'] for d in dups if d['kind'] == 'pixels'})} |",
          f"| Hitachi annotated/_raw pairs (paired / keys differ) | {count(twins, lambda r: r['status'] == 'paired')} / "
          f"{count(twins, lambda r: r['status'] == 'keys_differ')} |",
+         f"| stored as JPEG, with loss | {count(micro, lambda r: 'JPEG' in (r.get('source_format') or ''))} |",
          f"| data bars detected | {count(micro, lambda r: r['databar_present'] == 'true')} |",
          f"| no vendor pixel size | {count(micro, lambda r: r['status'] == 'ok' and not r['pixel_size_x_nm'] and not refused(r))} |",
          "| pixel size used, but NOT confirmed by a second reading of the file | "

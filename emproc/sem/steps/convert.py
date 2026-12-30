@@ -104,7 +104,7 @@ def run(cfg) -> int:
                                   pairs=pairs, databar=bar, compression=cfg.get("convert", "compression"),
                                   description=f"SEM micrograph {rid}; vendor {m['vendor']}; source file SHA-256 {m['sha256']}"
                                               + (f"; text file SHA-256 {m['sidecar_sha256']}" if m.get("sidecar_sha256") else "")
-                                              + ("; the source is a JPEG, stored with loss" if m.get("source_format") == "JPEG" else ""),
+                                              + ("; the source is a JPEG, stored with loss" if "JPEG" in (m.get("source_format") or "") else ""),
                                   record=rec)
                 v = ometiff.verify(tmp, m["pixel_sha256"], px_um)
                 row.update(out_file=rel_to(out, cfg.work_dir), pixel_sha256_readback=v["pixel_sha256"],

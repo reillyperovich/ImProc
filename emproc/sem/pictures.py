@@ -113,17 +113,36 @@ def zero_hole(path: str | os.PathLike) -> tuple[int, int] | None:
     return min(holes, default=None)
 
 
+LOSSY = {6, 7, 33007, 34892}                        # values of the TIFF tag Compression: JPEG in its old and new form, and two private ones
+JPEG_IN_TIFF = "TIFF with JPEG"                     # source_format of such a file
+
+
+def tiff_facts(path) -> tuple[bool, int]:
+    """(whether the first page is stored as JPEG, with loss; its Orientation, 1 where the tag is absent)."""
+    import tifffile
+
+    with tifffile.TiffFile(path) as tif:
+        page = tif.pages.first
+        turned = page.tags.valueof(ORIENTATION, 1)
+        return int(page.compression) in LOSSY, int(turned) if isinstance(turned, int) else 1
+
+
 def _read_tiff(path, notes):
     import tifffile
 
     with tifffile.TiffFile(path) as tif:
         page = tif.pages.first
+        if int(page.compression) in LOSSY and notes is not None:
+            notes.append(WITH_LOSS)
         frame = page.asarray()
         if page.photometric != tifffile.PHOTOMETRIC.RGB or frame.ndim != 3:
             return frame
         if page.planarconfig == tifffile.PLANARCONFIG.SEPARATE:
             frame = np.moveaxis(frame, 0, -1)
         return grey(frame, notes) if frame.shape[2] in (3, 4) else frame
+
+
+WITH_LOSS = "stored as JPEG, with loss: the grey values are close to those of the detector, not equal to them"
 
 
 def _read_with_pillow(path, what: str, notes):
@@ -152,7 +171,7 @@ def _read_with_pillow(path, what: str, notes):
         finally:
             Image.MAX_IMAGE_PIXELS = limit
     if what == "JPEG" and notes is not None:
-        notes.append("stored as JPEG, with loss: the grey values are close to those of the detector, not equal to them")
+        notes.append(WITH_LOSS)
     if frame.ndim == 3 and im.mode not in ("RGB", "RGBA"):
         raise ValueError(f"a {what} image with the colours {im.mode}: only grey images are read")
     return grey(frame, notes) if frame.ndim == 3 else frame

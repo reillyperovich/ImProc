@@ -102,7 +102,7 @@ source_index, relpath, folder, n_vendor_keys, metadata_parser, metadata_encoding
 pixel_size_source_key, calibration_check, calibration_rel_diff, pixel_size_header_nm,
 pixel_size_field_width_nm, calibration_decision, status, message, calibration_tolerance,
 pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scale_um, drawn_scale_check, sidecar_file, sidecar_sha256, tilt_correction, tilt_correction_deg, averaging_applied, pixel_time_us, stage_tilt_stored`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
-`calibration_basis` since 1.4.1, `source_format` (TIFF, JPEG or BMP) and the last ten since 1.5).
+`calibration_basis` since 1.4.1, `source_format` (TIFF, JPEG, BMP or `TIFF with JPEG`) and the last ten since 1.5).
 
 | field | Zeiss key (unit as stored) | Hitachi key (documented unit) |
 |---|---|---|

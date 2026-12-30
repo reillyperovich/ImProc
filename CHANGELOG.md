@@ -70,6 +70,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc: `render`, `analyse` and `report` name the micrographs that `convert` has not seen, exit code 1 (known issue 463; UPGRADING, entry 320).
 - SEmProc `catalog`: a `WARNING` when the text files of byte-identical copies differ, for example in the sample (known issue 465; UPGRADING, entry 321).
 - SEmProc `report`: an error when the pictures, the measured values or the OME-TIFFs were made with another data bar or another text file than the catalogue has now (known issue 464; UPGRADING, entry 322).
+- SEmProc: the methods text and `summary.md` name pictures that were stored as JPEG, also inside a TIFF (known issue 466; UPGRADING, entry 323).
+- SEmProc `catalog`: a `WARNING` for a TIFF that is marked as turned or mirrored (known issue 468; UPGRADING, entry 324).
 - vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
 - vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).

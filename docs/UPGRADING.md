@@ -83,6 +83,8 @@ The numbers of the entries never change.
 | 320 | SEmProc `render`, `analyse`, `report` | [Micrographs that were not converted are named](#320-semproc-micrographs-that-were-not-converted-are-named) | 0 → 1 when the catalogue holds a micrograph that `convert` has not seen | | rows in `errors.csv` and `summary.md` |
 | 321 | SEmProc `catalog` | [Text files of equal copies that say different things are named](#321-semproc-text-files-of-equal-copies-that-say-different-things-are-named) |  | | a `WARNING`, and a row in `errors.csv` and `summary.md` |
 | 322 | SEmProc `render`, `analyse`, `report` | [A report that would describe another run is an error](#322-semproc-a-report-that-would-describe-another-run-is-an-error) | 0 → 1 for `report` in these cases | | `convert/conversion.csv` has the column `sidecar_sha256`; rows in `errors.csv` and `summary.md` |
+| 323 | SEmProc `catalog`, `convert`, `report` | [Pictures that were stored as JPEG are named in the results](#323-semproc-pictures-that-were-stored-as-jpeg-are-named-in-the-results) |  | | `source_format` can be `TIFF with JPEG`; a sentence in the methods text and a row in `summary.md` |
+| 324 | SEmProc `catalog` | [A TIFF marked as turned or mirrored is named](#324-semproc-a-tiff-marked-as-turned-or-mirrored-is-named) |  | | a `WARNING`, and a row in `errors.csv` and `summary.md` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -620,6 +622,22 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** `another data bar: catalog/micrographs.csv has 200 rows without it, and the picture shows 256 rows`, or `its text file was changed after the conversion`; exit code 1 of `report`, and a `WARNING` of `render` and `analyse` for the second case. For a `conversion.csv` of 1.4.2 or earlier the text files cannot be compared, and nothing is said.
 
 **What to do.** Run all steps after a change of the settings or of a text file.
+
+### 323. SEmProc: pictures that were stored as JPEG are named in the results
+
+**What changed.** A JPEG does not hold the grey values of the detector: noise measured from it is too low (a made-up picture with noise 12 gave 11.9 from the TIFF and 0.7 from a JPEG of quality 30). Only `reader_notes.csv`, the column `source_format` and the OME-TIFF said that a picture was a JPEG, and the methods text said "converted losslessly" (known issue 466). For a TIFF that holds its picture as JPEG, as some converters write it, nothing said so.
+
+**What you see.** In the methods text, for example `2 of the micrographs were stored as JPEG before they were converted, so the grey values are not exactly those of the detector`; in `summary.md` the row `stored as JPEG, with loss`; `TIFF with JPEG` in `source_format`. The conversion itself is the same.
+
+**What to do.** Do not compare noise or sharpness between JPEG and TIFF pictures. Save as TIFF at the microscope where you can.
+
+### 324. SEmProc: a TIFF marked as turned or mirrored is named
+
+**What changed.** Image programs can mark a TIFF as turned or mirrored (tag `Orientation`) and leave the pixels as they are. A viewer then shows the picture turned; SEmProc converted the stored pixels and dropped the mark without a message (known issue 468). It converts them as before and says so now. None of the public SEM TIFFs that were looked at has such a mark. A JPEG with such a mark is refused (since 1.5).
+
+**What you see.** `WARNING: 1 TIFF(s) marked as turned or mirrored: a viewer shows them in another position than the converted files`.
+
+**What to do.** Use the file as the microscope wrote it. Where that is lost, find out which position is right before you say anything about left and right.
 
 # From 1.4.2 to the version after it
 

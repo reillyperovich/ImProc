@@ -368,6 +368,10 @@ def _read_one(cand: dict, cfg, notes: list) -> dict:
         raise ValueError("the image holds pixels that are infinite or not a number: it is not converted, rendered or measured")
     if what == "TIFF":
         _check_grey_scale(rec["file"], frame, notes)
+        lossy, turned = pictures.tiff_facts(rec["file"])
+        if lossy:                                      # no microscope software is known to write it: a converter did
+            what = pictures.JPEG_IN_TIFF
+        cand["turned"] = turned not in (0, 1)
     rows, cols = frame.shape
     out = {"rows": rows, "cols": cols, "dtype": str(frame.dtype), "pixel_sha256": pixel_sha256(frame), "source_format": what}
     if cfg.get("databar", "method") == "auto":
@@ -565,6 +569,9 @@ def run(cfg) -> int:
                                   "the pixel size of the header (pixel_size)", "warning", id_=rid)
         # A size that nothing could be compared with is used, but never without a word: a warning per micrograph
         # (errors.csv, summary.md) and a line of the step. So is a micrograph that gets no scale bar.
+        if rep.get("turned"):
+            errors.add(r["file"], "the TIFF is marked as turned or mirrored (tag Orientation), so a viewer shows it in another position. The OME-TIFF and the picture have the "
+                                  "pixels as they are stored, without the mark: look which position is right, above all where left and right matter", "warning", id_=rid)
         hole = pictures.zero_hole(r["file"])
         if hole:
             errors.add(r["file"], (f"{hole[1]} bytes of the file from byte {hole[0]} on are zero, and they begin and end at multiples of {pictures.BLOCK} "
@@ -664,6 +671,7 @@ def run(cfg) -> int:
         print("catalog: " + line)
     for start, what in (("taken with the tilt correction", "image(s) taken with tilt correction, so that X and Y do not have the same scale for every surface"),
                         ("copies of this image have text files", "image(s) with equal copies whose text files say different things, for example another sample"),
+                        ("marked as turned or mirrored", "TIFF(s) marked as turned or mirrored: a viewer shows them in another position than the converted files"),
                         ("read with the sidecar", "image(s) read with a sidecar of another name that names them"),
                         ("files hold these pixels", "image(s) whose pixels another file holds with another pixel size")):
         named = sorted({r["file"] for r in errors.rows if start in r["message"]})
