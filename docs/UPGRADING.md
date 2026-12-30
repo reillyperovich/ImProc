@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64 and 247). These changes
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, 247 and 270). These changes
   are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
@@ -34,6 +34,7 @@ converted again.
 | 63 | LmProc `convert` | [Second decoders for Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif` and `.oir`](#63-second-decoders-for-zeiss-czi-and-lsm-and-olympus-oib-oif-and-oir) | 0 → 1 for a series with a wrong, missing or empty plane | the image of such a series is in `tif/_failed/` | a failed series where the image was wrong |
 | 64 | LmProc `convert`, `catalog`, `check_sources` | [Further files of a long Olympus `.oir`, and `.lsm` of 4 GiB or more: refused when cut short](#64-further-files-of-a-long-olympus-oir-and-lsm-of-4-gib-or-more-refused-when-cut-short) | 0 → 1 for such a file | no output of such a file | `REFUSED_INCOMPLETE_SOURCE` where the tables said `ok` |
 | 247 | `lmproc.qc flim-flags` | [The reason names reference groups that disagree](#247-the-reason-names-reference-groups-that-disagree) | | | another text under `status` in `flim_shift_vs_baseline.csv` |
+| 270 | `lmproc.qc flim-flags` | [Three references and three are not pooled any more](#270-flim-flags-three-references-and-three-are-not-pooled-any-more) | | | flags of images that were compared with such a pooled baseline |
 
 ### 58. Python 3.12
 
@@ -226,6 +227,21 @@ public `.oir` files whose heads were read, all agree with their head but one, wh
 "n < 3 usable acquisitions" of groups that have three or more.
 
 **What to do.** Nothing. A script that searches for `n < 3 usable acquisitions` finds fewer rows.
+
+### 270. `flim-flags`: three references and three are not pooled any more
+
+**What changed.** `flim-flags` puts the references of two days, or of two laser settings of one day, together when a permutation test finds no difference between
+them. With three references and three this test cannot find one: the smallest possible p is 0.1, and the limit (`flim.alpha`) is 0.05. Up to 1.4.2 such
+groups were therefore always pooled and called "agree", however far apart they were (known issue 338). Now two groups are pooled only when the test
+could have told them apart. With the default limit only 3 and 3 are concerned; with a lower `flim.alpha` further small groups are.
+
+**What you see.** In `flim_baseline_pooling_tests.csv` `testable` and `agree_at_alpha` are `False` for such a pair, and the conclusion is "not testable (with 3 and 3
+references p cannot be below 0.1, and the limit is 0.05): not pooled". A treated image without three references of its own day and laser setting is then compared with
+each day separately, and is shifted only when it lies outside every one; when only its own day has references, of other laser settings, it is "not
+assessable". So flags can change, from "not distinguishable from autofluorescence" to a shifted lifetime, and from any flag to "not assessable".
+
+**What to do.** Run `python -m lmproc.qc flim-flags all` again, then `flim-flags reference` when you use it, and compare the flags. Record four references or more for
+each day and laser setting; five or more find a difference of twice their spread in four of five cases.
 
 # From 1.4.1 to 1.4.2
 

@@ -950,6 +950,8 @@ given.
   of a scene behind a smaller copy, which is another rule than that of 8.0.0.
 - **363.** `lmproc.qc flim-flags`, in all earlier releases: when the references of one day, with different laser settings, disagree, none of them is a baseline for a third
   setting. `flim_shift_vs_baseline.csv` then said "n < 3 usable acquisitions", also of groups with four references each. The reason is right now (entry 247).
+- **338.** `lmproc.qc flim-flags`, in all earlier releases: **three references were always found to agree with three others**, however far apart they were, because the
+  permutation test cannot give p below 0.1 for them. Such groups are not pooled any more, and the table says why (entry 270). Flags can change.
 - **390.** `improc.provenance.embed_tiff`, in all earlier releases, an OME-TIFF that is cut short: the record was written at the end of the file, where the
   missing pixels belong. The file could then be read without an error, with wrong pixels. Such a file is now left as it is, with a `WARNING`. No step of
   ImProc is concerned: LmProc and SEmProc write the record together with the image, and the exports of vEmProc have no OME-XML and are skipped. Only a

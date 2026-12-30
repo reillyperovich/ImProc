@@ -1041,6 +1041,12 @@ def permutation_test(a, b):
     p = (ge + (0 if kind == "exact" else 1)) / (tot + (0 if kind == "exact" else 1))
     return dict(stat=float(obs), p=float(p), n_perm=tot, kind=kind)
 
+def smallest_p(na, nb):
+    """The smallest p that permutation_test can give for groups of na and nb: one of all divisions, or two where the groups are of
+    one size, because the mirror image of a division has the same statistic. 3 and 3: 2 of 20, so p is never below 0.1."""
+    n_split = math.comb(na + nb, na)
+    return (2 if na == nb else 1) / n_split if n_split <= PERM_MAX_EXACT else 1 / 20001
+
 # ----------------------------------------------------------------------------------------------
 # STEP 2 - autofluorescence baseline groups
 # ----------------------------------------------------------------------------------------------
@@ -1118,7 +1124,9 @@ def _test_pair(a, b, label, key, layer, what):
     mwu = np.nan
     if len(a) >= 2 and len(b) >= 2:
         mwu = float(stats.mannwhitneyu(a["tau"], b["tau"], alternative="two-sided", method="exact").pvalue)
-    testable = len(a) >= MIN_N_BASELINE and len(b) >= MIN_N_BASELINE and np.isfinite(ph["p"]) and np.isfinite(ta["p"])
+    enough = len(a) >= MIN_N_BASELINE and len(b) >= MIN_N_BASELINE and np.isfinite(ph["p"]) and np.isfinite(ta["p"])
+    lowest = smallest_p(len(a), len(b))
+    testable = enough and lowest < ALPHA          # a test that cannot find a difference does not show that there is none (known issue 338)
     agree = bool(testable and ph["p"] >= ALPHA and ta["p"] >= ALPHA)
     return dict(layer="pulse-resolved" if layer == "P" else "whole-histogram (lmproc)", detector=key[0], band_nm=key[1],
                 excitation=key[2], objective=key[3], comparison=what, sets=label, n_a=len(a), n_b=len(b),
@@ -1133,7 +1141,8 @@ def _test_pair(a, b, label, key, layer, what):
                 testable=bool(testable), agree_at_alpha=agree,
                 conclusion=("agree (both p >= %.2f): pooling allowed" % ALPHA) if agree else
                 ("DISAGREE (p < %.2f in phasor or lifetime): not pooled" % ALPHA) if testable else
-                f"not testable (a set has n < {MIN_N_BASELINE} or degenerate dispersion): not pooled")
+                (f"not testable (with {len(a)} and {len(b)} references p cannot be below {lowest:.2g}, and the limit is {ALPHA:g}): not pooled")
+                if enough else f"not testable (a set has n < {MIN_N_BASELINE} or degenerate dispersion): not pooled")
 
 def build_baselines(both):
     """All baseline groups + pooling tests.  Returns (groups DataFrame, tests DataFrame, registry dict).

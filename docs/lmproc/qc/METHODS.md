@@ -92,7 +92,11 @@ than about 1 GB is named with it before it is read. The need goes up with the nu
   the references of the date have one configuration only, nothing can be tested, and `baseline_match` says so);
   other dates pooled only if the dates agree (permutation tests on phasor and lifetime: exact up to 50,000 splits, otherwise 20,000 seeded Monte Carlo draws); otherwise every
   date-specific baseline separately, and a value counts as shifted only if it lies outside every one. Groups with
-  fewer than three usable reference acquisitions are never used. A copy of a reference is not counted (since 1.4.1).
+  fewer than three usable reference acquisitions are never used. Two groups for which the test could not give p below `flim.alpha`, whatever
+  their values, count as not tested and are not pooled: with the default of 0.05 these are three references and three, where p is 0.1 or more
+  (known issue 338). "Agree" says that no difference was found, not that there is none: in made-up groups that differ by twice the spread within a group, the
+  test found nothing in about 60 % of the cases with 3 and 4 references, 48 % with 4 and 4, 20 % with 5 and 5 and 3 % with 8 and 8
+  (`tools/pooling_rule_power.py`). A copy of a reference is not counted (since 1.4.1).
 * **Shift.** "Shifted beyond baseline dispersion" = the phasor lies outside the 95 % prediction region of the
   baseline (Mahalanobis distance with the small-n Hotelling correction). Where the phasors of the baseline are identical or lie on
   a line there is no such region, and the value is "not assessable". The lifetime z-score is reported beside it.
