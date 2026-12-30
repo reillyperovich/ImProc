@@ -2165,6 +2165,7 @@ VSI_DTYPES = {1: "int8", 2: "uint8", 3: "int16", 4: "uint16", 5: "int32", 6: "ui
 VSI_COMPRESSION = {0: "none", 2: "JPEG", 3: "JPEG 2000", 5: "lossless JPEG", 8: "PNG"}
 VSI_DECODERS = {2: "jpeg8_decode", 3: "jpeg2k_decode", 5: "ljpeg_decode", 8: "png_decode"}         # of imagecodecs
 VSI_SHARED = {2: CZI_SHARED[1]}
+VSI_PAGE_CODECS = {5: "LZW", 7: "JPEG"}                                     # of a page of the .vsi, by its TIFF number: those that zeros_in() judges
 VSI_AXES = {1: "Z", 2: "T", 4: "C"}
 # grey values that two decoders of JPEG 2000 with loss may differ by, by the bytes of a pixel. Seen with Bio-Formats 9.0.0 and imagecodecs: 1 in the planes of a public
 # slide; in 120 made-up tiles 1 for grey, 2 for colour, and 3 for bright tiles of 16 bits that use the whole range (known issue 362)
@@ -2182,7 +2183,7 @@ def ets_layout(path: str) -> dict:
     """The head and the tiles of the image (not of its smaller copies) of an .ets file: {"samples", "dtype", "compression", "tile": (width, height),
     "background": bytes, "blue_first", "size": (width, height) or None, "axes": how many further axes a place has, "tiles": {(further axes): {(column,
     row): (position, length)}}, "twice": the further axes of the places that stand twice,
-    "shared": the positions of tiles that have bytes in common with another tile or with the table, which no public file has}. NotCompared: a head that is not known."""
+    "shared": the positions of tiles that have bytes in common with another tile, or are the same bytes, or have some in common with the table, which no public file has}. NotCompared: a head that is not known."""
     size = os.path.getsize(path)
     with open(path, "rb") as f:
         head = f.read(64).ljust(64, b"\0")
@@ -2202,7 +2203,7 @@ def ets_layout(path: str) -> dict:
         row = np.dtype([("a", "<i4"), ("place", "<i4", (ndim,)), ("at", "<i8"), ("n", "<i4"), ("b", "<i4")])
         rows = np.frombuffer(f.read(row.itemsize * count), row, count=count)
     tiles, twice = {}, set()
-    parts = sorted({(at, n) for at, n in zip(rows["at"].tolist(), rows["n"].tolist())} | {(table, row.itemsize * count)})
+    parts = sorted([*((at, n) for at, n in zip(rows["at"].tolist(), rows["n"].tolist()) if n), (table, row.itemsize * count)])
     shared = {p[0] for a, b in zip(parts, parts[1:]) if a[0] + a[1] > b[0] for p in (a, b)}
     for place, at, n in zip(rows["place"].tolist(), rows["at"].tolist(), rows["n"].tolist()):
         if pyramid and place[-1] != 0:
@@ -2291,8 +2292,23 @@ class VsiReader(SecondReader):
 
     def rows(self, i):
         if self.page is not None:
-            return iter([self.page.asarray()])
+            return iter([self._page()])
         return self._bands(self._tiles(i)) if self._tiles(i) else None
+
+    def _page(self):
+        """The picture of a page, when its strips stand in the file and no part of them was lost (known issue 365)."""
+        page, tables = self.page, self.page.jpegtables or b""
+        codec = VSI_PAGE_CODECS.get(int(page.compression))
+        for at, n in zip(page.dataoffsets, page.databytecounts):
+            if n and not 8 <= at <= self.tif.filehandle.size - n:
+                raise Unreadable(f"the picture should stand at byte {at:,} of the .vsi, with {n:,} bytes, and that is not a place for it")
+            if n and codec:
+                self.tif.filehandle.seek(at)
+                data = self.tif.filehandle.read(n)
+                lost = "" if codec == "JPEG" and _first_ac_code(tables) == 0 else zeros_in(data, codec)
+                if lost:
+                    raise Unreadable(f"the picture at byte {at:,} of the .vsi has {lost}")
+        return page.asarray()
 
     def _bands(self, tiles):
         (tx, ty), samples = self.its["tile"], self.its["samples"]

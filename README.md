@@ -33,8 +33,8 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
   size that Bio-Formats gives with a second reading of every `.lif`, `.czi`, `.nd2`, `.lsm`, `.oif`, `.oib`, `.oir`, `.ims` and `.vsi` image. By default a
   conversion whose two values differ is not verified, and an image for which the file gives no second value is named (`NOT COMPARED` in the tables and in its PNGs).
 - Conversions are lossless and checked by reading the written file back with two readers; for Leica `.lif`,
-  Nikon `.nd2`, Imaris `.ims`, Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif` and `.oir` sources, a second reader that
-  shares no code with Bio-Formats must also give every source plane unchanged (for a `.czi` with JPEG or JPEG XR both use the
+  Nikon `.nd2`, Imaris `.ims`, Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif`, `.oir` and `.vsi` sources, a second reader that
+  shares no code with Bio-Formats must also give every source plane unchanged (for a `.czi` with JPEG or JPEG XR and a `.vsi` with JPEG both use the
   same codec library); an image that it cannot compare is converted, and a `WARNING` names it. For every other format the check
   compares with Bio-Formats' own decoding of the source, and the record says so. Faults
   of Bio-Formats itself are outside ImProc's control; those known for the pinned version and still open are entries 27, 91, 92, 95 to 97 and 103 of

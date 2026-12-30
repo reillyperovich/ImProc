@@ -92,14 +92,16 @@ def scored_ancestor(item, parent, scored):
         if item in scored: return item
         seen.add(item)
 
+# the two beginnings of exclass() for an image of which no reference is known to share the laser lines; avg-summary counts by them
+NONE_SHARES = ("no reference shares", "no reference with recorded lines shares")
 def exclass(r):
     if not isinstance(r.control_items_used, str): return "no reference used"
     f = r.reference_excitation_match_fraction
     if pd.isna(f): return "excitation not recorded"
     unknown = getattr(r, "references_without_excitation", "")         # known issue 434: up to 1.4.2 they were left out without a word
-    if unknown: return f"{'some references share' if f else 'no reference with recorded lines shares'} the excitation lines; not recorded for {unknown}"
+    if unknown: return f"{'some references share' if f else NONE_SHARES[1]} the excitation lines; not recorded for {unknown}"
     if f == 1: return "all references share the excitation lines"
-    if f == 0: return "no reference shares the excitation lines: intensity and ratio comparison uninformative"
+    if f == 0: return f"{NONE_SHARES[0]} the excitation lines: intensity and ratio comparison uninformative"
     return "some references share the excitation lines"
 
 

@@ -208,8 +208,8 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
                 rec.update(band_begin_nm=None, band_end_nm=None, band_source="transmitted light (no emission band)",
                            band_confidence="not_applicable")
             elif band is None:
-                why = bsrc or (f"no MultiBand for detector channel {det.get('Channel')}" if det is not None
-                               else f"detector '{p.get('DetectorName')}' not in DetectorList")
+                why = "no HardwareSetting attachment" if main is None else bsrc or (f"no MultiBand for detector channel {det.get('Channel')}" if det is not None
+                               else f"detector '{p['DetectorName']}' not in DetectorList" if p.get("DetectorName") else "the file names no detector beside this channel")
                 rec.update(band_begin_nm=None, band_end_nm=None, band_source="", band_confidence="missing")
                 missing.append(dict(channel=k, field="detection_band", reason=why))
             else:
@@ -316,6 +316,10 @@ def cellsens_windows(row: dict, st, chans: list, acfg: dict) -> dict:
     return dict(channels=out, lasers=lasers, meta=meta, missing=missing)
 
 
+# a .czi or .lsm of a confocal microscope states its bands; the table must not say that the file has none (known issue 442)
+NOT_FROM_FILE = "; the bands that a file of this format can state are not read for this table"
+
+
 def ome_windows(st, chans: list) -> dict:
     out, missing, lasers = [], [], []
     for k, ch in enumerate(chans):
@@ -333,7 +337,7 @@ def ome_windows(st, chans: list) -> dict:
             missing.append(dict(channel=k, field="detection_band",
                                 reason=("only a single OME EmissionWavelength "
                                         f"({oc['emission_nm']:g} nm), no band edges" if oc.get("emission_nm")
-                                        else "no emission band or wavelength in OME/vendor metadata")))
+                                        else "no OME EmissionWavelength") + NOT_FROM_FILE))
             if oc.get("excitation_nm"):
                 lasers.append(dict(wavelength_nm=oc["excitation_nm"], intensity_percent=None, sequence=k,
                                    laser="OME ExcitationWavelength"))
@@ -413,7 +417,7 @@ def windows_figure(base, win, out_dir, acfg, versions, common_side):
                         bbox=dict(facecolor="white", edgecolor="none", pad=0.6) if c1 + 60 < hi_ax else None)
             else:
                 txt = ("transmitted light: no emission band" if r["band_confidence"] == "not_applicable"
-                       else "band not in vendor metadata (listed)")
+                       else "band not read: see spectral_missing.csv")
                 ax.text((lo_ax + hi_ax) / 2, y, txt, va="center", ha="center", fontsize=6, style="italic",
                         color=an.NEUTRAL, bbox=dict(facecolor="white", edgecolor="none", pad=0.6))
         seen, drawn = set(), {}
@@ -449,15 +453,15 @@ def windows_figure(base, win, out_dir, acfg, versions, common_side):
         ax.set_title("Detection windows (boxes) and excitation lines (dashed) recorded at acquisition", loc="left", pad=above + (14 if off_axis else 4))
         notes = []
         if not n_on:
-            notes.append("excitation wavelengths not recorded in the metadata (listed in spectral_missing.csv)")
+            notes.append("excitation wavelengths not read: see spectral_missing.csv")
         if any(r.get("band_confidence") in ("inferred_validated", "master_setting_only") for r in rows):
             notes.append("dashed outline: band inferred from the light-path filter name or the master setting "
                          "(see CSV band_source)")
         if notes:
             import textwrap
             nt = "; ".join(notes)
-            ax.text(0.0, -0.22 - 0.02 * max(0, 6 - len(rows)), textwrap.fill(nt[0].upper() + nt[1:] + ".", 120),
-                    transform=ax.transAxes, fontsize=6, ha="left", va="top", color=an.NEUTRAL)
+            ax.annotate(textwrap.fill(nt[0].upper() + nt[1:] + ".", 120), (0.0, 0.0), xycoords="axes fraction", xytext=(0, -30), textcoords="offset points",
+                        fontsize=6, ha="left", va="top", color=an.NEUTRAL)
         desc = (f"{base}: detection windows from {win['meta'].get('source')}; solid box = band read directly, "
                 "dashed box = band inferred/validated or from the master setting (see CSV band_source); "
                 "lasers with intensity > threshold drawn as dashed lines.")
@@ -560,7 +564,7 @@ def emission_profile(base, st, win, per_ch, stats_rows, out_dir, acfg, versions,
         axs[1].set_title("Normalised", loc="left")
         axs[1].legend(loc="upper left", bbox_to_anchor=(1.02, 1.0), fontsize=6)
         if not any(json.loads(o["excitation"] or "[]") for o in out):
-            diff_note = " Excitation not recorded in the metadata."
+            diff_note = " The excitation was not read: see spectral_missing.csv."
         else:
             diff_note = ""
         if unknown:

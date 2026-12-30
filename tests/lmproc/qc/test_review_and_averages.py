@@ -434,6 +434,28 @@ class TestNoAbsoluteComparison(Study):
         self.assertIn("(0 of 2 treated images)", pdf_text(os.path.join(self.qc, "treatment_flag_summary.pdf")))
 
 
+class TestNoReferenceSharesTheLaserLines(Study):
+    """Two references were recorded at 640 nm, and the third has no recorded line."""
+    @classmethod
+    def change_tables(cls, t4):
+        p = os.path.join(cls.qc, "03_acquisition_settings_per_channel.csv")
+        t3 = pd.read_csv(p, dtype=TEXT)
+        t3.loc[t3.item_id.isin(["IT-01", "IT-02"]), "excitation"] = json.dumps([{"nm": 640.0, "pct": 5.0}])
+        t3.loc[t3.item_id == "IT-03", "excitation"] = None
+        t3.to_csv(p, index=False)
+        return t4
+
+    def test_the_summary_counts_these_images(self):
+        """It looked for the words of 1.4.2, which known issue 434 had changed: 0 images, 0 of 1 controls and `mixed`."""
+        self.averages()
+        f = pd.read_csv(os.path.join(self.qc, "treatment_flags.csv"), dtype=TEXT).set_index("item_id")
+        self.assertEqual(f.reference_excitation_match["IT-04"], "no reference with recorded lines shares the excitation lines; not recorded for IT-03")
+        self.step("avg-summary", "--qc", self.qc, "--root", self.root, "--config", self.cfg)
+        self.assertEqual(set(pd.read_csv(os.path.join(self.qc, "treatment_flag_summary_by_group.csv")).refs_same_excitation), {"none"})
+        self.assertIn("2 treated images and 1 of 1 positive controls have no reference image that is known to be excited at the same laser lines",
+                      pdf_text(os.path.join(self.qc, "treatment_flag_summary.pdf")))
+
+
 class TestDocumentsHoldOnlyWhatTheTablesSay(Study):
     def test_range_names_and_fits(self):
         docs = self.averages()

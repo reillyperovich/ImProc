@@ -907,6 +907,19 @@ class LifPaddedRows:
         return np.ascontiguousarray(rows).view(self.dtype)
 
 
+def lif_bytes_missing(image) -> str:
+    """How many bytes the pixels of an image of a .lif are short of what its XML states, or "" when none are or it is not known. Bio-Formats and liffile both
+    read on behind the end of the block, into the next image of the file, so that they agree about pixels that are not of this image (known issue 450)."""
+    try:
+        held, desc = int(image.memory_block.size), image.xml_element.find(".//ImageDescription")
+        last = max(int(c.attrib["BytesInc"]) + (int(c.attrib["Resolution"]) + 7) // 8 for c in desc.iter("ChannelDescription"))      # the end of the first pixel
+        needed = last + sum((int(d.attrib["NumberOfElements"]) - 1) * int(d.attrib["BytesInc"]) for d in desc.iter("DimensionDescription") if int(d.attrib["NumberOfElements"]) > 0)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return ""
+    return "" if held >= needed else (f"the file holds {held:,} bytes of pixels for this image, and its sizes need {needed:,}: what is read as the rest is "
+                                      f"what follows in the file, such as the next image, so {needed - held:,} bytes of this image are not in the file")
+
+
 def lif_with_sizes(image):
     """The image, or its LifPaddedRows when liffile cannot say its sizes, or says them and has more bytes than they need: when the bytes between two rows are as
     many as one pixel, liffile 2026.2.16 takes them for pixels, and each row is moved against the one before (known issue 355)."""
@@ -935,7 +948,8 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
           (sizes per axis as Bio-Formats names it: for a LAS X XZ scan liffile's Z is Bio-Formats' Y and its Y is
           Bio-Formats' Z, lif_axes_as_bioformats; the record then holds "axes_renamed");
       status "MISMATCH", passed False: at least one plane differs (each listed with its index, Z, C, T and both
-          digests, at most `max_listed`), or the image found by its UniqueID has another data type or other sizes;
+          digests, at most `max_listed`), or the image found by its UniqueID has another data type or other sizes, or the
+          file holds fewer bytes for the image than its sizes need (lif_bytes_missing);
       status "not compared", passed None, with the reason: no image found; an image found only by name whose
           data type or sizes differ (the pairing may be wrong); a FLIM (TCSPC) image; an axis beside Z, C, T, Y and X
           that Bio-Formats does not count as time points; another number of images of that name in the two decoders (which
@@ -973,6 +987,9 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
         im = lif_with_sizes(im)
         if isinstance(im, LifPaddedRows):
             rec["decoder"] += " and the places of the rows in its XML"
+        short = "" if getattr(im, "is_flim", False) else lif_bytes_missing(im)
+        if short:
+            return done(status="MISMATCH", passed=False, reason=short)
         dims = tuple(im.dims)
         rec.update(liffile_path=getattr(im, "path", None), liffile_dims="".join(dims))
         if getattr(im, "is_flim", False):

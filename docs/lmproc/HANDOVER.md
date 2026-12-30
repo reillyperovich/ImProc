@@ -56,13 +56,13 @@ Read this first. Last updated 2026-12-26.
    | `test_convert_jobs` | 20 | `convert` with worker processes (`--jobs`): the same outputs, tables and log order as one job, one writer, a worker that fails, ends or is killed fails only its file and the next run converts the rest, a projection waits for its parent file |
    | `test_convert_heap_retry` | 18 | the Java heap of `convert`: the warning before the series of a file, one more attempt after the file is opened again, the message and the record of a series that fails again |
    | `test_complete` | 44 | the check for incomplete source files, on small files built by the test, cut at every length or with more bytes behind them, and the command `check_sources` |
-   | `test_source_state` | 55 | `convert` with an incomplete, a replaced or a missing source file; the place of a file that failed a check |
+   | `test_source_state` | 56 | `convert` with an incomplete, a replaced or a missing source file; the place of a file that failed a check |
    | `test_planes_of_zeros` | 6 | images of which some planes hold nothing but zeros: named at the end of `convert` and in `source_check_note`, from the records of earlier versions too |
    | `test_repeated_planes` | 7 | images of which some planes hold exactly the picture of an earlier plane: named at the end of `convert` and in `source_check_note` |
    | `test_written_whole` | 5 | a run that is stopped while it writes a picture, a figure or a table of `report` leaves no part of it |
    | `test_czi_names` | 36 | `.czi` files that Bio-Formats exchanges or joins because of their names: refused, unless they are parts of one recording or a file with an exact copy that changes nothing; a part whose number a copy has taken; the images of an earlier version that `convert` names |
    | `test_czi_tiles` | 11 | `.czi` files whose planes are not numbered from 0, and `.czi` mosaics of which Bio-Formats gives one tile only: refused; a single tile that moves, tiles that are images of their own, and files with a pyramid are read; the images of an earlier version that `convert` names |
-   | `test_plane_times` | 26 | the time between the time points of an `.lsm`, `.oif` or `.oib`, the date of an `.lsm`, the times of the planes of an `.oir`, the exposure times of a `.czi`, and times of its planes that are no times; whole runs over what an earlier version converted, with `verify` |
+   | `test_plane_times` | 29 | the time between the time points of an `.lsm`, `.oif` or `.oib`, the date of an `.lsm`, the times of the planes of an `.oir`, the exposure times of a `.czi` and of an `.nd2`, and times of the planes of a `.czi` that are no times; whole runs over what an earlier version converted, with `verify` |
    | `test_czi_planes` | 30 | `.czi` files of which Bio-Formats gives black, empty, cut, moved or exchanged images: each file is read by Bio-Formats alone, whose pixels show the fault, and refused; files beside them that it reads right are accepted, also with an exact copy beside the file or without a whole list of blocks; a file whose blocks and list differ is called damaged; the images that an earlier version made of a refused file are named; a channel that lies some pixels beside the others is named in the log, the tables, the record and the methods text |
    | `test_czi_photos` | 5 | photos of the label and of the whole slide in a `.czi`: one of which Bio-Formats gives a part, or its first channel only, is refused, and the scans are converted; whole runs over what an earlier version wrote, after another file took the name, and with a small photo in colour |
    | `test_rerun_and_empty_runs` | 19 | an output that a re-run does not accept, also one with the record of another series, and whose new conversion fails is not shown as converted; `catalog` without a readable file and `qa_full_run` without its tables end with a message and exit code 1 |
@@ -90,12 +90,12 @@ Read this first. Last updated 2026-12-26.
    | `test_left_out` | 14 | since 1.4.1: what `catalog` leaves out is named: folders, links, excluded paths, undated images, unfinished files |
    | `test_lif_sizes` | 10 | since 1.4.1: no pixel size where a `.lif` states no length; the size of a `.lif` against its length |
    | `test_lsm_pixel_size` | 17 | since 1.4.1: the pixel size that an `.lsm` states |
-   | `test_methods_text` | 10 | since 1.4.1: the methods text and `summary.json` say what was done in this archive, and no more |
+   | `test_methods_text` | 13 | since 1.4.1: the methods text and `summary.json` say what was done in this archive, and no more |
    | `test_nd2_pixel_size` | 5 | since 1.4.1: the pixel size of an `.nd2` against the package nd2, and images that were never calibrated |
    | `test_negative_values` | 12 | since 1.4.1: negative grey values and pixels without a number in projections, display ranges and PNGs |
    | `test_oif_pixel_size` | 27 | since 1.4.1: the pixel size that an `.oif` or `.oib` states |
    | `test_oir_pixel_size` | 17 | since 1.4.1: the pixel size that an `.oir` states |
-   | `test_pixel_size_corrections` | 18 | since 1.4.1: smaller levels of an `.ims`, the planes of Andor Fusion, `.ims` without a known size, and `.nd2` with a former calibration |
+   | `test_pixel_size_corrections` | 19 | since 1.4.1: smaller levels of an `.ims`, the planes of Andor Fusion, `.ims` without a known size, and `.nd2` with a former calibration |
    | `test_published_promises` | 18 | since 1.4.1: sentences of the public documents that had no test of their own |
    | `test_sessions_table` | 71 | since 1.4.1: `sessions.csv` after a spreadsheet program has saved it, and the confirmed names of `.lsm` images whose day is another one now |
    | `test_vsi_pixel_size` | 14 | since 1.4.1: the images, pixel sizes and stack folders that a `.vsi` lists; missing folders |
@@ -113,7 +113,7 @@ Read this first. Last updated 2026-12-26.
    | `test_large_planes` | 6 | for 1.5.0: a plane is read and projected in parts of a limited size, with the same numbers |
    | `test_pictures_of_failed_images` | 3 | for 1.5.0: no pictures of an image whose conversion is not verified any more |
    | `test_planes_not_compared` | 2 | for 1.5.0: a plane that no second reader compared is never counted as confirmed |
-   | `test_second_decoder_vsi` | 13 | for 1.5.0: the second decoder for cellSens `.vsi`, on made-up files: places of tiles, axes, colours, compression, damage |
+   | `test_second_decoder_vsi` | 15 | for 1.5.0: the second decoder for cellSens `.vsi`, on made-up files: places of tiles, axes, colours, compression, damage |
    | `test_source_changes_while_read` | 6 | for 1.5.0: a source file that is changed, cut or taken away while `convert` reads it |
    | `test_two_runs` | 6 | for 1.5.0: a second run with the same `work_dir` is refused; a run that was killed blocks nobody |
    | `qc/test_intensity_metrics_planes` | 6 | since 1.4.2: `intensity-metrics` plane by plane gives the numbers of the whole stack |

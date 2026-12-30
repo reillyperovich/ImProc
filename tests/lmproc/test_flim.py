@@ -15,7 +15,9 @@ up exactly as on the instrument), histogrammed into 128 bins of 96.97 ps
 as in the LAS X histograms), plus Poisson background.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import contextlib
 import csv
+import json
 import math
 import os
 import xml.etree.ElementTree as ET
@@ -778,6 +780,78 @@ class TestStoredDecays(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(d, "a__flim_fits.csv")))
             self.assertEqual((summary["ptu_export"]["name"], summary["ptu_export"]["bytes"]), (name, 14))      # so it is not tried again at every run
             self.assertIn("could not be used", [r for r in records if r.get("skipped")][0]["skipped"])
+
+    @contextlib.contextmanager
+    def with_ptufile(self, module):
+        """This in place of the package ptufile; None: as when it is not installed. Other modules that are loaded meanwhile stay (mock.patch.dict drops them)."""
+        was = sys.modules.pop("ptufile", self)
+        sys.modules["ptufile"] = module
+        try:
+            yield
+        finally:
+            del sys.modules["ptufile"]
+            if was is not self:
+                sys.modules["ptufile"] = was
+
+    def test_an_export_that_cannot_be_read_is_named(self):
+        """`auto` fitted the stored decay in its place without a word, and did not look again when ptufile was installed (known issue 458)."""
+        from lmproc import analysis as an
+        with tempfile.TemporaryDirectory() as d:
+            name = F.settings({})["ptu"]["name_pattern"].format(image_path_safe="scan_FLIM", lif_stem="a")
+            with open(os.path.join(d, name), "wb") as fh:
+                fh.write(b"not a PTU file")
+            for source, said in (("auto", 1), ("ptu", 0), ("lasx_stored_decay", 0)):
+                with self.subTest(source), self.with_ptufile(None):                                   # as when it is not installed
+                    records, summary = self._run(source, d, search_dirs=[d])
+                    warned = [w for r in records for w in r.get("warnings", ())]
+                    self.assertEqual(len(warned), said, warned)
+                    if source == "auto":
+                        self.assertRegex(warned[0], "could not be used .ImportError: ptufile is required.*The decay that LAS X stored is fitted in its place")
+                        self.assertEqual(summary["ptu_export"]["not_used"]["ptufile"], "")
+                        os.makedirs(os.path.join(d, "analysis"))
+                        with open(os.path.join(d, "analysis", "a__flim_summary.json"), "w", encoding="utf-8") as fh:
+                            json.dump(summary, fh)
+            row = dict(path=os.path.join(d, "a.lif"), out_tif=os.path.join(d, "tif", "a.ome.tif"), out_base="a")
+            for version, again in (("", ""), ("2026.1", "could not be used (ImportError: ptufile is required to read PTU exports (pip install ptufile)), and ptufile 2026.1 is installed now")):
+                with mock.patch.object(F, "ptufile_version", return_value=version):
+                    why = an.another_export(row, {"flim": {"ptu": {"search_dirs": [d]}}}, dict(outputs=["analysis/a__flim_summary.json"]))
+                    self.assertTrue(why.endswith(again) and bool(why) == bool(again), why)
+
+    def test_the_bins_of_an_export_are_those_of_the_laser_period(self):
+        """An export of LAS X has photons in one bin more than the period holds, and could not be read (known issue 458)."""
+        photons = np.random.default_rng(1).poisson(3, (1, 4, 5, 1, 12))
+        ptu = mock.Mock(dims=("T", "Y", "X", "C", "H"), shape=(1, 4, 5, 1, 13), number_bins_in_period=12, frequency=FREQ, tcspc_resolution=STEP)
+        ptu.decode_image = lambda channel, frame, dtime: photons[:, :, :, [channel]]                # what ptufile gives for dtime=0
+        with self.with_ptufile(mock.Mock(PtuFile=lambda path: ptu, __version__="1")):
+            acc = F.accumulate_raw(F.PtuHistogramSource("x.ptu"), F.settings({}))
+        np.testing.assert_array_equal(acc["decay_all"][0], photons.sum((0, 1, 2, 3)))
+
+    def test_without_a_valid_model_every_place_says_so(self):
+        """The best of the refused models was called `selected` in the figure, with the quality `ok` (known issue 459)."""
+        import pandas as pd
+        decay = simulate([2.0e-9], [1.0], n=200_000)
+        real = F._validate
+
+        def refused(fit, fc):
+            real(fit, fc)
+            if fit["fit_type"] != "tail":
+                fit.update(valid=False, invalid_reason="at bound: sigma_ns")
+            return fit
+        for wrong in (True, False):
+            texts = []
+            with self.subTest(wrong), tempfile.TemporaryDirectory() as d, mock.patch.object(F, "_validate", refused if wrong else real), \
+                    mock.patch("matplotlib.axes.Axes.set_title", new=lambda axes, text, **_: texts.append(text)):
+                records, summary = self._run("lasx_stored_decay", d, entries=decay_entry(decay))
+                fits = pd.read_csv(os.path.join(d, "a__flim_fits.csv"), keep_default_na=False).query("fit_type == 'reconvolution'")
+                warned = [w for r in records for w in r.get("warnings", ())]
+                self.assertEqual(len(warned), wrong)
+                self.assertEqual(any("[NO VALID MODEL]\nnot valid, lowest AIC: " in x for x in texts), wrong)
+                self.assertEqual(any("\nselected: " in x for x in texts), not wrong)
+                self.assertEqual((fits.selected.astype(str) == "True").sum(), not wrong)
+                self.assertEqual(fits.selection_reason[0].startswith("no model passed the validity rules: the lowest AIC, "), wrong)
+                self.assertEqual("refused because at bound: sigma_ns" in summary["channels"]["0"]["fit_selection"], wrong)
+                if wrong:
+                    self.assertRegex(warned[0], "no model of .* is valid. .*refused because at bound: sigma_ns")
 
     def test_the_phasor_of_every_pixel_from_the_photons_of_an_export(self):
         """The phasor maps, which only an export (or maps of LAS X in the raw frame) brings: 16 x 16 pixels of 400 photons with

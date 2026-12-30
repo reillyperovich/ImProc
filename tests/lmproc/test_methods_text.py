@@ -147,6 +147,41 @@ class MethodsText(unittest.TestCase):
         self.table("scale_bar_missing.csv", [dict(base="b", png="2.png", reason="no calibration")])
         self.assertIn("No PNG has a scale bar; the reasons are listed (1 PNGs).", self.text())
 
+    def test_the_pngs_that_are_gone_are_not_counted(self):
+        """`convert --force` moves the PNGs of an image aside, and `render` did not run after it (known issue 460)."""
+        rows = self.archive(("a", "ok", 6, 1), ("b", "ok", 6, 1))
+        there = [dict(out_folder=r["out_folder"], base=r["out_base"], png=f"D:\\x\\{r['out_base']}__ch00_GFP_grey.png") for r in rows]       # the archive was moved since then
+        gone = [dict(r, png=r["png"].replace("grey", "green")) for r in there]
+        self.table("scale_bars.csv", there + gone[:1])
+        self.table("scale_bar_missing.csv", [dict(gone[1], reason="no calibration")])
+        self.table("display_ranges.csv", [dict(OWN, **r) for r in there + gone])
+        self.assertIn("PNGs carry a burned-in scale bar (2 PNGs)", self.text())
+        self.assertEqual([self.summary[k] for k in ("png_files", "pngs_with_scale_bar", "pngs_without_scale_bar")], [2, 2, 0])
+        self.assertEqual(self.summary["display_ranges_of_pngs"]["own"], 2)
+
+    def test_dates_and_colours_as_they_are(self):
+        """The text named a date for images without one, and a fluorophore for a colour that came from the file (known issue 454)."""
+        rows = self.archive(("a", "ok", 6, 1), ("b", "ok", 6, 1))
+        text = self.text()
+        self.assertNotIn("NODATE", text)
+        self.assertIn("without a known dye, by the display colour that is stored in the file", text)
+        self.assertNotIn("assigned by fluorophore", text)
+        for n, words in ((1, f"filed by acquisition date in local time ({self.cfg['timezone']}), organism"), (2, "Images were filed by organism and")):
+            for r in rows[:n]:
+                r.update(acq_local_date=None, date_status="NODATE")
+            write_catalog(self.cfg["work_dir"], rows)
+            text = self.text()
+            self.assertIn(words, text)
+            self.assertIn(f"No date of acquisition is known for {n} of the 2 images; their folders begin with NODATE.", text)
+
+    def test_the_table_of_corrections_names_the_folder(self):
+        """Two images of one name in two folders could not be told apart (known issue 461)."""
+        r = self.archive(("a", "ok", 6, 1))[0]
+        write_record(r, status="ok", output=r["out_tif"], enriched={"Pixels.X": "changed"})
+        self.text()
+        with open(os.path.join(self.cfg["work_dir"], "reports", "metadata_corrections.csv"), encoding="utf-8-sig") as fh:
+            self.assertEqual(fh.read().split(), ["image,field,value,out_folder", f"a,Pixels.X,changed,{r['out_folder']}"])
+
     def test_what_was_not_analysed_and_not_converted_is_named(self):
         rows = self.archive(("a", "ok", 6, 1), ("b", "ok", 6, 1), ("c", "ok", 6, 1), ("u", None, 6, 1))
         text = self.text()                        # analyse has not run

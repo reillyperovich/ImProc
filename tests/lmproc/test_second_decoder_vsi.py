@@ -271,6 +271,44 @@ class Vsi(unittest.TestCase):
         self.put([image(1, 30, 20)], {1: ets({(): a})}, [preview, mask, twin])
         self.assertIn("2 of its pages have 11 x 9 pixels", self.decode([mask], series=1)["reason"])
 
+    def test_a_damaged_picture_inside_the_vsi(self):
+        """The pictures that are pages of the .vsi were not looked at for lost parts, only the tiles of an .ets file (known issue 365)."""
+        import imagecodecs as ic
+        import tifffile
+        big = self.r.integers(0, 256, (200, 200, 3), "uint8")
+        jpeg = ic.jpeg8_encode(big, 95)
+        self.files = []
+
+        def write(data, at=None):
+            items = [(256, 4, 1, 200), (257, 4, 1, 200), (258, 3, 1, 8), (259, 3, 1, 7), (262, 3, 1, 6), (273, 4, 1, 8 if at is None else at), (277, 3, 1, 3), (278, 4, 1, 200),
+                     (279, 4, 1, len(data)), (284, 3, 1, 1)]
+            data += b"\0" * (len(data) % 2)
+            with open(self.path, "wb") as f:
+                f.write(b"II*\0" + struct.pack("<I", 8 + len(data)) + data + struct.pack("<H", len(items)) + b"".join(struct.pack("<HHII", *i) for i in items) + b"\0" * 4)
+        for n, damaged in ((0, False), (sd.ZEROS["JPEG"] - 1, False), (sd.ZEROS["JPEG"], True), (4096, True)):
+            data = jpeg[:9000] + b"\0" * n + (b"\1" * bool(n) + jpeg[9000 + n + bool(n):])
+            write(data)
+            with tifffile.TiffFile(self.path) as t:
+                given = t.pages[0].asarray()                                  # Bio-Formats decodes with the same library
+            with self.subTest(n):
+                rec = self.decode([given])
+                self.assertEqual(rec["status"], "not compared" if damaged else "identical", rec)
+                self.assertEqual("zeros in a row" in rec["reason"], damaged)
+                self.assertEqual("look at the image" in rec.get("warning", ""), damaged)
+        write(jpeg, at=0)
+        self.assertIn("not a place for it", self.decode([big])["reason"])
+
+    def test_a_tile_at_the_place_of_another(self):
+        a = self.r.integers(0, 256, (24, 32), "uint8")
+        data = bytearray(ets({(): a}))
+        at, = struct.unpack("<q", data[32:40])
+        data[at + 28 + 12:at + 28 + 20] = data[at + 12:at + 20]               # tile 2 has the position of tile 1: no loss of a byte, and the same lengths
+        a[:12, 16:] = a[:12, :16]
+        self.put([image(1, 32, 24)], {1: bytes(data)})
+        rec = self.decode([a])
+        self.assertEqual((rec["status"], rec["planes_unreadable"]), ("not compared", 1), rec)
+        self.assertIn("in common with another one", rec["reason"])
+
     def test_a_tile_that_stands_twice(self):
         a = self.r.integers(0, 256, (12, 16), "uint8")
         data = ets({(): a})

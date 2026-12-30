@@ -1342,13 +1342,34 @@ def _other_sizes(here, there) -> str:
     return "; ".join(other)
 
 
+def _other_channels(here, there) -> str:
+    """The channels that differ between two series (rows of the catalogue) in name, dye or colour, in words, or ""."""
+    def of(r):
+        chans = json.loads(r["channels"]) if isinstance(r.get("channels"), str) else []
+        return [[c.get(k) or "" for k in ("name", "dye", "colour")] for c in chans]
+    a, b = of(here), of(there)
+    if len(a) != len(b):
+        return f"{len(a)} channel(s) here, {len(b)} there" if a and b else ""
+    words = lambda c: ", ".join(dict.fromkeys(filter(None, c))) or "no name"
+    return "; ".join(f"channel {k} is {words(x)} here, {words(y)} there" for k, (x, y) in enumerate(zip(a, b)) if x != y)
+
+
 WHICH_SIZE = ("The scale bar is that of the converted file: make sure that its size is the right one. If it is not, leave that file out (exclude_files) and run "
               "--steps catalog,convert, then the other steps")
+WHICH_CHANNELS = WHICH_SIZE.replace("The scale bar is that of the converted file: make sure that its size is the right one", "The names and colours of the channels are "
+                                    "those of the converted file: make sure that they are the right ones").replace("If it is not", "If they are not")
+
+
+def _what_differs(here, there, other: str) -> list:
+    """[(what, advice)] of two series with the same pixels: another pixel size, other channels. other: the path and number of the series that is converted."""
+    size, channels = _other_sizes(here, there), _other_channels(here, there)
+    return ([(f"same pixels, but another pixel size than {other}, which is converted: {size}", WHICH_SIZE)] if size else []) + (
+        [(f"same pixels, but other channels than {other}, which is converted: {channels}", WHICH_CHANNELS)] if channels else [])
 
 
 def say_other_sizes_of_copies(files: pd.DataFrame, series: pd.DataFrame, cfg: dict, log=print) -> None:
     """As say_other_pixel_sizes, for a .vsi or .oif that was left out because its pixel files are those of another one (dedupe.find_pixel_duplicates): its header
-    can state another pixel size (known issue 353). Such a copy is opened for this alone. One that cannot be opened is named in the column `reason`."""
+    can state another pixel size (known issue 353) or other channels (known issue 452). Such a copy is opened for this alone. One that cannot be opened is named in the column `reason`."""
     for i, r in files[files.duplicate_relation == SAME_PIXELS].iterrows():
         its = {int(x["series"]): x for _, x in series[series.path == r.canonical_copy].iterrows()} if len(series) else {}
         if not its:
@@ -1358,27 +1379,25 @@ def say_other_sizes_of_copies(files: pd.DataFrame, series: pd.DataFrame, cfg: di
                 rows, _ = probe_file(r, cfg)
         except Exception as e:                               # recorded, never fatal: nothing of this file is converted
             stop_if_jvm_gone()
-            files.at[i, "reason"] += f"; whether it states the same pixel size is not known: it cannot be opened ({repr(e)[:150]})"
+            files.at[i, "reason"] += f"; whether it states the same pixel size and channels is not known: it cannot be opened ({repr(e)[:150]})"
             continue
         for x in rows:
             k = int(x["series"])
-            other = _other_sizes(x, its[k]) if k in its else ""
-            if other:
-                text = f"same pixels, but another pixel size than {r.canonical_copy} series {k}, which is converted: {other}"
+            for text, advice in _what_differs(x, its[k], f"{r.canonical_copy} series {k}") if k in its else ():
                 files.at[i, "reason"] += f"; series {k}: {text}"
-                log(f"WARNING {r.path} series {k} is not converted: {text}. {WHICH_SIZE}")
+                log(f"WARNING {r.path} series {k} is not converted: {text}. {advice}")
 
 
 def say_other_pixel_sizes(s: pd.DataFrame, pairs: list, log=print) -> None:
     """A copy with the same pixels and another pixel size (a file that was calibrated again, for example) is a duplicate all the same: one of the two is
     converted, with its own size. Nothing here can tell which size is right, so both are named, in run.log and in the column duplicate_check (row of the
-    copy, also in duplicates.csv). Up to 1.4.1 nothing said so (KNOWN_ISSUES 269). pairs: (index of the skipped series, index of the one that is converted)."""
+    copy, also in duplicates.csv). Up to 1.4.1 nothing said so (KNOWN_ISSUES 269). So is a copy whose channels have other
+    names, dyes or colours, as after a correction in the program of the microscope (known issue 452). pairs: (index of the skipped series, index of the one that is converted)."""
     for i, k in pairs:
-        other = _other_sizes(s.loc[i], s.loc[k])
-        if other:
-            text = f"same pixels, but another pixel size than {s.at[k, 'path']} series {int(s.at[k, 'series'])}, which is converted: {other}"
-            s.at[i, "duplicate_check"] = text
-            log(f"WARNING {s.at[i, 'path']} series {int(s.at[i, 'series'])} is not converted: {text}. {WHICH_SIZE}")
+        found = _what_differs(s.loc[i], s.loc[k], f"{s.at[k, 'path']} series {int(s.loc[k].get('series', 0))}")
+        s.at[i, "duplicate_check"] = "; ".join(text for text, _ in found)
+        for text, advice in found:
+            log(f"WARNING {s.at[i, 'path']} series {int(s.at[i, 'series'])} is not converted: {text}. {advice}")
 
 
 def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, log=print) -> pd.DataFrame:

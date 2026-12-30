@@ -710,6 +710,12 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 310 | LmProc `catalog`, `convert`, `render`, `analyse` | [Images of a `.lif` with a letter such as ’ or β in their name have their own channels](#310-images-of-a-lif-with-a-letter-such-as--or-β-in-their-name-have-their-own-channels) | unchanged | PNGs of these images have the names and colours of the channels in place of `unnamed` or a dye of the setting | channel names, roles, colours, merges, spectral windows and lifetimes of these images; images that LAS X calculated are left out |
 | 311 | LmProc `convert`, `verify` | [TIFF files with the ending `.nd2` are compared by a second decoder](#311-tiff-files-with-the-ending-nd2-are-compared-by-a-second-decoder) | 1 when the second decoder finds other pixels |  | `identical` in place of `not compared` for such files |
 | 312 | LmProc | [Texts in the figures of `analyse` no longer cover each other](#312-texts-in-the-figures-of-analyse-no-longer-cover-each-other) |  |  | figures `intensity`, `spectral_windows`, `z_profile`, `t_profile` and `emission_profile` |
+| 313 | LmProc `analyse` | [Bands and laser lines that were not read are no longer called absent](#313-bands-and-laser-lines-that-were-not-read-are-no-longer-called-absent) |  |  | other texts in `spectral_windows`, `emission_profile` and `spectral_missing.csv` |
+| 314 | LmProc `convert`, `verify` | [Exposure times of `.nd2` images are those of the file](#314-exposure-times-of-nd2-images-are-those-of-the-file) | `verify`: 1 for an image of an earlier version with a wrong exposure time |  | other `Plane.ExposureTime` and `exposure_s` for `.nd2` images of laser scanners |
+| 315 | LmProc `report` | [The methods text and the counts of `report` say what is there](#315-the-methods-text-and-the-counts-of-report-say-what-is-there) |  |  | other sentences and counts in `METHODS_batch_conversion.md` and `summary.json`; a new last column in `metadata_corrections.csv` |
+| 316 | LmProc `convert` (`.lif`) | [A `.lif` image of which the file holds too few bytes is refused](#316-a-lif-image-of-which-the-file-holds-too-few-bytes-is-refused) | 1 instead of 0 for such a file |  | such an image has the status `FAILED_VERIFICATION` and no `.ome.tif` |
+| 317 | LmProc `catalog` | [A copy with other channels is named](#317-a-copy-with-other-channels-is-named) |  |  | a new `WARNING`; more text in `reason` of `duplicates.csv` and in `duplicate_check` |
+| 318 | LmProc `analyse` (FLIM) | [Photon exports that cannot be read, and decays without a valid model](#318-photon-exports-that-cannot-be-read-and-decays-without-a-valid-model) |  |  | new `WARNING`s; other words in the figure, the caption and `selection_reason` for a decay without a valid model; an export with one bin more than the laser period is read |
 
 ### 58. Python 3.12
 
@@ -1192,7 +1198,7 @@ folder holds a result; before, it ended with 1 and with 0 (known issue 472).
 
 **What you see.** `another run is writing to work_dir ...` and exit code 2. Nothing was run.
 
-**What to do.** Start one run after the other. To use several computers or jobs at once, give each run a `work_dir` and a `config_dir` of its own; `output_root` can be the same. For several files at a time in one run there is `--jobs`.
+**What to do.** Start one run after the other. To use several computers or jobs at once, give each run a `work_dir` and a `config_dir` of its own. `output_root` can be the same only when no two files of the runs have the same session and name: one of the two images would replace the other (known issue 462). For several files at a time in one run there is `--jobs`.
 
 ### 302. A link that is not followed is named
 
@@ -1281,6 +1287,54 @@ folder holds a result; before, it ended with 1 and with 0 (known issue 472).
 **What you see.** New figures of these kinds are a little larger. Pictures, values and tables are the same.
 
 **What to do.** Nothing. Figures of an earlier version stay until their image is analysed again; `--steps analyse --force` draws them new.
+
+### 313. Bands and laser lines that were not read are no longer called absent
+
+**What changed.** The figure of the detection windows, the note of the emission profile and the column `reason` of `spectral_missing.csv` say that a detection band or an excitation wavelength was not read. Before, they said that it is not in the metadata, which is false for many `.czi`, `.lsm` and `.lif` files (known issue 442).
+
+**What you see.** Other sentences in new figures and in new rows of the table. All values are the same.
+
+**What to do.** If you took a band for not recorded because of an earlier figure, look at the file in the program of the vendor. A script that looks for the old sentences needs the new ones. Figures of an earlier version stay until their image is analysed again; `--steps analyse --force` draws them new.
+
+### 314. Exposure times of `.nd2` images are those of the file
+
+**What changed.** The exposure time of a channel is taken from the setting that the file records for it (known issue 451).
+
+**What you see.** `convert` names the `.nd2` images of an earlier version that have other times in a `WARNING`. They are not converted again by themselves.
+
+**What to do.** When you use exposure times of `.nd2` images, run `--steps catalog,convert --match "[.]nd2$" --force`, and then the other steps. The pixels do not change.
+
+### 315. The methods text and the counts of `report` say what is there
+
+**What changed.** The methods text says how the colours were chosen and how many images have no date (known issue 454). PNGs that were moved aside are not counted (known issue 460). `metadata_corrections.csv` has the column `out_folder` at its end (known issue 461).
+
+**What you see.** Other sentences and numbers after `report`. `summary.json` has the new entry `undated_of_series_converted_ok`. The pictures and all other tables are the same.
+
+**What to do.** Run `--steps report` again before you use the paragraph in a text. A script that reads `metadata_corrections.csv` by the names of the columns needs no change.
+
+### 316. A `.lif` image of which the file holds too few bytes is refused
+
+**What changed.** LmProc compares the length of the block of pixels with the sizes of the image (known issue 450).
+
+**What you see.** For a damaged file: `the file holds 768 bytes of pixels for this image, and its sizes need 2,304`. None of 793 images of 114 public files is such a case.
+
+**What to do.** Copy the file again from the microscope, or export the image again in LAS X. Outputs of earlier versions stay as they are. `--force` converts them again and names such an image.
+
+### 317. A copy with other channels is named
+
+**What changed.** `catalog` compares the names, dyes and colours of the channels of two images with the same pixels (known issue 452).
+
+**What you see.** `WARNING <file> series N is not converted: same pixels, but other channels than <other file> series N, which is converted: channel 0 is AF647, magenta here, AF488, green there`. The images are the same as before.
+
+**What to do.** Make sure that the converted file has the right names. If it has not, leave it out with `exclude_files`, and run `--steps catalog,convert`, then the other steps.
+
+### 318. Photon exports that cannot be read, and decays without a valid model
+
+**What changed.** A PTU export that is there and cannot be read is named (known issue 458). When no model of a decay is valid, the figure, the table and the log say so, in place of `selected` (known issue 459).
+
+**What you see.** `WARNING analyse <image>: the PTU export <file> could not be used (ImportError: ptufile is required ...)`, or `no model of <channel> is valid`. The figure has `[NO VALID MODEL]` in its title. The numbers are the same as before in both cases.
+
+**What to do.** Install `ptufile` when you want the lifetimes from the exports, and run `analyse` again: it makes these images again by itself. Do not use the lifetimes of a decay without a valid model.
 
 # From 1.4.1 to 1.4.2
 

@@ -32,7 +32,8 @@ analysis results of LAS X are child images of that element.
   formats. liffile does not decode them, Leica has stated that decoding the raw FLIM data from `.lif` is not
   permitted, and lmproc does not attempt it. Per-pixel raw analysis needs a PicoQuant PTU export from LAS X FLIM/FCS
   (*Export Raw Data*). `flim.ptu.search_dirs` points lmproc at such exports (file name pattern `ptu.name_pattern`,
-  reader: the optional package `ptufile`). The PTU path has been tested on synthetic data only.
+  reader: the optional package `ptufile`). An export that is there and cannot be read,
+  for example because `ptufile` is not installed, gets a `WARNING` (known issue 458). The PTU path has been tested on synthetic data only.
 * **What LAS X stores and lmproc reads (read-only):**
   * per channel, the whole-image TCSPC decay histogram (`FlimData/LifetimeDecays/RawDataFrequency`, integer photons
     per bin; bin centres `RawDataStartTime + k·RawDataTimeStep`; `Period`), the LAS X fit model and its parameters with
@@ -198,7 +199,8 @@ model uses `fit.criterion` (AIC); the BIC choice is reported alongside (`selecte
 has a criterion lower than that of the selected one by `fit.delta_criterion_min` or more, the decay holds more than the
 selected model says, and its lifetimes can be far off although χ²_red is near 1: `selection_reason`, the caption and a
 `WARNING` of `run.log` name that candidate, its τ_amp and τ_int, and why it is not valid (after 1.4.2, known issue 438).
-The quality stays as it is. Fits with fewer than
+The quality stays as it is. When no candidate is valid, the one with the lowest AIC is shown with the words `not valid,
+lowest AIC` and `[NO VALID MODEL]`, no row has `selected` True, and `run.log` has a `WARNING` (known issue 459). Fits with fewer than
 `fit.min_photons` photons or χ²_red outside `fit.chi2_red_range` are flagged **poor** in the CSV and the figure; they
 are reported, not hidden.
 

@@ -514,6 +514,32 @@ class TestDedupeE(unittest.TestCase):
                         row = cat.duplicate_series_csv(out).iloc[0]
                         self.assertEqual((row.duplicate_relation, row.reason), ("same-series-pixels-other-container", out.duplicate_check[1]))
 
+    def test_a_copy_with_other_channels_is_named(self):
+        """Same pixels, but the dye was corrected in one of the files: nothing said that names and colours differ (known issue 452)."""
+        def channels(*its):
+            return json.dumps([dict(index=k, name=n, dye=d, role="FP", colour=c, rule="any") for k, (n, d, c) in enumerate(its)])
+        green, red = ("AF488", "Alexa Fluor 488", "green"), ("AF647", "Alexa Fluor 647", "magenta")
+        a, b = (os.path.join(self.R1, d, "c_01.lif") for d in ("x", "y_longer"))
+        files = pd.DataFrame(dict(path=[a, b], root_priority=[0, 0]))
+        for here, there, um, said in ((channels(green), channels(green), 0.1, []), (None, channels(green), 0.1, []),
+                                      (channels(red), channels(green), 0.1, ["channel 0 is AF647, Alexa Fluor 647, magenta here, AF488, Alexa Fluor 488, green there"]),
+                                      (channels(green, red), channels(green, ("AF647", None, None)), 0.1, ["channel 1 is AF647, Alexa Fluor 647, magenta here, AF647 there"]),
+                                      (channels(red), channels((None, None, None)), 0.2, ["X 0.2 um here, 0.1 um there", "magenta here, no name there"])):
+            rows = [dict(path=p, name="n", ext=".lif", file_class="raw", action="convert", series=0, size_x=8, size_y=8, size_z=2, size_c=1, size_t=1, lif_uuid="u", lif_index=0,
+                         pixel_type="uint16", acquisition_date="2029-09-22T19:16:56", physical_size_x_um=x, channels=c) for p, x, c in ((a, 0.1, there), (b, um, here))]
+            logs = []
+            with self.subTest(said=said), mock.patch.object(cat, "lif_block_sha256", return_value="same"):
+                out = cat.lif_series_duplicates(pd.DataFrame(rows), files, self.cfg, log=logs.append)
+                self.assertEqual(list(out.action), ["convert", "skip:duplicate-series"])            # as before
+                warned = [x for x in logs if x.startswith("WARNING")]
+                self.assertEqual(len(warned), len(said), logs)
+                for line, words in zip(warned, said):
+                    self.assertIn(words + ". The ", line)
+                    self.assertIn(words, out.duplicate_check[1])
+                if said:
+                    self.assertIn(f"same pixels, but other channels than {a} series 0, which is converted: channel", warned[-1])
+                    self.assertIn("The names and colours of the channels are those of the converted file", warned[-1])
+
     def test_process_name_never_canonical(self):
         """Identical pixels in block_*.vsi and Process_*.vsi (cellSens processing output) -> block_* kept."""
         f = os.path.join(self.R1, "bx53_maps", "Folder_20300305")

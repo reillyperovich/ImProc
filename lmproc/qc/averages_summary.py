@@ -38,6 +38,7 @@ from matplotlib.patches import FancyBboxPatch
 import argparse
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 from lmproc.qc import averages_build as B          # page helpers, colours, fixed style
+from lmproc.qc.consolidate import NONE_SHARES
 save, newpage, thumb, EV, EVC, MERGE, CREDIT = B.save, B.newpage, B.thumb, B.EV, B.EVC, B.MERGE, B.CREDIT
 ISSUES = B.LAYOUT_ISSUES
 b = lambda x: str(x).lower() in ("true", "1", "yes")
@@ -127,7 +128,7 @@ def build_report():
     bg = tr.pivot_table(index=key, columns="ev", values="item_id", aggfunc="count", fill_value=0).reindex(columns=ORDER, fill_value=0)
     bg["n_images"] = bg.sum(axis=1)
     bg["control_tiers"] = tr.groupby(key).control_tier.agg(lambda x: "/".join(sorted({(str(t)[:2].strip() if not str(t).startswith("none") else "none") for t in x.dropna()})) or "none")
-    bg["refs_same_excitation"] = tr.groupby(key).reference_excitation_match.agg(lambda x: "all" if x.str.startswith("all").all() else "none" if x.str.startswith("no reference shares").all() else "no refs" if x.str.startswith("no reference used").all() else "mixed")
+    bg["refs_same_excitation"] = tr.groupby(key).reference_excitation_match.agg(lambda x: "all" if x.str.startswith("all").all() else "none" if x.str.startswith(NONE_SHARES).all() else "no refs" if x.str.startswith("no reference used").all() else "mixed")
     # ratio of the group median to the reference median, read from the per-group CSV (written by avg_02_build.py)
     rat = []
     for q in L[~L.is_ref.map(b)].itertuples():
@@ -166,10 +167,10 @@ def build_report():
         y -= 0.006; fig.text(0.07, y, "How far the answer can be trusted", fontsize=9.5, weight="bold", va="top"); y -= 0.022
         again = B.scored_in_another_channel(tf)
         if again: y = para(fig, 0.08, y, "- " + again, indent="  ")
-        ex_none = tr.reference_excitation_match.str.startswith("no reference shares"); pcx = pc.reference_excitation_match.str.startswith("no reference shares")
+        ex_none = tr.reference_excitation_match.str.startswith(NONE_SHARES); pcx = pc.reference_excitation_match.str.startswith(NONE_SHARES)
         y = para(fig, 0.08, y, "- 'No evidence' means not distinguishable from the available references. It is not evidence that a treatment or stain failed: weak or sparse expression below autofluorescence cannot be excluded.", indent="  ")
         flagged = tr.intensity_flag.isin(["above control", "candidate"])
-        y = para(fig, 0.08, y, f"- {int(ex_none.sum())} treated images and {int(pcx.sum())} of {len(pc)} positive controls have no reference image excited at the same laser lines. For them the intensity comparison is "
+        y = para(fig, 0.08, y, f"- {int(ex_none.sum())} treated images and {int(pcx.sum())} of {len(pc)} positive controls have no reference image that is known to be excited at the same laser lines. For them the intensity comparison is "
                  f"uninformative in either direction; their class rests on the blinded visual review (and FLIM where acquired). {int((flagged & tr.reference_excitation_match.str.contains('references share')).sum())} of {int(flagged.sum())} intensity-flagged images have references excited at the same laser lines.", indent="  ")
         pc_i = int(pc.intensity_flag.isin(["above control", "candidate"]).sum()); pc_s = int((pc.visual_score == "S").sum())
         if len(pc):
