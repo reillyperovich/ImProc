@@ -25,7 +25,7 @@ sys.path.insert(0, ROOT)
 from lmproc import complete                                             # noqa: E402
 from lmproc.catalog import why_not_opened                               # noqa: E402
 from lmproc.convert import czi_of_other_files                           # noqa: E402
-from lmproc.czi_names import ONE_COPY, WHAT_TO_DO, _look, entries, other_recording, parts_not_read, read_heads      # noqa: E402
+from lmproc.czi_names import ONE_COPY, WHAT_TO_DO, _look, entries, missing_parts, other_recording, parts_not_read, read_heads      # noqa: E402
 from lmproc.czi_tiles import numbered_otherwise                         # noqa: E402
 
 
@@ -634,6 +634,29 @@ class Names(unittest.TestCase):
         os.remove(parts[2])
         self.copy(parts[0], "Exp (1).czi")                                                # and no exact copy
         self.assertEqual(part_not_read(parts[0], parts[:1]), "")
+
+    def test_a_later_file_with_two_spaces_before_its_number(self):
+        """Known issue 351: Bio-Formats reads "Exp.czi" without "Exp  (1).czi". The image was "ok" with one of three time points."""
+        parts = [self.put(n, [(picture(k), {"T": k})], part=k) for k, n in enumerate(("Exp.czi", "Exp  (1).czi", "Exp  (2).czi"))]
+        self.assertIn("reads this file without Exp  (1).czi, another part of it, because of its name", other_recording(parts[0], parts[:1]))
+        for p in parts[1:]:
+            self.assertIn("without Exp.czi, the first file", other_recording(p, [p]))
+            self.assertEqual(missing_parts(p), ("", ""))                                  # none "is not there"
+        self.assertEqual(part_not_read(parts[0], parts[:1]), "Exp  (1).czi")              # so an image of an earlier version is found, too
+        one = os.path.join(self.tmp, "Exp (1).czi")
+        os.rename(parts[1], one)                                                          # one of the names is right
+        for p in (parts[0], one):
+            why = other_recording(p, [parts[0], one])
+            self.assertIn("as one image without Exp  (2).czi, another part of it, because of its name", why)
+        os.rename(parts[2], os.path.join(self.tmp, "Exp (2).czi"))
+        now = [parts[0], one, os.path.join(self.tmp, "Exp (2).czi")]
+        self.assertEqual([other_recording(p, now) for p in now], [""] * 3)
+        a = self.put("Leaf.czi", [(picture(5), {})], recording=b"\5")                     # another recording, an exact copy and a damaged file are no parts
+        self.put("Leaf  (1).czi", [(picture(6), {})], recording=b"\6")
+        self.copy(a, "Leaf  (2).czi")
+        with open(os.path.join(self.tmp, "Leaf  (3).czi"), "wb") as fh:
+            fh.write(b"ZISRAWFILE")
+        self.assertEqual(other_recording(a, [a]), "")
 
     def test_a_damaged_file_that_is_not_read_with_this_one(self):
         """Without "Exp.czi", Bio-Formats reads "Exp (1).czi" and "Exp (2).czi" each alone: Windows gives such names when several files are renamed at once."""

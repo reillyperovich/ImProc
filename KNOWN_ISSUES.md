@@ -1022,6 +1022,13 @@ given.
 - Corrected by Bio-Formats 9.0.0, which gives the grey value there too. An image that an earlier version converted counts as done and keeps its strip: see [docs/UPGRADING.md](docs/UPGRADING.md), entry 61.
 - Up to 1.4.2: leave the strip out of the area that you measure.
 
+#### 351. LmProc `convert`: a divided `.czi` recording whose later files have two spaces before the number was converted in part
+
+- ZEN divides a long recording into `Exp.czi`, `Exp (1).czi`, `Exp (2).czi` and so on. Bio-Formats finds the later files by their names, and does not find `Exp  (1).czi` with two or more spaces before the bracket. The later files were refused, with the reason. The image of `Exp.czi` was `ok` and held only the planes of this file. A note said that planes are missing when the metadata of the file state how many there are; nothing said that the others are beside it.
+- Corrected: `Exp.czi` is refused, too, with the name of the file that is not read. Files with one space or none are read as before.
+- An image that an earlier version made in this way is named by `convert` in the `WARNING` of known issue 162.
+- Up to 1.4.2: give the files names with one space before the number.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
