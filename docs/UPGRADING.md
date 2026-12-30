@@ -67,6 +67,7 @@ The numbers of the entries never change.
 | 290 | SEmProc `report` | [A Hitachi stage tilt is named](#290-semproc-a-hitachi-stage-tilt-is-named) | | methods text; new column `stage_tilt_stored` | none |
 | 291 | SEmProc `catalog`, `report` | [The landing energy with tandem deceleration](#291-semproc-the-landing-energy-with-tandem-deceleration) | | `landing_energy_kv` of Zeiss pictures with tandem deceleration | none |
 | 292 | SEmProc `catalog`, `convert` | [Colours in the data bar do not refuse a picture](#292-semproc-colours-in-the-data-bar-do-not-refuse-a-picture) | 1 → 0 for a folder with such a picture | a picture that was missing; a note in `reader_notes.csv` | the same |
+| 293 | SEmProc `catalog` | [A hole of zeros in a picture file is named](#293-semproc-a-hole-of-zeros-in-a-picture-file-is-named) | | a `WARNING` in `errors.csv` | none |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -476,6 +477,14 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** The picture is in all tables, with a note in `catalog/reader_notes.csv` that gives the number of coloured pixels and the first row of the data bar.
 
 **What to do.** Run `--steps all` over a folder with such failed items.
+
+### 293. SEmProc: a hole of zeros in a picture file is named
+
+**What changed.** A copy that was stopped, or a bad part of a disk, can leave a part of a file as zeros while its length and its header are right. Such a picture was `ok` without a word (known issue 417). `catalog` now names a part of the file that is zero when it begins and ends at a multiple of 4,096 bytes and has other values on both sides. Black areas of a picture do not end at such places: there was no such part in 2,659 public pictures, 446 of which hold at least 4,096 zeros on end. Of 400 public pictures into which a hole of 65,536 bytes was put at a random block, 384 were named.
+
+**What you see.** A `WARNING` with the place and the length of the hole. The picture is still converted and measured.
+
+**What to do.** Compare the file with the original, for example by its SHA-256. Not named are zeros up to the end of the file, because a black data bar ends so, too, and a hole beside pixels that are zero themselves. vEmProc does not look for holes.
 
 # From 1.4.2 to the version after it
 

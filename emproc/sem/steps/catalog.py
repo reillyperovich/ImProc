@@ -510,6 +510,11 @@ def run(cfg) -> int:
                                   "the pixel size of the header (pixel_size)", "warning", id_=rid)
         # A size that nothing could be compared with is used, but never without a word: a warning per micrograph
         # (errors.csv, summary.md) and a line of the step. So is a micrograph that gets no scale bar.
+        hole = pictures.zero_hole(r["file"])
+        if hole:
+            errors.add(r["file"], (f"{hole[1]} bytes of the file from byte {hole[0]} on are zero, and they begin and end at multiples of {pictures.BLOCK} "
+                                   "bytes: a copy that was stopped or a bad part of a disk leaves such a hole. The grey values in it are probably not "
+                                   "those of the picture. Compare the file with the original before measuring"), "warning", id_=rid)
         unchecked = fields.unchecked_text(row)
         if unchecked:
             errors.add(r["file"], unchecked, "warning", id_=rid)
