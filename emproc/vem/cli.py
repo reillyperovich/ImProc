@@ -196,6 +196,15 @@ def mark_of(cfg, name: str) -> str:
     return name + cfg.table_suffix if STEP_KEYS[name]["session"] else name
 
 
+def file_state(path) -> tuple | None:
+    """Size and time of the last change of a file; None when it cannot be seen."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
 def run_steps(args, cfg, steps: list[str], todo: list) -> int:
     """Run the steps of a checked configuration, (name, in the configuration) each; returns the exit code."""
     # provenance: <work_dir>/<step>/improc_manifest.json per step that ran (work_dir holds step folders only)
@@ -204,6 +213,8 @@ def run_steps(args, cfg, steps: list[str], todo: list) -> int:
     _prov.note_settings(cfg.data, steps, args.session, args.tag)
     prov_before = _prov.snapshot_roots(prov_roots)
     results: list[tuple[str, str]] = []
+    reads_session = any(present and STEP_KEYS[name]["session"] for name, present in todo)
+    before = file_state(cfg.session_path) if reads_session else None
     for name, present in todo:
         shown = cli_name(name)
         if not present:
@@ -228,11 +239,20 @@ def run_steps(args, cfg, steps: list[str], todo: list) -> int:
         print(f"--- step {shown}: {status}; elapsed {time.time() - t0:.1f} s; peak memory so far "
               + (f"{peak:.2f} GiB" if peak is not None else "NOT MEASURED"))
         results.append((shown, status))
+    changed = reads_session and file_state(cfg.session_path) != before
+    if changed:                                  # Dragonfly saved it meanwhile: the steps read different states (since 1.5)
+        print(f"\nFAILED: the session file {cfg.session_path} was changed while this run read it, so its tables can describe two states of the session: "
+              "run the steps again when nobody saves it")
+    elif reads_session and (older := cfg.tables_of_earlier_saves()):
+        print(f"\nWARNING: the session was saved again after the tables of {', '.join(cli_name(s) for s in older)} had been made. They describe the earlier "
+              f"state, and those of this run the present one: run --steps {','.join(cli_name(s) for s in older)} again before you compare them")
     print("\nsummary: " + ", ".join(f"{n} {r}" for n, r in results))
     manifests = _prov.write_run_manifests(prov_roots, prov_before, "vem", ",".join(cli_name(n) for n, _p in todo),
                                           status={cfg.work_dir / n: r for (n, _p), (_s, r) in zip(todo, results)})
     if manifests.failed:                         # since 1.2.0: a run without its manifest is not a complete run
         print(f"FAILED: {len(manifests.failed)} run manifest(s) not written (reason above); exit code 1")
+        return 1
+    if changed:
         return 1
     if not any(present for _n, present in todo):
         print("NOT VERIFIED: no step ran (the configuration has none of the step sections), so nothing was checked")

@@ -55,6 +55,7 @@ The numbers of the entries never change.
 | 268 | SEmProc `catalog` | [A file that two sources hold, or that a link leads to, is no duplicate](#268-semproc-catalog-a-file-that-two-sources-hold-or-that-a-link-leads-to-is-no-duplicate) | | | fewer rows and duplicates where sources lie inside each other, or links exist |
 | 269 | vEmProc `versions` | [Two versions with one name and one size have two rows](#269-vemproc-versions-two-versions-with-one-name-and-one-size-have-two-rows) | | | more rows in `session_history.csv` in this rare case, with a warning |
 | 280 | SEmProc and vEmProc, all steps | [A second run into the same work_dir is refused](#280-semproc-and-vemproc-a-second-run-into-the-same-work_dir-is-refused) | 0 or 1 → 2 for the second run | | none: the second run writes nothing |
+| 281 | vEmProc, steps that read a session | [Tables of two saves of one session are named](#281-vemproc-tables-of-two-saves-of-one-session-are-named) | 0 → 1 when the session is saved during the run | | none; a warning |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -357,6 +358,14 @@ second run ends with exit code 2 now, before it writes anything. In vEmProc this
 run that was killed leaves the file but blocks nobody. A drive without locks gives a NOTE, and the run goes on without this protection.
 
 **What to do.** Wait until the first run has ended, or give each run a `work_dir` of its own. If two runs may have overlapped in the past, run once more.
+
+### 281. vEmProc: tables of two saves of one session are named
+**What changed.** Each step reads the session file itself. When the session was saved again and only one step was run after that, the tables of the other steps stayed beside the new ones and
+described the earlier state, and nothing said so. When Dragonfly saved the session while a run read it, the steps of one run could describe two states.
+
+**What you see.** In the first case a WARNING that names the steps to run again. In the second case FAILED and exit code 1.
+
+**What to do.** Run the named steps again before you compare or join their tables.
 
 # From 1.4.2 to the version after it
 

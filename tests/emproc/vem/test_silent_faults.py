@@ -286,6 +286,38 @@ class WhatWasNotChecked(Case):
         self.assertEqual((int(total.loc["ALL ROOTS", "files"]), int(total.loc[str(self.data), "files"])), (3, 5 if (backup / "a.ORSSession").exists() else 4))
         self.assertIn("versions.backup_marker 'backups'", run("backups")[0])
 
+    def test_tables_of_two_saves_of_one_session_are_named(self):
+        """Known issue 404: after a session was saved again and one step was run, the tables of the other steps stayed beside it without a word."""
+        path = self.data / "s.ORSSession"
+
+        def save(k):
+            vol = np.zeros((4, 10, 12), np.uint8)
+            vol[1:3, 2:5, 3:3 + k] = 1
+            return synth.write_objects(path, multis=[("labels", vol, {1: "class_a"})])
+
+        def run(steps):
+            return self.steps(steps, session={"path": str(path), "tag": "t"}, session_read={}, session_index={},
+                              morpho=dict(multiroi_title="labels", class_roi_titles=[], object_roi_prefixes=[], max_objects=5))
+        save(4)
+        self.assertNotIn("saved again", run("session-read,morpho")[1])
+        save(6)
+        code, text = run("morpho")
+        self.assertEqual(code, 0, text)
+        self.assertIn("run --steps session-read again before you compare them", text)
+        self.assertNotIn("saved again", run("session-read")[1])
+        # saved while a run reads it
+        from emproc.vem.steps import morpho
+        real = morpho.run
+
+        def slow(cfg):
+            code = real(cfg)
+            save(8)
+            return code
+        with mock.patch.object(morpho, "run", slow):
+            code, text = run("morpho,session-index")
+        self.assertEqual(code, 1, text)
+        self.assertIn("was changed while this run read it", text)
+
     def test_two_versions_of_one_name_and_size_have_two_rows(self):
         """Known issue 402: they were counted as two copies of one version."""
         for container in ("CAIFZ", "ORSD"):
