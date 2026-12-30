@@ -159,6 +159,16 @@ class TestZeiss(unittest.TestCase):
         for on in ("On", "Ein", "Marche", ""):              # an unknown word: the stored value stays
             self.assertEqual(one(ap_scanrotation="100.4 °", dp_scan_rot=on)[1:], (100.4, {}))
 
+    def test_the_landing_energy_with_tandem_deceleration(self):
+        """Known issue 415: only one of two switches for beam deceleration was looked at."""
+        _p, r = self._read()
+        vals = {e["key"]: e["raw"] for e in r["entries"]}
+        for bias, tandem, want in (("Off", "On", 1.0), ("Aus", "Ein", 1.0), ("On", "Off", 1.0), ("Off", "Off", None), ("Off", None, None)):
+            kw = dict(vals, ap_actualkv="5.00 kV", ap_landing_energy="1.00 kV", dp_stage_bias_high=bias)
+            v, missing = fields.normalise("zeiss", kw if tandem is None else dict(kw, dp_tandem_deceleration=tandem), synth.ROWS, synth.COLS)
+            self.assertEqual(v["landing_energy_kv"], want, (bias, tandem))
+            self.assertEqual("landing_energy_kv" in dict(missing), want is None)
+
     def test_hitachi_tilt_without_a_unit_and_values_that_were_not_filled_in(self):
         """Known issues 413 and 414."""
         from emproc.sem.steps.report import methods_paragraph

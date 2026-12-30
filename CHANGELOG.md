@@ -47,10 +47,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc `analyse`: the stripe index of a constant picture is 0 (known issue 407; UPGRADING, entry 284); the limits of the stripe index, the sharpness and the noise value are documented.
 - vEmProc `morpho`: column `touches_border`, and warnings for objects at the border and for objects too small for their surface area (known issues 409 and 410; UPGRADING, entry 285).
 - vEmProc `mesh` writes nine digits, and `truez` the ratio that the prediction expects (known issue 408; UPGRADING, entry 286).
+  Three numbers of `tests/emproc/fixed_numbers.csv` were stored with the fewer digits and are renewed; the measurement did not change.
 - SEmProc: the methods text of Zeiss pictures names the averaging that took effect and an upper limit of the time per pixel, no longer a dwell time that is none (known issue 411; UPGRADING, entry 287).
 - SEmProc: a probe current of exactly 200 nA in a SmartSEM header is no measured value and is left blank (known issue 412; UPGRADING, entry 288).
 - SEmProc: 0 kV of a picture saved with the beam off, and the angle of a scan rotation that is off, are left blank (known issue 413; UPGRADING, entry 289).
 - SEmProc: the methods text names the stage tilt of Hitachi pictures (known issue 414; UPGRADING, entry 290).
+- SEmProc: the landing energy is given for tandem deceleration, too (known issue 415; UPGRADING, entry 291).
 - vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
 - vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).
@@ -115,17 +117,17 @@ to 64, and from 170.
 - The LmProc environment and the pip extra `bioformats` have `hdf5plugin` 7.1.0 (LZ4 in `.ims`), `czifile` 2026.12.12 and `oiffile`
   2026.10.15 (the second decoders of `.czi`, `.oib` and `.oif`), and `oirfile` 2026.12.16, which only a test uses: it compares
   ImProc's own reader of `.oir` with it.
+- **LmProc `render` names each channel whose picture is black although its pixels are not 0**, for example a wholly saturated one (known issue 279; UPGRADING, entry 179). Tests: `tests/lmproc/test_negative_values.py`.
+- **LmProc names the images whose source file was replaced by an incomplete one** (known issue 280; UPGRADING, entry 180). Tests: `tests/lmproc/test_source_state.py`.
+- **LmProc `analyse` names the folders in which figures of an earlier run stay after a change of `analysis.output_root`** (known issue 283). Tests: `tests/lmproc/test_names_and_leftovers.py`.
 - **Tests that hold the measurements still**: `tests/lmproc/test_fixed_numbers.py` and `tests/emproc/test_fixed_numbers.py` analyse made
-  recordings with every step and compare 4,988 numbers of the result tables with stored ones. The numbers are those of 1.4.1, too.
+  recordings with every step and compare 5,088 numbers of the result tables with stored ones. The numbers are those of 1.4.1, too.
   How they are renewed when a measurement is changed on purpose: `tests/fixed_numbers.py`.
 - 68 tests of sentences in the public documents that had no test of their own (`test_published_promises_*.py` in `tests/`).
 - `tests/emproc/test_known_answers.py`: 13 tests of SEmProc and vEmProc whose answers can be found by hand (noise, sharpness, distances between
   slices, traced slices); `tests/lmproc/qc/test_flag_criteria.py`: the same for the three criteria of the intensity flags.
 - `tools/run_tests.py` runs a suite of tests with several test files at a time and fails if one of the tests did not run. The `tests`
   workflow uses it.
-- **LmProc `render` names each channel whose picture is black although its pixels are not 0**, for example a wholly saturated one (known issue 279; UPGRADING, entry 179). Tests: `tests/lmproc/test_negative_values.py`.
-- **LmProc names the images whose source file was replaced by an incomplete one** (known issue 280; UPGRADING, entry 180). Tests: `tests/lmproc/test_source_state.py`.
-- **LmProc `analyse` names the folders in which figures of an earlier run stay after a change of `analysis.output_root`** (known issue 283). Tests: `tests/lmproc/test_names_and_leftovers.py`.
 - **LmProc `convert` names a pixel size that no light microscope has, and pixels that are not square** (known issue 354, UPGRADING entry 235). Both readings of the size take a damaged number from the file, so they agree.
 - **LmProc `convert`, `verify`: a second decoder for cellSens `.vsi`** (known issue 362, UPGRADING entry 246).
 
@@ -174,10 +176,6 @@ to 64, and from 170.
 - LmProc `convert`: an image with planes whose data are damaged in the source file, as the second decoder of the format reads them, stays
   converted, but is not counted as one that was only not compared. The record, `run.log` and the end of the run say which planes to look at:
   Bio-Formats gives pixels for them without an error.
-- `lmproc.qc flim-flags`: the reason why an image has no baseline names groups of references that disagree (known issue 363; UPGRADING, entry 247).
-- `improc.provenance.embed_tiff` leaves an OME-TIFF that is cut short as it is (known issue 390). It wrote the record where the missing pixels
-  belong, so that the file could be read again, with wrong pixels.
-- The template of LmProc explains every key by a comment, as its document says; five had none of their own.
 - **LmProc `convert`: a source file that changes while it is converted gives no image** (known issue 270; UPGRADING, entry 170; class `Unchanged` in `lmproc/source_change.py`). Tests: `tests/lmproc/test_source_changes_while_read.py`.
 - **LmProc: no pictures of an image that is not verified any more** (known issue 271; UPGRADING, entry 171): `render` refuses an image whose OME-TIFF is gone or has another size, and `convert` moves the pictures of an image whose new conversion failed. Tests: `tests/lmproc/test_pictures_of_failed_images.py`.
 - **LmProc `analyse` counts the grey values of large images in parts** (known issue 272; `count_values` in `lmproc/analysis.py`): the same numbers, without a copy of 8 bytes per value. Tests: `tests/lmproc/test_counts_in_parts.py`.
@@ -198,6 +196,10 @@ to 64, and from 170.
 - **LmProc `convert` needs less memory for very large planes** (known issue 330): 0.5 GB in place of 3.1 GB to read and average a colour plane of 36,000 x 17,000 pixels, with the same pixels and projections. Tests: `tests/lmproc/test_large_planes.py`.
 - **LmProc `analyse` needs less memory for very large colour pictures** (known issue 334): 0.2 GB in place of more than 5 GB for 24,000 x 24,000 pixels, with the same numbers. Tests: `tests/lmproc/test_large_planes.py`.
 - **LmProc `convert`: `Exp.czi` was converted without the later files of its recording when their names have two spaces before the number**, as `Exp  (1).czi`. It is refused now, with the reason (known issue 351, UPGRADING entry 231).
+- `lmproc.qc flim-flags`: the reason why an image has no baseline names groups of references that disagree (known issue 363; UPGRADING, entry 247).
+- `improc.provenance.embed_tiff` leaves an OME-TIFF that is cut short as it is (known issue 390). It wrote the record where the missing pixels
+  belong, so that the file could be read again, with wrong pixels.
+- The template of LmProc explains every key by a comment, as its document says; five had none of their own.
 - **LmProc `verify`: the table names the blocks of an `.ims` that the file does not hold** (known issue 352, UPGRADING entry 232). For every format, a series now passes the second decoder only when each of its planes was compared or is counted among those that the file does not hold; no case is known in which this was not so.
 - **LmProc `catalog`: a `.vsi` or `.oif` with the same pixel files as another one and another pixel size was left out without a word.** A `WARNING` gives both sizes now (known issue 353, UPGRADING entry 233).
 - **LmProc `render`: a colour picture with signed samples was drawn at half its brightness** when its highest value needs 15 bits, or 7 bits for `int8` (known issue 335, UPGRADING entry 234).
@@ -215,7 +217,7 @@ to 64, and from 170.
 - **LmProc `catalog` does not list a file as a duplicate of itself, and does not call a link a copy** (known issue 366, UPGRADING entry 300). Tests: `tests/lmproc/test_left_out.py`.
 - **LmProc refuses a second run with the same `work_dir` while the first one works** (known issue 367, UPGRADING entry 301). Tests: `tests/lmproc/test_two_runs.py`.
 - **`check_sources` names a link that it does not follow; the files behind it were left out without a word** (known issue 368, UPGRADING entry 302). Test in `tests/lmproc/test_complete.py`.
-- **FLIM: pixels without photons are left out of the median of the per-pixel phasor; beside them it was pulled to (0, 0)** (known issue 369, UPGRADING entry 303). Tests: `tests/lmproc/test_flim.py`, `tests/lmproc/qc/test_failure_review_flim.py`.
+- **FLIM: pixels without photons are left out of the median of the per-pixel phasor; beside them it was pulled to (0, 0)** (known issue 369, UPGRADING entry 303). LmProc calculates this median itself now (`lmproc.flim.median_of_lit`): with an even number of pixels in the window that of phasorpy 0.7 can be too high. Tests: `tests/lmproc/test_flim.py`, `tests/lmproc/qc/test_failure_review_flim.py`.
 - FLIM: one pixel without a number in the phasor maps of LAS X does not remove all per-pixel phasors any more (known issue 430, UPGRADING entry 303). Test in `tests/lmproc/test_flim.py`.
 - FLIM: the rows `FlimAmplitude` of `<base>__flim_lasx_mapstats.csv` are weighted by photons and leave out dark pixels, as the document says (known issue 431, UPGRADING entry 304). Test in `tests/lmproc/test_flim.py`.
 - `lmproc.qc avg-build`: the share of pixels above 10, 100 and 1000 is counted at these values, not at the nearest point of the drawn curve (known issue 433, UPGRADING entry 305). Test in `tests/lmproc/qc/test_averages_build.py`.

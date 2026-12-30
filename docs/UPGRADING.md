@@ -5,8 +5,8 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and from 170) and, for SEmProc and
-  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and from 250 on). These changes are not released yet.
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 308) and, for SEmProc and
+  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and 250 to 291). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
@@ -65,6 +65,7 @@ The numbers of the entries never change.
 | 288 | SEmProc `catalog`, `report` | [A probe current of 200 nA is left blank](#288-semproc-a-probe-current-of-200-na-is-left-blank) | | `probe_current_a` | none |
 | 289 | SEmProc `catalog`, `report` | [0 kV and a scan rotation that is off are left blank](#289-semproc-0-kv-and-a-scan-rotation-that-is-off-are-left-blank) | | `accelerating_voltage_kv`, `scan_rotation_deg`, `stage_x_mm`, `stage_y_mm`, `probe_current_a` of such pictures | none |
 | 290 | SEmProc `report` | [A Hitachi stage tilt is named](#290-semproc-a-hitachi-stage-tilt-is-named) | | methods text; new column `stage_tilt_stored` | none |
+| 291 | SEmProc `catalog`, `report` | [The landing energy with tandem deceleration](#291-semproc-the-landing-energy-with-tandem-deceleration) | | `landing_energy_kv` of Zeiss pictures with tandem deceleration | none |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -458,6 +459,15 @@ Lengths along a tilted surface are longer than they measure in such a picture, u
 
 **What to do.** Check in earlier results whether a Hitachi sample was tilted (`StagePositionT` in `metadata_long.csv`) before you quote lengths along its surface.
 
+### 291. SEmProc: the landing energy with tandem deceleration
+**What changed.** The landing energy of a Zeiss picture was read only where the switch "Beam deceleration" was on. Newer headers have a second switch, for tandem deceleration; with that one, the
+accelerating voltage stood alone in the methods text although the electrons met the sample with less energy.
+
+**What you see.** `landing_energy_kv` also where the second switch is on. No public picture with a deceleration was found, so this was tested on made-up
+headers only; in 273 public headers without one the two values are equal, and nothing changes.
+
+**What to do.** If you use tandem deceleration, run `catalog` and `report` again and compare the landing energy with the information bar of a picture.
+
 # From 1.4.2 to the version after it
 
 Both environments change, LmProc reads vendor files with a newer Bio-Formats, and `convert` decodes the Zeiss and Olympus formats a
@@ -465,6 +475,11 @@ second time (entry 63). **Make new environments, and in the LmProc
 environment run `python -m lmproc.tools.get_bioformats` once** (entries 58 and 59). No setting was added, removed or renamed, so a
 configuration file of 1.4.2 is accepted as it is. An archive of an earlier version is continued: what is done and unchanged is not
 converted again.
+
+**Pictures of an existing archive change where a channel is named after an Alexa Fluor dye in its short form (AF405, AF488, AF555, AF647 and so on):** such a channel was
+grey and missing from the merged pictures. It has the colour of the dye now and is in them (entry 182). The earlier pictures go to
+`png/_superseded/`. Some statistics change when `analyse` is run again: the per-pixel phasor and the amplitude rows of FLIM images (entries 303 and 304), and the share of
+bright pixels in averaged documents (entry 305). An analysis that is done is not made again by itself.
 
 | # | Arm | Change | Exit code | Output names | Result |
 |---|---|---|---|---|---|
@@ -493,6 +508,7 @@ converted again.
 | 185 | LmProc `convert` | [One worker process converts the files when a .czi holds JPEG XR pixels](#185-one-worker-process-converts-the-files-when-a-czi-holds-jpeg-xr-pixels) | a crash of Java → 1 | unchanged | unchanged |
 | 230 | LmProc QC `review-sheets` | [An image that is not the measured one is an error](#230-an-image-that-is-not-the-measured-one-is-an-error) | 0 → 1 for such an image |  | another `status` in `render_log.csv` |
 | 231 | LmProc `catalog`, `convert` | [A divided .czi with two spaces before the number is refused](#231-a-divided-czi-with-two-spaces-before-the-number-is-refused) | 0 → 1 for such a file |  | such a file has no output; an earlier one is named and stays |
+| 247 | `lmproc.qc flim-flags` | [The reason names reference groups that disagree](#247-the-reason-names-reference-groups-that-disagree) | | | another text under `status` in `flim_shift_vs_baseline.csv` |
 | 232 | LmProc `verify` | [The table names the blocks that an .ims does not hold](#232-the-table-names-the-blocks-that-an-ims-does-not-hold) | unchanged |  | one more row in `<name>.verify.csv` for such a file |
 | 233 | LmProc `catalog` | [Copies with the same pixel files and another pixel size are named](#233-copies-with-the-same-pixel-files-and-another-pixel-size-are-named) | unchanged |  | a new `WARNING`, and its text in `reason` |
 | 234 | LmProc `render` | [The display range of signed colour pictures](#234-the-display-range-of-signed-colour-pictures) | unchanged |  | such a picture is twice as bright |
@@ -508,7 +524,6 @@ converted again.
 | 244 | LmProc `convert` | [A `.czi` or `.lsm` that lost bytes among its pixels is refused](#244-a-czi-or-lsm-that-lost-bytes-among-its-pixels-is-refused) | unchanged |  | none, from 1.4.2: the same as entry 210 |
 | 245 | LmProc `render` | [Merged pictures with other channels than before are named](#245-merged-pictures-with-other-channels-than-before-are-named) | unchanged |  | one more line in `run.log` |
 | 246 | LmProc `convert`, `verify` | [The planes of a cellSens `.vsi` are decoded a second time](#246-the-planes-of-a-cellsens-vsi-are-decoded-a-second-time) | 1 for a `.vsi` whose planes differ |  | `second_decoder` of a `.vsi`: `identical` in place of `not compared` |
-| 247 | `lmproc.qc flim-flags` | [The reason names reference groups that disagree](#247-the-reason-names-reference-groups-that-disagree) | | | another text under `status` in `flim_shift_vs_baseline.csv` |
 | 248 | LmProc `analyse` | [A setting that does nothing is named: `z_mode: per_z`](#248-a-setting-that-does-nothing-is-named-z_mode-per_z) | unchanged |  | one more line in `run.log` |
 | 249 | LmProc `convert`, `verify` | [A compressed tile with a lost part is named](#249-a-compressed-tile-with-a-lost-part-is-named) | unchanged |  | `not compared` in place of `identical` for such an image, with the reason |
 | 300 | LmProc `catalog` | [Files that are found twice are no duplicates of themselves](#300-files-that-are-found-twice-are-no-duplicates-of-themselves) | unchanged |  | fewer rows in `duplicates.csv` and `catalog_files.csv`; `same-file-through-a-link` in `duplicate_relation` |
@@ -837,6 +852,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `Bio-Formats reads this file without Exp  (1).czi, another part of it, because of its name` in `run.log` and in `catalog_files.csv`, and exit code 1. For an image that is there already: a `WARNING` with its name.
 
 **What to do.** Give the files names with one space before the number and run `catalog` and `convert` again.
+### 247. The reason names reference groups that disagree
+
+**What changed.** One reason of `no matched baseline` was false and is corrected (known issue 363). No number and no flag changes.
+
+**What you see.** "the reference groups with other excitation configurations disagree with each other, or could not be tested" where it said
+"n < 3 usable acquisitions" of groups that have three or more.
+
+**What to do.** Nothing. A script that searches for `n < 3 usable acquisitions` finds fewer rows.
 
 ### 232. The table names the blocks that an .ims does not hold
 
@@ -953,15 +976,6 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** `identical` in the column `second_decoder`. An image whose planes differ has the status `FAILED_VERIFICATION`. An image that cannot be compared is named at the end of `convert`, with the reason: for example a picture inside the `.vsi` when two of them have the same size, or tiles compressed as JPEG 2000 with loss, whose last digits two decoders round differently. The conversion of a large slide takes longer, because each tile is decoded twice.
 
 **What to do.** Nothing for new conversions. For images that an earlier version converted, run `lmproc verify` with the `.vsi` as `--source`; they do not have to be converted again.
-
-### 247. The reason names reference groups that disagree
-
-**What changed.** One reason of `no matched baseline` was false and is corrected (known issue 363). No number and no flag changes.
-
-**What you see.** "the reference groups with other excitation configurations disagree with each other, or could not be tested" where it said
-"n < 3 usable acquisitions" of groups that have three or more.
-
-**What to do.** Nothing. A script that searches for `n < 3 usable acquisitions` finds fewer rows.
 
 ### 248. A setting that does nothing is named: `z_mode: per_z`
 

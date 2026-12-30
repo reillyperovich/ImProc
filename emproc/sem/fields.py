@@ -25,7 +25,9 @@ Purpose
         number 47-38; up to 1.4.0 it was split at the LAST '-' into "Crossbeam 340-47" and "38". Any other value is
         still split there. A value without '-' leaves instrument blank (format_unknown:sv_serial_number) and serial =
         the whole value.
-      * Zeiss landing_energy_kv only when "Beam deceleration" (dp_stage_bias_high) is On; cryo stage
+      * Zeiss landing_energy_kv only when "Beam deceleration" (dp_stage_bias_high) is On, or (since 1.5) "Tandem
+        deceleration" (dp_tandem_deceleration). No public picture with either was found; without them the landing energy equals the
+        accelerating voltage in 273 of 273 public headers. Cryo stage
         temperatures only when "Cryo stage fitted" is Yes (otherwise not_applicable).
       * Zeiss line/frame averaging counts are reported as stored. SmartSEM keeps both, but only the one of the
         noise_reduction_mode took effect; averaging_applied names it (since 1.5). In 312 public headers the frame time is that
@@ -473,6 +475,7 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
         _special("date", "ap_date", values_by_key, _zeiss_date, out, codes)
         _special("time", "ap_time", values_by_key, _time, out, codes)
         decel = _bool(values_by_key.get("dp_stage_bias_high", ""))
+        decel = True if _bool(values_by_key.get("dp_tandem_deceleration", "")) else decel      # a second switch of newer microscopes (since 1.5)
         if decel:
             le = values_by_key.get("ap_landing_energy")
             if le is None or not le.strip():

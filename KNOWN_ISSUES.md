@@ -552,11 +552,60 @@ Also in all earlier releases, without a message.
 - Since the next version, `convert` with one job gives such a file (JPEG XR) to a worker process, so that only this file fails, with one file in the run, too ([docs/UPGRADING.md](docs/UPGRADING.md), entry 185). `catalog` still reads in the one process.
 - With 1.4.1: run the same command once more with `--jobs 2`. Finished images stay done; when the file crashes again, only one worker process ends, `run.log` names the file, the other files are converted, and the exit code is 1. This needs two or more source files in the run: with one alone, also by `--match`, no worker process is started. Then copy the file again from where it was first saved, or leave it out with `exclude_files`.
 
-#### 400. vEmProc `inventory` and `versions`: one file can be counted as several copies
+#### 391. `lmproc.qc intensity-flags`: "above control" says little when there are few reference images
 
-- What happens: when the configured roots lie inside each other, a file is counted once for each root that leads to it. A link to a file is counted as a copy, too. Also in all earlier releases.
-- What the user sees: `copies` and `copies_outside_backup` in `session_history.csv` say 3, for example, for a session that exists once; `copies_same_name_size` in `inventory.csv` and the lines `ALL ROOTS` are too high in the same way. No message, exit code 0.
-- What to do: **do not delete a file because of these numbers alone.** Check that no root lies inside another one, and compare the checksums of two files before you take one for the copy of the other. Planned: a file is counted once.
+- What happens: an image is "above control" when it is brighter than the brightest of its reference images (and has more bright pixels than any of them). An image without any label passes the first test by chance with a probability of 1/(n + 1),
+  where n is the number of references: 50 % with one, 33 % with two, 25 % with three, 17 % with five. No smallest number of references is asked for. In a made-up study without any label, images with one fluorescence channel were flagged
+  "above control" in 44 %, 28 %, 23 % and 14 % of cases (n = 1, 2, 3, 5; 240 images each); with a second channel, whose ratio is tested too, in 37 %, 19 %, 12 % and 9 %. `stability` was "stable" for nearly all of those with one or two references. Also in all earlier releases.
+- What the user sees: the columns `flag` and `stability` of `intensity_flags.csv`, and the counts made from them in `flag_counts.json`, the intensity report, `consolidate` and the averaged analyses. The number of references is in `n_control`; `bound_note` says that the bound is "a control maximum, not a statistical limit". Exit code 0.
+- What to do: read `n_control` beside every flag, and take 1/(n + 1) as the share of unlabelled images that this step can flag by chance. Do not call a single image labelled on this flag alone; ask whether independent images of the same treatment agree. For 5 % by the first test alone, 19 references are needed.
+  The measured intensities and the thresholds are right.
+
+#### 392. `lmproc.qc avg-summary`: the "Specificity check" does not measure specificity
+
+- What happens: every reference image is compared with the other references as if it were treated. Exactly one of n references is the brightest, whatever the pictures show, so the first test (`c1`) is met by one reference in n: 50 % with two, 33 % with three, 20 % with five.
+  The number follows from how many references there are, not from the tissue. It is counted among the images that set the limit, and is not the share of unlabelled images that would be flagged. Also in all earlier releases.
+- What the user sees: the line "Specificity check: ..." on the first page of `ANALYSIS_SUMMARY.pdf`; `rate_c1` and the other rates in `reference_leave_one_out_summary.csv`; `loo_*` in `operating_characteristics_by_definition.csv`. The documents call it an "empirical false-positive rate".
+- What to do: do not quote these numbers as a specificity or a false-positive rate. To measure one, put unlabelled images that no `control_items` names into table 04 as treated images, and count how many are flagged. The tables are right as counts.
+
+#### 393. `lmproc.qc intensity-flags`: a shorter exposure than that of the references can give "candidate" without any label
+
+- What happens: when the settings differ (tiers `A-`, `B-`, `C-`), signals are divided by the exposure time. The noise of the camera does not grow with the time, but it is divided too, and the background is a low percentile, below the middle of the noise. So the shorter the exposure, the higher the "signal per second" of a picture that holds none.
+  The ratio to another channel is formed from counts per second, too, and rises in the same way.
+  With no light at all and half the exposure of the references, 97 to 100 % of the made-up images were "candidate"; with unlabelled tissue 50 %, and 90 % or more at a quarter of the exposure; with equal exposure 15 to 23 %, because there were only four references (391). Also in all earlier releases.
+- What the user sees: in `intensity_flags.csv` `flag` "candidate" with `tier` `A-`, `B-`, `C-` or `D`; `signal_units` "counts per second (exposure-normalised)", or "exposure-normalised" under `ratio_comparison_level`. Exit code 0. "above control" is never given there.
+- What to do: compare `exposure_s` of the image and of its references in `03_acquisition_settings_per_channel.csv`. Where the expected channel of the image has the shorter one, or its other channel the longer one, a "candidate" is no evidence: do not use `c1_mean_above_ctrl`, `c2_pixel_fraction_above_ctrl`, `c3_ratio_above_ctrl` and the folds beside them.
+  "not above control" stays right. Record references with the same exposure. Images of the tiers `A`, `B` and `C` are not concerned.
+
+#### 394. LmProc `analyse`: the background-subtracted bleaching ratio of a weak signal is wrong
+
+- What happens: the background that is subtracted is the 1st percentile of the maximum over all time points and planes. The maximum of many noisy values lies above the true offset, the more so the more time points and planes there are and the stronger the noise. For a weak signal the difference is as large as the signal.
+  In made-up movies that bleach to 0.60 (object 50 grey values above the offset on a fifth of the picture) the ratio given was 0.50 with 10 time points, -0.32 with 50, -0.99 with 10 time points of 10 planes, and 1.86 with 50 noisier ones. With an object 1,000 grey values bright it was 0.59.
+  The raw ratio is not a measure of bleaching either while the offset of the camera is in it: it was 0.96 in all these movies with a weak signal. Also in all earlier releases.
+- What the user sees: `bleach_ratio_last_first_bg_subtracted` in `<base>__t_profile.csv`, and "(bg-sub.)" in the legend of the figure. No message, exit code 0.
+- What to do: do not quote this column. Take the column `mean` of the same file, subtract the offset of your camera (a picture taken with the shutter closed), or the mean of an area without an object at each time point, and divide the last value by the first. The means are right.
+
+#### 395. `lmproc.qc intensity-flags`: a saturated second channel of a treated image can lift its flag
+
+- What happens: the third test compares the ratio of the expected channel to every other channel. References whose other channel is saturated are left out; the treated image is not asked. When its other channel is cut off at the highest value, the ratio is too high.
+  A made-up unlabelled image, thicker than its references but with the same ratio, was "not above control" (0.98 times the highest reference ratio); with the other channel cut off in 89 % of the tissue it was "above control", "stable" (1.36 times). Also in all earlier releases.
+- What the user sees: `c3_ratio_above_ctrl` True and a higher `flag` in `intensity_flags.csv`; the saturation is not named there. The column `notes` speaks of the expected channel only. Exit code 0.
+- What to do: for every image with a flag, look up `mask_saturated_fraction` of its other fluorescence channels in `per_image_channel_metrics.csv`. Where it is 0.001 or more (the limit used for references), do not use `c3_ratio_above_ctrl`, `ratio_detail` or a flag that needs them.
+  A ratio that is not above the references although the other channel is saturated stays right: the true one is lower still.
+
+#### 396. LmProc: a decay that is only background can have a lifetime of quality `ok`
+
+- What happens: `quality` asks for at least `min_photons` photons, counted with the background, and for a reduced chi-square near 1. A flat background, fitted well, has both. In made-up decays without any signal and 1,000 counts of background per bin, the best fit was `ok` in 18 of 20, and 4 of these were selected as the result.
+  The 14 others have `valid` False; the 4 have not. Seen with 1.4.1; earlier releases were not tried.
+- What the user sees: in the table of the fits `quality` "ok" and a lifetime, often at the end of the allowed range (0.01 or 50 ns).
+- What to do: use a fit only when `quality` is "ok" and `valid` is True, and look at the decay as well, because these two are not enough: a lifetime needs a peak that stands out of the background. Do not use lifetimes that sit at a bound.
+
+#### 339. LmProc `catalog`: a Leica `.lif` with certain letters in its settings cannot be opened
+
+- What happens: Bio-Formats (8.0.0 and 9.0.0) keeps only the low byte of each letter in the settings of a `.lif`. A letter whose low byte is that of a quotation mark, of `&` or of `<` breaks them, for example U+F022, which macOS and Samba write for a quotation mark in a folder name, U+4E26 or U+033C. One such letter is enough, also in the path
+  under which LAS X saved the file. Also in 1.4.1. Seen with a public file; with the letters in its path replaced it is converted, and all 171 planes are right.
+- What the user sees: `file_class` `unreadable` with `SAXParseException` in `catalog_files.csv`, and exit code 1. No image of the file is converted. The words "the source file may be incomplete" can stand in front; they are misleading here.
+- What to do: open the file in LAS X, save it under a path and with image names without such letters, and convert the new file (not tried). Other letters beyond Latin-1, such as Greek ones, do not stop the file.
 
 #### 338. `lmproc.qc flim-flags`: three references are always found to agree with three others
 
@@ -822,6 +871,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **412.** SEmProc `catalog` and `report`, in all earlier releases: `I Probe = 200.0 nA`, which 10 of 25 instruments write in every picture and which is above the largest probe current in the data sheets, was taken for the probe current, in 110 of 312 public headers (UPGRADING, entry 288).
 - **413.** SEmProc `catalog` and `report`, in all earlier releases: a Zeiss picture that was saved after the high voltage had been switched off got 0 kV, and `scan_rotation_deg` held the stored angle also where the scan rotation was off; a Hitachi microscope without a motor stage got the stage position 0, and a probe current of 0 pA was taken for a value (UPGRADING, entry 289).
 - **414.** SEmProc `report`, in all earlier releases: the methods text did not say that a Hitachi sample was tilted, because the sidecar stores the tilt without a unit (UPGRADING, entry 290).
+- **415.** SEmProc `catalog` and `report`, in all earlier releases: the landing energy of a Zeiss picture with tandem deceleration was not given, only its accelerating voltage (UPGRADING, entry 291).
 
 ## Fixed for the version after 1.4.2
 
@@ -1247,7 +1297,7 @@ Also in 1.4.0 and earlier.
 - The per-pixel phasor is smoothed with a 3 x 3 median. Pixels without photons went into it with the phasor (0, 0). Beside dark pixels the result was too small, or (0, 0) itself: thin or small structures on a dark background are concerned.
 - Made-up images with one lifetime of 2 ns, true G 0.50: a full image gave 0.50, lines of 2 pixels 0.48, discs with a radius of 2 pixels 0.34, lines of 1 pixel 0.07.
 - Concerned: the row `per-pixel maps` of `<base>__flim_phasor.csv`, the phasor plot with its maps and histograms, and the columns `ph_px_*` of `lmproc.qc flim-flags`. The fits, the phasor of the summed decay and the flags are right. The apparent phase lifetime was within 3 %.
-- Corrected: a pixel without photons is left out of the median, as FLIM_METHODS.md says.
+- Corrected: a pixel without photons is left out of the median, as FLIM_METHODS.md says. The median is calculated by LmProc now: that of phasorpy 0.7 can be too high when the window holds an even number of pixels, which happens only beside such pixels.
 - Up to 1.4.2: use the row `summed decay` and the fits.
 
 #### 430. FLIM: one pixel without a number removed all per-pixel phasors
