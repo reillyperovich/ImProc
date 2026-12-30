@@ -131,7 +131,7 @@ to 64, and from 170.
   file. 9.0.0 has corrected one part of each fault itself (the unit of an exposure time of the settings; the interval that was set for an `.oir`): the
   record then lists no correction where there was one. It counts the phases of a `.czi` (axis H) from the lowest one in the file and not from 0, and
   so does ImProc now, so that two time points of a file with one phase are not taken for phases.
-- `tests/lmproc/test_second_decoder_vendors.py`: 165 tests on small files with known pixels, which `vendor_files.py` writes in these
+- `tests/lmproc/test_second_decoder_vendors.py`: 167 tests on small files with known pixels, which `vendor_files.py` writes in these
   formats; with Java they are converted with Bio-Formats too.
 - **`python -m lmproc.tools.get_bioformats`** fetches Bio-Formats from the release page of its authors, checks its size and its
   SHA-256 against those in `lmproc/bf.py` (`BIOFORMATS`), and puts it into the environment that runs it, in the same way on
@@ -205,8 +205,8 @@ to 64, and from 170.
 - **LmProc QC `review-sheets` names an image that is not the one that was measured** (known issue 350; UPGRADING, entry 230). Tests: `tests/lmproc/qc/test_pipeline.py`.
 
 ### Fixed
-- `improc verify` names the step folders of vEmProc that it checked and the steps without one, and links to folders, which it does not follow;
-  `tools/compare_bioformats.py` ends with exit code 2 for wrong use and for two folders without a result (known issue 472; UPGRADING, entry 220).
+- `improc verify` names the step folders of vEmProc that it checked and the steps without one, and links to folders, which it does not follow
+  (known issue 472; UPGRADING, entry 220).
 - LmProc `analyse`, FLIM: the phasor of every pixel works with phasorpy 0.8 and later too (known issue 113), so the pip extra `flim` no
   longer has the upper limit of 1.4.0. The results are the same as with 0.7, which the environment file keeps.
 - **LmProc: Bio-Formats 8.1.0 to 9.0.0 returns zeros for an `.ims` image of more than one Z plane that is stored in blocks of
