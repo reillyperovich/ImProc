@@ -12,6 +12,7 @@ Purpose
     * the last bytes of an .oir that was cut short are missing;
     * a JPEG colour image of a .czi with red and blue exchanged is not compared, and not a mismatch;
     * each channel of a cellSens image has the filters of its own light path;
+    * the last step of a lifetime fit finds the lifetime by itself, also from a start that is far away;
     * a list of names that was cut says how many it left out.
 Inputs
     Files that are made here; no Bio-Formats and no Java
@@ -36,10 +37,11 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import test_oif_pixel_size as oif  # noqa: E402
+import test_flim as flim  # noqa: E402
 import test_second_decoder_vendors as vendors  # noqa: E402
 import test_second_decoder_vsi as vsi  # noqa: E402
 import vendor_files as vf  # noqa: E402
-from lmproc import second_decode as sd, spectral, verify as V, vsi_pixel_size as vp  # noqa: E402
+from lmproc import flim as F, second_decode as sd, spectral, verify as V, vsi_pixel_size as vp  # noqa: E402
 from lmproc.nd2_pixel_size import nd2_pixel_sizes  # noqa: E402
 
 
@@ -147,6 +149,23 @@ class LightPath(Folder):
             got = spectral.cellsens_windows({"out_base": "a"}, state, [{"name": "blue", "role": "FL"}, {"name": "green", "role": "FL"}], config)
         self.assertIn("objective + 2 groups of 2", json.dumps(got["meta"]))
         self.assertEqual([json.loads(r["light_path_group"]) for r in got["channels"]], [parts[1:3], parts[3:5]])
+
+
+class LastStepOfAFit(unittest.TestCase):
+    def test_it_finds_the_decay_from_a_start_that_is_far_away(self):
+        """Two other searches come before it, and they hide it when it does not move at all."""
+        counts, settings, step = flim.simulate([2.0e-9], [1.0]), flim.fc(), flim.STEP * 1e9
+        model = F.DecayModel(flim.TC * 1e9, step, 1e9 / flim.FREQ, 1, background=True, nodes=settings["bin_nodes"])
+        self.assertEqual([n.split("_")[0].rstrip("0123456789") for n in model.names()][1:4], ["tau", "t", "sigma"], model.names())
+        right = np.array([1e6, 2.0, 1.6, 0.08, 5.0])
+        low, high = np.array([1e-6, 0.05, 0.0, 0.01, 0.0]), np.array([1e15, 20.0, 12.0, 1.0, 1e4])
+        best = F._lm_poisson(model, counts, right, low, high, 200, 1e-10)
+        for by in (0.8, 1.2):
+            found = F._lm_poisson(model, counts, right * [by, by, 1.0, by, by], low, high, 200, 1e-10)
+            self.assertTrue(found[3], "it did not end")
+            self.assertAlmostEqual(found[0][1], 2.0, delta=0.01)
+            self.assertAlmostEqual(found[0][3], 0.08, delta=0.003)
+            self.assertAlmostEqual(found[1], best[1], delta=0.01)
 
 
 class ShortenedLists(Folder):

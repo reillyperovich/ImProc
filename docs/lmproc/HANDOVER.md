@@ -127,7 +127,7 @@ Read this first. Last updated 2026-12-26.
    | `qc/test_run_manifest` | 35 | run manifests and identical bytes of the QC steps; the caches and documents of a step that was killed; a damaged cache is computed again; a table 04 that lacks the empty cells at its end, and a copy of it or a table 04 that was changed, also while `dup-apply` runs; a step with and without `--out`; `avg-build` for one group |
    | `test_light_sources` | 5 | for 1.5.0: the lasers of `.oir`, `.lsm` and `.oib` channels in the OME metadata are those that the file names (known issues 560 and 561) |
    | `test_unnoticed_values` | 12 | for 1.5.0: values of the analysis, the fit, the pictures, the scale bar and the exposure time at which a small change of the code was noticed by no test |
-   | `test_small_faults` | 9 | for 1.5.0: stacks of two planes, sizes of zero, cut `.oir` files, JPEG colours of a `.czi`, light paths and shortened lists: places, chosen by chance, at which a small fault in the code was noticed by no test |
+   | `test_small_faults` | 10 | for 1.5.0: the last step of a lifetime fit, stacks of two planes, sizes of zero, cut `.oir` files, JPEG colours of a `.czi`, light paths and shortened lists: places, chosen by chance, at which a small fault in the code was noticed by no test |
 
    `tests/tools` holds 85: 21 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 15 of the comparison of two Bio-Formats releases and of two lock files, 9 of sentences about the installation, 6 of the
