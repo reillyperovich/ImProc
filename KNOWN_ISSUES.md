@@ -842,6 +842,12 @@ given.
 - Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 171.
 - With 1.4.1: after a run that ended with exit code 1, use only pictures of images with the status `ok` in `conversion_log.csv`.
 
+#### 272. LmProc `analyse`: a very large image needed 8 bytes of memory for each value on top of itself
+
+- The grey values of a whole plane were counted in one piece. For a public photo of 32,534 x 36,252 pixels in colour this took about 13 GB, and the system ended the run without a message of ImProc.
+- Corrected: the values are counted in parts of 2^24. The counts, the statistics and the Otsu threshold are the same. The image itself still has to fit into the memory.
+- With 1.4.1: run `analyse` for such an image alone (`--match-base`), on a computer with more memory.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

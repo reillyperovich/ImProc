@@ -387,6 +387,21 @@ class OmeStack:
 # ---------------------------------------------------------------------------
 # exact statistics from integer histograms
 # ---------------------------------------------------------------------------
+COUNT_AT_ONCE = 1 << 24        # values counted at a time: np.bincount copies what it is given to 8 bytes per value
+
+
+def count_values(a: np.ndarray, lowest: int = 0) -> np.ndarray:
+    """How often each whole number from `lowest` up to the highest one in the integer array `a` occurs: np.bincount(a - lowest), counted in parts.
+    In one piece, a colour photo of 1.2e9 pixels needed 8 bytes for each value on top of itself, and the system ended the run (KNOWN_ISSUES 272)."""
+    flat, counts = np.asarray(a).reshape(-1), np.zeros(0, np.int64)
+    for i in range(0, flat.size, COUNT_AT_ONCE):
+        c = np.bincount(flat[i:i + COUNT_AT_ONCE].astype(np.int64) - lowest)
+        if len(c) > len(counts):
+            counts = np.pad(counts, (0, len(c) - len(counts)))
+        counts[:len(c)] += c
+    return counts
+
+
 class Hist:
     """Exact value histogram of one channel. Integer data: one bin per integer
     value (offset for signed types). Float data: values are kept and binned
@@ -406,10 +421,9 @@ class Hist:
         a = np.asarray(a)
         self.n += finite(a).size if a.dtype.kind == "f" else a.size
         if self.is_int:
-            v = a.ravel().astype(np.int64) - self.offset if self.offset else a.ravel()
-            c = np.bincount(v, minlength=0)
+            c = count_values(a, self.offset)
             if self.counts is None:
-                self.counts = c.astype(np.int64)
+                self.counts = c
             else:
                 if len(c) > len(self.counts):
                     self.counts = np.pad(self.counts, (0, len(c) - len(self.counts)))
@@ -520,7 +534,7 @@ def otsu_threshold(img: np.ndarray, float_bins: int = 256) -> float:
         centres = centres.astype(np.float64)
     elif a.dtype.kind in "ui":
         lo = int(a.min())
-        counts = np.bincount((a.astype(np.int64) - lo))
+        counts = count_values(a, lo)
         centres = np.arange(len(counts), dtype=np.float64) + lo
     else:
         counts, edges = np.histogram(a, bins=float_bins)
