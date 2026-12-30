@@ -52,7 +52,7 @@ x86-64; Windows and macOS: TODO)
     .vsi   The table of the tiles in the .ets file and the names of the axes in the .vsi are read by the code below and by lmproc/vsi_pixel_size.py, which
            have nothing in common with Bio-Formats. There is no public description: what is said of .oir holds here too. Which .ets file belongs to which series
            is taken from the order in which Bio-Formats lists its files. Not compressed: no codec. JPEG: as for a .czi. JPEG 2000: JJ2000 in Java, OpenJPEG in C;
-           with loss the two differ by one grey value here and there, and the image is "not compared" with this reason, and fails from a difference of 3 on.
+           with loss the two differ by one grey value here and there, and the image is "not compared" with this reason, and fails when they differ by more than 3 (8 bits) or 8 (16 bits).
            PNG and lossless JPEG: Java, C. Pictures inside the .vsi: its TIFF pages, read by tifffile, paired by their size.
     .czi   Not compressed, LZW, Zstandard: no shared code (Zstandard: aircompressor in Java, zstd in C).
            JPEG: imagecodecs uses libjpeg-turbo, Bio-Formats the library of the Java that runs it. The Java of conda-forge
@@ -2163,7 +2163,9 @@ VSI_COMPRESSION = {0: "none", 2: "JPEG", 3: "JPEG 2000", 5: "lossless JPEG", 8: 
 VSI_DECODERS = {2: "jpeg8_decode", 3: "jpeg2k_decode", 5: "ljpeg_decode", 8: "png_decode"}         # of imagecodecs
 VSI_SHARED = {2: CZI_SHARED[1]}
 VSI_AXES = {1: "Z", 2: "T", 4: "C"}
-VSI_ROUNDING = 2            # grey values that two decoders of JPEG 2000 with loss may differ by: 1 is the most in 11 public planes of 16 bits (known issue 362)
+# grey values that two decoders of JPEG 2000 with loss may differ by, by the bytes of a pixel. Seen with Bio-Formats 9.0.0 and imagecodecs: 1 in the planes of a public
+# slide; in 120 made-up tiles 1 for grey, 2 for colour, and 3 for bright tiles of 16 bits that use the whole range (known issue 362)
+VSI_ROUNDING = {1: 3, 2: 8}
 
 
 def loses_by_rounding(data: bytes) -> bool:
@@ -2338,15 +2340,15 @@ class VsiReader(SecondReader):
     def rounded(self, i):
         if self.page is not None or not self.real_numbers or self.plane_rows is None:
             return ""
-        first = most = 0
+        first, most, limit = 0, 0, VSI_ROUNDING.get(self.dtype.itemsize, 0)
         for band in self.rows(i):
             other = np.asarray(self.plane_rows(self.info["series"], *self.zct[i], first, len(band))).reshape(band.shape)
             most = max(most, int(np.abs(other.astype(np.int64) - band.astype(np.int64)).max()))
-            if most > VSI_ROUNDING:
+            if most > limit:
                 return ""
             first += len(band)
         self.facts["largest_difference_by_rounding"] = max(most, self.facts.get("largest_difference_by_rounding", 0))
-        return (f"JPEG 2000 with loss: the two decoders round differently, by at most {VSI_ROUNDING} grey values. Every tile stands at its place, and only the "
+        return (f"JPEG 2000 with loss: the two decoders round differently, by at most {limit} grey values. Every tile stands at its place, and only the "
                 "last digits of the pixels rest on Bio-Formats alone")
 
     def close(self):

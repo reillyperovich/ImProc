@@ -1110,7 +1110,7 @@ Also in 1.4.0 and earlier.
 - For a `.vsi` there was no second decoder. Its images had `not compared` in the column `second_decoder` and the status `ok`, and the list of images decoded by Bio-Formats alone did not name them. A fault of Bio-Formats in such a file could not be noticed.
 - Corrected: ImProc reads the tiles of the `.ets` files itself, and every plane must be the same.
 - Up to 1.4.2: compare a few planes with cellSens. What was compared when this was written is in `docs/lmproc/WORKFLOW.md`, section 3.2; no fault of Bio-Formats was found in those files.
-- JPEG 2000 with loss: the two decoders round differently, by one grey value in 0.5 % of the pixels of a public slide. The standard allows it. Such an image is `not compared`, with this reason, when no pixel differs by more than 2, and fails otherwise.
+- JPEG 2000 with loss: the two decoders round differently, by one grey value in 0.5 % of the pixels of a public slide. The standard allows it. Such an image is `not compared`, with this reason, when no pixel differs by more than 3 with 8 bits or 8 with 16 bits, and fails otherwise.
 - Not found: a mistake that both readers make, because there is no public description of the format, and a fault of the JPEG library, which both can share.
 
 #### 364. LmProc `analyse`: `analysis.flim.fit.z_mode: per_z` does nothing

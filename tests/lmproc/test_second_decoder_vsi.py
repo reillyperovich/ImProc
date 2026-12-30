@@ -241,14 +241,14 @@ class Vsi(unittest.TestCase):
             f.seek(292)
             exact = ic.jpeg2k_decode(f.read())
         self.assertEqual(self.decode([exact])["status"], "identical")
-        for step, want in ((1, "not compared"), (2, "not compared"), (3, "MISMATCH")):
+        for step, want in ((1, "not compared"), (8, "not compared"), (9, "MISMATCH")):
             b = exact.copy()
             b[7, 9] += step
             rows = dict(plane_rows=lambda s, z, c, t, first, n, b=b: b[first:first + n])
             rec = self.decode([b], more=rows)
             self.assertEqual((rec["status"], rec["passed"]), (want, {"not compared": None}.get(want, False)), rec)
-            self.assertEqual(rec.get("largest_difference_by_rounding"), step if step < 3 else None)
-            self.assertEqual("round differently" in rec["reason"], step < 3)
+            self.assertEqual(rec.get("largest_difference_by_rounding"), step if step < 9 else None)
+            self.assertEqual("round differently" in rec["reason"], step < 9)
             self.assertEqual(self.decode([b])["status"], "MISMATCH")         # without the pixels of Bio-Formats
             self.put([image(1, 40, 30)], {1: ets({(): exact}, tile=(40, 30), code=lambda t: ic.jpeg2k_encode(t, level=0, reversible=True), compression=3)})
             self.assertEqual(self.decode([b], more=rows)["status"], "MISMATCH")   # without loss, one value is a difference
