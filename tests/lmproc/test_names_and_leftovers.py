@@ -62,7 +62,7 @@ TWO = [dict(index=0, name="a", role="FL", colour="green"), dict(index=1, name="b
 class Case(tj.JobsCase):
     """`convert` with the stand-in reader, then the steps after it on what it left."""
 
-    FILES = (("a.vsi", 2), ("b.vsi", 1))
+    FILES = (("a.scn", 2), ("b.scn", 1))
 
     def rows(self, root):
         out = super().rows(root)
@@ -105,7 +105,7 @@ class TestNameOfAnotherSource(Case):
         self.assertEqual(self.failed["convert"], 0)
 
     def test_render_makes_no_png_of_the_other_image(self):
-        failed, logs = self.steps(self.root, self.given_to(self.root, "new.vsi"), ["render"])
+        failed, logs = self.steps(self.root, self.given_to(self.root, "new.scn"), ["render"])
         self.assertEqual([f for f in self.names(self.root, "png") if f.startswith("b_01")], [])
         self.assertTrue([f for f in self.names(self.root, "png") if f.startswith("a_01")])
         self.assertIn("render: 1 series NOT rendered because their conversion is not verified (png_skipped.csv)", logs)
@@ -116,16 +116,16 @@ class TestNameOfAnotherSource(Case):
         self.steps(self.root, self.rows(self.root), ["render"])
         before = [f for f in self.names(self.root, "png") if f.startswith("b_01")]
         self.assertTrue(before)
-        _, logs = self.steps(self.root, self.given_to(self.root, "new.vsi"), ["render"])
+        _, logs = self.steps(self.root, self.given_to(self.root, "new.scn"), ["render"])
         self.assertEqual([f for f in self.names(self.root, "png") if f.startswith("b_01")], [])
         aside = [f.partition("__")[2] for f in self.names(self.root, "png", "_superseded")]
         self.assertEqual(sorted(f for f in aside if f.startswith("b_01")), before)
         self.assertTrue([x for x in logs if x.startswith(f"render: {len(before)} earlier PNG(s)")], logs)
 
     def test_the_tables_do_not_call_it_converted(self):
-        st = self.statuses(self.given_to(self.root, "new.vsi"))
+        st = self.statuses(self.given_to(self.root, "new.scn"))
         self.assertEqual(st, {"a_01": "ok", "a_02": "ok", "b_01": cv.STATUS_RECORD_OF_ANOTHER})
-        got = [r for r in report._load_reports(pd.DataFrame(self.given_to(self.root, "new.vsi")))
+        got = [r for r in report._load_reports(pd.DataFrame(self.given_to(self.root, "new.scn")))
                if r["_row"]["out_base"] == "b_01"][0]
         self.assertEqual(sorted(got), ["_row", "reason", "status"])          # no value of the other image
         self.assertIn("run convert", got["reason"])
@@ -140,7 +140,7 @@ class TestNameOfAnotherSource(Case):
     def test_analyse_and_combine_leave_it_out(self):
         with mock.patch.object(an, "analyse_series", return_value=dict(index=[], skipped=[], spectral_missing=[],
                                                                       status="ok", errors=[])) as run:
-            self.steps(self.root, self.given_to(self.root, "new.vsi"), ["analyse"])
+            self.steps(self.root, self.given_to(self.root, "new.scn"), ["analyse"])
         self.assertEqual([c.args[0]["out_base"] for c in run.call_args_list], ["a_01", "a_02"])
         rep = os.path.join(self.root, "_pipeline", "reports")
         why = pd.read_csv(os.path.join(rep, "analysis_skipped.csv"))
@@ -148,10 +148,10 @@ class TestNameOfAnotherSource(Case):
                          ["conversion not verified (status RECORD_OF_ANOTHER_SOURCE)"])
         pdfs = pd.read_csv(os.path.join(rep, "qa_combined_pdfs.csv")).set_index("item")
         self.assertEqual(pdfs.status["b_01"], "not-verified")
-        self.assertIsNone(an.input_identity(self.given_to(self.root, "new.vsi")[-1])["plane_sha256_digest"])
+        self.assertIsNone(an.input_identity(self.given_to(self.root, "new.scn")[-1])["plane_sha256_digest"])
 
     def test_qa_full_run_names_it(self):
-        rows = self.given_to(self.root, "new.vsi")
+        rows = self.given_to(self.root, "new.scn")
         self.steps(self.root, rows, ["render", "analyse"])
         cfg = os.path.join(self.tmp, "run.yaml")
         with open(cfg, "w", encoding="utf8") as fh:
@@ -162,11 +162,11 @@ class TestNameOfAnotherSource(Case):
         self.assertEqual((code, st.conversion["b_01"], st.conversion["a_01"]), (1, cv.STATUS_RECORD_OF_ANOTHER, "ok"))
 
     def test_convert_replaces_it_and_all_is_well_again(self):
-        with open(os.path.join(self.tmp, "src", "new.vsi"), "wb") as fh:
+        with open(os.path.join(self.tmp, "src", "new.scn"), "wb") as fh:
             fh.write(b"new" * 50)
-        failed, logs, _ = self.run_convert("o", 1, rows=lambda root: self.given_to(root, "new.vsi"))
+        failed, logs, _ = self.run_convert("o", 1, rows=lambda root: self.given_to(root, "new.scn"))
         self.assertEqual(failed["convert"], 0, logs)
-        self.assertEqual(set(self.statuses(self.given_to(self.root, "new.vsi")).values()), {"ok"})
+        self.assertEqual(set(self.statuses(self.given_to(self.root, "new.scn")).values()), {"ok"})
 
     def test_an_archive_that_was_moved_is_the_same_source(self):
         rows = self.rows(self.root)
@@ -223,7 +223,7 @@ class TestForce(Case):
         _, _, root = self.run_convert(name, 1)
         row = self.rows(root)[-1]
         change(row)
-        os.environ[tj.BAD] = "b.vsi"
+        os.environ[tj.BAD] = "b.scn"
         try:
             failed, logs, _ = self.run_convert(name, n_jobs, force=True)
         finally:
@@ -236,7 +236,7 @@ class TestForce(Case):
     def of_another_source(row):
         with open(cv.record_path(row), encoding="utf8") as fh:
             rec = json.load(fh)
-        rec["source"] = os.path.join(os.path.dirname(row["path"]), "gone.vsi")
+        rec["source"] = os.path.join(os.path.dirname(row["path"]), "gone.scn")
         with open(cv.record_path(row), "w", encoding="utf8") as fh:
             json.dump(rec, fh)
 
@@ -288,7 +288,7 @@ class TestProjectionRecordBefore100(Case):
             rec = json.load(fh)
         rec.pop("channel_name_inheritance", None)
         for source, why in ((row["path"], "converted before the channel-name rule"),
-                            (os.path.join(self.tmp, "src", "gone.vsi"), cv.RESUME_OTHER_SERIES)):
+                            (os.path.join(self.tmp, "src", "gone.scn"), cv.RESUME_OTHER_SERIES)):
             with open(cv.record_path(row), "w", encoding="utf8") as fh:
                 json.dump(dict(rec, source=source), fh)
             done, said = cv.resume_state(row)

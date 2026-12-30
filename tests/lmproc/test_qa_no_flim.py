@@ -218,7 +218,7 @@ class TestSameNameInTwoFolders(TwoFolders):
             bars = pd.read_csv(os.path.join(wd, "scale_bars.csv")).assign(out_folder=["s1", "s2"], base=self.base)
             bars.to_csv(os.path.join(wd, "scale_bars.csv"), index=False)
 
-            def render(row, cfg, versions, bars=None, bars_missing=None, display=None, made=None):
+            def render(row, cfg, versions, bars=None, bars_missing=None, display=None, made=None, other_channels=None):
                 bars.append(dict(out_folder=row["out_folder"], base=row["out_base"], png="new.png", bar_um=5.0))
                 return [], [dict(base=row["out_base"], variant="merge_x", reason="no x")]
             args = argparse.Namespace(force=False, match="y[.]lif$", match_base=None, limit=0, jobs=None)
