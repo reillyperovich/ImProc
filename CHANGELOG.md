@@ -56,6 +56,7 @@ to 64, and from 170.
   2026.10.15 (the second decoders of `.czi`, `.oib` and `.oif`), and `oirfile` 2026.12.16, which only a test uses: it compares
   ImProc's own reader of `.oir` with it.
 - **LmProc `render` names each channel whose picture is black although its pixels are not 0**, for example a wholly saturated one (known issue 279; UPGRADING, entry 179). Tests: `tests/lmproc/test_negative_values.py`.
+- **LmProc names the images whose source file cannot be read any more, or was replaced by an incomplete one** (known issue 280; UPGRADING, entry 180). Tests: `tests/lmproc/test_source_state.py`.
 
 ### Changed
 - `publish.yml`: the job that builds and tests a release gets Bio-Formats and Java from `environment-lmproc.yml`, so that the tests that

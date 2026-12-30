@@ -321,6 +321,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         if done:
             state, text = source_state(r, known, digest)
             wrong = pixel_size_wrong(r)
+            if text.startswith(cv.SOURCE_NOT_READ):
+                log(f"WARNING {r['out_folder']}/{r['out_base']}: taken as done, and not compared with its source: {text}"[:500])
             if state == "changed":
                 done, why = False, text
             elif wrong and (state == "same" or not recorded_sources(r)):

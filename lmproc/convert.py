@@ -1433,6 +1433,9 @@ def recorded_sources(row: dict) -> dict:
         return {}
 
 
+SOURCE_NOT_READ = "the source file is there and cannot be read"
+
+
 def source_state(row: dict, known, digest) -> tuple:
     """("same" | "changed" | "not compared", text): whether the source files of a converted series are still the files
     that were converted, by the SHA-256 in its record.
@@ -1441,8 +1444,8 @@ def source_state(row: dict, known, digest) -> tuple:
     change (source_hashes.csv), or None; digest(path) reads the file. A file is read only when no earlier digest
     fits, so an archive that nobody touched, or that was moved with its times, costs no reading. Every recorded file
     is looked at: "changed" when one that can be read differs, also beside one that is not there. "not compared":
-    the record holds no digest, or a file is not there now and no other differs; such a series is taken as done, as
-    before."""
+    the record holds no digest, or a file is not there now or cannot be read (SOURCE_NOT_READ) and no other differs; such a
+    series is taken as done, as before."""
     recorded = recorded_sources(row)
     if not recorded:
         return "not compared", "the record holds no SHA-256 of the source"
@@ -1452,7 +1455,9 @@ def source_state(row: dict, known, digest) -> tuple:
             st = os.stat(path)
             got = known(path, st.st_size, st.st_mtime) or known(was, st.st_size, st.st_mtime) or digest(path)
         except OSError as e:
-            not_read = not_read or f"{path}: {e.strerror or e}"
+            there = "" if isinstance(e, (FileNotFoundError, NotADirectoryError)) else SOURCE_NOT_READ + ": "
+            if not not_read or there and not not_read.startswith(there):
+                not_read = f"{there}{path}: {e.strerror or e}"
             continue
         if got != want:
             return "changed", f"{RESUME_SOURCE_CHANGED}: {path} has SHA-256 {got}, the record has {want}"

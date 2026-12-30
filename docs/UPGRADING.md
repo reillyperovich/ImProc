@@ -42,6 +42,7 @@ converted again.
 | 177 | LmProc, all steps | [Impossible numbers of `render.scale_bar` are refused](#177-impossible-numbers-of-renderscale_bar-are-refused) | 2 for a configuration with such a value |  | unchanged for values that are in the range |
 | 178 | LmProc `render` | [A long label of `render.label_display_range` is not cut](#178-a-long-label-of-renderlabel_display_range-is-not-cut) | unchanged |  | pictures with such a label differ in the line at the top |
 | 179 | LmProc `render` | [A black picture of pixels that are not 0 is named](#179-a-black-picture-of-pixels-that-are-not-0-is-named) | unchanged |  | pictures unchanged; a new column in `display_ranges.csv` when there is such a channel |
+| 180 | LmProc `convert`, `render`, `analyse`, `report` | [An image that could not be compared with its source is named](#180-an-image-that-could-not-be-compared-with-its-source-is-named) | unchanged |  | unchanged |
 
 ### 58. Python 3.12
 
@@ -301,6 +302,12 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What changed.** When (nearly) every pixel of a projection has the same value and this value is not 0, the picture has no contrast and is black. The run now says so in a `WARNING` with the name, the channel and the value. The value is also in the column `all_black_value` of `display_ranges.csv` and in the text of the PNG (known issue 279).
 
 **What to do.** Look at the value. When it is the highest one that the camera or detector gives, the image is saturated and cannot be used for intensities. When it is low, the channel holds only the offset of the detector.
+
+### 180. An image that could not be compared with its source is named
+
+**What changed.** Two new lines in `run.log`: `WARNING: the source file of N image(s) cannot be read now, ...` and `WARNING: the source file of N image(s) is another file now, and an incomplete one`, each with the names. `convert` has one line for each such image that it takes as done (known issue 280). A source file that is not there at all is no reason for a line, as before: an archive can be put away after its conversion.
+
+**What to do.** Make the file readable, or copy it again, and run the same steps once more.
 
 # From 1.4.0 to 1.4.1
 

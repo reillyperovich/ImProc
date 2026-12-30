@@ -138,9 +138,10 @@ def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None =
     The SHA-256 of a file comes from source_hashes.csv while its size and time are the same. Any other file is read once, and added there.
     usable: what check_hash_table said about that table when `convert` ran in this same run. It must not be asked again: the rows that `convert`
     has just added are not in the last manifest, and would be taken for those of a run that was stopped.
-    A source file that is incomplete now (lmproc.complete) replaces nothing: `convert` keeps the image that was made of the whole file."""
+    A source file that is incomplete now (lmproc.complete) replaces nothing: `convert` keeps the image that was made of the whole file. These
+    images, and those whose source file is there and cannot be read, are named in a WARNING (known issue 280)."""
     from . import complete
-    from .convert import file_sha256, recorded_sources, source_state
+    from .convert import SOURCE_NOT_READ, file_sha256, recorded_sources, source_state
     from .dedupe import check_hash_table, hash_rows, keep_hash_row
     table = os.path.join(work_dir, "source_hashes.csv")
     if usable is None:
@@ -167,9 +168,11 @@ def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None =
             if usable:
                 keep_hash_row(table, dict(path=path, bytes=st.st_size, mtime=st.st_mtime, sha256=have[key]), log, refused)
         return have[key]
-    found, cut = {}, {}
+    found, cut, not_compared, kept = {}, {}, [], []
     for r in rows:
         state, why = source_state(r, lambda *key: have.get(key), digest)
+        if why.startswith(SOURCE_NOT_READ):
+            not_compared.append(f"{r['out_folder']}/{r['out_base']}")
         if state == "changed":
             path = r["path"]
             if path not in cut:
@@ -179,6 +182,13 @@ def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None =
                     cut[path] = False
             if not cut[path]:
                 found[str(r["out_folder"]), str(r["out_base"])] = why
+            else:
+                kept.append(f"{r['out_folder']}/{r['out_base']}")
+    for names, text in ((not_compared, "cannot be read now, so whether it is still the file that was converted is not known"),
+                        (kept, "is another file now, and an incomplete one")):
+        if names:
+            log(f"WARNING: the source file of {len(names)} image(s) {text}. The image of the earlier conversion is used: "
+                + ", ".join(names[:20]) + (f", and {len(names) - 20} more" if len(names) > 20 else ""))
     return found
 
 

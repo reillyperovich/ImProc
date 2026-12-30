@@ -898,6 +898,12 @@ given.
 - Corrected: `render` names such channels in a `WARNING`, with the value. See [docs/UPGRADING.md](docs/UPGRADING.md), entry 179. The pictures are as before.
 - With 1.4.1: for a black picture look at `lo` in `display_ranges.csv`. When `hi` is `lo` + 1 and `lo` is not 0, it is such a projection.
 
+#### 280. LmProc: an image whose source file could not be read any more, or was replaced by an incomplete one, was taken as before without a word
+
+- `render`, `analyse` and `report` compare each source file with the one that was converted. When the file was there but could not be read (no permission, or held by another program), or when an incomplete file had taken its place, nothing was said, and the image of the earlier conversion was drawn, with exit code 0. `convert` alone did the same with a file that could not be read. The image is right for the file from which it was made.
+- Corrected: a `WARNING` names these images. See [docs/UPGRADING.md](docs/UPGRADING.md), entry 180.
+- With 1.4.1: run `catalog` too, which names files that cannot be read, and incomplete ones.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

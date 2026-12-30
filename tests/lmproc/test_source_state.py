@@ -87,7 +87,8 @@ class SourceCase(cj.JobsCase):
         with mock.patch.object(jobs, "worker_init", reader), reader():
             failed = cli.run_steps(core.ns(jobs=n_jobs, **opts), cfg, wd, ["convert"], core.VERSIONS,
                                    lambda *x, at=None: logs.append(cj.TAG.sub("", " ".join(str(i) for i in x))))
-        return failed["convert"], cj.without_sizes(logs), root
+        # the stand-in reader gives every image the same pixels, which `convert` names (known issue 275; test_repeated_planes.py)
+        return failed["convert"], [x for x in cj.without_sizes(logs) if "hold exactly the same pixels" not in x], root
 
     @staticmethod
     def tif(root, base):
@@ -781,6 +782,41 @@ class TestSourceChangedBetweenSteps(SourceCase):
         self.assertEqual(sorted(sc.replaced_sources(rows, wd, logs.append)), [(FOLDER, "b_01"), (FOLDER, "b_02")])
         os.unlink(self.src("b.czi"))                                           # an archive without its source files stays in use
         self.assertEqual(sc.replaced_sources(rows, wd, logs.append), {})
+
+    def test_a_source_that_cannot_be_read_or_is_incomplete_now_is_named(self):
+        """Known issue 280: the image of the earlier conversion was drawn, with exit code 0 and without a word."""
+        _, _, root = self.run_convert()
+        wd, rows, real = os.path.join(root, "_pipeline"), self.rows(root), cv.file_sha256
+        self.put("a.czi", tc.czi(4))
+        self.put("b.czi", self.whole["b.czi"][:-40])
+
+        def held(path, *a):
+            if path == self.src("a.czi"):
+                raise PermissionError(13, "Permission denied", path)
+            return real(path, *a)
+        with mock.patch.object(cv, "file_sha256", held):
+            self.assertEqual(sc.replaced_sources(rows, wd, (said := []).append), {})
+            found = [x for x in said if x.startswith("WARNING")]
+            self.assertEqual(len(found), 2, said)
+            self.assertRegex(found[0], r"the source file of 1 image\(s\) cannot be read now.*: \S+/a_01$")
+            self.assertRegex(found[1], r"the source file of 2 image\(s\) is another file now, and an incomplete one.*: \S+/b_01, \S+/b_02$")
+            os.unlink(self.src("a.czi"))                                      # not there: an archive that was put away, as before
+            sc.replaced_sources(rows, wd, (said := []).append)
+            self.assertNotIn("cannot be read now", " ".join(said))
+
+    def test_convert_names_a_source_that_cannot_be_read(self):
+        self.run_convert()
+        self.put("a.czi", tc.czi(4))
+        real = cv.source_state
+
+        def state(row, known, digest):
+            def held(path):
+                raise PermissionError(13, "Permission denied", path)
+            return real(row, known, held if row["path"] == self.src("a.czi") else digest)
+        with mock.patch.object(cv, "source_state", state):
+            failed, logs, _ = self.run_convert()
+        self.assertEqual(failed, 0)
+        self.assertEqual(len([x for x in logs if "taken as done, and not compared with its source: the source file is there and cannot be read" in x]), 1, logs)
 
     def test_a_file_of_the_same_relative_path_in_another_source_folder(self):
         """Up to 1.4.0 render, analyse and report took the image of src/b.czi for that of second/b.czi: the relative path was the same."""
