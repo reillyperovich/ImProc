@@ -185,6 +185,17 @@ class NamedInTheTexts(Case):
         said = [e["file"].rsplit("/", 1)[-1].rsplit("\\", 1)[-1] for e in read_csv(self.work / "catalog" / "errors.csv")]
         self.assertEqual(said, ["renamed.dat"])
 
+    def test_an_empty_or_damaged_picture_is_called_so(self):
+        """Up to 1.4.2 both said "image format .tif is not supported (TIFF, JPEG and BMP are)"."""
+        for name, content in (("empty", b""), ("damaged", b"\0" * 5000)):
+            synth.write_hitachi(self.src, name)
+            (self.src / f"{name}.tif").write_bytes(content)
+        code, text = self.steps("catalog")
+        self.assertEqual(code, 1, text)
+        rows = {r["file"].replace("\\", "/").rsplit("/", 1)[-1]: r["message"] for r in read_csv(self.work / "catalog" / "errors.csv") if r["severity"] == "error"}
+        self.assertIn("the file is empty", rows["empty.tif"])
+        self.assertIn("the first bytes are not those of a TIFF", rows["damaged.tif"])
+
     def test_the_histogram_of_a_float64_picture_is_exact(self):
         """Known issue 385."""
         a = 1 + np.random.default_rng(0).integers(0, 50, (synth.ROWS, synth.COLS)) * 2.0 ** -40

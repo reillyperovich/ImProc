@@ -25,7 +25,8 @@ Outputs (<work_dir>/versions/)
     session_history.csv   one row per distinct version, oldest first: name, GiB, modified
                           (earliest modification time among the copies), copies,
                           copies_outside_backup, only_in_backup, in_corrupt_folder, magic,
-                          format, read_from
+                          format, read_from. The copies are files, not paths (since 1.5): a file that two roots hold, or that a
+                          link leads to, is one copy, in the backup when it lies there itself and not only a link to it
     versions_errors.csv   one row per root or folder that could not be walked: path, error
                           (the OS message); written on every run, empty when nothing failed. Since 1.4.1
                           also a link to a folder outside the roots, which is not followed, and a session file that cannot
@@ -46,7 +47,7 @@ import os
 import pandas as pd
 
 from emproc.vem.caifz import describe_magic
-from emproc.vem.steps.inventory import left_out_link, printable
+from emproc.vem.steps.inventory import file_key, left_out_link, printable
 
 HISTORY_COLUMNS = ["name", "GiB", "modified", "copies", "copies_outside_backup", "only_in_backup",
                    "in_corrupt_folder", "magic", "format", "read_from"]
@@ -103,14 +104,16 @@ def run(cfg) -> int:
                     except OSError as e:                    # a link whose target is gone ended the step up to 1.4.0
                         errors.append((full, str(e)))
                         continue
-                    rows.append(dict(path=full, name=name, bytes=st.st_size,
+                    rows.append(dict(path=full, key=file_key(full, st), numbered=bool(st.st_ino), link=os.path.islink(full), name=name, bytes=st.st_size,
                                      modified=dt.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M"),
                                      in_backup=bool(backup) and backup in dirpath,
                                      in_corrupt=bool(damaged) and damaged in dirpath))
-    files = pd.DataFrame(rows, columns=["path", "name", "bytes", "modified", "in_backup", "in_corrupt"])
+    files = pd.DataFrame(rows, columns=["path", "key", "numbered", "link", "name", "bytes", "modified", "in_backup", "in_corrupt"])
     out_rows = []
     for (name, size), g in files.groupby(["name", "bytes"]):
-        g = g.sort_values(["in_backup", "path"])            # read the header from a copy outside the backup folders if one exists
+        # One path for each file: not a link where the file itself was found, too, and one outside the backup folders if there is one.
+        # The header is read from a copy outside the backup folders if one exists.
+        g = g.sort_values(["link", "in_backup", "path"]).drop_duplicates("key").sort_values(["in_backup", "path"])
         in_backup = g.in_backup.astype(bool)
         magic, fmt = read_header(g.path.iloc[0])
         out_rows.append(dict(name=name, GiB=round(size / 2**30, 2), modified=g.modified.min(), copies=len(g),
@@ -120,11 +123,20 @@ def run(cfg) -> int:
     out = cfg.out_dir("versions")
     hist.to_csv(out / "session_history.csv", index=False)
     pd.DataFrame([(printable(p), printable(e)) for p, e in errors], columns=["path", "error"]).to_csv(out / "versions_errors.csv", index=False)
-    print(f"session files {len(files)}; distinct versions {len(hist)}; only in backup folders {int(hist.only_in_backup.sum())}")
+    print(f"session files {files.key.nunique()}; distinct versions {len(hist)}; only in backup folders {int(hist.only_in_backup.sum())}")
     print("magic / format counts:", hist.groupby(["magic", "format"]).size().to_dict())
     if len(hist):
         print("modified from", hist.modified.min(), "to", hist.modified.max())
     print(f"wrote {out / 'session_history.csv'} and versions_errors.csv ({len(errors)} row(s))")
+    if files.key.nunique() < len(files):
+        print(f"WARNING: {len(files) - files.key.nunique()} further path(s) lead to a session file that is counted already (roots inside each other, or "
+              "links). They are no copies and are not counted as such")
+    if not files.numbered.all():
+        print(f"WARNING: {int((~files.numbered.astype(bool)).sum())} session file(s) lie on a drive that gives files no number. Copies there may be one and the same "
+              "file under two names, such as a drive letter and a network path: look before you delete one")
+    if backup and len(files) and not files.in_backup.any():
+        print(f"WARNING: no session file lies in a folder whose path contains versions.backup_marker {backup!r} (upper and lower case count), so every "
+              "copy is counted as one outside the backup folders")
     if len(errors) > len(bad_roots):
         print(f"WARNING: {len(errors) - len(bad_roots)} folder(s) or file(s) below the roots were not read, so versions can be "
               "missing: versions_errors.csv")

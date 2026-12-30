@@ -333,6 +333,10 @@ def _read_one(cand: dict, cfg, notes: list) -> dict:
         raise ValueError(cand["unclear"])
     what = pictures.kind(rec["file"])
     if not what:
+        if not Path(rec["file"]).stat().st_size:
+            raise ValueError("the file is empty (0 bytes): the copy may have been stopped")
+        if Path(rec["file"]).suffix.lower() in (".tif", ".tiff", ".jpg", ".jpeg", ".bmp"):
+            raise ValueError("the first bytes are not those of a TIFF, JPEG or BMP file: the file is damaged, or it is of another kind")
         raise ValueError(f"image format {Path(rec['file']).suffix} is not supported (TIFF, JPEG and BMP are)")
     more = _further_images(rec["file"]) if what == "TIFF" else 0
     if more:

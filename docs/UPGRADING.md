@@ -50,6 +50,8 @@ The numbers of the entries never change.
 | 263 | vEmProc `traced` | [Thick pieces with gaps between them are no annotated slices](#263-vemproc-traced-thick-pieces-with-gaps-between-them-are-no-annotated-slices) | | | such label images leave the tables; such objects get `inferred` calls |
 | 264 | SEmProc `analyse`, `catalog` | [Exact histogram values, and SmartSEM pictures with another ending are named](#264-semproc-exact-histogram-values-and-smartsem-pictures-with-another-ending-are-named) | | | more digits in `<id>__hist.csv` of 64-bit float pictures; a warning |
 | 265 | SEmProc and vEmProc, all steps | [Placeholders in names, and the hash of the settings](#265-semproc-and-vemproc-placeholders-in-names-and-the-hash-of-the-settings) | 1 → 2, before anything starts | | another `settings_sha256` in manifests of SEmProc |
+| 266 | vEmProc `session-read` | [Named labels without voxels have a row](#266-vemproc-session-read-named-labels-without-voxels-have-a-row) | | | more rows in `session_objects_<tag>.csv`, with 0 voxels |
+| 267 | vEmProc `inventory`, `versions` | [One file is one copy, however many paths lead to it](#267-vemproc-inventory-and-versions-one-file-is-one-copy-however-many-paths-lead-to-it) | | | lower numbers of copies where roots lie inside each other, or links exist |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -289,8 +291,8 @@ label images that have no such lists. When the two differ, the step ends with ex
 that a person labelled, and wrong for a shape with gaps, such as the two halves of a paired organ. The same rule was used for the state of an object before its last edit. Now the
 slices must stand alone: pieces of at most 2 slices on average.
 
-**What you see.** Such label images are no longer in `traced_slices.csv`; the screen and `traced_slices_detector_validation.csv` name them. An object whose undo buffer is such a
-shape gets the calls of the slice-shape detector (`inferred`). In a public session, one label image with 132 slices in 6 pieces was called annotated by hand.
+**What you see.** Such label images are no longer in `traced_slices.csv`; the screen and `traced_slices_detector_validation.csv` name them, and the objects whose earlier state is no evidence any more. An object whose undo buffer is such a
+shape gets the calls of the slice-shape detector (`inferred`) if `object_roi_prefixes` names it, and no rows otherwise. In a public session, one label image with 132 slices in 6 pieces was called annotated by hand.
 
 **What to do.** Run `traced` again, and do not use rows with "direct: sparse whole-slice labels" of earlier runs as ground truth before you have looked at the object.
 
@@ -309,6 +311,24 @@ manifests of SEmProc, `settings_sha256` holds the default values, as PROVENANCE.
 **What you see.** Exit code 2 and the name of the key. The first run of SEmProc after the change has another `settings_sha256` than the run before it.
 
 **What to do.** Nothing, or fill in the names.
+
+### 266. vEmProc `session-read`: named labels without voxels have a row
+**What changed.** A label that has a name in the session but no voxel was in no row of `session_objects_<tag>.csv`, so that a class that nobody had painted could not be told from
+a class that does not exist. It has a row with 0 runs and 0 voxels now, as `morpho` lists it.
+
+**What you see.** More rows for such labels; `z_first` and `z_last` are empty. The other rows do not change.
+
+**What to do.** Leave out rows with 0 voxels where a script expects only painted labels.
+
+### 267. vEmProc `inventory` and `versions`: one file is one copy, however many paths lead to it
+**What changed.** With roots that lie inside each other, or with links to files, the same file was found more than once and each path was counted as a copy: `copies` and
+`copies_outside_backup` in `session_history.csv`, `copies_same_name_size` in `inventory.csv` and the lines `ALL ROOTS` of the summary. A session that exists once could be listed with three
+copies. The steps compare the identity of the files now.
+
+**What you see.** Lower numbers in such cases, and a WARNING that names their reason; `inventory.csv` still has a row for each path. A WARNING, too, when the text of `backup_marker` is in the
+path of no session file, and when a drive gives files no number, so that two paths may be one file. Without nested roots and links nothing changes.
+
+**What to do.** If you deleted copies, or plan to, because of these tables: run the steps again first. A copy is the same name and size; compare a checksum before you delete anything.
 
 # From 1.4.2 to the version after it
 
