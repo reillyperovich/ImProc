@@ -1085,7 +1085,9 @@ class TestFolders(Case):
         self.run_of({"t.csv": b"t", IMAGE: b"image", RECORD: b"record"})
         self.assertEqual([e["path"] for e in self.doc(self.out)["files"]], ["t.csv"])
         self.assertEqual(self.run_of(kept=[(RECORD, [IMAGE])]), [])
-        self.assertNotIn("NOT CHECKED", self.verify()[1])
+        said = self.verify()[1]                     # since known issue 472: the link is named, and no file behind it is counted
+        self.assertIn("NOT CHECKED: 1 link(s) to folders, which are not followed: s\n", said)
+        self.assertNotIn("file(s) that no manifest", said)
 
     def test_a_file_outside_every_output_folder(self):
         (self.dir / "a.json").write_bytes(b"a")
