@@ -133,6 +133,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -865,10 +866,11 @@ def values_not_compared_and_in_doubt(record: dict) -> str:
 
 
 class LifPaddedRows:
-    """A colour picture of a .lif with bytes between its rows, read from the file by the places that its XML states. liffile 2026.2.16 refuses the sizes of one whose
-    rows are not a whole number of pixels long (910 pixels of 3 bytes in 2,732), as LAS X writes snapshots. Only the plain case, else ValueError: three
-    channels of 8 bits, red, green and blue (ChannelTag 1 to 3) side by side, in one plane or in a stack over Z and time. Has what second_decode_lif takes from an image of liffile."""
-    is_flim, dtype = False, np.dtype(np.uint8)
+    """An image of a .lif with bytes between its rows, read from the file by the places that its XML states. liffile 2026.2.16 refuses the sizes of one whose
+    rows are not a whole number of pixels long (910 pixels of 3 bytes in 2,732), as LAS X writes snapshots. Only the plain cases, else ValueError: colour, three
+    channels of 8 bits, red, green and blue (ChannelTag 1 to 3) side by side; or grey, one or more channels of whole numbers of 8 or of 9 to 16 bits. In one plane,
+    or in a stack over Z and time. Has what second_decode_lif takes from an image of liffile."""
+    is_flim = False
     OVER = {"3": "Z", "4": "T"}                                  # DimID: axis of a stack
 
     def __init__(self, image):
@@ -876,36 +878,41 @@ class LifPaddedRows:
         desc = image.xml_element.find(".//ImageDescription")
         its = {t: [x.attrib for x in (() if desc is None else desc.iter(t))] for t in ("ChannelDescription", "DimensionDescription")}
         axes = {d["DimID"]: (int(d["NumberOfElements"]), int(d["BytesInc"])) for d in its["DimensionDescription"] if int(d["NumberOfElements"]) > 1}
-        self._place = {int(c["ChannelTag"]) - 1: int(c["BytesInc"]) for c in its["ChannelDescription"] if (c["DataType"], c["Resolution"]) == ("0", "8")}
-        if not {"1", "2"} <= set(axes) <= {"1", "2", *self.OVER} or len(its["ChannelDescription"]) != 3 or set(self._place) != {0, 1, 2} or set(self._place.values()) != {0, 1, 2}:
-            raise ValueError("no colour planes of 8 bits")
+        channels, begins = its["ChannelDescription"], [int(c["BytesInc"]) for c in its["ChannelDescription"]]
+        if not {"1", "2"} <= set(axes) <= {"1", "2", *self.OVER} or not channels or len({c["Resolution"] for c in channels}) != 1 or any(c["DataType"] != "0" for c in channels):
+            raise ValueError("no planes of whole numbers over X, Y, Z and time")
+        bits, tags = int(channels[0]["Resolution"]), [int(c["ChannelTag"]) for c in channels]
+        self._colour = {t - 1: b for t, b in zip(tags, begins)} if any(tags) else {}
+        if not 1 <= bits <= 16 or self._colour and (bits != 8 or len(tags) != 3 or set(self._colour) != {0, 1, 2} or set(begins) != {0, 1, 2}):
+            raise ValueError("no colour planes of 8 bits and no grey ones of 8 or 16")
+        self.dtype = np.dtype(np.uint8 if bits <= 8 else "<u2")
         (self._x, step), (self._y, self._row) = axes["1"], axes["2"]
-        over = sorted((d for d in axes if d in self.OVER), key=lambda d: -axes[d][1])            # the slowest first, as liffile gives them
-        self._steps = {self.OVER[d]: axes[d] for d in over}
-        self.dims = (*self._steps, "Y", "X", "S")
-        self.shape = (*(n for n, _ in self._steps.values()), self._y, self._x, 3)
-        plane, last = self._row * (self._y - 1) + 3 * self._x, sum((n - 1) * by for n, by in self._steps.values())
-        inner = plane
-        for n, by in reversed(self._steps.values()):             # no plane begins within the one before
-            if by < inner:
-                raise ValueError("its planes are not where they should be")
-            inner += (n - 1) * by
-        if step != 3 or self._row < 3 * self._x or self._block.size < last + plane:
-            raise ValueError("its rows are not where they should be")
+        pixel = 3 if self._colour else self.dtype.itemsize
+        self._begins = [0] if self._colour else begins
+        self._steps = {self.OVER[d]: axes[d] for d in sorted((d for d in axes if d in self.OVER), key=lambda d: -axes[d][1])}      # the slowest first
+        self.dims = (*self._steps, *("C" * (len(self._begins) > 1)), "Y", "X", *("S" * bool(self._colour)))
+        self.shape = (*(n for n, _ in self._steps.values()), *([len(self._begins)] if len(self._begins) > 1 else ()), self._y, self._x, *([3] if self._colour else ()))
+        plane = self._row * (self._y - 1) + pixel * self._x
+        places = sorted(b + sum(i * by for i, (_, by) in zip(at, self._steps.values())) for b in self._begins for at in np.ndindex(*(n for n, _ in self._steps.values())))
+        if step != pixel or self._row < pixel * self._x or places[0] != 0 or places[-1] + plane > self._block.size or any(b - a < plane for a, b in itertools.pairwise(places)):
+            raise ValueError("its rows or planes are not where they should be")
 
     def frame(self, **at):
         if self._data is None:
             self._data = np.frombuffer(self._block.read(), np.uint8)
-        begin = sum(at.get(axis, 0) * by for axis, (_, by) in self._steps.items())
-        its = np.lib.stride_tricks.as_strided(self._data[begin:], (self._y, self._x, 3), (self._row, 3, 1))
-        return its[:, :, [self._place[k] for k in range(3)]]
+        begin = self._begins[at.get("C", 0)] + sum(at.get(axis, 0) * by for axis, (_, by) in self._steps.items())
+        if self._colour:
+            its = np.lib.stride_tricks.as_strided(self._data[begin:], (self._y, self._x, 3), (self._row, 3, 1))
+            return its[:, :, [self._colour[k] for k in range(3)]]
+        rows = np.lib.stride_tricks.as_strided(self._data[begin:], (self._y, self._x * self.dtype.itemsize), (self._row, 1))
+        return np.ascontiguousarray(rows).view(self.dtype)
 
 
 def lif_with_sizes(image):
     """The image, or its LifPaddedRows when liffile cannot say its sizes, or says them and has more bytes than they need: when the bytes between two rows are as
     many as one pixel, liffile 2026.2.16 takes them for pixels, and each row is moved against the one before (known issue 355)."""
     try:
-        fits = tuple(image.dims)[-3:] != ("Y", "X", "S") or image.memory_block.size <= math.prod(image.shape) * np.dtype(image.dtype).itemsize
+        fits = image.memory_block.size <= math.prod(image.shape) * np.dtype(image.dtype).itemsize and bool(tuple(image.dims))
     except ValueError:
         fits = False
     except (AttributeError, TypeError):                          # nothing is known of its block

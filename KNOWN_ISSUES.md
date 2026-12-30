@@ -1082,12 +1082,12 @@ given.
 - Corrected: the first file is refused, too, when a file beside it says that it is a later part of the same recording and a part between them is not there. When only the last files are missing and no number states it, nothing shows it, as before.
 - Up to 1.4.2: when `run.log` refuses one file of a divided recording as incomplete, do not use the images of its other files.
 
-#### 359. LmProc `convert`, Leica `.lif`: Bio-Formats reads a colour stack with filled-up rows wrongly
+#### 359. LmProc `convert`, Leica `.lif`: Bio-Formats reads a stack with filled-up rows wrongly
 
-- LAS X fills the rows of a colour picture up to a multiple of 4 bytes. Bio-Formats 9.0.0 reads a single picture of this kind rightly, but not a stack over Z or time with a width that is no multiple of 4: every plane is wrong. When the stack is the last image in the file, Bio-Formats stops with `newPosition > limit`, and there is no image. When another image follows, it gives wrong pixels. `liffile` refuses such a stack, so up to 1.4.2 it had the status `ok` with the `WARNING` `not compared by the second decoder`.
-- Shown with made-up files. No public file with such a stack is known.
-- Corrected: the second decoder reads such a stack by the places of its rows, which its XML states. It finds the difference, and the image gets `FAILED_VERIFICATION`. The stack cannot be converted: export it from LAS X as TIFF.
-- Up to 1.4.2: look for `stride=` in the `WARNING` lines of `run.log`, and do not use a stack that is named there.
+- LAS X fills the rows of a colour picture up to a multiple of 4 bytes. Bio-Formats 9.0.0 reads a single plane of this kind rightly, but not a stack over Z or time or a grey image of several channels: every plane is wrong. When the stack is the last image in the file, Bio-Formats stops with `newPosition > limit`, and there is no image. When another image follows, it gives wrong pixels. `liffile` refuses many of these images, so up to 1.4.2 they had the status `ok` with the `WARNING` `not compared by the second decoder`.
+- Shown with made-up colour and grey files. No public file with such a stack is known.
+- Corrected: the second decoder reads such an image by the places of its rows, which its XML states. It finds the difference, and the image gets `FAILED_VERIFICATION`. Such a stack cannot be converted: export it from LAS X as TIFF. The new reader gives the same planes as `liffile` for 147 images of public files whose rows are not filled up.
+- Up to 1.4.2: look for `stride=` in the `WARNING` lines of `run.log`, and do not use an image that is named there.
 
 #### 360. LmProc: a `.czi` or `.lsm` that lost some bytes among its pixels could be taken as whole
 

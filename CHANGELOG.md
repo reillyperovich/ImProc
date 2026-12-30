@@ -135,7 +135,7 @@ to 64, and from 170.
 - **`lmproc.qc flim-flags`: the spread of the phasor could be that of earlier maps in the `.lif`** (known issue 119, UPGRADING entry 239).
 - **`lmproc.qc avg-build` and `avg-summary` refuse when a thumbnail or a measurement is of an earlier image** (known issue 121, UPGRADING entry 240). They wrote a document that mixed the two, with the status `ok`.
 - **LmProc `convert`: a divided `.czi` recording without one of its middle files is refused from its first file too** (known issue 358, UPGRADING entry 242).
-- **LmProc `convert`: colour stacks of a `.lif` with filled-up rows, which Bio-Formats reads wrongly, are found by the second decoder** (known issue 359, UPGRADING entry 243).
+- **LmProc `convert`: stacks of a `.lif` with filled-up rows, which Bio-Formats reads wrongly, are found by the second decoder** (known issue 359, UPGRADING entry 243).
 - **LmProc `convert`: a `.czi` or `.lsm` that lost some bytes among its pixels is refused; it could be taken as whole** (known issue 360, UPGRADING entry 244).
 
 ## 1.4.2 - unreleased

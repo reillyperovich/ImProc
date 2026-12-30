@@ -182,6 +182,33 @@ class SecondDecodeLif(unittest.TestCase):
                     rec = V.second_decode_lif(path, info, zct, [*right[:-1], right[0]])
                     self.assertEqual((rec["status"], rec["n_mismatched"]), ("MISMATCH", 1), rec)
 
+    @unittest.skipUnless(importlib.util.find_spec("liffile"), "liffile is not installed")
+    def test_grey_images_with_bytes_between_their_rows(self):
+        """Known issue 359: the same for grey images of one or more channels; and a right plane is not refused, because liffile moves its rows (355)."""
+        import lif_files
+        r = np.random.default_rng(10)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "grey.lif")
+            for bits, x, nc, nz in itertools.product((8, 12, 16), range(20, 24), (1, 2), (1, 3)):
+                wide = 1 if bits == 8 else 2
+                a, row = r.integers(0, 2 ** bits, (nz, nc, 9, x), f"<u{wide}"), -(-x * wide // 4) * 4
+                stored = np.full((nz, nc, 9, row), 77, np.uint8)
+                stored[..., :x * wide] = a.view(np.uint8).reshape(nz, nc, 9, x * wide)
+                xml = ('<Data><Image TextDescription=""><ImageDescription><Channels>' + "".join(
+                    f'<ChannelDescription DataType="0" ChannelTag="0" Resolution="{bits}" NameOfMeasuredQuantity="" Min="0" Max="255" Unit="" LUTName="Gray" '
+                    f'IsLUTInverted="0" BytesInc="{c * 9 * row}" BitInc="0"/>' for c in range(nc)) + "</Channels><Dimensions>" + "".join(
+                    f'<DimensionDescription DimID="{d}" NumberOfElements="{n}" Origin="0" Length="1e-5" Unit="m" BitInc="0" BytesInc="{b}"/>'
+                    for d, n, b in ((1, x, wide), (2, 9, row), (3, nz, 9 * row * nc)) if n > 1) + "</Dimensions></ImageDescription></Image></Data>")
+                lif_files.write_lif(path, [("grey", xml, stored.tobytes())])
+                info = dict(info_of(size_c=nc, pixel_type="uint8" if bits == 8 else "uint16", size_z=nz), name="grey", size_x=x, size_y=9)
+                zct = [(z, c, 0) for z in range(nz) for c in range(nc)]
+                right = [sha(a[z, c]) for z, c, _ in zct]
+                with self.subTest(bits=bits, width=x, channels=nc, planes=nz):
+                    rec = V.second_decode_lif(path, info, zct, right)
+                    self.assertEqual((rec["status"], rec["planes"]), ("identical", len(zct)), rec)
+                    self.assertEqual("the places of the rows in its XML" in rec["decoder"], row != x * wide)
+                    self.assertEqual(V.second_decode_lif(path, info, zct, [*right[:-1], "0"])["status"], "MISMATCH")
+
     def test_a_colour_picture_with_bytes_between_its_rows(self):
         """Known issue 297: LAS X fills the rows of a snapshot up to a multiple of 4 bytes, and liffile refuses its sizes ("stride=... % dim.bytes_inc=...")."""
         rgb = np.random.default_rng(6).integers(0, 255, size=(6, 7, 3), dtype=np.uint8)
