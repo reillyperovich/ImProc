@@ -30,7 +30,7 @@ import re
 
 import pandas as pd
 
-from improc.provenance import changed_since_listed, current_run, listed_beginning, written_whole
+from improc.provenance import MANIFEST_NAME, changed_since_listed, current_run, listed_beginning, long_path, manifest_entries, written_whole
 
 _not_used: set = set()                            # (run id, path) of tables that could not be moved: nothing of them is used
 
@@ -63,6 +63,18 @@ def tables_in_use(steps, work_dir: str) -> list:
         except OSError:
             held.append(n)
     return held
+
+
+def name_unreadable_manifests(folders, log=print) -> None:
+    """A WARNING for the last run manifest of each folder that is there and cannot be read. set_aside_changed and the check of the
+    conversion records then find nothing to compare with, and up to 1.4.1 no line said so (known issue 294)."""
+    for m in dict.fromkeys(os.path.join(os.path.abspath(f), MANIFEST_NAME) for f in folders if f):
+        if os.path.lexists(long_path(m)):
+            try:
+                manifest_entries(m)
+            except (OSError, ValueError) as err:   # json.JSONDecodeError and UnicodeDecodeError are ValueErrors
+                log(f"WARNING: {m} cannot be read ({type(err).__name__}: {err}). Whether tables, images and conversion records were changed since the last run is "
+                    "not known, and they are used as they are")
 
 
 def set_aside_changed(names, work_dir: str, log=print, then: str = "", readable: bool = True) -> list:

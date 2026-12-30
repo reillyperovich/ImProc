@@ -89,7 +89,7 @@ from .bf import ends_after_ctrl_c, not_the_tested_bioformats
 from .combine import ALL_SUFFIX
 from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, lp
 from .scalebar import holds_along_x_only
-from .tables import SessionsTableError, earlier_table, read_sessions, save_table, set_aside_changed, tables_in_use
+from .tables import SessionsTableError, earlier_table, name_unreadable_manifests, read_sessions, save_table, set_aside_changed, tables_in_use
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
 
@@ -718,6 +718,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
     catalogue_of_another_place (series selected; nothing was done) without catalog in a copied or moved archive, and
     catalogue_of_an_earlier_version (the same) without catalog when 1.4.0 or before wrote the catalogue."""
     failed = {}
+    name_unreadable_manifests([wd, cfg.get("output_root")], log)
 
     if {"catalog", "report"} & set(steps):        # before any file is read: what a person confirmed there has to be usable
         sessions_csv = os.path.join(cfg["config_dir"], "sessions.csv")

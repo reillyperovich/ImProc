@@ -984,6 +984,12 @@ given.
 - Corrected: a paragraph `NOT CHECKED` gives their number, and `source_check_note` the reason.
 - With 1.4.1: count the rows of `conversion_log.csv` with `not checked` or nothing in `source_check`.
 
+#### 294. LmProc: with a damaged `improc_manifest.json` a run did not say that it could not look for changed tables
+
+- Before a step uses a table or a conversion record of an earlier run, it compares it with the last run manifest. When the manifest itself could not be read, there was nothing to compare with, and the run went on without a message.
+- Corrected: a WARNING at the beginning of the run names the manifest.
+- With 1.4.1: `improc verify <output folder>` names a manifest that cannot be read.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

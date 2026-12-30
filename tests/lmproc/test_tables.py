@@ -250,6 +250,24 @@ class TestDamagedTables(tp.Case):
             with self.subTest(skipped):
                 self.assertEqual(an.missing_fields(dict(rec, skipped=skipped), self.tmp), right)
 
+    def test_a_manifest_that_cannot_be_read_is_named(self):
+        """Known issue 294: the changed table is used, as nothing shows the change, but not without a word."""
+        self.assertEqual(self.run_of("render"), [])
+        path = os.path.join(self.wd, pv.MANIFEST_NAME)
+        whole = read(path)
+        for bad in (whole[:-20], b"", b"[]", b"\xff" + whole):
+            with open(path, "wb") as fh:
+                fh.write(bad)
+            said = []
+            tables.name_unreadable_manifests([self.wd, self.wd, self.root, None], said.append)
+            self.assertEqual(len(said), 1, said)
+            self.assertTrue(said[0].startswith(f"WARNING: {path} cannot be read ("), said)
+            self.assertEqual(len([x for x in self.run_of("render", match=r"b\.vsi") if x.startswith(f"WARNING: {path} cannot be read (")]), 1)
+        with open(path, "wb") as fh:
+            fh.write(whole)
+        tables.name_unreadable_manifests([self.wd, self.root], said := [].append)
+        self.assertEqual(said.__self__, [])
+
     def test_a_table_that_no_manifest_lists_and_that_cannot_be_read(self):
         """An archive without manifests, or a table that a run of 1.3.1 left cut short in its first run."""
         for step in ("convert", "render"):
