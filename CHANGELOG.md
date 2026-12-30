@@ -39,6 +39,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc `catalog`: an empty or damaged picture beside a text file of the microscope is called so; before, the message said that the format `.tif` is not supported.
 - vEmProc `inventory` and `versions`: a file that several paths lead to is one copy (known issue 400; UPGRADING, entry 267).
 - SEmProc `catalog`: a file that two sources hold, or that a link leads to, is no duplicate (known issue 401; UPGRADING, entry 268).
+- vEmProc `versions`: two versions with one name and one size have two rows (known issue 402; UPGRADING, entry 269).
 - vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
 - vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).

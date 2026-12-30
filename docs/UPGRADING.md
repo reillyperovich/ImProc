@@ -53,6 +53,7 @@ The numbers of the entries never change.
 | 266 | vEmProc `session-read` | [Named labels without voxels have a row](#266-vemproc-session-read-named-labels-without-voxels-have-a-row) | | | more rows in `session_objects_<tag>.csv`, with 0 voxels |
 | 267 | vEmProc `inventory`, `versions` | [One file is one copy, however many paths lead to it](#267-vemproc-inventory-and-versions-one-file-is-one-copy-however-many-paths-lead-to-it) | | | lower numbers of copies where roots lie inside each other, or links exist |
 | 268 | SEmProc `catalog` | [A file that two sources hold, or that a link leads to, is no duplicate](#268-semproc-catalog-a-file-that-two-sources-hold-or-that-a-link-leads-to-is-no-duplicate) | | | fewer rows and duplicates where sources lie inside each other, or links exist |
+| 269 | vEmProc `versions` | [Two versions with one name and one size have two rows](#269-vemproc-versions-two-versions-with-one-name-and-one-size-have-two-rows) | | | more rows in `session_history.csv` in this rare case, with a warning |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -338,6 +339,14 @@ first source that holds it. A link keeps its row in `files.csv`, with the role `
 **What you see.** Fewer rows in `files.csv` and `duplicates.csv` in such cases, and a line on the screen. The converted pictures do not change.
 
 **What to do.** Do not delete files because an earlier `duplicates.csv` calls them duplicates before you have looked at both paths.
+
+### 269. vEmProc `versions`: two versions with one name and one size have two rows
+**What changed.** Files with the same name and the same number of bytes were counted as copies of one version. Two different saves can have the same size, and a copy that was stopped can have
+its full size with zeros at its end. The step compares the start, the object index, which holds the time of saving, and the end of such files now (64 KiB each).
+
+**What you see.** Nothing in most cases. Where such files differ, a row for each version and a WARNING. A file that cannot be read has a row of its own, too.
+
+**What to do.** The middle of the files is not read: compare a checksum of the whole files before you delete one.
 
 # From 1.4.2 to the version after it
 

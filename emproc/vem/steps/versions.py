@@ -5,10 +5,10 @@ emproc.vem.steps.versions -- list every saved version of a Dragonfly session fou
 
 Purpose
     A segmentation usually exists as many dated working copies spread over several folders.
-    This step lists the distinct versions (same file name AND byte size = one version), where
+    This step lists the distinct versions (same file name, byte size and, since 1.5, the same index and end of the file = one version), where
     their copies are, and the container magic and format number in each file header, so that
     later steps can choose which versions to decode. File contents beyond the first 12 bytes
-    are not read.
+    are not read, except where two files have the same name and size: then 64 KiB at the index and at the end of each.
 
 Inputs (configuration section `versions`)
     roots            list of folders to walk (read-only). A root that is not a readable directory
@@ -42,6 +42,7 @@ Runtime: scales with the number of files under the roots (metadata plus 12 bytes
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import datetime as dt
+import hashlib
 import os
 
 import pandas as pd
@@ -69,6 +70,23 @@ def read_header(path: str) -> tuple[str, str]:
         magic = describe_magic(h[:5].split(b"\0")[0])
     ver = h[8:12]
     return magic, ver.decode("ascii") if ver.isdigit() else "0x" + ver.hex()
+
+
+def index_and_end(path: str) -> str:
+    """SHA-256 of 64 KiB at the start of the file, at the start of its object index (which holds the time of saving) and at its end. Two sessions that
+    were saved at different times differ here even when they have the same number of bytes; so does a copy that was stopped (zeros at its end)."""
+    block, digest = 1 << 16, hashlib.sha256()
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(block)
+            size = fh.seek(0, os.SEEK_END)
+            older = head[:4] in (b"ORSZ", b"ORSD")           # their index is at the end of the file; that of CAIFZ follows the header
+            for at in (0, min(int.from_bytes(head[4:12], "little"), size) if older else 0, max(0, size - block)):
+                fh.seek(at)
+                digest.update(fh.read(block))
+    except OSError as e:
+        return f"unreadable: {type(e).__name__}"
+    return digest.hexdigest()
 
 
 def run(cfg) -> int:
@@ -110,7 +128,16 @@ def run(cfg) -> int:
                                      in_corrupt=bool(damaged) and damaged in dirpath))
     files = pd.DataFrame(rows, columns=["path", "key", "numbered", "link", "name", "bytes", "modified", "in_backup", "in_corrupt"])
     out_rows = []
+    # Same name and size: also the same index and end? Read only where two files could be copies of each other (since 1.5).
+    files["content"] = ""
     for (name, size), g in files.groupby(["name", "bytes"]):
+        if g.key.nunique() > 1:
+            of_file = {k: index_and_end(p) for k, p in g.drop_duplicates("key")[["key", "path"]].itertuples(index=False)}
+            files.loc[g.index, "content"] = g.key.map(of_file)
+            if len(set(of_file.values())) > 1:
+                print(f"WARNING: {len(of_file)} files are named {name!r} and have {size} bytes, but they are {len(set(of_file.values()))} different versions (their indexes "
+                      "or their ends differ): each has a row of its own")
+    for (name, size, _content), g in files.groupby(["name", "bytes", "content"]):
         # One path for each file: not a link where the file itself was found, too, and one outside the backup folders if there is one.
         # The header is read from a copy outside the backup folders if one exists.
         g = g.sort_values(["link", "in_backup", "path"]).drop_duplicates("key").sort_values(["in_backup", "path"])

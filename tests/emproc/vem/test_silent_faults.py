@@ -286,6 +286,24 @@ class WhatWasNotChecked(Case):
         self.assertEqual((int(total.loc["ALL ROOTS", "files"]), int(total.loc[str(self.data), "files"])), (3, 5 if (backup / "a.ORSSession").exists() else 4))
         self.assertIn("versions.backup_marker 'backups'", run("backups")[0])
 
+    def test_two_versions_of_one_name_and_size_have_two_rows(self):
+        """Known issue 402: they were counted as two copies of one version."""
+        for container in ("CAIFZ", "ORSD"):
+            with self.subTest(container):
+                base = self.data / container
+                contents = []
+                for folder, date in (("first", "2020-01-01"), ("second", "2020-01-02"), ("copy", "2020-01-02")):
+                    root = synth.Node("XVision_Objects", {"Version": "synthetic", "SaveDate": date}, children=[synth._roi("a", np.ones((2, 3, 4), np.uint8))])
+                    contents.append(synth.container_bytes(root, container))
+                    (base / folder).mkdir(parents=True)
+                    (base / folder / "a.ORSSession").write_bytes(contents[-1])
+                self.assertEqual(len(contents[0]), len(contents[1]))
+                code, text = self.steps("versions", versions={"roots": [str(base)], "name_contains": "a"})
+                self.assertEqual(code, 0, text)
+                found = pd.read_csv(self.work / "versions" / "session_history.csv")
+                self.assertEqual(sorted(found["copies"]), [1, 2])
+                self.assertIn("they are 2 different versions", text)
+
     def test_files_without_a_number_may_be_one_file(self):
         (self.data / "a.ORSSession").write_bytes(b"CAIFZ" + b"0" * 50)
         real = os.stat
