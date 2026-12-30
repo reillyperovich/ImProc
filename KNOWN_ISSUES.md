@@ -625,15 +625,15 @@ Also in all earlier releases, without a message.
 
 #### 443. LmProc `analyse`, FLIM: standard errors that are too small, or none, when the background is near 0
 
-- What happens: the standard errors come from numerical derivatives. For a fitted background near 0 the step of the derivative is lost in the rounding of the counts. For a made-up decay of 3 million photons without background, the error of a lifetime of 3 ns came out as 0.0023 to 0.0038 ns in place of 0.0040 ns; at 1 million photons it is up to 14 % off, and with far more photons it can be no number. Also in all earlier releases. The lifetimes are right.
+- What happens: the standard errors come from numerical derivatives. For a fitted background near 0 the step of the derivative is lost in the rounding of the counts. For a made-up decay of 3 million photons without background, the error of a lifetime of 3 ns came out as 0.0023 to 0.0038 ns in place of 0.0040 ns; for `b_per_bin` below 0.01 the stated error was 0.97 to 1.02 times the exact one with 100,000 photons, 0.78 to 1.16 times with 1 million and 0.40 to 0.92 times with 10 million; it can also be empty. Also in all earlier releases. No fitted lifetime changes by it, and in 29 decays that were tried the chosen model did not change either.
 - What the user sees: `_se` and `_se_sys` in `<base>__flim_fits.csv` that are too small or empty where `b_per_bin` is near 0, with the quality `ok`.
-- What to do: do not quote an error of a fit with `b_per_bin` below about 0.01 and more than a million photons.
+- What to do: do not use the error of a fit with `b_per_bin` below 0.01 and more than 300,000 photons (`n_photons`). The next version will calculate it rightly; analyse these images again with it.
 
 #### 444. LmProc `analyse`, FLIM: with `fit_window_ns`, the phasor of the summed decay is wrong
 
 - What happens: the phasor is taken from the window alone, but it belongs to a whole laser period. For a window of 1.2 to 8 ns, a decay of 2.0 ns gets 1.67 ns by its modulation, and one of 3.0 ns gets 2.01 ns. Only with a value for `flim.fit.fit_window_ns`; the default is `null`. Also in all earlier releases.
 - What the user sees: `tau_modulation_ns` that is too short, and another place in the phasor plot. No message.
-- What to do: do not use the phasor of images that were analysed with a window. Analyse them without one for it.
+- What to do: do not use `tau_phase_ns` and `tau_modulation_ns` of the summed decay when a window is set. Set `fit_window_ns` to `null` and analyse again, or take the fitted lifetime, which is right.
 
 #### 473. LmProc `catalog`: an image can be filed under the name of another session folder
 
@@ -1044,6 +1044,78 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
   `Get-FileHash <file>` (Windows PowerShell), `sha256sum <file>` (Linux) or `shasum -a 256 <file>` (macOS). If they differ,
   copy the file again and convert it with `--force` (entry 55). Where no original exists, look at the last planes of
   each stack. If the file was already incomplete when the microscope saved it, the missing planes cannot be recovered.
+
+#### 560. LmProc: the excitation of an `.oir` can be the edge of its detection band
+
+- What happens: Bio-Formats can give the first edge of the detection band as the excitation wavelength and the last one as the emission wavelength: 430 and 470 nm for a channel that was excited at 405 nm. LmProc writes them into the OME-TIFF and `<base>__spectral_windows.csv` and draws 430 nm as the excitation line. Seen in public files. Also in all earlier releases.
+- What the user sees: a wavelength in the figure and the table that the microscope has no laser for. No message.
+- What to do: take the lasers from the software of the microscope. Pixels, sizes and scale bars are right.
+
+#### 561. LmProc `convert`: lasers with the wavelength of another laser in the OME-XML of `.lsm` and `.oib`
+
+- What happens: in an `.lsm` a laser named `Diode 405-30` can have 633 nm, and `HeNe633` 405 nm. In an `.oib` or `.oif` a channel that was excited at 635 nm can refer to a laser of 488 nm. The error is that of Bio-Formats. Also in all earlier releases. The tables and figures of LmProc do not use these values.
+- What the user sees: wrong lasers in programs that read `<Laser>` in the OME-TIFF.
+- What to do: take the lasers from the software of the microscope.
+
+#### 562. LmProc `analyse`: places of a mosaic that no tile covers are counted as pixels
+
+- What happens: a `.czi` with tile regions that are not rectangular has places without a recording. They are filled (white in brightfield, 0 in fluorescence), and they enter the mean, the background, the percentiles and the number of saturated pixels. In a public brightfield slide with 9.6 % of such places the table says that 9.6 % are saturated; it is 0.002 % of the recorded pixels. In a made-up fluorescence mosaic with one of four tiles missing the background was 0 in place of 93 and the mean 89 in place of 119. Also in all earlier releases.
+- What the user sees: no message. The picture shows areas in one flat white or black colour outside the tiles.
+- What to do: do not use `<base>__intensity_stats.csv` of such an image. Measure regions that lie inside the tiles.
+
+#### 563. LmProc `analyse`, FLIM: a PTU export with several frames
+
+- What happens: the frames of a `.ptu` are taken for planes in Z, and the limit of 20 photons for each pixel is applied to each frame. In a made-up export of 819,200 photons in 10 frames, 608,930 were left, and one lifetime of 3.99 ns was found in place of two (0.98 and 3.99 ns). The one public export of LAS X that was found has one frame, so it is not known whether LAS X writes such files. Also in 1.4.1, read in the program only.
+- What the user sees: `decay_source` in `<base>__flim_fits.csv` with far fewer photons than its `unmasked total`.
+- What to do: compare the two numbers. Where they are far apart, fit the image in LAS X, or export the frames summed.
+
+#### 574. `lmproc.qc flim-flags`: with a detector switched off, a lifetime can stand at another detector
+
+- What happens: channel 1 of the FLIM tables is taken for the detector `HyD NDD 1`, channel 2 for `HyD NDD 2`. In a made-up study in which NDD 1 was off, NDD 2 got the decay of NDD 3: 3.0 ns in place of 1.0 ns. No real file of this kind was at hand. Also in all earlier releases.
+- What the user sees: no message; `channel_mapping_method` says that the detectors agree.
+- What to do: compare the columns `channel` and `detector` of `<base>__flim_fits.csv`. Where channel 1 is not `HyD NDD 1`, do not use the FLIM flags of the image.
+
+#### 575. `lmproc.qc flim-flags`: bin width and pulse rate are not compared with the file
+
+- What happens: the step uses `flim.tcspc_bin_ns` and `flim.rep_rate_mhz` of the configuration, by default 0.09697 ns and 80 MHz. For made-up decays with bins of twice this width it counted twice the photons, so images passed the limit of 10,000 photons without having them; with narrower bins or 40 MHz good images were refused. The lifetimes were right. Also in all earlier releases.
+- What the user sees: no message.
+- What to do: compare `tcspc_resolution_s` and `frequency_hz` in `<base>__flim_summary.json` with your configuration, and set the right values.
+
+#### 576. `lmproc.qc avg-build`: Z profile of a stack below its background
+
+- What happens: the background is taken from the projection. When all planes of a weak stack lie below it, the profile is divided by 1e-9, and the page shows values of about -4 billion for a profile whose highest value should be 1. Seen with a public `.vsi`. Also in all earlier releases.
+- What the user sees: an axis with `1e9` on the page of the Z profiles.
+- What to do: do not use this panel.
+
+#### 577. `lmproc.qc`: documents with the flags of before when `consolidate` was left out
+
+- What happens: after a new `intensity-flags`, the steps `avg-thumbnails`, `avg-build` and `avg-summary` run without `consolidate` and show the flags of before. Also in all earlier releases.
+- What the user sees: no message.
+- What to do: run `consolidate` and the `avg-` steps after each change of flags or visual scores.
+
+#### 578. `lmproc.qc flim-flags`: a second laser line beside 1045 nm is dropped
+
+- What happens: of two lines the first is kept, and the image is called single-line, also when both excite. Its mean lifetime then mixes two dyes. Shown with a made-up study. Also in all earlier releases.
+- What the user sees: one line in `excitation_config`, two in table 03.
+- What to do: do not use the lifetime flags of images with two lines beside 1045 nm.
+
+#### 579. LmProc `report`: sentences of the methods text that do not hold for every run
+
+- What happens: the text says that emission wavelengths were re-assigned for every `.vsi`, and that FLIM channels were preserved for every `.lif`. It calls the PNGs of time series projections over T, although half of them show the first time point. After a changed setting it describes other scale bars than those in the pictures. It does not name files that could not be read. Also in all earlier releases.
+- What the user sees: these sentences in `METHODS_batch_conversion.md`.
+- What to do: take out what was not done, and name the files of `catalog_files.csv` that have an error.
+
+#### 580. LmProc `catalog`: an excluded folder in another spelling is converted
+
+- What happens: with `sources` on a drive letter and `exclude_paths` with the name of the share, or the other way round, nothing is excluded. The same with a link. Also in all earlier releases.
+- What the user sees: no message; the folder is missing in `excluded_paths.csv`.
+- What to do: write both in the same way, and look for each excluded folder in `excluded_paths.csv`.
+
+#### 581. LmProc `catalog`: output names lose signs that name a condition
+
+- What happens: output names hold only the letters A to Z, digits and `. _ + -`, and do not begin or end with `-`. So `-Auxin/Image1` becomes `Auxin__Image1`, beside `+Auxin__Image1`; `10 µM` becomes `10_M`, and `Δatg5` becomes `atg5`. Also in all earlier releases.
+- What the user sees: no message. `source_relpath` in `worked_up_images.csv` has the true name.
+- What to do: compare the two names before you use such an image in a figure. In new folders write `minus` for a leading minus, and `uM` for µM.
 
 ## Closed in this release
 
