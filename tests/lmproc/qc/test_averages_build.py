@@ -527,6 +527,13 @@ class TestAveragedDocuments(unittest.TestCase):
         self.assertEqual((len(refs), own.point.tolist()), (0, ["band centre 520 nm", "band centre 530 nm"]))
         same = B.emission_points(table("ab", [("L488", 520, 1.0), ("L561", 520, 0.2)]))[0]                                     # one band, two laser lines
         self.assertEqual(same.groupby("point").normalised_mean.agg(["mean", "count"]).values.tolist(), [[1.0, 2.0], [0.2, 2.0]])
+        alike = table("ab", [("CH1", 520, 1.0), ("CH1", 520, 0.1)]).assign(channel=["0", "1"] * 2)                              # and one name: its number
+        refs, own = B.emission_points(table("c", [("CH1", 520, 0.3)]).assign(channel="0"), alike)
+        self.assertEqual(own.groupby("point").normalised_mean.agg(["mean", "count"]).T.to_dict("list"),
+                         {"band centre 520 nm, channel CH1 (number 0)": [1.0, 2], "band centre 520 nm, channel CH1 (number 1)": [0.1, 2]})
+        self.assertEqual(refs.point.tolist(), ["band centre 520 nm, channel CH1 (number 0)"])
+        one = table("a", [("G", 520, 1.0)])                                                     # an image that is in both tables has one channel
+        self.assertEqual([d.point.tolist() for d in B.emission_points(one, one)], [["band centre 520 nm"]] * 2)
 
     def test_a_document_of_an_earlier_version_without_a_date_is_named(self):
         qc = self.copy()

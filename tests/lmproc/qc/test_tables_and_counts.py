@@ -381,6 +381,27 @@ class TestChecksThatFailed(Base):
         os.remove(os.path.join(self.qc, "intensity", "inputs_of_flags.csv"))                                     # flags of an earlier version
         self.assertIn("so it is not known whether tables 03 and 04 were changed after intensity-flags", self.steps("consolidate"))
 
+    def test_a_table_saved_by_a_spreadsheet_is_the_same_table(self):
+        """KNOWN_ISSUES 477: FALSE for False and fewer digits are no change; a changed origin of a reference without lifetimes is one."""
+        from lmproc.qc import guards
+        d = tempfile.mkdtemp(prefix="lmproc_qc_cells_")
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        def write(false="False", exposure="0.0333333333333333", parents=("", "", "X1", "X2"), more=()):
+            rows = [dict(item_id=i, flim=f, flim_no_stored_decay=false, parent_item=p, unit_role="crop" if p else "independent observation",
+                         reference_class="autofluorescence", assessability="assessable") for i, f, p in zip(("X1", "X2", "R1", "R2"), "nnyy", parents)]
+            pd.DataFrame(rows + [dict(item_id=i, flim="n") for i in more]).to_csv(os.path.join(d, schema.T04), index=False)
+            pd.DataFrame([dict(item_id=i, channel=0, exposure_s=exposure, em_class="green") for i in ("X1", "X2", "R1", "R2")]).to_csv(os.path.join(d, schema.T03), index=False)
+        write()
+        for step in guards.DECIDE:
+            guards.write_inputs_of_flags(d, step, d)
+            write("FALSE", "0.033333333", more=["X9"] if step == "flim-flags" else ())           # a new image that no FLIM image comes from
+            self.assertEqual(guards.flags_of_other_tables(d, step, d), (None, None))
+            write(exposure="0.034")
+            self.assertEqual("exposure_s: '0.0333333' then, '0.034' now" in str(guards.flags_of_other_tables(d, step, d)[0]), step == "intensity-flags")
+            write(parents=("", "X1", "X1", "X2"))                                                # R1 and R2 are of one acquisition now
+            self.assertIn("X2 in table 04, parent_item: '' then, 'X1' now", guards.flags_of_other_tables(d, step, d)[0])
+            write()
+
     def test_missing_and_repeated_rows_are_found(self):
         self.steps("intensity-flags", "intensity-report")
         for name, change, what in (("per_image_channel_ratios.csv", lambda t: t[t.item_id != "IT-05"], "without a row: IT-05/"),
