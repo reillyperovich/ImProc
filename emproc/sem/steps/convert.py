@@ -93,7 +93,8 @@ def run(cfg) -> int:
             with _prov.written_whole(out) as tmp:       # it takes its name when it was read back and found right
                 w = ometiff.write(tmp, frame, name=rid, px_um=px_um, channel_name=m["detector"] or "SEM",
                                   pairs=pairs, databar=bar, compression=cfg.get("convert", "compression"),
-                                  description=f"SEM micrograph {rid}; vendor {m['vendor']}; source file SHA-256 {m['sha256']}",
+                                  description=f"SEM micrograph {rid}; vendor {m['vendor']}; source file SHA-256 {m['sha256']}"
+                                              + ("; the source is a JPEG, stored with loss" if m.get("source_format") == "JPEG" else ""),
                                   record=rec)
                 v = ometiff.verify(tmp, m["pixel_sha256"], px_um)
                 row.update(out_file=rel_to(out, cfg.work_dir), pixel_sha256_readback=v["pixel_sha256"],

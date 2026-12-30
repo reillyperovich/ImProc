@@ -65,3 +65,8 @@ def move_aside(path) -> str:
     again(lambda: os.replace(path, aside))
     _prov.note_moved(path, aside)
     return f"_superseded/{aside.name}"
+
+
+def printable(path) -> str:
+    """The path with the bytes of a name that is not UTF-8 written as \\udcNN, so that it can be printed and put into a table."""
+    return str(path).encode("utf-8", "backslashreplace").decode("utf-8")

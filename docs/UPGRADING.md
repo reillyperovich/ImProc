@@ -23,6 +23,7 @@ The numbers of the entries never change.
 | 191 | SEmProc `convert`, `render`, `analyse`, `report` | [Steps that are run alone say when their tables or source files do not fit](#191-semproc-steps-that-are-run-alone-say-when-their-tables-or-source-files-do-not-fit) | 0 → 1 after an unfinished `catalog`, or with a table that was cut short | | a `WARNING` for a source file that was replaced |
 | 192 | vEmProc | [A failed step is named in its folder, and later steps do not use its tables](#192-vemproc-a-failed-step-is-named-in-its-folder-and-later-steps-do-not-use-its-tables) | 0 → 1 for `mrc` without an MRC file | | `ERROR` rows in `export_manifest.csv`; `step_status` in the manifest |
 | 193 | SEmProc `convert`, `render`, `analyse` | [Files of an earlier run are moved aside, and no file is begun under its own name](#193-semproc-files-of-an-earlier-run-are-moved-aside-and-no-file-is-begun-under-its-own-name) | | what a run does not make again goes to `_superseded/` | |
+| 194 | SEmProc `catalog`, `convert` | [Hitachi pictures in JPEG, BMP and grey colour TIFF are read, and three kinds of files that stopped or were left out](#194-semproc-more-hitachi-pictures-are-read) | 1 → 0 for a folder with such pictures; a file name that is not UTF-8: the others are read, 1 | | more micrographs; new column `source_format` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -56,6 +57,19 @@ With `catalog.on_calibration_mismatch: field_width`, a field of view that gives 
 **What you see.** `... are of an earlier run and were not made again: they are now in convert/tif/_superseded/`, and one row in the `errors.csv` of the step with all names. A file that is open in another program stays and is an error, exit code 1. `python -m improc verify` takes the moved OME-TIFF as moved, not as missing, as long as the same bytes lie in `_superseded/`.
 
 **What to do.** Nothing. If you run several sets of sources one after the other into one `work_dir`, give each its own: the files of the former set are moved aside now.
+
+### 194. SEmProc: more Hitachi pictures are read
+
+**What changed.**
+
+- JPEG and BMP pictures with their text file are read, with Pillow, and so are TIFF, JPEG and BMP pictures that are stored in colour when red, green and blue are equal in every pixel (known issue 310). One coloured pixel refuses the picture. In 77 public pictures of this kind (68 JPEG, 9 BMP) every pixel was grey, and the pixel size agreed with the magnification.
+- The text files of the S-3600N name their picture with `FileName`; it is used where `ImageName` is missing.
+- `PixelSize=16,60` is read as 16.60 when the picture is of a model whose field width is known and the magnification gives the same size within 5 % (known issue 312). `pixel_size_source_key` says `PixelSize (decimal comma)`. The check with the tolerance of the settings follows as for every size, so a size that is more than 0.5 % off is used with the warning `NOT CHECKED`.
+- A file whose name is not UTF-8 text (Linux) is an error if it is a picture or a text file, else a warning, and the others are read (known issue 311).
+
+**What you see.** More rows in `micrographs.csv`, the new last column `source_format` (`TIFF`, `JPEG` or `BMP`), and a note in `reader_notes.csv` for each JPEG: it is stored with loss, so its grey values are close to those of the detector and not equal to them. The OME-TIFF holds exactly what the JPEG holds, and its description says that the source is a JPEG. Pictures that 1.4.1 read are converted and drawn as before.
+
+**What to do.** Run all steps again for folders with such pictures. Measure grey values (`analyse`) in the TIFF where there is one. Rename a file that is named as not UTF-8.
 
 # From 1.4.1 to the version after it
 

@@ -809,6 +809,9 @@ What a user of 1.4.1 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **307.** vEmProc, in all earlier releases: when the box of an object in a session was no whole number of voxels, the number of columns, rows or slices was rounded without a word. A `WARNING` names these objects now (UPGRADING, entry 192).
 - **308.** vEmProc `mrc`, in all earlier releases: an inventory without an MRC file gave "0 MRC files" and `ok`. The step now ends `NOT VERIFIED` (UPGRADING, entry 192).
 - **309.** vEmProc and SEmProc, in all earlier releases: nothing in the output folder said that a step had failed. The manifest now holds `step_status`, and a step that ended with an error or was stopped leaves a mark in `_unfinished/` (UPGRADING, entry 192).
+- **310.** SEmProc, in all earlier releases: a Hitachi micrograph that was saved as JPEG or BMP, or as a colour TIFF that holds only grey, was a `failed` item, and one whose text file names it with `FileName` (S-3600N) was left out. They are read now (UPGRADING, entry 194). A JPEG or BMP whose text file names another picture was left out without a word; `errors.csv` names it.
+- **311.** SEmProc on Linux, in all earlier releases: one file name that is not UTF-8 text, also of a file that is no picture, stopped `catalog` with `UnicodeEncodeError`. The file is named now and the others are read (UPGRADING, entry 194).
+- **312.** SEmProc, in all earlier releases: `PixelSize=16,60`, as a computer with a decimal comma writes it, gave no pixel size and no scale bar, with a warning. It is read where the magnification fits (UPGRADING, entry 194).
 
 ## Fixed for the version after 1.4.1
 

@@ -32,12 +32,12 @@ source-relative path with `/`).
 |---|---|
 | `zeiss_tiff` | TIFF whose first page carries tag 34118 (CZ_SEM), one page |
 | `zeiss_multiframe` | same, more than one page: listed and skipped with a warning |
-| `hitachi_sidecar` | `.txt` whose first non-empty line is `[SemImageFile]` and whose `ImageName` exists in the same folder |
-| `hitachi_image` | the image named by such a sidecar (TIFF in this release; BMP/JPEG are failed items) |
+| `hitachi_sidecar` | `.txt` whose first non-empty line is `[SemImageFile]` and whose `ImageName` (or `FileName`) exists in the same folder |
+| `hitachi_image` | the image named by such a sidecar (`ImageName`, or `FileName` in the files of the S-3600N): TIFF, and JPEG and BMP since 1.5 |
 | `hitachi_sidecar_orphan` | sidecar whose image is absent (warning) |
 | `text_unreadable` | `.txt` that cannot be opened, so it may be a sidecar that was not recognised (warning in `errors.csv`) |
 | `zeiss_tag_unreadable` | TIFF whose tag 34118 tifffile could not read and dropped (for example a value beyond the end of a truncated file); the tifffile message is in `note` (warning in `errors.csv`) |
-| `tiff_other`, `tiff_unreadable`, `other` | everything else (`tiff_unreadable`, and a `tiff_other` whose own sidecar names another image: warning in `errors.csv`) |
+| `tiff_other`, `tiff_unreadable`, `other` | everything else (`tiff_unreadable`, and a TIFF, JPEG or BMP whose own sidecar names another image: warning in `errors.csv`) |
 
 **Which sidecar belongs to an image (Hitachi).** The sidecar that names the image in `ImageName`. When several do,
 the one that also has the name of the image is used, and the others are errors (exit code 1); until 1.4.0 the
@@ -99,8 +99,8 @@ identical; image-processing keys (ImgEnhance, EdgeEnhance, NoiseRejection, …) 
 source_index, relpath, folder, n_vendor_keys, metadata_parser, metadata_encoding,
 pixel_size_source_key, calibration_check, calibration_rel_diff, pixel_size_header_nm,
 pixel_size_field_width_nm, calibration_decision, status, message, calibration_tolerance,
-pixel_size_scaling, calibration_basis`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
-`calibration_basis` since 1.4.1).
+pixel_size_scaling, calibration_basis, source_format`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
+`calibration_basis` since 1.4.1, `source_format` (TIFF, JPEG or BMP) since 1.5).
 
 | field | Zeiss key (unit as stored) | Hitachi key (documented unit) |
 |---|---|---|
@@ -445,6 +445,7 @@ read from `.git` when available, timestamp; since 1.2.0 also `calibration_tolera
 | deterministic | sorted rows, fixed formatting, no timestamps outside run_info.json, improc_manifest.json and, by default, the record embedded in OME-TIFFs and PNGs | yes (two runs with `--identical-bytes`, identical bytes) |
 
 Limits: no calibration-specimen check; multi-frame SmartSEM TIFFs are only listed; a Hitachi TIFF with more than one
-image is a failed item (since 1.4.1; a page marked as a smaller copy does not count); Hitachi BMP/JPEG images
-are failed items in this release; RGB or multi-sample frames are failed items; image-quality measures are
+image is a failed item (since 1.4.1; a page marked as a smaller copy does not count); the grey
+values of a JPEG are those that the file holds, close to but not equal to those of the detector (reader note), and damage inside a JPEG that
+is not cut short cannot be seen; a colour picture is a failed item unless red, green and blue are equal in every pixel (since 1.5); image-quality measures are
 validated on synthetic data only; data-bar thresholds are fixed and tested on synthetic frames only.

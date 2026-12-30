@@ -288,7 +288,7 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             conv = read_csv(Path(d) / "w" / "convert" / "conversion.csv")
             self.assertEqual([c["status"] for c in conv], ["ok"])
             errs = read_csv(Path(d) / "w" / "catalog" / "errors.csv")
-            self.assertTrue(any("not supported" in e["message"] for e in errs))
+            self.assertTrue(any("its header cannot be read: it is damaged" in e["message"] for e in errs))
 
     def test_a_difference_that_only_the_second_reader_finds_fails(self):
         """Known issue 188: up to 1.4.0 the files were read back only with tifffile, which writes them; the README promises two readers."""

@@ -112,7 +112,7 @@ EXTRA_FIELDS = [
     "metadata_encoding", "pixel_size_source_key", "calibration_check", "calibration_rel_diff",
     "pixel_size_header_nm", "pixel_size_field_width_nm", "calibration_decision",
     "status", "message", "calibration_tolerance", "pixel_size_scaling",
-    "calibration_basis",
+    "calibration_basis", "source_format",
 ]
 MICROGRAPH_COLUMNS = CORE_FIELDS + EXTRA_FIELDS
 
@@ -346,6 +346,19 @@ def second_field_width_um(vendor: str, values_by_key: dict[str, str], px: float 
                   + ("" if model in HITACHI_PHOTO_WIDTH_OF_MODEL else f", a rule not tested for the model {model or '(not named)'}"))
 
 
+def decimal_comma(values_by_key: dict[str, str]) -> str | None:
+    """PixelSize of a Hitachi sidecar such as "16,60" with a point, or None. The software writes the comma of the computer's language. It could
+    also part thousands, so it is read as a decimal sign only where the magnification of a model whose photograph width was measured gives the
+    same size within HITACHI_CONTRADICTION; read the other way, the size would be 10 to 1000 times another one."""
+    raw, raster = (values_by_key.get("PixelSize") or "").strip(), stored_raster("hitachi", values_by_key)
+    photo_mm = HITACHI_PHOTO_WIDTH_OF_MODEL.get((values_by_key.get("InstructName") or "").strip())
+    mag = (values_by_key.get("Magnification") or "").strip()
+    if not re.fullmatch(r"\d+,\d+", raw) or not raster or not photo_mm or not re.fullmatch(r"\d+(\.\d+)?", mag) or not float(mag):
+        return None
+    size, expected = raw.replace(",", "."), photo_mm * 1e6 / float(mag) / raster[0]
+    return size if abs(float(size) - expected) <= HITACHI_CONTRADICTION * expected else None
+
+
 def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
               tolerance: float = CALIBRATION_TOLERANCE) -> tuple[dict, list[tuple[str, str]]]:
     """Normalised metadata fields of one micrograph.
@@ -400,7 +413,12 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
                 out[f] = None
                 codes[f] = "not_applicable:cryo_stage_not_fitted"
     elif vendor == "hitachi":
+        with_point = decimal_comma(values_by_key)
+        if with_point:
+            values_by_key = {**values_by_key, "PixelSize": with_point}
         _apply_map(HITACHI_MAP, values_by_key, vendor, out, codes)
+        if with_point:
+            out["pixel_size_source_key"] = "PixelSize (decimal comma)"
         out["serial_raw"] = values_by_key.get("SerialNumber", "").strip() or None
         _special("date", "Date", values_by_key, _hitachi_date, out, codes)
         _special("time", "Time", values_by_key, _time, out, codes)

@@ -30,10 +30,7 @@ import os
 
 import pandas as pd
 
-
-def printable(path) -> str:
-    """The path with the bytes of a name that is not UTF-8 written as \\udcNN, so that it can be printed and put into a table."""
-    return str(path).encode("utf-8", "backslashreplace").decode("utf-8")
+from emproc.outputs import printable  # noqa: F401  (also imported from here by versions)
 
 
 def left_out_link(path, roots) -> bool:

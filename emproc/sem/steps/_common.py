@@ -21,6 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
+from emproc.sem import pictures
 from emproc.sem.fields import names_text, old_catalogue_text
 from emproc.sem.steps import StepInputError
 from emproc.sem.tables import file_sha256, read_csv, write_csv
@@ -68,12 +69,9 @@ def same_size(a_nm: float | None, b_nm: float | None) -> bool:
     return math.isclose(a_nm, b_nm, rel_tol=1e-8)
 
 
-def read_frame(path: str | os.PathLike) -> np.ndarray:
-    """Pixels of the first page of a TIFF, opened read-only."""
-    import tifffile
-
-    with tifffile.TiffFile(path) as tif:
-        return tif.pages.first.asarray()
+def read_frame(path: str | os.PathLike, notes: list | None = None) -> np.ndarray:
+    """Grey values of a TIFF (first page), JPEG or BMP, opened read-only (emproc.sem.pictures)."""
+    return pictures.read(path, notes)
 
 
 def read_converted(cfg, row: dict) -> np.ndarray:
