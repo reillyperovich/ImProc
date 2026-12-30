@@ -68,7 +68,7 @@ converted again.
 | 246 | LmProc `convert`, `verify` | [The planes of a cellSens `.vsi` are decoded a second time](#246-the-planes-of-a-cellsens-vsi-are-decoded-a-second-time) | 1 for a `.vsi` whose planes differ |  | `second_decoder` of a `.vsi`: `identical` in place of `not compared` |
 | 248 | LmProc `analyse` | [A setting that does nothing is named: `z_mode: per_z`](#248-a-setting-that-does-nothing-is-named-z_mode-per_z) | unchanged |  | one more line in `run.log` |
 | 249 | LmProc `convert`, `verify` | [A compressed tile with a lost part is named](#249-a-compressed-tile-with-a-lost-part-is-named) | unchanged |  | `not compared` in place of `identical` for such an image, with the reason |
-| 250 | LmProc `catalog` | [Files that are found twice are no duplicates of themselves](#250-files-that-are-found-twice-are-no-duplicates-of-themselves) | unchanged |  | fewer rows in `duplicates.csv` and `catalog_files.csv`; `same-file-through-a-link` in `duplicate_relation` |
+| 300 | LmProc `catalog` | [Files that are found twice are no duplicates of themselves](#300-files-that-are-found-twice-are-no-duplicates-of-themselves) | unchanged |  | fewer rows in `duplicates.csv` and `catalog_files.csv`; `same-file-through-a-link` in `duplicate_relation` |
 
 ### 58. Python 3.12
 
@@ -521,7 +521,7 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 
 **What to do.** Compare the file with the one that the microscope saved, and copy it again. Do not measure in these planes.
 
-### 250. Files that are found twice are no duplicates of themselves
+### 300. Files that are found twice are no duplicates of themselves
 
 **What changed.** A file in a source that lies in another source is listed once, and a link to a file is not called a copy (known issue 366).
 

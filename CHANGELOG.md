@@ -141,7 +141,7 @@ to 64, and from 170.
 - **LmProc `render`: names the images whose merged pictures show other channels or colours than before** (known issue 361, UPGRADING entry 245).
 - **LmProc `analyse` says that `analysis.flim.fit.z_mode: per_z` does nothing** (known issue 364, UPGRADING entry 248). `docs/lmproc/WORKFLOW.md` also says that the label with the display range shortens names of more than 48 characters.
 - **LmProc `convert`, `verify`: a compressed tile of a `.czi` or `.vsi` with a lost part is named as damaged** (known issue 365, UPGRADING entry 249).
-- **LmProc `catalog` does not list a file as a duplicate of itself, and does not call a link a copy** (known issue 366, UPGRADING entry 250). Tests: `tests/lmproc/test_left_out.py`.
+- **LmProc `catalog` does not list a file as a duplicate of itself, and does not call a link a copy** (known issue 366, UPGRADING entry 300). Tests: `tests/lmproc/test_left_out.py`.
 
 ## 1.4.2 - unreleased
 
