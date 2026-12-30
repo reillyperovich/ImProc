@@ -338,6 +338,8 @@ def check_nd2(f, size: int) -> tuple:
     head = _read(f, 0, 4, size, "the file header")
     if head in (b"II*\0", b"MM\0*"):
         return check_lsm(f, size, "<" if head == b"II*\0" else ">")
+    if head in (b"II+\0", b"MM\0+"):
+        raise Unknown("a BigTIFF file under the name of an .nd2; its directories are followed by the second decoder only")
     if head != b"\xda\xce\xbe\x0a":
         raise Unknown("an older .nd2 (JPEG 2000) or another kind of file")
     end = _read(f, size - 40, 40, size, "the chunk map signature")

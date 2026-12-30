@@ -2375,6 +2375,34 @@ def is_tiff(path: str) -> bool:
         return False
 
 
+def tiff_directories(path: str) -> int:
+    """The number of directories of a TIFF file (classic or BigTIFF), counted from one to the next. NotCompared when the file names one that is not in it as a whole:
+    tifffile and Bio-Formats both end their list there without an error, so that a file that was cut looks like a shorter one."""
+    size, seen = os.path.getsize(path), set()
+    with open(path, "rb") as fh:
+        head = fh.read(16)
+        order, big = "<" if head[:2] == b"II" else ">", 43 in head[2:4]
+        place, count, entry = ("Q", "Q", 20) if big else ("I", "H", 12)
+        wide, short = struct.calcsize(order + place), struct.calcsize(order + count)
+        start = 8 if big else 4
+        at = struct.unpack(order + place, head[start:start + wide])[0] if len(head) >= start + wide else size
+        while at:
+            if at in seen:
+                raise NotCompared("the TIFF directories of the file form a loop", ["get the original file again"])
+            seen.add(at)
+            fh.seek(at)
+            raw = fh.read(short)
+            entries = struct.unpack(order + count, raw)[0] if len(raw) == short else 0
+            after = at + short + entries * entry
+            fh.seek(min(after, size))
+            raw = fh.read(wide)
+            if not entries or len(raw) < wide:
+                raise NotCompared(f"the file is cut or damaged: TIFF directory {len(seen) - 1} should stand at byte {at:,}, and the file has {size:,} bytes. The planes from "
+                                  "there on are missing, and no reader says so", ["copy the file again from the microscope or the archive"])
+            at = struct.unpack(order + place, raw)[0]
+    return len(seen)
+
+
 class TiffReader(SecondReader):
     library, needs = "tifffile", "pip install tifffile"
 
@@ -2382,9 +2410,11 @@ class TiffReader(SecondReader):
         import tifffile
         self.size = os.path.getsize(self.path)
         self.tf = tifffile.TiffFile(self.path)
-        pages, info = self.tf.pages, self.info
+        pages, info, whole = self.tf.pages, self.info, tiff_directories(self.path)
         first, n, samples = pages[0], len(pages), int(info.get("rgb_channel_count") or 1)
         self.facts.update(file_is="a TIFF file under the name of another format")
+        if whole != n:
+            raise NotCompared(f"the file has {whole} TIFF directories, and tifffile gives {n}")
         if int(info["series"]) or (n_series or 1) != 1 or n != len(self.zct):
             raise NotCompared(f"the file is a TIFF file with {n} directories, and Bio-Formats gives {n_series or 1} image(s), this one with {len(self.zct)} plane(s)")
         for k in range(n):

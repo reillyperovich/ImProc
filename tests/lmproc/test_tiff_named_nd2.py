@@ -85,6 +85,28 @@ class TiffNamedNd2(unittest.TestCase):
         self.assertEqual((rec["status"], rec["planes_unreadable"]), ("not compared", 1), rec)
         self.assertIn("Z 2 C 0 T 0", rec["warning"])
 
+    def test_a_file_that_ends_between_two_directories(self):
+        """Both readers end their list of planes at the last whole directory, so that fewer planes looked like a whole file."""
+        from lmproc.second_decode import NotCompared, tiff_directories
+        for big in (False, True):
+            for order in "<>":
+                self.write(imagej=False, metadata=None, bigtiff=big, byteorder=order)
+                self.assertEqual((tiff_directories(self.path), self.check()["status"]), (12, "identical"))
+                with tifffile.TiffFile(self.path) as t:
+                    places = [p.offset for p in t.pages]
+                    ends = [max(p.dataoffsets[0] + p.databytecounts[0], p.offset) for p in t.pages]
+                with open(self.path, "rb") as fh:
+                    whole = fh.read()
+                for k in (3, 7, 11):
+                    for cut in (places[k], places[k] + 5, max(ends[:k])):
+                        with open(self.path, "wb") as fh:
+                            fh.write(whole[:cut])
+                        with self.assertRaises(NotCompared, msg=(big, order, k, cut)):
+                            tiff_directories(self.path)
+                        rec = self.check(self.right[:k], dict(size_t=1, size_c=1, size_z=k), [(z, 0, 0) for z in range(k)])
+                        self.assertEqual(rec["status"], "not compared", rec)
+                        self.assertIn("cut or damaged", rec["reason"])
+
     def test_bio_formats_opens_such_a_file_and_gives_the_same_planes(self):
         """The pairing by the number of the directory holds for Bio-Formats itself."""
         from lmproc.bf import Source
