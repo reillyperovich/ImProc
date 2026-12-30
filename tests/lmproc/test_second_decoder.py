@@ -429,9 +429,9 @@ class SecondDecodeLif(unittest.TestCase):
         self.assertEqual(src.asked, 5)                           # the names are read once per source
 
     def test_other_formats_and_a_switched_off_decode_are_recorded_as_not_compared(self):
-        rec = V.second_decoder_check("a.vsi", ".vsi", self.info, self.zct, self.bf)
+        rec = V.second_decoder_check("a.scn", ".scn", self.info, self.zct, self.bf)
         self.assertEqual((rec["status"], rec["passed"], rec["decoder"]), ("not compared", None, None))
-        self.assertIn(".vsi", rec["reason"])
+        self.assertIn(".scn", rec["reason"])
         rec = V.second_decoder_check("a.lif", ".lif", self.info, self.zct, self.bf, enabled=False)
         self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
         self.assertIn("second_decoder.enabled: false", rec["reason"])
@@ -738,7 +738,7 @@ class SecondDecodeNd2(unittest.TestCase):
         self.assertEqual(V.SECOND_DECODERS[".nd2"], "nd2")
         rec = V.second_decoder_check("x.nd2", ".nd2", self.info, self.zct, self.bf, enabled=False)
         self.assertEqual((rec["status"], rec["passed"], rec["decoder"]), ("not compared", None, "nd2"))
-        rec = V.second_decoder_check("a.vsi", ".vsi", self.info, self.zct, self.bf)
+        rec = V.second_decoder_check("a.scn", ".scn", self.info, self.zct, self.bf)
         self.assertIn(".nd2: nd2", rec["reason"])
 
 

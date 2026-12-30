@@ -483,8 +483,8 @@ Also in 1.3.1 and earlier.
 
 Also in 1.4.0 and earlier.
 
-- What happens: for every format but `.vsi`, a second program decodes each plane, independent of Bio-Formats (up to 1.4.2 only for `.lif`, `.nd2` and `.ims`). It cannot do so for every image: a FLIM histogram, images of the same name that cannot be told apart, a file that the
-  second program cannot open, or a package that is not installed. Such an image is converted all the same, with the status `ok` and exit code 0. Its pixels rest on Bio-Formats alone, as those of every `.vsi` do.
+- What happens: a second program decodes each plane, independent of Bio-Formats (up to 1.4.2 only for `.lif`, `.nd2` and `.ims`). It cannot do so for every image: a FLIM histogram, images of the same name that cannot be told apart, a file that the
+  second program cannot open, or a package that is not installed. Such an image is converted all the same, with the status `ok` and exit code 0. Its pixels rest on Bio-Formats alone.
   A damaged `.nd2` of another kind than the one that 1.4.1 refuses can still keep Bio-Formats busy, also for ever. LmProc does not end this by itself.
   A single number in the configuration is checked for its type, but not for its size: `tiff.zlib_level: 99` is not refused before the run starts.
   A linked folder inside a source folder is named, but not searched. When it leads to a folder that is under `sources` or excluded anyway, it stands only in `excluded_paths.csv`, and the exit code stays 0.
@@ -1102,6 +1102,16 @@ given.
 - When a rule or the configuration gave a channel another role or colour than in the earlier run, `render` drew `merge`, `merge_noTL` and the pairs with it, under the same file names. The earlier pictures went to `png/_superseded/`, and no line said that the new ones show other channels. This happens with every archive of 1.4.1 that holds channels such as `AF488` (known issue 286).
 - Corrected: one `WARNING render` names the images, with the channels before and now.
 - Up to 1.4.2: compare the text `Channels` in the PNG with that of the one in `png/_superseded/`.
+
+#### 362. LmProc `convert`, `verify`: the pixels of a cellSens `.vsi` rested on Bio-Formats alone
+
+Also in 1.4.0 and earlier.
+
+- For a `.vsi` there was no second decoder. Its images had `not compared` in the column `second_decoder` and the status `ok`, and the list of images decoded by Bio-Formats alone did not name them. A fault of Bio-Formats in such a file could not be noticed.
+- Corrected: ImProc reads the tiles of the `.ets` files itself, and every plane must be the same.
+- Up to 1.4.2: compare a few planes with cellSens. What was compared when this was written is in `docs/lmproc/WORKFLOW.md`, section 3.2; no fault of Bio-Formats was found in those files.
+- JPEG 2000 with loss: the two decoders round differently, by one grey value in 0.5 % of the pixels of a public slide. The standard allows it. Such an image is `not compared`, with this reason, when no pixel differs by more than 2, and fails otherwise.
+- Not found: a mistake that both readers make, because there is no public description of the format, and a fault of the JPEG library, which both can share.
 
 ## Closed in this release
 

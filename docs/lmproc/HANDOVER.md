@@ -195,6 +195,6 @@ done outside this repository; only its generic conclusion is recorded here.
 | FLIM: an option for a measured instrument response | the maintainer's yes |
 | FLIM: comparison with an independent open implementation (candidates FLIMLib, fit2x, FLIMKit) on public reference-dye data | the maintainer's yes; a test-only dependency and a download; licences not established |
 | FLIM: use of the PicoQuant export among the fetched public files | the maintainer's yes |
-| A second decoder in `convert` for formats other than `.lif`, `.nd2`, `.ims`, `.czi`, `.lsm`, `.oib`, `.oif` and `.oir` (the last five after 1.4.2; every other format is recorded as "not compared") | per format a library that shares no code with Bio-Formats (what liffile and nd2 share: WORKFLOW.md, section 3.2); no open decoder other than Bio-Formats is known for cellSens `.vsi`/`.ets`. Each is a new dependency and needs the maintainer's yes; tests on synthetic data |
+| A second decoder in `convert` for formats other than `.lif`, `.nd2`, `.ims`, `.czi`, `.lsm`, `.oib`, `.oif`, `.oir` and `.vsi` (the last six after 1.4.2; every other format is recorded as "not compared") | per format a library that shares no code with Bio-Formats (what liffile and nd2 share: WORKFLOW.md, section 3.2). Each is a new dependency and needs the maintainer's yes; tests on synthetic data |
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060

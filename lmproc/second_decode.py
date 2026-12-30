@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
-"""Second decode of Zeiss .czi and .lsm and of Olympus .oib, .oif and .oir (added after 1.4.2).
+"""Second decode of Zeiss .czi and .lsm and of Olympus .oib, .oif, .oir and .vsi (added after 1.4.2).
 
 PURPOSE
     `lmproc.convert` decodes every plane of a source with Bio-Formats and compares what it wrote with that reading. A
     plane that Bio-Formats itself reads wrongly passes that comparison. For Leica .lif, Nikon .nd2 and Imaris .ims a
     second reader decodes the source again (lmproc/verify.py); this module does it for the formats of Zeiss and Olympus:
         .czi   czifile        .lsm   tifffile        .oib, .oif   oiffile        .oir   read here
+        .vsi   read here, the tiles decoded by imagecodecs
     Each plane must give the SHA-256 that Bio-Formats gave. A difference fails the conversion. What cannot be compared is
     "not compared", with the reason, and is never counted as passed.
 
@@ -18,8 +19,8 @@ FUNCTIONS (inputs, outputs)
     how_to_install(library) -> str
         The command for a package that is missing or too old, "" when it can be used (for the end of `convert`).
     source_facts(src, ext) -> dict
-        What the pairing needs beside that from the open source (.oir, .czi), as keywords for second_decode.
-    SecondReader and its subclasses OirReader, OifReader, LsmReader, CziReader; READERS: extension -> class
+        What the pairing needs beside that from the open source (.oir, .czi, .vsi), as keywords for second_decode.
+    SecondReader and its subclasses OirReader, OifReader, LsmReader, CziReader, VsiReader; READERS: extension -> class
         One series as the second reader gives it: which place of the file belongs to each plane, its pixels in bands of
         rows (bounded memory), what the file does not hold, and what is known of the cause of a difference.
     Reads the source file only; writes nothing. Needs NumPy, and the reader of the format when it is installed.
@@ -27,7 +28,7 @@ FUNCTIONS (inputs, outputs)
 HOW THE PLANES ARE PAIRED
     By their place in the file, never by their content: a comparison that looks for a plane with the same digest would
     not see planes in the wrong order. The place follows from what the file states (names of the blocks of an .oir,
-    file names and settings in an .oib, order of the directories of an .lsm, coordinates of the blocks of a .czi). When
+    file names and settings in an .oib, order of the directories of an .lsm, coordinates of the blocks of a .czi and of the tiles of an .ets). When
     that does not give exactly the sizes of Bio-Formats, the series is "not compared".
     The planes are put together here from the blocks that the library decodes, not by its own function for a whole image:
     those fill what is missing with zeros without a word, or paint overlapping tiles in another order.
@@ -48,6 +49,11 @@ x86-64; Windows and macOS: TODO)
     .lsm   A TIFF file. Bio-Formats: its own TIFF code; here: tifffile. Nothing is shared with Bio-Formats, but tifffile
            also writes the OME-TIFF and reads it back; a fault in its reading of TIFF directories could touch both checks,
            and the read-back with Bio-Formats covers the output without it. All public .lsm files seen are uncompressed.
+    .vsi   The table of the tiles in the .ets file and the names of the axes in the .vsi are read by the code below and by lmproc/vsi_pixel_size.py, which
+           have nothing in common with Bio-Formats. There is no public description: what is said of .oir holds here too. Which .ets file belongs to which series
+           is taken from the order in which Bio-Formats lists its files. Not compressed: no codec. JPEG: as for a .czi. JPEG 2000: JJ2000 in Java, OpenJPEG in C;
+           with loss the two differ by one grey value here and there, and the image is "not compared" with this reason, and fails from a difference of 3 on.
+           PNG and lossless JPEG: Java, C. Pictures inside the .vsi: its TIFF pages, read by tifffile, paired by their size.
     .czi   Not compressed, LZW, Zstandard: no shared code (Zstandard: aircompressor in Java, zstd in C).
            JPEG: imagecodecs uses libjpeg-turbo, Bio-Formats the library of the Java that runs it. The Java of conda-forge
            is linked to libjpeg-turbo, so in the environment of this repository BOTH use it.
@@ -191,6 +197,11 @@ class SecondReader:
     def displaced(self, i: int, bf_sha256: str) -> str:
         """When plane i has the pixels that Bio-Formats gives, and only its place beside the other planes is another one, by a few pixels:
         by how many, in words; "" for every other difference."""
+        return ""
+
+    def rounded(self, i: int) -> str:
+        """When plane i can differ only because two decoders round the numbers of a compression with loss differently, and does so: that, in words, and the
+        plane is "not compared"; "" for every other difference."""
         return ""
 
     def close(self):
@@ -362,9 +373,12 @@ def _compare(reader, rec: dict, bf_hashes: list, max_listed: int) -> dict:
                 if lacks:
                     gaps[i] = lacks
                 if got != bf_hashes[i]:
-                    by = reader.displaced(i, bf_hashes[i])
+                    by, near = reader.displaced(i, bf_hashes[i]), reader.rounded(i)
                     if by:
                         beside[i] = by
+                    elif near:
+                        undecided[i] = near
+                        continue
                     else:
                         bad[i] = (got, cause(i, got))
                 n += 1
@@ -2094,8 +2108,208 @@ class CziReader(SecondReader):
             f.close()
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Olympus / Evident cellSens .vsi (tiles read here, decoded by imagecodecs)
+# ---------------------------------------------------------------------------------------------------------------
+# The pixels lie in _<name>_/stack<number>/frame_t.ets. There is no public description of the format: this code rests on files that were
+# examined, as Bio-Formats does; none of its code is used. Little endian:
+#   head     64 bytes: "SIS" and a zero, at 12 the number of numbers of a place (int32), at 16 the position of the second head (int64), at 32 that of the table
+#            of the tiles (int64), at 40 how many there are (int32)
+#   second   "ETS" and a zero, version, data type, samples, colour space, compression, quality, width, height and depth of a tile (int32 each);
+#            at 108 the background, one value per sample in the data type; at 148 the order of the samples (1: blue first), at 152 whether
+#            there are smaller copies; from version 6 on at 184 the number of the sizes, then the sizes, width and height first
+#   table    per tile: int32, the place (column, row, one number per further axis, the level of the copy: 0 is the image), position (int64), length
+#            (int32), int32
+# Which further axis is Z, time or channel says the .vsi (lmproc.vsi_pixel_size): field 2023 of the axis, 1, 2 and 4.
+VSI_DTYPES = {1: "int8", 2: "uint8", 3: "int16", 4: "uint16", 5: "int32", 6: "uint32", 9: "float32", 10: "float64"}
+VSI_COMPRESSION = {0: "none", 2: "JPEG", 3: "JPEG 2000", 5: "lossless JPEG", 8: "PNG"}
+VSI_DECODERS = {2: "jpeg8_decode", 3: "jpeg2k_decode", 5: "ljpeg_decode", 8: "png_decode"}         # of imagecodecs
+VSI_SHARED = {2: CZI_SHARED[1]}
+VSI_AXES = {1: "Z", 2: "T", 4: "C"}
+VSI_ROUNDING = 2            # grey values that two decoders of JPEG 2000 with loss may differ by: 1 is the most in 11 public planes of 16 bits (known issue 362)
+
+
+def loses_by_rounding(data: bytes) -> bool:
+    """Whether a JPEG 2000 codestream uses the wavelet of real numbers (9-7, marker COD, transformation 0), for which the standard does not fix the last digit of a
+    pixel. The other one (5-3) uses whole numbers, and every decoder must give the same."""
+    k = data.find(b"\xff\x52")
+    return 0 <= k < len(data) - 13 and data[k + 13] == 0
+
+
+def ets_layout(path: str) -> dict:
+    """The head and the tiles of the image (not of its smaller copies) of an .ets file: {"samples", "dtype", "compression", "tile": (width, height),
+    "background": bytes, "blue_first", "size": (width, height) or None, "axes": how many further axes a place has, "tiles": {(further axes): {(column,
+    row): (position, length)}}, "twice": the places that stand twice}. NotCompared: a head that is not known."""
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        head = f.read(64).ljust(64, b"\0")
+        ndim, at = struct.unpack("<iq", head[12:24])
+        table, count = struct.unpack("<qi", head[32:44])
+        if head[:4] != b"SIS\0" or not 2 <= ndim < 32 or not 0 <= at < size or not 0 <= table < size or not 0 <= count <= size // 28:
+            raise NotCompared("the head of the .ets file is not known")
+        f.seek(at)
+        second = f.read(196).ljust(196, b"\0")
+        version, kind, samples, _, compression, _, width, height, depth = struct.unpack("<H2x8i", second[4:40])
+        if second[:4] != b"ETS\0" or ndim < 2 + bool(struct.unpack("<i", second[152:156])[0]) or kind not in VSI_DTYPES or not 1 <= samples <= 4 or not (0 < width <= 65536 and 0 < height <= 65536) or depth > 1:
+            raise NotCompared(f"the second head of the .ets file is not known (data type {kind}, {samples} samples, tiles of {width} x {height} x {depth})")
+        dtype = np.dtype("<" + np.dtype(VSI_DTYPES[kind]).str[1:])
+        order, pyramid = struct.unpack("<2i", second[148:156])
+        dims, across, down = struct.unpack("<3i", second[184:196])
+        f.seek(table)
+        row = np.dtype([("a", "<i4"), ("place", "<i4", (ndim,)), ("at", "<i8"), ("n", "<i4"), ("b", "<i4")])
+        rows = np.frombuffer(f.read(row.itemsize * count), row, count=count)
+    tiles, twice = {}, set()
+    for place, at, n in zip(rows["place"].tolist(), rows["at"].tolist(), rows["n"].tolist()):
+        if pyramid and place[-1] != 0:
+            continue
+        further = tuple(place[2:-1] if pyramid else place[2:])
+        its = tiles.setdefault(further, {})
+        if tuple(place[:2]) in its:
+            twice.add(further)
+        its[tuple(place[:2])] = (at, n)
+    return dict(samples=samples, dtype=dtype, compression=compression, tile=(width, height), background=second[108:148], blue_first=order == 1,
+                size=(across, down) if version >= 6 and 2 <= dims < 32 and across > 0 and down > 0 else None, axes=ndim - 2 - bool(pyramid), tiles=tiles, twice=twice)
+
+
+class VsiReader(SecondReader):
+    """An image whose pixels lie in an .ets file, tile by tile; or a picture inside the .vsi, which is a TIFF file, page by page (tifffile)."""
+    library, loggers, must_have = "imagecodecs", ("tifffile",), "jpeg8_decode"
+    needs = "pip install imagecodecs"
+
+    def open(self, pixel_files=(), plane_rows=None):
+        """plane_rows(series, z, c, t, first row, rows): pixels as Bio-Formats decodes them, for rounded()."""
+        self.page = self.fh = self.tif = None
+        self.plane_rows, self.real_numbers = plane_rows, False
+        s, files = int(self.info["series"]), list(pixel_files)
+        if s < len(files):
+            self._image(files[s])
+        else:
+            self._picture()
+
+    def _image(self, ets):
+        from .vsi_pixel_size import further_axes, stack_number
+        info, its = self.info, ets_layout(ets)
+        self.its, self.size, self.dtype = its, os.path.getsize(ets), its["dtype"].newbyteorder("=")
+        name = VSI_COMPRESSION.get(its["compression"])
+        self.facts.update(pixel_file=os.path.join(os.path.basename(os.path.dirname(ets)), os.path.basename(ets)), compression=[name or str(its["compression"])])
+        if name is None:
+            raise NotCompared(f"the compression {its['compression']} of the .ets file is not known")
+        if its["compression"] in VSI_SHARED:
+            self.facts["codec_shared_with_bioformats"] = [VSI_SHARED[its["compression"]]]
+        self.width, self.height, samples = int(info["size_x"]), int(info["size_y"]), int(info.get("rgb_channel_count") or 1)
+        if samples != its["samples"]:
+            raise NotCompared(f"the file holds {its['samples']} sample(s) per pixel, and Bio-Formats gives {samples}")
+        if its["size"] and its["size"] != (self.width, self.height):
+            raise Disagrees(f"it has {self.width} x {self.height} pixels, and the .ets file states {its['size'][0]} x {its['size'][1]}")
+        tx, ty = its["tile"]
+        self.columns, self.lines = -(-self.width // tx), -(-self.height // ty)
+        names = {k: VSI_AXES.get(v, str(v)) for k, v in further_axes(self.path, stack_number(ets)).items()}
+        used = [k for k in range(its["axes"]) if any(place[k] for place in its["tiles"])]
+        unknown = [k for k in used if names.get(k) not in ("Z", "C", "T")]
+        if unknown or len({names[k] for k in used}) < len(used):
+            raise NotCompared("the .vsi does not say which axis is Z, channel or time: " + ", ".join(f"axis {k + 1} is {names.get(k, 'not named')}" for k in used))
+        self.at = {names[k]: k for k in used}
+        sizes = {"Z": int(info["size_z"]), "C": int(info["size_c"]) // samples, "T": int(info["size_t"])}
+        for a, n in sizes.items():
+            there = 1 + max((place[self.at[a]] for place in its["tiles"]), default=0) if a in self.at else 1
+            if there != n:
+                raise NotCompared(f"the file holds {there} plane(s) along {a}, and Bio-Formats gives {n}",
+                                  ["look at the image: planes can be missing, or stand at a wrong place"])
+        beyond = {(c, r) for tiles in its["tiles"].values() for c, r in tiles if c >= self.columns or r >= self.lines}
+        if beyond:                                               # in 1 of 17 public images of version 3
+            self.facts["tiles_outside_the_image"] = len(beyond)
+        self.fh = open(ets, "rb")
+        pixel = its["samples"] * its["dtype"].itemsize
+        self.fill = np.frombuffer(its["background"][:pixel], its["dtype"]).astype(self.dtype)
+
+    def _picture(self):
+        import tifffile
+        info = self.info
+        self.tif = tifffile.TiffFile(self.path)
+        size = int(info["size_y"]), int(info["size_x"]), int(info.get("rgb_channel_count") or 1)
+        same = [p for p in self.tif.pages if (int(p.imagelength), int(p.imagewidth), int(p.samplesperpixel)) == size]
+        if len(same) != 1 or len(self.zct) != 1:
+            raise NotCompared(f"a picture inside the .vsi, and {len(same)} of its pages have {size[1]} x {size[0]} pixels: which one it is, is not known")
+        self.page, self.dtype = same[0], np.dtype(same[0].dtype).newbyteorder("=")
+        self.facts.update(tiff_page=int(same[0].index) + 1, compression=[str(getattr(same[0].compression, "name", same[0].compression))])
+
+    def _tiles(self, i):
+        place = [0] * self.its["axes"]
+        for a, v in zip("ZCT", self.zct[i]):
+            if a in self.at:
+                place[self.at[a]] = v
+        if tuple(place) in self.its["twice"]:
+            raise NotCompared("a tile stands twice in the table of the .ets file")
+        return {k: v for k, v in self.its["tiles"].get(tuple(place), {}).items() if k[0] < self.columns and k[1] < self.lines}
+
+    def rows(self, i):
+        if self.page is not None:
+            return iter([self.page.asarray()])
+        return self._bands(self._tiles(i)) if self._tiles(i) else None
+
+    def _bands(self, tiles):
+        (tx, ty), samples = self.its["tile"], self.its["samples"]
+        for r in range(self.lines):
+            high = min(ty, self.height - r * ty)
+            band = np.empty((high, self.width, samples), self.dtype)
+            band[:] = self.fill
+            for c in range(self.columns):
+                if (c, r) in tiles:
+                    wide = min(tx, self.width - c * tx)
+                    band[:, c * tx:c * tx + wide] = self._tile(*tiles[c, r])[:high, :wide]
+            yield band
+
+    def _tile(self, at, n):
+        (tx, ty), samples, kind = self.its["tile"], self.its["samples"], self.its["compression"]
+        self.fh.seek(max(at, 0))
+        data = self.fh.read(n) if at > 0 else b""
+        whole = tx * ty * samples * self.dtype.itemsize
+        if len(data) < (whole if kind == 0 else n) or not data:
+            raise Unreadable(f"the tile at byte {at:,} has {len(data):,} bytes in the file, and should have {whole if kind == 0 else n:,}")
+        if kind == 0:
+            a = np.frombuffer(data, self.its["dtype"], tx * ty * samples)
+        else:
+            import imagecodecs
+            self.real_numbers = self.real_numbers or (kind == 3 and loses_by_rounding(data))
+            try:
+                a = getattr(imagecodecs, VSI_DECODERS[kind])(data)
+            except NOT_THE_FILE:
+                raise
+            except Exception as err:
+                raise Unreadable(f"the tile at byte {at:,}: {_said(err)}") from err
+            if a.dtype.newbyteorder("=") != self.dtype or a.size != tx * ty * samples:
+                raise Unreadable(f"the tile at byte {at:,} is a picture of {a.shape} {a.dtype}")
+        a = a.reshape(ty, tx, samples)
+        return a[:, :, ::-1] if kind == 0 and samples == 3 and self.its["blue_first"] else a
+
+    def gap(self, i):
+        if self.page is not None:
+            return ""
+        lacks = self.columns * self.lines - len(self._tiles(i))
+        return f"{lacks:,} of {self.columns * self.lines:,} tiles missing" if lacks else ""
+
+    def rounded(self, i):
+        if self.page is not None or not self.real_numbers or self.plane_rows is None:
+            return ""
+        first = most = 0
+        for band in self.rows(i):
+            other = np.asarray(self.plane_rows(self.info["series"], *self.zct[i], first, len(band))).reshape(band.shape)
+            most = max(most, int(np.abs(other.astype(np.int64) - band.astype(np.int64)).max()))
+            if most > VSI_ROUNDING:
+                return ""
+            first += len(band)
+        self.facts["largest_difference_by_rounding"] = max(most, self.facts.get("largest_difference_by_rounding", 0))
+        return (f"JPEG 2000 with loss: the two decoders round differently, by at most {VSI_ROUNDING} grey values. Every tile stands at its place, and only the "
+                "last digits of the pixels rest on Bio-Formats alone")
+
+    def close(self):
+        for f in (self.fh, self.tif):
+            if f is not None:
+                f.close()
+
+
 # file extension -> reader
-READERS = {".czi": CziReader, ".lsm": LsmReader, ".oib": OifReader, ".oif": OifReader, ".oir": OirReader}
+READERS = {".czi": CziReader, ".lsm": LsmReader, ".oib": OifReader, ".oif": OifReader, ".oir": OirReader, ".vsi": VsiReader}
 
 
 def how_to_install(library: str) -> str:
@@ -2112,8 +2326,12 @@ def source_facts(src, ext: str) -> dict:
     """What a reader needs to know of the source as Bio-Formats has it open (src: an open lmproc.bf.Source), as keywords for
     second_decode: for an .oir the identifiers of the channels, for a .czi the files that Bio-Formats put together, the number of
     its series without attached pictures, the numbers of these, and whether a series has smaller copies."""
-    if ext.lower() not in (".oir", ".czi"):
+    if ext.lower() not in (".oir", ".czi", ".vsi"):
         return {}
+    if ext.lower() == ".vsi":
+        from .vsi_pixel_size import pixel_files_of_series
+        return {"pixel_files": pixel_files_of_series(src),
+                "plane_rows": lambda s, z, c, t, first, n: src.read_plane(s, src.plane_index(s, z, c, t), 0, first, None, n)}
     if ext.lower() == ".oir":
         return {"channel_ids": oir_channel_ids(src.global_metadata(), src.series_info(0)["ome_channel_names"])}
     r, thumbnails, pyramid = src.reader, [], False

@@ -83,8 +83,8 @@ small files that the tests make: no real recording was converted there, there is
 are not tested. On Apple silicon a `.czi` that is stored with JPEG XR is not converted (known issue 235). Only Python 3.12 is tested.
 
 Readers and vendor software: vendor files are decoded by Bio-Formats 9.0.0 with Java 17.0.18 (LmProc; Leica `.lif`,
-Nikon `.nd2`, Imaris `.ims`, Zeiss `.czi` and `.lsm`, and Olympus `.oib`, `.oif` and `.oir` files are decoded a second time, by
-`liffile`, `nd2`, `h5py`, `czifile`, `tifffile`, `oiffile` and, for `.oir`, by ImProc's own code); SEmProc reads Zeiss SmartSEM and Hitachi
+Nikon `.nd2`, Imaris `.ims`, Zeiss `.czi` and `.lsm`, and Olympus `.oib`, `.oif`, `.oir` and `.vsi` files are decoded a second time, by
+`liffile`, `nd2`, `h5py`, `czifile`, `tifffile`, `oiffile`, `imagecodecs` and, for `.oir`, by ImProc's own code); SEmProc reads Zeiss SmartSEM and Hitachi
 SU micrographs itself, and vEmProc reads Dragonfly sessions itself. The instrument models and software versions
 whose files were read are listed in
 [docs/INSTRUMENTS.md](https://github.com/reillyperovich/ImProc/blob/v1.5.0.dev0/docs/INSTRUMENTS.md) and in each arm's handover. Besides the runners above, the release candidates of 1.3.0 were

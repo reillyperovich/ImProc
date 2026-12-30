@@ -1220,7 +1220,7 @@ class Engine(Case):
 
     def test_every_format_is_named_where_the_others_are(self):
         self.assertEqual({e: V.SECOND_DECODERS[e] for e in sd.READERS},
-                         {".czi": "czifile", ".lsm": "tifffile", ".oib": "oiffile", ".oif": "oiffile", ".oir": "lmproc"})
+                         {".czi": "czifile", ".lsm": "tifffile", ".oib": "oiffile", ".oif": "oiffile", ".oir": "lmproc", ".vsi": "imagecodecs"})
         rec = V.second_decoder_check(self.path("a.lsm"), None, {}, [], [], enabled=False)
         self.assertEqual((rec["decoder"], rec["passed"], rec["reason"][:12]), ("tifffile", None, "switched off"))
 
