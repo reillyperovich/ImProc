@@ -536,7 +536,7 @@ itself, without Java and by reading a few small parts of it:
 * The message on an `.oif` or a `.vsi` begins with the name of the `.tif` or `.ets` file that it is about, and says how many others of its files have the same outcome (since 1.4.1).
 * A structure that the check does not know is *not checked*, never refused. So are `.oib` and every other format.
 * A file whose data end with 4096 or more zero bytes *ends in zeros*. That is the unfilled end of a copy that stopped,
-  or just black pixels; nothing in the file tells the two apart. An `.nd2` that has no index although every chunk is
+  or just black pixels; nothing in the file tells the two apart. In an `.lsm` it can also be the small preview picture at the end of the file, whose empty colours are zeros: four whole public files (Zenodo 7151866) are named for this reason alone. An `.nd2` that has no index although every chunk is
   whole is *not closed*: the recording program did not finish it, and the file does not say how many images it should
   have. Both are converted and their series get the status `ok`, with exit code 0. **Look at the last planes of these
   series, or compare the file with the original.** (Of a `.czi` that ZEN divided into several files, the damage is in the file that the `WARNING` names, and its planes or tiles can lie anywhere in the image.) They are named by a `WARNING` line, by a line `convert: LOOK AT ...`
