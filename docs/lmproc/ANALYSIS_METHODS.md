@@ -45,7 +45,7 @@ Per converted series `<base>`, in `<session folder>/analysis/`:
 | `<base>__chNN_intensity.{pdf,png,csv,json}` | MIP panel (linear greyscale, calibrated scale bar) and histogram of the raw counts of all voxels, one per channel |
 | `<base>__intensity_stats.csv` | one row per channel and population (`all_voxels`, `mip`): n, minimum, maximum, mean, median, SD, percentiles, saturation value and fraction, background, Otsu threshold and mask statistics |
 | `<base>__z_profile.*` | z-stacks only: mean and 99th percentile of each plane against z (µm) |
-| `<base>__t_profile.*` | time series only: mean of each time point against time (s); bleaching ratio last/first, raw and background-subtracted. Not for a `.lif` whose wavelengths, or a `.czi` whose phases (axis H), are stored as time points (since 1.4.1; listed in `analysis_skipped.csv`) |
+| `<base>__t_profile.*` | time series only: mean of each time point against time (s); bleaching ratio last/first, raw and, where the camera offset is stated, background-subtracted. Not for a `.lif` whose wavelengths, or a `.czi` whose phases (axis H), are stored as time points (since 1.4.1; listed in `analysis_skipped.csv`) |
 | `<base>__rgb_histogram.*` | colour-camera (RGB) images: R, G and B histograms only |
 | `<base>__spectral_windows.*` | excitation lines and detection windows recorded in the vendor metadata (section 4) |
 | `<base>__emission_profile.*` | background-subtracted mean of each fluorescence channel at its detection-band centre (section 5) |
@@ -121,7 +121,10 @@ capture the threshold. Flagged statistics are reported, not hidden. An image of 
 first time point, against z = plane index × `PhysicalSizeZ`. Time series: mean over all planes of each time point
 against the OME `Plane DeltaT` of its first plane (the one that was recorded first), or, in a file without `DeltaT`, against time
 point index × `TimeIncrement` (the label of the axis says which); bleaching ratio = last mean / first mean, raw and
-background-subtracted. The times of an `.oir` are those that the microscope wrote into the frames (since 1.4.1). Up to 1.4.1 a `.vsi` has no times ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), 106).
+background-subtracted. The raw ratio holds the offset of the camera and lies nearer to 1 than the bleaching. The background-subtracted one is given only
+where the offset is stated, that is for photon counting (0) and for a detector class with `method: constant` in `intensity.background`, for example
+`camera: {method: constant, value: 100}` with the mean of a picture taken with the shutter closed; otherwise its column is empty and the notes say why. Up to 1.4.2 it was
+calculated with the 1st percentile of the maximum projection, which lies above the offset (known issue 394). The times of an `.oir` are those that the microscope wrote into the frames (since 1.4.1). Up to 1.4.1 a `.vsi` has no times ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), 106).
 Bio-Formats counts the phases of a `.czi` (axis H, for example of structured illumination) as time points; such an image
 has no T profile and no bleaching ratio (since 1.4.1).
 
@@ -249,7 +252,7 @@ mask was obtained by Otsu thresholding of the MIP (exact integer histogram; mask
 above background within the mask is reported with the number of mask pixels. For z-stacks, the mean and 99th
 percentile were computed per plane at the first time point and plotted against z = plane index × PhysicalSizeZ; for
 time series, the mean over all planes of each time point was plotted against the OME Plane DeltaT of its first plane,
-and the bleaching ratio is the last/first mean (raw and background-subtracted). Mean-arrival-time channels (unit s)
+and the bleaching ratio is the last/first mean (raw, and background-subtracted where a constant background was set). Mean-arrival-time channels (unit s)
 are not intensities and were left to the FLIM analysis. No non-linear adjustment was applied: MIP panels use the same
 linear display range as the PNG renders (1st/99.99th percentile for fluorescence, 0.5th/99.5th for transmitted light;
 members of a display group: the range of the group), are block-averaged (integer factor, recorded) only to fit the figure, and carry a scale bar computed from the OME

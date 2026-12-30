@@ -97,6 +97,12 @@ to 64.
   converted, but is not counted as one that was only not compared. The record, `run.log` and the end of the run say which planes to look at:
   Bio-Formats gives pixels for them without an error.
 - `lmproc.qc flim-flags`: the reason why an image has no baseline names groups of references that disagree (known issue 363; UPGRADING, entry 247).
+- **`lmproc.qc intensity-flags`: images without label that were flagged because of how they were recorded.** A shorter exposure than that of the references (known issue 393; between the two bounds the answer is "not assessable";
+  UPGRADING, entry 273) and a saturated other channel (known issue 395; entry 275) no longer lift a flag.
+- `lmproc.qc intensity-flags` gives the probability of a flag by chance, 1/(n + 1) for n references, and a study can set the fewest references for "above control"
+  (`intensity.min_references_above_control`; known issue 391; entry 271). The documents no longer call the leave-one-out of the references a specificity (known issue 392; entry 272).
+- LmProc `analyse`: no background-subtracted bleaching ratio without a stated camera offset; for a weak signal it was wrong (known issue 394; entry 274).
+- LmProc `analyse`: a fitted lifetime whose error is above 20 % of it, or not known, is `poor`, not `ok` (`fit.max_relative_se`; known issues 396 and 398; entry 276).
 - `improc.provenance.embed_tiff` leaves an OME-TIFF that is cut short as it is (known issue 390). It wrote the record where the missing pixels
   belong, so that the file could be read again, with wrong pixels.
 - The template of LmProc explains every key by a comment, as its document says; five had none of their own.

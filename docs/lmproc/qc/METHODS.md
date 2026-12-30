@@ -45,16 +45,26 @@ uninformative.
 * **Criteria.** c1: in-mask mean of the expected channel above the maximum of the reference images. c2: fraction of
   mask pixels above the 99.9th percentile of the pooled reference pixels larger than in any single reference image.
   c3: ratio of the expected channel to every other evaluable fluorescence channel above the ratio in every reference.
+  A ratio to a channel that is saturated in the image itself (0.1 % of the pixels or more) is an upper limit: it can say "not above", never "above"
+  (after 1.4.2, known issue 395); the flag is then at most "candidate".
+* **Other exposure time (tiers A-, B-, C-, and every ratio of images with different exposures).** The comparison is in counts per second. The noise of the
+  camera does not grow with the time, so a picture without any light has more "counts per second" the shorter its exposure is. Since the version after 1.4.2
+  a reference is therefore divided by the shorter of the two exposures (for the other channel of a ratio: the longer), so that an image is above it only when
+  it is above in counts and in counts per second (known issue 393). An image that is above the references per second of their own exposures, but by less than the
+  factor between the exposures, is "not assessable": it may hold a label or not, and only a stronger one could be shown. `reason` states the factor. With equal
+  exposures nothing changes.
 * **Decision.** "above control" = c1 and c2 and c3 with matched settings. Where no other fluorescence channel can be compared,
   there is no c3: c1 and c2 decide alone, and the reason says "ratio not evaluable". "candidate" = c3 met but absolute evidence
   absent, not permitted by the tier, or met only on exposure-normalised signal. "not above control" = c3 evaluated and
   not met (also when c1 and c2 are met; such images are "borderline"). "not assessable" with a stated reason otherwise.
 * **Thresholds are control maxima.** With fewer than three references the bound is labelled as a maximum of n images,
-  not a statistical limit. No distributional limit is claimed for any n. A reference that is named twice is one reference,
+  not a statistical limit. No distributional limit is claimed for any n. An image without label is brighter than the brightest of n references with
+  probability 1/(n + 1) (column `c1_probability_by_chance`; 50 %, 33 %, 25 %, 17 % for 1, 2, 3, 5 references), so read `n_control` beside every flag. With
+  `intensity.min_references_above_control` a study sets the fewest references for "above control" (default 1: no limit). A reference that is named twice is one reference,
   and a copy of another usable reference of the list, or an image derived from it, is not counted (since 1.4.1; `references_excluded`).
   A reference that table 04 marks as not assessable is not used either (since 1.4.1).
-* **Checks.** Leave-one-out evaluation of every reference against the other references of its group (false-flag rate
-  on tissue without label), evaluation of positive controls, and re-evaluation under alternative definitions
+* **Checks.** Leave-one-out evaluation of every reference against the other references of its group (it shows which one stands out; it is no
+  false-flag rate, because one of n is always the brightest), evaluation of positive controls, and re-evaluation under alternative definitions
   (`stability`). Full definitions: `INTENSITY_METHODS.md`, written by intensity-report into `<qc>/intensity`.
 * **Verification.** intensity-metrics compares the raw statistics it recomputes with those in lmproc's
   `__intensity_stats.csv`. A percentile that `analysis.intensity.table_percentiles` leaves out, and a channel without a row there, are not compared, and no message says so. A mismatch, a row that cannot be compared, or an item of which nothing was compared makes
@@ -198,8 +208,8 @@ index page; since 1.2.0 an ERROR group makes avg-summary end with exit code 1 af
   references from another date, or references taken with other excitation lines all lead to "no evidence".
 * The sensitivity of the intensity rule is established only by positive controls acquired with the same settings and
   excitation lines as the references.
-* The leave-one-out specificity applies to tissue without label under the same settings; it is not a false-discovery
-  rate for treated images.
+* The leave-one-out table of the intensity flags is no specificity: criterion c1 is met by 1 in n references whatever the images show (known issue 392).
+  A rate of false flags needs images without label that are not among the references.
 * Tier C and D comparisons cross sampling dates: material age, tissue and day-to-day instrument state are confounded
   with treatment.
 * Lifetime flags rest on whole-image decays; a lifetime match is supporting evidence only.

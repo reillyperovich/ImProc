@@ -180,8 +180,8 @@ def build_report():
             y = para(fig, 0.08, y, "- No positive control among the independent acquisitions: the sensitivity of the method is not established.", indent="  ")
         r0 = loo[loo.subset == "all groups"].iloc[0]
         sq_g = rf[rf.visual_score == "S?"].groupby("organism").size(); sq_ = ("all in " + orgn.get(sq_g.index[0], sq_g.index[0])) if len(sq_g) == 1 else ", ".join(str(v) + " in " + orgn.get(o, o) for o, v in sq_g.items())
-        y = para(fig, 0.08, y, f"- Specificity check: treating each reference image in turn as if it were treated gave 'above control' in {int(r0.n_above_control)} and 'candidate' in {int(r0.n_candidate)} of {int(r0.n_tests_evaluable)} "
-                 f"evaluable comparisons ({int(r0.n_reference_images)} reference images). Blinded visual review scored {int((rf.visual_score == 'S').sum())} of {int((rf.visual_score != 'not reviewed').sum())} reviewed references as clear signal "
+        y = para(fig, 0.08, y, f"- References against each other: treating each reference image in turn as if it were treated gave 'above control' in {int(r0.n_above_control)} and 'candidate' in {int(r0.n_candidate)} of {int(r0.n_tests_evaluable)} "
+                 f"evaluable comparisons ({int(r0.n_reference_images)} reference images). This is no specificity: of n references one is always the brightest, so the first criterion is met by 1 in n whatever the images show. Blinded visual review scored {int((rf.visual_score == 'S').sum())} of {int((rf.visual_score != 'not reviewed').sum())} reviewed references as clear signal "
                  f"({int((rf.visual_score == 'S?').sum())} as 'possible'{', ' + sq_ if len(sq_g) else ''}).", indent="  ")
         y = para(fig, 0.08, y, "- " + CFG["summary"]["visual_score_note"], indent="  ")
         y = para(fig, 0.08, y, "- " + copies_text, indent="  ")

@@ -195,8 +195,10 @@ nested Gaussian model and is reported invalid, `at bound: tauirf_ns`); for two o
 number of free parameters k, a candidate with more parameters replaces the current choice only if it lowers the
 criterion by at least `fit.delta_criterion_min`; candidates with equal k compete on the criterion alone. The reported
 model uses `fit.criterion` (AIC); the BIC choice is reported alongside (`selected_bic`). Fits with fewer than
-`fit.min_photons` photons or χ²_red outside `fit.chi2_red_range` are flagged **poor** in the CSV and the figure; they
-are reported, not hidden.
+`fit.min_photons` photons, or χ²_red outside `fit.chi2_red_range`, or an error of the headline lifetime (`<x>_se_sys`) above
+`fit.max_relative_se` of it, are flagged **poor** in the CSV and the figure; they are reported, not hidden. The photons are
+counted with the background, and a decay without any signal is fitted well by a flat curve: only its error shows that the
+lifetime means nothing.
 
 **Sub-bin rule.** Any fitted component with τᵢ < `fit.sub_bin_factor` × the TCSPC bin width is not resolved by the
 histogram. The fit is then flagged `resolution_flag = unresolved (sub-bin)`, τ_int is its headline lifetime, and τ_amp
@@ -327,6 +329,7 @@ that are not set keep these values. Sub-blocks are merged one level deep.
 | `fit.min_tau_ratio` | `1.15` | τᵢ₊₁/τᵢ must be at least this |
 | `fit.bound_rtol` | `0.01` | τ, σ or τ_IRF within this relative distance of a bound makes a fit invalid |
 | `fit.min_photons` | `10000` | fewer photons in the decay: quality poor |
+| `fit.max_relative_se` | `0.2` | the error of the headline lifetime (`<x>_se_sys`) is a larger share of it, or is not known: quality poor; `null`: not asked |
 | `fit.chi2_red_range` | `[0.8, 1.5]` | χ²_red outside this range: quality poor |
 | `fit.sub_bin_factor` | `0.5` | τᵢ below this × the bin width: unresolved (sub-bin) |
 | `fit.headline_default` | `tau_amp` | headline lifetime when no component is sub-bin |

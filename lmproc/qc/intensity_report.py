@@ -491,10 +491,14 @@ Let E be the expected channel, x the in-mask background-subtracted value.
 * **c3 (ratio).** For each other fluorescence channel O of the item (excluding the other expected channels and the table-04
   `secondary_channels`, in which the same fluorophore also emits): R = mean_mask(x_E) / mean_mask(x_O). Criterion: R(item) > R of every
   reference (fold = R(item) / max R(reference) > 1) for EVERY evaluable other channel. Where the exposure times of both channels are
-  recorded on both sides the ratio is formed from counts per second (identical to the raw ratio when exposures are equal). Comparison
+  recorded on both sides the ratio is formed from counts per second (identical to the raw ratio when exposures are equal; when they differ,
+  the reference gets the shorter of the two exposures for E and the longer for O, the largest ratio that it allows; a ratio at or below that of the
+  references with their own exposures is not met, and one between the two is not decided; c1 and c2 in counts per second likewise). Comparison
   level of a pair: "matched" (both channels strictly matched), "exposure-normalised", or "raw, settings differ". In tiers A, B, C pairs
   at the level "raw, settings differ" are not used. A pair is not evaluable when the item's denominator mean is not positive; a reference
-  does not contribute to a pair when its ratio is not positive or its other channel is saturated.
+  does not contribute to a pair when its ratio is not positive or its other channel is saturated. When the other channel of the item itself is
+  saturated (at least 0.1 % of the pixels analysed), its ratio is an upper limit: at or below the references it counts as not met; above them the pair
+  is not evaluable, the flag is at most "candidate", and the column `notes` names the channel.
 
 **What each tier permits.**
 
@@ -517,13 +521,17 @@ Let E be the expected channel, x the in-mask background-subtracted value.
 | not evaluable | met on exposure-normalised signal | candidate |
 | not evaluable | not met | not above control |
 | not evaluable | not permitted | not assessable |
+| not decided (exposures differ, see c3) | any | not assessable, with the factor in `reason` |
+| not evaluable | not decided (exposures differ) | not assessable, with the factor in `reason` |
 
 An image whose absolute criteria are met but whose ratio is inside the reference range is "not above control" under the primary
 definition; the column `absolute_criteria_met` and the alternative `alt_without_ratio` identify these images, and they are marked
 "borderline". With several expected channels ({n_multi} items) each is evaluated and the item takes the highest class.
 
 **n_control.** `bound_note` states for every assessed item that the bound is the control maximum of n reference images; with n < 3 it says
-explicitly that this is a control maximum, not a statistical limit. No distributional limit is claimed for any n.
+explicitly that this is a control maximum, not a statistical limit. No distributional limit is claimed for any n. Of n + 1 images of the same kind each is
+equally often the brightest, so an image without label meets c1 by chance with probability 1/(n + 1) (column `c1_probability_by_chance`: 0.5, 0.33, 0.25, 0.17 for
+n = 1, 2, 3, 5). With fewer references than `intensity.min_references_above_control` (default 1: no limit) the flag is at most "candidate".
 
 **Derived images.** A cellSens projection or deconvolved copy whose parent is in the catalogue inherits the flag of its parent
 (`inherited_from`); its own evaluation is kept in `own_flag` for information. Derived images are never counted as observations
@@ -537,8 +545,9 @@ expected channel not acquired; no reference; no deconvolved reference; saturated
 
 For every comparison group, each reference image is evaluated against the remaining references of the group with exactly the rules of
 the group (same tier, expected channel, population, units). A group with one reference cannot be tested. The share of reference images
-flagged is an empirical false-positive rate of the rule in that group structure; with one remaining reference the probability that a
-reference exceeds "the control maximum" is one half per criterion by construction, so small groups dominate the false positives.
+flagged is NOT a false-positive rate. Exactly one of n references has the highest mean, so criterion c1 is met by 1 in n of them whatever the images show (0.5,
+0.33, 0.2 for n = 2, 3, 5), and the images tested are those that set the limit. The check shows which reference stands out. The rate of false flags is found with
+images without label that no `control_items` names, entered in table 04 as treated images; for c1 alone 1/(n + 1) is expected (section 5, n_control).
 
 ## 7. Positive controls
 
@@ -620,7 +629,7 @@ Flag changes per alternative:
 
 {md_table(ssum)}
 
-Operating characteristics of each definition (leave-one-out of references = false-positive side; positive controls = sensitivity side):
+Operating characteristics of each definition (leave-one-out of the references, which is no false-positive rate, section 6; positive controls = sensitivity side):
 
 {md_table(oc.drop(columns=['required_family']).set_index('definition').T.reset_index().rename(columns={'index': 'quantity'}))}
 
@@ -633,8 +642,10 @@ Verification against lmproc, maximum absolute deviation per statistic:
 1. **Settings that a file does not record.** Some formats, for example the `.vsi` files of cellSens, do not record laser power and camera
    gain. For such images "settings matched" means same channel name, objective, bit depth and exposure time only. Exposure normalisation (counts per
    second) assumes a linear camera response and equal illumination power and gain; it is used only in tiers A-, B-, C- and yields at most "candidate".
+   The camera noise does not grow with the exposure, so noise alone gives more counts per second in a shorter exposure. The signal of a reference is therefore divided
+   by the shorter of the two exposures: an item is above it only when it is above in counts and in counts per second. A label weaker than the factor between the exposures cannot be shown: such items are "not assessable".
 2. **Small reference sets.** Most groups have very few reference images. A control maximum of one or two images is not a statistical limit;
-   the leave-one-out table quantifies how often a reference image itself exceeds the others.
+   an image without label exceeds the maximum of n references with probability 1/(n + 1) (`c1_probability_by_chance`).
 3. **Tier D and other unmatched comparisons.** Ratios formed under different laser power, gain or detection bands are dominated by the
    settings. With heterogeneous reference sets the reference ratio range is wide and the "every other channel" rule rarely passes
    (see the positive controls and `alt_ratio_any`).
@@ -643,7 +654,8 @@ Verification against lmproc, maximum absolute deviation per statistic:
    number of planes; all-voxel means fall with out-of-focus planes. Stack-with-stack comparisons do not correct for different depths.
 6. **Background.** The lmproc background is an image percentile, not a measured dark level; in a frame without empty background it is
    tissue signal, and the background-subtracted signal is then under-estimated. For deconvolved data it is an intensity floor.
-7. **Saturation.** A saturated item is still evaluated (its signal is a lower bound, noted); a saturated reference is excluded.
+7. **Saturation.** An item saturated in its expected channel is still evaluated (its signal is a lower bound, noted); a saturated reference is excluded;
+   a saturated other channel of an item: section 5, c3.
 8. **8-bit photon-counting data.** Grey values are few; ties at the pooled p99.9 can make the largest reference fraction above it small.
 9. **Ratios.** Other channels are not guaranteed to be free of the treatment's signal (bleed-through) beyond the table-04 `secondary_channels`;
    a second fluorophore or stain in another channel changes the ratio in either direction.
@@ -654,7 +666,7 @@ Verification against lmproc, maximum absolute deviation per statistic:
 
 * c1 uses the in-mask mean (image-level signal). Sparse signal in few cells moves the mean little; it is then visible only in c2.
 * c3 requires the ratio to exceed the references for every evaluable other channel (primary). The alternative "any other channel" is
-  delivered per item (`alt_ratio_any`) with its leave-one-out false-positive count and its positive-control count (section 9).
+  delivered per item (`alt_ratio_any`) with its leave-one-out count and its positive-control count (section 9).
 * Absolute evidence without ratio support is "not above control" plus "borderline", following the pre-specified rule
   ("exceeds both and its channel ratio departs from the control ratio").
 * Reference images receive the flag "not assessable" (no expected channel) with their leave-one-out result in separate columns.

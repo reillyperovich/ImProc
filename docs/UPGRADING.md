@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64 and 247). These changes
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, 247 and 271 to 276). These changes
   are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
@@ -20,8 +20,8 @@ The numbers of the entries never change.
 
 Both environments change, LmProc reads vendor files with a newer Bio-Formats, and `convert` decodes the Zeiss and Olympus formats a
 second time (entry 63). **Make new environments, and in the LmProc
-environment run `python -m lmproc.tools.get_bioformats` once** (entries 58 and 59). No setting was added, removed or renamed, so a
-configuration file of 1.4.2 is accepted as it is. An archive of an earlier version is continued: what is done and unchanged is not
+environment run `python -m lmproc.tools.get_bioformats` once** (entries 58 and 59). Two settings were added
+(entries 271 and 276), none was removed or renamed, so a configuration file of 1.4.2 is accepted as it is. An archive of an earlier version is continued: what is done and unchanged is not
 converted again.
 
 | # | Arm | Change | Exit code | Output names | Result |
@@ -34,6 +34,12 @@ converted again.
 | 63 | LmProc `convert` | [Second decoders for Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif` and `.oir`](#63-second-decoders-for-zeiss-czi-and-lsm-and-olympus-oib-oif-and-oir) | 0 → 1 for a series with a wrong, missing or empty plane | the image of such a series is in `tif/_failed/` | a failed series where the image was wrong |
 | 64 | LmProc `convert`, `catalog`, `check_sources` | [Further files of a long Olympus `.oir`, and `.lsm` of 4 GiB or more: refused when cut short](#64-further-files-of-a-long-olympus-oir-and-lsm-of-4-gib-or-more-refused-when-cut-short) | 0 → 1 for such a file | no output of such a file | `REFUSED_INCOMPLETE_SOURCE` where the tables said `ok` |
 | 247 | `lmproc.qc flim-flags` | [The reason names reference groups that disagree](#247-the-reason-names-reference-groups-that-disagree) | | | another text under `status` in `flim_shift_vs_baseline.csv` |
+| 271 | `lmproc.qc intensity-flags` | [The probability of a flag by chance, and a smallest number of references](#271-the-probability-of-a-flag-by-chance-and-a-smallest-number-of-references) | | | none; new column `c1_probability_by_chance`, longer `bound_note` |
+| 272 | `lmproc.qc avg-summary`, `intensity-report` | [The leave-one-out of the references is not called specificity](#272-the-leave-one-out-of-the-references-is-not-called-specificity) | | | the text of the summary and of `INTENSITY_METHODS.md` |
+| 273 | `lmproc.qc intensity-flags` | [Images and references with different exposure times](#273-images-and-references-with-different-exposure-times) | | | flags, `c1` to `c3`, thresholds and folds of images whose exposure differs from that of a reference |
+| 274 | LmProc `analyse` | [The background-subtracted bleaching ratio needs a stated camera offset](#274-the-background-subtracted-bleaching-ratio-needs-a-stated-camera-offset) | | | `bleach_ratio_last_first_bg_subtracted` is empty unless the background is a constant; the legend of the figure |
+| 275 | `lmproc.qc intensity-flags` | [A saturated other channel of the image](#275-a-saturated-other-channel-of-the-image) | | | flags and `c3_ratio_above_ctrl` of such images |
+| 276 | LmProc `analyse` | [A lifetime with a large error is not `ok`](#276-a-lifetime-with-a-large-error-is-not-ok) | | | `quality` `poor` instead of `ok` in the table of the fits and in the figure |
 
 ### 58. Python 3.12
 
@@ -226,6 +232,62 @@ public `.oir` files whose heads were read, all agree with their head but one, wh
 "n < 3 usable acquisitions" of groups that have three or more.
 
 **What to do.** Nothing. A script that searches for `n < 3 usable acquisitions` finds fewer rows.
+
+### 271. The probability of a flag by chance, and a smallest number of references
+
+**What changed.** An image without label is brighter than the brightest of n references with probability 1/(n + 1): 50 %, 33 %, 25 %, 17 % for 1, 2, 3, 5 references. This number now stands beside every flag
+that rests on an absolute comparison (known issue 391). The new setting `intensity.min_references_above_control` asks for more references: with fewer the flag is at most "candidate". Its default is 1, no limit.
+
+**What you see.** The new column in `intensity_flags.csv`, and one more part in `bound_note` there and in `thresholds.csv`. No flag changes.
+
+**What to do.** Read `n_control` and the new column beside each flag. Set the smallest number of references that your study needs, and state it.
+
+### 272. The leave-one-out of the references is not called specificity
+
+**What changed.** Of n references one is always the brightest, so the first criterion is met by 1 in n, whatever the images show. The documents called the result a specificity or a false-positive rate (known issue 392).
+
+**What you see.** "References against each other" where the first page of the summary said "Specificity check", with this reason. The tables are the same.
+
+**What to do.** Do not quote the numbers of an earlier summary as a specificity. Enter images without label that are no references into table 04 as treated images, and count their flags.
+
+### 273. Images and references with different exposure times
+
+**What changed.** Signals are compared per second of exposure when the exposures differ. The noise of the camera does not grow with the time, so an image without any light had more "counts per second" than its references when its
+exposure was shorter, and was "candidate" (known issue 393). A reference is now divided by the shorter of the two exposures; in a ratio the reference gets the longer one for the other channel. An image is above a
+reference only when it is above in counts and in counts per second. Between the two bounds, above per second but by less than the factor between the exposures, it is "not assessable": a label weaker than that factor cannot be told from noise.
+
+**What you see.** Fewer "candidate" flags in the tiers `A-`, `B-`, `C-` and `D`. In made-up images without label and with half the exposure, 97 to 100 % were flagged before and 15 to 28 % now, as many as with equal exposures and four references; the others are "not assessable", and `reason` states the factor. A label is found when it is stronger than that factor, in this
+example twice the tissue at half the exposure and four times at a quarter; a weaker one is "not assessable", not "not above control". Images with the exposure of their references are not concerned.
+
+**What to do.** Run `intensity-flags` and the steps after it again. Record references with the exposure of the images.
+
+### 274. The background-subtracted bleaching ratio needs a stated camera offset
+
+**What changed.** The background was the 1st percentile of the maximum over all time points and planes. It lies above the offset of the camera, and the ratio of a weak signal was wrong by as much as the signal: a true 0.60 was given as
+0.50, -0.32 or 1.86 (known issue 394). No estimate from the picture gave the true ratio in every made-up series; the true offset did.
+
+**What you see.** The column is empty, and `notes` in `<base>__t_profile.json` and the figure say why. For photon counting (background 0) nothing changes. The raw ratio is as before; it holds the offset and lies nearer to 1 than the bleaching.
+
+**What to do.** Take a picture with the shutter closed, and set its mean, for example `analysis.intensity.background.camera: {method: constant, value: 100}`. This constant is then the background of the other results of `analyse`, too. Do not quote the column of an earlier version
+for a weak signal; the means in the same table are right.
+
+### 275. A saturated other channel of the image
+
+**What changed.** A channel cut off at the highest value makes the ratio of the expected channel to it too high. References with such a channel were left out, the image was not (known issue 395). Now a ratio above the references is not used when 0.1 % or
+more of the pixels of that channel are saturated in the image, and the flag is at most "candidate". A ratio that is not above them stays a result, because the true one is lower still.
+
+**What you see.** "candidate" or "not assessable" where "above control" or "candidate" was; `reason` and `notes` name the channel.
+
+**What to do.** Run `intensity-flags` and the steps after it again. Record such images again without saturation.
+
+### 276. A lifetime with a large error is not `ok`
+
+**What changed.** `quality` asked for enough photons, a reduced chi-square near 1 and a fit that converged. A decay with little or no signal on a background has all three, because the photons of the background count, too (known issues 396 and 398).
+Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked as well: above 20 % of the lifetime, or not known, the fit is `poor`. The new setting is `analysis.flim.fit.max_relative_se`: another share, or `null` for the rule of 1.4.2.
+
+**What you see.** `poor: error of the lifetime 1.9 of 2.6 ns > 20 %` where `ok` was. No lifetime, error, chi-square or choice of a model changes.
+
+**What to do.** Nothing for lifetimes that stay `ok`. For the others look at the decay: is there a peak above the background? More signal or less background helps; another limit does not.
 
 # From 1.4.1 to 1.4.2
 
