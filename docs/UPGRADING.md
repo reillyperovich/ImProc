@@ -68,6 +68,7 @@ The numbers of the entries never change.
 | 291 | SEmProc `catalog`, `report` | [The landing energy with tandem deceleration](#291-semproc-the-landing-energy-with-tandem-deceleration) | | `landing_energy_kv` of Zeiss pictures with tandem deceleration | none |
 | 292 | SEmProc `catalog`, `convert` | [Colours in the data bar do not refuse a picture](#292-semproc-colours-in-the-data-bar-do-not-refuse-a-picture) | 1 → 0 for a folder with such a picture | a picture that was missing; a note in `reader_notes.csv` | the same |
 | 293 | SEmProc `catalog` | [A hole of zeros in a picture file is named](#293-semproc-a-hole-of-zeros-in-a-picture-file-is-named) | | a `WARNING` in `errors.csv` | none |
+| 294 | vEmProc `mrc` | [A voxel size that is the number of voxels is named](#294-vemproc-mrc-a-voxel-size-that-is-the-number-of-voxels-is-named) | | a new text in `voxel_size_note`, and a `WARNING` | none |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -485,6 +486,14 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** A `WARNING` with the place and the length of the hole. The picture is still converted and measured.
 
 **What to do.** Compare the file with the original, for example by its SHA-256. Not named are zeros up to the end of the file, because a black data bar ends so, too, a hole beside pixels that are zero themselves, and a hole that is exactly a number of whole rows of the picture. vEmProc does not look for holes.
+
+### 294. vEmProc `mrc`: a voxel size that is the number of voxels is named
+
+**What changed.** A public tomogram of 128 x 128 x 128 voxels of a nanoparticle says in its header that a voxel is 128 nm long, which makes the volume 16 µm wide: the program that wrote it has probably put the size of the grid in the place of the voxel size. `mrc` listed 128 nm without a word (known issue 418). Now a text in `voxel_size_note` names a header whose voxel size, in nanometres or in Angstrom, is the number of voxels on all three axes.
+
+**What you see.** The text and a `WARNING`, for one of 390 public headers. The size is listed as it is stored.
+
+**What to do.** Take the voxel size from the description of the data, not from this header.
 
 # From 1.4.2 to the version after it
 
