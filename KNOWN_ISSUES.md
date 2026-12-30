@@ -908,6 +908,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **416.** SEmProc `catalog`, in all earlier releases: a picture was refused as a colour image when the microscope software itself had drawn coloured lines or a logo into its data bar. No wrong value; the picture was missing, with an error (UPGRADING, entry 292).
 - **417.** SEmProc `catalog`, in all earlier releases: a picture file with a part of zeros in the middle, as an unfinished copy leaves it, was `ok` without a word. Now a `WARNING` names most such parts; vEmProc has no such check (UPGRADING, entry 293).
 - **418.** vEmProc `mrc`, in all earlier releases: a header whose voxel size is only the number of voxels of the grid was listed without a warning (UPGRADING, entry 294).
+- **419.** SEmProc `catalog` and `report`, in all earlier releases: a Zeiss probe current of `0.1 pA`, which was not measured, was given in the table and in the methods text (UPGRADING, entry 295).
 
 ## Fixed for the version after 1.4.2
 

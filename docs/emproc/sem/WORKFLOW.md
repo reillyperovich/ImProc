@@ -117,7 +117,7 @@ pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scal
 | working_distance_mm | `ap_wd` | `WorkingDistance` (`NNN um`) |
 | detector / detector_b / mixing | `dp_detector_channel` / `dp_implied_detector` / `dp_mixing` | `SignalName` / `SubSignalName` / not recorded |
 | vacuum_mode / chamber_pressure_pa | `dp_vac_mode` / `ap_chamber_pressure` | `Vacuum` blank = `high vacuum`; number (Pa) = `variable pressure` |
-| probe_current_a | `ap_iprobe`; since 1.5 blank (`placeholder:ap_iprobe`) for `200.0 nA`, which is no measured value (see below) | `ProbeCurrent` (unit in the value) |
+| probe_current_a | `ap_iprobe`; since 1.5 blank (`placeholder:ap_iprobe`) for `200.0 nA` and for less than 1 pA, which are no measured values (see below) | `ProbeCurrent` (unit in the value) |
 | dwell_time_ns | `dp_dwell_time` as stored: 50 or 100 ns whatever the scan speed, NOT the time per pixel (see below) | `DwellTime` (unit in the value; number only = unit_unknown) |
 | line / frame averaging, noise_reduction_mode | `ap_line_average_count`, `ap_frame_average_count`, `dp_noise_reduction` | not recorded (TODO: ScanSpeed, TotalFrameNumber) |
 | averaging_applied (since 1.5) | `line N`, `frame N` or `none`, from `dp_noise_reduction` and the count that belongs to it | not recorded |
@@ -142,7 +142,8 @@ documentation of Zeiss; the largest probe current is from its data sheets:
   1.65, 3.3, 6.5, 12.9 and 25.7 µs for one pass at the speeds 3 to 9.
 - `ap_iprobe` is exactly `200.0 nA` in 110 of the 312 headers, in every picture of 10 of the 25 instruments, at 1 to 20 kV and with apertures of 20 to 120 µm. Instruments of one model (Supra 40) have `240 pA` and
   `200.0 nA` for the same voltage and aperture, without and with its high-current mode. The data sheets of SUPRA and ULTRA name 20 or 100 nA as the largest
-  probe current, the manual of SmartSEM 6 40 or 100 nA. Why the value is written is not known.
+  probe current, the manual of SmartSEM 6 40 or 100 nA. Why the value is written is not known. The 8 public pictures of one Sigma 300 have `0.1 pA` with an aperture of 60 µm; the manual
+  of this model names 3 pA as the smallest probe current. Less than 1 pA is left blank, too.
 
 Rules: a unit is converted only if it is in the tables of `emproc/sem/units.py` (exact decimal
 arithmetic; micro may be `u`, U+00B5 or U+03BC). Anything else leaves the field blank and adds

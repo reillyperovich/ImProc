@@ -138,7 +138,8 @@ class TestZeiss(unittest.TestCase):
         """Known issue 412."""
         _p, r = self._read()
         vals = {e["key"]: e["raw"] for e in r["entries"]}
-        for raw, want, reason in (("200.0 nA", None, "placeholder:ap_iprobe"), ("200 pA", 2e-10, None), ("48.6 nA", 4.86e-8, None), ("199.9 nA", 1.999e-7, None)):
+        for raw, want, reason in (("200.0 nA", None, "placeholder:ap_iprobe"), ("200 pA", 2e-10, None), ("48.6 nA", 4.86e-8, None), ("199.9 nA", 1.999e-7, None),
+                                  ("0.1 pA", None, "placeholder:ap_iprobe"), ("1.0 pA", 1e-12, None)):                  # known issue 419
             v, missing = fields.normalise("zeiss", dict(vals, ap_iprobe=raw), synth.ROWS, synth.COLS)
             self.assertEqual(dict(missing).get("probe_current_a"), reason, raw)
             if want is None:

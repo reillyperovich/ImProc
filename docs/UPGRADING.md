@@ -69,6 +69,7 @@ The numbers of the entries never change.
 | 292 | SEmProc `catalog`, `convert` | [Colours in the data bar do not refuse a picture](#292-semproc-colours-in-the-data-bar-do-not-refuse-a-picture) | 1 → 0 for a folder with such a picture | a picture that was missing; a note in `reader_notes.csv` | the same |
 | 293 | SEmProc `catalog` | [A hole of zeros in a picture file is named](#293-semproc-a-hole-of-zeros-in-a-picture-file-is-named) | | a `WARNING` in `errors.csv` | none |
 | 294 | vEmProc `mrc` | [A voxel size that is the number of voxels is named](#294-vemproc-mrc-a-voxel-size-that-is-the-number-of-voxels-is-named) | | a new text in `voxel_size_note`, and a `WARNING` | none |
+| 295 | SEmProc `catalog`, `report` | [A Zeiss probe current below 1 pA is not given](#295-semproc-a-zeiss-probe-current-below-1-pa-is-not-given) | | `probe_current_a` of such pictures is empty; methods text | the same |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -494,6 +495,14 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** The text and a `WARNING`, for one of 390 public headers. The size is listed as it is stored.
 
 **What to do.** Take the voxel size from the description of the data, not from this header.
+
+### 295. SEmProc: a Zeiss probe current below 1 pA is not given
+
+**What changed.** All eight public pictures of one microscope hold a probe current of `0.1 pA`, with an aperture of 60 µm. The manual of this model names 3 pA as the smallest probe current, so the value was not measured. SEmProc listed it as 1e-13 A and the methods text named it (known issue 419). Now `probe_current_a` is empty below 1 pA, as it is for `0.0 pA` and `200.0 nA` (entry 288).
+
+**What you see.** An empty `probe_current_a`, the reason `placeholder:ap_iprobe` in `missing_fields.csv`, and no probe current in the methods text.
+
+**What to do.** Remove a probe current below 1 pA from a methods text that you have used.
 
 # From 1.4.2 to the version after it
 
