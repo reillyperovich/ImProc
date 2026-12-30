@@ -480,11 +480,11 @@ headers only; in 273 public headers without one the two values are equal, and no
 
 ### 293. SEmProc: a hole of zeros in a picture file is named
 
-**What changed.** A copy that was stopped, or a bad part of a disk, can leave a part of a file as zeros while its length and its header are right. Such a picture was `ok` without a word (known issue 417). `catalog` now names a part of the file that is zero when it begins and ends at a multiple of 4,096 bytes and has other values on both sides. Black areas of a picture do not end at such places: there was no such part in 2,659 public pictures, 446 of which hold at least 4,096 zeros on end. Of 400 public pictures into which a hole of 65,536 bytes was put at a random block, 384 were named.
+**What changed.** A copy that was stopped, or a bad part of a disk, can leave a part of a file as zeros while its length and its header are right. Such a picture was `ok` without a word (known issue 417). `catalog` now names a part of the file that is zero when it begins and ends at a multiple of 4,096 bytes and has other values on both sides. Black areas of a picture do not end at such places: there was no such part in 2,831 public pictures. Of 400 public pictures into which a hole of 65,536 bytes was put at a random block, 373 were named.
 
 **What you see.** A `WARNING` with the place and the length of the hole. The picture is still converted and measured.
 
-**What to do.** Compare the file with the original, for example by its SHA-256. Not named are zeros up to the end of the file, because a black data bar ends so, too, and a hole beside pixels that are zero themselves. vEmProc does not look for holes.
+**What to do.** Compare the file with the original, for example by its SHA-256. Not named are zeros up to the end of the file, because a black data bar ends so, too, a hole beside pixels that are zero themselves, and a hole that is exactly a number of whole rows of the picture. vEmProc does not look for holes.
 
 # From 1.4.2 to the version after it
 
