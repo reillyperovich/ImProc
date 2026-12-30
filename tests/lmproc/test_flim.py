@@ -628,6 +628,38 @@ class TestModelChoice(unittest.TestCase):
         self.assertEqual(F.better_refused([one, {**bad, "aic": float("nan")}], 0, "aic", 10.0), "")
 
 
+class TestBoundsAndCriteria(unittest.TestCase):
+    """The own fit and the tail fit of one decay of 4 ns, IRF 0.08 ns."""
+
+    def both(self, **kw):
+        y, f = simulate([4e-9], [1.0], n=200_000), fc(satellite="off", models=[1], irf_models=["gaussian"], **kw)
+        own = F._validate(F.fit_decay(y, TC, STEP, T, 1, f), f)
+        return own, F._validate(F.fit_tail(y, TC, STEP, T, 1, f, own), f)
+
+    def test_a_value_at_its_upper_bound_is_named_and_the_fit_is_not_valid(self):
+        own, tail = self.both(tau_bounds_ns=[0.01, 2.0])
+        for r in (own, tail):
+            self.assertAlmostEqual(r["tau1_ns"], 2.0, delta=.02)
+            self.assertIn("tau1_ns", r["at_bound"].split(";"))
+            self.assertFalse(r["valid"])
+        own, _ = self.both(sigma_bounds_ns=[0.005, 0.05])
+        self.assertIn("sigma_ns", own["at_bound"].split(";"))
+        self.assertFalse(own["valid"])
+        for r in self.both():                                       # within the bounds of the default
+            self.assertEqual(r["at_bound"], "")
+
+    def test_the_information_criteria_by_hand(self):
+        """AIC = 2 k + 2 nll, AICc = AIC + 2 k (k + 1) / (n - k - 1), BIC = k ln n + 2 nll; k: a, tau, t0, sigma, b, and a, tau, b of the tail fit."""
+        for r, k in zip(self.both(), (5, 3)):
+            n = len(r["_arrays"]["counts"])
+            self.assertEqual((r["k"], r["n_bins"]), (k, n))
+            self.assertAlmostEqual(r["aic"], 2 * k + 2 * r["nll"], places=6)
+            self.assertAlmostEqual(r["aicc"] - r["aic"], 2 * k * (k + 1) / (n - k - 1), places=6)
+            self.assertAlmostEqual(r["bic"], k * np.log(n) + 2 * r["nll"], places=6)
+
+
+
+
 class TestStoredDecays(unittest.TestCase):
     """The .lif is a stand-in that holds one photon-counting channel and the decay histograms that LAS X stores in the XML."""
 
