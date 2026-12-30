@@ -6,7 +6,7 @@ emproc.sem.steps.analyse -- exact histogram and image-quality measures of the va
 Purpose
     For every converted micrograph read the OME-TIFF, take the rows above the data bar (the
     valid region; the whole frame when no bar was found) and compute the measures of
-    emproc.sem.quality: exact histogram, saturated / zero fractions, robust noise sigma (MAD of the
+    emproc.sem.quality: exact histogram, saturated / zero fractions, clipping levels (since 1.5), robust noise sigma (MAD of the
     3 x 3 high-pass residual), sharpness (variance of the Laplacian), row-stripe index from the
     row-mean power spectrum, and top-to-bottom intensity drift.
 Inputs
@@ -27,7 +27,9 @@ from emproc.sem.tables import write_csv
 COLUMNS = ["id", "rows_analysed", "cols", "dtype", "min", "max", "mean", "std", "saturated_count",
            "saturated_fraction", "zero_count", "zero_fraction", "noise_sigma", "sharpness_laplacian_var",
            "sharpness_rel", "stripe_index", "stripe_hf_std", "stripe_peak_period_rows", "drift_slope_per_row",
-           "drift_top_bottom_rel", "noise_method", "sharpness_method", "stripe_method", "status", "message"]
+           "drift_top_bottom_rel", "noise_method", "sharpness_method", "stripe_method", "status", "message",
+           "white_level", "white_count", "white_fraction", "black_level", "black_count", "black_fraction"]
+CLIPPED = 0.01   # part of the pixels clipped at one end above which a picture is counted on the screen
 
 
 def run(cfg) -> int:
@@ -64,4 +66,8 @@ def run(cfg) -> int:
                       "image_quality.csv")
     write_tables(errors, out_dir, [("image_quality.csv", sorted(rows, key=lambda d: d["id"]), COLUMNS)])
     print(f"analyse: {sum(r['status'] == 'ok' for r in rows)} of {len(rows)} analysed")
+    clipped = [r["id"] for r in rows if max(r.get("white_fraction") or 0, r.get("black_fraction") or 0) > CLIPPED]
+    if clipped:
+        print(f"NOTE: {len(clipped)} of {len(rows)} pictures have more than {CLIPPED:.0%} of their pixels clipped at the bright or the dark end "
+              "(white_fraction, black_fraction in image_quality.csv)")
     return 1 if errors.failed else 0

@@ -273,7 +273,7 @@ class WhatWasNotChecked(Case):
 
 
 class ClippedSlices(Case):
-    def test_slices_with_many_pixels_at_255_are_named(self):
+    def test_slices_with_many_clipped_pixels_are_named(self):
         """Known issue 377: clipping cuts the noise off, so the slices look less noisy than they are."""
         data = synth.write_dataset(self.data)
         config = {k: v for k, v in synth.config_dict(data, self.work).items() if k != "work_dir"}
@@ -281,15 +281,15 @@ class ClippedSlices(Case):
         header, voxels = path.read_bytes()[:1024], np.frombuffer(path.read_bytes(), np.uint8, offset=1024).reshape(40, 72, 96)
         code, text = self.steps("inventory,truez", **config)
         self.assertEqual(code, 0, text)
-        self.assertNotIn("are 255", text)
+        self.assertNotIn("are 254 or 255", text)
         before = pd.read_csv(self.work / "truez" / "noise_vs_blend.csv")
-        self.assertEqual(before.fraction_at_255.max(), 0)
+        self.assertEqual(before.fraction_at_254_255.max(), 0)
         bright = voxels.astype(int)
-        bright[4:7] = np.where(bright[4:7] > 0, bright[4:7] + 130, 0)              # mean 250, so many pixels pass 255
-        path.write_bytes(header + np.clip(bright, 0, 255).astype(np.uint8).tobytes())
+        bright[4:7] = np.where(bright[4:7] > 0, bright[4:7] + 130, 0)              # mean 250, so many pixels pass 254
+        path.write_bytes(header + np.clip(bright, 0, 254).astype(np.uint8).tobytes())
         code, text = self.steps("inventory,truez", **config)
         self.assertEqual(code, 0, text)
-        self.assertRegex(text, r"WARNING: more than 1% of the pixels inside the crop are 255.* in 3 of 40 slices .*slices 4, 5, 6, counted")
+        self.assertRegex(text, r"WARNING: more than 1% of the pixels inside the crop are 254 or 255.* in 3 of 40 slices .*slices 4, 5, 6, counted")
         after = pd.read_csv(self.work / "truez" / "noise_vs_blend.csv")
         self.assertTrue((after.sigma[4:7] < 0.8 * before.sigma[4:7]).all())
         self.assertTrue(np.array_equal(after.sigma.drop([4, 5, 6]), before.sigma.drop([4, 5, 6])))
