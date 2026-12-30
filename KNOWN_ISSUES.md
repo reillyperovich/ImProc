@@ -1495,6 +1495,14 @@ Also in 1.4.0 and earlier.
 - Corrected: a `WARNING` names both source files when the first one is still there. The documents said that `output_root` can be the same for two runs; they name this condition now.
 - **What to do:** put both folders into `sources` of one run, or give each run an `output_root` of its own. An image that was replaced is in `_superseded/` of its folder.
 
+#### 453. LmProc `convert`: a distance between planes that the file contradicts was not told
+
+Also in 1.4.0 and earlier. Found in changed copies of public files; no public file is known that does so.
+
+- An `.oif` or `.oib` can state one Z step by its positions and another one as its interval, and an `.lsm` two different ones in its two places. LmProc wrote the first, or none, and the reason stood in `conversion.json` only. `run.log` said `confirmed by a second reading of the file`, which is about X.
+- Corrected: a `WARNING` at the end of `convert` names such Z stacks with the step that is written and the reason. The numbers in the files are the same as before. All 184 Z stacks of a test with public files whose metadata could be read have a confirmed step, so they give no such line.
+- Up to 1.4.2: for a Z stack, look at `verification`, `pixel_size_check`, `axes`, `z` in `meta/<image>.conversion.json`. `not_checked` and `no_length` have a reason beside them.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

@@ -1646,6 +1646,17 @@ def of_an_earlier_catalogue(row: dict) -> bool:
     return not (isinstance(v, str) and v.strip())
 
 
+def step_not_confirmed(row: dict) -> str:
+    """Why the distance between the planes of this converted Z stack was not confirmed by the second reading of its file, or "" (known issue 453). The check of
+    the pixel size is "ok" as soon as one axis is, and the scale bar uses X alone, so the reason stood in the record only."""
+    status, rec = recorded_conversion(row)
+    z = (((rec.get("verification") or {}).get("pixel_size_check") or {}).get("axes") or {}).get("z") or {}
+    if status != "ok" or int((rec.get("series_info") or {}).get("size_z") or 1) < 2 or z.get("outcome") not in ("not_checked", "no_length"):
+        return ""
+    um = ((rec.get("physical_size_written") or {}).get("z") or {}).get("um")
+    return (f"{um:g} um is written" if um else "none is written") + f"; {z.get('reason') or 'nothing in the file confirms it'}"
+
+
 def pixel_size_lines(rows: list, setting: str | None = None) -> tuple:
     """(lines, number of images with a wrong size; setting: convert.on_pixel_size_mismatch of this run): the lines of run.log on the pixel size of the converted series `rows`: how many were confirmed
     by a second reading of the file, and the names of those whose size is wrong, or rests on one reading alone. Nobody can see either in the
@@ -1703,6 +1714,12 @@ def pixel_size_lines(rows: list, setting: str | None = None) -> tuple:
         odd = [f"{name} {text[text.rindex(what) + len(what) + 1:]}" for of in found.values() for name, text in of if f"; {what}" in text]
         if odd:                                    # both readings take what the file says, so they agree
             lines.append(f"WARNING convert: {len(odd)} image(s) have {what}: {names(odd)}. {advice}: compare with the software of the microscope before you use a scale bar")
+    in_x = {name for name, _ in found.get(SIZE_CONFIRMED, [])}      # for the others, a line above or that on .ims files says that nothing is confirmed
+    steps = [f"{r['out_folder']}/{r['out_base']} ({why})" for r in rows if r.get("out_tif") and f"{r['out_folder']}/{r['out_base']}" in in_x
+             for why in [step_not_confirmed(r)] if why]
+    if steps:
+        lines.append(f"WARNING convert: the distance between the planes of {len(steps)} Z stack(s) is not confirmed by a second reading of the file: {names(steps)}. "
+                     "Compare it with the software of the microscope before you use a depth, a volume or a 3D view")
     bare = [name for of in found.values() for name, text in of if NO_UNIT in text]
     if bare:
         lines.append(f"WARNING convert: the file of {len(bare)} image(s) names no unit for its lengths, and micrometres are assumed. Nothing in the "

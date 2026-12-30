@@ -216,6 +216,30 @@ class SixDigits(unittest.TestCase):
         self.assertIn("s/rough.ims, s/small.oif", lines[-1])
 
 
+class StepOfAStack(unittest.TestCase):
+    def test_a_step_that_is_not_confirmed_is_named(self):
+        """A file that states two Z steps ended with `confirmed`, because X was, and no line said so (known issue 453)."""
+        from lmproc import convert as cv
+        with tempfile.TemporaryDirectory() as folder:
+            rows, sizes = [], (0.2, 0.2, 0.6)
+            for name, planes, vendor, z in (("same", 8, dict(z_um=0.6), 0.6), ("two", 8, dict(not_checked={"z": "the file states two Z steps"}), 0.6),
+                                            ("none", 8, dict(no_length={"z": "the file states two sizes"}), None), ("flat", 1, dict(not_checked={"z": "a single plane"}), None)):
+                its = info(0, (4, 4, planes), sizes)
+                row = dict(path=name + ".oib", out_folder="s", out_base=name, out_tif=os.path.join(folder, "tif", name + ".ome.tif"), catalog_version="1.5.0")
+                check = V.check_pixel_size(its, dict(x_um=0.2, y_um=0.2, source="the file", **vendor), ".oib")
+                self.assertEqual(check["outcome"], "ok")
+                os.makedirs(os.path.join(folder, "meta"), exist_ok=True)
+                with open(os.path.join(folder, "meta", name + ".conversion.json"), "w", encoding="utf8") as fh:
+                    json.dump(dict(status="ok", series_info=its, verification=dict(pixel_size_check=dict(check, catalog_version="1.5.0")), physical_size_written={ax: {"um": v} for ax, v in
+                                                                                                                                 zip("xyz", (0.2, 0.2, z))}), fh)
+                rows.append(row)
+            said = [x for x in cv.pixel_size_lines(rows)[0] if "distance between the planes" in x]
+            self.assertEqual(len(said), 1)
+            self.assertIn("of 2 Z stack(s) is not confirmed by a second reading of the file: s/two (0.6 um is written; the file states two Z steps), "
+                          "s/none (none is written; the file states two sizes). Compare", said[0])
+            self.assertEqual([x for x in cv.pixel_size_lines(rows[::3])[0] if "distance between the planes" in x], [])
+
+
 class NoSizeKnown(unittest.TestCase):
     def test_one_micrometre_on_every_axis_of_an_ims_is_the_number_of_pixels(self):
         for um, says in (((1.0, 1.0, 1.0), "---"), ((5574.994 / 5575, 0.999999, 1.0), "---"), ((1.0, 1.0, 2.0), "==="), ((1.0, 1.0, None), "==?"),
