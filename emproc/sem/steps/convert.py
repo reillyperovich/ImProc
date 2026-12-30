@@ -42,7 +42,8 @@ COLUMNS = ["id", "source_file", "out_file", "rows", "cols", "dtype", "pixel_sha2
            "pixel_sha256_readback", "pixel_match", "physical_size_x_um", "readback_physical_size_x_um",
            "readback_physical_size_y_um", "physical_match", "calibration", "n_vendor_keys", "n_map_entries",
            "databar_roi", "xml_replaced_chars", "ome_structure", "out_sha256", "status", "message",
-           "pixel_sha256_readback_2"]              # the second reader (emproc.readback), since 1.4.1; empty: see message
+           "pixel_sha256_readback_2",              # the second reader (emproc.readback), since 1.4.1; empty: see message
+           "sidecar_sha256"]                       # the text file whose keys the OME-TIFF holds (Hitachi), since 1.5
 
 
 def map_pairs(meta_rows: list[dict]) -> list[tuple[str, str]]:
@@ -72,7 +73,8 @@ def run(cfg) -> int:
             continue
         rid = m["id"]
         row = {"id": rid, "source_file": m["file"], "rows": m["rows"], "cols": m["cols"], "dtype": m["dtype"],
-               "pixel_sha256_source": m["pixel_sha256"], "status": "failed", "message": ""}
+               "pixel_sha256_source": m["pixel_sha256"],
+               "sidecar_sha256": m.get("sidecar_sha256"), "status": "failed", "message": ""}
         try:
             frame = read_frame(m["file"])
             if pixel_sha256(frame) != m["pixel_sha256"]:

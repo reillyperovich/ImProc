@@ -887,6 +887,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **428.** SEmProc `catalog` and `report`, up to 1.4.2: the tilt compensation of newer Hitachi microscopes (`TiltCompensation`) was not looked at, and the reason for the blank `tilt_correction` was "not recorded"; whether the scale in Y holds with it is not known (UPGRADING, entry 208).
 - **429.** `python -m improc verify`, for folders of vEmProc and SEmProc: a folder with a step that had failed ended with `OK` and exit code 0, because the files that such a step leaves match its manifest (UPGRADING, entry 209).
 - **463.** SEmProc `render`, `analyse` and `report`, up to 1.4.2: a micrograph that `convert` had not seen (added later, or `convert` was stopped) was missing from all results without a message, exit code 0 (UPGRADING, entry 320).
+- **464.** SEmProc, up to 1.4.2: after a change of `databar.method` or of a Hitachi text file, `report` without the steps before it described the present catalogue, and not what the pictures, measured values and OME-TIFFs hold, without a message (UPGRADING, entry 322).
 - **465.** SEmProc `catalog`, up to 1.4.2: of byte-identical Hitachi pictures whose text files name another sample, voltage or date, the first was used and the others were not mentioned (UPGRADING, entry 321).
 
 ## Fixed for the version after 1.4.2

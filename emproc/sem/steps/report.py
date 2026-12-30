@@ -38,7 +38,7 @@ from emproc.outputs import unfinished
 from emproc.sem import __version__
 from emproc.sem.config import REPO_ROOT
 from emproc.sem.fields import split_basis, tilt_correction_text
-from emproc.sem.steps._common import need_table, optional_table, same_size
+from emproc.sem.steps._common import need_table, optional_table, other_text_file, same_size
 from emproc.sem.tables import num, write_csv
 
 VENDOR_NAME = {"zeiss": "Zeiss SmartSEM", "hitachi": "Hitachi"}
@@ -284,6 +284,26 @@ def git_commit() -> str | None:
     return None
 
 
+def other_run(micro: list[dict], conv, disp, qual) -> list[dict]:
+    """Micrographs of which the present catalogue says something else than what an earlier step used, as rows of an error table (since 1.5, known
+    issue 464): the rows without the data bar, and the text file. The methods text is made from the catalogue and would describe what was not done."""
+    out = []
+    tables = [{r["id"]: r for r in rows or [] if r["status"] == "ok"} for rows in (conv, disp, qual)]
+    for m in micro:
+        c, d, q = (t.get(m["id"]) for t in tables)
+        now, said = m.get("valid_rows"), []
+        for row, column, what in ((d, "valid_rows", "the picture shows"), (q, "rows_analysed", "the measured values are of")):
+            if row and now and row.get(column) and int(num(row[column])) != int(num(now)):
+                said.append(f"{what} {row[column]} rows")
+        if said:
+            out.append({"severity": "error", "id": m["id"], "file": m["file"], "message": f"another data bar: catalog/micrographs.csv has {now} rows without it, and "
+                        f"{' and '.join(said)} (databar.method or the source was changed in between). Run all steps again"})
+        if c and other_text_file(c, m):
+            out.append({"severity": "error", "id": m["id"], "file": m["file"], "message": "its text file was changed after the conversion: the OME-TIFF holds the former "
+                        "metadata, and this report the present ones. Run all steps again"})
+    return out
+
+
 def left_out(micro: list[dict], conv, disp, qual) -> list[dict]:
     """Micrographs that a step which ran before this one has not seen, as rows of an error table (since 1.5, known issue 463): the catalogue names
     them, and the table of the step does not. None for a step that never ran."""
@@ -336,7 +356,7 @@ def run(cfg) -> int:
     conv_by = {c["id"]: c for c in conv or []}
     stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"))
     missed = left_out(micro, conv, disp, qual)
-    stale += missed
+    stale += missed + other_run(micro, conv, disp, qual)
     cut = [s for s in ("convert", "render", "analyse") if unfinished(cfg.work_dir / s, s)]     # since 1.5; without catalog there is no report
     said = {s for s, why in getattr(cfg, "failed_steps", []) if why}              # of this run: named below with the error
     tables["report"] = stale + [{"severity": "warning", "id": "", "file": s, "message": f"the last run of the step {s} did not finish: its tables and "

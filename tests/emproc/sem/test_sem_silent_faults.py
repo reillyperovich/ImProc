@@ -522,5 +522,36 @@ class CopiesWithOtherTextFiles(Case):
         self.assertEqual(len(read_csv(self.work / "catalog" / "micrographs.csv")), 1)
 
 
+class ReportOfAnotherRun(Case):
+    """Known issue 464. The methods text is made from the present catalogue, and the pictures and OME-TIFFs can be of an earlier one."""
+
+    def test_the_data_bar_was_left_in_the_picture(self):
+        synth.write_zeiss(self.src / "a.tif", frame=synth.add_smartsem_zone(synth.content(seed=4), 200, 40))
+        self.assertEqual(self.steps(databar={"method": "none"})[0], 0)
+        code, text = self.steps("catalog,report", databar={"method": "auto"})
+        self.assertEqual(code, 1, text)
+        self.assertRegex(text, r"another data bar: catalog/micrographs.csv has 200 rows without it, and the picture shows \d+ rows and the measured values are of \d+ rows")
+        code, text = self.steps(databar={"method": "auto"})
+        self.assertEqual((code, "another data bar" in text), (0, False), text)
+
+    def test_the_text_file_was_corrected_after_the_conversion(self):
+        made = synth.write_hitachi(self.src, "im", overrides={"SampleName": "wrong"})
+        self.assertEqual(self.steps()[0], 0)
+        synth.write_sidecar(made["sidecar"], synth.sidecar_text("im.tif", {"SampleName": "right"}))
+        code, text = self.steps("catalog,render,analyse,report")
+        self.assertEqual(code, 1, text)
+        for step in ("render", "analyse"):
+            self.assertIn(f"{step}: WARNING: the text file of 1 micrograph(s) was changed after the conversion", text)
+        self.assertIn("the OME-TIFF holds the former metadata, and this report the present ones", (self.work / "report" / "summary.md").read_text(encoding="utf-8"))
+        code, text = self.steps()
+        self.assertEqual((code, "after the conversion" in text), (0, False), text)
+        table = self.work / "convert" / "conversion.csv"                # a table of an earlier version: nothing is known, nothing is said
+        rows = read_csv(table)
+        columns = [c for c in rows[0] if c != "sidecar_sha256"]
+        _common.write_csv(table, [{c: r[c] for c in columns} for r in rows], columns)
+        synth.write_sidecar(made["sidecar"], synth.sidecar_text("im.tif", {"SampleName": "right again"}))
+        self.assertEqual(self.steps("catalog,report")[0], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

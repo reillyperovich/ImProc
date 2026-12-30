@@ -82,6 +82,7 @@ The numbers of the entries never change.
 | 299 | SEmProc `catalog` | [The true reason for text files of another form](#299-semproc-the-true-reason-for-text-files-of-another-form) | | `note` in `files.csv`, messages in `errors.csv` for such files | none |
 | 320 | SEmProc `render`, `analyse`, `report` | [Micrographs that were not converted are named](#320-semproc-micrographs-that-were-not-converted-are-named) | 0 → 1 when the catalogue holds a micrograph that `convert` has not seen | | rows in `errors.csv` and `summary.md` |
 | 321 | SEmProc `catalog` | [Text files of equal copies that say different things are named](#321-semproc-text-files-of-equal-copies-that-say-different-things-are-named) |  | | a `WARNING`, and a row in `errors.csv` and `summary.md` |
+| 322 | SEmProc `render`, `analyse`, `report` | [A report that would describe another run is an error](#322-semproc-a-report-that-would-describe-another-run-is-an-error) | 0 → 1 for `report` in these cases | | `convert/conversion.csv` has the column `sidecar_sha256`; rows in `errors.csv` and `summary.md` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -611,6 +612,14 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** `WARNING: 1 image(s) with equal copies whose text files say different things`, and in `errors.csv` each key with both values and both files. `ImageName` and `Directory`, which differ in every renamed or moved copy, are not compared. The first text file is used as before.
 
 **What to do.** One picture cannot show two samples: look which text file belongs to it, and take the other one out of the source folder.
+
+### 322. SEmProc: a report that would describe another run is an error
+
+**What changed.** `METHODS_sem.md` is made from the present catalogue. After a change of `databar.method`, `--steps catalog,report` wrote that the rows of the information bar "were excluded" from pictures and measured values that still held them. After a correction of a Hitachi text file, `--steps catalog,render,analyse,report` left the former sample name and voltage in the OME-TIFF without a message (known issue 464). `report` compares both now.
+
+**What you see.** `another data bar: catalog/micrographs.csv has 200 rows without it, and the picture shows 256 rows`, or `its text file was changed after the conversion`; exit code 1 of `report`, and a `WARNING` of `render` and `analyse` for the second case. For a `conversion.csv` of 1.4.2 or earlier the text files cannot be compared, and nothing is said.
+
+**What to do.** Run all steps after a change of the settings or of a text file.
 
 # From 1.4.2 to the version after it
 

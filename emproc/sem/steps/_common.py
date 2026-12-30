@@ -117,16 +117,26 @@ def changed_sources(m: dict) -> list[str]:
     return [os.path.basename(f) for f, sha in pairs if f and sha and file_sha256(f) != sha]
 
 
+def other_text_file(c: dict, m: dict) -> bool:
+    """True when the text file of a Hitachi image is not the one that convert read: the OME-TIFF holds the former keys, for example another sample
+    name, and the tables of the catalogue the present ones (known issue 464). Not known for a conversion.csv of 1.4.2 or earlier."""
+    return bool(c.get("sidecar_sha256") and m.get("sidecar_sha256") and c["sidecar_sha256"] != m["sidecar_sha256"])
+
+
 def warn_replaced_sources(cfg, errors, conv: list[dict], micro: dict[str, dict]) -> None:
     """For a step that runs without convert: name the converted images whose source file is another one now, because what the step makes shows
     the former image. A source that cannot be read (a drive that is not connected) is no fault: one line. Since 1.5."""
     if "convert" in getattr(cfg, "requested_steps", ()):
         return                                              # convert has compared them in this run
-    replaced, unread = [], []
+    replaced, unread, corrected = [], [], []
     for c in conv:
         m = micro.get(c["id"])
         if c["status"] != "ok" or not m:
             continue
+        if other_text_file(c, m):
+            corrected.append(m)
+            errors.add(m["file"], "its text file was changed after the conversion: the OME-TIFF holds the former metadata, and the tables of the catalogue the "
+                       "present ones. Run all steps again", "warning", id_=m["id"])
         try:
             same = not changed_sources(m)
         except OSError:
@@ -139,6 +149,9 @@ def warn_replaced_sources(cfg, errors, conv: list[dict], micro: dict[str, dict])
     if replaced:
         print(f"{errors.step}: WARNING: {len(replaced)} source file(s) are not the ones that were converted; this step used the former images. "
               f"Run all steps again (names in {errors.step}/errors.csv): {names_text(replaced)}")
+    if corrected:
+        print(f"{errors.step}: WARNING: the text file of {len(corrected)} micrograph(s) was changed after the conversion, so the OME-TIFF holds the former "
+              f"metadata. Run all steps again (names in {errors.step}/errors.csv): {names_text(corrected)}")
     if unread:
         print(f"{errors.step}: {len(unread)} source file(s) could not be read, so it was not checked whether they are still the ones that were "
               f"converted: {names_text(unread)}")
