@@ -21,6 +21,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc: Dragonfly images of 16 bits and of 32-bit floats are read (known issue 323), and label images with voxels from 2^31 on (known issue 324; UPGRADING, entry 199).
 - SEmProc `report`: `summary.md` names a step that did not finish in an earlier run (known issue 325). The Dragonfly export macro gives a TIFF its name when it is whole (known issue 326; UPGRADING, entry 200).
 - vEmProc `session-read`: exported TIFFs of an earlier run are moved to `_superseded/` (known issue 329; UPGRADING, entry 202).
+- vEmProc: objects of one grid that have different voxel sizes are named in a `WARNING` (known issue 370; UPGRADING, entry 250).
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).

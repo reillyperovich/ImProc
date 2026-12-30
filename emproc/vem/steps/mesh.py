@@ -130,7 +130,7 @@ def run(cfg) -> int:
         raise ValueError(f"{len(hits)} multi-ROIs of the session are titled {title!r}: rename them in Dragonfly, "
                          "the file does not say which one the surface was made from")
     mr = hits[0]
-    print("\n".join(caifz.voxel_size_lines([mr])))
+    print("\n".join(caifz.voxel_size_lines([mr]) + [f"WARNING: {note}" for note in caifz.unequal_sizes(objs)]))
     begin, end, label = caifz.read_caifz_multiroi_runs(session, recs, mr)
     names = caifz.read_caifz_label_names(session, recs, mr)
     ks = [i for i, nm in names.items() if nm == label_name]

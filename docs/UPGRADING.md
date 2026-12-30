@@ -6,7 +6,7 @@ tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What 
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
 - From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64) and, for SEmProc and
-  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203). These changes are not released yet.
+  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and from 250 on). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
@@ -34,6 +34,7 @@ The numbers of the entries never change.
 | 201 | vEmProc, steps that read a Dragonfly session | [Sessions of Dragonfly 2021 and 2022](#201-vemproc-sessions-of-dragonfly-2021-and-2022) | 1 → 0 for these sessions | | |
 | 202 | vEmProc `session-read` | [TIFFs of an earlier export are moved aside](#202-vemproc-session-read-tiffs-of-an-earlier-export-are-moved-aside) | 0 → 1 when one of them cannot be moved | what a run does not export again goes to `_superseded/` | |
 | 203 | vEmProc `session-read`, `morpho` | [Stored volumes of the labels are compared](#203-vemproc-stored-volumes-of-the-labels-are-compared) | 0 → 1 when they all differ by one factor | | new rows |
+| 250 | vEmProc, steps that read a Dragonfly session | [Objects of one grid with different voxel sizes are named](#250-vemproc-objects-of-one-grid-with-different-voxel-sizes-are-named) | | | a `WARNING`, and a row in the table of checks |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -152,6 +153,14 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 **What you see.** A row `volumes of its labels as the session stores them` in `reader_validation_<tag>.csv`, and one in `morphometrics_comparison.csv`. When all volumes differ by one factor, the row fails, exit code 1: the voxel size was another one when the labels were measured, or it is read wrongly. When single labels differ, a `WARNING` gives their number.
 
 **What to do.** After a failure, find out which voxel size is right before you use any length, area or volume of the session. If the scale of the image was corrected after the measurement, measure again in Dragonfly, or set `session_read.controls: report`.
+
+### 250. vEmProc: objects of one grid with different voxel sizes are named
+
+**What changed.** `session-index`, `session-read`, `morpho` and `mesh` name the images, regions and label images that have the same number of columns, rows and slices but voxel sizes that differ by more than 0.1 % (known issue 370). The table of checks of `session-read` has a row for each such grid.
+
+**What you see.** `WARNING: objects of 543 x 518 x 59 voxels have 2 different voxel sizes`, with the sizes and titles. No number and no exit code changes.
+
+**What to do.** If the objects show the same volume, find out which size is right. All lengths, areas and volumes follow the size of the object that was measured; correct the wrong one in Dragonfly, save the session and run the steps again. Two different images that happen to have the same number of voxels need nothing.
 
 # From 1.4.2 to the version after it
 

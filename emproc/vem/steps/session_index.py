@@ -41,6 +41,7 @@ import re
 
 import pandas as pd
 
+from emproc.vem import caifz
 from emproc.vem.caifz import read_caifz_index
 
 # <title>NAME</title> ... <orientationBox direction0Spacing=".." ... direction2Size=".."
@@ -92,6 +93,9 @@ def run(cfg) -> int:
     if uneven:
         print(f"WARNING: the box of {len(uneven)} object(s) is no whole number of voxels: nx, ny, nz are rounded: "
               + ", ".join(repr(t) for t in uneven[:10]) + (f" and {len(uneven) - 10} more" if len(uneven) > 10 else ""))
+    for note in caifz.unequal_size_notes((r["title"], (r["nx"], r["ny"], r["nz"]), [r[f"spacing_{a}_nm"] for a in "xyz"]) for r in rows
+                                         if not str(r["title"]).startswith(caifz.UNDO_TITLE_PREFIX)):
+        print(f"WARNING: {note}")
     if no_size:
         print(f"WARNING: {len(no_size)} titled object(s) without a usable voxel size or box size are not in the table: "
               + ", ".join(repr(t) for t in no_size[:10]) + (f" and {len(no_size) - 10} more" if len(no_size) > 10 else ""))

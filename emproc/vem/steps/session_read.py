@@ -341,6 +341,9 @@ def run(cfg) -> int:
         return write_tables()                            # records cannot be assigned to objects
     objs = caifz.caifz_objects(root, records)
     print("\n".join(caifz.voxel_size_lines([o for o in objs if o["cls"] in EXPORT_KINDS]) + caifz.large_grid_lines(objs)))
+    for note in caifz.unequal_sizes(objs):
+        print(f"WARNING: {note}")
+        check("objects of one grid have one voxel size", "not applicable", "different sizes", "n/a", True, note)
     # An object whose voxel grid cannot be used is left out, and a failed check unless it is a hidden undo buffer; the others
     # are read (since 1.4.1).
     bad = [caifz.geometry_error(o) for o in objs if caifz.geometry_error(o) and not caifz.is_undo_buffer(o)]

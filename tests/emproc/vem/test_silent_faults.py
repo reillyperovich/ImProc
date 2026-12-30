@@ -4,14 +4,15 @@
 tests/emproc/vem/test_silent_faults.py -- vEmProc runs that said nothing, or "ok", although something was wrong.
 
 Purpose
-    Each test repeats one fault of 1.4.1 (known issues 305 to 309, and 329) on synthetic files:
+    Each test repeats one fault of 1.4.1 (known issues 305 to 309, 329 and 370) on synthetic files:
     305  `mrc` and `truez` read the inventory of an earlier run after an `inventory` that did not finish;
     306  one export file that is open in another program stopped `session-read`: the manifest and the other files stayed those of
          the run before;
     307  the box of an object that is no whole number of voxels was rounded without a word;
     308  `mrc` ended ok when the inventory lists no MRC file;
     309  nothing in the folder of a step said that the step had failed;
-    329  the TIFFs of an earlier choice of objects, or of an earlier state of the session, stayed beside those of this run.
+    329  the TIFFs of an earlier choice of objects, or of an earlier state of the session, stayed beside those of this run;
+    370  an image and the regions on its grid had different voxel sizes, and every step called each of them confirmed.
 How to run
     python -m unittest tests.emproc.vem.test_silent_faults
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -165,6 +166,42 @@ class RoundedBox(Case):
         self.assertRegex(self.lines(5.4 / 5), r"WARNING: the box of 1 object\(s\) is no whole number of voxels.*'image'")
         self.assertNotIn("whole number", self.lines(1))
         self.assertNotIn("whole number", self.lines(1 + 1e-6))
+
+
+class UnequalSizes(Case):
+    """Known issue 370, as in a public session: the scale of the regions was corrected, that of the image was not."""
+
+    def session(self, factor):
+        a = np.arange(4 * 5 * 6, dtype=np.uint8).reshape(4, 5, 6)
+        mask = np.zeros((4, 5, 6), bool)
+        mask[1:3, 1:4, 1:4] = True
+        path = self.data / f"{factor}.ORSSession"
+        x, y, z = synth.SPACING_NM
+        image = synth.Node("CxvChannel", {"GUID": synth.guid_of("image") + "CxvChannel", "isRepresentable": "true"},
+                           children=synth._common("CxvChannel", "image") + [
+                               synth.Node("DataType", text="0"), synth.Node("TSize", text="1"), synth.Node("ValueSlope", text="1"),
+                               synth.Node("ValueOffset", text="0"), synth._geometry((6, 5, 4))], records=[[a.tobytes()]])
+        with mock.patch.object(synth, "SPACING_NM", (x, y * factor, z)):
+            nodes = [image, synth._roi("pores", mask), synth._multiroi("labels", mask.astype(np.uint8), {1: "p"}, np.random.default_rng(1))[0]]
+        synth.write_nodes(path, nodes)
+        return {"path": str(path), "tag": "t"}
+
+    def test_every_step_names_them(self):
+        morpho = {"multiroi_title": "labels", "class_roi_titles": [], "object_roi_prefixes": [], "max_objects": 5}
+        for factor, said in ((1.22, True), (1.0, False)):
+            session = self.session(factor)
+            for step, section in (("session-index", {"session_index": {}}), ("session-read", {"session_read": {"label_controls": 0}}), ("morpho", {"morpho": morpho})):
+                with self.subTest(factor=factor, step=step):
+                    code, text = self.steps(step, session=session, **section)
+                    self.assertEqual(code, 0, text)
+                    self.assertEqual("WARNING: objects of 6 x 5 x 4 voxels have 2 different voxel sizes" in text, said, text)
+        table = pd.read_csv(self.work / "session_read" / "reader_validation_t.csv")
+        self.assertFalse(table["check"].str.contains("one voxel size").any())     # of the last run, factor 1
+
+    def test_the_sizes_and_their_titles(self):
+        note, = caifz.unequal_size_notes([("a", (5, 4, 3), (10, 10, 20)), ("b", (5, 4, 3), (10, 12.2, 20)), ("c", (5, 4, 3), (10.0001, 10, 20)),
+                                          ("d", (5, 4, 2), (1, 1, 1))])
+        self.assertIn("10 x 10 x 20: 'a', 'c'; 10 x 12.2 x 20: 'b'.", note)
 
 
 class NoMrcFile(Case):

@@ -560,6 +560,34 @@ def voxel_size_lines(objects: list[dict]) -> list[str]:
     return out
 
 
+SAME_SIZE = 1e-3                     # voxel sizes that differ by less, as a fraction, are taken for one
+
+
+def unequal_size_notes(grids) -> list[str]:
+    """One sentence per grid (columns, rows, slices) whose objects do not all have one voxel size (known issue 370). grids: (title, n, spacing
+    in nm) of each object. In Dragonfly the scale of an image can be corrected without the regions that were drawn on it, or the reverse: each
+    object then agrees with itself, and the volumes follow the size of the object that is measured."""
+    of_grid: dict[tuple, list] = {}
+    for title, n, spacing in grids:
+        sizes = of_grid.setdefault(tuple(int(v) for v in n), [])
+        for size, titles in sizes:
+            if np.allclose(size, spacing, rtol=SAME_SIZE, atol=0):
+                titles.append(title)
+                break
+        else:
+            sizes.append((tuple(float(v) for v in spacing), [title]))
+    return [f"objects of {n[0]} x {n[1]} x {n[2]} voxels have {len(sizes)} different voxel sizes (x, y, z in nm): "
+            + "; ".join(f"{' x '.join(f'{v:.6g}' for v in size)}: " + ", ".join(repr(t) for t in titles[:5])
+                        + (f" and {len(titles) - 5} more" if len(titles) > 5 else "") for size, titles in sizes)
+            + ". If they show the same volume, only one size can be right" for n, sizes in of_grid.items() if len(sizes) > 1]
+
+
+def unequal_sizes(objects: list[dict]) -> list[str]:
+    """unequal_size_notes() of the images, regions and label images of a session, without the undo buffers."""
+    return unequal_size_notes((o["title"], o["geom"]["n"], o["geom"]["spacing_nm"]) for o in objects
+                              if o["cls"] in (CLASS_CHANNEL, CLASS_ROI, CLASS_MULTIROI) and not geometry_error(o) and o["geom"] and not is_undo_buffer(o))
+
+
 def beyond_32_bits(geom: dict) -> bool:
     """True for a grid of more than 2**32 voxels, whose later voxels a 32-bit run table cannot name."""
     return int(np.prod(geom["n"], dtype=object)) > 2 ** 32

@@ -177,7 +177,8 @@ def run(cfg) -> int:
     spacing_um = tuple(float(v) / 1000.0 for v in o["geom"]["spacing_nm"][::-1])        # (z, y, x) in micrometres
     print(f"multi-ROI {o['title']!r}: grid {nx}x{ny}x{nz}, spacing (x,y,z) nm {[round(v, 5) for v in o['geom']['spacing_nm']]}")
     print("\n".join(caifz.voxel_size_lines([q for q in objs if q["cls"] in (caifz.CLASS_MULTIROI, caifz.CLASS_ROI)
-                                            and not caifz.is_undo_buffer(q)]) + caifz.large_grid_lines(objs)))
+                                            and not caifz.is_undo_buffer(q)]) + caifz.large_grid_lines(objs)
+                    + [f"WARNING: {note}" for note in caifz.unequal_sizes(objs)]))
     if max(spacing_um) > UNEQUAL_VOXELS * min(spacing_um):
         print("WARNING: the voxels are not cubes, and the areas of curved or tilted surfaces are then too large: for spheres by "
               "about 11 % at 10 x 10 x 16 nm and 22 to 28 % at 10 x 10 x 50 and 4 x 7 x 31 nm (cubic voxels: about 8 %)")
