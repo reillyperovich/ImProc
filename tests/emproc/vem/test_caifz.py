@@ -197,8 +197,11 @@ class RunHelperTests(unittest.TestCase):
         self.assertEqual(caifz.runs_to_volume(b, e, 1, (2, 3, 4)).sum(), 8)
         self.assertEqual(caifz.runs_to_volume(b, e, np.array([1, 300, 2]), (2, 3, 4)).dtype, np.uint16)
         self.assertEqual(caifz.runs_to_volume(np.zeros(0, np.int64), np.zeros(0, np.int64), 1, (2, 3, 4)).sum(), 0)
-        with self.assertRaises(ValueError):
-            caifz.runs_to_volume(b, e, 40000, (2, 3, 4))
+        for top in (40000, 65535, 70000, 2 ** 31 - 1):                  # refused above 32767 up to 1.4.2 (known issue 373)
+            vol = caifz.runs_to_volume(b, e, np.array([1, top, 2]), (2, 3, 4))
+            self.assertEqual(vol.ravel().tolist(), [1, 1, 1, 0, 0, top] + [0] * 14 + [2, 2, 2, 2])
+        with self.assertRaises(ValueError):                             # more than the 32-bit sums can hold
+            caifz.runs_to_volume(b, e, 2 ** 31, (2, 3, 4))
 
     def test_merge_touching_runs(self):
         b, e = np.array([0, 4, 10, 12]), np.array([3, 6, 11, 15])

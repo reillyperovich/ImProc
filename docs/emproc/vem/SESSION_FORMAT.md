@@ -193,6 +193,11 @@ Records in order: `UserInfo`; `TreeData` x 7; `Labels`; `BeginInt`; `EndInt`; `L
   corner of the first voxel (45 to 54 % do when the labels are moved by two voxels along one axis, 0 to 12 % when they are mirrored). This
   confirms the voxel size, the origin, the half voxel, and the order and direction of the three axes. Two of the surfaces, written as STL files, pass
   the step `mesh` with volumes within 0.06 % of those of the voxels.
+- A table that a study published with its session (doi 10.5281/zenodo.13490759) agrees with the step `morpho`: all 7,162 pores that it lists have
+  the same label, the same voxel count and, to the digits given, the same volume; so do its three total volumes, which are of regions. A region with runs beyond 2^31 (doi 10.5281/zenodo.13382997) has 809,537,753 voxels here, which
+  is 21.86 mm3, the volume that this study gives.
+  A session with seven scans on grids that were turned in space, each in another direction (doi 10.5281/zenodo.11658230), gives the published volumes of the
+  object and of its pores at all seven time points, to the digits given (for example 1547.41 and 66.49 mm3 at the first one).
 - Undo buffers: an object titled `undoROI<identifier of the edited object><class>` holds the state of that object before
   its last edit. The step `traced` uses this to recover slices drawn by hand before an interpolation.
 - Objects can be flagged as not representable; they are still stored and are decoded like any other.

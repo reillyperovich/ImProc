@@ -313,6 +313,12 @@ def run(cfg) -> int:
             return 1
         return 1 if failed_controls and controls_mode == "enforce" else 0
 
+    def stopped() -> int:
+        """The tables of a session whose objects cannot be read: a row says that nothing after the last check was tested."""
+        check("all checks after this one", "not applicable", "not made", "n/a", True,
+              "the records could not be assigned to objects: no image, region or label image was decoded or tested")
+        return write_tables()
+
     # ------------------------------------------------------------------ container
     t0 = time.time()
     idx = caifz.read_caifz_index(session)
@@ -323,7 +329,7 @@ def run(cfg) -> int:
         records = caifz.index_caifz_records(session)     # raises if the walk does not end at the last byte
     except (ValueError, EOFError) as err:
         check("record walk ends at end of file", "hard", type(err).__name__, idx["file_bytes"], False, str(err)[:200])
-        return write_tables()
+        return stopped()
     older = idx["version"] in caifz.OLDER_CONTAINERS.values()
     if older:                                            # the XML gives the place of each record (since 1.5)
         try:
@@ -338,7 +344,7 @@ def run(cfg) -> int:
     check("records == records whose place the index gives" if older else "records == sum of _dataRecordCount", "hard", len(records),
           declared, len(records) == declared, reason)
     if len(records) != declared:
-        return write_tables()                            # records cannot be assigned to objects
+        return stopped()                                 # records cannot be assigned to objects
     objs = caifz.caifz_objects(root, records)
     print("\n".join(caifz.voxel_size_lines([o for o in objs if o["cls"] in EXPORT_KINDS]) + caifz.large_grid_lines(objs)))
     for note in caifz.unequal_sizes(objs):
@@ -478,7 +484,9 @@ def run(cfg) -> int:
                 "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0, f"{vox} voxels",
                 chance=CHANCE_CONTRAST * spread, alike=ALIKE * abs(diffs[0]))
     square = "an image with as many columns as rows cannot tell x and y apart"
-    if wanted > 0 and not tried:
+    if wanted <= 0:
+        check("ROIs: grey level inside minus outside, assumed vs swapped", "not applicable", "not made", "n/a", True, "session_read.label_controls is 0")
+    elif not tried:
         check("ROIs: grey level inside minus outside, assumed vs swapped", "not applicable", "not made", "n/a", True,
               f"no ROI on the grid of an image channel with nx != ny ({square})")
     full = [o for o in multis if int(o["obj"].attrib["TotalLabelSize"]) == int(np.prod(o["geom"]["n"]))

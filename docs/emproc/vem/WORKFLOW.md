@@ -207,7 +207,8 @@ runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own
 ## 4. Outputs
 
 All outputs are CSV tables (and optional TIFF exports) under `<work_dir>/<step name with underscores>/`. Nothing is
-written next to the sources and nothing is written into the repository. `<tag>` is `session.tag` or `--tag`. With `--session` or
+written outside `work_dir`, and nothing into the repository. Give a `work_dir` of its own: a `work_dir` that is the folder of a session is accepted, and the
+folders of the steps then lie beside that file. `<tag>` is `session.tag` or `--tag`. With `--session` or
 `--tag` the names of `session-index`, `export-compare`, `morpho`, `traced` and `mesh` end in `_<tag>` too (since 1.4.1).
 
 | Step | Folder under `work_dir` | Files |

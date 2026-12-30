@@ -129,7 +129,7 @@ class EndToEndTests(CliTestCase):
         checks = pd.read_csv(work / "session_read" / "reader_validation_synthetic.csv")
         self.assertTrue(checks[checks.kind == "hard"].passed.all())
         compared = pd.read_csv(work / "export_compare" / "reader_vs_export_dragonfly_export.csv")
-        self.assertEqual(set(compared.result), {"written by this reader (not compared)"})
+        self.assertEqual(set(compared.result), {"written by this reader (not compared)", "not in the export (not compared)"})
 
     def test_all_steps_in_this_process(self):
         config, work = self.config("inprocess")
@@ -242,9 +242,9 @@ class CommandLineErrorTests(CliTestCase):
         self.assert_config_error(["--config", config, "--steps", "inventory,polish"], "unknown step(s) ['polish']", "session-index")
 
     def test_missing_required_key_names_section_and_key(self):
-        config, work = self.config("missing_key", mutate=lambda c: c["morpho"].pop("multiroi_title"))
+        config, work = self.config("missing_key", mutate=lambda c: c["morpho"].pop("max_objects"))
         self.assert_config_error(["--config", config, "--steps", "inventory,morpho"],
-                                 "section 'morpho' is missing the required key 'multiroi_title'")
+                                 "section 'morpho' is missing the required key 'max_objects'")
         self.assertFalse(work.exists())                     # nothing ran: problems are reported before the first step
 
     def test_wrong_type(self):
