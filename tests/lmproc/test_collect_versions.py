@@ -64,7 +64,7 @@ def make_repo(tmp):
     put(repo, "README.md", "text\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "first")
-    return repo, git(repo, "rev-parse", "--short", "HEAD")
+    return repo, git(repo, "rev-parse", "--short=12", "HEAD")
 
 
 def is_git(cmd):
@@ -200,7 +200,7 @@ class TestGitCommitState(unittest.TestCase):
 
     def test_check_times_out_commit_is_kept(self):
         def fail(cmd):
-            if "--short" not in cmd:
+            if "--short=12" not in cmd:
                 raise subprocess.TimeoutExpired(cmd, cli.GIT_TIMEOUT_S)
         s, _ = self.state(fail)
         self.assert_not_checked(s, f"did not answer within {cli.GIT_TIMEOUT_S} s")
@@ -216,7 +216,7 @@ class TestGitCommitState(unittest.TestCase):
 
     def test_check_fails_commit_is_kept(self):
         def fail(cmd):
-            if "--short" not in cmd:
+            if "--short=12" not in cmd:
                 return subprocess.CompletedProcess(cmd, 128, "", "fatal: no answer")
         s, _ = self.state(fail)
         self.assert_not_checked(s, "failed")
@@ -298,7 +298,7 @@ class TestRunRecordsTheOutcome(unittest.TestCase):
 
     def test_check_times_out(self):
         def git_run(cmd):
-            if "--short" in cmd:
+            if "--short=12" in cmd:
                 return subprocess.CompletedProcess(cmd, 0, "abc1234\n", "")
             raise subprocess.TimeoutExpired(cmd, cli.GIT_TIMEOUT_S)
         code, used, log = self.run_main(git_run)

@@ -372,6 +372,26 @@ class VerifyStep(unittest.TestCase):
             self.assertEqual((code, got["source_second_decoder"]["passed"]), (0, passed))
             self.assertEqual([r["outcome"] for r in rows if r["fact"] == "planes of the source, by a second reader"], [outcome])
 
+    def test_the_first_line_and_the_table_name_what_no_second_reader_compared(self):
+        """Known issue 273: the first line said VERIFIED alike with and without a second reader, and the table said "pass" for a source of which
+        some planes were never recorded."""
+        from lmproc import verify as V
+        f = write_copy(self.copy_path("first_line"), self.data)
+        rec = {"decoder": "czifile 0", "status": "identical", "passed": True, "reason": ""}
+        for extra, first, rows_wanted in (
+                ({}, "VERIFIED: ", []),
+                ({"status": "not compared", "passed": None, "reason": "czifile is not installed"}, "VERIFIED AGAINST BIO-FORMATS ALONE: ", []),
+                ({"planes_not_recorded": 2, "planes_incomplete": 1, "planes_displaced": 3}, "VERIFIED: ",
+                 ["not compared: 2 plane(s) are not", "not compared: 1 plane(s) are only", "not compared: 3 plane(s) hold"])):
+            with self.subTest(extra=extra), mock.patch.object(V, "second_decoder_check", return_value=dict(rec, **extra)):
+                said = io.StringIO()
+                with contextlib.redirect_stdout(said):
+                    code, _, rows = self.run_verify(f)
+                self.assertEqual(code, 0)
+                self.assertTrue([x for x in said.getvalue().splitlines() if "VERIFIED" in x][0].startswith(first), said.getvalue())
+                found = [r["outcome"] for r in rows if r["fact"].endswith(" (source)")]
+                self.assertEqual([a[:len(b)] for a, b in zip(found, rows_wanted, strict=True)], rows_wanted)
+
     def test_series_out_of_range_exits_2(self):
         code, rec, _ = self.run_verify(write_copy(self.copy_path("series"), self.data), series=3)
         self.assertEqual(code, 2)

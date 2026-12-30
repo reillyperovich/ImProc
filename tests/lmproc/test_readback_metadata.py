@@ -369,14 +369,14 @@ class RealConversionUsesOnePixelSize(unittest.TestCase):
 class RenderNamesThePixelSizeSource(unittest.TestCase):
     """render_series: the PNG text and the scale-bar tables name where the pixel size came from (no Java)."""
 
-    def render(self, base, px, source):
+    def render(self, base, px, source, py=None):
         from PIL import Image
         from lmproc import render as rd
         tmp = tempfile.mkdtemp(prefix="lmproc_test_")
         row = series_row(tmp, base=base)
         meta = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
         pm = dict(channels=[dict(index=0, name="GFP", role="FL", colour="green")], bin=1, size_t=1, size_z=1,
-                  physical_size_x_um=px, physical_size_y_um=px)
+                  physical_size_x_um=px, physical_size_y_um=py or px)
         if source is not None:
             pm["physical_size_x_source"] = pm["physical_size_y_source"] = source
         np.savez_compressed(os.path.join(meta, base + ".proj.npz"),
@@ -396,6 +396,9 @@ class RenderNamesThePixelSizeSource(unittest.TestCase):
         self.assertEqual({b["physical_size_x_source"] for b in bars}, {"vendor"})
         self.assertTrue(text["PixelSize_source"].startswith("vendor ("))
         self.assertIn("vendor metadata value", text["ScaleBar_calibration"])
+        self.assertEqual((text["PixelSize_um"], text["PixelSize_y_um"]), ("0.5", "0.5"))
+        text = self.render("not_square", 0.5, "vendor", py=0.75)[2]                              # known issue 298: only X was there
+        self.assertEqual((text["PixelSize_um"], text["PixelSize_y_um"]), ("0.5", "0.75"))
 
     def test_bioformats_source_is_named(self):
         bars, _, text = self.render("bf", 0.5, "bioformats")

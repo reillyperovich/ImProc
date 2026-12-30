@@ -239,6 +239,23 @@ class TestCachesOfAnEarlierAnalyse(unittest.TestCase):
     def assertCalibratedWith(self, phase, r):
         self.assertAlmostEqual(np.arctan2(r.ph_px_S_recomputed, r.ph_px_G_recomputed), np.arctan2(0.3, 0.5) - phase, places=6)
 
+    def test_an_acquisition_with_several_flim_images_is_named(self):
+        """Known issue 291: `analyse` names their files <image>__<FLIM image>__flim_*. The step read none of them, and the acquisition
+        looked like one without a fit. One called img_F-01__x beside it is an acquisition of its own."""
+        self.second_acquisition()
+        for f in glob.glob(self.base + "__flim_*"):
+            for stem in ("img_F-01__A", "img_F-01__B"):
+                shutil.copy(f, f.replace("img_F-01", stem))
+            os.remove(f)
+        _, r, txt = self.evidence()
+        self.assertEqual(r.own_model, "none (2 FLIM images in one acquisition, none read)")
+        self.assertIn("WARNING: F-01 has 2 FLIM images (img_F-01__A, img_F-01__B)", txt)
+        self.assertNotIn("WARNING: F-02", txt)
+        folder = os.path.dirname(self.base)
+        self.assertEqual(lifetime.several_flim_images(folder, "img_F-01", {"img_F-01", "img_F-01__A"}), ["img_F-01__B"])
+        self.assertEqual(lifetime.several_flim_images(folder, "img_F-02", {"img_F-02"}), [])
+        self.assertEqual(lifetime.several_flim_images(os.path.join(folder, "none"), "img_F-01", {"img_F-01"}), [])
+
     def test_another_decay_or_irf_is_not_answered_from_the_cache(self):
         made, r, _ = self.evidence()
         self.assertEqual((made, r.xtun_photons), ((False, True), 1e5))                    # the archive has no spread yet

@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, REPO)
 from lmproc import analysis as an  # noqa: E402
-from lmproc import channels, cli, config_values, constructs, flim  # noqa: E402
+from lmproc import channels, cli, config_values, constructs, flim, scalebar  # noqa: E402
 
 TEMPLATE = os.path.join(REPO, "config", "lmproc", "pipeline.example.yaml")
 
@@ -157,6 +157,33 @@ class TestTypesAndWords(Case):
                            ("cs_projection.suffix_regex", "("), ("cs_projection.suffix_regex", None), ("lasx_derived.name_patterns", None)):
             with self.subTest(key=key, value=value):
                 self.refused(self.changed(key, value), f"'{key}")
+
+    def test_numbers_of_the_scale_bar(self):
+        """Known issue 278: a fraction of 0 gave every image the shortest bar that is allowed, a per cent number was taken as a fraction, and a key
+        without a value switched the bars off or ended the picture with a TypeError."""
+        for key, value in (("target_fraction", 0), ("target_fraction", 15), ("target_fraction", -0.1), ("max_fraction", 30), ("max_fraction", 0),
+                           ("min_px", 0), ("thickness_fraction", 1.2), ("thickness_fraction", -1), ("min_thickness_px", 0), ("margin_fraction", 3),
+                           ("min_margin_px", -1), ("outline_fraction", -1), ("label_height_fraction", 3.5), ("min_label_px", 0),
+                           ("target_fraction", float("nan")), ("anisotropy_tolerance", -1), ("enabled", None), ("label", None)):
+            with self.subTest(key=key, value=value):
+                self.refused(self.changed(f"render.scale_bar.{key}", value), f"'render.scale_bar.{key}'")
+        for key, value in (("target_fraction", 0.5), ("target_fraction", 1), ("min_margin_px", 0), ("margin_fraction", 0), ("min_px", 1.0), ("target_fraction", None)):
+            with self.subTest(key=key, value=value):                      # above max_fraction: the longest bar that is allowed
+                cli.check_config(self.changed(f"render.scale_bar.{key}", value), REPO)
+
+    def test_a_scale_bar_key_without_a_value_has_its_default(self):
+        for key in scalebar.DEFAULTS:
+            with self.subTest(key):
+                self.assertEqual(scalebar.settings({"scale_bar": {key: None}}), scalebar.DEFAULTS)
+
+    def test_a_font_without_digits_is_not_used(self):
+        import matplotlib
+        own = os.path.join(os.path.dirname(matplotlib.__file__), "mpl-data", "fonts", "ttf", "DejaVuSansMono.ttf")
+        sb = scalebar.settings({"scale_bar": {"font_path": own}})
+        self.assertEqual(scalebar.label_font(sb, 20)[1], "DejaVuSansMono.ttf")
+        real = scalebar.has_glyph
+        with mock.patch.object(scalebar, "has_glyph", lambda f, ch: real(f, ch) and not (ch == "7" and "Mono" in f.getname()[0])):
+            self.assertEqual(scalebar.label_font(sb, 20)[1], "DejaVuSans.ttf")
 
     def test_values_that_the_steps_know_pass(self):
         for key, value in (("undated.action", "convert"), ("include_classes", ["raw"]), ("include_classes", None), ("exclude_paths", None),

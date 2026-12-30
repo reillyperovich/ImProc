@@ -225,15 +225,17 @@ def save_figure(fig, stem: str, title: str, description: str, versions: dict) ->
         else:
             md = {"Author": AUTHOR, "Title": title, "Description": description[:2000], "Software": sw,
                   "Source": ORCID_URL}
-        fig.savefig(p, metadata=md, dpi=FIGURE_DPI, bbox_inches="tight")
-        (_prov.embed_pdf if ext == ".pdf" else _prov.embed_png)(p, "lmproc", "analyse")   # metadata only
+        with _prov.written_whole(p) as tmp:        # a run that is stopped leaves no part of a figure (known issue 277)
+            fig.savefig(tmp, format=ext[1:], metadata=md, dpi=FIGURE_DPI, bbox_inches="tight")
+            (_prov.embed_pdf if ext == ".pdf" else _prov.embed_png)(tmp, "lmproc", "analyse", name=p)   # metadata only
         out.append(p)
     return out
 
 
 def write_csv(df, path: str):
     _aside(path)
-    df.to_csv(path, index=False)
+    with _prov.written_whole(path) as tmp:
+        df.to_csv(tmp, index=False)
     return path
 
 
@@ -387,6 +389,21 @@ class OmeStack:
 # ---------------------------------------------------------------------------
 # exact statistics from integer histograms
 # ---------------------------------------------------------------------------
+COUNT_AT_ONCE = 1 << 24        # values counted at a time: np.bincount copies what it is given to 8 bytes per value
+
+
+def count_values(a: np.ndarray, lowest: int = 0) -> np.ndarray:
+    """How often each whole number from `lowest` up to the highest one in the integer array `a` occurs: np.bincount(a - lowest), counted in parts.
+    In one piece, a colour photo of 1.2e9 pixels needed 8 bytes for each value on top of itself, and the system ended the run (KNOWN_ISSUES 272)."""
+    flat, counts = np.asarray(a).reshape(-1), np.zeros(0, np.int64)
+    for i in range(0, flat.size, COUNT_AT_ONCE):
+        c = np.bincount(flat[i:i + COUNT_AT_ONCE].astype(np.int64) - lowest)
+        if len(c) > len(counts):
+            counts = np.pad(counts, (0, len(c) - len(counts)))
+        counts[:len(c)] += c
+    return counts
+
+
 class Hist:
     """Exact value histogram of one channel. Integer data: one bin per integer
     value (offset for signed types). Float data: values are kept and binned
@@ -406,10 +423,9 @@ class Hist:
         a = np.asarray(a)
         self.n += finite(a).size if a.dtype.kind == "f" else a.size
         if self.is_int:
-            v = a.ravel().astype(np.int64) - self.offset if self.offset else a.ravel()
-            c = np.bincount(v, minlength=0)
+            c = count_values(a, self.offset)
             if self.counts is None:
-                self.counts = c.astype(np.int64)
+                self.counts = c
             else:
                 if len(c) > len(self.counts):
                     self.counts = np.pad(self.counts, (0, len(c) - len(self.counts)))
@@ -520,7 +536,7 @@ def otsu_threshold(img: np.ndarray, float_bins: int = 256) -> float:
         centres = centres.astype(np.float64)
     elif a.dtype.kind in "ui":
         lo = int(a.min())
-        counts = np.bincount((a.astype(np.int64) - lo))
+        counts = count_values(a, lo)
         centres = np.arange(len(counts), dtype=np.float64) + lo
     else:
         counts, edges = np.histogram(a, bins=float_bins)
@@ -614,6 +630,16 @@ def analysis_dir(row: dict, acfg: dict) -> str:
     if root:
         return os.path.join(root, str(row["out_folder"]), "analysis")
     return os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "analysis")
+
+
+def former_folders(row: dict, acfg: dict, indexed: list) -> list:
+    """The folders, other than the present one, in which an analysis of this series lies: the one beside its OME-TIFF, which is the default,
+    and those of its rows in analysis_index.csv (`indexed`). After a change of analysis.output_root the figures there stay as they are, and
+    no later run looks at them (known issue 283)."""
+    now, beside = analysis_dir(row, acfg), analysis_dir(row, {})
+    others = dict.fromkeys([beside, *(os.path.dirname(x["file"]) for x in indexed if isinstance(x.get("file"), str) and x["file"])])
+    here = {os.path.normcase(os.path.realpath(now))}
+    return [d for d in others if d and os.path.normcase(os.path.realpath(d)) not in here and os.path.isfile(os.path.join(d, f"{row['out_base']}__analysis.json"))]
 
 
 def meta_dir_of(row: dict) -> str:
@@ -1799,14 +1825,15 @@ def flim_images_of(lif_path: str, name: str, occurrence: int = 0) -> list:
 
 def flim_stems(base: str, images: list) -> list:
     """The start of the file names of each raw FLIM image of a series: <base>, and <base>__<name of the FLIM image> when there are
-    several. Up to 1.4.0 all had <base>, so that the last one replaced the figures and tables of the others (KNOWN_ISSUES 153)."""
+    several. Up to 1.4.0 all had <base>, so that the last one replaced the figures and tables of the others (KNOWN_ISSUES 153). Names that differ in
+    capitals only are one name on Windows and macOS, so they count as equal here (since the version after 1.4.2)."""
     from . import naming as nm
     if len(images) == 1:
         return [base]
     out = []
     for p in images:
         name = f"{base}__{nm.safe(str(p).rsplit('/', 1)[-1], 40) or 'FLIM'}"
-        out.append(next(x for x in (name, *(f"{name}_{k}" for k in range(2, len(images) + 2))) if x not in out))
+        out.append(next(x for x in (name, *(f"{name}_{k}" for k in range(2, len(images) + 2))) if x.lower() not in [y.lower() for y in out]))
     return out
 
 
@@ -2096,6 +2123,9 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
             a.margins(0.04)
         axs[0].legend(fontsize=6, loc="best")
         n_pix = st.sx * st.sy
+        n_not = sum(n_pix * (1 if axis == "z" else st.sz) - r["n_pixels"] for r in rows)       # NaN and infinite ones have no part in a mean
+        if n_not:
+            notes.append(f"{n_not} pixels of all planes and channels hold no finite number and are left out (column n_pixels of the table)")
         desc = (f"{base}: {'z' if axis == 'z' else 't'}-profile per channel, n = {n_pix} pixels per plane. "
                 + " ".join(notes))
         stem = os.path.join(out_dir, f"{base}__{axis}_profile")
@@ -2104,7 +2134,8 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
     csvp = write_csv(pd.DataFrame(rows), stem + ".csv")
     write_json(dict(common_side, figure=files, csv=csvp, kind=f"{axis}_profile", calibrated_axis=calib,
                     notes=notes, pixel_size_z_um=st.px_z, time_increment_s=st.time_increment_s,
-                    percentile_method="inverted_cdf (exact)", n_pixels_per_plane=n_pix), stem + ".json")
+                    percentile_method="inverted_cdf (exact)", n_pixels_per_plane=n_pix, **({"n_pixels_without_a_number": n_not} if n_not else {})),
+               stem + ".json")
     return [dict(series=base, file=files[1], kind=f"{axis}_profile", channel="all", scale_bar_um="",
                  notes="line plot (no image panel)" + ("; " + "; ".join(notes) if notes else ""))]
 

@@ -388,6 +388,14 @@ class TestFlim(unittest.TestCase):
     def test_satellite_detected_and_fitted(self):
         _satellite_detected_and_fitted()
 
+    def test_a_lifetime_at_the_end_of_its_range_is_poor(self):
+        """Known issue 276: the flag was `ok`, and only the column `valid` said that the decay does not fix this lifetime."""
+        from lmproc import flim
+        r = {"n_photons": 1e6, "chi2_red": 1.0, "converged": True}
+        for ends, flag in (("", "ok"), ("tauirf_ns;sigma_ns", "ok"), ("tau2_ns", "poor: tau2_ns at the end of the allowed range"),
+                           ("tau1_ns;tau3_ns;tauirf_ns", "poor: tau1_ns, tau3_ns at the end of the allowed range")):
+            self.assertEqual(flim.quality_flag(dict(r, at_bound=ends), flim.settings({})["fit"]), flag)
+
     def test_quality_flag_low_photons(self):
         _quality_flag_low_photons()
 

@@ -329,7 +329,7 @@ def build_report():
              f"references. It exists only where the control tier permits an absolute comparison ({len(d)} of {len(tr)} treated images). Dashed line = equal to the highest reference. "
              + (f"Axis limited to {XMIN:g} to {XMAX:g}; {n_over} values outside it are drawn at the limit. " if n_over else "") +
              "A ratio above 1 alone does not flag an image; the rule also requires the bright-pixel fraction and the channel ratios.", fs=7.5)
-        for t_ in CFG["summary"]["highlight_treatments"]:
+        for t_ in map(str, CFG["summary"]["highlight_treatments"]):
             hx = tr[(tr.treatment == t_) & (tr.ev == "intensity only")]; hx_s = hx[(hx.intensity_flag == "above control") & (hx.intensity_stability == "stable")]
             if len(hx):
                 ybot = para(fig, 0.07, ybot, f"Intensity-only flags of {t_}: {len(hx)} images, {len(hx_s)} of them 'above control' and stable under the alternative definitions"
@@ -411,7 +411,7 @@ def main(argv=None) -> int:
     B.set_paths(a.qc, a.root)
     QC, ROOT = a.qc, a.root; AVG = os.path.join(QC, "averages")
     REFS = a.references or (os.path.join(QC, "references", "reference_lifetimes.csv") if os.path.exists(os.path.join(QC, "references", "reference_lifetimes.csv")) else PACKAGED_REFERENCES)
-    ORGN = dict(CFG["averages"]["organism_names"]); OSHORT = dict(CFG["summary"]["organism_short_names"])
+    ORGN, OSHORT = ({str(k): v for k, v in names.items()} for names in (CFG["averages"]["organism_names"], CFG["summary"]["organism_short_names"]))
     res = build_report()
     err = res["not_built"][res["not_built"].status.astype(str).str.startswith("ERROR")]
     if len(err):

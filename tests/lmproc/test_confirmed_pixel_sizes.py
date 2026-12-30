@@ -475,6 +475,37 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertIn("already done 1", log)
         self.assertIn("WARNING convert: 1 image(s) keep the pixel size of Bio-Formats although the file states another one", log)
 
+    def test_another_setting_makes_the_image_again_and_refuse_names_it(self):
+        """Known issue 274: after a change of convert.on_pixel_size_mismatch the image was "already done", with the size of the former setting."""
+        self.archive("setting", policy="ome")
+        self.assertEqual(self.lmproc("convert,render", second_reading(5.0))[0], 0)
+        self.assertTrue(self.pngs())
+        for now, um, then in (("vendor", 5.0, "ome"), ("ome", 0.5, "vendor")):
+            with self.subTest(now):
+                self.cfg["convert"]["on_pixel_size_mismatch"] = now
+                code, log = self.lmproc("convert", second_reading(5.0))
+                self.assertEqual(code, 0, log)
+                self.assertIn(f"{cv.RESUME_SETTING}: {then} then, {now} now (X, Y)", log)
+                self.assertTrue(V._same_size(self.written(), um))
+                self.assertEqual(self.pngs(), [])                                                         # the bar of the former size
+                self.assertIn("already done 1", self.lmproc("convert", second_reading(5.0))[1])            # once only
+        self.cfg["convert"]["on_pixel_size_mismatch"] = "refuse"
+        for steps in ("convert", "render"):
+            code, log = self.lmproc(steps, second_reading(5.0))
+            self.assertEqual(code, 0, log)
+            self.assertIn("1 image(s) were accepted with another value of convert.on_pixel_size_mismatch", log)
+            self.assertIn("(ome then, refuse now (X, Y))", log)
+        code, log = self.lmproc("convert", second_reading(5.0), "--force", "--match", "image")             # what that line advises
+        self.assertEqual((code, os.path.exists(self.row["out_tif"]), self.pngs()), (1, False, []), log)
+
+    def test_another_setting_leaves_an_image_whose_size_it_does_not_decide(self):
+        self.archive("agree", policy="ome")
+        self.assertEqual(self.lmproc("convert", second_reading(0.5))[0], 0)
+        for now in ("vendor", "refuse"):
+            self.cfg["convert"]["on_pixel_size_mismatch"] = now
+            code, log = self.lmproc("convert", second_reading(0.5))
+            self.assertEqual((code, "already done 1" in log, "another value of convert" in log), (0, True, False), log)
+
     def test_the_setting_of_an_earlier_version_is_no_choice_for_an_image_that_it_did_not_compare(self):
         """1.4.0 wrote on_pixel_size_mismatch: ome into the record of every image, also where it had nothing to compare with."""
         for now in ("ome", "vendor"):
@@ -672,6 +703,21 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertIn("WARNING convert: the pixel size of 2 image(s) that an earlier version converted", said[0])
         self.assertTrue(said[0].endswith(": 2030-01-01_Xx_other/early, 2030-01-01_Xx_other/no_version"), said[0])
         self.assertNotIn("have another folder or name now", log)
+        # known issue 262: an image whose record cannot be read was in no line at all
+        damaged = os.path.join(folder, "meta", "early.conversion.json")
+        with open(damaged, encoding="utf8") as fh:
+            whole = fh.read()
+        for text in "{", "[]":
+            with open(damaged, "w", encoding="utf8") as fh:
+                fh.write(text)
+            code, log = self.lmproc("convert", second_reading(0.5))
+            self.assertEqual(code, 0, log)
+            said = [x for x in log.splitlines() if "the conversion record of" in x]
+            self.assertEqual(len(said), 1, log)
+            self.assertIn("WARNING convert: the conversion record of 1 image(s)", said[0])
+            self.assertTrue(said[0].endswith(": 2030-01-01_Xx_other/early"), said[0])
+        with open(damaged, "w", encoding="utf8") as fh:
+            fh.write(whole)
         other("dated_wrongly", "1.4.0", source=rec["source"])                # the same image, which the catalogue puts elsewhere now
         code, log = self.lmproc("convert", second_reading(0.5))
         self.assertEqual(code, 0, log)

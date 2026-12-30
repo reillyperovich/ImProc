@@ -456,7 +456,8 @@ class WithBioFormats(unittest.TestCase):
                                lambda *x, at=None: logs.append(" ".join(map(str, x))))
         self.assertFalse([k for k, v in failed.items() if v and k in steps], logs)
         # the pixel size of an image that is not found in the .lif by its name is not compared either: not looked at here
-        return [x for x in logs if not x.startswith("WARNING convert: the pixel size of ")]
+        # nor is it that the made-up images hold the same pixels (test_repeated_planes.py)
+        return [x for x in logs if not x.startswith("WARNING convert: the pixel size of ") and "hold exactly the same pixels" not in x]
 
     def files(self, end):
         """name of the image -> path of its file <base><end>."""

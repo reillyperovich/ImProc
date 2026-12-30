@@ -1236,7 +1236,7 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
 
 def quality_flag(res, fc) -> str:
     """'ok' or 'poor: <reasons>' (photons < min_photons, chi2_red outside
-    chi2_red_range, not converged)."""
+    chi2_red_range, not converged, a lifetime at the end of the range in which it was looked for: the decay does not fix it then)."""
     why = []
     if res["n_photons"] < fc["min_photons"]:
         why.append(f"photons {res['n_photons']:.0f} < {fc['min_photons']}")
@@ -1245,6 +1245,9 @@ def quality_flag(res, fc) -> str:
         why.append(f"chi2_red {res['chi2_red']:.3g} outside [{lo}, {hi}]")
     if not res["converged"]:
         why.append("not converged")
+    ends = [x for x in str(res.get("at_bound") or "").split(";") if re.match(r"tau\d", x)]           # not the tail of the IRF, tauirf
+    if ends:                                     # known issue 276
+        why.append(f"{', '.join(ends)} at the end of the allowed range")
     return "ok" if not why else "poor: " + "; ".join(why)
 
 
@@ -1812,7 +1815,7 @@ def _write_csv(path, rows, fields=None):
             for k in r:
                 if k not in fields and not str(k).startswith("_"):
                     fields.append(k)
-    with open(path, "w", newline="", encoding="utf-8") as fh:
+    with _prov.written_whole(path) as tmp, open(tmp, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
         w.writeheader()
         for r in rows:
@@ -1845,7 +1848,7 @@ class _Writer:
 
     def json(self, kind, obj, channel=None, notes=""):
         p = self.path(kind, "json")
-        with open(p, "w", encoding="utf-8") as fh:
+        with _prov.written_whole(p) as tmp, open(tmp, "w", encoding="utf-8") as fh:
             json.dump(_jsonable(obj), fh, indent=1)
         self.rec(p, kind, channel, None, None, notes)
         return p
@@ -1855,11 +1858,12 @@ class _Writer:
         numbers). Author metadata = Reilly Perovich ORCID; no watermark."""
         png, pdf = self.path(kind, "png"), self.path(kind, "pdf")
         title = f"{self.base} {kind}"
-        fig.savefig(png, dpi=self.fc["display"]["dpi"], metadata={"Author": AUTHOR, "Title": title,
-                                                                  "Software": "lmproc.flim"})
-        _prov.embed_png(png, "lmproc", "analyse.flim")       # iTXt chunk only
-        fig.savefig(pdf, metadata=_prov.pdf_metadata({"Author": AUTHOR, "Title": title, "Creator": "lmproc.flim"}))
-        _prov.embed_pdf(pdf, "lmproc", "analyse.flim")       # incremental update, page content untouched
+        with _prov.written_whole(png) as tmp:                # a run that is stopped leaves no part of a figure (known issue 277)
+            fig.savefig(tmp, format="png", dpi=self.fc["display"]["dpi"], metadata={"Author": AUTHOR, "Title": title, "Software": "lmproc.flim"})
+            _prov.embed_png(tmp, "lmproc", "analyse.flim", name=png)         # iTXt chunk only
+        with _prov.written_whole(pdf) as tmp:
+            fig.savefig(tmp, format="pdf", metadata=_prov.pdf_metadata({"Author": AUTHOR, "Title": title, "Creator": "lmproc.flim"}))
+            _prov.embed_pdf(tmp, "lmproc", "analyse.flim", name=pdf)         # incremental update, page content untouched
         import matplotlib.pyplot as plt
         plt.close(fig)
         files = [png, pdf]
@@ -1871,7 +1875,7 @@ class _Writer:
                 "scale_bar_um": scale_bar_um, "n_photons": n_photons, "notes": notes,
                 "parameters": params, "flim_config": self.fc, "software": self.prov["software"]}
         sp = self.path(kind, "json")
-        with open(sp, "w", encoding="utf-8") as fh:
+        with _prov.written_whole(sp) as tmp, open(tmp, "w", encoding="utf-8") as fh:
             json.dump(_jsonable(side), fh, indent=1)
         files.append(sp)
         for f in files:
@@ -2363,7 +2367,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                             _show(axs[1, j], rgb, f"amplitude A{comp}", why2)
                             _cbar(fig, axs[1, j], 0, hi_a, fc["display"]["map_cmap"], "A (LAS X units, binned sum)")
                             st_a = _map_stats(f"FlimAmplitude {comp}", av, np.ones_like(av), "LAS X amplitude units",
-                                              unit_check(av, ka.uuid, stats, None, "FlimAmplitude", rtol), 0.5)
+                                              unit_check(_child_range(ka, c, fc["max_ram_gb"]), ka.uuid, stats, None, "FlimAmplitude", rtol), 0.5)
                             mapstat_rows.append({"channel": c + 1, "detector": det.get("Name"), "child": ka.path, **st_a})
                         else:
                             axs[1, j].axis("off")
@@ -2486,6 +2490,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                                   "notes": f"{chname}: {why_nofit}"})
             fitres = None
             if dec is not None:
+                if not dec["period_s"] and not freq_hz > 0:
+                    raise ValueError(f"the file states neither the period of the decay of {chname} nor a pulse frequency above 0")
                 per = dec["period_s"] or 1.0 / freq_hz
                 fitres = fit_all_models(dec["counts"], dec["t_center_s"], dec["step_s"], per, fc["fit"], lasx_irf=dec.get("lasx_irf"))
                 sel = fitres["fits"][fitres["selected"]] if fitres["selected"] is not None else min(fitres["fits"], key=lambda r: r["aic"])
@@ -2577,7 +2583,12 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 chinfo["satellite_hypothesis"] = sat_note
 
             # ---------------- C. phasor -----------------------------------
-            if fitres is not None:
+            if fitres is not None and not (np.isfinite(freq_hz) and freq_hz > 0):          # apparent lifetimes are the phase through the frequency: `inf`
+                why_no = f"the file gives the pulse frequency as {freq_hz:g} Hz, and a phasor needs it (LaserPulseFrequency)"
+                chinfo["phasor_skipped"] = why_no
+                skip_recs.append({"file": "", "kind": "flim_phasor", "channel": c + 1, "scale_bar_um": "", "n_photons": None, "skipped": why_no,
+                                  "notes": f"{chname}: {why_no}"})
+            elif fitres is not None:
                 irfp = irf_phasor(sel, freq_hz)
                 bg = sel.get("b_per_bin", 0.0) if fc["phasor"]["subtract_background_summed"] else 0.0
                 win = sel["_arrays"]["window"]

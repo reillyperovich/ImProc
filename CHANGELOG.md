@@ -8,7 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The tree has the version number 1.5.0.dev0, so that a record made with it is not taken for one of a release.
 
 Not released, and not a part of 1.4.2. What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), entries 58
-to 64.
+to 64, and from 170.
 
 ### Added
 - **Second decoders in `convert` for Zeiss `.czi` (czifile) and `.lsm` (tifffile) and Olympus `.oib`, `.oif` (oiffile) and `.oir`
@@ -55,6 +55,9 @@ to 64.
 - The LmProc environment and the pip extra `bioformats` have `hdf5plugin` 7.1.0 (LZ4 in `.ims`), `czifile` 2026.12.12 and `oiffile`
   2026.10.15 (the second decoders of `.czi`, `.oib` and `.oif`), and `oirfile` 2026.12.16, which only a test uses: it compares
   ImProc's own reader of `.oir` with it.
+- **LmProc `render` names each channel whose picture is black although its pixels are not 0**, for example a wholly saturated one (known issue 279; UPGRADING, entry 179). Tests: `tests/lmproc/test_negative_values.py`.
+- **LmProc names the images whose source file was replaced by an incomplete one** (known issue 280; UPGRADING, entry 180). Tests: `tests/lmproc/test_source_state.py`.
+- **LmProc `analyse` names the folders in which figures of an earlier run stay after a change of `analysis.output_root`** (known issue 283). Tests: `tests/lmproc/test_names_and_leftovers.py`.
 
 ### Changed
 - `publish.yml`: the job that builds and tests a release gets Bio-Formats and Java from `environment-lmproc.yml`, so that the tests that
@@ -76,6 +79,19 @@ to 64.
 - The citation request in `README.md` "How to cite", `NOTICE` and `CITATION.cff` speaks of a coming preprint in place of a manuscript, and
   the invitation to consider co-authorship also covers work whose figures were made with ImProc only. Both stay requests, not
   licence conditions.
+- **LmProc: channels named `AF488`, `AF594` and so on have the colour of the dye and are in the merges** (known issue 286; UPGRADING, entry 182). Tests: `tests/lmproc/test_channel_names.py`.
+- **LmProc: the commit in the outputs has always 12 characters** (known issue 287). Tests: `tests/lmproc/test_collect_versions.py`.
+- **LmProc: tables that are open in another program are named before the run starts** (known issue 288; exit code 2). Tests: `tests/lmproc/test_tables.py`.
+- **LmProc QC `flim-flags` names acquisitions with several FLIM images**, which it does not read (known issue 291). Tests: `tests/lmproc/qc/test_failure_review_flim.py`.
+- **LmProc `catalog`: a later file of a divided recording is refused also when its name ends with `.CZI`** (known issue 292; UPGRADING, entry 183). Tests: `tests/lmproc/test_czi_names.py`.
+- **LmProc `report` gives the reason, in the column `source_check_note` of `conversion_log.csv`, when a source file was not checked for missing planes** (known issue 293). Tests: `tests/lmproc/test_source_state.py`.
+- **LmProc names a run manifest that cannot be read in every step** (known issue 294), that of the work folder, too: changed tables cannot be found without it. Tests: `tests/lmproc/test_tables.py`.
+- **LmProc: a damaged file of a divided `.czi` recording is found with any numbers in the names** (known issue 295; UPGRADING, entry 184). Tests: `tests/lmproc/test_czi_names.py`.
+- **LmProc `convert`: a crash of the JPEG XR library costs one file, not the run, with one job, too** (known issue 257; UPGRADING, entry 185). Tests: `tests/lmproc/test_convert_jobs.py`.
+- **LmProc: colour snapshots in a `.lif` whose rows are filled up with bytes are compared by the second decoder** (known issue 297). Tests: `tests/lmproc/test_second_decoder.py`.
+- LmProc `render`: the text of a PNG holds the pixel size in Y, too (`PixelSize_y_um`; known issue 298). Tests: `tests/lmproc/test_readback_metadata.py`.
+- **LmProc `catalog` names projections of which it is not certain which deconvolved image was projected** (known issue 299). Tests: `tests/lmproc/test_catalog_rules.py`.
+- **LmProc QC `review-sheets` names an image that is not the one that was measured** (known issue 350; UPGRADING, entry 230). Tests: `tests/lmproc/qc/test_pipeline.py`.
 
 ### Fixed
 - LmProc `analyse`, FLIM: the phasor of every pixel works with phasorpy 0.8 and later too (known issue 113), so the pip extra `flim` no
@@ -88,6 +104,24 @@ to 64.
 - LmProc `convert`: an image with planes whose data are damaged in the source file, as the second decoder of the format reads them, stays
   converted, but is not counted as one that was only not compared. The record, `run.log` and the end of the run say which planes to look at:
   Bio-Formats gives pixels for them without an error.
+- **LmProc `convert`: a source file that changes while it is converted gives no image** (known issue 270; UPGRADING, entry 170; class `Unchanged` in `lmproc/source_change.py`). Tests: `tests/lmproc/test_source_changes_while_read.py`.
+- **LmProc: no pictures of an image that is not verified any more** (known issue 271; UPGRADING, entry 171): `render` refuses an image whose OME-TIFF is gone or has another size, and `convert` moves the pictures of an image whose new conversion failed. Tests: `tests/lmproc/test_pictures_of_failed_images.py`.
+- **LmProc `analyse` counts the grey values of large images in parts** (known issue 272; `count_values` in `lmproc/analysis.py`): the same numbers, without a copy of 8 bytes per value. Tests: `tests/lmproc/test_counts_in_parts.py`.
+- **LmProc `verify` says in its first line when no second reader compared the source** (known issue 273; UPGRADING, entry 172), and its table counts the planes that the source does not hold. Tests: `tests/lmproc/test_verify.py`.
+- **LmProc `convert`: a change of `convert.on_pixel_size_mismatch` reaches images that are converted already** (known issue 274; UPGRADING, entry 173): they are made again, or named when the setting is `refuse`. Tests: `tests/lmproc/test_confirmed_pixel_sizes.py`.
+- **LmProc names planes that are copies of an earlier plane** (known issue 236; UPGRADING, entry 174). Tests: `tests/lmproc/test_repeated_planes.py`.
+- **LmProc `catalog` refuses a `.vsi` or `.oif` whose folder of pixel files cannot be read** (known issue 252; UPGRADING, entry 175), also behind a link. Tests: `tests/lmproc/test_left_out.py`.
+- **LmProc `analyse`: the unit check of the amplitude maps of a FLIM z-stack** compares the range over all planes, not their sum (known issue 254), and FLIM images whose names differ in capitals only keep apart files. Tests: `tests/lmproc/test_published_promises.py`, `test_drawn_bars.py`.
+- **LmProc `convert` names images that hold exactly the same pixels** although their files are no copies of each other (known issue 275). Tests: `tests/lmproc/test_repeated_planes.py`.
+- **LmProc FLIM: a lifetime at the end of its allowed range is `poor`, and no phasor is made without a pulse frequency** (known issue 276; UPGRADING, entry 176). Tests: `tests/lmproc/test_flim.py`, `test_published_promises.py`.
+- **LmProc `render`, `analyse` and `report` leave no part of a file** when a run is stopped while it writes (known issue 277). Tests: `tests/lmproc/test_written_whole.py`.
+- **LmProc: numbers of `render.scale_bar` that have no meaning are refused, and a key without a value has its default** (known issue 278; UPGRADING, entry 177). Tests: `tests/lmproc/test_config_values.py`.
+- **LmProc `render.label_display_range`: a long name is not cut at the edge of the picture** (known issue 205; UPGRADING, entry 178). Tests: `tests/lmproc/test_display_groups.py`.
+- **LmProc: a conversion record stays when the new one cannot be written** (known issue 281). Tests: `tests/lmproc/test_written_whole.py`.
+- **LmProc `render` names colour pictures whose bits per value could not be read in `run.log`, too** (known issue 282). Tests: `tests/lmproc/test_colour_camera.py`.
+- **LmProc QC: treatments, organisms and sessions that are numbers keep their leading zeros**; `01` and `1` were one group (known issue 284; UPGRADING, entry 181). Tests: `tests/lmproc/qc/test_tables_and_counts.py`.
+- **LmProc `analyse`: Z and time profiles say how many pixels without a number were left out** (known issue 285). Tests: `tests/lmproc/test_negative_values.py`.
+- **LmProc `convert` needs less memory for very large planes** (known issue 330): 0.5 GB in place of 3.1 GB to read and average a colour plane of 36,000 x 17,000 pixels, with the same pixels and projections. Tests: `tests/lmproc/test_large_planes.py`.
 
 ## 1.4.2 - unreleased
 

@@ -42,8 +42,24 @@ class Names(unittest.TestCase):
         self.assertEqual(self.roles(["GFP SD", "mCherry", "Cy5"]),
                          {"GFP SD": ("FL", "green"), "mCherry": ("FL", "red"), "Cy5": ("FL", "magenta")})
 
+    def test_the_names_that_zen_gives_to_alexa_dyes(self):
+        """Known issue 286: such a channel was drawn in grey only and was in no merge."""
+        for colour, numbers in (("green", (488,)), ("red", (546, 555, 568, 594)), ("magenta", (633, 647, 660)), ("blue", (405,))):
+            names = [form.format(n) for n in numbers for form in ("AF{}", "AF {}", "af-{}", "AF{}-T1", "Track_AF{}", "AlexaFluor{}", "Alexa Fluor {}")]
+            self.assertEqual(self.roles(names), dict.fromkeys(names, ("FL", colour)))
+        names = ["AF", "AF350", "leaf488", "decaf 647"]
+        self.assertEqual(self.roles(names), dict.fromkeys(names, ("UNKNOWN", None)))
+
 
 class EarlierConversion(dg.Base):
+    def test_a_name_that_no_rule_knew_is_in_the_merge_without_a_new_conversion(self):
+        chans = [dict(index=0, name="AF488", role="UNKNOWN", colour=None, rule="no-rule-matched"),
+                 dict(index=1, name="AF594", role="UNKNOWN", colour=None, rule="no-rule-matched;name-from-vendor"),
+                 dict(index=2, name="xyz", role="UNKNOWN", colour=None, rule="no-rule-matched")]
+        pngs, _ = self.render(dg.write_series(self.out, "a", 4000.0, channels=chans), dg.render_cfg())
+        self.assertEqual({(r["name"], r["role"]) for r in pngs}, {("AF488", "FL"), ("AF594", "FL"), ("xyz", "UNKNOWN")})
+        self.assertEqual({r["name"] for r in pngs if r["variant"] == "merge_noTL"}, {"AF488", "AF594"})
+
     def test_the_pngs_of_an_archive_of_1_4_0(self):
         tl = f"name~/{ch.NAME_RULES[0][0]}/"
         chans = [dict(index=0, name="GFP trans-Golgi", role="TL", colour="grey", rule=tl),

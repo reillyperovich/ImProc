@@ -61,6 +61,10 @@ EMPTY_ITEMS_COUNT = ("sources", "deconvolved_suffixes", "session_containers", "d
 PATTERN_LISTS = ("session_containers", "duplicates.backup_patterns", "duplicates.deprioritize_name_patterns",
                  "lasx_derived.name_patterns")
 MERGE_COLOURS = (*COLOURS, "*", "TL")
+# render.scale_bar: (lowest, highest) number that has a meaning. target_fraction: 0 gave the shortest bar of all
+SCALE_BAR_NUMBERS = {"target_fraction": (0.01, 1), "max_fraction": (0.01, 1), "min_px": (1, None), "thickness_fraction": (0, 1),
+                     "min_thickness_px": (1, None), "margin_fraction": (0, 1), "min_margin_px": (0, None), "outline_fraction": (0, None),
+                     "label_height_fraction": (0, 1), "min_label_px": (1, None), "anisotropy_tolerance": (0, None)}
 RANGES = ("render.fl_percentiles", "render.tl_percentiles", "analysis.flim.display.tau_percentiles",
           "analysis.flim.fit.tau_bounds_ns", "analysis.flim.fit.sigma_bounds_ns", "analysis.flim.fit.tau_irf_bounds_ns",
           "analysis.flim.fit.chi2_red_range",
@@ -282,6 +286,11 @@ def value_problems(cfg: dict, allowed: dict) -> list:
     if "max_png_px" in render and not whole(render["max_png_px"], 1):
         out.append(f"'render.max_png_px' is {render['max_png_px']!r}; it must be a whole number above 0 (a very large one for no limit)")
     bar = render["scale_bar"] if isinstance(render.get("scale_bar"), dict) else {}
+    for k, (low, high) in SCALE_BAR_NUMBERS.items():
+        if _number(bar.get(k)) and not low <= bar[k] <= (math.inf if high is None else high):
+            out.append(f"'render.scale_bar.{k}' is {bar[k]!r}; it must be " + (f"{low} or more" if high is None else f"from {low} to {high}"))
+    out += [f"'render.scale_bar.{k}' is empty; write true or false, or leave the key out for the default (true)"
+            for k in ("enabled", "label") if k in bar and bar[k] is None]
     for k in ("bar_rgb", "outline_rgb"):
         if isinstance(bar.get(k), list) and not (len(bar[k]) == 3 and all(whole(x, 0, 255) for x in bar[k])):
             out.append(f"'render.scale_bar.{k}' is {bar[k]!r}; it must be three whole numbers from 0 to 255 (red, green, blue)")

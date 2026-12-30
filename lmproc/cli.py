@@ -89,7 +89,7 @@ from .bf import ends_after_ctrl_c, not_the_tested_bioformats
 from .combine import ALL_SUFFIX
 from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, lp
 from .scalebar import holds_along_x_only
-from .tables import SessionsTableError, earlier_table, read_sessions, save_table, set_aside_changed
+from .tables import SessionsTableError, earlier_table, name_unreadable_manifests, read_sessions, save_table, set_aside_changed, tables_in_use
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
 
@@ -116,8 +116,8 @@ def git_commit_state(repo_dir: str, tree_lmproc: str | None = None) -> dict:
     tree_lmproc: git_tree_sha() of <repo_dir>/lmproc when the caller has computed it.
     """
     state = {"git_commit": None, "git_check": "not checked: no commit was read", "log": None}
-    try:
-        r = _git(repo_dir, "rev-parse", "--short", "HEAD")
+    try:                                          # 12 characters: the length that git takes by itself depends on the clone (known issue 287)
+        r = _git(repo_dir, "rev-parse", "--short=12", "HEAD")
         commit = r.stdout.strip() if r.returncode == 0 else ""
     except Exception as e:                        # no git, no answer in time
         state["git_check"] = f"not checked: no commit was read ({type(e).__name__})"
@@ -313,6 +313,11 @@ def main(argv=None):
     except OSError as e:
         print(f"lmproc: cannot create work_dir or config_dir: {e}", file=sys.stderr)
         return 2
+    held = tables_in_use(steps, wd)
+    if held:
+        print(f"lmproc: {len(held)} table(s) in {wd} that this run writes cannot be replaced now: {', '.join(held)}. Are they open in another program, for "
+              "example a spreadsheet program? Close them and start again. Nothing was run.", file=sys.stderr)
+        return 2
     try:
         logf = open(os.path.join(wd, "run.log"), "a", encoding="utf8")
     except OSError as e:
@@ -455,6 +460,11 @@ def convert_jobs(a, cfg: dict) -> int:
     """Number of worker processes for convert: --jobs, else convert.jobs of the configuration, else 1."""
     n = getattr(a, "jobs", None)
     return int(n if n is not None else (cfg.get("convert") or {}).get("jobs", 1))
+
+
+def size_setting(cfg: dict) -> str:
+    """convert.on_pixel_size_mismatch of this run."""
+    return str((cfg.get("convert") or {}).get("on_pixel_size_mismatch", "refuse"))
 
 
 # A template placeholder is a value that BEGINS with '<name>' ('<data-root>', '<output-root>/_pipeline').
@@ -708,6 +718,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
     catalogue_of_another_place (series selected; nothing was done) without catalog in a copied or moved archive, and
     catalogue_of_an_earlier_version (the same) without catalog when 1.4.0 or before wrote the catalogue."""
     failed = {}
+    name_unreadable_manifests([wd, None if "convert" in steps else cfg.get("output_root")], log)          # `convert` names that one itself
 
     if {"catalog", "report"} & set(steps):        # before any file is read: what a person confirmed there has to be usable
         sessions_csv = os.path.join(cfg["config_dir"], "sessions.csv")
@@ -839,7 +850,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 if {"render", "analyse", "analyze", "report"} & set(steps):
                     failed["wrong_pixel_size"] = len(wrong)
             if {"render", "analyse"} & set(steps):  # pictures and figures with a bar are made: say which size nothing confirmed
-                for line in pixel_size_lines([r for r in todo.to_dict("records") if recorded_conversion(r)[0] == "ok"])[0]:
+                for line in pixel_size_lines([r for r in todo.to_dict("records") if recorded_conversion(r)[0] == "ok"], size_setting(cfg))[0]:
                     log(line)
         rest = series[(series.action == "convert") & ~series.out_tif.isin(set(todo.out_tif))] if {"catalog", "convert"} & set(steps) and "out_tif" in series else []
         if len(rest):                             # --match, --match-base or --limit: the others are not converted again in this run
@@ -854,11 +865,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "convert" in steps:
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
-        from .convert import (CATALOGUE_OUTPUTS, black_plane_lines, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
+        from .convert import (CATALOGUE_OUTPUTS, black_plane_lines, repeated_plane_lines, same_image_lines, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
                               lif_other_names_shown, note_compared_sizes, other_times_in_file, path_key, pixel_size_lines, record_path,
                               second_decode_counts, second_reader_missing)
         from .dedupe import check_hash_table, hash_rows as read_hash_rows, keep_hash_row
         from .second_decode import how_to_install
+        from .czi_names import holds_jpeg_xr
         from .jobs import convert_file, run_jobs
         from .source_change import stamp
         from .verify import h5py_installed
@@ -913,7 +925,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
         if n_jobs < convert_jobs(a, cfg):
             log(f"convert: note: {convert_jobs(a, cfg)} jobs were asked for; a source file is converted by one process, and "
                 f"there {'is' if len(files) == 1 else 'are'} {len(files)}")
-        if n_jobs <= 1:
+        apart = [path for path, _ in files if holds_jpeg_xr(path)] if n_jobs <= 1 else []
+        if apart:
+            log(f"convert: the pixels of {len(apart)} .czi file(s) are stored as JPEG XR. A damaged one can end Java, so the files are converted in a worker process "
+                f"with a Java virtual machine of its own (heap {cfg.get('jvm_heap', '1g')}), and the run goes on without it (known issue 257)")
+            run_jobs(files, 1, a.force, cfg_convert, versions, hcache, apply, init=_jobs.worker_init)
+        elif n_jobs <= 1:
             for i, (path, records) in enumerate(files):
                 convert_file(path, records, a.force, cfg_convert, versions, hcache, lambda *e, _i=i: apply(_i, e))
         else:
@@ -955,14 +972,15 @@ def run_steps(a, cfg, wd, steps, versions, log):
             log(f"WARNING convert: {len(names)} image(s) were decoded by Bio-Formats alone, because the second decoder did not compare them "
                 f"({why}). Nothing shows that they are wrong, and nothing but Bio-Formats shows that they are right: " + ", ".join(names[:20])
                 + (f" and {len(names) - 20} more" if len(names) > 20 else ""))
-        damaged = _jobs.damaged_planes([r for _, records in files for r in records])
+        rows_done = [r for _, records in files for r in records]
+        damaged = _jobs.damaged_planes(rows_done)
         if damaged:
             log(f"WARNING convert: in the source file of {len(damaged)} image(s) the data of some planes are damaged, as the second decoder reads them. Bio-Formats gives "
                 "pixels for them without an error, and they can be wrong: look at these planes, and do not measure in them. Compare the file with the one that the "
                 "microscope saved. Which planes is in the column second_decoder_reason of conversion_log.csv (step report): " + ", ".join(damaged[:20])
                 + (f" and {len(damaged) - 20} more" if len(damaged) > 20 else ""))
-        lines, n_wrong_size = pixel_size_lines([r for _, records in files for r in records])
-        for line in lines + black_plane_lines([r for _, records in files for r in records]):
+        lines, n_wrong_size = pixel_size_lines(rows_done, size_setting(cfg))
+        for line in lines + black_plane_lines(rows_done) + repeated_plane_lines(rows_done) + same_image_lines(rows_done):
             log(line)
         note_compared_sizes([r for p, r in compared.items() if p not in edited], versions["lmproc"])
         if edited:
@@ -1083,8 +1101,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
 
     if "render" in steps:
         from .convert import projection_unproven, recorded_conversion
+        from .report import STATUS_OUTPUT_CHANGED, STATUS_OUTPUT_MISSING, conversion_status
         from .verify import SIZE_CHECK_NOT_RECORDED
-        from .render import (GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, averaged_otherwise, member_id, members_on_another_range,
+        from .render import (BITS_NOT_READ, GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, averaged_otherwise, member_id, members_on_another_range,
                              plan_display_groups, render_series)
         set_aside_changed(["display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv"], wd, log,
                           ROWS_AWAY.format("render"))
@@ -1105,6 +1124,11 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 done.add((str(r["out_folder"]), str(r["out_base"])))
                 made, converted, failed_, n_skipped, n_bars, n_nobars = [], True, None, len(alls), len(bars), len(nobars)
                 try:
+                    gone = conversion_status(r)[0]            # the words of conversion_log.csv
+                    if gone in (STATUS_OUTPUT_MISSING, STATUS_OUTPUT_CHANGED):          # its projection is there and would be drawn (KNOWN_ISSUES 271)
+                        raise RuntimeError(f"{gone}: the OME-TIFF {r['out_tif']} "
+                                           + ("is not there" if gone == STATUS_OUTPUT_MISSING else "has another size than the file that was verified")
+                                           + ". Run --steps convert, then this step again")
                     # render_series makes no PNG for a conversion that failed verification (one row, variant "all"),
                     # nor for a member of a display group that cannot be rendered on its group's range
                     p, s_ = render_series(r, cfg, versions, bars=bars, bars_missing=nobars,
@@ -1118,8 +1142,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                     if made and averaged_otherwise(rec, cfg["render"].get("max_png_px")):
                         other_size.append(f"{r['out_folder']}/{r['out_base']}")
                 except FileNotFoundError as e:
-                    from .render import conversion_status
-                    cst = conversion_status(r)
+                    cst = recorded_conversion(r)[0]
                     if cst is None:                   # no conversion record: the series was not converted
                         log(f"render: no PNG of {r['out_base']} (not converted: it has no conversion record)")
                         converted = False
@@ -1172,6 +1195,18 @@ def run_steps(a, cfg, wd, steps, versions, log):
             log(f"WARNING render: {len(no_number)} image(s) hold pixels without a finite number (NaN or infinite). They are left out of the "
                 "display range; NaN is drawn black. How many: column not_finite_px of display_ranges.csv: "
                 + ", ".join(no_number[:20]) + (f", and {len(no_number) - 20} more" if len(no_number) > 20 else ""))
+        no_bits = sorted({f"{x['out_folder']}/{x['base']}" for x in allp if BITS_NOT_READ in str(x.get("range_source"))})
+        if no_bits:
+            log(f"WARNING render: the bits per value of {len(no_bits)} colour picture(s) are the fewest that hold the image, because "
+                "<name>.original_metadata.json, which holds those that the file states, cannot be read: they can be brighter than others of the same "
+                "camera. Convert them again (--steps convert,render --force --match-base): "
+                + ", ".join(no_bits[:20]) + (f", and {len(no_bits) - 20} more" if len(no_bits) > 20 else ""))
+        one_value = sorted({f"{x['out_folder']}/{x['base']} ({x['name']}: {x['all_black_value']:g})" for x in allp if "all_black_value" in x})
+        if one_value:
+            log(f"WARNING render: {len(one_value)} channel(s) are drawn all black although their pixels are not 0: (nearly) every pixel of the "
+                "projection has the same value, given behind the name, so that there is no contrast to show. When it is the highest value "
+                "that the camera or detector gives, the image is saturated. Column all_black_value of display_ranges.csv: "
+                + ", ".join(one_value[:20]) + (f", and {len(one_value) - 20} more" if len(one_value) > 20 else ""))
         if other_size:
             log(f"WARNING render: the PNGs of {len(other_size)} image(s) have the size of the render.max_png_px with which they were converted, "
                 "not that of the configuration now. For the new size, run `--steps convert,render --force` for them (--match-base): "
@@ -1352,11 +1387,14 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     otherwise = {}                                # series that keep figures made with other settings -> these settings
     drawn, bins = [], []                          # (name, why, why not again) of figures that stay although an.drawn_otherwise; names: an.bins_that_grow
     aside, there = {}, {}                         # folder -> what lies in its _superseded/, and in it itself, read once
+    former = {}                                   # folder in which an earlier analysis lies (an.former_folders) -> names of the series
     t0 = time.time()
     for r in todo.to_dict("records"):
         base = r["out_base"]
         key = (str(r["out_folder"]), str(base))
         n_rows = [len(t) for t in (idx, skipped, missing)]
+        for d in an.former_folders(r, acfg, indexed.get(key, [])):
+            former.setdefault(d, []).append(str(base))
         cst, conv = recorded_conversion(r)        # checked BEFORE the file test: a failed conversion is in tif/_failed/
         why = None
         if cst is None:
@@ -1507,6 +1545,11 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     if n_away:
         log(f"WARNING analyse: {n_away} series left out, because no converted image is where the catalogue says; figures that "
             "they have stay as they are (analysis_skipped.csv). If the archive was moved, run catalog first. Then run convert")
+    if former:
+        some = list(former)[:10]
+        log(f"WARNING analyse: figures and tables of {sum(map(len, former.values()))} series from an earlier run lie in {len(former)} other folder(s), because "
+            "analysis.output_root was another one then. They stay there, and no run looks at them any more, so they can show an earlier state of the "
+            "image. Move them away, or delete them: " + ", ".join(some) + (f", and {len(former) - 10} more" if len(former) > 10 else ""))
     if n_blind:
         log(f"analyse: {n_blind} OME-TIFF(s) could not be compared with what convert verified: their conversion record holds no "
             "SHA-256 (written by 1.2.0 or earlier). `improc verify` compares them with the run manifests")

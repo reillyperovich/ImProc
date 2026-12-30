@@ -144,7 +144,7 @@ class TestStoredLifetimeMaps(unittest.TestCase):
     say 7.5 ns, so that no value of the one can pass for a value of the other."""
     HALF = np.repeat([[LASX_TAU, 4.0]], 24, 1).reshape(1, 48) * np.ones((32, 1))             # ns; left 7.5, right 4.0
 
-    def run_flim(self, photons=None, factor=1e9, highest=LASX_TAU, mean=(LASX_TAU + 4.0) / 2, times=None, more=(), phasor=False):
+    def run_flim(self, photons=None, factor=1e9, highest=LASX_TAU, mean=(LASX_TAU + 4.0) / 2, times=None, more=(), phasor=False, pulses=FREQ):
         """factor: what the file states for its 16-bit times; highest, mean: the statistics in its XML, in ns; times: the maps, in ns;
         more: names of further maps with the values of `times`; phasor: the two maps of the phasor, with that of the stored decay in each pixel."""
         times = self.HALF if times is None else times
@@ -158,7 +158,8 @@ class TestStoredLifetimeMaps(unittest.TestCase):
                  f"</StackPlaneIndex><RawDataStartTime>{STEP / 2}</RawDataStartTime><RawDataTimeStep>{STEP}</RawDataTimeStep><Period>"
                  f"{1 / FREQ}</Period><RawDataFrequency>{' '.join(map(str, counts))}</RawDataFrequency></LifetimeDecays></LifetimeDecays>")
         stats = (f"<Images><Images><UniqueIdentifier>u1</UniqueIdentifier><Identifier>FlimMeanDecayTime</Identifier><Channels><Minimum>"
-                 f"4e-09</Minimum><Maximum>{highest * 1e-9}</Maximum></Channels></Images></Images><FastFlimImage><UniqueIdentifier>u2"
+                 f"4e-09</Minimum><Maximum>{highest * 1e-9}</Maximum></Channels></Images><Images><UniqueIdentifier>FlimAmplitude 1 ch1</UniqueIdentifier>"
+                 f"<Identifier>FlimAmplitude</Identifier><Channels><Minimum>4e-09</Minimum><Maximum>{highest * 1e-9}</Maximum></Channels></Images></Images><FastFlimImage><UniqueIdentifier>u2"
                  f"</UniqueIdentifier><Channels><Mean>{mean * 1e-9}</Mean></Channels></FastFlimImage>")
         xml = ET.fromstring(f"<Element><Data><SingleMoleculeDetection><Dataset><FlimData>{decay}{stats}</FlimData></Dataset>"
                             f"</SingleMoleculeDetection></Data></Element>")
@@ -168,7 +169,7 @@ class TestStoredLifetimeMaps(unittest.TestCase):
                 pass
             path, name, xml_element, tcspc_resolution = "scan/FLIM", "FLIM", xml, STEP
             sizes = {"Y": self.HALF.shape[0], "X": self.HALF.shape[1]}
-            attrs = {"RawData": {"LaserPulseFrequency": FREQ, "Format": "LMSRAW", "VoxelSizeX": 1e-7, "Sequence": {
+            attrs = {"RawData": {"LaserPulseFrequency": pulses, "Format": "LMSRAW", "VoxelSizeX": 1e-7, "Sequence": {
                 "SequenceItem": {"Detectors": {"Detectors": {"Name": "HyD 1", "Identifier": "1"}}}}}}
         photons = np.full(self.HALF.shape, 200.0) if photons is None else photons
         raw = Acquisition()
@@ -184,7 +185,7 @@ class TestStoredLifetimeMaps(unittest.TestCase):
         fit = {"fit": {"n_workers": 1, "models": [1], "tail_models": [1], "irf_models": ["gaussian"]}}
         with mock.patch.object(F, "_open_lif", return_value=mock.Mock(images=[raw, *maps], xml_element=xml)), \
                 mock.patch.object(F, "_image_tree", return_value=({}, lambda e: raw if id(e) in children else None)):
-            F.analyse_lif_flim(source, "scan/FLIM", d.name, "a", {"flim": fit}, 0.1)
+            self.records = F.analyse_lif_flim(source, "scan/FLIM", d.name, "a", {"flim": fit}, 0.1)
         return os.path.join(d.name, "a__flim_")
 
     @staticmethod
@@ -204,6 +205,17 @@ class TestStoredLifetimeMaps(unittest.TestCase):
                     side = load_json(f"{stem}{figure}.json")
                     self.assertEqual(side["parameters"]["unit_check"]["status"], status)
                     self.assertIn(f"unit check {status}", side["notes"])
+
+    def test_no_phasor_without_a_pulse_frequency(self):
+        """Known issue 276: with a pulse frequency of 0 in the file the lifetimes of the phasor were `inf`, and nothing said why."""
+        for pulses in (0.0, FREQ):
+            with self.subTest(pulses=pulses):
+                stem = self.run_flim(phasor=True, pulses=pulses)
+                skipped = [r["skipped"] for r in self.records if r.get("skipped")]
+                self.assertEqual((os.path.exists(stem + "phasor.csv"), len(skipped)), (pulses > 0, int(not pulses)))
+                self.assertTrue(os.path.exists(stem + "fits.csv"))                                  # the fit needs the period only
+                if skipped:
+                    self.assertIn("the file gives the pulse frequency as 0 Hz", skipped[0])
 
     def test_pixels_with_few_photons_do_not_count(self):
         """FLIM_METHODS.md, section 2: "Map statistics and histograms use pixels with at least `lasx.min_photons_per_pixel` photons".
@@ -229,13 +241,14 @@ class TestStoredLifetimeMaps(unittest.TestCase):
         for name, times, photons, mean in (("equal", np.stack([self.HALF] * 5), np.stack([flat] * 5), (LASX_TAU + 4.0) / 2),
                                            ("two", two, np.stack([3 * flat, flat]), (3 * 4.0 + LASX_TAU) / 4)):
             with self.subTest(name):
-                stem = self.run_flim(photons, times=times, mean=mean, more=("FlimDecayTime 1 ch1", "ChiSquare ch1", "ChiSquare 1 ch1"), phasor=True)
+                stem = self.run_flim(photons, times=times, mean=mean, more=("FlimDecayTime 1 ch1", "FlimAmplitude 1 ch1", "ChiSquare ch1", "ChiSquare 1 ch1"), phasor=True)
                 table = self.statistics(stem)
                 for kind, figure in (("FlimMeanDecayTime", "lasx_meantau_ch1"), ("Fast Flim", "fastflim_ch1")):
                     self.assertAlmostEqual(table.photon_weighted_mean[kind], mean, places=2)
                     self.assertEqual(table.n_photons[kind], photons.sum())
                     self.assertEqual(table.unit_check[kind], "verified")
                     self.assertIn(f"{len(times)} Z planes", load_json(f"{stem}{figure}.json")["notes"])
+                self.assertEqual(table.unit_check["FlimAmplitude 1"], "verified")                    # not the sum over Z (known issue 254)
                 for figure in ("lasx_tauhist_ch1", "lasx_fitqc_ch1", "phasor_ch1"):              # each figure from these maps
                     self.assertIn(f"{len(times)} Z planes", load_json(f"{stem}{figure}.json")["notes"])
 

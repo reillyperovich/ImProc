@@ -130,6 +130,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import hashlib
 import json
@@ -863,6 +864,41 @@ def values_not_compared_and_in_doubt(record: dict) -> str:
     return "Bio-Formats gave another data type than the file holds"
 
 
+class LifPaddedRows:
+    """A colour picture of a .lif with bytes between its rows, read from the file by the places that its XML states. liffile 2026.2.16 refuses the sizes of one whose
+    rows are not a whole number of pixels long (910 pixels of 3 bytes in 2,732), as LAS X writes snapshots. Only the plain case, else ValueError: one plane of three
+    channels of 8 bits, red, green and blue (ChannelTag 1 to 3) side by side. Has what second_decode_lif takes from an image of liffile."""
+    is_flim, dims, dtype = False, ("Y", "X", "S"), np.dtype(np.uint8)
+
+    def __init__(self, image):
+        self.path, self._block = image.path, image.memory_block
+        desc = image.xml_element.find(".//ImageDescription")
+        its = {t: [x.attrib for x in (() if desc is None else desc.iter(t))] for t in ("ChannelDescription", "DimensionDescription")}
+        axes = {d["DimID"]: (int(d["NumberOfElements"]), int(d["BytesInc"])) for d in its["DimensionDescription"] if int(d["NumberOfElements"]) > 1}
+        self._place = {int(c["ChannelTag"]) - 1: int(c["BytesInc"]) for c in its["ChannelDescription"] if (c["DataType"], c["Resolution"]) == ("0", "8")}
+        if set(axes) != {"1", "2"} or len(its["ChannelDescription"]) != 3 or set(self._place) != {0, 1, 2} or set(self._place.values()) != {0, 1, 2}:
+            raise ValueError("no single colour plane of 8 bits")
+        (self._x, step), (self._y, self._row) = axes["1"], axes["2"]
+        self.shape = self._y, self._x, 3
+        if step != 3 or self._row < 3 * self._x or self._block.size < self._row * (self._y - 1) + 3 * self._x:
+            raise ValueError("its rows are not where they should be")
+
+    def frame(self):
+        data = np.frombuffer(self._block.read(), np.uint8)
+        its = np.lib.stride_tricks.as_strided(data, self.shape, (self._row, 3, 1))
+        return its[:, :, [self._place[k] for k in range(3)]]
+
+
+def lif_with_sizes(image):
+    """The image, or its LifPaddedRows when liffile cannot say its sizes."""
+    try:
+        image.dims
+    except ValueError:
+        with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
+            return LifPaddedRows(image)
+    return image
+
+
 def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: str | None = None,
                       occurrence: int = 0, lif=None, max_listed: int = 20, n_series: int | None = None) -> dict:
     """Decode the planes of one series of a .lif with liffile and compare their SHA-256 with `bf_hashes` (the
@@ -914,6 +950,9 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
         rec["match"] = how
         if im is None:
             return done(reason=why)
+        im = lif_with_sizes(im)
+        if isinstance(im, LifPaddedRows):
+            rec["decoder"] += " and the places of the rows in its XML"
         dims = tuple(im.dims)
         rec.update(liffile_path=getattr(im, "path", None), liffile_dims="".join(dims))
         if getattr(im, "is_flim", False):
@@ -1815,6 +1854,36 @@ def planes_of_zeros(record: dict) -> str:
     named = [" ".join(f"{axis} {int(v) + 1}" for axis, v in zip("ZCT", zct[k])) for k in black[:4] if k < len(zct)]
     return (f"{len(black):,} of the {len(hashes):,} planes hold{'s' * (len(black) == 1)} nothing but zeros ({', '.join(named)}{', ...' if len(black) > 4 else ''}, "
             "counted from 1): they were never recorded, as when a recording was stopped, or nothing was seen there")
+
+
+def repeated_planes(record: dict) -> str:
+    """How many planes of a converted image hold exactly the picture of an earlier plane, in words, or "" (known issue 236). record: that of its
+    conversion.
+
+    NIS-Elements fills a channel that was recorded at some time points only with copies of its last picture; Imaris holds a flat channel in every depth
+    of the stack; and a recording can repeat a picture by a fault of the microscope. The file holds these pixels, so every reader gives them, and two
+    pictures of a detector are never equal by chance. Planes of zeros are left to planes_of_zeros(), and so are planes of one row, whose few pixels
+    can be equal by chance. The SHA-256 of each plane shows it, also in the records of earlier versions."""
+    info, hashes, zct = record.get("series_info") or {}, record.get("plane_sha256") or [], record.get("plane_zct") or []
+    try:
+        if int(info["size_y"]) < 2 or len(zct) != len(hashes):
+            return ""
+        size = BYTES_OF_A_SAMPLE[info["pixel_type"]] * int(info["size_x"]) * int(info["size_y"]) * int(info.get("rgb_channel_count") or 1)
+    except (KeyError, TypeError, ValueError):
+        return ""
+    first, again = {}, []
+    for k, digest in enumerate(hashes):
+        if first.setdefault(digest, k) != k:
+            again.append((first[digest], k))
+    if again and _sha256_of_zeros(size) in first:
+        again = [(a, b) for a, b in again if hashes[b] != _sha256_of_zeros(size)]
+    if not again:
+        return ""
+    moving = [axis for axis, values in zip(range(3), zip(*zct)) if len(set(values)) > 1]               # an axis of one position is not named
+    named = [" = ".join(" ".join(f"{'ZCT'[axis]} {int(zct[k][axis]) + 1}" for axis in moving) for k in (b, a)) for a, b in again[:3]]
+    return (f"{len(again):,} of the {len(hashes):,} planes hold{'s' * (len(again) == 1)} exactly the picture of an earlier plane "
+            f"({', '.join(named)}{', ...' if len(again) > 3 else ''}, counted from 1): a channel that was recorded at fewer time points or depths than the others "
+            "was filled up with copies, the recording repeated a picture, or all pixels have one value")
 
 
 def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_hashes: list,

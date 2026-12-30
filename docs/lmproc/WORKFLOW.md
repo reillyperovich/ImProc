@@ -34,7 +34,7 @@ control: [qc/METHODS.md](qc/METHODS.md) and [qc/INPUT_SCHEMA.md](qc/INPUT_SCHEMA
 | A failed file cannot pass as good | A file that fails any check is put into `tif/_failed/` and gets `status: FAILED_VERIFICATION`; a file that an earlier conversion left under the good name is moved to `_superseded/`. `render`, `analyse` and the combined PDF skip a series whose conversion record is not `ok` and list it with that status (`png_skipped.csv`, `analysis_skipped.csv`, `qa_combined_pdfs.csv`) |
 | Two series never share an output file | Output names are made unique without regard to case before anything is converted; if they cannot be, `catalog` stops. A conversion record counts for a series only when it names that series' own source file and series number, in every step (`RECORD_OF_ANOTHER_SOURCE` otherwise, section 3.2, "Whose files these are") |
 | Re-running is safe | A series whose verified OME-TIFF exists with the recorded size and SHA-256, and whose source files were not replaced, is skipped; `analyse` skips a series whose analysis records `ok` for the same OME-TIFF and, since 1.4.0, the same `.lif`; `--force` redoes them. A file that would be replaced is moved to `_superseded/` first; tables of an earlier run are copied to `<work_dir>/_superseded/<UTC time>/` |
-| The same pixels are converted once | Duplicates are found by content (SHA-256 of every pixel-bearing file, of the pixel files alone, of LIF memory blocks or of decoded planes), not by name; one canonical copy is converted and the others are listed. Images inside `.lif` files are compared only when name, time and size agree; every other pair is kept, so a copy under another image name is converted too |
+| The same pixels are converted once | Duplicates are found by content (SHA-256 of every pixel-bearing file, of the pixel files alone, of LIF memory blocks or of decoded planes), not by name; one canonical copy is converted and the others are listed. Images inside `.lif` files are compared only when name, time and size agree; every other pair is kept, so a copy under another image name is converted too, and a `WARNING` at the end of `convert` names images with the same pixels |
 | No date is invented | Acquisition dates come from the file metadata (UTC converted to the configured time zone; for `.lsm`, `.oif` and `.oib` the clock of the microscope's computer as it is); undated series inherit only from their parent acquisition or a single-date container, otherwise they are held (`hold:NODATE`) and listed |
 | Every PNG says how large it is | Every PNG carries a calibrated scale bar, or is listed in `scale_bar_missing.csv` with the reason; a calibration is never assumed |
 | Nothing is guessed silently | Unrecognised channels are `UNKNOWN` (grey, never merged); unreadable folders are listed in `access_denied.csv`; every series or figure not made is listed with its reason |
@@ -57,8 +57,8 @@ key is explained by a comment in the template; the values shown are the defaults
 | `analysis.flim` not set | FLIM parameters are `lmproc.flim.DEFAULTS`, identical to `config/lmproc/blocks/flim.yaml` |
 | `naming` empty | Every organism proposal is `Xx`; the study supplies its own vocabulary (`naming.organisms`, `description_keep_tokens`, `organism_names`) |
 | `constructs.windows` empty | No sample annotation; `constructs.primary_label_prefixes` is empty by default |
-| `convert.jobs` | `1` (default): `convert` runs in the one process, as up to 1.2.0. A larger whole number: that many source files are converted at a time, each in its own worker process (section 3.2, "Worker processes"); `--jobs N` on the command line overrides it; a value below 1 or not a whole number is refused |
-| `convert.on_pixel_size_mismatch` | `refuse` (default), `ome` or `vendor`: what `convert` does when the Bio-Formats pixel size and the vendor value differ by more than the tolerance of the format (section 3.2, step 3 (f)); any other value is refused |
+| `convert.jobs` | `1` (default): `convert` runs in the one process, or, when a `.czi` of the run holds JPEG XR pixels, in one worker process, so that a crash of that library costs one file and not the run (known issue 257). A larger whole number: that many source files are converted at a time, each in its own worker process (section 3.2, "Worker processes"); `--jobs N` on the command line overrides it; a value below 1 or not a whole number is refused |
+| `convert.on_pixel_size_mismatch` | `refuse` (default), `ome` or `vendor`: what `convert` does when the Bio-Formats pixel size and the vendor value differ by more than the tolerance of the format (section 3.2, step 3 (f)); any other value is refused. After a change to `ome` or `vendor`, `convert` makes the images again whose size the setting decides; after a change to `refuse` it names them |
 | `convert.on_incomplete_source` | `refuse` (default) or `convert`: what `convert` does with a source file that is shorter than its own tables say, or a `.vsi` that Bio-Formats would not give as it is (section 3.2, "Incomplete source files") |
 
 Before anything starts, the command line refuses (exit code 2, message naming the problem): a wrong command line, an
@@ -343,7 +343,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    zlib (Deflate) compression at `tiff.zlib_level` (lossless at every level), `tiff.tile`-px tiles when the longer side
    exceeds `tiff.tile_above`, BigTIFF when the uncompressed series exceeds `tiff.bigtiff_above_gb` GB, the UTF-8 OME-XML
    in the first IFD's ImageDescription. Tiled planes are read in full-width row bands, so memory use stays bounded on
-   large overview scans (but see known issue 330 for the largest ones); band-wise hashing gives the same digest as hashing the whole plane. Nothing is rescaled or
+   large overview scans (at most 256 MB of a tiled plane are read at once); band-wise hashing gives the same digest as hashing the whole plane. Nothing is rescaled or
    cast: dtype, bit depth and every value are preserved.
 3. **Verification.** The file is written to `tif/_staging/` under its final name (Bio-Formats treats a file as
    OME-TIFF only when the UUID FileName in its XML matches). Then (a) tifffile reads every IFD: count, dtype, Y/X size and
@@ -891,7 +891,9 @@ Reads `meta/<base>.proj.npz` (the projections of the verified pixels). A file th
 conversion record (`projection.sha256`, since 1.4.0) is an error of the series, and no PNG is made of it. So is a projection of
 1.4.0 or earlier of a signed or floating image that can show negative values as 0 (known issue 137): `convert` makes it again.
 Pixels without a finite number (NaN, infinite) do not count for the range; NaN is drawn black, the run says so, and
-`display_ranges.csv` has their number (`not_finite_px`, a column that is there only when an image holds any). One linear display range per channel and
+`display_ranges.csv` has their number (`not_finite_px`, a column that is there only when an image holds any). A projection in which (nearly) every pixel has the same value has no contrast and is
+drawn black, also when it is saturated: when that value is not 0, the run says so, and it stands in the column `all_black_value` of
+`display_ranges.csv` and in the text of the PNG. One linear display range per channel and
 projection, shared by every PNG of that image so that a channel looks the same alone and in merges: lo, hi =
 percentiles of the projection (`render.fl_percentiles` 1 / 99.99 for FL and UNKNOWN, `render.tl_percentiles`
 0.5 / 99.5 for TL; since 1.4.1 each must be two numbers with 0 <= lo < hi <= 100, else the run is refused with exit code 2); v = clip((x − lo)/(hi − lo), 0, 1), no gamma. With 1 / 99.99 a camera offset maps near black, and
@@ -911,7 +913,7 @@ PNG block-averaging factor (X because the bar is horizontal). A difference of X 
 `anisotropy_tolerance` (0.1 %) is recorded in `scale_bars.csv`. When they differ by more than 1 %, the bar holds along X only: its label then reads `5 µm (X)` where that fits, in PNGs and figures, `run.log` has a warning
 with the names, and both sizes are in `scale_bars.csv`. The value comes from the one function that also sets the value the read-backs compare
 (`lmproc.verify.pixel_sizes_written`, saved by `convert` in `proj.npz`); its source (`bioformats`, `bioformats_corrected` (a `.czi`, `.ims` or
-`.nd2`, since 1.4.1), `vendor`, `vendor_on_mismatch` or `none`; `not recorded` for a projection converted by 1.1.0 or earlier) is in the PNG text (`PixelSize_source`,
+`.nd2`, since 1.4.1), `vendor`, `vendor_on_mismatch` or `none`; `not recorded` for a projection converted by 1.1.0 or earlier) is in the PNG text (`PixelSize_source`, beside `PixelSize_um` for X and `PixelSize_y_um` for Y,
 `ScaleBar_calibration`) and in the column `physical_size_x_source` of `scale_bars.csv` and `scale_bar_missing.csv`. Since 1.4.1 the PNG text `PixelSize_check` and the column `pixel_size_x_check` say whether a second reading of the source file
 confirmed the value: `confirmed`, `NOT COMPARED`, `no pixel size`, `replaced`, `MISMATCH` or `not recorded`, in the PNG with the reason. Length: the value m × 10ⁿ µm (m in `allowed_mantissas`, default 1, 2, 5) closest to `target_fraction`
 (0.15) of the image width, at most `max_fraction` (0.30) of the width and at least `min_px` (8) pixels. Thickness

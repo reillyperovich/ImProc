@@ -94,7 +94,7 @@ def check_file(path, g, liffile, rows: list, checked: set) -> None:
 def main(argv=None):
     """Exit code: 0 = every series 'identical'; 1 = at least one series MISMATCH, 'no liffile match' or ERROR, or
     no .lif series to check (NOT VERIFIED); 2 = wrong command line (argparse), --out inside the code repository,
-    a value of IMPROC_IDENTICAL_BYTES that is not understood, or no Java or no Bio-Formats."""
+    Java, Bio-Formats or liffile not found, or a value of IMPROC_IDENTICAL_BYTES that is not understood."""
     ap = argparse.ArgumentParser(prog="python -m lmproc.tools.crosscheck_lif",
                                  description="Bio-Formats vs liffile plane digests for every .lif series to convert.")
     ap.add_argument("--catalog", required=True, help="<work_dir>/catalog_series.csv")
@@ -125,13 +125,13 @@ def main(argv=None):
         pd.DataFrame(columns=COLUMNS).to_csv(a.out, index=False)
         print(f"NOT VERIFIED: no .lif series to convert in {a.catalog}; nothing was checked")
         return 1
-    import liffile
     try:
+        import liffile
         start_jvm("1g")
-    except FileNotFoundError as e:                       # no Java or no Bio-Formats: nothing was checked, as the other commands say it
-        print(f"crosscheck_lif: {e}", file=sys.stderr)
+        other_release = not_the_tested_bioformats(bf_version())
+    except Exception as e:                               # no Java, no Bio-Formats, no liffile: nothing was checked
+        print(f"crosscheck_lif: {'' if isinstance(e, FileNotFoundError) else type(e).__name__ + ': '}{e}"[:500], file=sys.stderr)
         return 2
-    other_release = not_the_tested_bioformats(bf_version())
     if other_release:
         print(f"crosscheck_lif: WARNING: {other_release}", file=sys.stderr, flush=True)
     rows = []

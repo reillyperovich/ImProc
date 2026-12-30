@@ -280,7 +280,8 @@ class HashCache:
     `seed(csv)` adds rows of an integrity manifest (columns path, size,
     mtime_ns, sha256; e.g. <work_dir>/pre_run_raw_manifest.csv) so files
     hashed there are not read again; a row is only used while the file's
-    size and mtime_ns are unchanged.
+    size and mtime_ns are unchanged. A hash that cannot be written into the table (keep_hash_row) is used all the same:
+    up to 1.4.1 its file counted as one that cannot be read, and two equal files were converted twice (KNOWN_ISSUES 261).
     """
 
     def __init__(self, csv_path: str | None, seed_csv: str | None = None, log=print):

@@ -44,6 +44,7 @@ from lmproc import catalog as cat  # noqa: E402
 from lmproc import cli  # noqa: E402
 from lmproc import convert as cv  # noqa: E402
 from lmproc import dedupe as dd  # noqa: E402
+from lmproc import tables  # noqa: E402
 from lmproc.render import GROUP_SKIP_VARIANT  # noqa: E402
 import test_core_failure_reporting as core  # noqa: E402
 import test_names_and_leftovers as nl  # noqa: E402
@@ -248,6 +249,24 @@ class TestDamagedTables(tp.Case):
                                ([dict(kind="intensity", reason="lifetime")], None), (None, None)):
             with self.subTest(skipped):
                 self.assertEqual(an.missing_fields(dict(rec, skipped=skipped), self.tmp), right)
+
+    def test_a_manifest_that_cannot_be_read_is_named(self):
+        """Known issue 294: the changed table is used, as nothing shows the change, but not without a word."""
+        self.assertEqual(self.run_of("render"), [])
+        path = os.path.join(self.wd, pv.MANIFEST_NAME)
+        whole = read(path)
+        for bad in (whole[:-20], b"", b"[]", b"\xff" + whole):
+            with open(path, "wb") as fh:
+                fh.write(bad)
+            said = []
+            tables.name_unreadable_manifests([self.wd, self.wd, self.root, None], said.append)
+            self.assertEqual(len(said), 1, said)
+            self.assertTrue(said[0].startswith(f"WARNING: {path} cannot be read ("), said)
+            self.assertEqual(len([x for x in self.run_of("render", match=r"b\.vsi") if x.startswith(f"WARNING: {path} cannot be read (")]), 1)
+        with open(path, "wb") as fh:
+            fh.write(whole)
+        tables.name_unreadable_manifests([self.wd, self.root], said := [].append)
+        self.assertEqual(said.__self__, [])
 
     def test_a_table_that_no_manifest_lists_and_that_cannot_be_read(self):
         """An archive without manifests, or a table that a run of 1.3.1 left cut short in its first run."""
@@ -471,6 +490,58 @@ class TestARunThatIsDisturbed(ts.tj.JobsCase):
         self.assertEqual(code, 0)
         self.assertIn("improc: WARNING: " + image + " was changed by something else while this run went on", err)
         self.assertRegex(ts.verify(root)[1], r"CHANGED .*a_01\.ome\.tif")
+
+
+class TestTablesInUse(unittest.TestCase):
+    """Known issue 288: a table that another program holds is named before anything runs. Up to 1.4.1 the run ended with a traceback
+    when it came to write the table."""
+
+    def setUp(self):
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        self.tmp = held.name
+        self.config = core.write_cfg(self.tmp)
+        self.wd = cli.load_config(self.config, core.REPO)["work_dir"]
+        os.makedirs(os.path.join(self.wd, "reports"))
+        for n in ("scale_bars.csv", "source_hashes.csv", "reports/methods.csv", "reports/methods.md"):
+            with open(os.path.join(self.wd, *n.split("/")), "w", encoding="utf8") as fh:
+                fh.write("a,b\n1,2\n")
+
+    def run_with(self, steps, *held):
+        """cli.main while another program holds these files: (exit code, whether the steps ran, stderr)."""
+        real, held = os.rename, {os.path.join(self.wd, *n.split("/")) for n in held}
+
+        def rename(a, b, **kw):
+            if str(a) in held:
+                raise PermissionError(13, "in use", str(a))
+            return real(a, b, **kw)
+        with mock.patch.object(os, "rename", rename):
+            code, steps_mock, err = core.run_main(["--config", self.config, "--steps", steps])
+        return code, steps_mock.called, err
+
+    def test_a_table_that_is_held_stops_the_run_before_its_start(self):
+        code, ran, err = self.run_with("render,report", "scale_bars.csv", "reports/methods.csv")
+        self.assertEqual((code, ran), (2, False))
+        self.assertIn("2 table(s) in " + self.wd, err)
+        self.assertIn("scale_bars.csv, reports/methods.csv", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_what_the_steps_do_not_replace_is_no_reason(self):
+        """Another step's table, a file that is no table, and a table without which a run goes on."""
+        for steps, held in (("convert", "scale_bars.csv"), ("report", "reports/methods.md"), ("convert", "source_hashes.csv")):
+            with self.subTest(steps, held=held):
+                self.assertEqual(self.run_with(steps, held)[:2], (0, True))
+
+    def test_the_question_changes_nothing(self):
+        p = os.path.join(self.wd, "scale_bars.csv")
+        before = os.stat(p)
+        self.assertEqual(tables.tables_in_use(["render", "analyze", "report"], self.wd), [])
+        self.assertEqual((os.stat(p).st_mtime_ns, os.stat(p).st_size), (before.st_mtime_ns, before.st_size))
+
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses it")
+    def test_a_file_that_is_open_on_windows(self):
+        with open(os.path.join(self.wd, "scale_bars.csv"), encoding="utf8"):
+            self.assertEqual(tables.tables_in_use(["render"], self.wd), ["scale_bars.csv"])
 
 
 if __name__ == "__main__":

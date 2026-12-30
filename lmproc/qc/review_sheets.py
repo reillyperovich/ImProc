@@ -33,7 +33,7 @@ Outputs
 Exit code
     0 every coded item was rendered with its calibrated scale bar; 1 an item could not be rendered ('ERROR ...') or
     its scale bar could not be drawn ('scale bar missing: <reason>', for example an unknown pixel size): such rows of
-    the render log are not 'ok' and are counted as errors, or the render list was refused; with --qc also when the
+    the render log are not 'ok' and are counted as errors; an image has other pixels than intensity-metrics measured (since the version after 1.4.2), or the render list was refused; with --qc also when the
     intensity tables failed their checks (lmproc.qc.guards, since 1.4.1: nothing is rendered); 2 --work inside the code repository.
 Parameters
     --round 1|2, --work DIR (folder that holds review/, as written by review-select --out <work>/review),
@@ -118,6 +118,16 @@ def _shown(r) -> int:
     return int(r.display_channel)
 
 
+def _not_measured(m, mip) -> str:
+    """How the lowest, highest and mean value of the projection differ from those in per_image_channel_metrics.csv, or "". m: the rows of this image and
+    channel. The image was then converted again, or replaced, after it was measured: its control scale and its flags are those of the earlier pixels."""
+    m = m[m.population == "mip"]
+    if not len(m): return ""
+    was, now = [float(m[k].iloc[0]) for k in ("raw_min", "raw_max", "raw_mean")], [float(mip.min()), float(mip.max()), float(mip.mean(dtype=np.float64))]
+    if was[:2] == now[:2] and abs(was[2] - now[2]) <= 1e-9 * max(1.0, abs(was[2])): return ""
+    return "min, max, mean " + ", ".join(f"{x:.6g}" for x in now) + " now, " + ", ".join(f"{x:.6g}" for x in was) + " in the table"
+
+
 def render_round1(WS: str, QC: str) -> list:
     """Round-1 sheets from <WS>/review/render_list.csv; returns the render log (list of dicts)."""
     import tifffile
@@ -156,6 +166,7 @@ def render_round1(WS: str, QC: str) -> list:
             fl = json.loads(r.fl_channels)
             m = met[(met.item_id == r.item_id) & (met.channel == str(c))]
             rec["raw_max_matches_metrics"] = bool(len(m) and float(m.raw_max.max()) == float(a[c].max()))
+            if len(m) and (other := _not_measured(m, a[c])): rec["status"] = "not the image that intensity-metrics measured: " + other
             ch = a[c].astype(np.float32); lo, hi = robust(ch)
             p1 = small((ch - lo) / (hi - lo)).convert("RGB")
             # panel 2: control scale
@@ -179,7 +190,7 @@ def render_round1(WS: str, QC: str) -> list:
             try:
                 rec["scale_bar_um"] = _scale_bar(p1, pixel_size_for_bar(r.tif_path, r.um_per_px), W, H, fsm)
             except Exception as e:              # no calibrated scale bar: the row must not stay 'ok'
-                rec["scale_bar_um"] = None; rec["status"] = f"scale bar missing: {_blind(e, r)[:120]}"
+                rec["scale_bar_um"] = None; rec["status"] = ("" if rec["status"] == "ok" else rec["status"] + "; ") + f"scale bar missing: {_blind(e, r)[:120]}"
                 ImageDraw.Draw(p1).text((P - 90, P - 20), "no scale bar", font=fsm, fill=(255, 255, 255), stroke_width=1, stroke_fill=(20, 20, 20))
             strip = Image.new("RGB", (3 * P + 70, P + 4), (0, 0, 0)); ds = ImageDraw.Draw(strip)
             ds.text((6, 8), r.code, font=font, fill=(255, 255, 0))

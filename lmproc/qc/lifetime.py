@@ -626,6 +626,17 @@ def write_empty_tables(out_dir, keep=False) -> list:
     return new
 
 
+def several_flim_images(folder, name, names) -> list:
+    """The file names of the FLIM images of one acquisition that `analyse` kept apart because it has several
+    (lmproc.analysis.flim_stems: <name>__<FLIM image>), when none has the name of the acquisition. names: the
+    acquisitions of the study, of which one can be called <name>__something itself."""
+    end = "__flim_summary.json"
+    if not os.path.isdir(folder) or os.path.exists(os.path.join(folder, name + end)):
+        return []
+    stems = sorted(f[:-len(end)] for f in os.listdir(folder) if f.endswith(end) and f.startswith(name + "__"))
+    return [x for x in stems if not any(x == n or x.startswith(n + "__") for n in names if n.startswith(name + "__"))]
+
+
 def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     ca, st, flim = load_phase1(qc_dir)
     log(f"[evidence] FLIM acquisitions in 04_control_assignment.csv: {len(flim)}")
@@ -641,6 +652,10 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     rows, decays, px_jobs, analysed_again, phasors = [], {}, [], set(), set()
     for _, it in flim.iterrows():
         base = os.path.join(it["analysis_dir"], it["image_name"])
+        several = several_flim_images(it["analysis_dir"], it["image_name"], set(flim["image_name"]))
+        if several:
+            log(f"[evidence] WARNING: {it['item_id']} has {len(several)} FLIM images ({', '.join(several)}). A row of table 04 stands for one: none of them "
+                "is read, and its rows have no lifetime. Take their values from the files of `analyse`")
         fits = _read_opt(base + "__flim_fits.csv")
         phas = _read_opt(base + "__flim_phasor.csv")
         sw = _read_opt(base + "__spectral_windows.csv")
@@ -716,7 +731,8 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
                          own_satellite_delay_ns=_num(sel, "t1_ns") - _num(sel, "t0_ns"), own_irf_fwhm_ns=_num(sel, "irf_fwhm_ns"),
                          own_headline=sel["headline_lifetime"])
             else:
-                r.update(own_model="none (no selected reconvolution fit)", own_fit_quality="no fit")
+                r.update(own_model=f"none ({len(several)} FLIM images in one acquisition, none read)" if several else "none (no selected reconvolution fit)",
+                         own_fit_quality="no fit")
             if tail is not None:
                 r.update(tail_model=tail["model"], tail_chi2_red=float(tail["chi2_red"]), tail_tau_int_ns=float(tail["tau_int_ns"]),
                          tail_tau_amp_ns=float(tail["tau_amp_ns"]), tail_quality=tail["quality"], tail_window=tail["tail_window"])

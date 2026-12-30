@@ -803,6 +803,27 @@ class TestSourceChangedBetweenSteps(SourceCase):
         os.unlink(self.src("b.czi"))                                           # an archive without its source files stays in use
         self.assertEqual(sc.replaced_sources(rows, wd, logs.append), {})
 
+    def test_a_source_that_cannot_be_read_or_is_incomplete_now_is_named(self):
+        """Known issue 280: the image of the earlier conversion was drawn, with exit code 0 and without a word."""
+        _, _, root = self.run_convert()
+        wd, rows, real = os.path.join(root, "_pipeline"), self.rows(root), cv.file_sha256
+        self.put("a.czi", tc.czi(4))
+        self.put("b.czi", self.whole["b.czi"][:-40])
+
+        def held(path, *a):
+            if path == self.src("a.czi"):
+                raise PermissionError(13, "Permission denied", path)
+            return real(path, *a)
+        with mock.patch.object(cv, "file_sha256", held):
+            self.assertEqual(sc.replaced_sources(rows, wd, (said := []).append), {})
+            found = [x for x in said if x.startswith("WARNING")]
+            self.assertEqual(len(found), 2, said)
+            self.assertRegex(found[0], r"a source file is there but cannot be read: .*1 image\(s\).*: \S+/a_01$")
+            self.assertRegex(found[1], r"the source file of 2 image\(s\) is another file now, and an incomplete one.*: \S+/b_01, \S+/b_02$")
+            os.unlink(self.src("a.czi"))                                      # not there: an archive that was put away, as before
+            sc.replaced_sources(rows, wd, (said := []).append)
+            self.assertNotIn("cannot be read", " ".join(said))
+
     def test_a_file_of_the_same_relative_path_in_another_source_folder(self):
         """Up to 1.4.0 render, analyse and report took the image of src/b.czi for that of second/b.czi: the relative path was the same."""
         def rows(folder):
