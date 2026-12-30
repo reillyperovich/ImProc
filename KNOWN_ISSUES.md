@@ -475,6 +475,13 @@ Also in all earlier releases, without a message.
 - What the user sees: `mismatch` in the column `unit_check` of `<base>__flim_lasx_mapstats.csv` for these maps. The status is `ok`. The maps, the lifetimes and their units are right. An image with one plane is not concerned, nor are the maps of the mean lifetime.
 - What to do: nothing for the map itself. Do not take this `mismatch` for a fault of the file.
 
+#### 337. LmProc `convert`: a colour stack of a `.lif` with a width that 4 does not divide can have wrong pixels
+
+- What happens: LAS X can fill the rows of an 8-bit colour picture up to a multiple of 4 bytes. For a z-stack or a time series of such pictures Bio-Formats 8.0.0 can read from the wrong place. Of 16 made-up stacks, 7 were converted with wrong pixels and the status `ok`, 6 were refused by the second decoder and 3 could not be read.
+  16 made-up single pictures and the public single photos were right. No public file with such a stack is known. Also in 1.4.1.
+- What the user sees: the status `ok` and exit code 0, with a `WARNING` in `run.log`: "not compared by the second decoder: liffile cannot decode this image: ... stride=".
+- What to do: do not use a colour stack that has this `WARNING` before it was compared with the picture in LAS X; or export it from LAS X as TIFF. Planned: such a stack is refused.
+
 #### 336. LmProc `convert`: a `.lsm` that lost a few bytes in the middle is converted with shifted pixels
 
 - What happens: many `.lsm` files (10 of 16 public ones) hold 48 more bytes behind their last pixels. When up to 48 bytes are missing in the middle of an uncompressed file, all pixels still seem to be there, and those behind the gap are read from the wrong place. With 49 missing bytes the file is refused as incomplete. Also in 1.4.1.
