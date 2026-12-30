@@ -65,6 +65,7 @@ The numbers of the entries never change.
 | 288 | SEmProc `catalog`, `report` | [A probe current of 200 nA is left blank](#288-semproc-a-probe-current-of-200-na-is-left-blank) | | `probe_current_a` | none |
 | 289 | SEmProc `catalog`, `report` | [0 kV and a scan rotation that is off are left blank](#289-semproc-0-kv-and-a-scan-rotation-that-is-off-are-left-blank) | | `accelerating_voltage_kv`, `scan_rotation_deg`, `stage_x_mm`, `stage_y_mm`, `probe_current_a` of such pictures | none |
 | 290 | SEmProc `report` | [A Hitachi stage tilt is named](#290-semproc-a-hitachi-stage-tilt-is-named) | | methods text; new column `stage_tilt_stored` | none |
+| 291 | SEmProc `catalog`, `report` | [The landing energy with tandem deceleration](#291-semproc-the-landing-energy-with-tandem-deceleration) | | `landing_energy_kv` of Zeiss pictures with tandem deceleration | none |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -457,6 +458,15 @@ Lengths along a tilted surface are longer than they measure in such a picture, u
 `stage_tilt_deg` stays blank.
 
 **What to do.** Check in earlier results whether a Hitachi sample was tilted (`StagePositionT` in `metadata_long.csv`) before you quote lengths along its surface.
+
+### 291. SEmProc: the landing energy with tandem deceleration
+**What changed.** The landing energy of a Zeiss picture was read only where the switch "Beam deceleration" was on. Newer headers have a second switch, for tandem deceleration; with that one, the
+accelerating voltage stood alone in the methods text although the electrons met the sample with less energy.
+
+**What you see.** `landing_energy_kv` also where the second switch is on. No public picture with a deceleration was found, so this was tested on made-up
+headers only; in 273 public headers without one the two values are equal, and nothing changes.
+
+**What to do.** If you use tandem deceleration, run `catalog` and `report` again and compare the landing energy with the information bar of a picture.
 
 # From 1.4.2 to the version after it
 

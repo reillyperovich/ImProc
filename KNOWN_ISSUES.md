@@ -868,6 +868,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **412.** SEmProc `catalog` and `report`, in all earlier releases: `I Probe = 200.0 nA`, which 10 of 25 instruments write in every picture and which is above the largest probe current in the data sheets, was taken for the probe current, in 110 of 312 public headers (UPGRADING, entry 288).
 - **413.** SEmProc `catalog` and `report`, in all earlier releases: a Zeiss picture that was saved after the high voltage had been switched off got 0 kV, and `scan_rotation_deg` held the stored angle also where the scan rotation was off; a Hitachi microscope without a motor stage got the stage position 0, and a probe current of 0 pA was taken for a value (UPGRADING, entry 289).
 - **414.** SEmProc `report`, in all earlier releases: the methods text did not say that a Hitachi sample was tilted, because the sidecar stores the tilt without a unit (UPGRADING, entry 290).
+- **415.** SEmProc `catalog` and `report`, in all earlier releases: the landing energy of a Zeiss picture with tandem deceleration was not given, only its accelerating voltage (UPGRADING, entry 291).
 
 ## Fixed for the version after 1.4.2
 

@@ -113,7 +113,7 @@ pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scal
 | field_width_um / height | `ap_width` / `ap_height` | `FOV` (unit in the value) / not recorded |
 | magnification | `ap_mag` (`X`, `K X`) | `Magnification` |
 | accelerating_voltage_kv | `ap_actualkv`; since 1.5 blank (`beam_off:ap_actualkv`) for 0 kV: the picture was saved after the high voltage had been switched off | `AcceleratingVoltage` (`NNN Volt`) |
-| landing_energy_kv | `ap_landing_energy`, only if `dp_stage_bias_high` (beam deceleration) is On | not recorded (TODO) |
+| landing_energy_kv | `ap_landing_energy`, only if `dp_stage_bias_high` (beam deceleration) is On, or (since 1.5) `dp_tandem_deceleration`, a second switch of newer microscopes, | not recorded (TODO) |
 | working_distance_mm | `ap_wd` | `WorkingDistance` (`NNN um`) |
 | detector / detector_b / mixing | `dp_detector_channel` / `dp_implied_detector` / `dp_mixing` | `SignalName` / `SubSignalName` / not recorded |
 | vacuum_mode / chamber_pressure_pa | `dp_vac_mode` / `ap_chamber_pressure` | `Vacuum` blank = `high vacuum`; number (Pa) = `variable pressure` |
