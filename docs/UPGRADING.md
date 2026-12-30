@@ -37,6 +37,7 @@ The numbers of the entries never change.
 | 204 | SEmProc `catalog`, `report` | [The model of the microscope is taken from its second entry](#204-semproc-the-model-of-the-microscope-is-taken-from-its-second-entry) | | `instrument` of some Zeiss pictures | run `catalog` and `report` again if the methods text says "instrument model not recorded" |
 | 205 | SEmProc `catalog`, `report` | [Dates of German and French microscopes are read](#205-semproc-dates-of-german-and-french-microscopes-are-read) | | `date` of some Zeiss pictures | run `catalog` and `report` again if the methods text says "date not read" |
 | 206 | SEmProc `catalog` | [No date where a Hitachi microscope writes the day first](#206-semproc-no-date-where-a-hitachi-microscope-writes-the-day-first) | | `date` of such pictures; reason `ambiguous:Date` in `missing_fields.csv` | none |
+| 207 | SEmProc `catalog`, `report` | [Beam deceleration of a Hitachi microscope is named](#207-semproc-beam-deceleration-of-a-hitachi-microscope-is-named) | | reasons in `missing_fields.csv` for `landing_energy_kv` | none |
 | 250 | vEmProc, steps that read a Dragonfly session | [Objects of one grid with different voxel sizes are named](#250-vemproc-objects-of-one-grid-with-different-voxel-sizes-are-named) | | | a `WARNING`, and a row in the table of checks |
 | 251 | vEmProc `mrc`, `truez` | [8-bit volumes with a minimum below 0 are read as signed](#251-vemproc-8-bit-volumes-with-a-minimum-below-0-are-read-as-signed) | | | `voxel_mode`; the noise of such a volume in `truez` |
 | 252 | SEmProc `catalog`, `report` | [micrographs taken with tilt correction are named](#252-semproc-micrographs-taken-with-tilt-correction-are-named) | | | two more columns in `micrographs.csv`; a `WARNING`; the methods text |
@@ -219,6 +220,14 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 **What you see.** `the first number of Date=06/01/2015 can be the day or the month: other text files of this microscope (SerialNumber) have the day first. No date is used`. None of the 745 public Hitachi text files changes. If all pictures of a run were taken on the first twelve days of a month, nothing in the files shows the order, and the month is still taken first.
 
 **What to do.** If your Hitachi microscope writes the day first, take the dates from the text files.
+
+### 207. SEmProc: beam deceleration of a Hitachi microscope is named
+
+**What changed.** The text files of most Hitachi models hold `DecelerationVoltage`. SEmProc did not look at it and gave "not recorded" as the reason for the blank `landing_energy_kv`. The methods text named the accelerating voltage alone, also for a picture taken with a slowed beam (known issue 427). Now such a picture gets a warning, and the methods text says for how many pictures the deceleration was on.
+
+**What you see.** `taken with beam deceleration (DecelerationVoltage=1500 Volt, AcceleratingVoltage=3000 Volt): the text file does not say with which energy the beam met the specimen, and the column accelerating_voltage_kv may not be it`. No energy is calculated, because no public file shows which of the two energies `AcceleratingVoltage` is. In all 745 public text files the deceleration is off or the entry blank; for those that say 0, the reason is `not_applicable:beam_deceleration_off` now.
+
+**What to do.** For pictures with this warning, give the landing energy that the microscope showed in your methods text by hand.
 
 ### 250. vEmProc: objects of one grid with different voxel sizes are named
 

@@ -149,7 +149,7 @@ Rules: a unit is converted only if it is in the tables of `emproc/sem/units.py` 
 arithmetic; micro may be `u`, U+00B5 or U+03BC). Anything else leaves the field blank and adds
 `unit_unknown:<key>`; an unreadable value adds `format_unknown:<key>`; absent or empty keys list
 the field name. `missing_fields.csv` gives every blank field of a micrograph that was read with its reason (`absent`, `empty`,
-`unit_unknown:…`, `format_unknown:…`, `out_of_range`, `placeholder:…`, `beam_off:…`, `raster_unknown:…`, `refused:…`, `not_recorded_by_vendor`, `not_applicable:…`); the
+`unit_unknown:…`, `format_unknown:…`, `ambiguous:…`, `out_of_range`, `placeholder:…`, `beam_off:…`, `raster_unknown:…`, `refused:…`, `not_recorded_by_vendor`, `not_applicable:…`); the
 `missing_fields` column leaves out the last two. The fields of a micrograph with the status `failed` are all blank, and `message` gives the reason. **The pixel size is never derived from the
 magnification.** Calibration cross-check: pixel size × columns (rows) against the stored field
 width (height); `calibration_check = mismatch` above the tolerance, `ok` at or below it, `not_checked` when the

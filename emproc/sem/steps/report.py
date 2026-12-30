@@ -195,6 +195,7 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     n_unc = sum(1 for r in rows if r.get("pixel_size_x_nm") and r.get("calibration_check") == "not_checked")
     n_ion = sum(1 for r in rows if split_basis(r)[1])           # also one whose size was refused
     decel = [r for r in rows if r["landing_energy_kv"]]
+    slowed = sum("ambiguous:DecelerationVoltage" in (r.get("missing_fields") or "").split(";") for r in rows)
     corrected = [abs(num(r.get("tilt_correction_deg")) or 0.0) for r in rows if tilt_correction_text(r)]
     corrected = [{"tilt": t if t < 90 else 0.0} for t in corrected]              # 0: no usable angle, and none is stated
     tilts = [{"tilt": abs(num(r.get("stage_tilt_deg")) or 0.0), "known": bool(r.get("tilt_correction"))} for r in rows      # the direction does not matter
@@ -212,6 +213,7 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
          f"Accelerating voltage {num_range(rows, 'accelerating_voltage_kv', 'kV')}"
          + (f"; landing energy with beam deceleration {num_range(decel, 'landing_energy_kv', 'kV')}"
             + (f" ({len(decel)} of {len(rows)} micrographs)" if len(decel) < len(rows) else "") if decel else "")
+         + (f"; beam deceleration on for {slowed} micrograph{'s' if slowed != 1 else ''} (landing energy not known)" if slowed else "")
          + f"; working distance {num_range(rows, 'working_distance_mm', 'mm')}"
          + f"; detector {cat_values(rows, 'detector')}"
          + second_signal(rows)

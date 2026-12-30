@@ -206,6 +206,22 @@ class Pictures(PictureCase):
         code, text = self.steps()
         self.assertEqual((code, self.rows()["a.bmp"]["calibration_check"]), (0, "ok"), text)
 
+    def test_a_slowed_beam_is_named(self):
+        """Known issue 427: DecelerationVoltage stands in the text files of most models and was not looked at."""
+        for name, volts in (("a.bmp", "1500 Volt"), ("b.bmp", "0 Volt")):
+            text = synth.sidecar_text(name, {**S4800, "DecelerationVoltage": volts}, drop=("FOV",))
+            self.put(name, synth.content(rows=960, cols=1280, seed=len(volts)), text)
+        code, screen = self.steps("catalog,report")
+        self.assertEqual(code, 0, screen)
+        told = [m for m in self.errors() if "beam deceleration" in m]
+        self.assertEqual(len(told), 1, self.errors())
+        self.assertIn("DecelerationVoltage=1500 Volt", told[0])
+        self.assertEqual({k: r["landing_energy_kv"] for k, r in self.rows().items()}, {"a.bmp": "", "b.bmp": ""})
+        reasons = {r["id"]: r["reason"] for r in read_csv(self.work / "catalog" / "missing_fields.csv") if r["field"] == "landing_energy_kv"}
+        self.assertEqual(sorted(reasons.values()), ["ambiguous:DecelerationVoltage", "not_applicable:beam_deceleration_off"])
+        self.assertIn("; beam deceleration on for 1 micrograph (landing energy not known)",
+                      (self.work / "report" / "METHODS_sem.md").read_text(encoding="utf-8"))
+
     def test_dates_of_a_microscope_that_writes_the_day_first(self):
         """Known issue 426: 21/01/2015 was left empty, and 06/01/2015 of the same microscope was read as 1 June."""
         def put(name, date, serial):

@@ -548,6 +548,9 @@ def run(cfg) -> int:
         unchecked = fields.unchecked_text(row)
         if unchecked:
             errors.add(r["file"], unchecked, "warning", id_=rid)
+        slowed = fields.deceleration_text(info["values"]) if rep["vendor"] == "hitachi" else ""
+        if slowed:
+            errors.add(r["file"], slowed, "warning", id_=rid)
         tilt = fields.tilt_correction_text(row)
         if tilt:
             errors.add(r["file"], tilt, "warning", id_=rid)

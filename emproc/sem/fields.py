@@ -648,6 +648,12 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
         out["probe_current_a"] = None
         codes["probe_current_a"] = f"placeholder:{'ap_iprobe' if vendor == 'zeiss' else 'ProbeCurrent'}"
     if vendor == "hitachi":
+        slowed, unread = values_by_key.get("DecelerationVoltage") or "", []                # in the text files of most models
+        volts = _convert_number(slowed, "DecelerationVoltage", "voltage", "V", "V", unread) if slowed.strip() else None
+        if unread:
+            codes["landing_energy_kv"] = unread[0]
+        elif volts is not None:                             # whether AcceleratingVoltage is that before or after it, no public file shows
+            codes["landing_energy_kv"] = "ambiguous:DecelerationVoltage" if volts else "not_applicable:beam_deceleration_off"
         if codes.get("stage_tilt_deg", "").startswith("unit_unknown"):       # said in the methods text with these words, not taken as degrees
             number, _unit = split_value(values_by_key["StagePositionT"])
             out["stage_tilt_stored"] = float(number)
@@ -823,6 +829,16 @@ def tilt_correction_text(row: dict) -> str:
         return ""
     return (f"{start} ({abs(float(angle)):g} degrees): the pixel size holds in X, and in Y only along a surface that is tilted by this angle "
             f"against the plane across the beam. Lengths in Y across the beam are {factor:.4g} times what the pixel size gives")
+
+
+def deceleration_text(values_by_key: dict[str, str]) -> str:
+    """'' or the warning for a Hitachi micrograph taken with beam deceleration, whose landing energy is not known (known issue 427)."""
+    stored = (values_by_key.get("DecelerationVoltage") or "").strip()
+    number = split_value(stored)[0]
+    if number is None or not float(number):
+        return ""
+    return (f"taken with beam deceleration (DecelerationVoltage={stored}, AcceleratingVoltage={(values_by_key.get('AcceleratingVoltage') or '').strip()}): the "
+            "text file does not say with which energy the beam met the specimen, and the column accelerating_voltage_kv may not be it")
 
 
 def old_catalogue_text(rows: list[dict]) -> str:
