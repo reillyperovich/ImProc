@@ -66,6 +66,7 @@ converted again.
 | 244 | LmProc `convert` | [A `.czi` or `.lsm` that lost bytes among its pixels is refused](#244-a-czi-or-lsm-that-lost-bytes-among-its-pixels-is-refused) | 0 → 1 for such a file |  | an earlier image of such a file goes to `_superseded/` |
 | 245 | LmProc `render` | [Merged pictures with other channels than before are named](#245-merged-pictures-with-other-channels-than-before-are-named) | unchanged |  | one more line in `run.log` |
 | 246 | LmProc `convert`, `verify` | [The planes of a cellSens `.vsi` are decoded a second time](#246-the-planes-of-a-cellsens-vsi-are-decoded-a-second-time) | 1 for a `.vsi` whose planes differ |  | `second_decoder` of a `.vsi`: `identical` in place of `not compared` |
+| 248 | LmProc `analyse` | [A setting that does nothing is named: `z_mode: per_z`](#248-a-setting-that-does-nothing-is-named-z_mode-per_z) | unchanged |  | one more line in `run.log` |
 
 ### 58. Python 3.12
 
@@ -503,6 +504,12 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `identical` in the column `second_decoder`. An image whose planes differ has the status `FAILED_VERIFICATION`. An image that cannot be compared is named at the end of `convert`, with the reason: for example a picture inside the `.vsi` when two of them have the same size, or tiles compressed as JPEG 2000 with loss, whose last digits two decoders round differently. The conversion of a large slide takes longer, because each tile is decoded twice.
 
 **What to do.** Nothing for new conversions. For images that an earlier version converted, run `lmproc verify` with the `.vsi` as `--source`; they do not have to be converted again.
+
+### 248. A setting that does nothing is named: `z_mode: per_z`
+
+**What changed.** `analysis.flim.fit.z_mode: per_z` never gave a lifetime for each plane (known issue 364). It is still accepted, and `analyse` now says that it does nothing.
+
+**What to do.** Set it to `sum_all_z`. The results stay the same.
 
 # From 1.4.1 to 1.4.2
 

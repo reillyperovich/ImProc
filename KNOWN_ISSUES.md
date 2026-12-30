@@ -1113,6 +1113,14 @@ Also in 1.4.0 and earlier.
 - JPEG 2000 with loss: the two decoders round differently, by one grey value in 0.5 % of the pixels of a public slide. The standard allows it. Such an image is `not compared`, with this reason, when no pixel differs by more than 2, and fails otherwise.
 - Not found: a mistake that both readers make, because there is no public description of the format, and a fault of the JPEG library, which both can share.
 
+#### 364. LmProc `analyse`: `analysis.flim.fit.z_mode: per_z` does nothing
+
+Also in 1.4.0 and earlier.
+
+- The setting was described as one decay for each plane of a stack. The decays were added up in memory and never fitted or written. The tables are the same as with `sum_all_z`, byte for byte.
+- Corrected: the documents say so, and `analyse` writes one `WARNING`. A lifetime for each plane is still not made.
+- What to do: fit planes separately only with another program, or export one PTU file for each plane.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

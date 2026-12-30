@@ -491,6 +491,14 @@ class TestEarlierFigures(unittest.TestCase):
         self.assertNotIn("x__ch02_intensity.pdf", self.figures("analysis"))
         self.assertTrue([f for f in self.figures("analysis", "_superseded") if f.endswith("x__ch02_intensity.pdf")])
 
+    def test_a_decay_for_each_plane_is_not_made_and_the_run_says_so(self):
+        """Known issue 364: analysis.flim.fit.z_mode: per_z gave the same tables as sum_all_z, byte for byte, without a word."""
+        row = self.image(2)
+        for fit, n in (({}, 0), ({"z_mode": "per_z"}, 1), ({"z_mode": "per_z", "source": "lasx_stored_decay"}, 0)):
+            self.cfg["analysis"] = dict(self.cfg.get("analysis") or {}, flim={"fit": fit})
+            failed, logs, _ = self.step(row)
+            self.assertEqual((failed["analyse"], len([x for x in logs if x.startswith("WARNING analyse: analysis.flim.fit.z_mode: per_z does nothing")])), (0, n), logs)
+
     def test_figures_in_a_former_folder_are_named(self):
         """Known issue 283: after a change of analysis.output_root the earlier figures stayed under good names, and nothing said so."""
         row, words = self.image(2), "from an earlier run lie in 1 other folder(s)"

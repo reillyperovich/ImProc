@@ -1691,7 +1691,6 @@ def accumulate_raw(src: HistogramSource, fc_all: dict) -> dict:
       decay_masked[c]   sum of histograms of pixels with photons >=
                         fit.mask_min_photons_per_pixel (per z-plane pixel),
       decay_all[c]      unmasked sum,
-      decay_z[c][z]     per-z masked sums (fit.z_mode == 'per_z'),
       I[c], IG[c], IS[c] (Y,X) photon sum and photon-weighted raw-phasor sums
                         over z (phasor of each pixel's z-summed decay =
                         IG/I, IS/I; phasorpy phasor_from_signal per band),
@@ -1700,23 +1699,20 @@ def accumulate_raw(src: HistogramSource, fc_all: dict) -> dict:
     """
     from phasorpy.phasor import phasor_from_signal
     fit, ph = fc_all["fit"], fc_all["phasor"]
-    Z, C, Y, X, H = (src.sizes[k] for k in "ZCYXH")
+    C, Y, X, H = (src.sizes[k] for k in "CYXH")
     thr = float(fit["mask_min_photons_per_pixel"])
     phase = 2 * math.pi * src.frequency_hz * np.asarray(src.t_center_s)
     acc = {"decay_masked": np.zeros((C, H)), "decay_all": np.zeros((C, H)),
-           "decay_z": np.zeros((C, Z, H)) if fit["z_mode"] == "per_z" else None,
            "I": np.zeros((C, Y, X)), "IG": np.zeros((C, Y, X)), "IS": np.zeros((C, Y, X)),
            "n_pixels_masked": np.zeros(C, np.int64), "mask_threshold": thr, "sizes": dict(src.sizes),
            "n_bands": 0}
-    for z, c, y0, y1, blk in src.bands(fc_all["max_ram_gb"]):
+    for _, c, y0, y1, blk in src.bands(fc_all["max_ram_gb"]):
         b = blk.astype(np.float64)
         inten = b.sum(axis=-1)
         m = inten >= thr
         acc["decay_all"][c] += b.reshape(-1, H).sum(axis=0)
         dm = b[m].sum(axis=0) if m.any() else 0.0
         acc["decay_masked"][c] += dm
-        if acc["decay_z"] is not None:
-            acc["decay_z"][c, z] += dm
         acc["n_pixels_masked"][c] += int(m.sum())
         with np.errstate(invalid="ignore", divide="ignore"):
             _, g, s = phasor_from_signal(b, axis=-1, sample_phase=phase)

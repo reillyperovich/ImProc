@@ -139,6 +139,7 @@ to 64, and from 170.
 - **LmProc `convert`: stacks of a `.lif` with filled-up rows, which Bio-Formats reads wrongly, are found by the second decoder** (known issue 359, UPGRADING entry 243).
 - **LmProc `convert`: a `.czi` or `.lsm` that lost some bytes among its pixels is refused; it could be taken as whole** (known issue 360, UPGRADING entry 244).
 - **LmProc `render`: names the images whose merged pictures show other channels or colours than before** (known issue 361, UPGRADING entry 245).
+- **LmProc `analyse` says that `analysis.flim.fit.z_mode: per_z` does nothing** (known issue 364, UPGRADING entry 248). `docs/lmproc/WORKFLOW.md` also says that the label with the display range shortens names of more than 48 characters.
 
 ## 1.4.2 - unreleased
 

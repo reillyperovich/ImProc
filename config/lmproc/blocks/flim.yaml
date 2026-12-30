@@ -110,7 +110,7 @@ flim:
     # Raw per-pixel source only: pixels (per z-plane) with >= this many photons
     # form the mask for the summed decay; the unmasked total is also reported.
     mask_min_photons_per_pixel: 20
-    z_mode: sum_all_z                # sum_all_z | per_z (raw per-pixel source only)
+    z_mode: sum_all_z                # the planes are added (raw per-pixel source only); per_z does the same
     # SEs: every parameter is reported with the statistical SE (inverse Fisher,
     # '<x>_se') AND a systematics-aware SE ('<x>_se_sys' = SE x sqrt(chi2_red)
     # when chi2_red > 1, else = SE). Not configurable.

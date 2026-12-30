@@ -914,6 +914,13 @@ def fitted_from_an_export(row: dict, acfg: dict) -> bool:
             and flim.settings(acfg.get("flim") or {})["fit"]["source"] != "lasx_stored_decay")
 
 
+def planes_apart_not_done(acfg: dict) -> bool:
+    """Whether the configuration asks for one decay per plane, which no step makes (known issue 364)."""
+    from . import flim
+    fit = flim.settings(acfg.get("flim") or {})["fit"]
+    return fit["z_mode"] == "per_z" and fit["source"] != "lasx_stored_decay"
+
+
 def _export_can_be_read(row: dict, acfg: dict) -> bool:
     """Whether the PTU export is there from which the decays in <base>__flim_fits.csv were fitted; True when it was none, False when
     that table cannot be opened. Without the export `analyse` fits the decay that LAS X stored, and makes no phasor of each pixel."""

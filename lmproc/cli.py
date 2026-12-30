@@ -1551,6 +1551,9 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         save_table(pd.concat([old, new], ignore_index=True) if len(old.columns) else new, fp)
     if n_aside:
         log(f"analyse: {n_aside} earlier file(s) of series whose conversion is not verified moved to _superseded/")
+    if an.planes_apart_not_done(acfg):
+        log("WARNING analyse: analysis.flim.fit.z_mode: per_z does nothing. The planes of a PTU export are added before the fit, as with sum_all_z, and there is "
+            "no lifetime for a single plane")
     if n_away:
         log(f"WARNING analyse: {n_away} series left out, because no converted image is where the catalogue says; figures that "
             "they have stay as they are (analysis_skipped.csv). If the archive was moved, run catalog first. Then run convert")

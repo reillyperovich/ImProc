@@ -96,8 +96,8 @@ X; `ptu` = require a PTU export: without a usable one no decay fit and no phasor
 channel is listed in `analysis_skipped.csv` with the reason (up to 1.3.1 the stored decay was fitted in its place);
 `lasx_stored_decay` = always the stored decay. Raw per-pixel source: the sum over the
 pixels (per z-plane) with at least `fit.mask_min_photons_per_pixel` photons (the unmasked total is also reported),
-streamed in row bands within `max_ram_gb`; `fit.z_mode` = `sum_all_z` sums the planes, `per_z` keeps one decay per
-plane. Stored-decay source: the whole-image decay per channel, which includes every pixel within the LAS X intensity
+streamed in row bands within `max_ram_gb`, and all planes of a stack are added. `fit.z_mode` = `per_z` does nothing else than
+`sum_all_z`, and `analyse` says so (known issue 364). Stored-decay source: the whole-image decay per channel, which includes every pixel within the LAS X intensity
 thresholds as stored; no lmproc mask can be applied. `fit.fit_window_ns` restricts the fit to a part of the TCSPC
 window (`null` = all bins).
 
@@ -331,7 +331,7 @@ that are not set keep these values. Sub-blocks are merged one level deep.
 | `fit.sub_bin_factor` | `0.5` | τᵢ below this × the bin width: unresolved (sub-bin) |
 | `fit.headline_default` | `tau_amp` | headline lifetime when no component is sub-bin |
 | `fit.mask_min_photons_per_pixel` | `20` | raw per-pixel source: photons per pixel and z-plane needed to enter the summed decay |
-| `fit.z_mode` | `sum_all_z` | raw per-pixel source: sum_all_z or per_z |
+| `fit.z_mode` | `sum_all_z` | raw per-pixel source: the planes are added. `per_z` is accepted and does the same |
 | `phasor.harmonic` | `1` | harmonic of the laser repetition frequency; 1 is the only value, another one is refused (up to 1.4.0 it was accepted and had no effect) |
 | `phasor.median_size` | `3` | median filter size (pixels, square) |
 | `phasor.median_repeat` | `1` | median filter repetitions |
