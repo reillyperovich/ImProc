@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 319, 340 to 348 and 390 to 399) and, for SEmProc and
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 319, 340 to 348, 380 to 384 and 390 to 399) and, for SEmProc and
   vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and 250 to 291). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169, 210 and 211). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
@@ -561,6 +561,11 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 465 | `lmproc.qc` | [Counts and sentences of the quality control](#465-counts-and-sentences-of-the-quality-control) | `flim-flags`: 1 → 0 when one reference has no date |  | other counts and sentences |
 | 347 | LmProc `convert` | [An image without its stored projection is converted again](#347-an-image-without-its-stored-projection-is-converted-again) |  |  | none, if no file in `meta/` was deleted |
 | 348 | LmProc `analyse` | [Long lifetimes with few photons are fitted from a second start](#348-long-lifetimes-with-few-photons-are-fitted-from-a-second-start) |  |  | `<base>__flim_fits.csv` and what is made from it, only for decays whose first start was noise |
+| 380 | `lmproc.qc flim-flags` | [The detector, bin width and pulse rate of the file count](#380-the-detector-bin-width-and-pulse-rate-of-the-file-count) | 0 → 1 for another bin width or pulse rate |  | other values where a detector was off (574, 575) |
+| 381 | `lmproc.qc avg-thumbnails`, `avg-build`, `avg-summary` | [The averaged documents need the last flags](#381-the-averaged-documents-need-the-last-flags) | 0 → 1 when `consolidate` was left out |  | new table `inputs_of_consolidate.csv`; a stack below its background has no Z profile |
+| 382 | LmProc `report` | [The methods text says what was done](#382-the-methods-text-says-what-was-done) |  |  | other sentences in `METHODS_batch_conversion.md`; new keys in `summary.json` |
+| 383 | LmProc `catalog` | [Excluded folders in another spelling, and names that lose a sign](#383-excluded-folders-in-another-spelling-and-names-that-lose-a-sign) |  |  | folders that `exclude_paths` names in another spelling are left out now; new `WARNING`s |
+| 384 | LmProc on Windows | [`sessions.csv` that is open in another program is found before the run](#384-sessionscsv-that-is-open-in-another-program-is-found-before-the-run) | 1 → 2, before anything is read |  |  |
 | 390 | LmProc `convert` and `analyse` | [The light of `.oir`, `.lsm` and `.oib` images](#390-the-light-of-oir-lsm-and-oib-images) |  |  | wavelengths in the OME-XML of `.oir`, `.lsm`, `.oib` and `.oif` images; `<base>__spectral_windows.*` of `.oir` images; no pixel, picture or intensity |
 | 391 | LmProc | [Places of a mosaic without a tile are named](#391-places-of-a-mosaic-without-a-tile-are-named) |  |  | a WARNING and a column |
 | 392 | LmProc | [PTU exports of a repeated scan](#392-ptu-exports-of-a-repeated-scan) |  |  | **other lifetimes** |
@@ -1296,6 +1301,46 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What changed.** The fit has a second start for the time of the laser pulse when the steepest step of the decay is not where the decay rises (known issue 531). Its result is taken only when its curve is clearly better; all other fits are the same to the last digit.
 
 **What to do.** Repeat `analyse` with `--force` for images whose fits are called `poor` and whose lifetime may be longer than about 8 ns at 80 MHz.
+
+### 380. The detector, bin width and pulse rate of the file count
+
+**What changed.** Decays are given to detectors by the name in the file (known issue 574). `flim.tcspc_bin_ns` and `flim.rep_rate_mhz` are compared with `__flim_summary.json` (575). Two laser lines beside 1045 nm count as not recorded (578).
+
+**What you see.** `flim-flags: refused: 1 FLIM image(s) have another pulse rate or bin width than the configuration`, with the values. A `WARNING` for two lines.
+
+**What to do.** Set the values of your files in the section `flim` of the configuration. Images with different values need a QC folder each.
+
+### 381. The averaged documents need the last flags
+
+**What changed.** Known issues 576, 577 and 578. `consolidate` writes `inputs_of_consolidate.csv`.
+
+**What you see.** `refused: intensity/intensity_flags.csv changed after consolidate joined them`. A line on the page for a stack without a Z profile. `-` for `/` in the names of documents.
+
+**What to do.** Run the steps that the message names. A study that an earlier version consolidated is not compared.
+
+### 382. The methods text says what was done
+
+**What changed.** Known issue 579. New keys in `summary.json`: `scale_bars_of_pngs`, `projections_of_time_series`, `images_with_cellsens_emission_moved`, `images_with_flim_channels`.
+
+**What you see.** Other sentences on scale bars, projections, wavelengths, TIFF files and files that could not be read.
+
+**What to do.** Run `--steps report` and use the new text.
+
+### 383. Excluded folders in another spelling, and names that lose a sign
+
+**What changed.** Known issues 580 and 581.
+
+**What you see.** More rows in `excluded_paths.csv` where a drive letter and the name of a share meant the same folder. A `WARNING` for folder and file names with a minus at an end, Greek letters or signs such as µ. No name changes.
+
+**What to do.** Images of such a folder that an earlier run converted stay on the disk: remove them if they are not wanted.
+
+### 384. `sessions.csv` that is open in another program is found before the run
+
+**What changed.** Known issue 582.
+
+**What you see.** The message that names tables that cannot be replaced has `sessions.csv`, `reports/METHODS_batch_conversion.md` and `reports/summary.json`, too.
+
+**What to do.** Close the file and start again.
 
 ### 390. The light of `.oir`, `.lsm` and `.oib` images
 

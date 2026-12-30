@@ -148,7 +148,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    * Folders that cannot be listed are recorded in `access_denied.csv` and `run.log`; they are not treated as absent.
      Since 1.4.1 the same holds for a link to a folder outside the sources, which is not followed: name its target under `sources`, or
      the link under `exclude_paths`. A link to something that is not there is named too (exclude it with `exclude_files`). Where `output_root` holds a source folder, the folders below that source are left out,
-     `run.log` says so and the exit code is 1. A path in `exclude_paths` or `exclude_files` that does not exist gets a WARNING line.
+     `run.log` says so and the exit code is 1. A path in `exclude_paths` or `exclude_files` that does not exist gets a WARNING line, and so does a folder in `exclude_paths` that lies in none of the sources. Another spelling of the same folder, such as the name of a share for a drive letter, counts as this folder.
    * A cellSens `.vsi` is, as a rule, a header and a thumbnail; the image is in the `.ets` files of the folder `_<stem>_`. A `.vsi`
      copied without that folder is `header_only` and listed in `missing_pixel_data.csv`, with the copy that was
      converted when a copy with pixels exists (`converted_copy`: the canonical copy, the file at the same place of the same session folder, or a file of the

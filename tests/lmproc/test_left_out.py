@@ -163,7 +163,7 @@ class TestFilesWithoutTheirFirst(Case):
             return real(p)
         with mock.patch("os.path.getsize", size):
             self.assertEqual(sorted(self.classes().index), ["a.vsi", "b.oif"])
-            self.assertIn(f"the path has {len(long)} characters, and this computer cannot open one of more than 259", self.denied[0]["error"])
+            self.assertIn(f"the path has {len(long)} characters, and this computer cannot open one of more than 259", " ".join(d["error"] for d in self.denied))
             given, res = self.catalog()
         self.assertEqual((given, res["n_unreadable"], len(res["denied"])), ([], 2, 2))                     # not the small preview picture of the .vsi either
         for name, below in (("a.vsi", "frame_t.ets"), ("b.oif", "s_C001.tif")):

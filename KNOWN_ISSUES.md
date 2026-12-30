@@ -1793,6 +1793,78 @@ Also in 1.4.1 and earlier. **An image can be missing.** Two cases:
 
 Now a WARNING names each recording without its first file, and a path that is too long is in `access_denied.csv` with its length, with exit code 1; the `.vsi` or `.oif` that it belongs to is refused. **Up to 1.4.2:** compare the number of recordings with that in `catalog_series.csv`.
 
+#### 574. `lmproc.qc flim-flags`: the lifetime of another detector
+
+Also in 1.4.2 and earlier.
+
+- The FLIM channels of a file are numbered in the order of the detectors that were in use. Channel 1 was taken for `HyD NDD 1`, channel 2 for `HyD NDD 2`. With NDD 1 switched off, the row of NDD 2 got the decay of NDD 3: 3.0 ns in place of 1.0 ns in a made-up study. No file of this kind was at hand; whether LAS X numbers them so is not checked.
+- Corrected: the detector name that `analyse` writes beside each channel decides. Without a name it is as before.
+- **What to do:** look into `<base>__flim_fits.csv`, columns `channel` and `detector`, for images that were taken with fewer than three detectors. Where channel 1 is not `HyD NDD 1`, run `flim-flags` and the steps after it again.
+
+#### 575. `lmproc.qc flim-flags`: bin width and pulse rate were not compared with the file
+
+Also in 1.4.2 and earlier.
+
+- The step computes with `flim.tcspc_bin_ns` and `flim.rep_rate_mhz` of the configuration (0.09697 ns, 80 MHz). For a file with bins of twice this width it counted 13,845 photons where there are 7,153, which passes the limit of 10,000. The fitted lifetimes were right.
+- Corrected: an image whose `__flim_summary.json` states a value that differs by more than 1 % stops the step with exit code 1. The message names both values.
+- **What to do:** compare `tcspc_resolution_s` and `frequency_hz` in `<base>__flim_summary.json` with your configuration. Where they differ, set the right values and run `flim-flags` and the steps after it again.
+
+#### 576. `lmproc.qc avg-build`: Z profile of a stack below its background
+
+Also in 1.4.2 and earlier.
+
+- When every plane mean lies below the background of the image, the profile was divided by 1e-9, and the page showed values such as -4.1e9 for a profile normalised to 1.
+- Corrected: such a stack is left out, and the page names it. The page also gives the right reason when it has no emission profile.
+- **What to do:** do not use the Z profiles of a page whose axis is not between 0 and 1.
+
+#### 577. `lmproc.qc`: documents with the flags of before when `consolidate` was left out
+
+Also in 1.4.2 and earlier.
+
+- After a new `intensity-flags`, the steps `avg-thumbnails`, `avg-build` and `avg-summary` ran without `consolidate` and showed the old flags.
+- Corrected: `consolidate` keeps the SHA-256 of the tables that it joins in `inputs_of_consolidate.csv`. The `avg-` steps stop with exit code 1 when one of them has changed.
+- **What to do:** run `consolidate` and the `avg-` steps again after the last change of flags or visual scores.
+
+#### 578. `lmproc.qc`: a second laser line was dropped, and dates in the form of a spreadsheet
+
+Also in 1.4.2 and earlier.
+
+- Of two laser lines beside 1045 nm `flim-flags` kept the first and called the image single-line. A date such as `1/1/2000` in table 04 ended `avg-build` with `No such file or directory`, because it is part of a file name.
+- Corrected: two such lines count as not recorded, with a `WARNING`, so that the lifetimes are not assessable. The name of the document has `-` for `/`, and `validate` names dates that are not written as YYYY-MM-DD.
+- **What to do:** do not use the lifetime flags of images with two lines beside 1045 nm. Write dates as YYYY-MM-DD.
+
+#### 579. LmProc `report`: sentences of the methods text that did not hold
+
+Also in 1.4.2 and earlier.
+
+- The text said that emission wavelengths were re-assigned for every `.vsi`, and that FLIM channels were preserved for every `.lif`. It called all projections of time series projections over T, although half of the PNGs show the first time point. It described the scale bars by the settings of now, not by those of the pictures. It called every TIFF previously exported, gave the percentiles of channels without a known kind to transmitted light, and did not mention files that could not be read.
+- Corrected: these sentences follow the tables of what was done. A `WARNING` at the end of `report` counts the files that could not be read.
+- **What to do:** run `--steps report` again and compare the text with the one that you used.
+
+#### 580. LmProc `catalog`: an excluded folder in another spelling was converted
+
+Also in 1.4.2 and earlier.
+
+- With `sources` on a mapped drive letter (`Z:\raw`) and `exclude_paths` with the name of the share (`\\server\share\raw\old`), or the other way round, nothing was excluded, and no message said so. The same with a symbolic link.
+- Corrected: the real folders are compared. A `WARNING` names an entry of `exclude_paths` that lies in none of the sources.
+- **What to do:** look into `excluded_paths.csv`: each folder that you exclude has to be there.
+
+#### 581. LmProc `catalog`: output names lose signs that name a condition
+
+Also in 1.4.2 and earlier.
+
+- Output names hold only the letters A to Z, digits and `. _ + -`, and do not begin or end with `-`. So `-Auxin/Image1` becomes `Auxin__Image1`, in the same output folder as `+Auxin__Image1`, `10 µM` becomes `10_M`, and `Δatg5` becomes `atg5`. The tables name the source of each image.
+- Corrected: a `WARNING` names these files, with the output name and what it lacks. The names are the same as before.
+- **What to do:** check the output names of such images against the column `source_relpath` of `worked_up_images.csv` before you use them in a figure.
+
+#### 582. LmProc on Windows: `sessions.csv` open in a spreadsheet program
+
+Also in 1.4.2 and earlier.
+
+- `catalog` read every source file and then ended with a traceback, because it could not replace the table. So did `report` with `METHODS_batch_conversion.md` open in a text program.
+- Corrected: both are tried before the run starts, as the other tables are since 1.5.0. Exit code 2, and nothing is run.
+- **What to do:** close these files before a run.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

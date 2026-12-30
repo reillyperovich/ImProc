@@ -227,6 +227,19 @@ def safe(text: str, maxlen: int = 80) -> str:
     return s[:maxlen]
 
 
+def lost_signs(text: str) -> set:
+    """The signs and letters of one folder or file name that safe() leaves out and that can carry the condition of an experiment: a minus at
+    the beginning or the end, letters that are not Latin (Greek, Cyrillic, Chinese ...) and signs that are not ASCII (micro, degree,
+    plus-minus). Not accents, spaces and brackets, without which a name says the same."""
+    t = unicodedata.normalize("NFC", str(text)).strip()
+    lost = {"-"} if t[:1] == "-" or t[-1:] == "-" else set()
+    for x in t:
+        if ord(x) > 127 and (unicodedata.category(x)[0] == "S" or x == "\u00b5" or unicodedata.category(x)[0] == "L" and "LATIN" not in unicodedata.name(x, "")
+                             or x in "\u2010\u2011\u2012\u2013\u2212" and (t[0] == x or t[-1] == x)):
+            lost.add(x)
+    return lost
+
+
 # what a table gives back as a missing value (pandas.read_csv): no image is found again under such a name
 READ_AS_MISSING = frozenset(("", "NA", "NULL", "NaN", "None", "nan", "null"))
 

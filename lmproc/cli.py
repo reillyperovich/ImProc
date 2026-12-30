@@ -326,9 +326,9 @@ def _main(argv: list, held: list):
     except OSError as e:
         print(f"lmproc: cannot create work_dir or config_dir: {e}", file=sys.stderr)
         return 2
-    in_use = tables_in_use(steps, wd)
+    in_use = tables_in_use(steps, wd, cfg["config_dir"])
     if in_use:
-        print(f"lmproc: {len(in_use)} table(s) in {wd} that this run writes cannot be replaced now: {', '.join(in_use)}. Are they open in another program, for "
+        print(f"lmproc: {len(in_use)} table(s) in {wd} or {cfg['config_dir']} that this run writes cannot be replaced now: {', '.join(in_use)}. Are they open in another program, for "
               "example a spreadsheet program? Close them and start again. Nothing was run.", file=sys.stderr)
         return 2
     try:

@@ -201,6 +201,38 @@ def flags_of_other_tables(qc: str, step: str, folder: str):
             f"{'; ...' if len(changed) > 6 else ''}. Run {step} and the steps after it again"), None
 
 
+# The tables that `consolidate` joins into treatment_flags.csv, and the file in which it keeps their SHA-256 (known issue 577)
+JOINED = ("intensity/intensity_flags.csv", "flim/flim_flags.csv", "flim/flim_flags_sensitivity.csv", "visual_review/visual_review_unblinded.csv",
+          "visual_review/visual_review_round2_unblinded.csv")
+INPUTS_OF_CONSOLIDATE = "inputs_of_consolidate.csv"
+
+
+def joined_tables(qc: str) -> dict:
+    """{table: SHA-256} of the tables of JOINED as they are now; "" for one that is not there."""
+    from improc.provenance import file_sha256
+    return {t: file_sha256(p) if os.path.exists(p := os.path.join(qc, *t.split("/"))) else "" for t in JOINED}
+
+
+def write_joined_tables(qc: str, joined: dict) -> None:
+    """Keep what consolidate has read, for consolidate_left_out()."""
+    import pandas as pd
+    pd.DataFrame(list(joined.items()), columns=["table", "sha256"]).to_csv(os.path.join(qc, INPUTS_OF_CONSOLIDATE), index=False)
+
+
+def consolidate_left_out(qc: str) -> str:
+    """Why treatment_flags.csv is not that of the flags and scores of now, as a text that begins with "refused"; "" when it is, or when an
+    earlier version made it and nothing can be compared."""
+    import pandas as pd
+    p = os.path.join(qc, INPUTS_OF_CONSOLIDATE)
+    if not os.path.exists(p):
+        return ""
+    t = pd.read_csv(p, dtype=str, keep_default_na=False)
+    was, now = dict(zip(t["table"], t["sha256"])), joined_tables(qc)
+    changed = [k for k in JOINED if k in was and was[k] != now[k]]
+    return "" if not changed else (f"refused: {', '.join(changed)} changed after consolidate joined them, so treatment_flags.csv holds the flags or scores "
+                                   "of before. Run consolidate, avg-thumbnails, avg-build and avg-summary again, in this order")
+
+
 def intensity_hard_checks(intensity_dir: str):
     """Result of the hard checks of intensity-report for the tables in intensity_dir.
 

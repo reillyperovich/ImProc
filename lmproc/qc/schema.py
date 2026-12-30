@@ -538,6 +538,12 @@ def validate(qc: str, steps=None, cfg=None) -> list:
         for c, items in empty.items():
             if items:
                 out.append(("WARNING", T04, f"{c} is empty for {len(items)} item(s) (counted in a group '{NOT_RECORDED}'): {_examples(items)}"))
+        if "acq_date" in t04 and {"consolidate", "avg-build", "avg-summary"} & set(steps):
+            other = t04.loc[~t04["acq_date"].astype(str).str.fullmatch(r"\d{4}-\d{2}-\d{2}") & t04["acq_date"].notna()]
+            if len(other):                           # it is part of the names of the documents (known issue 578)
+                out.append(("WARNING", T04,
+                            f"acq_date is not written as YYYY-MM-DD for {len(other)} item(s) (a spreadsheet can write dates in another form): "
+                            + _examples([f"{i}: {d}" for i, d in zip(other["item_id"], other["acq_date"])])))
         if "parent_item" in t04:
             p = t04["parent_item"].dropna()
             bad = p[~p.isin(ids)]

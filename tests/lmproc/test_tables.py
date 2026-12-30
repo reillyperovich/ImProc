@@ -30,6 +30,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import pandas as pd
@@ -531,6 +532,24 @@ class TestTablesInUse(unittest.TestCase):
         for steps, held in (("convert", "scale_bars.csv"), ("report", "reports/methods.md"), ("convert", "source_hashes.csv")):
             with self.subTest(steps, held=held):
                 self.assertEqual(self.run_with(steps, held)[:2], (0, True))
+
+    def test_the_table_of_sessions_and_the_texts_are_asked_too(self):
+        """KNOWN_ISSUES 582: catalog read every source file and ended with a traceback when sessions.csv was open in a spreadsheet program."""
+        cfg = os.path.join(self.wd, "config")
+        os.makedirs(cfg)
+        os.makedirs(os.path.join(self.wd, "reports"), exist_ok=True)
+        ours = [os.path.join(cfg, "sessions.csv"), os.path.join(self.wd, "reports", "METHODS_batch_conversion.md")]
+        for p in ours:
+            Path(p).write_text("x", encoding="utf8")
+        rename = os.rename
+        def held(a, b):
+            if a in ours:
+                raise PermissionError(13, "in use", a)
+            rename(a, b)
+        with mock.patch.object(os, "rename", held):
+            self.assertEqual(tables.tables_in_use(["catalog"], self.wd, cfg), ["sessions.csv"])
+            self.assertEqual(tables.tables_in_use(["convert"], self.wd, cfg), [])
+            self.assertIn("reports/METHODS_batch_conversion.md", tables.tables_in_use(["report"], self.wd, cfg))
 
     def test_the_question_changes_nothing(self):
         p = os.path.join(self.wd, "scale_bars.csv")
