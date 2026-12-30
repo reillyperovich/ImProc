@@ -117,7 +117,7 @@ pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scal
 | landing_energy_kv | `ap_landing_energy`, only if `dp_stage_bias_high` (beam deceleration) is On, or (since 1.5) `dp_tandem_deceleration`, a second switch of newer microscopes, | blank: not recorded (TODO), or since 1.5 `not_applicable` where `DecelerationVoltage` is 0 and `ambiguous` where it is another number |
 | working_distance_mm | `ap_wd` | `WorkingDistance` (`NNN um`) |
 | detector / detector_b / mixing | `dp_detector_channel` / `dp_implied_detector` / `dp_mixing` | `SignalName` / `SubSignalName` / not recorded |
-| vacuum_mode / chamber_pressure_pa | `dp_vac_mode` / `ap_chamber_pressure` | `Vacuum` blank = `high vacuum`; number (Pa) = `variable pressure`; since 1.5 `High` and `Low` = `high vacuum` and `low vacuum`, without a pressure |
+| vacuum_mode / chamber_pressure_pa | `dp_vac_mode` / `ap_chamber_pressure` | `Vacuum` blank = `high vacuum`; number (Pa) = `variable pressure`; since 1.5 `High` and `Low` = `high vacuum` and `low vacuum`, without a pressure; of a tabletop model (`InstructName` begins with `TM`) `High`, or a number below 6, is given as `setting <value> (pressure not recorded)` |
 | probe_current_a | `ap_iprobe`; since 1.5 blank (`placeholder:ap_iprobe`) for `200.0 nA` and for less than 1 pA, which are no measured values (see below) | `ProbeCurrent` (unit in the value) |
 | dwell_time_ns | `dp_dwell_time` as stored: 50 or 100 ns whatever the scan speed, NOT the time per pixel (see below) | `DwellTime` (unit in the value; number only = unit_unknown) |
 | line / frame averaging, noise_reduction_mode | `ap_line_average_count`, `ap_frame_average_count`, `dp_noise_reduction` | not recorded (TODO: ScanSpeed, TotalFrameNumber) |

@@ -799,7 +799,7 @@ The comparison of the settings no longer refuses a catalogue when the patterns o
 
 **What to do.** Nothing. If a trial version of 1.5 left such a mark, run the step again.
 
-### 362. vEmProc,: an export in parts, and one with thousands of labels, keep the manifest
+### 362. vEmProc: an export in parts, and one with thousands of labels, keep the manifest
 
 **What changed.** Two faults of `export_manifest.csv`, the table that says what each exported file holds (known issue 506).
 

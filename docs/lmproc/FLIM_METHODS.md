@@ -182,7 +182,10 @@ refinement stops when the NLL decrease is below `fit.rel_tol` × |NLL|). Compone
 max(`fit.n_starts`, n + 1) values from max(2 × lower bound, τ̄/10) to min(upper bound / 2, 10τ̄); every combination of
 n grid values is a start, evenly thinned (deterministically) to at most `fit.max_starts`. t₀ and σ are seeded from the
 centroid and s.d. of the IRF calculated by LAS X when it is stored (`fit.t0_seed`), else from the steepest rise of the
-decay and `fit.sigma_seed_ns`; τ_IRF from `fit.tau_irf_seed_ns`. The background seed is the median of the bins more
+decay (the largest difference of two neighbouring bins) and `fit.sigma_seed_ns`; τ_IRF from `fit.tau_irf_seed_ns`. Since 1.5 the
+steepest rise is checked, because it can be noise when the lifetime is about as long as the laser period (known issue 531): where the mean of
+0.5 ns rises most at another place, by more than 4 bins and more than 3 × `fit.sigma_seed_ns`, all starts are repeated from
+there, and such a start is taken only when its NLL is lower by more than 0.01. The background seed is the median of the bins more
 than 5 × max(σ, bin width) before the t₀ seed (the 2nd percentile of all bins when fewer than three such bins
 exist), at least 0.5 photons per bin. Candidates run in parallel processes, new interpreters on every platform
 (`fit.n_workers`; results are identical to a serial run).
