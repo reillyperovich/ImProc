@@ -7,7 +7,7 @@ tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What 
 
 - From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64). These changes
   are not released yet.
-- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
+- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169, 210 and 211). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
@@ -236,6 +236,7 @@ Only in an archive of 1.2.0 or earlier, images can be made again one run earlier
 | 168 | LmProc `catalog` | [Copies with another pixel size are named](#168-lmproc-catalog-copies-with-another-pixel-size-are-named) | | | a new `WARNING`, and its text in `duplicate_check` |
 | 169 | LmProc `catalog`, `convert` | [Long `.oir` recordings are compared with all their files](#169-long-oir-recordings-are-compared-with-all-their-files) | | one more image, with names of its own, for a recording that was held for a copy | the whole recording is converted |
 | 210 | LmProc `convert`, `check_sources` | [A `.czi` or `.lsm` that lost bytes among its pixels is refused](#210-a-czi-or-lsm-that-lost-bytes-among-its-pixels-is-refused) | 0 → 1 for such a file | | no image is made of it, and one that an earlier version made is set aside |
+| 211 | LmProc `catalog` | [Images filed under the name of another folder are named](#211-lmproc-catalog-images-filed-under-the-name-of-another-folder-are-named) | | | a new `WARNING` |
 
 ### 160. `lmproc.qc intensity-metrics`: one plane at a time in memory
 
@@ -329,6 +330,13 @@ Known issue 336. The check of the source file finds bytes that are missing in th
 - What you see: `the source file is incomplete: attachment 1 of 3 does not stand at byte ..., where the file names it`, or `... 48 bytes should follow them: 16 bytes of the file are missing`. The status is `REFUSED_INCOMPLETE_SOURCE` and the exit code 1. An image that an earlier version made of the file is moved to `_superseded/` by the
   next `convert`, without `--force`.
 - What to do: copy the file again from where it was first saved, and compare the two. A `.czi` that lost only its attachments is refused, too: with `convert.on_incomplete_source: convert` it is converted.
+
+### 211. LmProc `catalog`: images filed under the name of another folder are named
+
+Known issue 473. An image whose session folder has another day in its name gets the name of the one folder that is named for its day. This is right for an image in the wrong folder, and wrong for the later days of a time course, for work after midnight and for dates with the month first. The rule has not changed; a `WARNING` names the images now.
+
+- What you see: `WARNING: 3 image(s) in the folder '2020_11_04_growth' were recorded on 2020-11-08 and are filed under the name of another folder, '2020_11_08_treatment', because it is the only one named for this day: ...`. The exit code does not change.
+- What to do: when the images belong to their own folder, take the date out of the name of that folder and run all steps again. The images under the former name stay in the output folder: do not use them.
 
 # From 1.4.0 to 1.4.1
 

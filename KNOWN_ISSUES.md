@@ -753,6 +753,85 @@ Also in all earlier releases, without a message.
 - What the user sees: exit code 0 of both runs, and a line `NOT ACCEPTED AS DONE ... the source file is not the file that was converted` in `run.log` of the second.
 - What to do: name all source folders in one configuration; the images then get different names. Or give each configuration an `output_root` of its own.
 
+#### 443. LmProc `analyse`, FLIM: standard errors that are too small, or none, when the background is near 0
+
+- What happens: the standard errors come from numerical derivatives. For a fitted background near 0 the step of the derivative is lost in the rounding of the counts. For a made-up decay of 3 million photons without background, the error of a lifetime of 3 ns came out as 0.0023 to 0.0038 ns in place of 0.0040 ns; at 1 million photons it is up to 14 % off, and with far more photons it can be no number. Also in all earlier releases. The lifetimes are right.
+- What the user sees: `_se` and `_se_sys` in `<base>__flim_fits.csv` that are too small or empty where `b_per_bin` is near 0, with the quality `ok`.
+- What to do: do not quote an error of a fit with `b_per_bin` below about 0.01 and more than a million photons.
+
+#### 444. LmProc `analyse`, FLIM: with `fit_window_ns`, the phasor of the summed decay is wrong
+
+- What happens: the phasor is taken from the window alone, but it belongs to a whole laser period. For a window of 1.2 to 8 ns, a decay of 2.0 ns gets 1.67 ns by its modulation, and one of 3.0 ns gets 2.01 ns. Only with a value for `flim.fit.fit_window_ns`; the default is `null`. Also in all earlier releases.
+- What the user sees: `tau_modulation_ns` that is too short, and another place in the phasor plot. No message.
+- What to do: do not use the phasor of images that were analysed with a window. Analyse them without one for it.
+
+#### 473. LmProc `catalog`: an image can be filed under the name of another session folder
+
+- What happens: when a session folder has a date in its name and an image in it was recorded on another day, the image gets the name of the one folder that is named for that day. This is meant for images that lie in the wrong folder. It also happens to the later days of a time course, to images recorded after midnight, and to folders whose dates have the month first:
+  `2020_11_04_growth/day4.oir`, recorded on 8 November, is filed in `2020_11_08_Xx_treatment` when a folder `2020_11_08_treatment` exists. Also in 1.4.1. Pixels, sizes and dates are right.
+- What the user sees: another experiment in the name of the output folder, of the pictures and in the tables. Since 1.4.2 a `WARNING` of `catalog` names the images and both folders; 1.4.1 and earlier say nothing. The column `name_session_rule` of `catalog_series.csv` begins with `folder-named-for-date`, and `source_relpath` in `worked_up_images.csv` has the true folder.
+- What to do: read the `WARNING`, or look for `folder-named-for-date` in `catalog_series.csv`. Where the image belongs to its own folder, take the date out of the name of that folder, or put the images of each day into a folder with that date, and run all steps again.
+
+#### 474. LmProc `catalog`: a lost image can be listed with a converted copy that is none
+
+- What happens: `converted_copy` in `missing_pixel_data.csv` names a converted file with the same file name, in whatever folder it lies. Programs that number their files, such as `Image_01.vsi`, give the same name to different recordings. Also in 1.4.1.
+- What the user sees: a file without its pixels, or one that cannot be read, with the name of an unrelated file in `converted_copy`.
+- What to do: do not take a file for safe because of this column. Compare folder, date and size of the two files.
+
+#### 475. LmProc `analyse`: the excitation of a `.czi` can be that of the dye, not of the light that was used
+
+- What happens: ZEN writes the best wavelength of the dye into the field that LmProc reads, and the light into other fields. In a public file the figure and `spectral_windows.csv` say 353 and 650 nm; the light was 385 nm (370 to 400) and 625 nm (615 to 648). For DAPI on a confocal microscope it is 353 nm in place of the laser line of 405 nm. In 158 public files 283 channels state both; in 148 of them the two differ by more than 2 nm. Also in 1.4.1.
+- What the user sees: these wavelengths under the title "excitation lines ... recorded at acquisition". The OME-TIFF has the value of the dye, too.
+- What to do: take the excitation from the laser, the light source or the filter set that ZEN shows.
+
+#### 476. `lmproc.qc consolidate`: a visual score for an unknown `item_id` is dropped
+
+- What happens: the scores are joined to `04_control_assignment.csv` by `item_id`. A score whose `item_id` is not there disappears. This happens when a spreadsheet saves `001` as `1`. In a made-up study the summary said "0 of 3 treated images show a clear, structured signal", where all three had this score. Also in all earlier releases.
+- What the user sees: `not reviewed` in `visual_score`, no message, and 0 errors in `validate`.
+- What to do: compare the number of scored images in `treatment_flags.csv` with that in your table of scores, and use names with a letter.
+
+#### 477. `lmproc.qc`: after a change in `04_control_assignment.csv` the later steps use the old flags without a word
+
+- What happens: `consolidate` and the `avg-` steps take the assignment of today and the flags and thresholds of the last `intensity-flags`. When a reference was marked as not assessable in between, it still sets the threshold. In a made-up study 0 images were flagged in place of 3. Also in all earlier releases.
+- What the user sees: no message. The documents name only `validate` for this case.
+- What to do: after each change of this table run `validate`, `intensity-flags`, `intensity-report`, `flim-flags` if you use it, `consolidate` and the `avg-` steps, in this order.
+
+#### 478. `lmproc.qc flim-flags`: a lifetime inside the published range can be called "not toward fluorophore"
+
+- What happens: with a published value for the dye itself, the test looks at three points only: the value and the two ends of its range. When the references scatter little and the range is wide, a lifetime between these points fails. For a range of 2.3 to 3.0 ns, made-up decays of 2.40, 2.65, 2.75 and 2.85 ns were called "lifetime shifted, not toward fluorophore"; 2.30, 2.52 and 3.00 ns were called consistent. Also in 1.4.1.
+- What the user sees: this flag beside a lifetime that lies between `tau_low_ns` and `tau_high_ns`.
+- What to do: compare each image with this flag with the published range yourself.
+
+#### 479. `lmproc.qc avg-build`: the lifetime baseline of the document can hold references that were left out
+
+- What happens: references that `04_control_assignment.csv` marks as not assessable are left out by `flim-flags`, but not by `avg-build`. In a made-up study the document had 9 references with a mean of 2.37 ns; the flags rest on 4 with 1.01 ns. Also in all earlier releases. The flags are right.
+- What the user sees: `baseline mean`, `baseline median` and `baseline SD` in the averaged document and its `.csv`, with a larger number of images than in `flim_baseline_groups.csv`.
+- What to do: quote the baseline from `flim_baseline_groups.csv`.
+
+#### 480. `lmproc.qc avg-build`: the document of a corrected name stays without a word
+
+- What happens: the name of a document has the date and the treatment in it. When one of them is corrected in `04_control_assignment.csv` and all steps are run again, the document of the wrong name stays beside the new one. Also in all earlier releases.
+- What the user sees: two documents in `analysis_AVG`, and no message.
+- What to do: delete the documents, and the `.csv` beside each, whose treatment or date is not in the table any more.
+
+#### 481. `lmproc.qc review-select`: the second review round can be without references
+
+- What happens: round 1 takes up to 30 references. A study with 30 or fewer has none left for round 2, so every image of round 2 is a treated one. When there are fewer repeats than asked for, the message says that round 1 had no more images with this score, also where references had it. Also in all earlier releases.
+- What the user sees: no word about references in round 2.
+- What to do: look at `why` in `review_key_round2_UNBLINDED.csv` after the scoring, and say with the scores whether references were among the images.
+
+#### 482. `lmproc.qc avg-build`: two channels of one image can be one point of the emission profile
+
+- What happens: the centres of the detection bands are rounded to 10 nm. Two channels of one image in one such step, for example at 515 and 525 nm, or one band with two laser lines, are averaged and counted as two images. Also in all earlier releases.
+- What the user sees: in the averaged document a number of images per band that is larger than the number of images.
+- What to do: use the `__emission_profile.csv` of the single images for such channels.
+
+#### 483. `lmproc.qc`: sentences, counts and messages that do not hold
+
+- What happens: an image marked `not converted` in `assessability` is counted as a treated image or a reference. A FLIM reference that is not assessable is called a member of the baseline in `flim_flags.csv` and counted as one. One FLIM reference without a date in `03_acquisition_settings_per_channel.csv` ends `flim-flags` in a Python error. In the summary, `mixed` can stand where no laser line is recorded, `0 copies` where only `04_control_assignment.csv` marks them, and "a median nan times the reference maximum"; its table of lifetime flags runs off the page after 43 lines. Also in 1.4.1. No flag is wrong because of this.
+- What the user sees: these sentences and numbers in `treatment_flag_summary.pdf` and in the averaged documents.
+- What to do: take the numbers of images from `treatment_flags.csv`.
+
 #### 339. LmProc `catalog`: a Leica `.lif` with certain letters in its settings cannot be opened
 
 - What happens: Bio-Formats (8.0.0 and 9.0.0) keeps only the low byte of each letter in the settings of a `.lif`. A letter whose low byte is that of a quotation mark, of `&` or of `<` breaks them, for example U+F022, which macOS and Samba write for a quotation mark in a folder name, U+4E26 or U+033C. One such letter is enough, also in the path
@@ -845,6 +924,18 @@ Also in all earlier releases, without a message.
   step of 2 voxels took 52 %. Compare a surface that was not smoothed.
 - A `work_dir` that is the folder of the session file is accepted. The step folders then stand beside the session. No source file is changed. To avoid it, choose another `work_dir`.
 - The Dragonfly export macro writes each TIFF directly under its final name. When Dragonfly is stopped while it writes, a part of a file stays, and a second run of the macro leaves it as it is (`skipped (file exists)`). Since 1.4.1 `export-compare` finds such a file (`different`). Then delete that file and export again.
+
+#### 484. Export macro for Dragonfly: a second run into the same folder keeps old TIFFs and loses the check of the first run
+
+- What happens: files that exist are not written again. When the voxel size was corrected in Dragonfly after the first export, the TIFFs keep the former size, `export_manifest.csv` gets the new one, and `export-compare`, which reads the manifest, says `IDENTICAL`. The numbers of voxels and the mismatches that the first run found are not in the new manifest either, and the last line says 0 mismatches. Also in all earlier releases. Shown with a made-up session; the macro was not run in Dragonfly for this.
+- What the user sees: `skipped (file exists)` in the column `status`.
+- What to do: export into a new, empty folder each time.
+
+#### 485. vEmProc `traced`: labels on exactly one slice, or on every second slice, are not listed
+
+- What happens: the step looks for slices that were labelled by hand by the gaps between them. A label image with one labelled slice has no gap, and one with every second slice has too few. Both are left out. Also in all earlier releases.
+- What the user sees: neither a row nor a message, exit code 0.
+- What to do: compare the label images of `session-read` with those in `traced_slices.csv`, and look at the missing ones in Dragonfly.
 
 ### SEmProc (2D SEM)
 
