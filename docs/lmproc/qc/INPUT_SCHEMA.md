@@ -3,7 +3,7 @@
 The QC steps do not decide what an image is. A study states it in three tables that it builds itself (from its
 catalogue, its sample records and its own decisions) and places in one QC folder (`--qc`). This document lists every
 column that a step reads; `python -m lmproc.qc validate --qc <folder> [--steps ...] [--config <yaml>]` checks a folder
-against it before any step runs (implementation: `lmproc/qc/schema.py`; the column lists below are generated from it).
+against it before any step runs (implementation: `lmproc/qc/schema.py`; the column lists below follow it and say more in some places).
 
 Conventions
 
@@ -67,7 +67,7 @@ One row per catalogue item (the converted image and where it came from). Key: `i
 |---|---|---|
 | `item_id` | every step | unique identifier of the catalogue item (any text without ';') |
 | `ome_tiff_relpath` | dup-hash | path of the OME-TIFF relative to --root of dup-hash; empty when not converted |
-| `pixel_size_um_xyz` | review-select, avg-thumbnails | pixel size in um, 'x;y;z' (x and y are compared with the OME-TIFF; an image whose OME-TIFF states no size, or whose pixels are not square, gets no scale bar) |
+| `pixel_size_um_xyz` | review-select, avg-thumbnails, avg-build, avg-summary | pixel size in um, 'x;y;z' (x and y are compared with the OME-TIFF; an image whose OME-TIFF states no size, or whose pixels are not square, gets no scale bar) |
 | `raw_rel` | intensity-metrics | raw source file of the item (used to document output-name collisions) |
 
 ## `03_acquisition_settings_per_channel.csv`
@@ -79,9 +79,9 @@ One row per item x channel of the converted image.
 | `item_id` | every step | item of table 04 |
 | `channel` | every step | 0-based channel index in the OME-TIFF (integer) |
 | `name` | intensity-metrics, intensity-flags, intensity-report, review-select, flim-flags | channel name |
-| `em_class` | intensity-metrics, intensity-flags, intensity-report, review-select, flim-flags, avg-thumbnails | emission class: blue, cyan, green, yellow, red or farred for fluorescence channels; any other text (for example transmitted) marks a channel without fluorescence |
+| `em_class` | intensity-metrics, intensity-flags, intensity-report, review-select, flim-flags, avg-thumbnails, avg-build, avg-summary | emission class: blue, cyan, green, yellow, red or farred for fluorescence channels; any other text (for example transmitted) marks a channel without fluorescence |
 | `exposure_s` | intensity-metrics, intensity-flags, intensity-report, review-select | exposure time in s (camera systems); empty when not recorded |
-| `sig_strict` | intensity-flags | settings signature used for 'settings matched' (equal text = matched): excitation line(s) and power, detector, gain, exposure, emission band, objective |
+| `sig_strict` | intensity-flags, avg-build (when present) | settings signature used for 'settings matched' (equal text = matched): excitation line(s) and power, detector, gain, exposure, emission band, objective |
 | `sig_relaxed` | intensity-flags | signature of channel and objective only (tiers A-, B-, C-) |
 | `excitation` | consolidate, flim-flags | JSON list of excitation lines, [{"nm": 488.0, "pct": 6.0}, ...] |
 | `detector` | flim-flags | detector name (FLIM: 'HyD NDD 1' .. 'HyD NDD 3') |
@@ -114,18 +114,18 @@ One row per catalogue item: treatment, expected channel and the reference images
 | `treatment` | intensity-flags, flim-flags, review-select, consolidate, avg-build | treatment label of the item (free text; the FLIM reference rules are keyed on it). `None`, `NA`, `N/A`, `null` and `nan` count as an empty cell, and when all labels are numbers, `01` and `1` are one label |
 | `reference_class` | intensity-flags, intensity-report, flim-flags, review-select, consolidate | empty for treated items; one of vocabulary.reference_classes for reference images; vocabulary.positive_control_class for positive controls |
 | `expected_colour` | intensity-flags, consolidate, avg-build | emission class of the expected label (';' if several) |
-| `expected_channels` | intensity-flags, flim-flags, review-select, consolidate | ';'-separated channel indices (table 03) that should carry the label; empty for references |
+| `expected_channels` | intensity-flags, intensity-report, flim-flags, review-select, consolidate | ';'-separated channel indices (table 03) that should carry the label; empty for references |
 | `secondary_channels` | intensity-flags | ';'-separated channels in which the label also emits (excluded from ratios) |
 | `channel_map_status` | intensity-flags, review-select, consolidate | text starting 'resolved' when the expected channel is known; other prefixes: 'reference', 'no fluorescence channel', 'unresolved: treatment', 'unresolved: channels unnamed', 'expected channel not acquired' |
 | `fl_classes` | review-select | emission classes of the fluorescence channels (empty = none) |
 | `flim` | flim-flags, review-select, consolidate | 'y' for FLIM acquisitions, else 'n' |
 | `flim_no_stored_decay` | flim-flags | True when a FLIM acquisition has no stored decay histogram |
-| `assessability` | intensity-metrics, intensity-flags, flim-flags, review-select, consolidate, avg-build | 'assessable', or a reason: 'not assessable: <reason>' (the image gets no flag and is no reference), or text containing 'not converted' (no OME-TIFF) or 'empty' (frame mostly empty) |
+| `assessability` | intensity-metrics, intensity-flags, intensity-report, flim-flags, review-select, consolidate, avg-build | 'assessable', or a reason: 'not assessable: <reason>' (the image gets no flag and is no reference), or text containing 'not converted' (no OME-TIFF) or 'empty' (frame mostly empty) |
 | `objective` | review-select | objective name |
-| `control_tier` | intensity-flags, flim-flags, consolidate, avg-build | first word = tier code A, B, C, A-, B-, C-, D or none, followed by its description |
+| `control_tier` | intensity-flags, flim-flags, review-select, consolidate, avg-build | first word = tier code A, B, C, A-, B-, C-, D or none, followed by its description |
 | `n_control` | intensity-flags, dup-apply | number of assigned reference items |
 | `control_items` | intensity-flags, intensity-report, dup-apply | ';'-separated item ids of the assigned references |
-| `tif_path` | intensity-metrics, review-select, avg-thumbnails | absolute path of the OME-TIFF (read-only). intensity-metrics reads whole numbers from 0 to 65,535; an image with negative values, 32-bit or floating-point pixels ends it with exit code 1 |
+| `tif_path` | intensity-metrics, review-select, avg-thumbnails, avg-build, avg-summary | absolute path of the OME-TIFF (read-only). intensity-metrics reads whole numbers from 0 to 65,535; an image with negative values, 32-bit or floating-point pixels ends it with exit code 1 |
 | `analysis_dir` | intensity-metrics, flim-flags | folder with the lmproc per-item tables of the item |
 
 ## `duplicates/duplicate_sets.csv`
@@ -180,7 +180,7 @@ table 01, or of table 03 not in table 04; `channel` not an integer or repeated p
 outside the configured vocabulary; a word that the steps do not know (see Words, above), with `control_tier` not starting
 with a tier code and `flim` other than `y` / `n`; `control_items` naming an unknown item; an `expected_channels` index that table 03 does not list for the item,
 or that is no fluorescence channel there (`em_class`).
-Warnings: items of table 01 without a row in table 04; `excitation` that is not a JSON list of `{"nm": ...}` (treated
+Warnings: a missing table of duplicate decisions or of scores; items of table 01 without a row in table 04; `excitation` that is not a JSON list of `{"nm": ...}` (treated
 as not recorded: flim-flags marks the pulses of such a channel `not assessable: excitation line not recorded`; it treats
 an empty list `[]` the same way, which `validate` does not warn about); an empty cell in `excitation` of a FLIM image, for the same reason; items used in `control_items` without a reference class; `n_control` different from the number of
 `control_items`; `control_items` naming a reference twice, or beside a copy of it (it is used once); an item that is
