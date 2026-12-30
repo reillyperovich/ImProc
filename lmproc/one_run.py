@@ -31,6 +31,9 @@ class InUse(Exception):
     """Another run is writing to the same work_dir."""
 
 
+NO_LOCKS = {getattr(errno, name) for name in ("ENOLCK", "ENOSYS", "ENOTSUP", "EOPNOTSUPP") if hasattr(errno, name)}
+
+
 def _lock(fh) -> None:
     """Lock an open file without waiting. BlockingIOError: another process holds it; any other OSError: the drive has no locks."""
     if os.name == "nt":
@@ -68,9 +71,9 @@ def hold(work_dir: str) -> list:
             why = err
             if fh:
                 fh.close()
-            # Another run deletes the file and the folder when it ends. Between two steps of the lines above this gives FileNotFoundError or FileExistsError
-            # (makedirs), and PermissionError on Windows: once more. Anything else stays as it is.
-            if not isinstance(err, (FileNotFoundError, FileExistsError, PermissionError)):
+            # Another run deletes the file and the folder when it ends. Between two steps of the lines above this gives FileNotFoundError, FileExistsError
+            # (makedirs), PermissionError on Windows, and another error on macOS: once more. Only a drive that says that it has no locks is not asked again.
+            if err.errno in NO_LOCKS:
                 break
     print(f"lmproc: NOTE: work_dir {work_dir} cannot be locked ({why}): do not start a second run with it before this one has ended", file=sys.stderr)
     return []

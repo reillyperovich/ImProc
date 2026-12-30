@@ -91,6 +91,19 @@ class TwoRuns(unittest.TestCase):
                 self.assertEqual(outputs.hold([(self.dir / "work", "run")]), [])
         self.assertIn("cannot be locked", out.getvalue())
 
+    def test_another_error_while_a_run_ends_is_tried_again(self):
+        """macOS gave an error of another kind for a folder that was taken away at that moment (known issue 403)."""
+        answers = [OSError(22, "Invalid argument"), OSError(66, "Directory not empty"), None]
+
+        def lock(fh):
+            err = answers.pop(0)
+            if err:
+                raise err
+        with mock.patch.object(outputs, "_lock", side_effect=lock):
+            held = outputs.hold([(self.dir / "work", "run")])
+        self.assertEqual((len(held), answers), (1, []))
+        outputs.release(held)
+
     def test_an_empty_folder_of_the_person_stays(self):
         mine, new = self.dir / "mine", self.dir / "new"
         mine.mkdir()
@@ -104,7 +117,7 @@ class TwoRuns(unittest.TestCase):
         ps = [subprocess.Popen([sys.executable, "-c", code, str(self.dir / "work"), str(self.dir / "alone")], cwd=ROOT, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, text=True) for _ in range(6)]
         ended = [p.communicate() for p in ps]
-        self.assertEqual([p.returncode for p in ps], [0] * 6, [e[1][-600:] for e in ended])
+        self.assertEqual([p.returncode for p in ps], [0] * 6, [e[0][-600:] + e[1][-600:] for e in ended])
         self.assertGreater(sum(int(e[0].split()[-1]) for e in ended), 0)
 
 
