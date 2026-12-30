@@ -1638,6 +1638,10 @@ Also in 1.4.0 and earlier. A channel whose dye setting is not in the table of na
 
 Only with `convert.on_suspect_source: refuse`. When an output that had changed was moved to `_superseded/`, its line in the log said that the PNGs and analysis files made from it are still in `png/` and `analysis/`. The next line said, correctly, that they are moved. The first sentence is taken out. No file was in a wrong place.
 
+#### 449. LmProc `get_bioformats`: `--to` with a folder inside the clone was not refused
+
+Also in 1.4.0. README.md says that the lmproc tools refuse an output folder inside the repository. `python -m lmproc.tools.get_bioformats --to <folder in the clone>` wrote the 52 MB file there. It is refused now, with exit code 2.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
