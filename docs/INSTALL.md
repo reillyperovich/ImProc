@@ -1,4 +1,4 @@
-# Installing ImProc 1.4.1
+# Installing ImProc 1.4.2
 
 ImProc is distributed as one Python distribution, **`improc-microscopy`**, which provides the import packages
 `lmproc` (with `lmproc.qc` and `lmproc.tools`) and `emproc` (with `emproc.vem` and `emproc.sem`) and three
@@ -12,7 +12,7 @@ commands:
 
 `python -m lmproc.qc` (quality control) and `python -m emproc --arms` have no separate console command.
 
-ImProc 1.4.1 is on PyPI as **`improc-microscopy`**, and can also be installed from the GitHub tag `v1.4.1` as shown
+ImProc 1.4.2 is on PyPI as **`improc-microscopy`**, and can also be installed from the GitHub tag `v1.4.2` as shown
 below. The PyPI name `improc` belongs to an unrelated project: `pip install improc` does **not** install this software.
 
 There are two routes:
@@ -28,7 +28,7 @@ There are two routes:
 
 | I want to | Route | What to install |
 |---|---|---|
-| Convert, render and analyse light-microscopy vendor files (`lmproc`: catalog, convert, render, analyse, report), including FLIM | conda | clone at `v1.4.1`, `environment-lmproc.yml` |
+| Convert, render and analyse light-microscopy vendor files (`lmproc`: catalog, convert, render, analyse, report), including FLIM | conda | clone at `v1.4.2`, `environment-lmproc.yml` |
 | Run LmProc quality control only (`python -m lmproc.qc`) on an existing archive | pip or conda | `improc-microscopy[qc]` |
 | Process FIB-SEM volumes and Dragonfly sessions (`vemproc`) | pip or conda | `improc-microscopy[em]`, or `environment-emproc.yml` |
 | Process single SEM micrographs (`semproc`) | pip or conda | `improc-microscopy` (no extra), or `environment-emproc.yml` |
@@ -44,7 +44,7 @@ path such as `C:\ImProc`: package extraction under deep folders exceeds the 260-
 `conda env create` fails.
 
 ```bat
-git clone --branch v1.4.1 --depth 1 https://github.com/reillyperovich/ImProc.git
+git clone --branch v1.4.2 --depth 1 https://github.com/reillyperovich/ImProc.git
 cd ImProc
 conda env create -f environment-lmproc.yml
 conda env create -f environment-emproc.yml
@@ -87,13 +87,13 @@ environment or conda environment.
 The exact line for this release, with every extra:
 
 ```bat
-python -m pip install "improc-microscopy[all] @ git+https://github.com/reillyperovich/ImProc.git@v1.4.1"
+python -m pip install "improc-microscopy[all] @ git+https://github.com/reillyperovich/ImProc.git@v1.4.2"
 ```
 
 Without git, the same tag as an archive:
 
 ```bat
-python -m pip install "improc-microscopy[all] @ https://github.com/reillyperovich/ImProc/archive/refs/tags/v1.4.1.zip"
+python -m pip install "improc-microscopy[all] @ https://github.com/reillyperovich/ImProc/archive/refs/tags/v1.4.2.zip"
 ```
 
 From PyPI (the distribution `improc-microscopy`), no git is needed and pip chooses the newest release:
@@ -119,7 +119,7 @@ A copy never replaces an existing file and is refused inside the installation fo
 templates themselves, install from a clone in editable mode instead; the clone's own files are then used:
 
 ```bat
-git clone --branch v1.4.1 --depth 1 https://github.com/reillyperovich/ImProc.git
+git clone --branch v1.4.2 --depth 1 https://github.com/reillyperovich/ImProc.git
 cd ImProc
 python -m pip install -e ".[all]"
 ```
@@ -238,7 +238,7 @@ python -m improc provenance --show
 python -m improc templates --list
 ```
 
-Each command exits with code 0. The version printed is `1.4.1`.
+Each command exits with code 0. The version printed is `1.4.2`.
 
 The same checks, and more (every template found in the installed package and copied unchanged, an unfilled
 LmProc template refused for its placeholders, the analysis parameters read from the installed block, and the quick
@@ -267,7 +267,7 @@ run time, and the Bio-Formats jar and the JVM come with `environment-lmproc.yml`
 
 ```bash
 # once, on a node with internet access (micromamba shown; conda or mamba take the same arguments)
-git clone --branch v1.4.1 --depth 1 https://github.com/reillyperovich/ImProc.git <code-dir>/ImProc
+git clone --branch v1.4.2 --depth 1 https://github.com/reillyperovich/ImProc.git <code-dir>/ImProc
 cd <code-dir>/ImProc
 micromamba create -y -n lmproc -f environment-lmproc.yml
 micromamba create -y -n emproc -f environment-emproc.yml
@@ -340,7 +340,7 @@ python -m pip install build
 python -m build
 ```
 
-This writes `dist/improc_microscopy-1.4.1-py3-none-any.whl` and `dist/improc_microscopy-1.4.1.tar.gz`. The wheel
+This writes `dist/improc_microscopy-1.4.2-py3-none-any.whl` and `dist/improc_microscopy-1.4.2.tar.gz`. The wheel
 holds only `improc/`, `lmproc/` and `emproc/` (with the README files and the reference tables of `lmproc.qc`), and
 inside `improc/` a copy of `config/` (as `improc/_config/`) and of the Dragonfly export macro with its README (as
 `improc/_macros/`). The source archive also holds the licence and citation files, the documentation text, the conda environment files and the
