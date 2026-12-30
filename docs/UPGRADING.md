@@ -52,6 +52,7 @@ The numbers of the entries never change.
 | 265 | SEmProc and vEmProc, all steps | [Placeholders in names, and the hash of the settings](#265-semproc-and-vemproc-placeholders-in-names-and-the-hash-of-the-settings) | 1 → 2, before anything starts | | another `settings_sha256` in manifests of SEmProc |
 | 266 | vEmProc `session-read` | [Named labels without voxels have a row](#266-vemproc-session-read-named-labels-without-voxels-have-a-row) | | | more rows in `session_objects_<tag>.csv`, with 0 voxels |
 | 267 | vEmProc `inventory`, `versions` | [One file is one copy, however many paths lead to it](#267-vemproc-inventory-and-versions-one-file-is-one-copy-however-many-paths-lead-to-it) | | | lower numbers of copies where roots lie inside each other, or links exist |
+| 268 | SEmProc `catalog` | [A file that two sources hold, or that a link leads to, is no duplicate](#268-semproc-catalog-a-file-that-two-sources-hold-or-that-a-link-leads-to-is-no-duplicate) | | | fewer rows and duplicates where sources lie inside each other, or links exist |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -329,6 +330,14 @@ copies. The steps compare the identity of the files now.
 path of no session file, and when a drive gives files no number, so that two paths may be one file. Without nested roots and links nothing changes.
 
 **What to do.** If you deleted copies, or plan to, because of these tables: run the steps again first. A copy is the same name and size; compare a checksum before you delete anything.
+
+### 268. SEmProc `catalog`: a file that two sources hold, or that a link leads to, is no duplicate
+**What changed.** With `sources` that lie inside each other the same file was read twice and listed as a duplicate of itself; so was a link to a file. A file is listed once now, under the
+first source that holds it. A link keeps its row in `files.csv`, with the role `same_file`, and is not named in `duplicate_of`.
+
+**What you see.** Fewer rows in `files.csv` and `duplicates.csv` in such cases, and a line on the screen. The converted pictures do not change.
+
+**What to do.** Do not delete files because an earlier `duplicates.csv` calls them duplicates before you have looked at both paths.
 
 # From 1.4.2 to the version after it
 

@@ -31,7 +31,7 @@ import os
 
 import pandas as pd
 
-from emproc.outputs import printable  # noqa: F401  (also imported from here by versions)
+from emproc.outputs import file_key, printable  # noqa: F401  (also imported from here by versions)
 
 
 def left_out_link(path, roots) -> bool:
@@ -42,12 +42,6 @@ def left_out_link(path, roots) -> bool:
     target = os.path.normcase(os.path.realpath(path))
     return not any(target == r or target.startswith(r.rstrip(os.sep) + os.sep)
                    for r in (os.path.normcase(os.path.realpath(root)) for root in roots))
-
-
-def file_key(path: str, st) -> str:
-    """The same text for every path that leads to one file: roots that lie inside each other, a link to the file, a hard link. Such paths are no
-    copies: whoever deletes the file loses all of them (since 1.5). A file system that numbers no files gives 0; then the resolved path decides."""
-    return f"{st.st_dev}:{st.st_ino}" if st.st_ino else os.path.normcase(os.path.realpath(path))
 
 
 INVENTORY_COLUMNS = ["root", "reldir", "name", "ext", "bytes", "modified"]

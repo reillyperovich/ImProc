@@ -70,3 +70,9 @@ def move_aside(path) -> str:
 def printable(path) -> str:
     """The path with the bytes of a name that is not UTF-8 written as \\udcNN, so that it can be printed and put into a table."""
     return str(path).encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def file_key(path: str, st) -> str:
+    """The same text for every path that leads to one file: roots that lie inside each other, a link to the file, a hard link. Such paths are no
+    copies: whoever deletes the file loses all of them (since 1.5). A file system that numbers no files gives 0; then the resolved path decides."""
+    return f"{st.st_dev}:{st.st_ino}" if st.st_ino else os.path.normcase(os.path.realpath(path))

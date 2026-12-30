@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -55,7 +56,7 @@ class Case(unittest.TestCase):
 
     def steps(self, steps="all", **sections):
         """(exit code, everything printed) of one run of the command line."""
-        cfg = H.write_config(self.base / "pipeline.yaml", [self.src], self.work, **sections)
+        cfg = H.write_config(self.base / "pipeline.yaml", sections.pop("sources", [self.src]), self.work, **sections)
         code, out, err = H.run_cli(["--config", str(cfg), "--steps", steps])
         return code, out + err
 
@@ -195,6 +196,24 @@ class NamedInTheTexts(Case):
         rows = {r["file"].replace("\\", "/").rsplit("/", 1)[-1]: r["message"] for r in read_csv(self.work / "catalog" / "errors.csv") if r["severity"] == "error"}
         self.assertIn("the file is empty", rows["empty.tif"])
         self.assertIn("the first bytes are not those of a TIFF", rows["damaged.tif"])
+
+    def test_one_file_under_several_paths_is_no_duplicate(self):
+        """Known issue 401."""
+        (self.src / "run1").mkdir(parents=True)
+        (self.src / "copies").mkdir()
+        first = self.src / "run1" / "a.tif"
+        synth.write_zeiss(first)
+        os.link(first, self.src / "run1" / "b.tif")                          # two names of one file
+        (self.src / "copies" / "c.tif").write_bytes(first.read_bytes())       # a true copy
+        os.link(first, self.src / "run1" / "d.tif")
+        code, text = self.steps("catalog,report", sources=[str(self.src), str(self.src / "run1")])
+        self.assertEqual(code, 0, text)
+        self.assertIn("the source folders lie inside each other: 3 file(s)", text)
+        roles = {r["relpath"]: r["role"] for r in read_csv(self.work / "catalog" / "files.csv")}
+        self.assertEqual(roles, {"copies/c.tif": "representative", "run1/a.tif": "duplicate", "run1/b.tif": "same_file", "run1/d.tif": "same_file"})
+        row, = read_csv(self.work / "catalog" / "micrographs.csv")
+        self.assertEqual(Path(row["duplicate_of"]), first)
+        self.assertIn("in other folders, or links to them (role duplicate or same_file", (self.work / "report" / "METHODS_sem.md").read_text(encoding="utf-8"))
 
     def test_the_histogram_of_a_float64_picture_is_exact(self):
         """Known issue 385."""
