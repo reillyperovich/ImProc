@@ -54,6 +54,7 @@ converted again.
 | 232 | LmProc `verify` | [The table names the blocks that an .ims does not hold](#232-the-table-names-the-blocks-that-an-ims-does-not-hold) | unchanged |  | one more row in `<name>.verify.csv` for such a file |
 | 233 | LmProc `catalog` | [Copies with the same pixel files and another pixel size are named](#233-copies-with-the-same-pixel-files-and-another-pixel-size-are-named) | unchanged |  | a new `WARNING`, and its text in `reason` |
 | 234 | LmProc `render` | [The display range of signed colour pictures](#234-the-display-range-of-signed-colour-pictures) | unchanged |  | such a picture is twice as bright |
+| 235 | LmProc `convert`, `render`, `report` | [Odd pixel sizes are named](#235-odd-pixel-sizes-are-named) | unchanged |  | a new `WARNING`, and its text in `pixel_size_x_note` and in the PNG text |
 
 ### 58. Python 3.12
 
@@ -391,6 +392,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `hi` in `display_ranges.csv` is 32767 or 127, and the picture is twice as bright. All other pictures are as before.
 
 **What to do.** Run `--steps render --force` when you have colour images with signed samples.
+
+### 235. Odd pixel sizes are named
+
+**What changed.** An image whose pixel is smaller than 1 nm, larger than 1 mm, or not square is named (known issue 354).
+
+**What you see.** `WARNING convert: 1 image(s) have pixels that are not square: ... (X 0.17 um, Y 0.77 um)` or `... have a size that no light microscope has`. Of 341 images of 142 public files that were converted, none is named for a size outside the limits, and none that has a pixel size in the output is named for pixels that are not square.
+
+**What to do.** Compare the size with the software of the microscope. A scan along Z has pixels that are not square, and is right.
 
 # From 1.4.1 to 1.4.2
 

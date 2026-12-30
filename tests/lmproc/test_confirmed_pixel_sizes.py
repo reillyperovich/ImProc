@@ -75,6 +75,16 @@ class WhatTheCheckSays(unittest.TestCase):
                 outcome, text = self.said(x, second_reading(x), {"x": {"um": x, "source": "bioformats"}, "y": {"um": y, "source": "bioformats"}})
                 self.assertEqual((outcome, V.ONE_UM in text), (V.SIZE_CONFIRMED, remark))
 
+    def test_an_odd_size_gets_a_remark(self):
+        """Known issue 354: one damaged digit in the file is in both readings, so the size is "confirmed"."""
+        for x, y, remark in ((6e6, 6e6, V.NO_MICROSCOPE), (0.2, 6e6, V.NO_MICROSCOPE), (0.0009, 0.0009, V.NO_MICROSCOPE), (0.17, 0.77, V.NOT_SQUARE), (0.103, 0.1, V.NOT_SQUARE),
+                             (0.1005, 0.1, ""), (0.001, 0.001, ""), (1000.0, 1000.0, ""), (0.2, None, ""), (None, None, "")):
+            with self.subTest(x=x, y=y):
+                self.assertTrue(V.odd_size(x, y).startswith(remark) and bool(V.odd_size(x, y)) == bool(remark), V.odd_size(x, y))
+                if x:
+                    outcome, text = self.said(x, second_reading(x), {"x": {"um": x, "source": "bioformats"}, "y": {"um": y, "source": "bioformats"}})
+                    self.assertEqual((outcome, f"; {remark}" in text if remark else "; " not in text), (V.SIZE_CONFIRMED, True))
+
     def test_the_resolution_of_a_screen_is_no_pixel_size(self):
         """72 and 96 dots per inch, which programs write into a file when they know no size, with or without a second reading."""
         for um, outcome in ((25400 / 72, "no_length"), (352.77734375, "no_length"), (25400 / 96, "no_length"), (352.0, "ok"), (0.5, "ok")):
@@ -255,6 +265,15 @@ class ThroughTheCommandLine(unittest.TestCase):
         code, log = self.lmproc("convert", second_reading(1.0))
         self.assertEqual(code, 0, log)
         self.assertIn(f"WARNING convert: 1 image(s) have {V.ONE_UM}, before you use a scale bar: {self.row['out_folder']}/{self.row['out_base']}", log)
+
+    def test_a_line_names_the_images_with_an_odd_size(self):
+        rows = [dict(out_folder="f", out_base=b, path="a.czi", catalog_version="1.5") for b in ("square", "long", "huge")]
+        said = {"square": (V.SIZE_CONFIRMED, "equal to it"), "long": (V.SIZE_CONFIRMED, "equal to it; " + V.odd_size(0.17, 0.77)), "huge": (V.SIZE_CONFIRMED, "equal to it; " + V.odd_size(6e6, 6e6))}
+        with mock.patch.object(cv, "recorded_bar_size_check", side_effect=lambda r: said[r["out_base"]]):
+            lines = [x for x in cv.pixel_size_lines(rows)[0] if x.startswith("WARNING")]
+        self.assertEqual(len(lines), 2, lines)
+        self.assertIn("1 image(s) have a size that no light microscope has: f/huge (X 6000000.0 um, Y 6000000.0 um; expected: 1 nm to 1 mm). The number in the file is damaged or wrong", lines[0])
+        self.assertIn("1 image(s) have pixels that are not square: f/long (X 0.17 um, Y 0.77 um). This is right for a scan along Z", lines[1])
 
     def test_a_wrong_size_is_named_beside_another_reason(self):
         """UPGRADING, entry 78: a person looks for these words, and measures again in the images that they name."""

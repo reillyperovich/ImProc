@@ -2119,10 +2119,27 @@ ONE_UM = "exactly 1 um per pixel, which programs also write into a file when the
 
 def bar_size_check(check: dict | None, written: dict | None = None) -> tuple:
     """what_the_check_says(), with a remark on a size of exactly 1 um in X and Y: the file states it, so nothing in it can show that it
-    stands for "not known"."""
+    stands for "not known", or with odd_size()."""
     outcome, text = what_the_check_says(check, written)
-    one = all(((written or {}).get(ax) or {}).get("um") == 1.0 for ax in "xy")
-    return outcome, f"{text}; {ONE_UM}" if one else text
+    x, y = (((written or {}).get(ax) or {}).get("um") for ax in "xy")
+    odd = ONE_UM if x == y == 1.0 else odd_size(x, y)
+    return outcome, f"{text}; {odd}" if odd else text
+
+
+NO_MICROSCOPE = "a size that no light microscope has"
+NOT_SQUARE = "pixels that are not square"
+
+
+def odd_size(x, y) -> str:
+    """What is odd about a pixel size in um that both readings take from the file, or "" (known issue 354). A damaged or wrong number in the file is in both. No size
+    is changed or refused for it: a scan along Z, for example, has pixels that are not square. Of 341 images of 142 public files, two have a side more than 0.1 %
+    longer than the other, and none a side below 1 nm or above 1 mm."""
+    sides = [float(v) for v in (x, y) if v]
+    if any(not 1e-3 <= v <= 1e3 for v in sides):
+        return f"{NO_MICROSCOPE} (X {x} um, Y {y} um; expected: 1 nm to 1 mm)"
+    if len(sides) == 2 and max(sides) > 1.01 * min(sides):
+        return f"{NOT_SQUARE} (X {x:.6g} um, Y {y:.6g} um)"
+    return ""
 
 
 def what_the_check_says(check: dict | None, written: dict | None = None) -> tuple:

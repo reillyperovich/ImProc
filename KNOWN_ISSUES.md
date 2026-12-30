@@ -1050,6 +1050,13 @@ given.
 - Corrected: the range ends at the highest value that the kind of sample can hold. For `int8` it is 0 to 127 (was 0 to 255).
 - Up to 1.4.2: draw the picture from the OME-TIFF. No public file with such samples is known.
 
+#### 354. LmProc `convert`: a pixel size that no microscope has was "confirmed" without a remark
+
+- Both readings of the pixel size take what the file says. When one digit of this number is damaged or wrong, both agree, and the image was `ok` with, for example, 6 m per pixel, or with another size in Y than in X. `run.log` said nothing.
+- Corrected: a `WARNING` at the end of `convert`, the column `pixel_size_x_note` and the text of every PNG name an image whose pixel is smaller than 1 nm or larger than 1 mm, or not square (more than 1 % between X and Y). No size is changed, and no image is refused for it.
+- What it cannot find: a wrong number that is the same in X and Y and lies between these limits (known issue 5).
+- Up to 1.4.2: look at `physical_size_x_um` and `physical_size_y_um` in `catalog_series.csv`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
