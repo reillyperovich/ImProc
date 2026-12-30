@@ -137,8 +137,10 @@ class Runs(Case):
     def test_an_enlarged_picture_is_refused(self):
         self.put("right.tif", strokes()[0], S4800)
         self.put("enlarged.tif", self.enlarged(), S4800)
+        self.put("no_scale.tif", np.clip(synth.content(rows=960, cols=1280, seed=9), 10, 200).astype(np.uint8), S4800)
         code, text = self.steps()
         self.assertEqual(code, 1, text)
+        self.assertIn("was compared with the pixel size in 2 of 3 image(s); in the others none was measured, so there the picture confirms nothing", text)
         good, bad = self.rows()["right.tif"], self.rows()["enlarged.tif"]
         self.assertEqual((good["calibration_check"], good["calibration_decision"], good["drawn_scale_check"], good["pixel_size_x_nm"], good["message"]),
                          ("ok", "vendor", "agrees", "9.921875", ""))

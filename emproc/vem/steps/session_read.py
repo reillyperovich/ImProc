@@ -357,6 +357,9 @@ def run(cfg) -> int:
     # ------------------------------------------------------------------ container
     t0 = time.time()
     idx = caifz.read_caifz_index(session)
+    if caifz.damaged_index(session, idx):                 # since 1.5
+        print(f"WARNING: {caifz.damaged_index(session, idx)}")
+        check("the index is whole text", "not applicable", idx["bad_text"], "n/a", True, "byte sequences that are no UTF-8: probably a damaged copy")
     root = caifz.parse_caifz_xml(idx["xml"])
     print(f"session: {session}\nformat version {idx['version']}, application {root.attrib.get('Version')}, "
           f"saved {root.attrib.get('SaveDate')}, {idx['file_bytes'] / 2**30:.2f} GiB")

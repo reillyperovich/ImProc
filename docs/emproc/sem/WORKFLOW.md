@@ -163,7 +163,8 @@ bar is not read: that needs text recognition, which is not a dependency (TODO).
 **The scale in the picture** (since 1.5, `emproc/sem/drawn_scale.py`; Hitachi, and Zeiss pictures with an information bar). Its pixels times the pixel size must be near 1, 2, 3, 4 or 5 times a
 power of ten (within 1 %, or 4 pixels if that is more; Zeiss: 1.5 pixels for each 1,024 columns). If not, `calibration_check` reads `scale_mismatch`, and the size is refused
 (`refused_drawn_scale`, exit code 1) unless `pixel_size` was chosen for the file. **It can contradict, not confirm:** a wrong factor of 2, 2.5, 5 or 10 passes, so
-`drawn_scale_check = agrees` never turns `not_checked` into `ok`.
+`drawn_scale_check = agrees` never turns `not_checked` into `ok`. An empty `drawn_scale_check` means that no scale was measured, and then the picture
+confirms nothing: a picture that was enlarged can have lost its scale, or the blurred one is not recognised. `catalog` and `report/summary.md` say in how many pictures it was compared.
 
 **A mismatch is never resolved silently** (since 1.1.0; key `catalog.on_calibration_mismatch`). The two
 values contradict each other and the file cannot say which holds, so the configuration must:

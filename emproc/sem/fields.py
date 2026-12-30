@@ -717,6 +717,10 @@ def calibration_lines(rows: list[dict]) -> list[str]:
             (missing, "{n} image(s) have no usable pixel size: no scale bar")):
         if group:
             out.append(f"WARNING: {what.format(n=len(group))} (reasons in catalog/errors.csv): {names_text(group)}")
+    seen = sum(1 for r in read if r.get("drawn_scale_check"))
+    if read:
+        out.append(f"the scale that the microscope drew into the picture was compared with the pixel size in {seen} of {len(read)} image(s)"
+                   + ("" if seen == len(read) else "; in the others none was measured, so there the picture confirms nothing (column drawn_scale_check)"))
     return out
 
 

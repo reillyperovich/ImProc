@@ -4,7 +4,7 @@
 tests/emproc/vem/test_silent_faults.py -- vEmProc runs that said nothing, or "ok", although something was wrong.
 
 Purpose
-    Each test repeats one fault of 1.4.1 (known issues 305 to 309, 329, 370, 375 to 377) on synthetic files:
+    Each test repeats one fault of 1.4.1 (known issues 305 to 309, 329, 370, 375 to 377, 382) on synthetic files:
     305  `mrc` and `truez` read the inventory of an earlier run after an `inventory` that did not finish;
     306  one export file that is open in another program stopped `session-read`: the manifest and the other files stayed those of
          the run before;
@@ -15,7 +15,8 @@ Purpose
     370  an image and the regions on its grid had different voxel sizes, and every step called each of them confirmed;
     375  tables did not list what was not compared;
     376  the intensity scale of an image was in the manifest of the export only;
-    377  `truez` measured the noise of slices with clipped bright pixels without a word.
+    377  `truez` measured the noise of slices with clipped bright pixels without a word;
+    382  an index with bytes that are no text, as in a damaged copy, was read with replaced letters.
 How to run
     python -m unittest tests.emproc.vem.test_silent_faults
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -293,6 +294,23 @@ class ClippedSlices(Case):
         after = pd.read_csv(self.work / "truez" / "noise_vs_blend.csv")
         self.assertTrue((after.sigma[4:7] < 0.8 * before.sigma[4:7]).all())
         self.assertTrue(np.array_equal(after.sigma.drop([4, 5, 6]), before.sigma.drop([4, 5, 6])))
+
+
+class DamagedIndex(Case):
+    def test_every_step_names_an_index_that_is_no_text(self):
+        """Known issue 382: one changed byte in the title of a region."""
+        path = Path(synth.write_session(self.data / "s.ORSSession")["path"])
+        whole = path.read_bytes()
+        at = whole.index(b"class_c ROI")
+        for name, data, n in (("whole", whole, 0), ("damaged", whole[:at] + b"\xe3" + whole[at + 1:], 1)):
+            path.write_bytes(data)
+            for step, section in (("session-index", {}), ("session-read", {}), ("traced", {"object_roi_prefixes": ["object "], "rim_yes": 0.5, "rim_uncertain": 0.2, "sparse_below": 0.5, "filled_from": 0.9,
+                                                                                             "round_multiple": 5})):
+                with self.subTest(name, step=step):
+                    _code, text = self.steps(step, session={"path": str(path), "tag": name}, **{step.replace("-", "_"): section})
+                    self.assertEqual(text.count("that are no text (UTF-8)"), n, text)
+            table = pd.read_csv(self.work / "session_read" / f"reader_validation_{name}.csv")
+            self.assertEqual(int((table.check == "the index is whole text").sum()), n)
 
 
 class NoMrcFile(Case):

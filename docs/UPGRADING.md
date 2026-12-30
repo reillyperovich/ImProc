@@ -45,6 +45,7 @@ The numbers of the entries never change.
 | 258 | vEmProc `traced` | [calls that nothing could test are named](#258-vemproc-traced-calls-that-nothing-could-test-are-named) | | | a `WARNING` |
 | 259 | SEmProc `catalog` | [The scale in a Zeiss picture can contradict the pixel size](#259-semproc-the-scale-in-a-zeiss-picture-can-contradict-the-pixel-size) | 0 → 1 for a picture whose scale contradicts its header | | no scale bar for such a picture; `drawn_scale_*` columns filled for Zeiss pictures |
 | 260 | vEmProc `mrc` | [Two more voxel sizes that may be no sizes are named](#260-vemproc-mrc-two-more-voxel-sizes-that-may-be-no-sizes-are-named) | | | two new texts in `voxel_size_note`, and a `WARNING` |
+| 261 | vEmProc, steps that read a session | [An index that is no text is named](#261-vemproc-an-index-that-is-no-text-is-named) | | | a `WARNING`, and a row in `reader_validation_<tag>.csv` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -246,6 +247,7 @@ the header was compared with itself, so a picture that was cut and enlarged back
 (`refused_mismatch`), stays refused; a warning says whether the scale in the picture speaks for the pixel size of the header. In 298 public
 Zeiss pictures (258 with an information bar that was found) the line was found in 253, and all 253 agree; no pixel size changed. Of 250 copies that
 were enlarged on purpose, 210 were refused, 11 passed because the new length was near another round length, and in 29 the line was not found.
+In another trial, with 255 copies, it was not found in 144. So an empty `drawn_scale_check` is no confirmation; `catalog` prints in how many pictures the scale was compared.
 
 **What to do.** Look at a refused picture and take the one that the microscope saved. If you know that the pixel size is right, choose it for
 that file (`catalog.on_calibration_mismatch_of`). An agreement is no proof: see entry 195. A picture without an information bar is not measured.
@@ -258,6 +260,16 @@ programs write tilt series in this way, and then the Z value is no distance. (2)
 `.mrc`, which nothing had named before; one file with a damaged header gets the second one. Sizes and exit codes do not change.
 
 **What to do.** Look up what the file holds, and check the two values against the settings of the microscope.
+
+### 261. vEmProc: an index that is no text is named
+**What changed.** Dragonfly writes the index of a session as UTF-8 text. Bytes that are no such text were replaced by the sign U+FFFD in titles and identifiers,
+without a word. They are named now, because they are a sign of a damaged copy.
+
+**What you see.** A `WARNING` from `session-index`, `session-read`, `traced`, `morpho`, `mesh` and `export-compare`, and the row "the index is whole text" in `reader_validation_<tag>.csv`.
+None of 22 public files gets it.
+
+**What to do.** Compare the SHA-256 of the file with that of the original. Do this with every copy: the file format has no checksum, so most damage of single
+bytes cannot be seen by any reader ([SESSION_FORMAT.md](emproc/vem/SESSION_FORMAT.md), section 2).
 
 # From 1.4.2 to the version after it
 
