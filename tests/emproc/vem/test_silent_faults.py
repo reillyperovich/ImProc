@@ -254,6 +254,18 @@ class WhatWasNotChecked(Case):
         table = pd.read_csv(self.work / "traced" / "traced_slices_detector_validation.csv").set_index("measure")
         self.assertEqual(table.loc["multi-ROIs of two or three slices, not judged (no rows)", "value"], "two slices")
 
+    def test_a_named_label_without_voxels_has_a_row(self):
+        """Known issue 389."""
+        vol = np.zeros((4, 10, 12), np.uint8)
+        vol[1:3, 2:5, 3:7] = 2
+        path = synth.write_objects(self.data / "s.ORSSession", multis=[("labels", vol, {1: "class_a", 2: "class_b"}), ("nothing yet", vol * 0, {1: "class_c"})])
+        code, text = self.steps("session-read", session={"path": str(path), "tag": "t"}, session_read={})
+        self.assertEqual(code, 0, text)
+        with open(self.work / "session_read" / "session_objects_t.csv", newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual({(r["title"], r["name"], r["voxels"]) for r in rows},
+                         {("labels", "class_a", "0"), ("labels", "class_b", "24"), ("nothing yet", "(empty)", "0"), ("nothing yet", "class_c", "0")})
+
     def test_traced_does_not_take_thick_pieces_for_annotated_slices(self):
         """Known issue 384: a label image, or the state of an object before its last edit, of two thick pieces with a wide gap between them."""
         whole, pieces, single = (np.zeros((36, 40, 48), np.uint8) for _ in range(3))
@@ -272,6 +284,10 @@ class WhatWasNotChecked(Case):
                 self.assertEqual(table.loc["object 1", "evidence"], "direct (undo buffer)" if direct else "inferred (shape)")
                 self.assertEqual("labels" in table.index, direct)
                 self.assertEqual("in thick pieces and not in single slices" in text, not direct)
+                self.assertEqual("the state before the last edit of 1 ROI(s) has gaps along z" in text, not direct)
+                said = pd.read_csv(self.work / "traced" / "traced_slices_detector_validation.csv").set_index("measure")["value"]
+                key = "ROIs whose undo buffer has gaps along z but thick pieces, not used as evidence"
+                self.assertEqual(said[key] == "object 1", not direct)
 
     def test_truez_and_morpho(self):
         data = synth.write_dataset(self.data)

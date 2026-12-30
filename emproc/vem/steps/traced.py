@@ -200,6 +200,7 @@ def run(cfg) -> int:
 
     rows, summary, conf = [], [], {}
     same_outline = n_outline = 0
+    thick_undo = []                                           # objects whose undo buffer has gaps along z, but thick pieces
     for guid, o in named.items():
         nx, ny, nz = o["geom"]["n"]
         sl = nx * ny
@@ -214,7 +215,10 @@ def run(cfg) -> int:
         if guid in undo_of and undo_of[guid]["geom"]["n"] == o["geom"]["n"] and occupancy(zs) >= dense:
             ub, ue = caifz.read_caifz_roi_runs(session, records, undo_of[guid])
             uz = np.nonzero(occupied_slices(ub, ue, sl, nz))[0] if ub.size else np.array([], dtype=np.int64)
-            if len(uz) and occupancy(uz) < sparse and isolated(uz) and set(uz.tolist()) <= set(zs.tolist()):
+            candidate = len(uz) > 0 and occupancy(uz) < sparse and set(uz.tolist()) <= set(zs.tolist())
+            if candidate and not isolated(uz):
+                thick_undo.append(o["title"])
+            elif candidate:
                 traced_direct = set(uz.tolist())
                 for z in uz:                                  # is the final object still the traced outline there?
                     fb, fe = runs_in_slice(b, e, z, sl)
@@ -328,6 +332,10 @@ def run(cfg) -> int:
     if pieces:
         print(f"{len(pieces)} multi-ROI(s) fill less than {sparse:g} of their slices, but in thick pieces and not in single slices, so they are not taken for "
               f"annotated slices and are in no table: {', '.join(map(repr, pieces[:10]))}" + (f" and {len(pieces) - 10} more" if len(pieces) > 10 else ""))
+    if thick_undo:
+        print(f"the state before the last edit of {len(thick_undo)} ROI(s) has gaps along z, but thick pieces and not single slices, so it is not taken for "
+              f"what was drawn: {', '.join(map(repr, thick_undo[:10]))}" + (f" and {len(thick_undo) - 10} more" if len(thick_undo) > 10 else "")
+              + ". Those that object_roi_prefixes names are judged by their shape; the others are in no table")
     if thin:
         print(f"WARNING: {len(thin)} multi-ROI(s) with 2 or 3 slices are in no table of this step: {', '.join(map(repr, thin[:10]))}")
     # An object on a grid of its own (cropped in Dragonfly) keeps the slice numbers of that grid.
@@ -373,6 +381,7 @@ def run(cfg) -> int:
              value="; ".join(f"{t}: {w}" for t, w in not_placed)),
         dict(measure="multi-ROIs of two or three slices, not judged (no rows)", value="; ".join(str(t) for t in thin)),
         dict(measure="multi-ROIs with gaps along z but in thick pieces, not judged (no rows)", value="; ".join(str(t) for t in pieces)),
+        dict(measure="ROIs whose undo buffer has gaps along z but thick pieces, not used as evidence", value="; ".join(str(t) for t in thick_undo)),
         dict(measure="object_roi_prefixes that match no named ROI", value="; ".join(repr(p) for p in unmatched)),
         *(dict(measure=k, value=v) for k, v in cfg.session_columns.items()),
     ])

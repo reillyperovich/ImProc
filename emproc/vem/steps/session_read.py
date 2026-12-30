@@ -71,7 +71,8 @@ Inputs (configuration)
 Outputs (<work_dir>/session_read/)
     session_objects_<tag>.csv     one row per channel, ROI and multi-ROI label: cls, title, guid,
                                   nx, ny, nz, spacing_x/y/z_nm, representable, label, name, runs,
-                                  voxels, z_first, z_last (0-based slices)
+                                  voxels, z_first, z_last (0-based slices); a label with a name and without
+                                  voxels has a row with 0 voxels (since 1.5)
     reader_validation_<tag>.csv   check, kind, value, expected, passed, note
     export_<tag>/                 only with export_titles: one TIFF per object + export_manifest.csv;
                                   TIFFs of an earlier run go to its _superseded/ (since 1.5)
@@ -479,6 +480,8 @@ def run(cfg) -> int:
                                                                               o["geom"]["spacing_nm"])))
                 for v, runs, voxels, first, last in label_table(b, e, lab):
                     rows.append(dict(base, label=v, name=names.get(v), runs=runs, voxels=voxels, z_first=first // sl, z_last=last // sl))
+                for v in sorted(set(names) - set(np.unique(lab).tolist())):       # a class that nobody has painted (known issue 389)
+                    rows.append(dict(base, label=v, name=names[v], runs=0, voxels=0, z_first=None, z_last=None))
         except Exception as err:
             (roi_fail if o["cls"] == caifz.CLASS_ROI else multi_fail).append(f"{o['title']}: {type(err).__name__}: {err}")
     print(f"decoded {len(rois)} ROIs and {len(multis)} multi-ROIs in {time.time() - t0:.1f} s")
