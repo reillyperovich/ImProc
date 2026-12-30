@@ -6,7 +6,7 @@ tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What 
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
 - From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 308) and, for SEmProc and
-  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and 250 to 290). These changes are not released yet.
+  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and 250 to 291). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
