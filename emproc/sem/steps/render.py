@@ -33,7 +33,7 @@ import numpy as np
 
 from emproc.sem import databar, png
 from improc import provenance as _prov   # provenance record in the PNGs (docs/PROVENANCE.md)
-from emproc.sem.steps._common import (Errors, catalogue_row, need_table, read_converted, rel_to, same_size, set_aside_earlier,
+from emproc.sem.steps._common import (Errors, catalogue_row, need_table, not_converted, read_converted, rel_to, same_size, set_aside_earlier,
                                        warn_replaced_sources, write_tables)
 from emproc.sem.tables import num
 
@@ -62,6 +62,7 @@ def run(cfg) -> int:
     png_dir.mkdir(exist_ok=True)
     errors = Errors("render")
     warn_replaced_sources(cfg, errors, conv, micro)
+    missing = not_converted(errors, conv, micro)
     disp, bars = [], []
     fr = tuple(cfg.get("render", "scale_bar_fraction"))
     series = tuple(cfg.get("render", "series"))
@@ -122,5 +123,5 @@ def run(cfg) -> int:
                        "pictures", "display_ranges.csv")
     write_tables(errors, out_dir, [("display_ranges.csv", sorted(disp, key=lambda d: d["id"]), DISPLAY_COLUMNS),
                                    ("scale_bars.csv", sorted(bars, key=lambda d: d["id"]), BAR_COLUMNS)])
-    print(f"render: {sum(r['status'] == 'ok' for r in disp)} of {len(disp)} rendered")
+    print(f"render: {sum(r['status'] == 'ok' for r in disp)} of {len(disp) + missing} rendered")
     return 1 if errors.failed else 0

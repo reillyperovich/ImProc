@@ -471,5 +471,35 @@ class VerifyNamesFailedSteps(Case):
         self.assertEqual((code, steps), (0, []), last)
 
 
+class MicrographsWithoutConversion(Case):
+    """Known issue 463. A micrograph that convert has not seen was missing from every result: "1 of 1", no warning, exit code 0."""
+
+    def test_each_step_and_the_report_name_it(self):
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps()[0], 0)
+        synth.write_zeiss(self.src / "b.tif", frame=synth.content(seed=9))
+        code, text = self.steps("catalog,render,analyse,report")
+        self.assertEqual(code, 1, text)
+        self.assertIn("render: 1 of 2 rendered", text)
+        self.assertIn("analyse: 1 of 2 analysed", text)
+        for step in ("render", "analyse"):
+            self.assertIn(f"{step}: ERROR: 1 micrograph(s) of the catalogue are not converted", text)
+            row, = [r for r in read_csv(self.work / step / "errors.csv") if r["severity"] == "error"]
+            self.assertTrue(row["file"].endswith("b.tif"))
+        summary = (self.work / "report" / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("- convert: 1 of 1 converted and verified; 1 more not seen by this step (below)", summary)
+        self.assertRegex(summary, r"report \[error\] \S+ \S*b\.tif: has not got an OME-TIFF: the step convert has not seen this micrograph")
+        self.assertEqual(self.steps()[0], 0)                            # all steps: nothing is left
+        self.assertNotIn("not seen", (self.work / "report" / "summary.md").read_text(encoding="utf-8"))
+
+    def test_the_report_names_steps_that_were_not_run_again(self):
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps("catalog,convert,render,report")[0], 0)      # analyse never ran: nothing to say about it
+        synth.write_zeiss(self.src / "b.tif", frame=synth.content(seed=9))
+        code, text = self.steps("catalog,convert,report")
+        self.assertEqual(code, 1, text)
+        self.assertIn("the step render has not seen this micrograph", text)
+        self.assertNotIn("the step analyse", text)
+
 if __name__ == "__main__":
     unittest.main()

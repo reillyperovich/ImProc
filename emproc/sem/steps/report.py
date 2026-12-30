@@ -284,6 +284,22 @@ def git_commit() -> str | None:
     return None
 
 
+def left_out(micro: list[dict], conv, disp, qual) -> list[dict]:
+    """Micrographs that a step which ran before this one has not seen, as rows of an error table (since 1.5, known issue 463): the catalogue names
+    them, and the table of the step does not. None for a step that never ran."""
+    out, sources = [], {m["id"]: m for m in micro if m["status"] == "ok"}
+    expected = set(sources)
+    for step, rows, what in (("convert", conv, "an OME-TIFF"), ("render", disp, "a picture"), ("analyse", qual, "measured values")):
+        if rows is None:
+            continue
+        named = {r["id"] for r in rows}
+        out += [{"severity": "error", "id": i, "file": sources[i]["file"], "message": f"has not got {what}: the step {step} has not seen this micrograph. "
+                 f"Run {step} and the steps after it"} for i in sorted(expected - named)]
+        if step == "convert":                         # the later steps go through what was converted
+            expected = {r["id"] for r in rows if r["status"] == "ok"} & expected
+    return out
+
+
 def different_sizes(micro: list[dict], conv: list[dict] | None, bars: list[dict] | None) -> list[dict]:
     """Micrographs whose table, OME-TIFF and scale bar hold different pixel sizes, as rows of an error table: a step
     was run again (other settings, other source) and a later one was not. Since 1.4.1."""
@@ -319,6 +335,8 @@ def run(cfg) -> int:
     qual = optional_table(cfg, "analyse", "image_quality.csv")
     conv_by = {c["id"]: c for c in conv or []}
     stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"))
+    missed = left_out(micro, conv, disp, qual)
+    stale += missed
     cut = [s for s in ("convert", "render", "analyse") if unfinished(cfg.work_dir / s, s)]     # since 1.5; without catalog there is no report
     said = {s for s, why in getattr(cfg, "failed_steps", []) if why}              # of this run: named below with the error
     tables["report"] = stale + [{"severity": "warning", "id": "", "file": s, "message": f"the last run of the step {s} did not finish: its tables and "
@@ -367,6 +385,7 @@ def run(cfg) -> int:
                              ("analyse", qual, "analysed")):
         L.append(f"- {step}: " + ("not run" if rows is None else
                                   f"{count(rows, lambda r: r['status'] == 'ok')} of {len(rows)} {what}")
+                 + (f"; {n} more not seen by this step (below)" if (n := sum(f"the step {step} has" in r["message"] for r in missed)) else "")
                  + (" (the last run did not finish, so this can be of an earlier one)" if step in cut else ""))
     L += ["", "## Conversion log", ""]
     if conv is None:
