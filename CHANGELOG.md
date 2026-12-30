@@ -180,6 +180,11 @@ to 64, and from 170.
 - LmProc `catalog`, `report`: `folder_date_issues.csv` has a row for the images that are filed under the name of another session folder (known issue 473; UPGRADING, entry 319). Test in `tests/lmproc/test_catalog_rules.py`.
 
 ### Fixed
+- `lmproc.qc consolidate`: a visual score of an item that is not in table 04 is refused, not dropped (known issue 476, UPGRADING entry 460). Tests in `tests/lmproc/qc/test_tables_and_counts.py`.
+- `lmproc.qc`: flags that were made before a change in table 03 or 04 are refused (known issue 477, UPGRADING entry 461).
+- `lmproc.qc avg-build`: the lifetime baseline leaves out references that are not assessable (known issue 479, UPGRADING entry 462); documents of no present group are named, and two channels of one image in one 10 nm step of the emission profile stay apart (known issues 480 and 482, UPGRADING entry 463).
+- `lmproc.qc review-select`: round 2 says how many references it has (known issue 481, UPGRADING entry 464).
+- `lmproc.qc`: images that were not converted are in no count, FLIM references without a date, and sentences and counts of the summary (known issue 483, UPGRADING entry 465).
 - LmProc `analyse`, FLIM: the phasor of every pixel works with phasorpy 0.8 and later too (known issue 113), so the pip extra `flim` no
   longer has the upper limit of 1.4.0. The results are the same as with 0.7, which the environment file keeps.
 - **LmProc: Bio-Formats 8.1.0 to 9.0.0 returns zeros for an `.ims` image of more than one Z plane that is stored in blocks of

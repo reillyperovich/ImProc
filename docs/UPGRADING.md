@@ -548,6 +548,12 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 319 | LmProc `catalog`, `report` | [Images filed under the name of another folder are in the table of dates](#319-images-filed-under-the-name-of-another-folder-are-in-the-table-of-dates) |  |  | new rows and the column `filed_under` in `folder_date_issues.csv` |
 | 320 | LmProc `catalog`, `report` | [A converted copy is known by its content](#320-a-converted-copy-is-known-by-its-content) |  |  | `converted_copy` is empty where only the name was equal; a new `WARNING` |
 | 321 | LmProc `analyse` | [The excitation lines of a `.czi` are those of the light](#321-the-excitation-lines-of-a-czi-are-those-of-the-light) |  |  | other excitation lines and values for `.czi`, or none; a new column `vendor_excitation_nm` |
+| 460 | `lmproc.qc consolidate`, `validate` | [A visual score of an unknown item is refused](#460-a-visual-score-of-an-unknown-item-is-refused) | 0 → 1 for such a score |  | no lost scores |
+| 461 | `lmproc.qc` | [Flags that are older than tables 03 and 04 are refused](#461-flags-that-are-older-than-tables-03-and-04-are-refused) | 0 → 1 when a cell that decides a flag has changed | new: `inputs_of_flags.csv` in `intensity/` and `flim/` | the same flags |
+| 462 | `lmproc.qc avg-build` | [The lifetime baseline of a document is that of the flags](#462-the-lifetime-baseline-of-a-document-is-that-of-the-flags) |  |  | other `baseline` rows where a reference is not assessable |
+| 463 | `lmproc.qc avg-build` | [Documents of an earlier name, and channels with nearly the same band](#463-documents-of-an-earlier-name-and-channels-with-nearly-the-same-band) |  |  | a new `NOTE`; more points in some emission profiles |
+| 464 | `lmproc.qc review-select` | [The second review round says how many references it has](#464-the-second-review-round-says-how-many-references-it-has) |  |  | a new line and a new `WARNING`; the same images |
+| 465 | `lmproc.qc` | [Counts and sentences of the quality control](#465-counts-and-sentences-of-the-quality-control) | `flim-flags`: 1 → 0 when one reference has no date |  | other counts and sentences |
 
 ### 58. Python 3.12
 
@@ -1179,6 +1185,54 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** For example 405 nm in place of 353 nm for DAPI on a confocal microscope. No line, and a row in `spectral_missing.csv`, when the file does not state the light. The column `laser` says where the value comes from.
 
 **What to do.** Figures of an earlier version stay until their image is analysed again: `--steps analyse --force`. Correct excitation wavelengths of `.czi` images that you took from them.
+
+### 460. A visual score of an unknown item is refused
+
+**What changed.** A score of the visual review whose `item_id` is not in table 04 was dropped (known issue 476). It is an error now.
+
+**What you see.** `1 score(s) of an item that is not in 04_control_assignment.csv, so the score would be lost: 1 (row 5)`, and exit code 1.
+
+**What to do.** Correct the `item_id` in the table of scores (a spreadsheet can save `001` as `1`), or delete the row when the item was taken out of the study.
+
+### 461. Flags that are older than tables 03 and 04 are refused
+
+**What changed.** `intensity-flags` and `flim-flags` keep the cells of tables 03 and 04 that decide their flags (known issue 477). `consolidate`, `review-select`, `review-sheets`, `avg-thumbnails`, `avg-build` and `avg-summary` compare them with the tables of now.
+
+**What you see.** `refused: 1 cell(s) that decide the flags were changed after intensity-flags made them: R3 in table 04, assessability: 'assessable' then, 'not assessable: wrong tissue' now`. For flags of 1.4.2 and earlier a note says that this is not known.
+
+**What to do.** Run the step that the message names and those after it again. For a study of an earlier version, run `intensity-flags` once more when you are not sure.
+
+### 462. The lifetime baseline of a document is that of the flags
+
+**What changed.** References that table 04 marks as not assessable are not in the baseline of the averaged documents any more (known issue 479).
+
+**What you see.** Another n, mean, median and SD of the baseline, equal to those of `flim_baseline_groups.csv`.
+
+**What to do.** Run `avg-build` again, and correct values that you quoted.
+
+### 463. Documents of an earlier name, and channels with nearly the same band
+
+**What changed.** A `NOTE` lists the documents in `analysis_AVG` that are of no group of the present tables (known issue 480). Two channels of one image whose band centres are rounded to the same 10 nm are two points of the emission profile (known issue 482).
+
+**What you see.** The `NOTE`, and `band centre 515 nm, channel GFP` in place of `band centre 520 nm` in the `.csv` for such channels only.
+
+**What to do.** Delete the documents of an earlier run that the `NOTE` names, and the `.csv` beside each.
+
+### 464. The second review round says how many references it has
+
+**What changed.** Only messages (known issue 481).
+
+**What you see.** `round 2: 0 reference(s) are mixed in, not 20`, and a `WARNING` when there is none.
+
+**What to do.** Report it with the scores of this round.
+
+### 465. Counts and sentences of the quality control
+
+**What changed.** The points of known issue 483.
+
+**What you see.** An image marked `not converted` is `not evaluable` in `item_role` and in no count of treated images or references. `not recorded` in `refs_same_excitation`. `not used in the autofluorescence baseline: <reason>` in `flag_reason` of references. The report of `avg-summary` can have one page more.
+
+**What to do.** Run `consolidate` and the `avg-` steps again before you quote a number of images. A script that looks for `member of the autofluorescence baseline` finds only the members now.
 
 # From 1.4.1 to 1.4.2
 

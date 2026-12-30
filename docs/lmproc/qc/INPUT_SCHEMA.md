@@ -36,6 +36,10 @@ Conventions
   The words of the configuration are compared by `validate` and by the steps that use them: `reference_class` by `intensity-flags`,
   `intensity-report`, `flim-flags` and `review-select`, `ch_family` by `intensity-flags`, `treatment` by `flim-flags`. `consolidate` and the
   `avg-` steps do not compare them: after a change in table 04 run `validate --config <file>` first.
+* After a change in table 03 or 04, run `intensity-flags` (and `flim-flags`, where there are lifetimes) and the steps after it again. These two steps keep the cells that decide their flags in
+  `inputs_of_flags.csv`, beside the flags. When one of them has changed since, `consolidate`, `review-select`, `review-sheets` and the `avg-` steps name it and stop with exit code 1. A
+  name, a date, a treatment or an organism that decides no intensity flag can be corrected without that: `consolidate` takes it from table 04.
+* A score of the visual review whose `item_id` is not in table 04 is an error of `validate`, and `consolidate` stops on it, because the score would be lost. A spreadsheet can save `001` as `1`.
 * An image that cannot be used, for example because it is out of focus, gets `not assessable: <reason>` in `assessability`. Since 1.4.1
   it has no intensity flag and no evidence class, and it sets no threshold as a reference; the same holds for its copies and derived images. The
   reason is in `reason` of the image and in `references_excluded` of the images that were to be compared with it.
@@ -67,7 +71,7 @@ One row per catalogue item (the converted image and where it came from). Key: `i
 |---|---|---|
 | `item_id` | every step | unique identifier of the catalogue item (any text without ';') |
 | `ome_tiff_relpath` | dup-hash | path of the OME-TIFF relative to --root of dup-hash; empty when not converted |
-| `pixel_size_um_xyz` | review-select, avg-thumbnails | pixel size in um, 'x;y;z' (x and y are compared with the OME-TIFF; an image whose OME-TIFF states no size, or whose pixels are not square, gets no scale bar) |
+| `pixel_size_um_xyz` | review-select, avg-thumbnails, avg-build, avg-summary | pixel size in um, 'x;y;z' (x and y are compared with the OME-TIFF; an image whose OME-TIFF states no size, or whose pixels are not square, gets no scale bar) |
 | `raw_rel` | intensity-metrics | raw source file of the item (used to document output-name collisions) |
 
 ## `03_acquisition_settings_per_channel.csv`
@@ -79,7 +83,7 @@ One row per item x channel of the converted image.
 | `item_id` | every step | item of table 04 |
 | `channel` | every step | 0-based channel index in the OME-TIFF (integer) |
 | `name` | intensity-metrics, intensity-flags, intensity-report, review-select, flim-flags | channel name |
-| `em_class` | intensity-metrics, intensity-flags, intensity-report, review-select, flim-flags, avg-thumbnails | emission class: blue, cyan, green, yellow, red or farred for fluorescence channels; any other text (for example transmitted) marks a channel without fluorescence |
+| `em_class` | intensity-metrics, intensity-flags, intensity-report, review-select, flim-flags, avg-thumbnails, avg-build, avg-summary | emission class: blue, cyan, green, yellow, red or farred for fluorescence channels; any other text (for example transmitted) marks a channel without fluorescence |
 | `exposure_s` | intensity-metrics, intensity-flags, intensity-report, review-select | exposure time in s (camera systems); empty when not recorded |
 | `sig_strict` | intensity-flags | settings signature used for 'settings matched' (equal text = matched): excitation line(s) and power, detector, gain, exposure, emission band, objective |
 | `sig_relaxed` | intensity-flags | signature of channel and objective only (tiers A-, B-, C-) |
@@ -114,18 +118,18 @@ One row per catalogue item: treatment, expected channel and the reference images
 | `treatment` | intensity-flags, flim-flags, review-select, consolidate, avg-build | treatment label of the item (free text; the FLIM reference rules are keyed on it). `None`, `NA`, `N/A`, `null` and `nan` count as an empty cell, and when all labels are numbers, `01` and `1` are one label |
 | `reference_class` | intensity-flags, intensity-report, flim-flags, review-select, consolidate | empty for treated items; one of vocabulary.reference_classes for reference images; vocabulary.positive_control_class for positive controls |
 | `expected_colour` | intensity-flags, consolidate, avg-build | emission class of the expected label (';' if several) |
-| `expected_channels` | intensity-flags, flim-flags, review-select, consolidate | ';'-separated channel indices (table 03) that should carry the label; empty for references |
+| `expected_channels` | intensity-flags, intensity-report, flim-flags, review-select, consolidate | ';'-separated channel indices (table 03) that should carry the label; empty for references |
 | `secondary_channels` | intensity-flags | ';'-separated channels in which the label also emits (excluded from ratios) |
 | `channel_map_status` | intensity-flags, review-select, consolidate | text starting 'resolved' when the expected channel is known; other prefixes: 'reference', 'no fluorescence channel', 'unresolved: treatment', 'unresolved: channels unnamed', 'expected channel not acquired' |
 | `fl_classes` | review-select | emission classes of the fluorescence channels (empty = none) |
 | `flim` | flim-flags, review-select, consolidate | 'y' for FLIM acquisitions, else 'n' |
 | `flim_no_stored_decay` | flim-flags | True when a FLIM acquisition has no stored decay histogram |
-| `assessability` | intensity-metrics, intensity-flags, flim-flags, review-select, consolidate, avg-build | 'assessable', or a reason: 'not assessable: <reason>' (the image gets no flag and is no reference), or text containing 'not converted' (no OME-TIFF) or 'empty' (frame mostly empty) |
+| `assessability` | intensity-metrics, intensity-flags, intensity-report, flim-flags, review-select, consolidate, avg-build | 'assessable', or a reason: 'not assessable: <reason>' (the image gets no flag and is no reference), or text containing 'not converted' (no OME-TIFF) or 'empty' (frame mostly empty) |
 | `objective` | review-select | objective name |
-| `control_tier` | intensity-flags, flim-flags, consolidate, avg-build | first word = tier code A, B, C, A-, B-, C-, D or none, followed by its description |
+| `control_tier` | intensity-flags, flim-flags, review-select, consolidate, avg-build | first word = tier code A, B, C, A-, B-, C-, D or none, followed by its description |
 | `n_control` | intensity-flags, dup-apply | number of assigned reference items |
 | `control_items` | intensity-flags, intensity-report, dup-apply | ';'-separated item ids of the assigned references |
-| `tif_path` | intensity-metrics, review-select, avg-thumbnails | absolute path of the OME-TIFF (read-only). intensity-metrics reads whole numbers from 0 to 65,535; an image with negative values, 32-bit or floating-point pixels ends it with exit code 1 |
+| `tif_path` | intensity-metrics, review-select, avg-thumbnails, avg-build, avg-summary | absolute path of the OME-TIFF (read-only). intensity-metrics reads whole numbers from 0 to 65,535; an image with negative values, 32-bit or floating-point pixels ends it with exit code 1 |
 | `analysis_dir` | intensity-metrics, flim-flags | folder with the lmproc per-item tables of the item |
 
 ## `duplicates/duplicate_sets.csv`

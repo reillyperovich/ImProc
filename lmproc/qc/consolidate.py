@@ -58,12 +58,14 @@ def intensity_evidence(r):
     if b(r.absolute_criteria_met): return "absolute criteria met, ratio criterion not met"
     return "none"
 
+NOT_EVALUABLE = "not evaluable (no fluorescence channel, treatment unresolved or not converted)"
 def role(r):
+    if "not converted" in str(getattr(r, "assessability", "")): return NOT_EVALUABLE            # no image, so no observation (METHODS 1): up to 1.4.2 it was counted
     rc = r.reference_class if isinstance(r.reference_class, str) else ""
     if rc.startswith("positive"): return "positive control"
     if rc: return "reference"
     if isinstance(r.channel_map_status, str) and r.channel_map_status.startswith("resolved"): return "treated"
-    return "not evaluable (no fluorescence channel, treatment unresolved or not converted)"
+    return NOT_EVALUABLE
 
 def summary(r):
     if r.item_role == "reference": return "reference image"
@@ -150,12 +152,12 @@ def main(argv=None):
     CA = pd.read_csv(os.path.join(QC, "04_control_assignment.csv"), low_memory=False, dtype=ID_DTYPES)
     IF = pd.read_csv(os.path.join(QC, "intensity", "intensity_flags.csv"), low_memory=False, dtype=ID_DTYPES)
     refusal = tables_of_flim(QC, CA)
-    if refusal:
-        print(refusal, file=sys.stderr); return 1
     if not refusal and "flim" in CA and (CA["flim"] == "y").any():
         from lmproc.qc.guards import flags_of_other_tables
         refusal, note = flags_of_other_tables(QC, "flim-flags", os.path.join(QC, "flim"))
         if note: print(note)
+    if refusal:
+        print(refusal, file=sys.stderr); return 1
     FF = pd.read_csv(os.path.join(QC, "flim", "flim_flags.csv"), comment="#", low_memory=False, dtype=ID_DTYPES)
     FS = pd.read_csv(os.path.join(QC, "flim", "flim_flags_sensitivity.csv"), comment="#", low_memory=False,
                      dtype=ID_DTYPES)

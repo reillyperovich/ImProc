@@ -355,25 +355,6 @@ class TestChecksThatFailed(Base):
         p.write_text(json.dumps({k: v for k, v in json.loads(p.read_text(encoding="utf8")).items() if k != "checked_tables"}), encoding="utf8")
         self.assertIn("does not say which tables were checked", self.steps("consolidate"))
 
-    def test_missing_and_repeated_rows_are_found(self):
-        self.steps("intensity-flags", "intensity-report")
-        for name, change, what in (("per_image_channel_ratios.csv", lambda t: t[t.item_id != "IT-05"], "without a row: IT-05/"),
-                                   ("per_image_channel_ratios.csv", lambda t: pd.concat([t, t.iloc[:1]]), "more than one row"),
-                                   ("reference_leave_one_out.csv", lambda t: pd.concat([t, t.iloc[:1]]), "repeat a group")):
-            p = Path(self.qc, "intensity", name)
-            before = p.read_bytes()
-            change(pd.read_csv(p)).to_csv(p, index=False)
-            rc, txt = run("intensity-report", "--qc", self.qc, "--config", self.cfg)
-            self.assertNotEqual(rc, 0, txt)
-            self.assertIn(what, txt)
-            p.write_bytes(before)
-
-
-class TestConfiguration(unittest.TestCase):
-    def config(self, text):
-        d = tempfile.mkdtemp(prefix="lmproc_qc_config_")
-        self.addCleanup(shutil.rmtree, d, True)
-        p = os.path.join(d, "qc.yaml")
     def test_flags_of_a_table_04_that_was_changed_are_refused(self):
         """KNOWN_ISSUES 477: a reference marked as not assessable after intensity-flags still set the threshold, beside a table that excluded it."""
         self.steps("intensity-flags", "intensity-report", *self.LATER)
@@ -400,6 +381,25 @@ class TestConfiguration(unittest.TestCase):
         os.remove(os.path.join(self.qc, "intensity", "inputs_of_flags.csv"))                                     # flags of an earlier version
         self.assertIn("so it is not known whether tables 03 and 04 were changed after intensity-flags", self.steps("consolidate"))
 
+    def test_missing_and_repeated_rows_are_found(self):
+        self.steps("intensity-flags", "intensity-report")
+        for name, change, what in (("per_image_channel_ratios.csv", lambda t: t[t.item_id != "IT-05"], "without a row: IT-05/"),
+                                   ("per_image_channel_ratios.csv", lambda t: pd.concat([t, t.iloc[:1]]), "more than one row"),
+                                   ("reference_leave_one_out.csv", lambda t: pd.concat([t, t.iloc[:1]]), "repeat a group")):
+            p = Path(self.qc, "intensity", name)
+            before = p.read_bytes()
+            change(pd.read_csv(p)).to_csv(p, index=False)
+            rc, txt = run("intensity-report", "--qc", self.qc, "--config", self.cfg)
+            self.assertNotEqual(rc, 0, txt)
+            self.assertIn(what, txt)
+            p.write_bytes(before)
+
+
+class TestConfiguration(unittest.TestCase):
+    def config(self, text):
+        d = tempfile.mkdtemp(prefix="lmproc_qc_config_")
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, "qc.yaml")
         Path(p).write_text(text, encoding="utf-8")
         return load_config(p)
 

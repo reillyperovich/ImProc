@@ -632,29 +632,11 @@ Also in all earlier releases, without a message.
 - What the user sees: another experiment in the name of the output folder, of the pictures and in the tables. Since 1.4.2 a `WARNING` of `catalog` names the images and both folders; 1.4.1 and earlier say nothing. Since 1.5 `folder_date_issues.csv` has a row `FILED_UNDER_OTHER_FOLDER` for them, too. The column `name_session_rule` of `catalog_series.csv` begins with `folder-named-for-date`, and `source_relpath` in `worked_up_images.csv` has the true folder.
 - What to do: read the `WARNING`, or look for `folder-named-for-date` in `catalog_series.csv`. Where the image belongs to its own folder, take the date out of the name of that folder, or put the images of each day into a folder with that date, and run all steps again.
 
-#### 476. `lmproc.qc consolidate`: a visual score for an unknown `item_id` is dropped
-
-- What happens: the scores are joined to `04_control_assignment.csv` by `item_id`. A score whose `item_id` is not there disappears. This happens when a spreadsheet saves `001` as `1`. In a made-up study the summary said "0 of 3 treated images show a clear, structured signal", where all three had this score. Also in all earlier releases.
-- What the user sees: `not reviewed` in `visual_score`, no message, and 0 errors in `validate`.
-- What to do: compare the number of scored images in `treatment_flags.csv` with that in your table of scores, and use names with a letter.
-
-#### 477. `lmproc.qc`: after a change in `04_control_assignment.csv` the later steps use the old flags without a word
-
-- What happens: `consolidate` and the `avg-` steps take the assignment of today and the flags and thresholds of the last `intensity-flags`. When a reference was marked as not assessable in between, it still sets the threshold. In a made-up study 0 images were flagged in place of 3. Also in all earlier releases.
-- What the user sees: no message. The documents name only `validate` for this case.
-- What to do: after each change of this table run `validate`, `intensity-flags`, `intensity-report`, `flim-flags` if you use it, `consolidate` and the `avg-` steps, in this order.
-
 #### 478. `lmproc.qc flim-flags`: a lifetime inside the published range can be called "not toward fluorophore"
 
-- What happens: with a published value for the dye itself, the test looks at three points only: the value and the two ends of its range. When the references scatter little and the range is wide, a lifetime between these points fails. For a range of 2.3 to 3.0 ns, made-up decays of 2.40, 2.65, 2.75 and 2.85 ns were called "lifetime shifted, not toward fluorophore"; 2.30, 2.52 and 3.00 ns were called consistent. Also in 1.4.1.
+- What happens: with a published value for the dye itself, the test looks at three points only: the value and the two ends of its range. When the references scatter little and the range is wide, a lifetime between these points fails. For a range of 2.3 to 3.0 ns, made-up decays of 2.40, 2.65, 2.75 and 2.85 ns were called "lifetime shifted, not toward fluorophore"; 2.30, 2.52 and 3.00 ns were called consistent. Also in 1.4.1. [METHODS.md](docs/lmproc/qc/METHODS.md), section 4, says so since the version after 1.4.2; the test has not changed.
 - What the user sees: this flag beside a lifetime that lies between `tau_low_ns` and `tau_high_ns`.
 - What to do: compare each image with this flag with the published range yourself.
-
-#### 479. `lmproc.qc avg-build`: the lifetime baseline of the document can hold references that were left out
-
-- What happens: references that `04_control_assignment.csv` marks as not assessable are left out by `flim-flags`, but not by `avg-build`. In a made-up study the document had 9 references with a mean of 2.37 ns; the flags rest on 4 with 1.01 ns. Also in all earlier releases. The flags are right.
-- What the user sees: `baseline mean`, `baseline median` and `baseline SD` in the averaged document and its `.csv`, with a larger number of images than in `flim_baseline_groups.csv`.
-- What to do: quote the baseline from `flim_baseline_groups.csv`.
 
 #### 339. LmProc `catalog`: a Leica `.lif` with certain letters in its settings cannot be opened
 
@@ -1599,6 +1581,68 @@ Also in 1.4.0 and earlier.
 - What the user sees: a wrong line in the figure `<base>__spectral_windows`, and wrong values in the columns `excitation` and `wavelength_nm` of its `.csv`. Pictures, intensities and the OME-TIFF are not concerned; the OME-TIFF has the value that Bio-Formats gives, which is that of the dye.
 - Corrected: the lines are those of the light that the file states for each channel. When it states none, no line is drawn and `spectral_missing.csv` says why. The value of the dye is in the new column `vendor_excitation_nm`.
 - **What to do:** do not take an excitation wavelength of a `.czi` from a figure of 1.4.2 or earlier, nor from the OME-TIFF. Run `--steps analyse --force`, or look at the light source in ZEN.
+
+#### 476. `lmproc.qc consolidate`: a visual score of an unknown `item_id` was dropped
+
+Also in 1.4.0 and earlier.
+
+- The scores were joined to `04_control_assignment.csv` by `item_id`, and a score whose `item_id` is not there disappeared, for example when a spreadsheet had saved `001` as `1`. The image was `not reviewed`. In a made-up study the summary said "0 of 3 treated images show a clear, structured signal", where all three had this score. `validate` found no error.
+- Corrected: `validate` has an error for such a score, and `consolidate` stops with exit code 1 and names the ids and their rows.
+- **What to do:** run `validate` once more over studies of 1.4.2 and earlier.
+
+#### 477. `lmproc.qc`: after a change in tables 03 or 04 the later steps used the old flags without a word
+
+Also in 1.4.0 and earlier.
+
+- `consolidate` and the `avg-` steps took the assignment of now and the flags and thresholds of the last `intensity-flags`. A reference that was marked as not assessable in between still set the threshold. In a made-up study 0 images were flagged in place of 3.
+- Corrected: `intensity-flags` and `flim-flags` keep the cells that decide their flags in `inputs_of_flags.csv`. When one of them has changed, the later steps stop with exit code 1 and name the cell, what it was and what it is. Names, dates and other labels that decide no flag can be corrected without that.
+- **What to do:** where you changed one of these tables after `intensity-flags`, run `intensity-flags`, `intensity-report`, `flim-flags` where there are lifetimes, `consolidate` and the `avg-` steps again.
+
+#### 479. `lmproc.qc avg-build`: the lifetime baseline of a document held references that were left out
+
+Also in 1.4.0 and earlier.
+
+- References that table 04 marks as not assessable are left out by `flim-flags`, but were not left out by `avg-build`. In a made-up study the document had 9 references with a mean of 2.37 ns; the flags rest on 4 with 1.01 ns. The flags were right.
+- Corrected: the document takes the references that `flim-flags` takes.
+- **What to do:** run `avg-build` again where a FLIM reference is marked as not assessable, and correct a baseline that you quoted from a document or its `.csv`. `flim_baseline_groups.csv` was right.
+
+#### 480. `lmproc.qc avg-build`: the document of a corrected name stayed without a word
+
+Also in 1.4.0 and earlier.
+
+- The name of a document has the date and the treatment in it. When one of them was corrected in table 04 and all steps were run again, the document of the wrong name stayed beside the new one in `analysis_AVG`, with its numbers.
+- Corrected: a `NOTE` lists the documents that are of no group of the present tables. Nothing is deleted, because another study can have written them into the same folder.
+- **What to do:** delete those that the `NOTE` names and that are of an earlier run, and the `.csv` beside each.
+
+#### 481. `lmproc.qc review-select`: round 2 without references, and a wrong reason for few repeats
+
+Also in 1.4.0 and earlier.
+
+- Round 1 takes up to 30 references. A study with 30 or fewer has none left for round 2, and no message said so: a scorer who knows this knows that every image of round 2 is a treated one. When there were fewer repeats than asked for, the message said that round 1 had no more images with this score, also where references had it.
+- Corrected: the step says how many references are mixed in, and a `WARNING` says when there is none. The message says that only treated images are repeated. The images that are chosen are the same.
+- **What to do:** say with the scores of a second round whether references were among its images (`why` in `review_key_round2_UNBLINDED.csv`).
+
+#### 482. `lmproc.qc avg-build`: two channels of one image were one point of the emission profile
+
+Also in 1.4.0 and earlier.
+
+- The centres of the detection bands are rounded to 10 nm, so that the bands of different images can be compared. Two channels of one image in one such step, for example at 515 and 525 nm, or one band with two laser lines, were averaged and counted as two images: 1.00 and 0.10 gave 0.55 with n = 6 for three images.
+- Corrected: the channels of such a step are points of their own, with their name and their centre. Other steps are as before.
+- **What to do:** run `avg-build` again where two channels of an image have band centres within 10 nm, and do not use the profile of the earlier document.
+
+#### 483. `lmproc.qc`: sentences, counts and messages that did not hold
+
+Also in 1.4.0 and earlier. No flag of an image that could be compared changes.
+
+- An image marked `not converted` in `assessability` was counted as a treated image, a reference or a positive control. It is not evaluable now, as the methods text says.
+- One FLIM reference without a date in table 03 ended `flim-flags` in a Python error. When all had none, the reason was "n < 3 usable acquisitions" beside four of them. A `WARNING` names them now, and the reason counts them.
+- `flim_flags.csv` called every reference a member of the baseline, also one that is not assessable. `avg-summary` counted it as one.
+- `avg-summary`: `mixed` where no laser line is recorded; "a median nan times the reference maximum"; copies that only table 04 marks were not counted ("0 copies"); the table of lifetime flags ran off the page after 43 lines; a damaged picture in `averages/_thumbs` ended it in a Python error and left a report cut short in place of the last one.
+- `avg-build`: "above the reference autofluorescence" for a group without a reference.
+- `intensity-report` counted images that are not assessable among the assessed items with saturated pixels.
+- `validate --steps` did not ask for all columns that `intensity-report`, `review-select`, `avg-build` and `avg-summary` read.
+- The second line of the lifetime tables named version 1.1.0 in every version.
+- **What to do:** run `consolidate` and the `avg-` steps again before you quote a number of images from the summary.
 
 ## Closed in this release
 

@@ -51,7 +51,7 @@ TABLES = {
         columns=[
             ("item_id", ALL_STEPS, "unique identifier of the catalogue item (any text without ';')"),
             ("ome_tiff_relpath", ("dup-hash",), "path of the OME-TIFF relative to --root of dup-hash; empty when not converted"),
-            ("pixel_size_um_xyz", ("review-select", "avg-thumbnails"), "pixel size in um, 'x;y;z' (x and y are compared with the OME-TIFF; an image whose pixels are not square gets no scale bar)"),
+            ("pixel_size_um_xyz", ("review-select", "avg-thumbnails", "avg-build", "avg-summary"), "pixel size in um, 'x;y;z' (x and y are compared with the OME-TIFF; an image whose pixels are not square gets no scale bar)"),
             ("raw_rel", ("intensity-metrics",), "raw source file of the item (used to document output-name collisions)"),
         ]),
     T03: dict(
@@ -61,7 +61,7 @@ TABLES = {
             ("item_id", ALL_STEPS, "item of table 04"),
             ("channel", ALL_STEPS, "0-based channel index in the OME-TIFF (integer)"),
             ("name", _INT + ("review-select", "flim-flags"), "channel name"),
-            ("em_class", _INT + ("review-select", "flim-flags", "avg-thumbnails"),
+            ("em_class", _INT + ("review-select", "flim-flags", "avg-thumbnails", "avg-build", "avg-summary"),
              "emission class: blue, cyan, green, yellow, red or farred for fluorescence channels; any other text "
              "(for example transmitted) marks a channel without fluorescence"),
             ("exposure_s", _INT + ("review-select",), "exposure time in s (camera systems); empty when not recorded"),
@@ -105,7 +105,7 @@ TABLES = {
              "empty for treated items; one of vocabulary.reference_classes for reference images; "
              "vocabulary.positive_control_class for positive controls"),
             ("expected_colour", ("intensity-flags", "consolidate", "avg-build"), "emission class of the expected label (';' if several)"),
-            ("expected_channels", ("intensity-flags", "flim-flags", "review-select", "consolidate"),
+            ("expected_channels", ("intensity-flags", "intensity-report", "flim-flags", "review-select", "consolidate"),
              "';'-separated channel indices (table 03) that should carry the label; empty for references"),
             ("secondary_channels", ("intensity-flags",), "';'-separated channels in which the label also emits (excluded from ratios)"),
             ("channel_map_status", ("intensity-flags", "review-select", "consolidate"),
@@ -114,15 +114,15 @@ TABLES = {
             ("fl_classes", ("review-select",), "emission classes of the fluorescence channels (empty = none)"),
             ("flim", ("flim-flags", "review-select", "consolidate"), "'y' for FLIM acquisitions, else 'n'"),
             ("flim_no_stored_decay", ("flim-flags",), "True when a FLIM acquisition has no stored decay histogram"),
-            ("assessability", ("intensity-metrics", "intensity-flags", "flim-flags", "review-select", "consolidate", "avg-build"),
+            ("assessability", ("intensity-metrics", "intensity-flags", "intensity-report", "flim-flags", "review-select", "consolidate", "avg-build"),
              "'assessable', or a reason: 'not assessable: <reason>' (the image gets no flag and is no reference), or text containing "
              "'not converted' (no OME-TIFF) or 'empty' (frame mostly empty)"),
             ("objective", ("review-select",), "objective name"),
-            ("control_tier", ("intensity-flags", "flim-flags", "consolidate", "avg-build"),
+            ("control_tier", ("intensity-flags", "flim-flags", "review-select", "consolidate", "avg-build"),
              "first word = tier code A, B, C, A-, B-, C-, D or none, followed by its description"),
             ("n_control", ("intensity-flags", "dup-apply"), "number of assigned reference items"),
             ("control_items", ("intensity-flags", "intensity-report", "dup-apply"), "';'-separated item ids of the assigned references"),
-            ("tif_path", ("intensity-metrics", "review-select", "avg-thumbnails"), "absolute path of the OME-TIFF (read-only)"),
+            ("tif_path", ("intensity-metrics", "review-select", "avg-thumbnails", "avg-build", "avg-summary"), "absolute path of the OME-TIFF (read-only)"),
             ("analysis_dir", ("intensity-metrics", "flim-flags"), "folder with the lmproc per-item tables of the item"),
         ]),
     "duplicates/duplicate_sets.csv": dict(

@@ -13,6 +13,7 @@ Synthetic data only. How to run (repository root)
     python -m unittest discover -s tests/lmproc/qc -p test_marks_copies_and_no_flim.py -v
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import glob
 import json
 import os
 import shutil
@@ -168,6 +169,77 @@ class TestMessages(tables.Base):
         self.steps("dup-apply")
 
 
+class TestCountsAndSentences(tables.Base):
+    """KNOWN_ISSUES 483: sentences and counts of the summary that did not hold."""
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(shutil.rmtree, os.path.join(self.root, "S1", "analysis_AVG"), True)
+
+    def summary(self, *before):
+        self.steps(*before, "avg-thumbnails", "avg-build", "avg-summary")
+        return pdf_text(os.path.join(self.qc, "treatment_flag_summary.pdf"))
+
+    def test_an_image_that_was_not_converted_is_no_observation(self):
+        self.cell(schema.T04, "IT-05", "assessability", "not assessable: not converted")
+        self.steps("intensity-metrics", "intensity-flags", "intensity-report")
+        self.table(tables.V1).query("item_id != 'IT-05'").to_csv(os.path.join(self.qc, tables.V1), index=False)
+        self.assertIn("(1 treated, 1 positive controls, 3 untreated or negative-control references, 1 not evaluable)", self.summary("consolidate"))
+        self.assertEqual(self.table("treatment_flags_summary_by_date.csv").n_images.tolist(), [1])
+
+    def test_no_laser_line_no_absolute_value_and_copies_of_table_04(self):
+        t = self.table(schema.T03)
+        t.assign(excitation="[]").to_csv(os.path.join(self.qc, schema.T03), index=False)
+        for column, value in (("parent_item", "IT-02"), ("unit_role", "duplicate acquisition of IT-02")):
+            self.cell(schema.T04, "IT-03", column, value)
+        self.steps("intensity-flags", "intensity-report", "consolidate")
+        self.cell("treatment_flags.csv", "IT-04", "evidence_summary_posthoc", "intensity flag only (not supported by eye)")
+        self.cell("treatment_flags.csv", "IT-04", "c1_fold_over_ctrl_max", np.nan)
+        text = self.summary()
+        self.assertIn("For 2 treated images and 1 of 1 positive controls no laser line is recorded", text)
+        self.assertEqual(set(self.table("treatment_flag_summary_by_group.csv").refs_same_excitation), {"not recorded"})
+        self.assertIn("none of them could be compared with its references in absolute values", text)
+        self.assertNotIn(" nan ", text)
+        self.assertIn("1 image(s) are marked as copies in table 04 and are not counted (IT-03)", text)
+        self.assertIn("(1 copies, not counted)", text)
+
+    def test_a_long_table_of_lifetime_flags_goes_on_on_the_next_page(self):
+        self.steps("intensity-flags", "intensity-report", "consolidate", "avg-thumbnails", "avg-build")
+        t = self.table("treatment_flags.csv")
+        one = t[t.item_id == "IT-05"].iloc[0].to_dict()
+        many = pd.DataFrame([dict(one, item_id=f"X{k}", treatment=f"dye-{k:02d}-", flim_flag="not assessable") for k in range(70)])
+        pd.concat([t, many]).to_csv(os.path.join(self.qc, "treatment_flags.csv"), index=False)
+        self.steps("avg-summary")
+        text = pdf_text(os.path.join(self.qc, "treatment_flag_summary.pdf")).split("FLIM flags by group", 1)[1]
+        self.assertEqual([k for k in range(70) if f"dye-{k:02d}- 1 x not assessable" not in text], [])
+        self.assertIn("FLIM flags by group, continued", text)
+        self.assertIn("Limits: lifetimes are from whole-image decay histograms", text)
+
+    def test_a_damaged_picture_leaves_the_last_report(self):
+        self.summary("intensity-flags", "intensity-report", "consolidate")
+        pdf = os.path.join(self.qc, "treatment_flag_summary.pdf")
+        with open(pdf, "rb") as fh:
+            before = fh.read()
+        with open(os.path.join(self.qc, "averages", "_thumbs", "IT-04.npz"), "wb") as fh:
+            fh.write(b"x")
+        with self.assertRaisesRegex(ValueError, r"IT-04\.npz cannot be read \(.*\): delete it and run avg-thumbnails again"):
+            from lmproc.qc import averages_build
+            averages_build.set_paths(self.qc, self.root)
+            self.addCleanup(averages_build.set_paths, None, None)
+            averages_build.thumb("IT-04")
+        self.assertNotEqual(run("avg-summary", "--qc", self.qc, "--root", self.root, "--config", self.cfg)[0], 0)
+        with open(pdf, "rb") as fh:
+            self.assertEqual(fh.read(), before)
+
+    def test_no_reference_is_not_called_the_reference_autofluorescence(self):
+        for i in ("IT-04", "IT-05"):
+            self.cell(schema.T04, i, "control_items", np.nan)
+            self.cell(schema.T04, i, "control_tier", "none no reference")
+        self.summary("intensity-flags", "intensity-report", "consolidate")
+        text = pdf_text([p for p in glob.glob(os.path.join(self.root, "S1", "analysis_AVG", "*construct-A*.pdf"))][0])
+        self.assertIn("of 2 images carry evidence of signal by the blinded visual score alone, because no reference image could be used", text)
+        self.assertNotIn("evidence of signal above the reference autofluorescence", text)
+
+
 class TestStudyWithoutFlim(tables.Base):
     """The tables of flim-flags are not there, no image has the score S, and no file holds decisions on duplicates."""
     def setUp(self):
@@ -219,7 +291,7 @@ class TestStudyWithoutFlim(tables.Base):
             pd.DataFrame([dict(item_id=i, flag_differs_between_settings=False) for i in flim]).to_csv(os.path.join(self.qc, "flim", "flim_flags_sensitivity.csv"), index=False)
             self.steps("dup-apply", "intensity-flags", "intensity-report")
             text, _ = self.summary()
-            self.assertIn("FLIM (2 acquisitions, 1 of them untreated baselines): 1 treated acquisition(s) with a lifetime consistent with the fluorophore; 1 x lifetime", text)
+            self.assertIn("FLIM (2 acquisitions, 1 of them untreated baselines): 1 treated acquisition(s) with a lifetime consistent with the fluorophore.", text)
             self.assertIn("2 acquisitions. Decay re-fitted", text)
             self.assertIn("1 x lifetime consistent with fluorophore", text)
             self.assertNotIn("2 x lifetime consistent", text)
@@ -360,6 +432,29 @@ class TestTextsOfTheLifetimeTables(unittest.TestCase):
         flags = pd.Series([lifetime.FLAG_REFERENCE, lifetime.FLAG_CONSISTENT, c["class_substitute"], c["class_substitute_away"], lifetime.FLAG_SHIFTED_AWAY,
                            lifetime.FLAG_PENDING, lifetime.NO_REF, lifetime.FLAG_NOT_ASSESSABLE, lifetime.FLAG_NOT_DISTINGUISHABLE])
         self.assertEqual(list(flim_counts(flags, c).values()), [1, 1, 1, 1, 2, 1, 2])
+        n = flim_counts(pd.Series([lifetime.FLAG_REFERENCE] * 3), c, pd.Series([False, True, True]))
+        self.assertEqual((n["Untreated baselines"], n["references in no baseline"]), (1, 2))
+
+    def test_a_reference_without_a_date_and_one_that_is_excluded_are_in_no_baseline(self):
+        """KNOWN_ISSUES 483: they were called members, one missing date ended in a TypeError, and four references without a date were 'n < 3'."""
+        out = self.archive()
+        qc = os.path.join(os.path.dirname(out), "qc")
+        t3, t4 = (pd.read_csv(os.path.join(qc, n)) for n in (schema.T03, schema.T04))
+        refs = t4.item_id[t4.flim.eq("y") & t4.item_id.ne("F-01")].tolist()
+        for undated, reason in ((refs[:1], "n < 3 usable acquisitions; 1 more have no acquisition date in table 03"), (refs, f"n < 3 usable acquisitions; {len(refs)} more have")):
+            t3.assign(acq_date=t3.acq_date.where(~t3.item_id.isin(undated))).to_csv(os.path.join(qc, schema.T03), index=False)
+            f = self.again(out)
+            if len(refs) - len(undated) < 3:
+                self.assertEqual(f.flim_flag, "not assessable")
+                self.assertIn(reason, f.flag_reason)
+            t = pd.read_csv(os.path.join(out, "flim_flags.csv"), comment="#").set_index("item_id")
+            self.assertTrue(t.flag_reason[undated].str.startswith(lifetime.NOT_IN_BASELINE + ": no usable value, or no date").all(), t.flag_reason[undated].tolist())
+        t3.to_csv(os.path.join(qc, schema.T03), index=False)
+        t4.assign(assessability=t4.assessability.where(t4.item_id != refs[0], FOCUS)).to_csv(os.path.join(qc, schema.T04), index=False)
+        self.again(out)
+        t = pd.read_csv(os.path.join(out, "flim_flags.csv"), comment="#").set_index("item_id")
+        self.assertEqual(t.flag_reason[refs[0]], f"{lifetime.NOT_IN_BASELINE}: {FOCUS}")
+        self.assertIn("member of the autofluorescence baseline", t.flag_reason[refs[1]])
 
 
 class TestDecisionsOnCopies(unittest.TestCase):

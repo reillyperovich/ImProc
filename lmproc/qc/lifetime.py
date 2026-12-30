@@ -73,10 +73,11 @@ except ModuleNotFoundError as e:         # the core without the extra `qc`: the 
     if (e.name or "").split(".")[0] != "scipy":
         raise
     stats = None
+from lmproc import __version__
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 
 CREDIT = "Reilly Perovich, ORCID 0009-0002-2767-9060 (https://orcid.org/0009-0002-2767-9060)"
-SCRIPT_VERSION = "lmproc.qc.lifetime (ImProc lmproc 1.1.0)"
+SCRIPT_VERSION = f"lmproc.qc.lifetime (ImProc {__version__})"
 
 # ----------------------------------------------------------------------------------------------
 # configuration (every analytic constant in one place). The values below are the defaults; configure() sets them
@@ -176,7 +177,7 @@ def write_csv(df, path, header_note):
     with _prov.written_whole(path, []) as tmp, open(tmp, "w", encoding="utf-8", newline="") as fh:
         fh.write(f"# {os.path.basename(path)} - {header_note}\n")
         # no date on this line (since 1.2.0): the table has the same bytes in every run; the run manifest holds the time
-        fh.write(f"# credit: {CREDIT}; produced by flim_flags.py {SCRIPT_VERSION}\n")
+        fh.write(f"# credit: {CREDIT}; produced by {SCRIPT_VERSION}\n")
         fh.write("# read with pandas.read_csv(path, comment='#'); unpublished data, do not share\n")
         df.to_csv(fh, index=False)
 
@@ -619,6 +620,10 @@ LINE_COLUMNS = ["item_id", "flim_channel", "detector", "band", "intensity_channe
                 "model", "usable", "minor_pulse", "caveat"]                                    # flim_pulse_resolved_per_line.csv
 
 
+GROUP_COLUMNS = ["baseline_id", "layer", "detector", "band_nm", "excitation", "objective", "scope", "acq_dates", "n_used", "members", "status"]   # flim_baseline_groups.csv
+TEST_COLUMNS = ["layer", "detector", "band_nm", "excitation", "objective", "comparison", "n_a", "n_b", "testable", "conclusion"]                    # flim_baseline_pooling_tests.csv
+
+
 def has_rows(path) -> bool:
     """Whether a table is there and holds more than its first line."""
     if not os.path.exists(path):
@@ -639,8 +644,8 @@ def write_empty_tables(out_dir, keep=False) -> list:
                                                        "is_expected_channel", "n_photons_decay", "decay_file", "p2_status", "p2_chi2_red", "value_caveat"],
               "flim_pulse_resolved_per_line.csv": LINE_COLUMNS,
               "flim_pulse_order_summary.csv": ["excitation_config", "detector", "line_nm", "n_acquisitions_with_this_dominant_line"],
-              "flim_baseline_groups.csv": ["baseline_id", "layer", "detector", "band_nm", "excitation", "objective", "scope", "acq_dates", "n_used", "members", "status"],
-              "flim_baseline_pooling_tests.csv": ["layer", "detector", "band_nm", "excitation", "objective", "comparison", "n_a", "n_b", "testable", "conclusion"],
+              "flim_baseline_groups.csv": GROUP_COLUMNS,
+              "flim_baseline_pooling_tests.csv": TEST_COLUMNS,
               "flim_shift_vs_baseline.csv": compared + ["intensity_channel_index", "combo_n_baselines", "combo_shifted", "combo_phasor_p_max"],
               "flim_baseline_leave_one_out.csv": [c for c in compared if c != "treatment"],
               "flim_flags.csv": item + ["flim_role", "flim_flag", "flag_reason", "part_a_class", "reference_class", "control_tier", "excitation_config", "objective", *FLUO_COLS],
@@ -1097,6 +1102,13 @@ def permutation_test(a, b):
 # ----------------------------------------------------------------------------------------------
 W_METRICS = ("own_tau_int_ns", "own_tau_amp_ns", "lasx_meantau_pw_mean_ns", "fastflim_pw_mean_ns")
 
+NO_DATE = "acquisition date not recorded in table 03"
+
+def without_date_or_objective(both):
+    """The rows of references whose channel stands in table 03 without a date or an objective (a detector without a row there has neither, and is
+    none of them)."""
+    return both["is_baseline_reference"].map(_b) & both["intensity_channel_index"].notna() & (both["acq_date"].isna() | both["objective"].isna())
+
 def _layer_tables(out_dir):
     """Two analysis layers in one common long format (columns: layer, key columns, tau, g, s, usable).
     layer P = pulse-resolved (per excitation line); layer W = whole histogram as stored by lmproc."""
@@ -1128,6 +1140,11 @@ def _layer_tables(out_dir):
     bad = both["assessability"] != "assessable"
     both.loc[bad & both["usable"], "exclusion"] = both.loc[bad & both["usable"], "assessability"]
     both.loc[bad, "usable"] = False
+    # A reference without a date or objective belongs to no baseline, because a baseline is one of a date and an objective. Up to 1.4.2 groupby()
+    # left it out without a word ("n < 3 usable acquisitions" beside four of them), and one missing date among others ended in a traceback (known issue 483)
+    lost = without_date_or_objective(both)
+    both.loc[lost & both["usable"], "exclusion"] = np.where(both.loc[lost & both["usable"], "acq_date"].isna(), NO_DATE, "objective not recorded in table 03")
+    both.loc[lost, "usable"] = False
     return ev, pl, both
 
 def _group_row(bid, layer, key, scope, sub, cand):
@@ -1198,7 +1215,7 @@ def build_baselines(both):
         use = cand[cand["usable"]]
         rob = use[~use["minor"]]
         base_id = f"{layer}|{det}|{band} nm|{exc}"
-        entry = dict(sub={}, subr={}, date={}, pooled=None, pooled_allowed=False, date_cfg_agree={}, one_cfg=set())
+        entry = dict(undated=cand.loc[cand["acq_date"].isna(), "item_id"].nunique(), sub={}, subr={}, date={}, pooled=None, pooled_allowed=False, date_cfg_agree={}, one_cfg=set())
         # (date, excitation configuration) subgroups
         for (date, cfg), s in use.groupby(["acq_date", "excitation_config"]):
             bid = f"{base_id}|{date}|{cfg}"
@@ -1234,7 +1251,7 @@ def build_baselines(both):
                 entry["one_cfg"].add(date)
                 entry["date"][date] = entry["subr"][(date, cfgs[0])]
         # across dates: every pair of dates (pooling test)
-        cand_dates = sorted(cand["acq_date"].unique())
+        cand_dates = sorted(cand["acq_date"].dropna().unique())
         if len(cand_dates) > 1:
             ok_all = True
             for da, db in itertools.combinations(cand_dates, 2):
@@ -1263,7 +1280,12 @@ def step_baseline(out_dir):
     ev, pl, both = _layer_tables(out_dir)
     n_ref = both.loc[both["is_baseline_reference"], "item_id"].nunique()
     log(f"[baseline] reference (untreated/unstained) acquisitions: {n_ref}")
+    lost = both[without_date_or_objective(both)]
+    if len(lost):
+        log(f"[baseline] WARNING: {lost['item_id'].nunique()} reference(s) have no acq_date or no objective in table 03 and are in no baseline: {', '.join(sorted(set(lost['item_id'].astype(str))))}")
     groups, tests, _ = build_baselines(both)
+    if not len(groups): groups = pd.DataFrame(columns=GROUP_COLUMNS)                # no reference with a date: a table without columns cannot be read again
+    if not len(tests): tests = pd.DataFrame(columns=TEST_COLUMNS)
     write_csv(groups, os.path.join(out_dir, "flim_baseline_groups.csv"),
               "STEP 2: autofluorescence baseline groups by detector band x excitation x objective; phasor cloud "
               "(centroid, covariance) and lifetime distribution; n per group")
@@ -1285,6 +1307,8 @@ def choose_baselines(reg, layer, det, band, exc, obj, date, cfg, minor=False):
     (4) every date-specific baseline separately (the shift must then exceed every one of them).
     A minor pulse (photon share < MINOR_PULSE_FRAC) is compared only with the identical configuration."""
     e = reg.get((layer, det, band, exc, obj))
+    if e is None and pd.isna(obj):
+        return [], "no matched baseline (the objective of this acquisition is not recorded in table 03)"
     if e is None:
         return [], "no matched baseline (no reference acquisition with this detector band, excitation and objective)"
     ok = lambda t: t is not None and len(t[1]) >= MIN_N_BASELINE
@@ -1317,7 +1341,7 @@ def choose_baselines(reg, layer, det, band, exc, obj, date, cfg, minor=False):
     if any(ok(v) for v in e["sub"].values()):       # large enough, and not used: only groups of this date get here (minor pulses apart)
         return [], ("no matched baseline (the reference groups with other excitation configurations disagree with each other, or could not be tested; see "
                     "flim_baseline_pooling_tests.csv)")
-    return [], f"no matched baseline (reference group(s) for this band and excitation have n < {MIN_N_BASELINE} usable acquisitions)"
+    return [], f"no matched baseline (reference group(s) for this band and excitation have n < {MIN_N_BASELINE} usable acquisitions" + (f"; {e['undated']} more have no acquisition date in table 03)" if e.get("undated") else ")")
 
 NO_DISPERSION = "not assessable: the dispersion of the baseline cannot be estimated (its phasors are identical or lie on a line)"
 
@@ -1814,6 +1838,8 @@ def other_reference(consistency, flim) -> set:
             other.add(it["item_id"])
     return other
 
+NOT_IN_BASELINE = "not used in the autofluorescence baseline"           # avg-summary counts by these words
+
 def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
     ca, st, flim = load_phase1(qc_dir)
     ev = read_csv(os.path.join(out_dir, "flim_evidence_per_channel.csv"))
@@ -1826,6 +1852,8 @@ def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
     if from_file:
         consistency = read_csv(real_path)
         ref_source = str(consistency["reference_table"].dropna().iloc[0]) if "reference_table" in consistency.columns and consistency["reference_table"].notna().any() else "flim_fluorophore_consistency.csv (existing)"
+    groups = os.path.join(out_dir, "flim_baseline_groups.csv")
+    used = {i for m in read_csv(groups)["members"].dropna() for i in str(m).split(";")} if os.path.exists(groups) else None
     copies = copied_references(ca, flim)
     counted = copies & set(ev.loc[ev["is_baseline_reference"].map(_b), "item_id"])        # tables of 1.4.0 or earlier, or marked as a copy since
     if counted:
@@ -1869,9 +1897,11 @@ def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
                      flag_reason=(f"member of the autofluorescence baseline; leave-one-out: {int(l['phasor_outside_95'].sum())} of "
                                   f"{len(l)} detector x excitation-line values outside the 95 % region of its own subgroup")
                      if len(l) else "member of the autofluorescence baseline; no leave-one-out value (subgroup too small or values not usable)")
+            if used is not None and it["item_id"] not in used:              # up to 1.4.2 it was called a member all the same (known issue 483)
+                r["flag_reason"] = NOT_IN_BASELINE + ": " + (str(it["assessability"]) if it["assessability"] != "assessable" else "no usable value, or no date or objective in table 03")
             if it["item_id"] in copies:
                 r["flag_reason"] = ("still counted in the autofluorescence baseline of these tables (run flim-flags all)" if it["item_id"] in counted else
-                                    "not used in the autofluorescence baseline") + ": a copy of another reference, or derived from it (parent_item)"
+                                    NOT_IN_BASELINE) + ": a copy of another reference, or derived from it (parent_item)"
             _fill_fluo(r, "not applicable (reference image)")
             rows.append(r); continue
         r["flim_role"] = "treated" if exp else "treatment unresolved"
@@ -2189,6 +2219,8 @@ def main(argv=None):
     px_failed = []
     if a.step in ("all", "evidence"):
         ev, _ = step_evidence(a.qc_dir, a.out_dir, refit=a.refit, recompute_px=a.recompute_pixel_spread)
+        from lmproc.qc.guards import write_inputs_of_flags
+        write_inputs_of_flags(a.qc_dir, "flim-flags", a.out_dir)          # so that consolidate sees that table 03 or 04 was changed (known issue 477)
         if "ph_px_error" in ev.columns:
             px_failed = sorted(ev.loc[ev["ph_px_error"].notna(), "item_id"].astype(str).unique())
     if a.step in ("all", "baseline"):
@@ -2212,5 +2244,3 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
-        from lmproc.qc.guards import write_inputs_of_flags
-        write_inputs_of_flags(a.qc_dir, "flim-flags", a.out_dir)          # so that consolidate sees that table 03 or 04 was changed (known issue 477)
