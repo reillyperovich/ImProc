@@ -1276,7 +1276,7 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 
 ### 347. An image without its stored projection is converted again
 
-**What changed.** `convert` takes an image as done only when `meta/<base>.proj.npz` is there, too (known issue 463).
+**What changed.** `convert` takes an image as done only when `meta/<base>.proj.npz` is there, too (known issue 530).
 
 **What to do.** Nothing. If you deleted these files to save space, the next `convert` reads the source files of these images again.
 

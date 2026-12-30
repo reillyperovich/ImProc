@@ -1402,7 +1402,7 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
             if got != want.lower():
                 return False, f"{RESUME_CHANGED}: SHA-256 {got}, the record has {want}"
         proj = series_records(meta_dir, row["out_base"])[2]
-        why = projection_changed(r, file_sha256_now(proj)) if os.path.exists(lp(proj)) else "it is not there"      # render needs it (known issue 463)
+        why = projection_changed(r, file_sha256_now(proj)) if os.path.exists(lp(proj)) else "it is not there"      # render needs it (known issue 530)
         if why:
             return False, f"{RESUME_PROJECTION}: {why}"
         why = projection_of_an_earlier_version(r, proj)

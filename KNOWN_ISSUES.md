@@ -1248,7 +1248,7 @@ given.
 #### 333. LmProc `qa_full_run`, `analyse`: files that are gone or empty were not noticed
 
 - `qa_full_run` ended with exit code 0 and no word when one of these files was gone, or was empty: a table or a `.json` beside a figure (`<base>__ch00_intensity.csv`, `__t_profile.csv`, `__spectral_windows.csv`), `<base>.original_metadata.json`, `<base>.proj.npz`, the combined PDF, a source file; or when a source file had been cut short since. `analyse` did not make the missing table again, because `<base>__analysis.json` lists the figures only.
-- Corrected: `<base>__analysis.json` lists these files, too (`files_beside`). `analyse` makes them again, and `qa_full_run` gives the image the status `ANALYSIS_FILES_MISSING`. The other files have a line each and exit code 1. A source file that is not there any more, and a `.proj.npz`, which `convert` makes again (known issue 463), have a line that begins with `note` and do not change the exit code. Shown by taking 40 files, one by one, out of a run on three public files.
+- Corrected: `<base>__analysis.json` lists these files, too (`files_beside`). `analyse` makes them again, and `qa_full_run` gives the image the status `ANALYSIS_FILES_MISSING`. The other files have a line each and exit code 1. A source file that is not there any more, and a `.proj.npz`, which `convert` makes again (known issue 530), have a line that begins with `note` and do not change the exit code. Shown by taking 40 files, one by one, out of a run on three public files.
 - An analysis of an earlier version has no such list. It stays valid, and one `WARNING` says for which images this was not checked.
 - Up to 1.4.2: `python -m improc verify <output_root>` names each file that is gone or changed.
 
@@ -1686,7 +1686,7 @@ Also in 1.4.0 and earlier. No flag of an image that could be compared changes.
 - The second line of the lifetime tables named version 1.1.0 in every version.
 - **What to do:** run `consolidate` and the `avg-` steps again before you quote a number of images from the summary.
 
-#### 463. LmProc: an image whose stored projection was gone could not be drawn again
+#### 530. LmProc: an image whose stored projection was gone could not be drawn again
 
 When `meta/<base>.proj.npz` was deleted, `render` ended with an error for this image and moved its good PNGs to `png/_superseded/`. `convert` took the image as done and did not make the file again, and `qa_full_run` said that `render` computes it. Now `convert` makes the image again when the file is not there, `render` says that `convert` has to be run, and `qa_full_run` says the same. `analyse` computes the projection from the OME-TIFF, as before.
 

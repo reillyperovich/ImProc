@@ -53,7 +53,7 @@ class PicturesOfFailedImages(tc.Changed):
                 self.assertTrue(self.pngs("a_01"))
 
     def test_a_projection_that_is_gone_is_made_again_by_convert(self):
-        """Known issue 463: `convert` took the image as done, `render` ended in an error each time, and its good pictures were moved away."""
+        """Known issue 530: `convert` took the image as done, `render` ended in an error each time, and its good pictures were moved away."""
         self.assertEqual(self.run_steps("render")[0]["render"], 0)
         before, proj = self.pngs("a_01"), cv.series_records(os.path.join(os.path.dirname(os.path.dirname(self.a["out_tif"])), "meta"), "a_01")[2]
         os.remove(proj)
