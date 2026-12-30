@@ -145,6 +145,11 @@ class TestUndated(unittest.TestCase):
         two = pd.concat([files.iloc[[0]], files.iloc[[5]].assign(session="S1", rel_in_session="image_01.vsi"),     # the same place in another source
                          files.iloc[[4]].assign(file_class="duplicate", canonical_copy=made[2])])
         self.assertEqual(cat.converted_copies(two, set(made)), ["", made[0], made[2]])
+        # two microscopes with a session folder of the same name: the place is the same, the recording is another one
+        for c in ("header_only", "unreadable"):
+            two = pd.concat([files.iloc[[0]], files.iloc[[4]].assign(session="s1", rel_in_session="Image_01.vsi", file_class=c)])
+            for canonical in ("", made[0]):
+                self.assertEqual(cat.converted_copies(two.assign(canonical_copy=["", canonical]), set(made)), ["", ""])
 
     def test_folder_name_none(self):
         self.assertEqual(nm.folder_name(None, "Ab", "x y"), "NODATE_Ab_x_y")
@@ -180,6 +185,14 @@ class TestUndated(unittest.TestCase):
         from lmproc.report import folder_date_issues
         fdi = folder_date_issues(s)
         self.assertEqual(fdi[fdi.status == "NODATE"].path.tolist(), [other])
+
+    def test_a_tile_scan_over_midnight_stays_in_one_folder(self):
+        """Each tile has its own time since known issue 566; the date of the names is that of the first one."""
+        p = os.path.join("R", "S", "m.lif")
+        rows = [series_row(series=i, name=name, acquisition_date=when, path=p, rel="S/m.lif", session="S", stem="m", ext=".lif", lif_uuid=uuid)
+                for i, (name, when, uuid) in enumerate((("Scan", "2030-10-16T07:59:58", "u"), ("Scan", "2030-10-16T08:00:02", "u"), ("B", "2030-10-16T08:00:09", "v")))]
+        s = cat.assign_dates_and_names(pd.DataFrame(rows), self.cfg, all_sessions=["S"])
+        self.assertEqual(s.acq_local_date.tolist(), [D(2030, 10, 15), D(2030, 10, 15), D(2030, 10, 16)])
 
     def test_container_with_two_dates_is_not_defensible(self):
         p = os.path.join("R", "S", "m.lif")

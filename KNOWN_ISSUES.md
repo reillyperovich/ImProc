@@ -1487,6 +1487,7 @@ Also in 1.4.0 and earlier.
 - 6 of 54 images of public `.nd2` files have such a value. In the others, mostly from cameras, the times are right.
 - Corrected: the time is the one that the file records in the setting of the channel. The record names each change under `enriched`. `convert` names the images of an earlier version, and `lmproc verify` fails for them.
 - When the setting states no time, the value of Bio-Formats stays; it is left out when it differs between the channels of one scan.
+- The text of a camera can be rounded (24 ms for 24.3 ms). The exact number of the file is taken then, and an earlier value that is one of the two is right.
 - Pixels, pixel sizes and pictures are not concerned. A comparison of channels by `emission_profile` can be: it looks at the exposure times.
 - Up to 1.4.2: read the exposure times in the program of the vendor.
 
@@ -1570,7 +1571,7 @@ Also in 1.4.0 and earlier. Found in changed copies of public files; no public fi
 Also in 1.4.0 and earlier.
 
 - `missing_pixel_data.csv` lists the `.vsi` and `.oif` files whose folder of pixels is missing, and names a converted copy in the column `converted_copy`. Any converted file of the same name was taken, in any folder. cellSens names files `Image_01.vsi` in every session, so a lost recording could have the copy of another day beside it. No line of `run.log` named the file. The same holds for the files that cannot be read, in `catalog_files.csv` and in the table of `report`.
-- Corrected: a copy is the canonical copy of the file, the file at the same place of the same session folder, or a file of the same name with the same content (for a file that broke off: with the same beginning, at least 64 KiB). A `WARNING` names the files without pixels of which there is no copy.
+- Corrected: a copy is the canonical copy of the file, or a file at the same place of the same session folder or of the same name, but only with the same content (for a file that broke off: with the same beginning, at least 64 KiB). A `WARNING` names the files without pixels of which there is no copy.
 - **What to do:** run `catalog` and `report` again, and look at `missing_pixel_data.csv` before you delete an original or a backup.
 
 #### 475. LmProc `analyse`: the excitation of a `.czi` was that of the dye, not of the light
@@ -1697,6 +1698,73 @@ Up to 1.4.2: run `convert` for this image with `--match-base` and `--force`, the
 The search for the time of the laser pulse started at the largest difference of two neighbouring bins. In a decay whose lifetime is about as long as the laser period, with some 15,000 photons, that is often noise far from the pulse, and the fit could end there: 11 of 96 made-up decays of 12 and 20 ns at 80 MHz gave a wrong lifetime (0.01 to 3 ns, or 50 ns). Almost all of them are called `poor` in the column `quality`. The fit now also starts where the mean of half a nanosecond rises most, and takes that result only when its curve fits clearly better: 0 of the same 96 are wrong.
 
 Up to 1.4.2: do not use a fit called `poor`; add up more pixels or set the laser to a lower rate for such lifetimes.
+
+#### 568. LmProc `analyse`: a setting that was changed from or to `null` was not named
+
+Also in 1.4.1 and earlier.
+
+`analyse` keeps the figures and tables that were made with other settings and names these settings in a `WARNING` (known issue 122). When the old or the new value was `null` (`analysis.flim.fit.fit_window_ns`, `tail_end_ns`, `render.scale_bar.font_path`), there was no `WARNING`: after a fit window was taken out again, the table kept the lifetimes of the window. Now it is named like every other one.
+
+Up to 1.4.2: run `--steps analyse --force` after such a change.
+
+#### 560. LmProc: the edges of the detection band of an `.oir` stood as its excitation and emission wavelengths
+
+Also in 1.4.1 and earlier.
+
+For an `.oir`, Bio-Formats (8.0.0 and 9.0.0) can give the first edge of the detection band as `ExcitationWavelength` and the last one as `EmissionWavelength`: 430 and 470 nm for a channel excited at 405 nm. LmProc wrote them into the OME-TIFF, listed 430 nm as `excitation_line` in `<base>__spectral_windows.csv` and drew it in the figure. No microscope had this line. Now the excitation is the laser that the file names for the channel, and the emission wavelength is left out, because a band is no single wavelength. The record names both changes under `enriched`, and `metadata_corrections.csv` lists them. The table of `analyse` takes the lasers from the `.oir` itself, so it is right for an OME-TIFF of an earlier version, too.
+
+**Up to 1.4.2:** take the wavelengths of the lasers from `<Laser>` in the OME-XML or from the software of the microscope, not from these columns.
+
+#### 561. LmProc `convert`: lasers with the wavelength of another laser in the OME-XML of `.lsm` and `.oib`
+
+Also in 1.4.1 and earlier.
+
+- `.lsm`: Bio-Formats (8.0.0 and 9.0.0) gives the wavelengths of the light that was used to the lasers of the microscope in turn. A laser named `Diode 405-30` had 633 nm, and `HeNe633` 405 nm. Now a laser has the wavelength that its name states, and none when the name states no single line (`Argon/2`).
+- `.oib` and `.oif`: a channel could refer to a laser of another wavelength (excited at 635 nm, laser of 488 nm). The wavelength of the channel is right; the reference is left out now.
+
+The tables and figures of LmProc did not use these values. **Up to 1.4.2:** do not take a laser of these formats from `<Laser>` in the OME-XML.
+
+#### 566. LmProc `convert`: every tile of a `.lif` tile scan has the date and the times of the first tile
+
+Also in 1.4.1 and earlier. Bio-Formats (8.0.0 and 9.0.0) gives the tiles of a tile scan as images, all with the date and time of the first one, and `DeltaT` counted from it. In a public scan, tiles recorded 4 s and 8 s later had the same time. No image, no name and no pixel is wrong.
+
+Now each tile has its own date and times, from the time stamps that LAS X wrote for the frames. Where they are missing or do not fit those of the first tile, `metadata_corrections.csv` says that the values are those of the first tile. The tiles of a scan stay in the folder of one date, also when it was recorded over midnight. **Up to 1.4.2:** take the time of a tile from LAS X.
+
+#### 567. LmProc `convert`: the time between two time points of a `.lif` time series was the one that was set
+
+Also in 1.4.1 and earlier; the fault of known issue 152 in another format. `TimeIncrement` in the OME-TIFF was 5 s for a public time series whose time points are 5.19 s apart. The times of the planes (`DeltaT`) were right, and the tables of `analyse` use those.
+
+Now it is the mean time between the time points, or left out when they are not at equal intervals. `convert` names the images of an earlier version that have the wrong one. **Up to 1.4.2:** take the interval from `DeltaT`.
+
+#### 563. LmProc `analyse`: the frames of a PTU export were taken for Z planes, so the mask left out most pixels
+
+Also in 1.4.1 and earlier. **Lifetimes can be wrong.** Only for a FLIM image whose photons were read from a PTU export of LAS X with more than one frame (a scan that was repeated). The mask (`mask_min_photons_per_pixel`, 20) was applied to each frame and not to the pixel. In a made-up image of 300 and 100 photons in a pixel, recorded in 10 frames, the dim half was left out: a lifetime of 4.0 ns alone in place of 4.0 and 1.0 ns. With fewer photons in a frame no pixel was left.
+
+Now the frames are added first. An export with as many frames as the acquisition has Z planes is still taken for a stack. The column `decay_source` of the table of the fits says which was done. **Up to 1.4.2:** set `mask_min_photons_per_pixel` to 0, or to 20 divided by the number of frames.
+
+#### 564. LmProc `analyse`: lifetimes of a LAS X fit that was never made
+
+Also in 1.4.1 and earlier. LAS X keeps the start values of a fit that nobody made in the file. The table `lasx_fitparams` had mean lifetimes that LmProc derived from them, like those of a real fit. The rows of LAS X itself said `Valid = 0`.
+
+Now no value is derived when LAS X marks no parameter as valid and its chi-square is 0. **Up to 1.4.2:** do not use the derived rows of a channel whose parameters all have `valid` 0.
+
+#### 562. LmProc `analyse`: places of a mosaic that no tile covers were counted as measured, and nothing said so
+
+Also in 1.4.1 and earlier. Bio-Formats fills the places between the tiles of a mosaic with one value. Means, percentiles, histograms and the background of `analyse` count them.
+
+The numbers stay, but now a WARNING, `analysis_skipped.csv` and a column in `intensity_stats` give the number of these pixels. It is known only where the second decoder of `convert` compared the image. **Up to 1.4.2:** look at the image; `pixels_in_no_block` in the conversion record has the number.
+
+#### 565. LmProc `analyse`: one detection band for a whole wavelength scan of a `.lif`
+
+Also in 1.4.1 and earlier. In a wavelength scan the detection band moves at each step, and the settings in the file hold one of them only. The table and the figure of the spectral windows gave this one for the image.
+
+Now the band is missing, with the reason. **Up to 1.4.2:** do not use the band of a wavelength scan.
+
+#### 569. LmProc `analyse`: wrong excitation lines of an earlier version stayed in the tables of `.czi` and `.oir`
+
+In the versions after 1.4.1 that correct known issues 475 and 560 and are not released. After an update the tables of an earlier run were kept, and nothing said that their excitation line can be the best wavelength of the dye or the edge of a band.
+
+Now such a table is made again.
 
 #### 574. `lmproc.qc flim-flags`: the lifetime of another detector
 

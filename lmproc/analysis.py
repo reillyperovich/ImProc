@@ -673,7 +673,7 @@ KEPT = ("a saturation value, laser lines or lifetimes that are not, or may not b
         "earlier, or while the saved metadata could not be read; known issues 100, 102, 108 and 109), or, on a very flat, narrow or "
         "small image, a scale bar that may lie outside the picture, on a wide image a label of the bar that may have lost strokes of its digits, "
         "on a FLIM map a bar that may be too long, or the figures of one of several FLIM images alone (version 1.4.0 or earlier, known issues "
-        "129, 237, 149 and 153)")
+        "129, 237, 149 and 153), or, for a .czi or .oir, an excitation line that is no light of the microscope (version 1.4.2 or earlier, known issues 475 and 560)")
 # why such an image is not analysed again (inputs_can_be_read), and what to do
 KEPT_WHY = {".lif": ("the .lif is not there, cannot be opened, is damaged or is not the file that was converted; or its decays were "
                      "fitted from a PTU export that cannot be found or read (the package ptufile reads it), or their table is open in "
@@ -831,6 +831,13 @@ def label_lost_strokes(row: dict, acfg: dict, record: dict) -> bool:
     return False
 
 
+def _light_of_the_metadata(row: dict, acfg: dict) -> bool:
+    """Whether the table of an image has an excitation line of its OME metadata, which 1.4.2 and earlier took for a .czi and an .oir too, although
+    it can be the best wavelength of the dye or the edge of a detection band (known issues 475, 560 and 569)."""
+    table = _table_of(row, acfg, "spectral_windows")
+    return table is not None and "laser" in table and bool((table["laser"] == "OME ExcitationWavelength").any())
+
+
 def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
     """Whether 1.3.1 or earlier analysed this image with a saturation value of the storage type although the file states fewer
     bits and no value of the image is above them (KNOWN_ISSUES 100), or gave the laser lines of the first sequence of a .lif
@@ -839,7 +846,8 @@ def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
     also when the table has to say that the bits are not known or differ between the channels, and when the saved metadata
     could not be read then (BITS_NOT_KNOWN) and can be now. Or whether 1.4.0 or earlier drew its scale bars and can have drawn
     them, or their labels, outside the pictures (KNOWN_ISSUES 129), or labels that lost strokes in the figure (237), or too long bars on
-    the maps of LAS X (149), or replaced the files of one FLIM image by those of another (153). record: <base>__analysis.json."""
+    the maps of LAS X (149), or replaced the files of one FLIM image by those of another (153). Or whether 1.4.2 or earlier took the
+    excitation of a .czi or .oir from the OME metadata (_light_of_the_metadata). record: <base>__analysis.json."""
     inputs = record.get("inputs") or {}
     listed = listed_outputs(record) or []
     if SCALE_BARS_COUNTED not in record and (len(set(listed)) < len(listed) or                      # see flim_stems
@@ -849,6 +857,8 @@ def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
         return True
     fits = _table_of(row, acfg, "flim_fits") if file_type(row) == ".lif" else None
     if fits is not None and "other_solution" not in fits:
+        return True
+    if file_type(row) in (".czi", ".oir") and _light_of_the_metadata(row, acfg):
         return True
     if file_type(row) not in STATES_BITS or inputs.get(STATED_BITS, BITS_NOT_KNOWN) != BITS_NOT_KNOWN:
         return False
@@ -1403,7 +1413,7 @@ def other_settings(record: dict, cfg: dict, acfg: dict, row: dict | None = None)
     made = listed_outputs(record) or []
     unused = tuple(start for start, used in ((".analysis.flim.", any("__flim_" in f for f in made)),
                                              (".render.", any(f.endswith("_intensity.png") for f in made))) if not used)
-    return [k[1:] for k in was if k in now and None not in (was[k], now[k]) and was[k] != now[k]
+    return [k[1:] for k in was if k in now and was[k] != now[k]
             and k[1:] not in NOT_IN_A_FIGURE and not k.startswith(unused)]
 
 
@@ -1688,6 +1698,13 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
 
     st = OmeStack(row["out_tif"])
     try:
+        no_tile = pixels_of_no_tile(recorded_conversion(row)[1])
+        if no_tile:                               # known issue 562
+            share = f"{no_tile:,} of the {st.sy * st.sx:,} pixels of a plane ({100 * no_tile / (st.sy * st.sx):.2g} %)"
+            why = (f"no tile of the mosaic covers {share}. Bio-Formats fills these places with one value, and the statistics, histograms and the "
+                   "background count them as measured")
+            log(f"WARNING analyse {row['out_folder']}/{base}: {why}. See {NO_TILE} in its intensity_stats.csv")
+            skipped.append(dict(series=base, kind="intensity: places without a tile", channel="", reason=why))
         nC = st.nc
         if len(chans) < nC:                       # catalogue without channel table: neutral records
             chans = chans + [{"index": c, "name": (st.channels[c]["name"] if c < len(st.channels) else None),
@@ -1815,6 +1832,8 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                 idx += _profile_figure("t", row, st, chans, per_ch, out_dir, base, acfg, versions, common_side, stats_rows)
 
         if stats_rows:
+            if no_tile:
+                stats_rows = [{**r, NO_TILE: no_tile} for r in stats_rows]
             fp = os.path.join(out_dir, f"{base}__intensity_stats.csv")
             write_csv(pd.DataFrame(stats_rows), fp)
             idx.append(dict(series=base, file=fp, kind="intensity_stats", channel="all", scale_bar_um="",
@@ -2212,6 +2231,16 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
                stem + ".json")
     return [dict(series=base, file=files[1], kind=f"{axis}_profile", channel="all", scale_bar_um="",
                  notes="line plot (no image panel)" + ("; " + "; ".join(notes) if notes else ""))]
+
+
+NO_TILE = "pixels_in_no_tile_per_plane"          # column of <base>__intensity_stats.csv, only for a mosaic with such places
+
+
+def pixels_of_no_tile(record: dict) -> int:
+    """The pixels of a plane (the most of any plane) that no tile of a mosaic covers, as the second decoder of `convert` counted them; 0 when it
+    found none or did not compare the image. record: <base>.conversion.json."""
+    facts = (record.get("verification") or {}).get("second_decoder") or {}
+    return int(facts.get("pixels_in_no_block") or 0)
 
 
 def _rgb_pass(st: OmeStack, c: int) -> dict:

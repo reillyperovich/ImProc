@@ -206,6 +206,8 @@ class TestOutputNames(unittest.TestCase):
                 fh.write(b"x" * 10)
             write_record(row, status="ok", output_bytes=10, output_sha256=hashlib.sha256(b"x" * 10).hexdigest(),
                          source="a.vsi", source_series=0)
+            self.assertFalse(already_done(row))                               # the projection that `render` draws from is not there (known issue 530)
+            open(os.path.join(tmp, row["out_folder"], "meta", row["out_base"] + ".proj.npz"), "wb").close()
             self.assertTrue(already_done(row))
             self.assertTrue(already_done(dict(row, series=np.int64(0))))
             self.assertFalse(already_done(dict(row, path="b.vsi")))           # another file's record

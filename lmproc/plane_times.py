@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
 """The times of the planes (OME: Plane.DeltaT) of Olympus .oir images, and the time between two time points (OME: Pixels.TimeIncrement) of Olympus
-.oif and .oib and of Zeiss .lsm images, put right with the times that the microscope wrote. And the exposure times (OME: Plane.ExposureTime) of
+.oif and .oib, of Zeiss .lsm and of Leica .lif images, put right with the times that the microscope wrote. And the exposure times (OME: Plane.ExposureTime) of
 Zeiss .czi and Nikon .nd2 images, and times of the planes of a .czi that are no times.
 
 Bio-Formats (8.0.0) gives another number than the time that passed:
@@ -20,6 +20,11 @@ intervals. A plane of an .oif or .oib without a time of its own gets the number 
 An .oir has no time between time points in Bio-Formats, and gets none here.
 Bio-Formats 9.0.0 takes for an .oir the time between two time points that was set, when one was set: right as long as the microscope kept it. The time of
 each frame in the file is taken here all the same, so the results do not depend on the release.
+
+A time series of a .lif can have the time that was set, too (5 s for 5.19 s): it gets the mean one of its planes.
+The tiles of a tile scan in a .lif are images of their own, and Bio-Formats (8.0.0 and 9.0.0) gives each one the date and the times of the first tile. Each tile
+gets its own here, from the time stamps that LAS X wrote for the frames (read with liffile), if those of the first tile are the ones that Bio-Formats
+gives. If they are not, or the frames of the scan have no time stamps, the values stay, and it is said that they are those of the first tile.
 
 The day and the time of an .lsm (OME: Image.AcquisitionDate) are 5 hours later in Bio-Formats (8.0.0) than in the file, which counts the days from
 1899-12-30 (lmproc.lsm_pixel_size, START): the zero of its conversion (loci.common.DateTools.MICROSOFT_EPOCH) is 5 hours off. They are replaced by the
@@ -46,12 +51,14 @@ The time between two time points (TimeIncrement) comes from another place in the
 Exposure times of an .nd2: Bio-Formats (8.0.0 and 9.0.0) collects the numbers that it finds in the settings and gives them to the channels in turn. When a laser
 scanner recorded several channels in one scan, the first channel gets the time that was set, the second one the time that the scan took, and the others get
 that, too, or none (6 s, 5.8 s, none for three channels of one scan of 5.8 s). The file records the setting of each channel (PicturePlanes, SampleIndex): the exposure in the text of this setting when
-a camera wrote one, else its ExposureTime. That is taken here. When the setting states neither, the value of Bio-Formats stays, but not when it differs between channels of
+a camera wrote one, else its ExposureTime. That is taken here. The text can be rounded (24 ms for 24.3 ms): when ExposureTime rounds to it and is
+not nearer to the text of another setting, ExposureTime is taken, and a value of Bio-Formats that is either of the two stays. When the setting states neither, the value of Bio-Formats stays, but not when it differs between channels of
 one setting.
 
 Usage:   changes = correct_times(src)        src: lmproc.bf.Source; corrects src.meta. {series: {OME field: what was changed}}
          times = czi_exposures(path)         [the exposure time of each channel in seconds, or None] that a .czi records. ValueError as below
-         times = nd2_exposures(path)         [(number of the setting, exposure time in seconds or None)] of each channel of an .nd2. ValueError as below
+         times = nd2_exposures(path)         [(number of the setting, exposure time in seconds or None, the time in the text of a camera or None)] of each
+                                             channel of an .nd2. ValueError as below
          times = oir_times(files, n)         the times of the n time points of an .oir and its further files, in seconds. ValueError: they are not
                                              known; the text says why
          no_czi_times(times, path)           why the times {(z, c, t): seconds} of the planes of this .czi are no times; "" when they can be
@@ -69,6 +76,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import itertools
 import math
 import os
 import re
@@ -97,12 +105,13 @@ def correct_times(src) -> dict:
     from ome.units import UNITS
     from ome.units.quantity import Time
     olympus, out = not str(src.path).lower().endswith(".lsm"), {}
-    dates = {} if olympus else correct_lsm_dates(src)
+    leica = str(src.path).lower().endswith(".lif")
+    dates = {} if olympus and not leica else correct_lif_tiles(src) if leica else correct_lsm_dates(src)
     for s in range(src.series_count):
         src.reader.setSeries(s)
         n, m, changes = int(src.reader.getSizeT()), src.meta, dates.get(s, {})
         planes = int(m.getPlaneCount(s))
-        if olympus and n == 1 and planes > 1:
+        if olympus and not leica and n == 1 and planes > 1:
             times = [seconds(m.getPlaneDeltaT(s, p)) for p in range(planes)]
             if times == list(range(len(times))):
                 for p in range(len(times)):
@@ -164,6 +173,80 @@ def correct_lsm_dates(src) -> dict:
         src.meta.setImageAcquisitionDate(Timestamp(date), s)
         out[s] = {"Image.AcquisitionDate(corrected)": f"{was.isoformat()} -> {date}: Sample0Time of the file; Bio-Formats is 5 hours late"}
     return out
+
+
+def tile_times(stamps, dims: str, shape: tuple) -> list:
+    """For each tile of a scan of these axes (liffile) [{(z, c, t): time stamp} of its planes]; [] when the number of time stamps is not that of the frames,
+    one is missing, or an axis is none of M, T, Z and C. stamps: datetime64, one for each frame, the last axis fastest."""
+    axes = [(d, n) for d, n in zip(dims, shape) if d not in "YXS"]
+    if stamps is None or dims[-1:] != "X" and dims[-2:] != "XS" or any(d not in "MTZC" for d, _ in axes) or len(stamps) != math.prod(n for _, n in axes):
+        return []
+    out = [{} for _ in range(dict(axes).get("M", 1))]
+    for at, stamp in zip(itertools.product(*(range(n) for _, n in axes)), stamps):
+        if str(stamp) == "NaT":
+            return []
+        i = dict(zip((d for d, _ in axes), at))
+        out[i.get("M", 0)][tuple(i.get(d, 0) for d in "ZCT")] = stamp
+    return out
+
+
+def correct_lif_tiles(src) -> dict:
+    """The date and the times of the planes of each tile of the tile scans of a .lif."""
+    import liffile
+    from java.lang import Double
+    from ome.units import UNITS
+    from ome.units.quantity import Time
+    from ome.xml.model.primitives import Timestamp
+    from . import naming as nm
+    from .verify import _open_lif, lif_image_for_series, lif_series_occurrence, lif_tiles
+    m, out = src.meta, {}
+    try:
+        with _open_lif(src.path) as lif:
+            images, scans = list(lif.images), {}
+            if all(lif_tiles(im) == 1 for im in images):
+                return {}
+            for s in range(src.series_count):
+                k, n = lif_series_occurrence(src, s)
+                image = lif_image_for_series(images, {"name": str(m.getImageName(s))}, None, k, n)[0]
+                if image is not None and lif_tiles(image) > 1:
+                    scans.setdefault(id(image), (image, []))[1].append(s)
+            for image, tiles in scans.values():
+                times = tile_times(image.timestamps, "".join(image.dims), tuple(image.shape))
+                first = _own_times(src, tiles[0], times[0]) if len(times) == len(tiles) else None
+                given = m.getImageAcquisitionDate(tiles[0])
+                right = (first is not None and given is not None and str(min(times[0].values()))[:19] == str(given)[:19]
+                         and all(was is None or abs(was - now) < CLOCK for was, now in zip(_plane_times(m, tiles[0]), first)))
+                for s, own in zip(tiles[1:], times[1:] if right else [None] * len(tiles)):
+                    if own is None:
+                        out[s] = {"Image.AcquisitionDate(of the first tile)": "the time stamps of the frames are not there or do not fit those of the first tile: "
+                                                                               "the date and the times of this tile are those of the first one"}
+                        continue
+                    was, now, planes = str(m.getImageAcquisitionDate(s)), str(min(own.values()))[:19], _own_times(src, s, own)
+                    m.setImageAcquisitionDate(Timestamp(now), s)
+                    given = _plane_times(m, s)
+                    for p, t in enumerate(planes):
+                        if given[p] is not None:
+                            m.setPlaneDeltaT(Time(Double(t), UNITS.SECOND), s, p)
+                    out[s] = {"Image.AcquisitionDate(corrected)": f"{was} -> {now}: the time stamps of the tile; Bio-Formats gives those of the first one"}
+    except (liffile.LifFileError, OSError, ValueError, KeyError, IndexError):          # what reads this file with liffile says so (lif_channels)
+        return {}
+    finally:
+        src.reader.setSeries(0)
+    return out
+
+
+def _plane_times(m, s: int) -> list:
+    return [seconds(m.getPlaneDeltaT(s, p)) for p in range(int(m.getPlaneCount(s)))]
+
+
+def _own_times(src, s: int, stamps: dict):
+    """The times of the planes of series `s` in the order of Bio-Formats, in seconds from the first one; None when they are not the planes of the series."""
+    src.reader.setSeries(s)
+    at = {int(src.reader.getIndex(*zct)): t for zct, t in stamps.items()}
+    if sorted(at) != list(range(int(src.meta.getPlaneCount(s)))):
+        return None
+    start = min(at.values())
+    return [round((at[p] - start).astype("timedelta64[ms]").astype(int) / 1000, 3) for p in range(len(at))]
 
 
 def interval(times: list) -> tuple:
@@ -405,6 +488,18 @@ def correct_czi(src) -> dict:
     return out
 
 
+def rounded(m) -> float:
+    """How far a time in seconds can be from the text that shows it rounded: half a step of its last digit. m: the match of a number and its unit."""
+    return 0.5 * 10.0 ** -len(m[1].partition(".")[2]) * {"s": 1.0, "ms": 1e-3}.get(m[2], 1e-6) * (1 + 1e-9)
+
+
+def _time_in_the_text(setting: dict) -> tuple:
+    """(whether a camera wrote an exposure into the text of this setting, the time in seconds or None, how far the exact time can be from it)."""
+    text = re.findall(r"^\s*Exposure:\s*(.*?)\s*$", str(setting.get("SpecSettings") or ""), re.M)
+    m = re.fullmatch(r"([\d.]+)\s*(s|ms|[\u00b5\u03bcu]s)", text[0]) if len(set(text)) == 1 else None
+    return (True, round(float(m[1]) * {"s": 1.0, "ms": 1e-3}.get(m[2], 1e-6), 12), rounded(m)) if m else (bool(text), None, 0.0)
+
+
 def nd2_exposures(path: str) -> list:
     """See the head of this module."""
     import nd2
@@ -416,29 +511,31 @@ def nd2_exposures(path: str) -> list:
             facts = f.unstructured_metadata()
         planes = next(facts[k] for k in facts if k.startswith("ImageMetadataSeq"))["SLxPictureMetadata"]["PicturePlanes"]
         settings, out = rows(planes.get("SampleSetting")), []
+        shown_times = [_time_in_the_text(v) for v in settings]
         for plane in rows(planes.get("PlaneNew") or planes.get("Plane")):
             k = int(plane.get("SampleIndex") or 0)
-            text = re.findall(r"^\s*Exposure:\s*(.*?)\s*$", str(settings[k].get("SpecSettings") or ""), re.M)
-            if text:                                                    # a camera: the time that was set; ExposureTime can be that of another channel
-                m = re.fullmatch(r"([\d.]+)\s*(s|ms|[\u00b5\u03bcu]s)", text[0]) if len(set(text)) == 1 else None
-                time = round(float(m[1]) * {"s": 1.0, "ms": 1e-3}.get(m[2], 1e-6), 12) if m else None
-            else:
-                time = float(settings[k].get("ExposureTime") or 0) / 1e3
-            out.append((k, time if time and 0 < time < float("inf") else None))
+            camera, shows, half = shown_times[k]
+            time = float(settings[k].get("ExposureTime") or 0) / 1e3
+            # a camera: the time that was set. The text shows it rounded, 24 ms for 24.3 ms; ExposureTime is the exact one, or that of another channel
+            if camera and (shows is None or abs(time - shows) > half or any(
+                    other is not None and abs(time - other) <= abs(time - shows) for i, (_, other, _) in enumerate(shown_times) if i != k and other != shows)):
+                time = shows
+            out.append((k, time if time and 0 < time < float("inf") else None, shows if time else None))
         return out
     except Exception as e:                                              # an old .nd2, a TIFF file with this name, a damaged one
         raise ValueError(f"the settings of the channels cannot be read ({type(e).__name__})") from e
 
 
 def nd2_right(given: dict, recorded: list) -> dict:
-    """{channel: (exposure time in seconds or None, why)} for the channels whose time has to change. given: {channel: the time of Bio-Formats or None}."""
+    """{channel: (exposure time in seconds or None, why)} for the channels whose time has to change. given: {channel: the time of Bio-Formats or None};
+    recorded: nd2_exposures(). A time that is the one of the text of a camera stays, too."""
     out = {}
     if len(recorded) != len(given):
         return out
-    for c, (setting, now) in enumerate(recorded):
-        others = {given[k] for k, (n, _) in enumerate(recorded) if n == setting}
+    for c, (setting, now, shows) in enumerate(recorded):
+        others = {given[k] for k, (n, *_) in enumerate(recorded) if n == setting}
         if now is not None:
-            if given[c] is None and others == {None} or given[c] is not None and math.isclose(given[c], now, rel_tol=1e-4):
+            if given[c] is None and others == {None} or given[c] is not None and any(math.isclose(given[c], v, rel_tol=1e-4) for v in (now, shows or now)):
                 continue                                                # none was given to any of them: it stays so
             out[c] = now, "the exposure time in the setting of this channel"
         elif len(others) > 1 and given[c] is not None:

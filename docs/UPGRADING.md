@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 319 and 340 to 348) and, for SEmProc and
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 319, 340 to 348, 380 to 384 and 390 to 396) and, for SEmProc and
   vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and 250 to 291). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169, 210 and 211). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
@@ -566,6 +566,13 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 382 | LmProc `report` | [The methods text says what was done](#382-the-methods-text-says-what-was-done) |  |  | other sentences in `METHODS_batch_conversion.md`; new keys in `summary.json` |
 | 383 | LmProc `catalog` | [Excluded folders in another spelling, and names that lose a sign](#383-excluded-folders-in-another-spelling-and-names-that-lose-a-sign) |  |  | folders that `exclude_paths` names in another spelling are left out now; new `WARNING`s |
 | 384 | LmProc on Windows | [`sessions.csv` that is open in another program is found before the run](#384-sessionscsv-that-is-open-in-another-program-is-found-before-the-run) | 1 → 2, before anything is read |  |  |
+| 390 | LmProc `convert` and `analyse` | [The light of `.oir`, `.lsm` and `.oib` images](#390-the-light-of-oir-lsm-and-oib-images) |  |  | wavelengths in the OME-XML of `.oir`, `.lsm`, `.oib` and `.oif` images; `<base>__spectral_windows.*` of `.oir` images; no pixel, picture or intensity |
+| 391 | LmProc | [Places of a mosaic without a tile are named](#391-places-of-a-mosaic-without-a-tile-are-named) |  |  | a WARNING and a column |
+| 392 | LmProc | [PTU exports of a repeated scan](#392-ptu-exports-of-a-repeated-scan) |  |  | **other lifetimes** |
+| 393 | LmProc | [No mean lifetimes from a LAS X fit that was not made](#393-no-mean-lifetimes-from-a-las-x-fit-that-was-not-made) |  |  | rows are gone |
+| 394 | LmProc | [No detection band for a wavelength scan](#394-no-detection-band-for-a-wavelength-scan) |  |  | a band is missing |
+| 395 | LmProc | [The times of `.lif` images](#395-the-times-of-lif-images) |  |  | metadata only |
+| 396 | LmProc | [Tables of the light of `.czi` and `.oir` are made again](#396-tables-of-the-light-of-czi-and-oir-are-made-again) |  |  | tables and figures are made again |
 
 ### 58. Python 3.12
 
@@ -1291,6 +1298,48 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What changed.** The fit has a second start for the time of the laser pulse when the steepest step of the decay is not where the decay rises (known issue 531). Its result is taken only when its curve is clearly better; all other fits are the same to the last digit.
 
 **What to do.** Repeat `analyse` with `--force` for images whose fits are called `poor` and whose lifetime may be longer than about 8 ns at 80 MHz.
+
+### 390. The light of `.oir`, `.lsm` and `.oib` images
+
+**What changed.** The excitation wavelength of an `.oir` channel is its laser and no longer the first edge of the detection band (known issue 560). The lasers of an `.lsm` have the wavelength that their name states, and a channel of an `.oib` or `.oif` no longer refers to a laser of another wavelength (known issue 561).
+
+**What to do.** `analyse` makes the tables and figures of `.oir` images again by itself (entry 396). The OME-TIFFs get the right values with `--steps convert` and the same options; do this when a program reads the wavelengths from them.
+
+### 391. Places of a mosaic without a tile are named
+
+**What changed.** For a mosaic with places that no tile covers, `analyse` writes a WARNING, a row in `analysis_skipped.csv` and the column `pixels_in_no_tile_per_plane` in `<name>__intensity_stats.csv` (known issue 562). All other tables have the columns they had. The statistics are the same as before: they count these places.
+
+**What to do.** Do not compare the means of such mosaics with those of other images. Crop the image first.
+
+### 392. PTU exports of a repeated scan
+
+**What changed.** The frames of a PTU export are added before a pixel is compared with `mask_min_photons_per_pixel` (known issue 563). Before, each frame was compared by itself, so dim pixels were missing in the fit.
+
+**What to do.** Only if you use PTU exports (`flim.ptu.search_dirs`) of scans that were repeated: run `--steps analyse,report --match "[.](lif)$" --force` and compare the lifetimes. The fits concerned have `raw per-pixel histograms` in the column `decay_source`. All others stay.
+
+### 393. No mean lifetimes from a LAS X fit that was not made
+
+**What changed.** `<name>__flim_lasx_fitparams.csv` has no derived mean lifetimes for a channel for which LAS X holds start values only (known issue 564).
+
+**What to do.** Nothing for new images. If you took a mean lifetime from this table, check the column that says whether LAS X marks the parameters as valid: if none is, the value is no result.
+
+### 394. No detection band for a wavelength scan
+
+**What changed.** `<name>__spectral_windows.csv` and its figure have no detection band for a `.lif` wavelength scan, and say why (known issue 565).
+
+**What to do.** For images of an earlier version run `--steps analyse,report --match "[.](lif)$" --force`, or do not use the band.
+
+### 395. The times of `.lif` images
+
+**What changed.** Each tile of a `.lif` tile scan has its own date and times in the OME-TIFF, and no longer those of the first tile (known issue 566). The time between two time points (`TimeIncrement`) of a `.lif` time series is the one that passed, and no longer the one that was set; there is none when the time points are not at equal intervals (known issue 567). Names and folders stay.
+
+**What to do.** Nothing, when you do not use these times. `convert` names the time series of an earlier version that have another time than their planes. To make the OME-TIFFs again, run `--steps catalog,convert --match "[.](lif)$" --force`, then the other steps.
+
+### 396. Tables of the light of `.czi` and `.oir` are made again
+
+**What changed.** `analyse` makes the tables of a `.czi` or `.oir` image of an earlier version again when their excitation line comes from the OME metadata (known issue 569). The lines can be others than before (known issues 475 and 560).
+
+**What to do.** Nothing. The first run takes longer.
 
 # From 1.4.1 to 1.4.2
 

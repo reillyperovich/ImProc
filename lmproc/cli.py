@@ -1031,6 +1031,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
                                    "times too long (known issues 93 and 104). So is exposure_s in the tables of analyse"),
                           ((".nd2",), 314, "the exposure times in {} .nd2 image(s) of an earlier version are not those that the file records for the channels (known "
                                    "issue 451). So is exposure_s in the tables of analyse"),
+                          ((".lif",), 395, "the time between two time points (TimeIncrement) in {} .lif image(s) of an earlier version is not the time that passed "
+                                   "(known issue 567). The pictures and the tables of analyse are right, and so are the times of the planes"),
                           ((".oif", ".oib"), 92, "the time between two time points (TimeIncrement) in {} .oif or .oib image(s) of an earlier version is not "
                                    "the time that passed, or there is one although the image has one time point (known issue 152). Other programs show it as "
                                    "the frame interval. The pictures and the tables of analyse are right, and so are the times of the planes, except in an image of "
