@@ -945,6 +945,7 @@ given.
 
 - The rules of `lmproc/channels.py` knew `Alexa 488` and `A488`, but not `AF488`, `AF546`, `AF555`, `AF568`, `AF594`, `AF633`, `AF647`, `AF660` and `AF405`. Such a channel had the role `UNKNOWN`: it had a grey picture, was in no merge, and `report` listed it for a person to decide.
 - Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 182.
+- `AF532`, `AF680` and `i594` stay `UNKNOWN` on purpose, as `Alexa Fluor 532` and `Alexa Fluor 680` do: no rule gives these a colour.
 - With 1.4.1: make the merge from the OME-TIFF.
 
 #### 287. LmProc: the same file converted at the same commit from two clones could differ in one character of its metadata
