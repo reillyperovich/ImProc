@@ -198,7 +198,7 @@ class Vsi(unittest.TestCase):
             self.assertIn("look at the image", rec["warning"])
         big = self.r.integers(0, 256, (200, 200, 3), "uint8")
         jpeg = ic.jpeg8_encode(big, 95)
-        for n, damaged in ((sd.ZEROS, True), (sd.ZEROS - 1, False)):
+        for n, damaged in ((sd.ZEROS["JPEG"], True), (sd.ZEROS["JPEG"] - 1, False)):
             data = jpeg[:9000] + b"\0" * n + (b"\1" + jpeg[9001 + n:])
             self.put([image(1, 200, 200)], {1: ets({(): big}, tile=(200, 200), code=lambda t, d=data: d, compression=2)})
             rec = self.decode([ic.jpeg8_decode(data)])                       # the library gives pixels, and Bio-Formats uses the same one
@@ -208,6 +208,10 @@ class Vsi(unittest.TestCase):
     def test_zeros_that_are_no_loss(self):
         import imagecodecs as ic
         flat = np.zeros((2048, 2048), "uint8")
+        beside = self.r.integers(0, 65536, (300, 2000, 3)).astype("uint16")
+        beside[200:] = 0                                                     # noise beside black: more than 1,000 zeros in a good JPEG XR tile
+        self.assertGreater(bytes(ic.jpegxr_encode(beside)).count(b"\0" * 600), 0)
+        self.assertEqual(sd.zeros_in(bytes(ic.jpegxr_encode(beside)), "JPEG XR"), "")
         for codec, data in (("JPEG", ic.jpeg8_encode(flat, 90)), ("JPEG", ic.jpeg8_encode(flat, 90, optimize=True)), ("lossless JPEG", ic.ljpeg_encode(flat)),
                             ("JPEG 2000", ic.jpeg2k_encode(flat, level=0, reversible=True)), ("JPEG XR", ic.jpegxr_encode(flat)), ("Zstandard", ic.zstd_encode(flat)),
                             ("LZW", ic.lzw_encode(flat)), ("PNG", ic.png_encode(flat)), ("JPEG", b"\xff\xd8" + b"\1" * 99 + b"\0" * 5000)):

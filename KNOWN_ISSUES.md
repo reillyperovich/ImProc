@@ -1123,9 +1123,9 @@ Also in 1.4.0 and earlier.
 
 #### 365. LmProc `convert`, `verify`: a compressed tile that lost a part was taken as good
 
-- When a part of the compressed data of a `.czi` tile was not written or not copied, zeros can stand in its place. A decoder of JPEG or JPEG XR can give pixels for such data without an error. Bio-Formats and the second decoder use the same library for these two, so both gave the same wrong pixels: status `ok`, `identical`. A public slide with 600 zeros in the middle of one JPEG XR tile passed.
-- Corrected: a tile with 512 or more zeros in a row inside its compressed data counts as damaged, in `.czi` and `.vsi`. In good public files the longest run was 302.
-- Not found: a lost part of fewer than 512 bytes, or one that holds other bytes; and lossless JPEG, in which a flat area is many zeros. Tiles without compression can hold zeros as pixels: planes of zeros are named, as before.
+- When a part of the compressed data of a `.czi` tile was not written or not copied, zeros can stand in its place. A decoder of JPEG or JPEG XR can give pixels for such data without an error. Bio-Formats and the second decoder use the same library for these two, so both gave the same wrong pixels: status `ok`, `identical`. A public slide with 600 zeros in the middle of one JPEG XR tile passed; with 4,096 zeros the decoder gave an error in this slide, but not in every one.
+- Corrected: a tile with many zeros in a row inside its compressed data counts as damaged, in `.czi` and `.vsi`: 4,096 or more for JPEG XR and Zstandard, 512 or more for the others. A good JPEG XR tile can have about 1,300 where a bright part ends at a black one.
+- Not found: a smaller lost part, or one that holds other bytes; and lossless JPEG, in which a flat area is many zeros. Tiles without compression can hold zeros as pixels: planes of zeros are named, as before.
 - Up to 1.4.2: run `lmproc verify` of the new version on the converted image, with its source.
 
 ## Closed in this release

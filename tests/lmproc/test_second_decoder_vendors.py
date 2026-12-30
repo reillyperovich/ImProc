@@ -955,11 +955,11 @@ class CziWithStandIn(Case):
 
     def test_a_lost_part_of_compressed_data(self):
         """Known issue 365: a decoder can give pixels for it, and both readers use the same decoder for JPEG and JPEG XR."""
-        for code in (1, 2, 4, 6):
+        for code, n in ((1, 512), (2, 512), (4, 4096), (6, 4096)):
             blocks = self.blocks()
-            blocks[4] = vf.czi_block(b"\1" * 100 + b"\0" * sd.ZEROS + b"\1", size=(24, 20), compression=code, Z=2, C=0, T=0)
+            blocks[4] = vf.czi_block(b"\1" * 100 + b"\0" * n + b"\1", size=(24, 20), compression=code, Z=2, C=0, T=0)
             rec = self.not_compared("1 of the 12 planes cannot be decoded by czifile", self.write(blocks), self.a, warning="look at the image")
-            self.assertIn("512 or more zeros in a row from byte 100", rec["reason"])
+            self.assertIn(f"{n:,} or more zeros in a row from byte 100", rec["reason"])
 
     def test_files_that_bio_formats_puts_together(self):
         a = self.a[:1, :1, :1]

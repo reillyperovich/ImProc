@@ -837,7 +837,7 @@ output lays on each other; time points whose numbers have gaps; parts of one ima
 that lies beside its original, also when Bio-Formats opened the original in its place; reference images that Bio-Formats leaves out; an `.oif` whose planes come from the folder of another one.
 
 *What is* `not compared`: a file that the second reader cannot open; planes whose compressed data are damaged (also
-512 or more zeros in a row inside them, for which a decoder can give pixels without an error: known issue 365), a tile of an `.ets` file that shares bytes
+512 or more zeros in a row inside them, 4,096 for JPEG XR and Zstandard, for which a decoder can give pixels without an error: known issue 365), a tile of an `.ets` file that shares bytes
 with another one, or data that the reader does not know (the others are compared, and a difference among them fails); another data type; labels and previews of a
 `.czi`; the raw images of a Zeiss ApoTome (compression number 121); a `.czi` whose directory and blocks contradict each other; an
 `.lsm` of 4 GiB or more whose 32-bit positions cannot be completed without doubt; an installation without the library, which a
@@ -845,7 +845,7 @@ with another one, or data that the reader does not know (the others are compared
 can be wrong. Damaged data always get a `WARNING`, for the image and at the end of `convert`: Bio-Formats can give wrong pixels for
 them without an error.
 
-*Tried on* 644 public files with Bio-Formats 8.0.0 and 9.0.0, which gave the same planes for all of them:
+*Tried on* 644 public files with Bio-Formats 8.0.0 and 9.0.0, which gave the same planes for all of them, and on 11 public `.vsi` with 9.0.0:
 
 | Source | Files | Series compared | Planes compared | Planes equal | Differ, or not compared |
 |---|---|---|---|---|---|
@@ -854,6 +854,7 @@ them without an error.
 | `.oif` | 12 | 14 | 1,630 | 1,630 | none |
 | `.lsm` | 325 | 332 | 3,781 | 3,781 | none |
 | `.czi` | 77 | 114 | 14,280 | 12,359 | 1,921 planes of 2 files differ; 11 series of 8 files are not compared |
+| `.vsi` | 11 | 29 | 378 | 363 | 15 planes of 5 images (JPEG 2000 with loss) differ by one grey value here and there: not compared |
 
 The two `.czi` that differ are faults of Bio-Formats ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 95): a line scan over Z and
 time, of which 1,920 of 2,000 planes are black, and a slide that is stored only as smaller copies. Not compared are nine pictures of

@@ -315,19 +315,22 @@ def second_decode(path: str, ext: str, info: dict, zct: list, bf_hashes: list, m
     return rec
 
 
-ZEROS = 512          # bytes, a sector of a disk. The longest run of zeros in the good tiles of public files is in the comment of zeros_in()
+ZEROS = {"JPEG": 512, "JPEG 2000": 512, "LZW": 512}          # bytes, a sector of a disk; the others: MORE_ZEROS, a block of a disk (see zeros_in)
+MORE_ZEROS = 4096
 
 
 def zeros_in(data: bytes, codec: str) -> str:
-    """Why these compressed data are damaged: they hold ZEROS or more zero bytes in a row, as a part that was not written or not copied has; "" when they do not.
+    """Why these compressed data are damaged: they hold so many zero bytes in a row, as a part that was not written or not copied has; "" when they do not.
     A decoder can give pixels for them without an error, and with the codec that Bio-Formats uses too, both readers give the same wrong ones (known issue 365).
     Zeros at the end are not counted: they can fill up the data. Not for "lossless JPEG", where a flat area is many zeros, not for PNG, which has checksums, and not for a JPEG whose
     Huffman table 0 of the AC coefficients has the end of a block as its first code, where they can be a flat area too. In the good tiles of public
-    files the longest run was 91 (JPEG XR), 17 (Zstandard), 10 (JPEG 2000) and 8 (JPEG), and 302 in a collection of 4,008 other tiles."""
+    files the longest run was 91 (JPEG XR), 17 (Zstandard), 10 (JPEG 2000) and 8 (JPEG). In 1,000 made-up tiles with noise beside black it was 1,320
+    (JPEG XR), 426 (Zstandard), 61 (JPEG 2000) and 0 (LZW, JPEG)."""
+    limit = ZEROS.get(codec, MORE_ZEROS)
     if codec in ("lossless JPEG", "PNG") or (codec == "JPEG" and _first_ac_code(data) == 0):
         return ""
-    at = data.find(b"\0" * ZEROS)
-    return f"{ZEROS} or more zeros in a row from byte {at:,} of its compressed data on: this part was lost" if 0 <= at and data[at:].strip(b"\0") else ""
+    at = data.find(b"\0" * limit)
+    return f"{limit:,} or more zeros in a row from byte {at:,} of its compressed data on: this part was lost" if 0 <= at and data[at:].strip(b"\0") else ""
 
 
 def _first_ac_code(data: bytes) -> int | None:
