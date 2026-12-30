@@ -150,7 +150,7 @@ class MethodsText(unittest.TestCase):
     def test_the_pngs_that_are_gone_are_not_counted(self):
         """`convert --force` moves the PNGs of an image aside, and `render` did not run after it (known issue 460)."""
         rows = self.archive(("a", "ok", 6, 1), ("b", "ok", 6, 1))
-        there = [dict(out_folder=r["out_folder"], base=r["out_base"], png=f"D:\\x\\{r['out_base']}__ch00_GFP_grey.png") for r in rows]       # the archive was moved since then
+        there = [dict(out_folder=r["out_folder"], base=r["out_base"], png=f"/moved/{r['out_base']}__ch00_GFP_grey.png") for r in rows]       # the archive was moved since then
         gone = [dict(r, png=r["png"].replace("grey", "green")) for r in there]
         self.table("scale_bars.csv", there + gone[:1])
         self.table("scale_bar_missing.csv", [dict(gone[1], reason="no calibration")])

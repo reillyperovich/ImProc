@@ -187,7 +187,7 @@ def not_fitted_reason(summary: dict) -> str:
 def meta_file_missing(row: dict, which: int) -> bool:
     """Whether a file that `convert` writes for every image is gone or empty beside its conversion record. which: its place in
     lmproc.convert.series_records, 1 = <base>.original_metadata.json (`analyse` reads bits, bands and laser lines from it), 2 = <base>.proj.npz
-    (made to save time: `render` and `analyse` compute it from the OME-TIFF when it is not there)."""
+    (`analyse` computes it from the OME-TIFF when it is not there; `render` needs it, and `convert` makes it again)."""
     from lmproc.convert import recorded_output_sha256, series_records
     from lmproc.naming import lp
     from lmproc.analysis import meta_dir_of
@@ -516,8 +516,8 @@ def main(argv=None):
               "connected). What was made of them was checked; whether the files are still the same was not: " + ", ".join(no_source[:20])
               + (f", and {len(no_source) - 20} more" if len(no_source) > 20 else ""), file=sys.stderr)
     if no_proj:
-        print(f"qa_full_run: note: the .proj.npz in meta/ of {len(no_proj)} image(s) is not there, or is empty. `render` and `analyse` then compute the "
-              "projection from the OME-TIFF: " + ", ".join(no_proj[:20]) + (f", and {len(no_proj) - 20} more" if len(no_proj) > 20 else ""), file=sys.stderr)
+        print(f"qa_full_run: note: the .proj.npz in meta/ of {len(no_proj)} image(s) is not there, or is empty. `analyse` computes the projection from "
+              "the OME-TIFF; `render` cannot, so run convert, which makes it again from the source file, before render: " + ", ".join(no_proj[:20]) + (f", and {len(no_proj) - 20} more" if len(no_proj) > 20 else ""), file=sys.stderr)
     if unlisted:
         print(f"qa_full_run: WARNING: the analyses of {len(unlisted)} image(s) were made by a version before 1.5.0, which did not list the tables and "
               "side files beside the figures (such as <base>__ch00_intensity.csv). Whether one of these is gone was not checked; "

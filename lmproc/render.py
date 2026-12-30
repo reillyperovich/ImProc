@@ -227,6 +227,8 @@ def _projection(row: dict):
     from .convert import projection_changed, projection_of_an_earlier_version, recorded_conversion
     meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
     path = os.path.join(meta_dir, row["out_base"] + ".proj.npz")
+    if not os.path.exists(nm.lp(path)):
+        raise ValueError(f"{os.path.basename(path)} is not in meta/ any more: run convert, with the source file in its place")
     with open(nm.lp(path), "rb") as fh:           # read once: what is compared is what is drawn
         data = fh.read()
     rec = recorded_conversion(row)[1]
