@@ -623,6 +623,18 @@ Also in all earlier releases, without a message.
 - What the user sees: exit code 0 of both runs, and a line `NOT ACCEPTED AS DONE ... the source file is not the file that was converted` in `run.log` of the second.
 - What to do: name all source folders in one configuration; the images then get different names. Or give each configuration an `output_root` of its own.
 
+#### 443. LmProc `analyse`, FLIM: standard errors that are too small, or none, when the background is near 0
+
+- What happens: the standard errors come from numerical derivatives. For a fitted background near 0 the step of the derivative is lost in the rounding of the counts. For a made-up decay of 3 million photons without background, the error of a lifetime of 3 ns came out as 0.0023 to 0.0038 ns in place of 0.0040 ns; at 1 million photons it is up to 14 % off, and with far more photons it can be no number. Also in all earlier releases. The lifetimes are right.
+- What the user sees: `_se` and `_se_sys` in `<base>__flim_fits.csv` that are too small or empty where `b_per_bin` is near 0, with the quality `ok`.
+- What to do: do not quote an error of a fit with `b_per_bin` below about 0.01 and more than a million photons.
+
+#### 444. LmProc `analyse`, FLIM: with `fit_window_ns`, the phasor of the summed decay is wrong
+
+- What happens: the phasor is taken from the window alone, but it belongs to a whole laser period. For a window of 1.2 to 8 ns, a decay of 2.0 ns gets 1.67 ns by its modulation, and one of 3.0 ns gets 2.01 ns. Only with a value for `flim.fit.fit_window_ns`; the default is `null`. Also in all earlier releases.
+- What the user sees: `tau_modulation_ns` that is too short, and another place in the phasor plot. No message.
+- What to do: do not use the phasor of images that were analysed with a window. Analyse them without one for it.
+
 #### 473. LmProc `catalog`: an image can be filed under the name of another session folder
 
 - What happens: when a session folder has a date in its name and an image in it was recorded on another day, the image gets the name of the one folder that is named for that day. This is meant for images that lie in the wrong folder. It also happens to the later days of a time course, to images recorded after midnight, and to folders whose dates have the month first:
