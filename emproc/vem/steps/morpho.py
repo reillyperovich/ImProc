@@ -268,8 +268,9 @@ def run(cfg) -> int:
         rb, re_ = caifz.read_caifz_roi_runs(session, records, r)
         rx, ry, rz = r["geom"]["n"]
         sp = tuple(float(v) / 1000.0 for v in r["geom"]["spacing_nm"][::-1])
-        got = measure(caifz.runs_to_volume(rb, re_, 1, (rz, ry, rx)).astype(bool), sp, max_objects if kind == "class ROI" else 0,
-                      dict(source=kind, class_name=roi_title, label=1, **size_cells(r)))
+        mask, corner = caifz.runs_in_box(rb, re_, (rx, ry, rz))
+        got = measure(mask, sp, max_objects if kind == "class ROI" else 0,
+                      dict(source=kind, class_name=roi_title, label=1, **size_cells(r)), first_slice=corner[0])
         rows += got
         print(f"  {kind} {roi_title!r}: {got[0]['voxels']} voxels, {got[0]['volume_um3']:.4f} um3, "
               f"{got[0]['surface_area_um2']:.3f} um2, {got[0]['n_objects']} objects")

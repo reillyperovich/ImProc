@@ -28,6 +28,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc `session-read`: an image with an intensity scale (slope and offset) of its own is named; the exported values are the stored ones, as before (known issue 376; UPGRADING, entry 255).
 - vEmProc `truez`: slices whose bright pixels are clipped are named (known issue 377; UPGRADING, entry 256).
 - SEmProc `analyse`: pixels that are clipped at another value than 0 or 255 are found, counted and left out of the noise value (known issue 378; UPGRADING, entry 257).
+- vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).
 - SEmProc `catalog`, `report`: micrographs taken with the tilt correction of the microscope are named, because one pixel size does not hold for X and Y then (known issue 372; UPGRADING, entry 252).
 

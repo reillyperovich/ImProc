@@ -259,8 +259,25 @@ class Mesh(Base):
             if not vol.any():
                 continue
             begin, end, _label = synth.volume_to_runs(vol)                   # runs over the ends of rows and slices
-            self.assertEqual([c.tolist() for c in mesh.voxel_box(begin, end, vol.shape[::-1])],
+            self.assertEqual([c.tolist() for c in caifz.voxel_box(begin, end, vol.shape[::-1])],
                              [[f(i) for i in np.nonzero(vol)][::-1] for f in (min, max)])
+
+    def test_the_box_of_an_object_holds_the_voxels_of_the_whole_grid(self):
+        """traced and morpho paint an object into its own box since 1.5, not into the whole grid."""
+        from emproc.vem.steps import traced
+        rng = np.random.default_rng(5)
+        for k in range(60):
+            grid = np.zeros(tuple(int(v) for v in rng.integers(1, 9, 3)), dtype=bool)
+            part = tuple(slice(*sorted((int(rng.integers(0, n + 1)), int(rng.integers(0, n + 1))))) for n in grid.shape)
+            grid[part] = rng.random(grid[part].shape) > (0.2, 0.7, -1)[k % 3]          # -1: a full box, whose runs go over rows and slices
+            begin, end, _label = synth.volume_to_runs(grid)
+            box, corner = caifz.runs_in_box(begin, end, grid.shape[::-1])
+            again = np.zeros_like(grid)
+            again[tuple(slice(c, c + n) for c, n in zip(corner, box.shape))] = box
+            self.assertTrue(np.array_equal(again, grid), grid.shape)
+            if grid.any():
+                slices = traced.shape_measures(begin, end, grid.shape[::-1], 0.5, 0.25)
+                self.assertEqual({z: m["labelled_voxels"] for z, m in slices.items()}, {z: int(s.sum()) for z, s in enumerate(grid) if s.any()})
 
     def with_geometry(self, triangles, session, **geometry):
         """The step on a session whose label image has another place or direction of its grid."""

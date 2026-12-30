@@ -42,6 +42,7 @@ The numbers of the entries never change.
 | 255 | vEmProc `session-read` | [an intensity scale of an image is named](#255-vemproc-an-intensity-scale-of-an-image-is-named) | | | a `WARNING` and a row in `reader_validation_*.csv` |
 | 256 | vEmProc `truez` | [clipped slices are named](#256-vemproc-truez-slices-with-clipped-pixels-are-named) | | | column `fraction_at_254_255`; a `WARNING` |
 | 257 | SEmProc `analyse` | [clipping at other values than 0 and 255](#257-semproc-analyse-clipping-at-other-values-than-0-and-255) | | | six columns more in `image_quality.csv`; another `noise_sigma` for pictures clipped at another value |
+| 258 | vEmProc `traced` | [calls that nothing could test are named](#258-vemproc-traced-calls-that-nothing-could-test-are-named) | | | a `WARNING` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -224,6 +225,14 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 **What you see.** `noise_sigma` is another one for some pictures that are clipped at another value than 0 or 255: 18 of 445 public pictures, by up to 16 %, and in one by a factor of 3.2. All other values are the same as before.
 
 **What to do.** Use `white_fraction` in place of `saturated_fraction` to see how much of a picture is clipped. Run `analyse` again before you compare the noise of new pictures with that of earlier ones.
+
+### 258. vEmProc `traced`: calls that nothing could test are named
+
+**What changed.** Where no object of the session has direct evidence, the calls of the slice-shape detector cannot be tested. The step says so in a `WARNING` (known issue 379). It also paints each object into a box of its own, which takes much less time and memory.
+
+**What you see.** The tables and exit codes are the same as before.
+
+**What to do.** Use such calls only for objects that you know to be traced on slices along z.
 
 # From 1.4.2 to the version after it
 

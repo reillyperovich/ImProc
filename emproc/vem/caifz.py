@@ -909,6 +909,31 @@ def compare_label_volumes(stored: np.ndarray, voxels: np.ndarray, spacing_nm) ->
     return "scaled" if scaled else "changed", equal, int(a.size), factor
 
 
+def voxel_box(begin, end, grid) -> tuple[np.ndarray, np.ndarray]:
+    """The smallest and the largest x, y and z that inclusive runs of linear indices reach (a run can go on in the next row or
+    slice)."""
+    nx, ny, _nz = (int(v) for v in grid)
+    row0, row1 = begin // nx, end // nx
+    x0, x1 = np.where(row1 > row0, 0, begin % nx), np.where(row1 > row0, nx - 1, end % nx)
+    y0, y1 = np.where(row1 // ny > row0 // ny, 0, row0 % ny), np.where(row1 // ny > row0 // ny, ny - 1, row1 % ny)
+    return (np.array([x0.min(), y0.min(), (row0 // ny).min()], float), np.array([x1.max(), y1.max(), (row1 // ny).max()], float))
+
+
+def runs_in_box(begin: np.ndarray, end: np.ndarray, grid) -> tuple[np.ndarray, tuple[int, int, int]]:
+    """(volume, (z, y, x) of its first voxel): the voxels of inclusive runs as a (z, y, x) array of True and False that is only as large
+    as the box around them. A small object in a grid of 1e9 voxels then needs neither the memory nor the time of the grid (since 1.5)."""
+    if not len(begin):
+        return np.zeros((0, 0, 0), dtype=bool), (0, 0, 0)
+    first, last = (corner.astype(np.int64) for corner in voxel_box(begin, end, grid))
+    nx, ny, _nz = (int(v) for v in grid)
+    bx, by, bz = (int(v) for v in last - first + 1)
+
+    def inside(i):
+        # A run that goes on in the next row (slice) makes the box as wide (high) as the grid, so its ends stay one run in the box.
+        return ((i // (nx * ny) - first[2]) * by + i // nx % ny - first[1]) * bx + i % nx - first[0]
+    return runs_to_volume(inside(begin), inside(end), 1, (bz, by, bx)).astype(bool), (int(first[2]), int(first[1]), int(first[0]))
+
+
 def runs_to_volume(begin: np.ndarray, end: np.ndarray, label, shape_zyx: tuple[int, int, int]) -> np.ndarray:
     """Paint disjoint inclusive runs of linear voxel indices into a dense (z, y, x) label array.
 
