@@ -99,6 +99,7 @@ def write_series(root, base, bright, channels=CHANNELS, pixel_type="uint16", tma
     meta = {"channels": channels, "bin": 1, "size_t": 2 if tmax else 1, "size_z": 3,
             "physical_size_x_um": 0.25, "physical_size_y_um": 0.25, "physical_size_x_source": "bioformats"}
     np.savez(os.path.join(sess, "meta", base + ".proj.npz"), **d, meta=np.bytes_(json.dumps(meta)))
+    open(os.path.join(sess, "tif", base + ".ome.tif"), "wb").close()      # `render` asks whether it is there, and reads the projection only
     with open(os.path.join(sess, "meta", base + ".conversion.json"), "w", encoding="utf8") as fh:
         json.dump({"status": "ok", "series_info": {"pixel_type": pixel_type}}, fh)
     return dict(series=0, out_base=base, out_folder=FOLDER, path=f"{base}.lif", name=base, action="convert",

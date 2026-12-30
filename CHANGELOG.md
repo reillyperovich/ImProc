@@ -13,6 +13,7 @@ Not released, and not a part of 1.4.1. What a user of 1.4.1 sees and has to do i
 
 ### Fixed
 - **LmProc `convert`: a source file that changes while it is converted gives no image** (known issue 270; UPGRADING, entry 170; class `Unchanged` in `lmproc/source_change.py`). Tests: `tests/lmproc/test_source_changes_while_read.py`.
+- **LmProc: no pictures of an image that is not verified any more** (known issue 271; UPGRADING, entry 171): `render` refuses an image whose OME-TIFF is gone or has another size, and `convert` moves the pictures of an image whose new conversion failed. Tests: `tests/lmproc/test_pictures_of_failed_images.py`.
 
 ## 1.4.1 - 2026-12-27
 

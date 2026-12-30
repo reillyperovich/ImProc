@@ -676,6 +676,13 @@ These faults are in 1.4.1. They are corrected here and in no release yet.
   that is being read and those after it fail. [docs/UPGRADING.md](docs/UPGRADING.md), entry 170.
 - With 1.4.1: do not start `convert` while files are being copied into the source folders.
 
+#### 271. LmProc: pictures of an image that is not verified any more were drawn again, or stayed under their names
+
+- `render` drew an image whose OME-TIFF was gone, or had another size than the verified file, from its stored projection, while `conversion_log.csv` of the same run said `OUTPUT_MISSING` or `OUTPUT_CHANGED`. The pictures showed the image as it had been verified.
+- When the source file of a converted image was replaced and the new conversion failed, `convert` alone left the pictures and figures of the earlier image under their names. Only a later `render` and `analyse` moved them. The exit code was 1 in both cases.
+- Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 171.
+- With 1.4.1: after a run that ended with exit code 1, use only pictures of images with the status `ok` in `conversion_log.csv`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

@@ -192,9 +192,11 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         emit("log", dt.datetime.now(), text)
 
     earlier_pictures = [0, 0]                     # images, files moved aside
+    asked = set()                                 # ids of the rows whose pictures were moved, or named because they could not be
 
     def move_pictures(r):
         """The pictures and tables of an earlier conversion of this series go to _superseded/; those that stay are named."""
+        asked.add(id(r))
         try:
             moved, held = set_aside_pictures(r, cfg)
         except Exception as e:                    # never the end of a conversion that is good
@@ -208,6 +210,11 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         return True
 
     def pictures_moved():
+        """At the end of the file. Beside a record that is not "ok" no picture stays under the name of the image: the OME-TIFF that it shows is in
+        _superseded/, too, and `render` and `analyse`, which moved it up to 1.4.1, may never be run after a failure (KNOWN_ISSUES 271)."""
+        for r in records:
+            if id(r) not in asked and cv.recorded_conversion(r)[0] not in (None, "ok"):
+                move_pictures(r)
         if earlier_pictures[0]:
             log(f"{path}: {earlier_pictures[1]} picture(s) and table(s) of the earlier conversion of {earlier_pictures[0]} image(s) are "
                 "moved to _superseded/, because these images were not accepted, or converted again. The steps render and analyse make "

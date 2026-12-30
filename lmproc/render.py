@@ -529,10 +529,10 @@ NOT_VERIFIED_VARIANT = "all (conversion not verified)"   # `variant` of the png_
 def conversion_status(row: dict):
     """Status recorded by STEP 2 in meta/<base>.conversion.json ("ok", "FAILED_VERIFICATION", ...);
     None when the series has no conversion record, "UNREADABLE" when the record cannot be parsed,
-    "RECORD_OF_ANOTHER_SOURCE" when it is the record of another source file or series
-    (lmproc.convert.recorded_conversion)."""
-    from .convert import recorded_conversion
-    return recorded_conversion(row)[0]
+    "RECORD_OF_ANOTHER_SOURCE" when it is the record of another source file or series, OUTPUT_MISSING or OUTPUT_CHANGED for a record "ok"
+    whose OME-TIFF is gone or has another size: the words of conversion_log.csv (lmproc.report.conversion_status)."""
+    from .report import conversion_status as as_reported
+    return as_reported(row)[0]
 
 
 def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None,
@@ -552,6 +552,11 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
     # A conversion that failed verification is never rendered: its PNG would look like a good one. STEP 2
     # writes the projection sidecar for it too, so the check is on the conversion record, not on that file.
     cst = conversion_status(row)
+    from .report import STATUS_OUTPUT_CHANGED, STATUS_OUTPUT_MISSING
+    if cst in (STATUS_OUTPUT_MISSING, STATUS_OUTPUT_CHANGED):           # since 1.5.0: a failure, as in `analyse` and `report` (KNOWN_ISSUES 271)
+        raise RuntimeError(f"{cst}: the OME-TIFF {row['out_tif']} "
+                           + ("is not there" if cst == STATUS_OUTPUT_MISSING else "has another size than the file that was verified")
+                           + ". Run --steps convert, then this step again")
     if cst is not None and cst != "ok":
         return [], [dict(base=base, variant=NOT_VERIFIED_VARIANT,
                          reason=f"conversion not verified (status {cst}): no PNG rendered")]

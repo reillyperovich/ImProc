@@ -21,6 +21,7 @@ No setting was removed or renamed.
 | # | Arm | Change | Exit code | Output names | Result |
 |---|---|---|---|---|---|
 | 170 | LmProc `convert` | [A source file that changes while it is converted](#170-a-source-file-that-changes-while-it-is-converted) | 0 → 1 for such a file |  | such an image has no output, or keeps its earlier one |
+| 171 | LmProc `convert`, `render` | [No pictures beside a conversion that is not verified](#171-no-pictures-beside-a-conversion-that-is-not-verified) | 0 → 1 with `render` alone when an OME-TIFF is gone or has another size |  | such pictures are in `_superseded/` |
 
 
 ### 170. A source file that changes while it is converted
@@ -31,6 +32,15 @@ images after it are not converted. Up to 1.4.1 such an image could hold pixels o
 **What you see.** `FAIL`, with `the source file ... changed while it was converted`, the status `FAILED_NOT_CONVERTED` and exit code 1. Images of the file that were finished before the change stay. So does an earlier output that was good, when it was made again with `--force`.
 
 **What to do.** Wait until nothing writes to the file, then run `catalog` and `convert` again.
+
+### 171. No pictures beside a conversion that is not verified
+
+**What changed.** `render` makes no picture of an image whose OME-TIFF is gone or has another number of bytes than the verified file; up to 1.4.1 it drew the image from the stored projection (known issue 271). When a conversion fails and the image has no verified output any more, `convert` itself moves the pictures, figures, tables
+and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this waited for the next `render` and `analyse`. An image whose earlier output stays in use, for example because its source file is cut now, keeps its pictures.
+
+**What you see.** `render ERROR ... OUTPUT_MISSING: the OME-TIFF ... is not there. Run --steps convert, then this step again`, and exit code 1. After a failed conversion, a line of `run.log` with the number of files moved. Nothing is deleted.
+
+**What to do.** Run `convert`, then the other steps. If you removed OME-TIFFs on purpose to save space, do not run `render` over that archive: it moves the pictures of these images to `png/_superseded/`.
 
 # From 1.4.0 to 1.4.1
 
