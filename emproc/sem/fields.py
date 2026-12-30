@@ -218,10 +218,14 @@ HITACHI_NOT_RECORDED = ["field_height_um", "landing_energy_kv", "mixing", "line_
 
 _MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep",
                                        "oct", "nov", "dec"], start=1)}
+# SmartSEM writes the month in the language of its user interface. "Mai", "M\u00e4r", "Avr", "Juin" and "Mars" are in public files, the
+# others of the two languages follow from them. "Jui" alone is not known: it can be June or July (known issue 425).
+_MONTHS_LONG = {"m\u00e4r": 3, "mrz": 3, "mai": 5, "okt": 10, "dez": 12,                                            # German
+                "f\u00e9v": 2, "fev": 2, "avr": 4, "juin": 6, "juil": 7, "ao\u00fb": 8, "aou": 8, "d\u00e9c": 12}      # French
 LEAST_PROBE_CURRENT_A = 1e-12                           # Zeiss: less than this was not measured (0.1 pA): see the module header
 NO_PROBE_CURRENT_A = 2e-7                                # "200.0 nA" of SmartSEM: see the module header
-_TRUE = {"on", "yes", "true", "ein", "ja"}               # SmartSEM writes them in the language of its user interface
-_FALSE = {"off", "no", "false", "aus", "nein"}
+_TRUE = {"on", "yes", "true", "ein", "ja", "oui"}               # SmartSEM writes them in the language of its user interface
+_FALSE = {"off", "no", "false", "aus", "nein", "non"}
 
 
 def _seconds(text: str | None) -> float | None:
@@ -314,10 +318,12 @@ def _apply_map(fmap: dict, values_by_key: dict[str, str], vendor: str, out: dict
 
 
 def _zeiss_date(raw: str) -> str | None:
-    m = re.fullmatch(r"(\d{1,2})\s+([A-Za-z]{3})\w*\s+(\d{4})", raw.strip())
-    if not m or m.group(2).lower() not in _MONTHS:
+    m = re.fullmatch(r"(\d{1,2})\s+([^\W\d_]{3,})\.?\s+(\d{4})", raw.strip())
+    if not m:
         return None
-    return f"{int(m.group(3)):04d}-{_MONTHS[m.group(2).lower()]:02d}-{int(m.group(1)):02d}"
+    name = m.group(2).lower()
+    month = _MONTHS.get(name[:3]) or _MONTHS_LONG.get(name[:3]) or _MONTHS_LONG.get(name[:4])
+    return f"{int(m.group(3)):04d}-{month:02d}-{int(m.group(1)):02d}" if month else None
 
 
 def _hitachi_date(raw: str) -> str | None:

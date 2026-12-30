@@ -35,6 +35,7 @@ The numbers of the entries never change.
 | 202 | vEmProc `session-read` | [TIFFs of an earlier export are moved aside](#202-vemproc-session-read-tiffs-of-an-earlier-export-are-moved-aside) | 0 → 1 when one of them cannot be moved | what a run does not export again goes to `_superseded/` | |
 | 203 | vEmProc `session-read`, `morpho` | [Stored volumes of the labels are compared](#203-vemproc-stored-volumes-of-the-labels-are-compared) | 0 → 1 when they all differ by one factor | | new rows |
 | 204 | SEmProc `catalog`, `report` | [The model of the microscope is taken from its second entry](#204-semproc-the-model-of-the-microscope-is-taken-from-its-second-entry) | | `instrument` of some Zeiss pictures | run `catalog` and `report` again if the methods text says "instrument model not recorded" |
+| 205 | SEmProc `catalog`, `report` | [Dates of German and French microscopes are read](#205-semproc-dates-of-german-and-french-microscopes-are-read) | | `date` of some Zeiss pictures | run `catalog` and `report` again if the methods text says "date not read" |
 | 250 | vEmProc, steps that read a Dragonfly session | [Objects of one grid with different voxel sizes are named](#250-vemproc-objects-of-one-grid-with-different-voxel-sizes-are-named) | | | a `WARNING`, and a row in the table of checks |
 | 251 | vEmProc `mrc`, `truez` | [8-bit volumes with a minimum below 0 are read as signed](#251-vemproc-8-bit-volumes-with-a-minimum-below-0-are-read-as-signed) | | | `voxel_mode`; the noise of such a volume in `truez` |
 | 252 | SEmProc `catalog`, `report` | [micrographs taken with tilt correction are named](#252-semproc-micrographs-taken-with-tilt-correction-are-named) | | | two more columns in `micrographs.csv`; a `WARNING`; the methods text |
@@ -201,6 +202,14 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 **What you see.** 12 of 575 public Zeiss pictures have a model now (`Supra 40`, `GeminiSEM 300`) and had none; in the others nothing changed. The column `serial` stays blank.
 
 **What to do.** If your methods text has the words "instrument model not recorded", run `--steps catalog,report` again.
+
+### 205. SEmProc: dates of German and French microscopes are read
+
+**What changed.** SmartSEM writes the month in the language of its user interface. Dates such as `24 Mai 2023`, `5 Mär 2024`, `7 Avr 2022` and `9 Juin 2022` were not read: the column `date` was blank, with the reason `format_unknown:ap_date`, and the period in the methods text left these pictures out (known issue 425). German and French month names are read now, and `oui` and `non` like `yes` and `no`.
+
+**What you see.** 18 of 575 public Zeiss pictures have a date now and had none; no other date changed. The month `Jui` alone, which can be June or July, is still not read.
+
+**What to do.** If your methods text has the words "date not read", run `--steps catalog,report` again.
 
 ### 250. vEmProc: objects of one grid with different voxel sizes are named
 
