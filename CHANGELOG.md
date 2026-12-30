@@ -62,6 +62,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).
 - SEmProc `catalog`, `report`: micrographs taken with the tilt correction of the microscope are named, because one pixel size does not hold for X and Y then (known issue 372; UPGRADING, entry 252).
 - LmProc: a `.lif` image whose name holds a letter beyond Latin-1 (a typographic apostrophe, a Greek letter) has the channel names, colours, spectral windows and lifetimes that the file states; its channels were grey and without names (known issue 439, UPGRADING entry 310). Tests in `tests/lmproc/test_lif_channels.py`.
+- LmProc `analyse`: texts in the figures no longer cover each other, and two channels of one colour can be told apart in the profiles (known issue 441, UPGRADING entry 312). Test in `tests/lmproc/test_analysis.py`.
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).
@@ -76,7 +77,7 @@ The tree has the version number 1.5.0.dev0, so that a record made with it is not
 
 Not released, and not a part of 1.4.2. What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), entries 58
 to 64, and from 170.
-- LmProc: a TIFF file with the ending `.nd2`, as ImageJ saves one, is decoded a second time with tifffile (known issue 440, UPGRADING entry 311). Tests in `tests/lmproc/test_tiff_named_nd2.py`.
+- LmProc: a TIFF file with the ending `.nd2`, as ImageJ saves one, is decoded a second time with tifffile, and its pixel size is read a second time (known issue 440, UPGRADING entry 311). Tests in `tests/lmproc/test_tiff_named_nd2.py`.
 
 ### Added
 - **Second decoders in `convert` for Zeiss `.czi` (czifile) and `.lsm` (tifffile) and Olympus `.oib`, `.oif` (oiffile) and `.oir`

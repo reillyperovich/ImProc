@@ -184,7 +184,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    Bio-Formats (8.0.0 and 9.0.0) assigns them, so the image Y of an XZ scan is its Z, checked on the three XZ scans of a public file),
    and since 1.4.1 Z from the dimension of the planes by the same rule; for a `.vsi` (since 1.4.1), X, Y and the step in Z of the image that belongs to the stack folder, with their units, from the list
    of images in the `.vsi` itself (`lmproc.vsi_pixel_size`; up to 1.4.0 the `Calibration` entry, which Bio-Formats reads itself); for an `.nd2` (since 1.4.1), the calibration, whether the image is calibrated
-   at all, and the step of the Z loop, read with nd2 (`lmproc.nd2_pixel_size`); for a `.czi` (since 1.4.1), X, Y and Z from `Scaling/Items/Distance` in the metadata of the file, read without Bio-Formats (`lmproc.czi_pixel_size`), but
+   at all, and the step of the Z loop, read with nd2 (`lmproc.nd2_pixel_size`), or the resolution and spacing in micrometres that ImageJ wrote, where the `.nd2` is a TIFF file (after 1.4.2); for a `.czi` (since 1.4.1), X, Y and Z from `Scaling/Items/Distance` in the metadata of the file, read without Bio-Formats (`lmproc.czi_pixel_size`), but
    none for the photos of the label and of the slide; and, since 1.4.1, for an `.lsm`, X, Y and Z from `VoxelSizeX`, `VoxelSizeY` and `VoxelSizeZ` of the TIFF tag 34412
    (`lmproc.lsm_pixel_size`); for an `.oif` or `.oib`, (`EndPosition` − `StartPosition`) / (`MaxSize` − 1) of the axis that is the X, Y or Z of the image, from the text of the file as Bio-Formats
    passes it on (`lmproc.oif_pixel_size`); for an `.oir`, `imageInfo/phase/group/channel/length` for X and Y and the step of the axis `ZSTACK`, from the last settings in the file, where

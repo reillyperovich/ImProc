@@ -361,6 +361,27 @@ def _label(r):
     return s + (f" | {d}" if d else "")
 
 
+def line_labels(ax, lines: dict) -> float:
+    """Write the names of the excitation lines ({nm: [text, ...]}) upright above the axes, and return the height that they take, in points. The sequences that
+    use the same line share one text, and texts of lines that are close together are moved apart, so that each can be read (known issue 441)."""
+    if not lines:
+        return 0.0
+    fig, texts = ax.figure, []
+    for wl in sorted(lines):
+        same = f"{wl:g} nm"                            # "488 nm (1 %) seq 0, (2 %) seq 1"
+        one = [lines[wl][0], *(t.removeprefix(same).strip() for t in lines[wl][1:])]
+        texts.append(ax.annotate(", ".join(t for t in one if t), (wl, 1.0), xycoords=("data", "axes fraction"), xytext=(0, 3), textcoords="offset points",
+                                 rotation=90, va="bottom", ha="center", fontsize=6, annotation_clip=False))
+    boxes, pt = [t.get_window_extent(fig.canvas.get_renderer()) for t in texts], 72.0 / fig.dpi
+    at, gap = [ax.transData.transform((wl, 0))[0] * pt for wl in sorted(lines)], max(b.width for b in boxes) * pt + 1
+    place = list(at)
+    for i in range(1, len(place)):
+        place[i] = max(place[i], place[i - 1] + gap)
+    for t, x, p in zip(texts, at, place):
+        t.set_position((p - x, 3))
+    return max(b.height for b in boxes) * pt + 3
+
+
 def windows_figure(base, win, out_dir, acfg, versions, common_side):
     import matplotlib
     matplotlib.use("Agg")
@@ -388,13 +409,14 @@ def windows_figure(base, win, out_dir, acfg, versions, common_side):
                 ax.add_patch(Rectangle((c0, y - 0.36), c1 - c0, 0.72, facecolor=col, alpha=0.35, edgecolor=col,
                                        lw=0.9, ls=ls))
                 ax.text(min(c1 + 3, hi_ax - 1), y, f"{b0:.0f}\u2013{b1:.0f} nm" + (" \u2192" if b1 > hi_ax else ""),
-                        va="center", ha="left" if c1 + 60 < hi_ax else "right", fontsize=6)
+                        va="center", ha="left" if c1 + 60 < hi_ax else "right", fontsize=6,
+                        bbox=dict(facecolor="white", edgecolor="none", pad=0.6) if c1 + 60 < hi_ax else None)
             else:
                 txt = ("transmitted light: no emission band" if r["band_confidence"] == "not_applicable"
                        else "band not in vendor metadata (listed)")
                 ax.text((lo_ax + hi_ax) / 2, y, txt, va="center", ha="center", fontsize=6, style="italic",
-                        color=an.NEUTRAL)
-        seen = set()
+                        color=an.NEUTRAL, bbox=dict(facecolor="white", edgecolor="none", pad=0.6))
+        seen, drawn = set(), {}
         for l in win["lasers"]:
             wl = l.get("wavelength_nm")
             if wl is None:
@@ -408,21 +430,23 @@ def windows_figure(base, win, out_dir, acfg, versions, common_side):
             if win["meta"].get("n_sequences", 1) > 1:
                 lab += f" seq {l.get('sequence')}"
             if lo_ax <= wl <= hi_ax:
-                ax.axvline(wl, color="#333333", lw=1.0, ls=(0, (3, 1.5)))
-                ax.text(wl, len(rows) - 0.45, lab, rotation=90, va="bottom", ha="center", fontsize=6)
+                wl = round(float(wl), 2)                             # a file can state 488.00000000000006
+                if wl not in drawn:
+                    ax.axvline(wl, color="#333333", lw=1.0, ls=(0, (3, 1.5)))
+                drawn.setdefault(wl, []).append(lab)
             else:
                 off_axis.append(lab)
-        if off_axis:
-            ax.text(1.0, 1.02, "Excitation outside axis (e.g. multiphoton): " + ", ".join(off_axis),
-                    transform=ax.transAxes, ha="right", va="bottom", fontsize=6)
         ax.set_xlim(lo_ax, hi_ax)
         ax.set_ylim(-0.6, len(rows) - 0.4)
         ax.set_yticks(range(len(rows)))
         ax.set_yticklabels([_label(r) for r in rows][::-1])
         ax.set_xlabel("Wavelength (nm)")
         n_on = sum(1 for l in win["lasers"] if l.get("wavelength_nm") is not None)
-        ax.set_title("Detection windows (boxes) and excitation lines (dashed) recorded at acquisition", loc="left",
-                     pad=14 if off_axis else 4)
+        above = line_labels(ax, drawn)                               # the title and the note stand above the names of the lines, not on them
+        if off_axis:
+            ax.annotate("Excitation outside axis (e.g. multiphoton): " + ", ".join(off_axis), (1.0, 1.0), xycoords="axes fraction", xytext=(0, above + 2),
+                        textcoords="offset points", ha="right", va="bottom", fontsize=6)
+        ax.set_title("Detection windows (boxes) and excitation lines (dashed) recorded at acquisition", loc="left", pad=above + (14 if off_axis else 4))
         notes = []
         if not n_on:
             notes.append("excitation wavelengths not recorded in the metadata (listed in spectral_missing.csv)")
@@ -522,9 +546,10 @@ def emission_profile(base, st, win, per_ch, stats_rows, out_dir, acfg, versions,
                 col = an.chan_colour(next(r for r in use if r["channel"] == o["channel"]), i)
                 ax.errorbar(o["band_centre_nm"], o[ycol], xerr=o["band_width_nm"] / 2, yerr=o[ecol], fmt="o",
                             color=col, ms=4, lw=0.9, capsize=2,
-                            mfc="white" if o["band_confidence"] != "exact" else col)
-                ax.annotate(f"ch{o['channel']:02d}" + (f" {o['dye'].replace('Leica/', '')}" if o["dye"] else ""),
-                            (o["band_centre_nm"], o[ycol]), textcoords="offset points", xytext=(4, 4), fontsize=6)
+                            mfc="white" if o["band_confidence"] != "exact" else col,
+                            label=f"ch{o['channel']:02d}" + (f" {o['dye'].replace('Leica/', '')}" if o["dye"] else ""))
+                # the number only: a whole name ran over the next point (known issue 441); the names are in the legend
+                ax.annotate(f"ch{o['channel']:02d}", (o["band_centre_nm"], o[ycol]), textcoords="offset points", xytext=(4, 4), fontsize=6)
             ax.axhline(0, color=an.NEUTRAL, lw=0.5)
             ax.set_xlabel("Detection-band centre (nm); bar = band width")
             ax.set_xlim(*sp["axis_nm"])
@@ -533,6 +558,7 @@ def emission_profile(base, st, win, per_ch, stats_rows, out_dir, acfg, versions,
         axs[1].set_ylabel("Normalised to largest channel mean")
         axs[0].set_title(f"Channel emission profile, n = {n} mask pixels", loc="left")
         axs[1].set_title("Normalised", loc="left")
+        axs[1].legend(loc="upper left", bbox_to_anchor=(1.02, 1.0), fontsize=6)
         if not any(json.loads(o["excitation"] or "[]") for o in out):
             diff_note = " Excitation not recorded in the metadata."
         else:
