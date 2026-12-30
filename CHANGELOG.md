@@ -22,6 +22,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc `report`: `summary.md` names a step that did not finish in an earlier run (known issue 325). The Dragonfly export macro gives a TIFF its name when it is whole (known issue 326; UPGRADING, entry 200).
 - vEmProc `session-read`: exported TIFFs of an earlier run are moved to `_superseded/` (known issue 329; UPGRADING, entry 202).
 - vEmProc: objects of one grid that have different voxel sizes are named in a `WARNING` (known issue 370; UPGRADING, entry 250).
+- vEmProc `mrc`, `truez`: 8-bit volumes whose header gives a minimum below 0 are read as signed (known issue 371; UPGRADING, entry 251).
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).

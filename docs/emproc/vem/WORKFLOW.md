@@ -81,7 +81,7 @@ are printed (measured values).
   is not in the environment files: where it is not installed the cross-check is recorded as `not run` and does not
   change the exit code. The voxels of 8-bit volumes are compared as bytes, because `mrcfile` reads mode 0 as signed and
   vEmProc as unsigned: the row says that the sign is not checked. Only when the header has the stamp of the program IMOD and
-  its flag for signed bytes are they read as signed (since 1.4.1). A run without `mrc.crosscheck: true` moves the
+  its flag for signed bytes (since 1.4.1), or, without this stamp, gives a minimum from -128 to -1 (since 1.5), are they read as signed. A run without `mrc.crosscheck: true` moves the
   `mrc_crosscheck.csv` of an earlier run to `mrc/_superseded/` (both since 1.4.1). It reads the same header, so it shows that the header was read right, not that the voxel size in
   it is right.
   An MRC header holds its voxel size once: `mrc` lists what the file says and nothing in the file can confirm it. Since

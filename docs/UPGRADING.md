@@ -35,6 +35,7 @@ The numbers of the entries never change.
 | 202 | vEmProc `session-read` | [TIFFs of an earlier export are moved aside](#202-vemproc-session-read-tiffs-of-an-earlier-export-are-moved-aside) | 0 → 1 when one of them cannot be moved | what a run does not export again goes to `_superseded/` | |
 | 203 | vEmProc `session-read`, `morpho` | [Stored volumes of the labels are compared](#203-vemproc-stored-volumes-of-the-labels-are-compared) | 0 → 1 when they all differ by one factor | | new rows |
 | 250 | vEmProc, steps that read a Dragonfly session | [Objects of one grid with different voxel sizes are named](#250-vemproc-objects-of-one-grid-with-different-voxel-sizes-are-named) | | | a `WARNING`, and a row in the table of checks |
+| 251 | vEmProc `mrc`, `truez` | [8-bit volumes with a minimum below 0 are read as signed](#251-vemproc-8-bit-volumes-with-a-minimum-below-0-are-read-as-signed) | | | `voxel_mode`; the noise of such a volume in `truez` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -161,6 +162,14 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 **What you see.** `WARNING: objects of 543 x 518 x 59 voxels have 2 different voxel sizes`, with the sizes and titles. No number and no exit code changes.
 
 **What to do.** If the objects show the same volume, find out which size is right. All lengths, areas and volumes follow the size of the object that was measured; correct the wrong one in Dragonfly, save the session and run the steps again. Two different images that happen to have the same number of voxels need nothing.
+
+### 251. vEmProc: 8-bit volumes with a minimum below 0 are read as signed
+
+**What changed.** An MRC volume of mode 0 without the stamp of IMOD is read as signed when its header gives a minimum from -128 to -1 and a mean and a maximum that fit to it (known issue 371). The library `mrcfile` writes such files.
+
+**What you see.** `voxel_mode` in `mrc_headers.csv` reads `8-bit, signed (the header gives a minimum below 0)`. The noise and grey values that `truez` measures in such a volume change.
+
+**What to do.** Run `truez` again if its volume is one of these. Volumes from FIB-SEM programs, which hold unsigned bytes, are read as before.
 
 # From 1.4.2 to the version after it
 

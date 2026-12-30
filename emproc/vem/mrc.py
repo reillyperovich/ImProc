@@ -23,8 +23,9 @@ Format notes (MRC2014; MRC as written by the Fibics Atlas acquisition software)
       names the stamp and the reason. How the order was found is returned as byte_order_source.
     * Voxel modes read (VOXEL_MODES): 0 = 8-bit, 1 = signed 16-bit, 2 = 32-bit float,
       6 = unsigned 16-bit. Mode 0 is "signed 8-bit" in the MRC2014 standard, but the acquisition
-      software writes UNSIGNED 8-bit data under mode 0, so mode 0 is read as uint8. Only a header with the stamp
-      of the program IMOD and its flag "bytes are signed" says that they are signed: read as int8 (since 1.4.1).
+      software writes UNSIGNED 8-bit data under mode 0, so mode 0 is read as uint8. Two things in a header say that
+      the bytes are signed, and they are then read as int8: the stamp of the program IMOD with its flag "bytes are signed" (since
+      1.4.1), and, without that stamp, a minimum from -128 to -1 with a mean and a maximum that fit to it (since 1.5).
       Modes 3, 4, 12 and 101 of the standard are recognised (their size is known, so the
       completeness test still works) but their voxels are not read; any other mode is unknown.
       Both are refused by open_mrc() with a message naming the mode (mode_supported = False).
@@ -32,7 +33,7 @@ Format notes (MRC2014; MRC as written by the Fibics Atlas acquisition software)
     * The voxel size is stored as cell size in Angstrom divided by the grid sampling. The header holds it once, so it is
       not confirmed; voxel_size_note names what can be seen to be wrong with it. An extended header of the type FEI1 or FEI2
       holds the pixel size of the first image once more: it is compared, never used in place of the other (since 1.5).
-    * dmin / dmax / dmean in such files can be placeholders, so they are not returned;
+    * dmin / dmax / dmean in such files can be placeholders, so they are not returned (a negative dmin is used, see mode 0);
       compute statistics from the voxels instead.
 
 Not a command-line script; import it:  from emproc.vem.mrc import read_mrc_header
@@ -65,6 +66,8 @@ IMOD_STAMP = 1146047817             # bytes 152-155 of a header that IMOD wrote
 SECOND_SIZE_TOLERANCE = 0.01        # relative; two readings of one pixel size differ by rounding only
 TILT_SERIES = (".st", ".ali", ".preali")
 SIGNED_BYTES = "8-bit, signed (IMOD flag)"
+SIGNED_BY_MINIMUM = "8-bit, signed (the header gives a minimum below 0)"
+SIGNED = (SIGNED_BYTES, SIGNED_BY_MINIMUM)
 
 _ORDER_NAME = {"<": "little", ">": "big"}
 
@@ -98,7 +101,12 @@ def _fields(h: bytes, order: str) -> dict:
     angles = struct.unpack(order + "3f", h[52:64])              # cell angles in degrees
     ispg, nsymbt = struct.unpack(order + "2i", h[88:96])        # space group (0: image stack), extended-header bytes
     stamp, flags = struct.unpack(order + "2i", h[152:160])      # IMOD: its stamp, and flag 1 when bytes are signed
-    signed = mode == 0 and stamp == IMOD_STAMP and bool(flags & 1)
+    low, high, mean = struct.unpack(order + "3f", h[76:88])     # of the voxels, or placeholders
+    signed = ""
+    if mode == 0 and stamp == IMOD_STAMP:
+        signed = SIGNED_BYTES if flags & 1 else ""
+    elif mode == 0 and -128 <= low < 0 and low <= mean <= high <= 127 and low == int(low) and high == int(high):
+        signed = SIGNED_BY_MINIMUM                              # unsigned bytes have no value below 0 (known issue 371)
     mrc2014 = h[208:211] == b"MAP"                              # without the stamp the space group is not filled in reliably
     return dict(nx=nx, ny=ny, nz=nz, mode=mode, signed_bytes=signed, m=(mx, my, mz), cell=(cx, cy, cz), axes=axes, nsymbt=nsymbt,
                 angles=angles, ispg=ispg, mrc2014=mrc2014)
@@ -248,7 +256,7 @@ def read_mrc_header(path: str | os.PathLike) -> dict:
                 complete=(actual == expected) if expected is not None else None,
                 byte_order=_ORDER_NAME[order], byte_order_source=source, machine_stamp=h[212:216].hex(" "),
                 mode_supported=f["mode"] in VOXEL_MODES,
-                voxel_mode=SIGNED_BYTES if f["signed_bytes"] else mode_description(f["mode"]),
+                voxel_mode=f["signed_bytes"] or mode_description(f["mode"]),
                 voxel_size_note="; ".join(n for n in notes if n),
                 second_pixel_size_nm=round(second[0], 5) if second else None)
 
@@ -258,7 +266,7 @@ def voxel_dtype(hd: dict) -> np.dtype:
     if hd["mode"] not in VOXEL_MODES:
         raise ValueError(f"MRC voxel mode {hd['mode']} ({mode_description(hd['mode'])}) is not read; "
                          f"modes read: {MODES_READ_TEXT}")
-    if hd["voxel_mode"] == SIGNED_BYTES:              # up to 1.4.0 read as unsigned: -60 as 196
+    if hd["voxel_mode"] in SIGNED:                    # up to 1.4.0 read as unsigned: -60 as 196
         return np.dtype("i1")
     return np.dtype(("<" if hd["byte_order"] == "little" else ">") + VOXEL_MODES[hd["mode"]][0])
 
@@ -293,7 +301,7 @@ def open_mrc_uint8(path: str | os.PathLike):
     hd = read_mrc_header(path)
     if hd["mode"] != 0:
         raise ValueError(f"expected 8-bit MRC (mode 0), got mode {hd['mode']} ({mode_description(hd['mode'])})")
-    return _Unsigned(open_mrc(path)) if hd["voxel_mode"] == SIGNED_BYTES else open_mrc(path)
+    return _Unsigned(open_mrc(path)) if hd["voxel_mode"] in SIGNED else open_mrc(path)
 
 
 def zero_slices_at_end(path: str | os.PathLike) -> int:
@@ -387,7 +395,7 @@ def crosscheck_mrc(path: str | os.PathLike, reader) -> list[dict]:
         else:
             same = mine == other
         said = note if not rows else ""
-        if field == "voxel_sha256" and hd["mode"] == 0 and hd["voxel_mode"] != SIGNED_BYTES:
+        if field == "voxel_sha256" and hd["mode"] == 0 and hd["voxel_mode"] not in SIGNED:
             said = SIGN_NOTE
         rows.append(dict(path=path, field=field, improc=mine, second_reader=other,
                          result="agree" if same else "DIFFER", note=said))
