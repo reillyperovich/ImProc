@@ -73,7 +73,7 @@ repository root in that case (`set PYTHONPATH=%CD%` in `cmd`, `$env:PYTHONPATH =
    With `--steps all`, a step whose configuration section is absent is skipped with a message; a step named
    explicitly in `--steps` whose section is absent is a configuration error (exit code 2, nothing runs). A misspelt
    section or key, a placeholder
-   left in the template, or a `work_dir` inside the repository stops the run before any step starts.
+   left in the section of a step that is to run, or a `work_dir` inside the repository stops the run before any step starts.
 3. Read the exit code: 0 = every step that ran succeeded and at least one step ran; 1 = at least one step failed,
    a check compared nothing (`NOT VERIFIED`; the other steps still ran), or no step ran; 2 = wrong command line or configuration. Each step
    writes its tables to `<work_dir>/<step name with underscores>/` (file names: `docs/emproc/vem/WORKFLOW.md`,
