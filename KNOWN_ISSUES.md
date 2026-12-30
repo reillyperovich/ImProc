@@ -1669,7 +1669,7 @@ Also in 1.4.0 and earlier.
 Also in 1.4.0 and earlier.
 
 - The centres of the detection bands are rounded to 10 nm, so that the bands of different images can be compared. Two channels of one image in one such step, for example at 515 and 525 nm, or one band with two laser lines, were averaged and counted as two images: 1.00 and 0.10 gave 0.55 with n = 6 for three images.
-- Corrected: the channels of such a step are points of their own, with their name and their centre. Other steps are as before.
+- Corrected: the channels of such a step are points of their own, with their name and their centre, and with their number where both are the same. Other steps are as before.
 - **What to do:** run `avg-build` again where two channels of an image have band centres within 10 nm, and do not use the profile of the earlier document.
 
 #### 483. `lmproc.qc`: sentences, counts and messages that did not hold
