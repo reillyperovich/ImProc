@@ -1240,7 +1240,8 @@ def drawn_otherwise(row: dict, acfg: dict, record: dict) -> str:
 
 
 def another_export(row: dict, acfg: dict, record: dict) -> str:
-    """Whether a PTU export was put into its folder or replaced after the lifetimes of this record were fitted (known issue 357), in words; else "".
+    """Whether a PTU export was put into its folder or replaced after the lifetimes of this record were fitted (known issue 357), or could not be
+    read and the package for it is there now, in words; else "".
     An export that is gone changes nothing (fitted_from_an_export), and an analysis of an earlier version does not say which one was there."""
     from . import flim
     for f in listed_outputs(record) or []:
@@ -1256,6 +1257,9 @@ def another_export(row: dict, acfg: dict, record: dict) -> str:
             continue
         if now and now["sha256"] != (was or {}).get("sha256"):
             return f"the PTU export {now['name']} was " + ("replaced" if was else "put into its folder") + " after its lifetimes were fitted"
+        failed = (was or {}).get("not_used")           # known issue 458
+        if now and failed and flim.ptufile_version() not in ("", failed["ptufile"]):
+            return f"the PTU export {now['name']} could not be used ({failed['reason']}), and ptufile {flim.ptufile_version()} is installed now"
     return ""
 
 
@@ -1946,8 +1950,8 @@ def run_flim_hook(row, out_dir, base, acfg, um_per_px, occurrence=0, log=print, 
                     skipped.append(dict(series=base, kind=r.get("kind", "flim"), channel=r.get("channel", ""),
                                         reason=str(r["skipped"])[:400], flim_image=p))
                 elif isinstance(r, dict):
-                    if r.get("warning"):
-                        log(f"WARNING analyse {base}: {r['warning']} (known issue 438)")
+                    for text in r.get("warnings", ()):
+                        log(f"WARNING analyse {base}: {text}")
                     idx.append(dict(series=base, file=r.get("file", ""), kind=r.get("kind", "flim"),
                                     channel=r.get("channel", ""), scale_bar_um=r.get("scale_bar_um", ""),
                                     notes=r.get("notes", f"FLIM image {p}")))

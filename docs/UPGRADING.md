@@ -544,6 +544,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 315 | LmProc `report` | [The methods text and the counts of `report` say what is there](#315-the-methods-text-and-the-counts-of-report-say-what-is-there) |  |  | other sentences and counts in `METHODS_batch_conversion.md` and `summary.json`; a new last column in `metadata_corrections.csv` |
 | 316 | LmProc `convert` (`.lif`) | [A `.lif` image of which the file holds too few bytes is refused](#316-a-lif-image-of-which-the-file-holds-too-few-bytes-is-refused) | 1 instead of 0 for such a file |  | such an image has the status `FAILED_VERIFICATION` and no `.ome.tif` |
 | 317 | LmProc `catalog` | [A copy with other channels is named](#317-a-copy-with-other-channels-is-named) |  |  | a new `WARNING`; more text in `reason` of `duplicates.csv` and in `duplicate_check` |
+| 318 | LmProc `analyse` (FLIM) | [Photon exports that cannot be read, and decays without a valid model](#318-photon-exports-that-cannot-be-read-and-decays-without-a-valid-model) |  |  | new `WARNING`s; other words in the figure, the caption and `selection_reason` for a decay without a valid model; an export with one bin more than the laser period is read |
 
 ### 58. Python 3.12
 
@@ -1143,6 +1144,14 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** `WARNING <file> series N is not converted: same pixels, but other channels than <other file> series N, which is converted: channel 0 is AF647, magenta here, AF488, green there`. The images are the same as before.
 
 **What to do.** Make sure that the converted file has the right names. If it has not, leave it out with `exclude_files`, and run `--steps catalog,convert`, then the other steps.
+
+### 318. Photon exports that cannot be read, and decays without a valid model
+
+**What changed.** A PTU export that is there and cannot be read is named (known issue 458). When no model of a decay is valid, the figure, the table and the log say so, in place of `selected` (known issue 459).
+
+**What you see.** `WARNING analyse <image>: the PTU export <file> could not be used (ImportError: ptufile is required ...)`, or `no model of <channel> is valid`. The figure has `[NO VALID MODEL]` in its title. The numbers are the same as before in both cases.
+
+**What to do.** Install `ptufile` when you want the lifetimes from the exports, and run `analyse` again: it makes these images again by itself. Do not use the lifetimes of a decay without a valid model.
 
 # From 1.4.1 to 1.4.2
 

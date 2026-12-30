@@ -1690,7 +1690,8 @@ class PtuHistogramSource(HistogramSource):
         self.path = path
         self.ptu = ptufile.PtuFile(path)
         shp = dict(zip(self.ptu.dims, self.ptu.shape))
-        self.sizes = {"Z": shp.get("T", 1), "C": shp.get("C", 1), "Y": shp["Y"], "X": shp["X"], "H": shp["H"]}
+        # the bins of one laser period, which bands() asks for: the last photons of a file can lie in one bin more (529 for 528 in an export of LAS X; known issue 458)
+        self.sizes = {"Z": shp.get("T", 1), "C": shp.get("C", 1), "Y": shp["Y"], "X": shp["X"], "H": int(self.ptu.number_bins_in_period)}
         self.frequency_hz = float(self.ptu.frequency)
         self.period_s = 1.0 / self.frequency_hz
         self.step_s = float(self.ptu.tcspc_resolution)
@@ -1768,7 +1769,7 @@ EXPORT_USED = "ptu_export"       # key of <base>__flim_summary.json (since 1.5.0
 
 def export_there(lif_path, image_path, fc_all, known: dict | None = None) -> dict | None:
     """What identifies the PTU export of this acquisition that is there now: name, bytes, mtime_ns and sha256; None when there is none, or
-    `fit.source` does not use one. known: what an earlier call gave; while bytes and mtime_ns are the same, the file is not read again."""
+    `fit.source` does not use one. analyse_lif_flim adds "not_used" when it could not be read: why, and with which ptufile. known: what an earlier call gave; while bytes and mtime_ns are the same, the file is not read again."""
     path = find_ptu_export(lif_path, image_path, fc_all) if fc_all["fit"]["source"] in ("auto", "ptu") else None
     if path is None:
         return None
@@ -1776,6 +1777,15 @@ def export_there(lif_path, image_path, fc_all, known: dict | None = None) -> dic
     st = os.stat(path)
     now = dict(name=os.path.basename(path), bytes=st.st_size, mtime_ns=st.st_mtime_ns)
     return known if known and all(known.get(k) == v for k, v in now.items()) else dict(now, sha256=file_sha256(path))
+
+
+def ptufile_version() -> str:
+    """The version of the package that reads a PTU export, "" when it cannot be loaded."""
+    try:
+        import ptufile
+        return str(getattr(ptufile, "__version__", "?"))
+    except Exception:                             # not installed, or for another Python
+        return ""
 
 
 # ---------------------------------------------------------------------------
@@ -2273,7 +2283,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
         decs = whole_image_decays(fd)
         ph_set = lasx_phasor_settings(fd)
         # raw per-pixel source (PTU export) if configured and present
-        raw_src, raw_acc, raw_note = None, None, ""
+        raw_src, raw_acc, raw_note, warn = None, None, "", []
         try:
             export = export_there(lif_path, image_path, fc)      # before it is read; also one that cannot be used
         except OSError:
@@ -2287,6 +2297,11 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 except Exception as exc:
                     raw_note = f"PTU export {pth} could not be used ({type(exc).__name__}: {exc})"
                     raw_src = raw_acc = None
+                    if export:
+                        export["not_used"] = dict(reason=f"{type(exc).__name__}: {exc}"[:300], ptufile=ptufile_version())
+                    if fc["fit"]["source"] == "auto":         # `ptu` fits nothing then, and lists the channels
+                        warn.append(f"the {raw_note}. The decay that LAS X stored is fitted in its place, without a mask and without the phasor of each pixel from its photons "
+                                    "(known issue 458)")
             elif fc["fit"]["source"] == "ptu":
                 raw_note = "fit.source = 'ptu' but no PTU export found in ptu.search_dirs"
         fit_decs = decays_allowed_for_fit(fc["fit"]["source"], raw_acc, decs)
@@ -2533,7 +2548,11 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     raise ValueError(f"the file states neither the period of the decay of {chname} nor a pulse frequency above 0")
                 per = dec["period_s"] or 1.0 / freq_hz
                 fitres = fit_all_models(dec["counts"], dec["t_center_s"], dec["step_s"], per, fc["fit"], lasx_irf=dec.get("lasx_irf"))
-                sel = fitres["fits"][fitres["selected"]] if fitres["selected"] is not None else min(fitres["fits"], key=lambda r: r["aic"])
+                none_valid = fitres["selected"] is None       # known issue 459: the numbers are those of the best of the refused models, and every place says so
+                used = min(range(len(fitres["fits"])), key=lambda i: fitres["fits"][i]["aic"]) if none_valid else fitres["selected"]
+                sel = fitres["fits"][used]
+                why_used = fitres["reason"] + (f": the lowest AIC, {model_label(sel)}, refused because {sel['invalid_reason']}" if none_valid else "")
+                word = "not valid, lowest AIC" if none_valid else "selected"
                 tailres = fit_tail_all(dec["counts"], dec["t_center_s"], dec["step_s"], per, fc["fit"], sel)
                 tsel = tailres["fits"][tailres["selected"]] if tailres["selected"] is not None else None
                 sat_note = satellite_note(sel, lasers) if sel["satellite"] else ""
@@ -2541,7 +2560,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     fit_rows.append({"channel": c + 1, "detector": det.get("Name"), "decay_source": src_txt,
                                      "fit_type": "reconvolution", "model": model_label(r),
                                      "selected": i == fitres["selected"], "selected_bic": i == fitres["selected_bic"],
-                                     "selection_reason": fitres["reason"] if i == fitres["selected"] else "",
+                                     "selection_reason": why_used if i == used else "",
                                      **{k: v for k, v in r.items() if not k.startswith("_")}})
                 for i, r in enumerate(tailres["fits"]):
                     fit_rows.append({"channel": c + 1, "detector": det.get("Name"), "decay_source": src_txt,
@@ -2554,7 +2573,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(5.4, 5.6), sharex=True,
                                                     gridspec_kw={"height_ratios": [3, 1, 1]})
                 ax1.semilogy(a["t_ns"], np.maximum(a["counts"], 0.5), ".", ms=2.5, color="0.35", label="data (photons/bin)")
-                ax1.semilogy(a["t_ns"], a["mu"], "-", color=OKABE_ITO[6], lw=1.2, label="selected: " + model_label(sel))
+                ax1.semilogy(a["t_ns"], a["mu"], "-", color=OKABE_ITO[6], lw=1.2, label=f"{word}: " + model_label(sel))
                 irf_sc = a["irf"] / a["irf"].max() * a["counts"].max()
                 ax1.semilogy(a["t_ns"], np.maximum(irf_sc, 1e-1), "--", color=OKABE_ITO[5], lw=0.9,
                              label=f"fitted {'EMG' if sel['irf_model'] == 'emg' else 'Gaussian'} IRF (scaled)")
@@ -2571,10 +2590,10 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 taus = "\n".join(", ".join(tl[j:j + 2]) for j in range(0, len(tl), 2))
                 flag = sel["quality"]
                 subbin = "" if sel["resolution_flag"] == "ok" else "  [sub-bin component: headline tau_int]"
-                ax1.set_title(f"{chname}" + ("" if flag == "ok" else "  [POOR FIT]") + subbin
-                              + f"\nselected: {model_label(sel)}\n{taus}", loc="left")
+                ax1.set_title(f"{chname}" + ("" if flag == "ok" else "  [POOR FIT]") + ("  [NO VALID MODEL]" if none_valid else "") + subbin
+                              + f"\n{word}: {model_label(sel)}\n{taus}", loc="left")
                 ax1.legend(frameon=False, loc="upper right", fontsize=fc["display"]["font_sizes"][2])
-                for ax_, rr, col, lab in ((ax2, sel, "0.3", "selected"), (ax3, tsel, OKABE_ITO[2], "tail fit")):
+                for ax_, rr, col, lab in ((ax2, sel, "0.3", word), (ax3, tsel, OKABE_ITO[2], "tail fit")):
                     ax_.axhline(0, color="0.6", lw=0.6)
                     if rr is not None:
                         ax_.plot(*_gapped(rr["_arrays"]["t_ns"], rr["_arrays"]["residual_w"], sel["_model"].step),
@@ -2606,7 +2625,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 W.figure(fig, f"fit_{chl}", c + 1, None, sel["n_photons"],
                          f"plot (no scale bar). {INTERPRETATION}. Own IRF-reconvolution Poisson-MLE fits over IRF models {fc['fit']['irf_models']} x "
                          f"{fc['fit']['models']}-exp (+/- satellite); decay source: {src_txt}; selected ({fc['fit']['criterion'].upper()}): "
-                         f"{fitres['reason']}; BIC choice: {fitres['reason_bic']}; quality: {flag}; resolution: {sel['resolution_flag']}; "
+                         f"{why_used}; BIC choice: {fitres['reason_bic']}; quality: {flag}; resolution: {sel['resolution_flag']}; "
                          f"headline lifetime: {sel['headline_lifetime']}; tau_amp ({sel['tau_amp_status']}) = "
                          f"{_pm(sel['tau_amp_ns'], sel['tau_amp_ns_se'])} ns (systematics-aware SE x sqrt(chi2_red) = "
                          f"{sel['tau_amp_ns_se_sys']:.2g}), tau_int = {_pm(sel['tau_int_ns'], sel['tau_int_ns_se'])} ns; {tail_txt}"
@@ -2616,10 +2635,13 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                           "selected_tail_fit": {k: v for k, v in (tsel or {}).items() if not k.startswith("_")},
                           "satellite_detected": fitres["satellite_detected"], "satellite_hypothesis": sat_note}, csv_rows=crows)
                 chinfo["fit"] = {k: v for k, v in sel.items() if not k.startswith("_")}
-                chinfo["fit_selection"] = fitres["reason"]
+                chinfo["fit_selection"] = why_used
+                if none_valid:
+                    warn.append(f"no model of {chname} is valid. The figure and the summary give the lifetimes of the refused model with the lowest AIC: {model_label(sel)}, "
+                                f"tau_amp = {sel['tau_amp_ns']:.4g} ns, refused because {sel['invalid_reason']} (known issue 459)")
                 if fitres["better_refused"]:
-                    W.records[-1]["warning"] = (f"the lifetimes of {chname} can be wrong although the fit has the quality \"{sel['quality']}\": "
-                                                f"selected is {model_label(sel)} with tau_amp = {sel['tau_amp_ns']:.4g} ns, but {fitres['better_refused']}")
+                    warn.append(f"the lifetimes of {chname} can be wrong although the fit has the quality \"{sel['quality']}\": "
+                                f"selected is {model_label(sel)} with tau_amp = {sel['tau_amp_ns']:.4g} ns, but {fitres['better_refused']} (known issue 438)")
                 chinfo["fit_selection_bic"] = fitres["reason_bic"]
                 chinfo["tail_fit"] = {k: v for k, v in (tsel or {}).items() if not k.startswith("_")}
                 chinfo["satellite_hypothesis"] = sat_note
@@ -2777,6 +2799,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
         summary["source"] = prov["source"]
         summary["flim_config"] = fc
         W.json("summary", summary, notes="all per-channel results and provenance")
+        W.records[-1]["warnings"] = warn
         # Records with a 'skipped' reason write no file; analysis.run_flim_hook
         # routes them to reports/analysis_skipped.csv.
         return W.records + skip_recs

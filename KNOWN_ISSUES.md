@@ -1469,6 +1469,24 @@ Also in 1.4.0 and earlier.
 - Corrected: a `WARNING` names both files and the channels that differ, and so does `duplicates.csv`. As for another pixel size (known issue 269), LmProc cannot tell which file is right, and it still converts the same one.
 - Up to 1.4.2: compare the channel names of the files that `duplicates.csv` lists.
 
+#### 458. LmProc `analyse`, FLIM: a photon export that could not be read was passed over without a word
+
+Also in 1.4.0 and earlier.
+
+- With `fit.source: auto` and `ptu.search_dirs`, the lifetimes come from the PTU export of an image when there is one. When it could not be read, for example because the optional package `ptufile` was not installed, the decay that LAS X stored was fitted in its place: another decay, without the mask of `fit.mask_min_photons_per_pixel`. Only `decay_source_note` in `<base>__flim_summary.json` said so. After `ptufile` was installed, `analyse` said `already analysed`.
+- An export in which photons lie in one time bin more than the laser period holds could not be read at all (529 for 528 bins in a public export of LAS X).
+- Corrected: a `WARNING` names the export and the reason, the image is analysed again once a `ptufile` is there that was not there before, and the bins are those of the laser period.
+- Up to 1.4.2: look at `decay_source` in `<base>__flim_fits.csv`. It begins with `raw per-pixel histograms` when an export was used.
+- Not tested: a whole run with a real export and `ptufile`. The bins were tested with made-up exports.
+
+#### 459. LmProc `analyse`, FLIM: the best of the refused models was called `selected`
+
+Also in 1.4.0 and earlier.
+
+- When every model breaks a validity rule, the numbers in the figure and in the summary are those of the refused model with the lowest AIC. The figure called it `selected`, the quality could be `ok`, and nothing else said so but one sentence of the caption. In a made-up decay with a wide instrument response (standard deviation 1.2 ns, the fit allows 1.0) the lifetime was 1.3 ns for 2.0 ns.
+- Corrected: the figure says `not valid, lowest AIC` and `[NO VALID MODEL]`, `selection_reason` gives the reason, and `run.log` has a `WARNING`. The numbers and the quality are the same as before.
+- Up to 1.4.2: such a decay has no row with `selected` True in `<base>__flim_fits.csv`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
