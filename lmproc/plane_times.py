@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
 """The times of the planes (OME: Plane.DeltaT) of Olympus .oir images, and the time between two time points (OME: Pixels.TimeIncrement) of Olympus
-.oif and .oib and of Zeiss .lsm images, put right with the times that the microscope wrote. And the exposure times (OME: Plane.ExposureTime) of
+.oif and .oib, of Zeiss .lsm and of Leica .lif images, put right with the times that the microscope wrote. And the exposure times (OME: Plane.ExposureTime) of
 Zeiss .czi and Nikon .nd2 images, and times of the planes of a .czi that are no times.
 
 Bio-Formats (8.0.0) gives another number than the time that passed:
@@ -20,6 +20,11 @@ intervals. A plane of an .oif or .oib without a time of its own gets the number 
 An .oir has no time between time points in Bio-Formats, and gets none here.
 Bio-Formats 9.0.0 takes for an .oir the time between two time points that was set, when one was set: right as long as the microscope kept it. The time of
 each frame in the file is taken here all the same, so the results do not depend on the release.
+
+A time series of a .lif can have the time that was set, too (5 s for 5.19 s): it gets the mean one of its planes.
+The tiles of a tile scan in a .lif are images of their own, and Bio-Formats (8.0.0 and 9.0.0) gives each one the date and the times of the first tile. Each tile
+gets its own here, from the time stamps that LAS X wrote for the frames (read with liffile), if those of the first tile are the ones that Bio-Formats
+gives. If they are not, or the frames of the scan have no time stamps, the values stay, and it is said that they are those of the first tile.
 
 The day and the time of an .lsm (OME: Image.AcquisitionDate) are 5 hours later in Bio-Formats (8.0.0) than in the file, which counts the days from
 1899-12-30 (lmproc.lsm_pixel_size, START): the zero of its conversion (loci.common.DateTools.MICROSOFT_EPOCH) is 5 hours off. They are replaced by the
@@ -71,6 +76,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import itertools
 import math
 import os
 import re
@@ -99,12 +105,13 @@ def correct_times(src) -> dict:
     from ome.units import UNITS
     from ome.units.quantity import Time
     olympus, out = not str(src.path).lower().endswith(".lsm"), {}
-    dates = {} if olympus else correct_lsm_dates(src)
+    leica = str(src.path).lower().endswith(".lif")
+    dates = {} if olympus and not leica else correct_lif_tiles(src) if leica else correct_lsm_dates(src)
     for s in range(src.series_count):
         src.reader.setSeries(s)
         n, m, changes = int(src.reader.getSizeT()), src.meta, dates.get(s, {})
         planes = int(m.getPlaneCount(s))
-        if olympus and n == 1 and planes > 1:
+        if olympus and not leica and n == 1 and planes > 1:
             times = [seconds(m.getPlaneDeltaT(s, p)) for p in range(planes)]
             if times == list(range(len(times))):
                 for p in range(len(times)):
@@ -166,6 +173,80 @@ def correct_lsm_dates(src) -> dict:
         src.meta.setImageAcquisitionDate(Timestamp(date), s)
         out[s] = {"Image.AcquisitionDate(corrected)": f"{was.isoformat()} -> {date}: Sample0Time of the file; Bio-Formats is 5 hours late"}
     return out
+
+
+def tile_times(stamps, dims: str, shape: tuple) -> list:
+    """For each tile of a scan of these axes (liffile) [{(z, c, t): time stamp} of its planes]; [] when the number of time stamps is not that of the frames,
+    one is missing, or an axis is none of M, T, Z and C. stamps: datetime64, one for each frame, the last axis fastest."""
+    axes = [(d, n) for d, n in zip(dims, shape) if d not in "YXS"]
+    if stamps is None or dims[-1:] != "X" and dims[-2:] != "XS" or any(d not in "MTZC" for d, _ in axes) or len(stamps) != math.prod(n for _, n in axes):
+        return []
+    out = [{} for _ in range(dict(axes).get("M", 1))]
+    for at, stamp in zip(itertools.product(*(range(n) for _, n in axes)), stamps):
+        if str(stamp) == "NaT":
+            return []
+        i = dict(zip((d for d, _ in axes), at))
+        out[i.get("M", 0)][tuple(i.get(d, 0) for d in "ZCT")] = stamp
+    return out
+
+
+def correct_lif_tiles(src) -> dict:
+    """The date and the times of the planes of each tile of the tile scans of a .lif."""
+    import liffile
+    from java.lang import Double
+    from ome.units import UNITS
+    from ome.units.quantity import Time
+    from ome.xml.model.primitives import Timestamp
+    from . import naming as nm
+    from .verify import _open_lif, lif_image_for_series, lif_series_occurrence, lif_tiles
+    m, out = src.meta, {}
+    try:
+        with _open_lif(src.path) as lif:
+            images, scans = list(lif.images), {}
+            if all(lif_tiles(im) == 1 for im in images):
+                return {}
+            for s in range(src.series_count):
+                k, n = lif_series_occurrence(src, s)
+                image = lif_image_for_series(images, {"name": str(m.getImageName(s))}, None, k, n)[0]
+                if image is not None and lif_tiles(image) > 1:
+                    scans.setdefault(id(image), (image, []))[1].append(s)
+            for image, tiles in scans.values():
+                times = tile_times(image.timestamps, "".join(image.dims), tuple(image.shape))
+                first = _own_times(src, tiles[0], times[0]) if len(times) == len(tiles) else None
+                given = m.getImageAcquisitionDate(tiles[0])
+                right = (first is not None and given is not None and str(min(times[0].values()))[:19] == str(given)[:19]
+                         and all(was is None or abs(was - now) < CLOCK for was, now in zip(_plane_times(m, tiles[0]), first)))
+                for s, own in zip(tiles[1:], times[1:] if right else [None] * len(tiles)):
+                    if own is None:
+                        out[s] = {"Image.AcquisitionDate(of the first tile)": "the time stamps of the frames are not there or do not fit those of the first tile: "
+                                                                               "the date and the times of this tile are those of the first one"}
+                        continue
+                    was, now, planes = str(m.getImageAcquisitionDate(s)), str(min(own.values()))[:19], _own_times(src, s, own)
+                    m.setImageAcquisitionDate(Timestamp(now), s)
+                    given = _plane_times(m, s)
+                    for p, t in enumerate(planes):
+                        if given[p] is not None:
+                            m.setPlaneDeltaT(Time(Double(t), UNITS.SECOND), s, p)
+                    out[s] = {"Image.AcquisitionDate(corrected)": f"{was} -> {now}: the time stamps of the tile; Bio-Formats gives those of the first one"}
+    except (liffile.LifFileError, OSError, ValueError, KeyError, IndexError):          # what reads this file with liffile says so (lif_channels)
+        return {}
+    finally:
+        src.reader.setSeries(0)
+    return out
+
+
+def _plane_times(m, s: int) -> list:
+    return [seconds(m.getPlaneDeltaT(s, p)) for p in range(int(m.getPlaneCount(s)))]
+
+
+def _own_times(src, s: int, stamps: dict):
+    """The times of the planes of series `s` in the order of Bio-Formats, in seconds from the first one; None when they are not the planes of the series."""
+    src.reader.setSeries(s)
+    at = {int(src.reader.getIndex(*zct)): t for zct, t in stamps.items()}
+    if sorted(at) != list(range(int(src.meta.getPlaneCount(s)))):
+        return None
+    start = min(at.values())
+    return [round((at[p] - start).astype("timedelta64[ms]").astype(int) / 1000, 3) for p in range(len(at))]
 
 
 def interval(times: list) -> tuple:

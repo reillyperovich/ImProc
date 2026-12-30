@@ -186,6 +186,14 @@ class TestUndated(unittest.TestCase):
         fdi = folder_date_issues(s)
         self.assertEqual(fdi[fdi.status == "NODATE"].path.tolist(), [other])
 
+    def test_a_tile_scan_over_midnight_stays_in_one_folder(self):
+        """Each tile has its own time since known issue 566; the date of the names is that of the first one."""
+        p = os.path.join("R", "S", "m.lif")
+        rows = [series_row(series=i, name=name, acquisition_date=when, path=p, rel="S/m.lif", session="S", stem="m", ext=".lif", lif_uuid=uuid)
+                for i, (name, when, uuid) in enumerate((("Scan", "2030-10-16T06:59:58", "u"), ("Scan", "2030-10-16T07:00:02", "u"), ("B", "2030-10-16T07:00:09", "v")))]
+        s = cat.assign_dates_and_names(pd.DataFrame(rows), self.cfg, all_sessions=["S"])
+        self.assertEqual(s.acq_local_date.tolist(), [D(2030, 10, 15), D(2030, 10, 15), D(2030, 10, 16)])
+
     def test_container_with_two_dates_is_not_defensible(self):
         p = os.path.join("R", "S", "m.lif")
         rows = [series_row(series=0, name="A", acquisition_date="2030-10-15T18:00:00", path=p, rel="S/m.lif",

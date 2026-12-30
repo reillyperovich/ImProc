@@ -2125,7 +2125,7 @@ def lif_other_names_shown(row: dict) -> bool:
 
 
 def another_interval_in(tif: str, info: dict) -> bool:
-    """Whether the OME-TIFF of an .oif or .oib gives another time between its time points than the times of its planes (KNOWN_ISSUES 152). No source
+    """Whether the OME-TIFF of an .oif, .oib or .lif gives another time between its time points than the times of its planes (KNOWN_ISSUES 152). No source
     file is needed. info: the conversion record or, without its series_info, the catalogue row, for the number of time points."""
     import tifffile
     from .plane_times import another_interval
@@ -2139,13 +2139,13 @@ def another_interval_in(tif: str, info: dict) -> bool:
 def other_times_in_file(row: dict) -> bool:
     """True for a converted series that has other times than its source file states, or times that the file does not prove, because an earlier version
     wrote those of Bio-Formats: a time series of an .oir without the pauses between two scans (KNOWN_ISSUES 105), or a .czi with wrong exposure times
-    (KNOWN_ISSUES 93, 104), or an .nd2 with an exposure time at another channel (KNOWN_ISSUES 451). False when the source file is not there: nothing can be compared then. Or an .oif or .oib with another time between
-    its time points than the times of its own planes give (KNOWN_ISSUES 152); no source file is needed for that."""
+    (KNOWN_ISSUES 93, 104), or an .nd2 with an exposure time at another channel (KNOWN_ISSUES 451). False when the source file is not there: nothing can be compared then. Or an .oif, .oib or .lif with another time between
+    its time points than the times of its own planes give (KNOWN_ISSUES 152, 567); no source file is needed for that."""
     import struct
     import tifffile
     from .plane_times import czi_exposures, nd2_exposures, nd2_right, oir_times, same, times_in
     status, rec = recorded_conversion(row)
-    if str(row["path"]).lower().endswith((".oif", ".oib")):
+    if str(row["path"]).lower().endswith((".oif", ".oib", ".lif")):
         return status == "ok" and another_interval_in(row["out_tif"], rec if rec.get("series_info") else row)
     czi, nikon = (str(row["path"]).lower().endswith(e) for e in (".czi", ".nd2"))
     files = [row["path"]] if czi or nikon else list(recorded_sources(row)) or [row["path"]]

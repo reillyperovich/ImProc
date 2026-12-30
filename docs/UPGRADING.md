@@ -562,6 +562,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 347 | LmProc `convert` | [An image without its stored projection is converted again](#347-an-image-without-its-stored-projection-is-converted-again) |  |  | none, if no file in `meta/` was deleted |
 | 348 | LmProc `analyse` | [Long lifetimes with few photons are fitted from a second start](#348-long-lifetimes-with-few-photons-are-fitted-from-a-second-start) |  |  | `<base>__flim_fits.csv` and what is made from it, only for decays whose first start was noise |
 | 390 | LmProc `convert` and `analyse` | [The light of `.oir`, `.lsm` and `.oib` images](#390-the-light-of-oir-lsm-and-oib-images) |  |  | wavelengths in the OME-XML of `.oir`, `.lsm`, `.oib` and `.oif` images; `<base>__spectral_windows.*` of `.oir` images; no pixel, picture or intensity |
+| 395 | LmProc | [The times of `.lif` images](#395-the-times-of-lif-images) |  |  | metadata only |
 
 ### 58. Python 3.12
 
@@ -1292,7 +1293,13 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 
 **What changed.** The excitation wavelength of an `.oir` channel is its laser and no longer the first edge of the detection band (known issue 560). The lasers of an `.lsm` have the wavelength that their name states, and a channel of an `.oib` or `.oif` no longer refers to a laser of another wavelength (known issue 561).
 
-**What to do.** For `.oir` images run `--steps analyse,report --match "[.](oir)$" --force`: the tables and figures are right then. The OME-TIFFs get the right values with `--steps convert` and the same options; do this when a program reads the wavelengths from them.
+**What to do.** `analyse` makes the tables and figures of `.oir` images again by itself (entry 396). The OME-TIFFs get the right values with `--steps convert` and the same options; do this when a program reads the wavelengths from them.
+
+### 395. The times of `.lif` images
+
+**What changed.** Each tile of a `.lif` tile scan has its own date and times in the OME-TIFF, and no longer those of the first tile (known issue 566). The time between two time points (`TimeIncrement`) of a `.lif` time series is the one that passed, and no longer the one that was set; there is none when the time points are not at equal intervals (known issue 567). Names and folders stay.
+
+**What to do.** Nothing, when you do not use these times. `convert` names the time series of an earlier version that have another time than their planes. To make the OME-TIFFs again, run `--steps catalog,convert --match "[.](lif)$" --force`, then the other steps.
 
 # From 1.4.1 to 1.4.2
 

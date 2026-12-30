@@ -2255,6 +2255,11 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     s["acq_utc"] = s.apply(acq, axis=1)
     s["acq_local_date"] = s.acq_utc.map(lambda t: nm.local_date(nm.parse_utc(t), tz))
     s["acq_local_date"] = s["acq_local_date"].astype(object)
+    # the tiles of a .lif tile scan stay together, also when it was recorded over midnight: each has its own time (known issue 566)
+    if "lif_uuid" in s:
+        for _, tiles in s[(s.path.astype(str).str.lower().str.endswith(".lif")) & s.lif_uuid.astype("string").str.len().gt(0)].groupby(["path", "lif_uuid", "name"]):
+            if len(tiles) > 1:
+                s.loc[tiles.index, "acq_local_date"] = tiles.acq_local_date.iloc[0]
     s["date_source"] = [("metadata" if d is not None else "") for d in s.acq_local_date]
     # 1a. vendor LOCAL timestamps (Olympus FluoView ImageCaputreDate, Zeiss
     #     .lsm Sample0Time): used as the local date directly, never shifted

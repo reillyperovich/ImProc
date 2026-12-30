@@ -1724,6 +1724,18 @@ Also in 1.4.1 and earlier.
 
 The tables and figures of LmProc did not use these values. **Up to 1.4.2:** do not take a laser of these formats from `<Laser>` in the OME-XML.
 
+#### 566. LmProc `convert`: every tile of a `.lif` tile scan has the date and the times of the first tile
+
+Also in 1.4.1 and earlier. Bio-Formats (8.0.0 and 9.0.0) gives the tiles of a tile scan as images, all with the date and time of the first one, and `DeltaT` counted from it. In a public scan, tiles recorded 4 s and 8 s later had the same time. No image, no name and no pixel is wrong.
+
+Now each tile has its own date and times, from the time stamps that LAS X wrote for the frames. Where they are missing or do not fit those of the first tile, `metadata_corrections.csv` says that the values are those of the first tile. The tiles of a scan stay in the folder of one date, also when it was recorded over midnight. **Up to 1.4.2:** take the time of a tile from LAS X.
+
+#### 567. LmProc `convert`: the time between two time points of a `.lif` time series was the one that was set
+
+Also in 1.4.1 and earlier; the fault of known issue 152 in another format. `TimeIncrement` in the OME-TIFF was 5 s for a public time series whose time points are 5.19 s apart. The times of the planes (`DeltaT`) were right, and the tables of `analyse` use those.
+
+Now it is the mean time between the time points, or left out when they are not at equal intervals. `convert` names the images of an earlier version that have the wrong one. **Up to 1.4.2:** take the interval from `DeltaT`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

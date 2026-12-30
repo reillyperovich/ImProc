@@ -54,6 +54,77 @@ class Interval(unittest.TestCase):
             self.assertIn(why, got[1])
 
 
+class Lif(unittest.TestCase):
+    """What Bio-Formats gives for a .lif: a time that was set (known issue 567), and for every tile of a tile scan the date and the times of the first (566)."""
+    @classmethod
+    def setUpClass(cls):
+        bf.start_jvm("2g")
+
+    def source(self, dates, times, z=1, c=1, t=1, step=None):
+        """The OME metadata of len(dates) images of one name, each with the date and the times of the planes that were given."""
+        from java.lang import Double
+        from loci.formats import MetadataTools
+        from ome.units import UNITS
+        from ome.units.quantity import Time
+        from ome.xml.model.primitives import Timestamp
+        m = MetadataTools.createOMEXMLMetadata()
+        for s, date in enumerate(dates):
+            m.setImageID(f"Image:{s}", s)
+            m.setImageName("Scan", s)
+            m.setImageAcquisitionDate(Timestamp(date), s)
+            m.setPixelsID(f"Pixels:{s}", s)
+            if step:
+                m.setPixelsTimeIncrement(Time(Double(step), UNITS.SECOND), s)
+            for p, at in enumerate(times):
+                m.setPlaneDeltaT(Time(Double(at), UNITS.SECOND), s, p)
+        reader = mock.Mock(getSizeT=lambda: t, getIndex=lambda k, i, j: k + z * (i + c * j))
+        return mock.Mock(path="a.lif", series_count=len(dates), meta=m, reader=reader, times_corrected={}, _lif_series_name_keys=None,
+                         series_info=lambda s: {"name": "Scan"})
+
+    def correct(self, src, *images):
+        lif = mock.MagicMock(images=images)
+        lif.__enter__.return_value = lif
+        with mock.patch("lmproc.verify._open_lif", return_value=lif):
+            out = plane_times.correct_times(src)
+        n = src.series_count
+        return out, [str(src.meta.getImageAcquisitionDate(s)) for s in range(n)], [plane_times._plane_times(src.meta, s) for s in range(n)]
+
+    def scan(self, stamps, dims="MCZYX", shape=(2, 2, 3, 8, 8)):
+        return mock.Mock(path="Scan", dims=tuple(dims), shape=shape, timestamps=stamps, uuid="")
+
+    def stamps(self, *seconds_):
+        return np.array([np.datetime64("2030-01-01T23:59:50.200") + np.timedelta64(round(1000 * x), "ms") for x in seconds_])
+
+    def test_the_time_between_time_points(self):
+        for times, step in (([0.0, 5.181, 10.377], 5.1885), ([0.0, 5.0, 60.0], None), ([0.0, 5.0, 10.0], 5.0)):
+            with self.subTest(times=times):
+                src = self.source(["2030-01-01T12:00:00"], times, t=3, step=5.0)
+                out = self.correct(src)[0]
+                self.assertEqual((seconds(src.meta.getPixelsTimeIncrement(0)), bool(out)), (step, step != 5.0))
+
+    def test_each_tile_has_its_own_times(self):
+        first = "2030-01-01T23:59:50"
+        stamps = self.stamps(0, 1, 2, 3, 4, 5, 10, 11, 12.5, 13, 14, 15)
+        given = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+        out, dates, times = self.correct(self.source([first] * 2, given, z=3, c=2), self.scan(stamps))
+        self.assertEqual((dates, times), ([first, "2030-01-02T00:00:00"], [given, [0.0, 1.0, 2.5, 3.0, 4.0, 5.0]]))
+        self.assertEqual(list(out), [1])
+        self.assertIn(f"{first} -> 2030-01-02T00:00:00", out[1]["Image.AcquisitionDate(corrected)"])
+        swapped = stamps.reshape(2, 2, 3).transpose(0, 2, 1).ravel()                                   # the channel is the fastest axis of the file
+        self.assertEqual(self.correct(self.source([first] * 2, given, z=3, c=2), self.scan(swapped, "MZCYX", (2, 3, 2, 8, 8)))[1:], (dates, times))
+
+    def test_what_does_not_fit_stays_and_is_said(self):
+        first = "2030-01-01T23:59:50"
+        stamps = self.stamps(0, 1, 10, 11)
+        for why, given, scan in (("another time of the first tile", [0.0, 3.0], self.scan(stamps, "MCYX", (2, 2, 8, 8))),
+                                 ("one time stamp too few", [0.0, 1.0], self.scan(stamps[:3], "MCYX", (2, 2, 8, 8))),
+                                 ("no time stamps", [0.0, 1.0], self.scan(None, "MCYX", (2, 2, 8, 8))),
+                                 ("another date", [0.0, 1.0], self.scan(stamps + np.timedelta64(1, "h"), "MCYX", (2, 2, 8, 8)))):
+            with self.subTest(why):
+                out, dates, times = self.correct(self.source([first] * 2, given, c=2), scan)
+                self.assertEqual((dates, times, list(out), list(out[1])), ([first] * 2, [given] * 2, [1], ["Image.AcquisitionDate(of the first tile)"]))
+
+
 class Same(unittest.TestCase):
     def test_no_number(self):
         nan, inf = float("nan"), float("inf")
@@ -278,7 +349,7 @@ class OifAndOib(unittest.TestCase):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
         path = os.path.join(folder, "a.ome.tif")
-        for name, status, wrong in (("a.oib", "ok", True), ("a.OIF", "ok", True), ("a.oib", "FAILED", False), ("a.lsm", "ok", False)):
+        for name, status, wrong in (("a.oib", "ok", True), ("a.OIF", "ok", True), ("a.lif", "ok", True), ("a.oib", "FAILED", False), ("a.lsm", "ok", False)):
             for step in (2.5, 2.0):
                 tifffile.imwrite(path, np.zeros((5, 8, 8), "uint8"), description=self.xml(step, [0.0, 2.0, 4.0, 6.0, 8.0]), metadata=None)
                 with mock.patch("lmproc.convert.recorded_conversion", return_value=(status, {"series_info": {"size_t": 5}})):
