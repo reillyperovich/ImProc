@@ -96,6 +96,50 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   The field credits the software; it does not name the person who acquired or analysed the data. Set the author
   of a publication figure in the software used for the final layout.
 
+#### 25. Nikon `.nd2`: Bio-Formats 8.0.0 decodes some 8-bit and 32-bit multichannel files wrongly, and `convert` refuses them
+
+- A fault of Bio-Formats 8.0.0, the decoder that this release pins, and outside ImProc's control: ImProc cannot
+  decode such a file correctly in its place. Fixed in Bio-Formats 8.3.0 (pull request 4309 of `ome/bioformats`).
+  Found after the third release candidate, by comparing LmProc's OME-TIFFs with readers that share no code with
+  Bio-Formats 8.0.0.
+- What happens: the ND2 reader of Bio-Formats 8.0.0 takes the padding at the end of each row of uncompressed,
+  interleaved multichannel planes to be one sample when the width and the channel count are both odd, and none
+  otherwise; the file pads each row to a multiple of 4 bytes, which is how Bio-Formats reads it from 8.3.0. The two
+  readings agree for 16-bit data and can differ for 8-bit and 32-bit data. Where they differ, the samples move
+  between channels from row to row.
+- What the user sees (since 1.2.0): `convert` decodes every `.nd2` series a second time with the `nd2` package and
+  compares every plane (CHANGELOG.md, "Added"). Such a series is written as `tif/_failed/<base>.ome.tif` with status
+  `FAILED_VERIFICATION`; `verification.second_decoder` has status `MISMATCH` and lists the planes with both
+  digests; the run ends with exit code 1. 1.1.0 converted the same series with status `ok`.
+- Found so far: in the public `.nd2` test files converted for 1.2.0, one series, of an 8-bit RGB file
+  2,223 pixels wide with 44 Z planes, differed in every plane. In the tests of 1.4.1 one more: an 8-bit file with a single channel, 1,750 pixels wide (Zenodo
+  17186598), whose rows Bio-Formats moves against each other by 2 pixels each; it is refused. In 1.2.0 every other series that the second decoder compared
+  gave every plane unchanged; the series of one file were not compared, because `nd2` and Bio-Formats cut that file
+  differently. Compared outside `convert`, whole file against whole file, that file
+  holds the same planes in both readers, placed in other series and dimensions. Its images were wrong; since 1.4.1 they are refused (entry 176 below).
+- Until fixed: no ImProc setting avoids it (`second_decoder.enabled: false` only hides it). Convert such a file with
+  Bio-Formats 8.3.0 or later outside ImProc (for example `bfconvert`), or read it with the `nd2` package
+  (`nd2.imread`). A newer Bio-Formats in the lmproc environment is planned for a later release. A `.nd2` series
+  recorded as `not compared` rests on Bio-Formats 8.0.0 alone: take particular care with 8-bit and 32-bit
+  multichannel ones, RGB included.
+- **After 1.4.2:** fixed. LmProc uses Bio-Formats 9.0.0, and all 132 planes of the file above are equal in both readers
+  (UPGRADING, entry 61).
+
+#### 26. Zeiss `.czi`: for some files Bio-Formats 8.0.0 builds OME-XML that the OME schema rejects, and `convert` refuses them
+
+- A fault of Bio-Formats 8.0.0, outside ImProc's control. Fixed in Bio-Formats 8.3.0 (pull request 4331 of
+  `ome/bioformats`).
+- What happens: Bio-Formats 8.0.0 gives some dichroics of a `.czi` file an ID without the `Dichroic:` prefix that the
+  OME schema requires. `convert` builds the OME-XML of the output with Bio-Formats, checks it against the OME schema
+  with Bio-Formats' validator before writing, and does not verify a conversion whose OME-XML is not valid.
+- What the user sees: `tif/_failed/<base>.ome.tif` with status `FAILED_VERIFICATION`,
+  `verification.ome_xml_schema_valid: false` and exit code 1. The pixels are written and both read-backs find every
+  plane unchanged; only the metadata is refused. In a set of 66 public `.czi` files it happens in 26 (35 of 101 images,
+  27 of them from one data set).
+- Until fixed: the planes of such a file in `tif/_failed/` are verified, but its OME-XML is not valid OME, and software
+  that validates it may refuse the file. For a valid file, convert with Bio-Formats 8.3.0 or later outside ImProc.
+- **After 1.4.2:** fixed. LmProc uses Bio-Formats 9.0.0, and the OME-XML of both files is valid (UPGRADING, entry 61).
+
 #### 27. Imaris `.ims`: Bio-Formats 8.0.0 cannot read some files
 
 - Faults of Bio-Formats 8.0.0, outside ImProc's control. Two kinds are understood:
@@ -373,6 +417,17 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
   file itself (up to 1.3.1 with the fault of entry 102 below), and so is the gain of the detector where the file names it beside the
   channel, as most files of LAS X 4. Some older files (112 images of 15 of the 95 public `.lif` files) store the setting as a
   `HardwareSettingList`, which `analyse` does not read: `spectral_missing.csv` says so. Read other settings in the program of the vendor.
+
+#### 106. Olympus `.vsi`: the time points have no times
+
+Found after the release of 1.3.1. Also in 1.3.1 and earlier.
+
+- What happens: Bio-Formats 8.0.0 does not read the time of a plane from a `.vsi` (it does from 8.4.0), so `DeltaT` is missing in the
+  OME-XML. All six public `.vsi` files that were tried are of this kind; one of them is a time series.
+- What the user sees: `time_s` of `<base>__t_profile.csv` is empty, and the axis of that figure is "Time point index (uncalibrated)".
+- Until fixed: read the times in the acquisition software. A newer Bio-Formats is planned for a later release.
+- **After 1.4.2:** fixed. LmProc uses Bio-Formats 9.0.0, which reads the time of each plane of the main image in all six files. The small
+  overview image has none (UPGRADING, entry 61).
 
 #### 112. Imaris shows an `.ims` mirrored top to bottom, compared with the pictures of ImProc
 
