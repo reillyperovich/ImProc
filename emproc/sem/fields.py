@@ -38,6 +38,8 @@ Purpose
       * Zeiss ap_iprobe "200.0 nA" is no measured probe current (since 1.5): every picture of 10 of 25 instruments, 110 of 312 public headers, holds exactly this number, at 1 to
         20 kV and with every aperture, and instruments of one model have 240 pA with the same voltage and aperture when it is computed. The largest probe
         current in the data sheets of SUPRA and ULTRA is 20 or 100 nA. Why it is written is not known. probe_current_a is left blank (placeholder:ap_iprobe).
+        So is a current below 1 pA (known issue 419): the manual of the Sigma series names 3 pA as the smallest one, and all 8 public pictures of one Sigma 300 hold 0.1 pA
+        with a 60 um aperture.
       * Zeiss ap_actualkv 0 is the state after the high voltage was switched off, not that of the picture: blank (beam_off:ap_actualkv, since 1.5).
       * Zeiss ap_scanrotation keeps its angle when the scan rotation is off (dp_scan_rot; 23 of 312 public headers): blank then
         (not_applicable:dp_scan_rot, since 1.5).
@@ -216,6 +218,7 @@ HITACHI_NOT_RECORDED = ["field_height_um", "landing_energy_kv", "mixing", "line_
 
 _MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep",
                                        "oct", "nov", "dec"], start=1)}
+LEAST_PROBE_CURRENT_A = 1e-12                           # Zeiss: less than this was not measured (0.1 pA): see the module header
 NO_PROBE_CURRENT_A = 2e-7                                # "200.0 nA" of SmartSEM: see the module header
 _TRUE = {"on", "yes", "true", "ein", "ja"}               # SmartSEM writes them in the language of its user interface
 _FALSE = {"off", "no", "false", "aus", "nein"}
@@ -640,7 +643,8 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
             for f in ("stage_x_mm", "stage_y_mm"):          # tabletop microscopes without a motor stage write 0 for X and Y and nothing for the rest
                 out[f], codes[f] = None, "placeholder:StagePosition" + f[6].upper()
     if vendor == "zeiss":
-        if out.get("probe_current_a") is not None and math.isclose(out["probe_current_a"], NO_PROBE_CURRENT_A, rel_tol=1e-9):
+        current = out.get("probe_current_a")
+        if current is not None and (math.isclose(current, NO_PROBE_CURRENT_A, rel_tol=1e-9) or current < LEAST_PROBE_CURRENT_A):
             out["probe_current_a"] = None
             codes["probe_current_a"] = "placeholder:ap_iprobe"
         if out.get("accelerating_voltage_kv") == 0:
