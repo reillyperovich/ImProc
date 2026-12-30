@@ -67,6 +67,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `analyse`, FLIM: a PTU export that is there and cannot be read is named, is tried again when `ptufile` was installed since then, and is read when photons lie in one bin more than the laser period holds (known issue 458). A decay without a valid model is not called `selected` any more (known issue 459). UPGRADING entry 318. Tests in `tests/lmproc/test_flim.py`.
 - LmProc `convert`: a `WARNING` when an image is replaced by that of another source file with the same output name, as two runs with one `output_root` can do (known issue 462). Test in `tests/lmproc/test_source_state.py`.
 - LmProc `convert`: a `WARNING` names the Z stacks whose distance between planes is not confirmed by the second reading of the file, for example because the file states two (known issue 453). Test in `tests/lmproc/test_pixel_size_corrections.py`.
+- LmProc `catalog`: `converted_copy` in `missing_pixel_data.csv` was any converted file of the same name, so that a lost recording looked safe; it is one with the same content now, and a `WARNING` names the files without pixels that have no copy (known issue 474). Test in `tests/lmproc/test_catalog_rules.py`.
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).

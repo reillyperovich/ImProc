@@ -151,7 +151,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
      `run.log` says so and the exit code is 1. A path in `exclude_paths` or `exclude_files` that does not exist gets a WARNING line.
    * A cellSens `.vsi` is, as a rule, a header and a thumbnail; the image is in the `.ets` files of the folder `_<stem>_`. A `.vsi`
      copied without that folder is `header_only` and listed in `missing_pixel_data.csv`, with the copy that was
-     converted when a copy with pixels exists (`converted_copy`). A `.vsi` with its folder that is incomplete and gives the thumbnail only is
+     converted when a copy with pixels exists (`converted_copy`: the canonical copy, the file at the same place of the same session folder, or a file of the
+     same name and content; up to 1.4.2 any file of the same name, known issue 474). A `.vsi` with its folder that is incomplete and gives the thumbnail only is
      `unreadable`, with exit code 1 (since 1.4.1).
 2. **Duplicates by content** (`dedupe.py`). Backup copies can sit under the same root as the originals, so names and
    relative paths cannot reveal them. Rules, in order: (a) content key = SHA-256 over the sorted list of (relative path,

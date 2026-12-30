@@ -632,12 +632,6 @@ Also in all earlier releases, without a message.
 - What the user sees: another experiment in the name of the output folder, of the pictures and in the tables. Since 1.4.2 a `WARNING` of `catalog` names the images and both folders; 1.4.1 and earlier say nothing. Since 1.5 `folder_date_issues.csv` has a row `FILED_UNDER_OTHER_FOLDER` for them, too. The column `name_session_rule` of `catalog_series.csv` begins with `folder-named-for-date`, and `source_relpath` in `worked_up_images.csv` has the true folder.
 - What to do: read the `WARNING`, or look for `folder-named-for-date` in `catalog_series.csv`. Where the image belongs to its own folder, take the date out of the name of that folder, or put the images of each day into a folder with that date, and run all steps again.
 
-#### 474. LmProc `catalog`: a lost image can be listed with a converted copy that is none
-
-- What happens: `converted_copy` in `missing_pixel_data.csv` names a converted file with the same file name, in whatever folder it lies. Programs that number their files, such as `Image_01.vsi`, give the same name to different recordings. Also in 1.4.1.
-- What the user sees: a file without its pixels, or one that cannot be read, with the name of an unrelated file in `converted_copy`.
-- What to do: do not take a file for safe because of this column. Compare folder, date and size of the two files.
-
 #### 475. LmProc `analyse`: the excitation of a widefield `.czi` can be that of the dye, not of the light that was used
 
 - What happens: ZEN writes the best wavelength of the dye into the field that LmProc reads, and the light source into another one. In a public file the figure and `spectral_windows.csv` say 353 and 650 nm; the light was 385 nm (370 to 400) and 625 nm (615 to 648). In 11 of 23 public files with both fields the value lies outside the band of the light. Also in 1.4.1.
@@ -1594,6 +1588,14 @@ Also in 1.4.0 and earlier. Found in changed copies of public files; no public fi
 - An `.oif` or `.oib` can state one Z step by its positions and another one as its interval, and an `.lsm` two different ones in its two places. LmProc wrote the first, or none, and the reason stood in `conversion.json` only. `run.log` said `confirmed by a second reading of the file`, which is about X.
 - Corrected: a `WARNING` at the end of `convert` names such Z stacks with the step that is written and the reason. The numbers in the files are the same as before. All 184 Z stacks of a test with public files whose metadata could be read have a confirmed step, so they give no such line.
 - Up to 1.4.2: for a Z stack, look at `verification`, `pixel_size_check`, `axes`, `z` in `meta/<image>.conversion.json`. `not_checked` and `no_length` have a reason beside them.
+
+#### 474. LmProc `catalog`: a recording without its pixels was told as safe because of an equal file name
+
+Also in 1.4.0 and earlier.
+
+- `missing_pixel_data.csv` lists the `.vsi` and `.oif` files whose folder of pixels is missing, and names a converted copy in the column `converted_copy`. Any converted file of the same name was taken, in any folder. cellSens names files `Image_01.vsi` in every session, so a lost recording could have the copy of another day beside it. No line of `run.log` named the file. The same holds for the files that cannot be read, in `catalog_files.csv` and in the table of `report`.
+- Corrected: a copy is the canonical copy of the file, the file at the same place of the same session folder, or a file of the same name with the same content (for a file that broke off: with the same beginning, at least 64 KiB). A `WARNING` names the files without pixels of which there is no copy.
+- **What to do:** run `catalog` and `report` again, and look at `missing_pixel_data.csv` before you delete an original or a backup.
 
 ## Closed in this release
 

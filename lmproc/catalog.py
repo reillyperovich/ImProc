@@ -546,6 +546,44 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
     return df
 
 
+def begins_like(path: str, other: str, least: int = 1 << 16) -> bool:
+    """Whether a file has the same bytes as another one, or is its beginning (a copy that broke off). `least`: a shorter beginning can be the same in
+    two recordings and proves nothing."""
+    try:
+        size, whole = os.path.getsize(path), os.path.getsize(other)
+        if not size or size > whole or (size < whole and size < least):
+            return False
+        with open(path, "rb") as a, open(other, "rb") as b:
+            while part := a.read(1 << 22):
+                if part != b.read(len(part)):
+                    return False
+        return True
+    except OSError:
+        return False
+
+
+def converted_copies(files: pd.DataFrame, converted: set) -> list:
+    """For each file: the file that is converted in its place, or "" (column converted_copy). It is the canonical copy of the file, the file at the same place
+    of the same session folder, or one of the same name with the same bytes. The same name alone proves nothing: every session of cellSens has
+    an Image_01.vsi, and up to 1.4.2 a lost recording was told as safe because of it (known issue 474)."""
+    by_name, by_place = defaultdict(list), {}
+
+    def place(r):
+        return (str(r.session).lower(), str(r.rel_in_session).lower()) if isinstance(r.session, str) and r.session else None
+    for r in files.itertuples():
+        if r.path in converted:
+            by_name[r.name.lower()].append(r.path)
+            by_place.setdefault(place(r), r.path)
+    out = []
+    for r in files.itertuples():
+        copy = ""
+        if r.file_class in ("header_only", "unreadable", "duplicate"):
+            copy = r.canonical_copy if r.canonical_copy in converted else by_place.get(place(r), "") if place(r) else ""
+            copy = copy or next((p for p in by_name[r.name.lower()] if p != r.path and begins_like(r.path, p)), "")
+        out.append(copy)
+    return out
+
+
 def duplicates_csv(files: pd.DataFrame) -> pd.DataFrame:
     """Every non-canonical copy (file_class 'duplicate') plus every
     same-session-path-different-content copy (kept, flagged)."""
@@ -1785,14 +1823,12 @@ def build_catalog(cfg: dict, log=print) -> dict:
         if nm.safe(r.stem) in nm.READ_AS_MISSING and r.out_base.startswith(nm.stand_in(r.stem)):
             log(f"  {r.path}: its outputs are named {r.out_base}, because the file name has no letter from A to Z and no digit, "
                 "or is a word that a table gives back as missing (NA, for example)")
-    # header-only / unreadable files: is there a same-name copy that WAS converted?
-    conv_by_name = {}
-    if not series.empty:
-        for r in series[series.action == "convert"].itertuples():
-            conv_by_name.setdefault(os.path.basename(r.path).lower(), r.path)
-    files["converted_copy"] = files.apply(
-        lambda r: conv_by_name.get(r["name"].lower(), "") if r.file_class in
-        ("header_only", "unreadable", "duplicate") else "", axis=1) if len(files) else []
+    files["converted_copy"] = converted_copies(files, set() if series.empty else set(series[series.action == "convert"].path))
+    lost = files[(files.file_class == "header_only") & (files.converted_copy == "")]
+    if len(lost):
+        log(f"  WARNING: {len(lost)} .vsi or .oif file(s) hold no pixels, because the folder with the pixel files is not beside them, and no converted file is a copy of them: "
+            + ", ".join(sorted(lost.path)[:10]) + (f" and {len(lost) - 10} more" if len(lost) > 10 else "")
+            + ". Look for the folder where the file was first saved (missing_pixel_data.csv)")
     stop_if_jvm_gone()                            # Ctrl+C: what could not be compared would be kept in these tables
     save_table(files, os.path.join(wd, "catalog_files.csv"))
     if len(series):                               # cli.earlier_catalogue: no step draws a scale bar by a catalogue without this column

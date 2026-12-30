@@ -546,6 +546,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 317 | LmProc `catalog` | [A copy with other channels is named](#317-a-copy-with-other-channels-is-named) |  |  | a new `WARNING`; more text in `reason` of `duplicates.csv` and in `duplicate_check` |
 | 318 | LmProc `analyse` (FLIM) | [Photon exports that cannot be read, and decays without a valid model](#318-photon-exports-that-cannot-be-read-and-decays-without-a-valid-model) |  |  | new `WARNING`s; other words in the figure, the caption and `selection_reason` for a decay without a valid model; an export with one bin more than the laser period is read |
 | 319 | LmProc `catalog`, `report` | [Images filed under the name of another folder are in the table of dates](#319-images-filed-under-the-name-of-another-folder-are-in-the-table-of-dates) |  |  | new rows and the column `filed_under` in `folder_date_issues.csv` |
+| 320 | LmProc `catalog`, `report` | [A converted copy is known by its content](#320-a-converted-copy-is-known-by-its-content) |  |  | `converted_copy` is empty where only the name was equal; a new `WARNING` |
 
 ### 58. Python 3.12
 
@@ -1161,6 +1162,14 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** Rows with the status `FILED_UNDER_OTHER_FOLDER`: the folder of the image, its day, the number of images, their files, and in the new last column `filed_under` the folder whose name they got.
 
 **What to do.** As in entry 211. A script that takes the last column of this table by its place has to take it by its name.
+
+### 320. A converted copy is known by its content
+
+**What changed.** The column `converted_copy` of `missing_pixel_data.csv` and `catalog_files.csv` named any converted file of the same name (known issue 474). It names a file with the same content now.
+
+**What you see.** Fewer entries in this column, and a `WARNING` with the `.vsi` and `.oif` files that hold no pixels and have no copy.
+
+**What to do.** Look for the pixels of these files where they were first saved. Do not rely on this column in tables of 1.4.2 and earlier.
 
 # From 1.4.1 to 1.4.2
 

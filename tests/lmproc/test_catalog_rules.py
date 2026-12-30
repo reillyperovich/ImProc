@@ -121,6 +121,31 @@ class TestUndated(unittest.TestCase):
         s = cat.assign_dates_and_names(pd.DataFrame([rows[0], rows[2], rows[3]]), self.cfg, all_sessions=[own, other])
         self.assertNotIn("FILED_UNDER_OTHER_FOLDER", set(folder_date_issues(s).status))
 
+    def test_a_copy_of_a_lost_file_is_known_by_its_content(self):
+        """Known issue 474: any converted file of the same name was called the copy of a file without pixels."""
+        def write(rel, data):
+            path = os.path.join(self.tmp, rel.replace("/", os.sep))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as fh:
+                fh.write(data)
+            return path
+        a, b = bytes(range(256)) * 400, bytes(reversed(range(256))) * 400
+        made = [write("s1/Image_01.vsi", a), write("s2/Image_01.vsi", b), write("s3/scan.oir", a)]
+        cases = [("lost/Image_01.vsi", b, "header_only", made[1]),                      # the same bytes: a copy of the second one
+                 ("other/image_01.vsi", b[:-1] + b"x", "header_only", ""),              # the same name and size, another recording
+                 ("cut/scan.oir", a[:70000], "unreadable", made[2]),                    # a copy that broke off
+                 ("short/scan.oir", a[:5000], "unreadable", ""), ("empty/scan.oir", b"", "unreadable", ""),
+                 ("gone/scan.oir", b[:70000], "unreadable", ""),
+                 ("s3/sub/scan.oir", b[:70000], "unreadable", "")]
+        paths = made + [write(rel, data) for rel, data, *_ in cases]
+        files = pd.DataFrame(dict(path=paths, name=[os.path.basename(p) for p in paths], file_class=["raw"] * 3 + [c for _, _, c, _ in cases],
+                                  session=[os.path.basename(os.path.dirname(p)) for p in paths], rel_in_session=[os.path.basename(p) for p in paths], canonical_copy=""))
+        self.assertEqual(cat.converted_copies(files, set(made)), [""] * 3 + [want for *_, want in cases])
+        self.assertEqual(cat.converted_copies(files, set()), [""] * len(files))
+        two = pd.concat([files.iloc[[0]], files.iloc[[5]].assign(session="S1", rel_in_session="image_01.vsi"),     # the same place in another source
+                         files.iloc[[4]].assign(file_class="duplicate", canonical_copy=made[2])])
+        self.assertEqual(cat.converted_copies(two, set(made)), ["", made[0], made[2]])
+
     def test_folder_name_none(self):
         self.assertEqual(nm.folder_name(None, "Ab", "x y"), "NODATE_Ab_x_y")
 
