@@ -1337,7 +1337,7 @@ Also in 1.4.0 and earlier.
 Also in 1.4.0 and earlier.
 
 - `reference_excitation_match` said `all references share the excitation lines` when only one of four references had recorded lines and these were the same. The three others were not named. In the same way it could say that no reference shares them.
-- Corrected: the text says `some references share ...` or `no reference with recorded lines shares ...`, and names the references without a record.
+- Corrected: the text says `some references share ...` or `no reference with recorded lines shares ...`, and names the references without a record. `avg-summary` counts such images among those without a reference at the same laser lines.
 - Up to 1.4.2: look for references without `excitation` in table 03.
 
 #### 435. LmProc `analyse`: an emission profile was called comparable although the excitation is not recorded

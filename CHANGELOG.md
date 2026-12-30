@@ -225,7 +225,7 @@ to 64, and from 170.
 - FLIM: one pixel without a number in the phasor maps of LAS X does not remove all per-pixel phasors any more (known issue 430, UPGRADING entry 303). Test in `tests/lmproc/test_flim.py`.
 - FLIM: the rows `FlimAmplitude` of `<base>__flim_lasx_mapstats.csv` are weighted by photons and leave out dark pixels, as the document says (known issue 431, UPGRADING entry 304). Test in `tests/lmproc/test_flim.py`.
 - `lmproc.qc avg-build`: the share of pixels above 10, 100 and 1000 is counted at these values, not at the nearest point of the drawn curve (known issue 433, UPGRADING entry 305). Test in `tests/lmproc/qc/test_averages_build.py`.
-- `lmproc.qc consolidate` names the references without recorded laser lines; they were left out, and the text could say `all references` (known issue 434, UPGRADING entry 306). Test in `tests/lmproc/qc/test_rules.py`.
+- `lmproc.qc consolidate` names the references without recorded laser lines; they were left out, and the text could say `all references` (known issue 434, UPGRADING entry 306). `avg-summary` counts by the new words. Test in `tests/lmproc/qc/test_rules.py`.
 - LmProc `analyse`: an emission profile is not called comparable any more when the file does not state the excitation, or neither gain nor exposure time (known issue 435, UPGRADING entry 307). Test in `tests/lmproc/test_analysis.py`.
 - `lmproc.qc flim-flags`: the pulse-resolved fit does not fail any more when `fit_window_ns` is set and LAS X stored a fit (known issue 432, UPGRADING entry 308). Test in `tests/lmproc/qc/test_failure_review_flim.py`.
 - FLIM: a fit of two or three lifetimes whose amplitudes have no standard error is not valid any more (known issue 437, UPGRADING entry 309). Test in `tests/lmproc/test_flim.py`.
