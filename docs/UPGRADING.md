@@ -543,6 +543,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 314 | LmProc `convert`, `verify` | [Exposure times of `.nd2` images are those of the file](#314-exposure-times-of-nd2-images-are-those-of-the-file) | `verify`: 1 for an image of an earlier version with a wrong exposure time |  | other `Plane.ExposureTime` and `exposure_s` for `.nd2` images of laser scanners |
 | 315 | LmProc `report` | [The methods text and the counts of `report` say what is there](#315-the-methods-text-and-the-counts-of-report-say-what-is-there) |  |  | other sentences and counts in `METHODS_batch_conversion.md` and `summary.json`; a new last column in `metadata_corrections.csv` |
 | 316 | LmProc `convert` (`.lif`) | [A `.lif` image of which the file holds too few bytes is refused](#316-a-lif-image-of-which-the-file-holds-too-few-bytes-is-refused) | 1 instead of 0 for such a file |  | such an image has the status `FAILED_VERIFICATION` and no `.ome.tif` |
+| 317 | LmProc `catalog` | [A copy with other channels is named](#317-a-copy-with-other-channels-is-named) |  |  | a new `WARNING`; more text in `reason` of `duplicates.csv` and in `duplicate_check` |
 
 ### 58. Python 3.12
 
@@ -1134,6 +1135,14 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** For a damaged file: `the file holds 768 bytes of pixels for this image, and its sizes need 2,304`. None of 793 images of 114 public files is such a case.
 
 **What to do.** Copy the file again from the microscope, or export the image again in LAS X. Outputs of earlier versions stay as they are. `--force` converts them again and names such an image.
+
+### 317. A copy with other channels is named
+
+**What changed.** `catalog` compares the names, dyes and colours of the channels of two images with the same pixels (known issue 452).
+
+**What you see.** `WARNING <file> series N is not converted: same pixels, but other channels than <other file> series N, which is converted: channel 0 is AF647, magenta here, AF488, green there`. The images are the same as before.
+
+**What to do.** Make sure that the converted file has the right names. If it has not, leave it out with `exclude_files`, and run `--steps catalog,convert`, then the other steps.
 
 # From 1.4.1 to 1.4.2
 

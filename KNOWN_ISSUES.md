@@ -1461,6 +1461,14 @@ Also in 1.4.0 and earlier. Found in a made-up file. None of 793 images of 114 pu
 - Corrected: `convert` compares the length of the block with the sizes that the file states. Such an image fails with `FAILED_VERIFICATION`, and the reason gives both numbers. The other images of the file are converted.
 - Up to 1.4.2: nothing in the output tells it. Such a file is damaged, or was written by a program that is not LAS X.
 
+#### 452. LmProc `catalog`: a copy with other channel names was left out without a word
+
+Also in 1.4.0 and earlier.
+
+- Of two files with the same pixels one is converted. When the other one states another dye or channel name, as after a correction in the program of the microscope, nothing said so. The output could have the name and the colour of the wrong dye.
+- Corrected: a `WARNING` names both files and the channels that differ, and so does `duplicates.csv`. As for another pixel size (known issue 269), LmProc cannot tell which file is right, and it still converts the same one.
+- Up to 1.4.2: compare the channel names of the files that `duplicates.csv` lists.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

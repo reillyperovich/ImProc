@@ -113,7 +113,7 @@ class CutCopies(Case):
         reason = dict(zip(files.path, files.reason))
         self.assertIn(text, reason[b])
         self.assertNotIn("another pixel size", reason[c])
-        self.assertIn("whether it states the same pixel size is not known: it cannot be opened (OSError('no such reader'))", reason[d])
+        self.assertIn("whether it states the same pixel size and channels is not known: it cannot be opened (OSError('no such reader'))", reason[d])
         self.assertIn(text, " ".join(cat.duplicates_csv(files).reason))
 
     def test_images_that_are_compared_one_by_one(self):

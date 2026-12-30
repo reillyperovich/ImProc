@@ -63,6 +63,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `convert`: the exposure times of `.nd2` images are those that the file records for each channel (known issue 451, UPGRADING entry 314). Tests in `tests/lmproc/test_plane_times.py`.
 - LmProc `report`: the methods text says how colours were chosen and how many images have no date (known issue 454), counts only PNGs that are there (known issue 460), and `metadata_corrections.csv` names the folder (known issue 461). UPGRADING entry 315. Tests in `tests/lmproc/test_methods_text.py`.
 - LmProc `convert`: a `.lif` image whose block of pixels is shorter than its sizes need is refused. Before, its rest held pixels of the next image and the second reader agreed (known issue 450). UPGRADING entry 316. Tests in `tests/lmproc/test_second_decoder.py`.
+- LmProc `catalog`: of two files with the same pixels and other channel names, dyes or colours, the one that is left out is named with the difference (known issue 452). UPGRADING entry 317. Tests in `tests/lmproc/test_catalog_formats.py`.
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).
