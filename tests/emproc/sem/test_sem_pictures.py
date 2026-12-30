@@ -131,6 +131,38 @@ class Pictures(PictureCase):
                 with self.assertRaisesRegex(ValueError, "not all of them lie in a data bar"):
                     pictures.grey(bad)
 
+    def test_a_hole_of_zeros_is_named(self):
+        """Known issue 417: 64 KiB of zeros between good pixels, as an unfinished copy leaves them; the picture was `ok` without a word."""
+        frame = np.maximum(FRAME, 1)
+        whole = self.put("whole.tif", frame)
+        hole = self.put("hole.tif", frame[::-1])
+        data = bytearray(hole.read_bytes())
+        data[40 * 4096:56 * 4096] = bytes(16 * 4096)
+        hole.write_bytes(data)
+        self.assertEqual((pictures.zero_hole(whole), pictures.zero_hole(hole)), (None, (40 * 4096, 16 * 4096)))
+        code, text = self.steps()
+        self.assertEqual(code, 0, text)
+        named = [m for m in self.errors() if "such a hole" in m]
+        self.assertEqual(len(named), 1, self.errors())
+        self.assertIn("65536 bytes of the file from byte 163840 on are zero", named[0])
+
+    def test_black_areas_are_no_holes(self):
+        """A black area that ends anywhere, black rows that fall on the blocks, and a file that ends in black."""
+        area = np.maximum(FRAME, 1)
+        area[100:200] = 0
+        blocks = np.full((40, 4096), 9, np.uint8)
+        blocks[10:12] = 0
+        last = np.maximum(FRAME, 1)
+        last[900:] = 0
+        for name, frame in (("area.tif", area), ("last.tif", last)):
+            with self.subTest(name):
+                self.assertIsNone(pictures.zero_hole(self.put(name, frame)))
+        path = self.src / "rows.tif"
+        tifffile.imwrite(path, blocks, metadata=None, align=4096)
+        with tifffile.TiffFile(path) as tif:
+            self.assertEqual(tif.pages.first.dataoffsets[0] % 4096, 0)
+        self.assertIsNone(pictures.zero_hole(path))
+
     def test_files_that_are_cut_short_turned_or_of_another_kind_are_refused(self):
         exif = Image.Exif()
         exif[pictures.ORIENTATION] = 6

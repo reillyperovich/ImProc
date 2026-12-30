@@ -873,6 +873,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **414.** SEmProc `report`, in all earlier releases: the methods text did not say that a Hitachi sample was tilted, because the sidecar stores the tilt without a unit (UPGRADING, entry 290).
 - **415.** SEmProc `catalog` and `report`, in all earlier releases: the landing energy of a Zeiss picture with tandem deceleration was not given, only its accelerating voltage (UPGRADING, entry 291).
 - **416.** SEmProc `catalog`, in all earlier releases: a picture was refused as a colour image when the microscope software itself had drawn coloured lines or a logo into its data bar. No wrong value; the picture was missing, with an error (UPGRADING, entry 292).
+- **417.** SEmProc `catalog`, in all earlier releases: a picture file with a part of zeros in the middle, as an unfinished copy leaves it, was `ok` without a word. Now a `WARNING` names most such parts; vEmProc has no such check (UPGRADING, entry 293).
 
 ## Fixed for the version after 1.4.2
 
