@@ -56,11 +56,11 @@ to 64.
   2026.10.15 (the second decoders of `.czi`, `.oib` and `.oif`), and `oirfile` 2026.12.16, which only a test uses: it compares
   ImProc's own reader of `.oir` with it.
 - **Tests that hold the measurements still**: `tests/lmproc/test_fixed_numbers.py` and `tests/emproc/test_fixed_numbers.py` analyse made
-  recordings with every step and compare 4,095 numbers of the result tables with stored ones. The numbers are those of 1.4.1, too.
+  recordings with every step and compare 4,988 numbers of the result tables with stored ones. The numbers are those of 1.4.1, too.
   How they are renewed when a measurement is changed on purpose: `tests/fixed_numbers.py`.
 - 68 tests of sentences in the public documents that had no test of their own (`test_published_promises_*.py` in `tests/`).
-- `tests/emproc/test_known_answers.py`: 11 tests of SEmProc and vEmProc whose answers can be found by hand (noise, sharpness, distances between
-  slices, traced slices).
+- `tests/emproc/test_known_answers.py`: 13 tests of SEmProc and vEmProc whose answers can be found by hand (noise, sharpness, distances between
+  slices, traced slices); `tests/lmproc/qc/test_flag_criteria.py`: the same for the three criteria of the intensity flags.
 - `tools/run_tests.py` runs a suite of tests with several test files at a time and fails if one of the tests did not run. The `tests`
   workflow uses it.
 
