@@ -83,6 +83,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc: the steps after `catalog` refuse a catalogue that was made with other settings or by a version before 1.5; the settings stand in the new table `catalog/settings.csv` (known issue 490; UPGRADING, entry 333).
 - SEmProc: the methods text names copies in a folder with other pictures and the number of different pictures; it counts tilted pictures without a pixel size and names beam deceleration without a landing energy (known issue 492; UPGRADING, entry 334).
 - SEmProc: pictures and rows of an earlier run that a step passed over in silence are named (known issue 494; UPGRADING, entry 335).
+- vEmProc, Dragonfly macro: the TIFF that holds an object under a former name is moved to `_superseded/`, and TIFFs of no object of the run are named in the log (known issue 497; UPGRADING, entry 336).
+- vEmProc `session-read` and `versions`: build numbers of five digits are read whole (known issue 498; UPGRADING, entry 337).
+- vEmProc `morpho`: the warnings on cut objects, small objects and flat voxels cover classes above `max_objects` and all regions (known issue 499; UPGRADING, entry 338).
+- vEmProc: the count of unchanged outlines of `traced`, the line "unique by name+size" of `inventory` and the note of `mrc` for `.mrcs` stacks are corrected; `provenance --explain` names `step_status` (known issue 501; UPGRADING, entry 339).
 - vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
 - vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).

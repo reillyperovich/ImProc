@@ -636,6 +636,14 @@ Also in all earlier releases, without a message.
   step of 2 voxels took 52 %. Compare a surface that was not smoothed.
 - A `work_dir` that is the folder of the session file is accepted. The step folders then stand beside the session. No source file is changed. To avoid it, choose another `work_dir`.
 
+#### 502. vEmProc: `truez` misses steps of the noise, and finds steps that are none
+
+- What happens: `truez` cuts a volume into parts of equal noise (`noise_regimes.csv`) where the running median over 9 slices changes by more than `truez.regime_step` (default 0.15) from one slice to the next. Blending between slices changes the noise, too. In
+  made-up volumes a true step of 20 to 60 % was not found in 45 of 60 runs, most of them with blended slices. Where fully and half blended slices alternate and the noise is constant, the rule can cut the volume into single slices, and then nothing is analysed.
+- What the user sees: one part for the whole volume, or many parts of one slice, and exit code 0. When a step is missed, `ratio_half_to_pure` compares slices of two noise levels.
+- Until fixed: plot `sigma` against the slice from `noise_vs_blend.csv`, for the slices of one blend only, before you use `ratio_half_to_pure`. Measure the parts before and after a step separately. Another rule changes results, so it is not changed without a decision.
+- The region that `truez` measures is one row and one column smaller than `truez.margin_px` says. The noise changed by at most 0.3 % by this in a trial.
+
 ### SEmProc (2D SEM)
 
 #### 12. A pixel size without a second value in the file is used as stored
@@ -659,6 +667,13 @@ Also in all earlier releases, without a message.
 - What happens: the step `catalog` finds an information bar by its edge. White text on a black band has none when the picture above it is also black, as with a reduced raster (1 of 159 public Zeiss pictures). The rows with the text then count as image in `min`, `max`, the mean and the histogram, and ImProc's scale bar can lie on the text. The bar and its length are right.
 - What the user sees: the column `reason` of `catalog/databar.csv` says "no qualifying bar".
 - What to do: look at the lower edge of the pictures with this reason, and use the measures of such an image only after a look at its rows. It is the same in all earlier releases.
+
+#### 503. SEmProc: three checks that could say more
+
+- Hitachi: the text file can hold a length of the scale bar in micrometres (`MicronMarker`). It is not compared with the pixel size. A size without a second value is still named by a `WARNING` (12).
+- Zeiss: when the header names a raster of 1024 columns, the picture has 512 and its field width fits the pixel size, the status is `ok`, and only `catalog/reader_notes.csv` names the difference. Until fixed: read that table.
+- `render`: when the number of columns cannot be divided by `downsample`, `bar_fraction` relates the bar to the reduced picture, whose last column stands for fewer pixels, and `field_width_display_um` to the source columns. The two differ by less than one reduced column (0.24994 and 0.25006 in a trial).
+  The bar and its label are not affected.
 
 ### All arms
 
@@ -906,6 +921,11 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **494.** SEmProc, up to 1.4.2: `render` and `analyse` run after a `convert` that had failed for some micrographs did not name them and ended with 0 (UPGRADING, entry 335).
 - **495.** SEmProc, up to 1.4.2: the measured values of a picture that had been removed stayed in `image_quality.csv` and in the counts of `summary.md` until `analyse` ran again, without a word (UPGRADING, entry 335).
 - **496.** SEmProc, up to 1.4.2: a JPEG or BMP with the name of a TIFF was taken for a copy of it without a comparison and left out in silence, and equal pixels under two sample names got no warning (UPGRADING, entry 335).
+- **497.** vEmProc, Dragonfly macro, up to 1.4.2: after an object was renamed or took another place in the list, its former TIFF stayed beside the new one, perhaps with a former voxel size, and the log did not say so (UPGRADING, entry 336).
+- **498.** vEmProc `session-read` and `versions`, up to 1.4.2: a build number of five digits lost its first (12473 was given as 2473) (UPGRADING, entry 337).
+- **499.** vEmProc `morpho`, up to 1.4.2: the warnings on cut and on small objects left out every class with more objects than `max_objects`, and the one on flat voxels left out regions beside a label image; the stated error for flat voxels was 22 to 28 % instead of 10 to 24 %, and the ratio of stored to decoded volumes of a single label was not given (UPGRADING, entry 338).
+- **500.** vEmProc `session-read` and `morpho`, up to 1.4.2: `z_first` and `z_last` of a region that was cropped in Dragonfly count from its own first slice, and nothing said so; such objects are named now (UPGRADING, entry 338).
+- **501.** vEmProc, up to 1.4.2: `traced` counted outlines that reach both ends of a slice as changed; `inventory` counted links as further files in the line "unique by name+size"; `mrc` had no note for some image stacks with the ending `.mrcs`; and `provenance --explain` did not name `step_status` (UPGRADING, entry 339).
 
 ## Fixed for the version after 1.4.2
 

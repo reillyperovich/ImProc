@@ -152,7 +152,7 @@ def container_bytes(root: Node, container: str = "CAIFZ", version: str = "1619",
     if container == "CAIFZ":
         xml = (begin + root.to_xml()).encode("utf-8") + b"\0" * 64        # NUL-padded to the stored length
         body = b"".join(encode_record(frames, seg_size) for frames in root.records_in_file_order())
-        return b"CAIFZ\0\0\0" + version.encode("ascii") + struct.pack("<Q", len(xml)) + xml + body
+        return b"CAIFZ" + version.encode("ascii").rjust(7, b"\0") + struct.pack("<Q", len(xml)) + xml + body
     body, tree = b"", ("P", "L", "R", "N", "PR", "C", "FS")
 
     def place(node: Node) -> Node:

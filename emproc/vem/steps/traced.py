@@ -117,9 +117,11 @@ def isolated(zs) -> bool:
 
 
 def runs_in_slice(begin, end, z, slice_voxels):
-    """Runs that begin inside slice z."""
-    keep = (begin >= z * slice_voxels) & (begin < (z + 1) * slice_voxels)
-    return begin[keep], end[keep]
+    """The parts of the runs that lie in slice z. A run goes on from the last voxel of a slice to the first of the next when both are labelled; up to
+    1.4.2 it was taken whole, with the slice in which it begins (known issue 501)."""
+    first, last = z * slice_voxels, (z + 1) * slice_voxels - 1
+    keep = (begin <= last) & (end >= first)
+    return np.maximum(begin[keep], first), np.minimum(end[keep], last)
 
 
 def shape_measures(begin, end, grid, rim_yes: float, rim_uncertain: float):

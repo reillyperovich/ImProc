@@ -30,6 +30,7 @@ for _p in (str(ROOT), str(Path(__file__).resolve().parent)):
 
 import synth  # noqa: E402
 from emproc.vem import caifz  # noqa: E402
+from emproc.vem.steps.versions import read_header  # noqa: E402
 
 SHAPE = (synth.NZ, synth.NY, synth.NX)
 
@@ -58,10 +59,11 @@ class ContainerTests(unittest.TestCase):
         self.assertIn("<XVision_Objects", self.idx["xml"])
 
     def test_format_version_is_read_not_assumed(self):
-        for version in ("1627", "2063"):
+        for version in ("1627", "2063", "12473"):                       # known issue 498: five digits were read as "2473"
             scene = synth.write_session(self.dir / f"v{version}.ORSSession", version=version)
             idx, records, objects = caifz.load_session(scene["path"])
             self.assertEqual(idx["version"], version)
+            self.assertEqual(read_header(scene["path"]), ("CAIFZ", version))
             self.assertEqual(len(records), scene["n_records"])
 
     def test_not_a_container(self):

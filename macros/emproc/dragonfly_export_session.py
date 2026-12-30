@@ -61,7 +61,8 @@ Parameters (edit the block "USER SETTINGS" below)
     SKIP_EXISTING              True leaves a file untouched when the manifest of the run before has the same object with the
                                same grid, voxel size, voxel count of every label and names, and an image also the same values
                                (safe to re-run); any other file is written again
-                               (since 1.5; before, every existing file was left, also with a former voxel size)
+                               (since 1.5; before, every existing file was left, also with a former voxel size).
+                               Whatever this says, a file that holds an object under a former name goes to _superseded/
 
 How to run
     See the README next to this file (step by step, with what to send back if it fails).
@@ -189,6 +190,34 @@ def write_tiff(path, array, spacing_xyz, extra_metadata, compress):
         if os.path.exists(part):
             os.remove(part)
     return os.path.getsize(path)
+
+
+def set_former_names_aside(out_dir, rows, log):
+    """Move the TIFFs of an earlier run that hold an object of this run under another name to _superseded/, and return their number. The name holds
+    the place of the object in the list and its title, and both change when an object is loaded, removed or renamed: the former file, perhaps with a
+    former voxel size, stayed beside the new one up to 1.4.2 (known issue 497). Files of objects that this run did not export are named and left."""
+    now = {r["output_file"] for r in rows if r["output_file"]}
+    here = {(r["kind"], str(r["guid"])[:8]) for r in rows if r["status"] in ("exported", "skipped (file exists)")}
+    moved, others = [], []
+    for name in sorted(os.listdir(out_dir)):
+        made = re.fullmatch(r"(channel|roi|multiroi)_\d{3,}_.*_([^_]{1,8})\.tif", name)
+        if not made or name in now:
+            continue
+        if (made[1], made[2]) not in here:
+            others.append(name)
+            continue
+        aside = os.path.join(out_dir, "_superseded", time.strftime("%Y%m%dT%H%M%S__") + name)
+        os.makedirs(os.path.dirname(aside), exist_ok=True)
+        try:
+            os.replace(os.path.join(out_dir, name), aside)
+            moved.append(name)
+        except OSError as err:                      # open in another program
+            log(f"WARNING: {name} is of an earlier run and could not be moved to _superseded/ ({err}): do not use it")
+    if moved:
+        log(f"{len(moved)} file(s) of an earlier run hold objects of this run under another name; they are now in _superseded/: {', '.join(moved)}")
+    if others:
+        log(f"WARNING: {len(others)} TIFF(s) in the folder are not of this run and in no row of {MANIFEST_NAME}; look what they are before you use them: {', '.join(others)}")
+    return len(moved)
 
 
 def write_manifest(path, rows):
@@ -415,6 +444,7 @@ def run():
             log(f"   {kind} #{index} {row.get('title')!r}: {row['status']}"
                 + (f", counts_match={row['counts_match']}" if row.get("counts_match") != "" else ""))
     write_manifest(manifest, rows)                                         # the objects of this session only
+    set_former_names_aside(out_dir, rows, log)
     n_err = sum(r["status"] == "ERROR" for r in rows)
     n_kept = sum(r["status"] == "skipped (file exists)" for r in rows)
     n_exp = sum(r["status"] == "exported" for r in rows)

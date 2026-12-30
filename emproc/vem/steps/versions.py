@@ -68,7 +68,7 @@ def read_header(path: str) -> tuple[str, str]:
         magic = h[:5].decode("ascii") if h[:5] == b"CAIFZ" else h[:4].decode("ascii")
     else:
         magic = describe_magic(h[:5].split(b"\0")[0])
-    ver = h[8:12]
+    ver = h[5:12].lstrip(b"\0") if magic == "CAIFZ" else h[8:12]
     return magic, ver.decode("ascii") if ver.isdigit() else "0x" + ver.hex()
 
 

@@ -180,6 +180,66 @@ class Morpho(Base):
         return self.step("morpho", session, **{**dict(multiroi_title="seg", class_roi_titles=[], object_roi_prefixes=[],
                                                       max_objects=10), **section})
 
+    def test_the_objects_of_a_class_without_rows_of_their_own_are_in_the_warnings(self):
+        """Known issue 499. Above max_objects a class has no rows for its objects, and the warnings left these objects out: a class of many
+        small or cut objects passed without a word."""
+        lab = np.zeros((12, 40, 48), np.uint8)
+        lab[4:7, 0:36:6, 4:44:8] = 1                                    # 6 x 5 objects of 3 voxels; those of the first row touch the border
+        for limit in (30, 29, 1, 0):
+            with self.subTest(max_objects=limit):
+                code, text = self.morpho(self.session(multis=[("seg", lab, {1: "vesicle"})]), max_objects=limit)
+                self.assertEqual(code, 0, text)
+                self.assertEqual(len(self.table("morpho/morphometrics.csv")), 31 if limit == 30 else 1)
+                self.assertIn("WARNING: 5 of 30 single objects touch the border", text)
+                self.assertIn("WARNING: 30 of 30 single objects have fewer than 113 voxels", text)
+                self.assertEqual(f"1 class(es) hold more objects than morpho.max_objects ({limit})" in text and "'vesicle' (30)" in text, limit < 30)
+
+    def test_a_region_of_two_pieces_is_one_object_for_the_warnings(self):
+        two = np.zeros((12, 40, 48), bool)
+        two[4:6, 0:3, 5:8] = two[4:6, 20:23, 5:8] = True
+        code, text = self.morpho(self.session(multis=[("seg", labels(), {1: "a", 2: "b"})], rois=[("mito 1", two)]), object_roi_prefixes=["mito"])
+        self.assertEqual(code, 0, text)
+        self.assertIn("WARNING: 1 of 3 single objects touch the border", text)
+        self.assertIn("WARNING: 1 of 3 single objects have fewer than 113 voxels", text)
+
+    def test_flat_voxels_of_a_region_beside_a_label_image_of_cubes_are_named(self):
+        """Known issue 499. Only the label image was looked at."""
+        nodes = [synth._multiroi("seg", labels(), {1: "a", 2: "b"}, np.random.default_rng(1))[0], synth._roi("nucleus", labels() == 1)]
+        def spacing(node, nm):
+            box = next(c for c in node.children if c.tag == "orientationBox")
+            for i, v in enumerate(nm):
+                n = float(box.attrib[f"direction{i}Size"]) / float(box.attrib[f"direction{i}Spacing"])
+                box.attrib.update({f"direction{i}Spacing": repr(v * 1e-9), f"direction{i}Size": repr(v * 1e-9 * n)})
+        for flat in (False, True):
+            with self.subTest(flat=flat):
+                spacing(nodes[0], (10, 10, 10))
+                spacing(nodes[1], (10, 10, 50 if flat else 10))
+                code, text = self.morpho(synth.write_nodes(self.dir / "flat.ORSSession", nodes), class_roi_titles=["nucleus"])
+                self.assertEqual(code, 0, text)
+                self.assertEqual("WARNING: the voxels are not cubes" in text, flat)
+
+    def test_a_region_on_a_grid_of_its_own_is_named(self):
+        """Known issue 500. The slices of a cropped region count from its own first slice, and nothing said so."""
+        lab = labels()
+        def region(first, last):
+            node = synth._roi("cropped", lab[first:last] == 1)
+            node.children = [c for c in node.children if c.tag != "orientationBox"]
+            o = synth.ORIGIN_NM
+            node.children.append(synth._geometry((48, 40, last - first), (o[0], o[1], o[2] + first * synth.SPACING_NM[2])))
+            return node
+        image = synth.Node("CxvChannel", {"GUID": synth.guid_of("img") + "CxvChannel", "isRepresentable": "true"}, children=synth._common("CxvChannel", "img") + [
+            synth.Node("DataType", text="0"), synth.Node("TSize", text="1"), synth.Node("ValueSlope", text="1"), synth.Node("ValueOffset", text="0"),
+            synth._geometry((48, 40, 12))], records=[[image_of(lab).tobytes()]])
+        multi = synth._multiroi("seg", lab, {1: "a", 2: "b"}, np.random.default_rng(1))[0]
+        for first, last, own in ((0, 12, False), (2, 8, True)):
+            path = synth.write_nodes(self.dir / f"{first}.ORSSession", [image, multi, region(first, last)])
+            for step in (lambda: self.morpho(path, class_roi_titles=["cropped"]), lambda: self.step("session_read", path)):
+                with self.subTest(own=own):
+                    code, text = step()
+                    self.assertEqual(code, 0, text)
+                    self.assertEqual("WARNING: 1 object(s) lie on a grid of their own" in text, own, text)
+                    self.assertNotIn("'seg'" if own else "grid of their own", "".join(x for x in text.splitlines() if "grid of their own" in x))
+
     def test_a_label_without_a_name_is_measured(self):
         lab = labels()
         for names in ({1: "cell"}, {}):
@@ -709,6 +769,32 @@ class TracedTruezInventory(Base):
         self.assertIn("direct (undo buffer): objects 2", text)
         t = self.table("traced/traced_slices_detector_validation.csv").set_index("measure").value
         self.assertEqual(t["objects with both direct evidence and detector call"], "2")
+
+    def test_an_outline_that_reaches_both_ends_of_a_slice_is_compared_slice_by_slice(self):
+        """Known issue 501. Its run goes on into the next slice, and the slice counted as different from its undo buffer."""
+        ring = np.ones((20, 24), bool)
+        ring[6:-6, 6:-6] = False
+        whole, undo = np.zeros((25, 20, 24), bool), np.zeros((25, 20, 24), bool)
+        whole[3:19], undo[[3, 8, 13, 18]] = ring, ring
+        s = self.session(channels=[("img", image_of(whole))], rois=[("obj", whole), (f"undoROI{synth.guid_of('obj')}CxvVolume_ROI", undo)])
+        code, text = self.step("traced", s, **TRACED)
+        self.assertEqual(code, 0, text)
+        t = self.table("traced/traced_slices_detector_validation.csv").set_index("measure").value
+        self.assertEqual(t["final object identical to undo-buffer outline on traced slices"], "4/4")
+
+    def test_the_files_unique_by_name_and_size_are_no_more_than_all(self):
+        """Known issue 501. A second path to one file is no second file."""
+        src = self.dir / "src"
+        src.mkdir()
+        (src / "volume.mrc").write_bytes(b"x" * 5000)
+        try:
+            os.link(src / "volume.mrc", src / "volume_final.mrc")
+        except OSError:
+            self.skipTest("this file system makes no links")
+        code, text = self.step("inventory", roots=[str(src)])
+        self.assertEqual(code, 0, text)
+        t = self.table("inventory/inventory_summary.csv").set_index("scope").files
+        self.assertEqual((t["ALL ROOTS"], t["ALL ROOTS, unique by name+size"]), (1, 1))
 
     def test_traced_on_one_and_two_slices(self):
         for n in (1, 2, 3):

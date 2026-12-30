@@ -31,7 +31,7 @@ How the format is known
 
 File layout
     bytes  0-7   magic  ASCII "CAIFZ" followed by three NUL bytes
-    bytes  8-11  ASCII format version (four digits; a build number of the writing application)
+    bytes  5-11  zero bytes, then the ASCII format version (four or five digits, at the end; a build number of the writing application)
     bytes 12-19  little-endian uint64: length of the XML index that follows
     bytes 20-..  XML index (object tree, titles, geometry), NUL-padded to the stored length
     then         binary records, back to back, to the last byte of the file
@@ -157,8 +157,13 @@ def read_caifz_index(path: str | os.PathLike) -> dict:
         raw = fh.read(xml_len)
     xml = raw.decode("utf-8", errors="replace")
     size = os.path.getsize(path)
-    return dict(version=head[8:12].decode("ascii", errors="replace"), xml_length=xml_len, file_bytes=size, xml=xml,
+    return dict(version=build_number(head), xml_length=xml_len, file_bytes=size, xml=xml,
                 records=(20 + xml_len, size), bad_text=_not_text(raw))
+
+
+def build_number(head: bytes) -> str:
+    """The number at the end of the first 12 bytes of a CAIFZ file. Newer programs write five digits: up to 1.4.2 12473 was read as 2473 (known issue 498)."""
+    return head[5:12].lstrip(b"\0").decode("ascii", errors="replace")
 
 
 def parse_caifz_xml(xml: str) -> ET.Element:
@@ -610,6 +615,24 @@ def unequal_sizes(objects: list[dict]) -> list[str]:
                               if o["cls"] in (CLASS_CHANNEL, CLASS_ROI, CLASS_MULTIROI) and not geometry_error(o) and o["geom"] and not is_undo_buffer(o))
 
 
+def own_grid_lines(entries: list[dict], objects: list[dict]) -> list[str]:
+    """The warning for those of `entries` that do not lie on the grid of an image of the session, for example a region that was cropped in Dragonfly:
+    their slices are counted from the first slice of their own grid, and its border is not that of the image (known issue 500)."""
+    images = [o["geom"] for o in objects if o["cls"] == CLASS_CHANNEL and o["geom"] and not geometry_error(o) and not is_undo_buffer(o)]
+
+    def on(a, b):
+        if tuple(a["n"]) != tuple(b["n"]) or any(abs(p / q - 1) > SAME_SIZE for p, q in zip(a["spacing_nm"], b["spacing_nm"])):
+            return False
+        return a["origin_nm"] is None or b["origin_nm"] is None or all(
+            abs(p - q) < 0.1 * s for p, q, s in zip(a["origin_nm"], b["origin_nm"], b["spacing_nm"]))
+    own = list(dict.fromkeys(o["title"] for o in entries if images and o["geom"] and not any(on(o["geom"], i) for i in images)))
+    if not own:
+        return []
+    return [f"WARNING: {len(own)} object(s) lie on a grid of their own, not on that of an image, for example because they were cropped: z_first and z_last count from "
+            f"the first slice of that grid, and its border is not the border of the image: {', '.join(map(repr, own[:10]))}"
+            + (f" and {len(own) - 10} more" if len(own) > 10 else "")]
+
+
 def nothing_to_read(classes) -> str:
     """The warning for a file with none of the three classes that this reader decodes, else "" (known issue 422). `classes`: the
     class names of the objects in the file."""
@@ -945,6 +968,10 @@ def voxels_per_label(labels: np.ndarray, lengths: np.ndarray, stored: np.ndarray
         labels = labels.copy()
         labels[beyond] = n + np.unique(labels[beyond], return_inverse=True)[1]
     return np.bincount(labels, weights=lengths, minlength=1)
+
+
+CHANGED_LABELS = "the others differ: the labels were changed after they had been measured, or they are read wrongly"
+ONE_FACTOR = (", or the voxel size was another one (the stored volumes are {:.6g} times these by the median)")
 
 
 def compare_label_volumes(stored: np.ndarray, voxels: np.ndarray, spacing_nm) -> tuple[str, int, int, float]:
