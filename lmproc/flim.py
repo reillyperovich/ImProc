@@ -944,13 +944,20 @@ def _lm_poisson(model, y, p0, lo, hi, max_iter, rel_tol):
     return to_p(th), f, it, conv
 
 
+def _steps(model, p, count: float):
+    """The step of the numerical derivatives in each parameter: 1e-6 of its value, or of the scale of the parameter when the value is near 0. The model is linear in the
+    amplitudes, the background and r, so there a step of any size is right. Up to 1.4.2 the scale was 1e-6, so a background of 0 had a step of 1e-12 photons, which
+    is lost in the rounding of the counts (known issue 443). count: the mean number of photons per bin."""
+    scale = {"a": max(count, 1.0), "b_": max(count, 1.0), "r_": 1.0}
+    return np.array([1e-6 * max(abs(v), next((s for k, s in scale.items() if n.startswith(k)), model.step)) for n, v in zip(model.names(), p)])
+
+
 def _fisher_cov(model, y, p):
     """Covariance of the natural parameters = inverse Fisher information
     J^T diag(1/mu) J at the optimum (Poisson). NaN where singular."""
     mu = model.mu(p)
     J = np.empty((y.size, p.size))
-    for j in range(p.size):
-        h = 1e-6 * max(abs(p[j]), 1e-6)
+    for j, h in enumerate(_steps(model, p, float(mu.mean()))):
         pp, pm = p.copy(), p.copy(); pp[j] += h; pm[j] -= h
         J[:, j] = (model.mu(pp) - model.mu(pm)) / (2 * h)
     F = (J / np.maximum(mu, 1e-12)[:, None]).T @ J
@@ -1001,11 +1008,10 @@ def _derived(model, p):
     return alpha, f, tau_amp, tau_int
 
 
-def _delta_se(fun, p, cov):
-    """SE of scalar fun(p) by the delta method (numerical gradient)."""
+def _delta_se(fun, p, cov, steps):
+    """SE of scalar fun(p) by the delta method (numerical gradient with these steps)."""
     g = np.empty(p.size)
-    for j in range(p.size):
-        h = 1e-6 * max(abs(p[j]), 1e-6)
+    for j, h in enumerate(steps):
         pp, pm = p.copy(), p.copy(); pp[j] += h; pm[j] -= h
         g[j] = (fun(pp) - fun(pm)) / (2 * h)
     v = float(g @ cov @ g)
@@ -1060,11 +1066,12 @@ def _add_se(res, names, p, se, cov, model, n_exp):
     for nm, v, s in zip(names, p, se):
         put(nm, v, s)
     alpha, frac, tau_amp, tau_int = _derived(model, p)
+    steps = _steps(model, p, float(model.mu(p).mean()))
     for i in range(n_exp):
-        put(f"alpha{i+1}", alpha[i], _delta_se(lambda q, i=i: _derived(model, q)[0][i], p, cov))
-        put(f"f{i+1}", frac[i], _delta_se(lambda q, i=i: _derived(model, q)[1][i], p, cov))
-    put("tau_amp_ns", tau_amp, _delta_se(lambda q: _derived(model, q)[2], p, cov))
-    put("tau_int_ns", tau_int, _delta_se(lambda q: _derived(model, q)[3], p, cov))
+        put(f"alpha{i+1}", alpha[i], _delta_se(lambda q, i=i: _derived(model, q)[0][i], p, cov, steps))
+        put(f"f{i+1}", frac[i], _delta_se(lambda q, i=i: _derived(model, q)[1][i], p, cov, steps))
+    put("tau_amp_ns", tau_amp, _delta_se(lambda q: _derived(model, q)[2], p, cov, steps))
+    put("tau_int_ns", tau_int, _delta_se(lambda q: _derived(model, q)[3], p, cov, steps))
 
 
 def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, lasx_irf=None,

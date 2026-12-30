@@ -630,6 +630,30 @@ class TestModelChoice(unittest.TestCase):
         self.assertEqual(F.better_refused([one, {**bad, "aic": float("nan")}], 0, "aic", 10.0), "")
 
 
+class TestStandardErrors(unittest.TestCase):
+    def test_the_errors_are_right_when_the_background_is_near_zero(self):
+        """Known issue 443: the step for a background of 0 was 1e-12 photons, which is lost in the rounding of the counts. The error of a lifetime came out too small, or as no number."""
+        for irf in ("gaussian", "emg"):
+            for photons, taus, shares in ((1e6, [3.0], [1.0]), (1e8, [4.0], [1.0]), (1e7, [1.0, 4.0], [0.4, 0.6])):
+                for b in (0.0, 1e-9, 5.0):
+                    with self.subTest(irf=irf, photons=photons, taus=taus, background=b):
+                        m = F.DecayModel(TC * 1e9, STEP * 1e9, 12.5, len(taus), irf_model=irf)
+                        p = np.array([photons * f / x for f, x in zip(shares, taus)] + taus + [1.6, 0.08] + [0.15] * (irf == "emg") + [b])
+                        mu, one = m.mu(p), np.eye(p.size)
+                        steps = [1.0 if n == "b_per_bin" else 1e-5 * v for n, v in zip(m.names(), p)]        # the counts are linear in the background: any step is right
+                        J = np.array([(m.mu(p + one[j] * h) - m.mu(p - one[j] * h)) / (2 * h) for j, h in enumerate(steps)]).T
+                        right = np.sqrt(np.diag(np.linalg.inv(J.T @ (J / mu[:, None]))))
+                        np.testing.assert_allclose(np.sqrt(np.diag(F._fisher_cov(m, mu, p))), right, rtol=1e-5)
+
+    def test_the_error_of_a_fitted_lifetime_is_that_of_repeated_decays(self):
+        m = F.DecayModel(TC * 1e9, STEP * 1e9, 12.5, 1)
+        mu = m.mu(np.array([1e7 / 4, 4.0, 1.6, 0.08, 0.0]))
+        fits = [F.fit_decay(np.random.default_rng(k).poisson(mu).astype(float), TC, STEP, T, 1, fc()) for k in range(5)]
+        errors, spread = [r["tau1_ns_se"] for r in fits], np.std([r["tau1_ns"] for r in fits], ddof=1)
+        self.assertLess(max(errors) / min(errors), 1.02)                       # 0.0022 to 0.0045 before
+        self.assertTrue(0.3 < np.mean(errors) / spread < 4, (np.mean(errors), spread))
+
+
 class TestStoredDecays(unittest.TestCase):
     """The .lif is a stand-in that holds one photon-counting channel and the decay histograms that LAS X stores in the XML."""
 

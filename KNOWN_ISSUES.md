@@ -1600,6 +1600,15 @@ Also in 1.4.0 and earlier.
 - Corrected: the lines are those of the light that the file states for each channel. When it states none, no line is drawn and `spectral_missing.csv` says why. The value of the dye is in the new column `vendor_excitation_nm`.
 - **What to do:** do not take an excitation wavelength of a `.czi` from a figure of 1.4.2 or earlier, nor from the OME-TIFF. Run `--steps analyse --force`, or look at the light source in ZEN.
 
+#### 443. LmProc `analyse`, FLIM: standard errors too small, or none, when the background is near 0
+
+Also in 1.4.0 and earlier.
+
+- The standard errors come from numerical derivatives. For a fitted background near 0 the step of the derivative was 1e-12 photons, which is lost in the rounding of the counts. For a decay of 10 million photons without background, the error of a lifetime of 4 ns came out as about half of the right one, and at 100 million photons as no number. At 1 million photons it was 5 to 15 % off. The quality was `ok`. The lifetimes themselves are right.
+- What the user sees: `_se` and `_se_sys` of the lifetimes, fractions and means in `<base>__flim_fits.csv`, where `b_per_bin` is near 0. After 1.4.2, a missing error also made a model invalid (known issue 437).
+- Corrected: the step has the size of the counts. In decays with a background of some photons per bin the errors are the same as before to six digits.
+- **What to do:** where `b_per_bin` is below about 0.01 and the decay has more than a million photons, analyse again before you quote an error.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
