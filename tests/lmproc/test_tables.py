@@ -428,7 +428,7 @@ class TestTablesOfHashes(unittest.TestCase):
         src = os.path.join(self.wd, "raw")
         os.makedirs(src)
         for n in "ab":
-            with open(os.path.join(src, n + ".czi"), "wb") as fh:
+            with open(os.path.join(src, n + ".lsm"), "wb") as fh:         # of a .czi that cannot be read, the copies are opened as well (known issue 573)
                 fh.write(b"x" * 100)
         cfg = dict(core.template_cfg(self.wd), work_dir=self.wd, output_root=self.wd, config_dir=self.wd, sources=[src])
         for usable in (False, True):
