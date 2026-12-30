@@ -869,7 +869,8 @@ class TestEarlierFigures(unittest.TestCase):
                                                          "y.csv": os.path.join(aside, "20300101T000000Z__y.csv")})
 
     def test_a_table_that_is_lost_is_not_taken_for_moved(self):
-        """An earlier one lies in `_superseded/`, with other or even the same bytes; no run moved the one that is gone."""
+        """An earlier one lies in `_superseded/`, with other or even the same bytes; no run moved the one that is gone.
+        So `improc verify` names it as missing until `analyse` has made it again."""
         row, lost = self.image(1), os.path.join(self.tmp, FOLDER, "analysis", "x__ch00_intensity.csv")
         for same in (False, True):
             self.recorded_step(row)
@@ -879,12 +880,10 @@ class TestEarlierFigures(unittest.TestCase):
             to = cv.superseded_names(os.path.dirname(lost))["x__ch00_intensity.csv"]
             self.assertEqual(core.read_bytes(to) == core.read_bytes(lost), same)
             os.remove(lost)
-            for _ in range(2):
-                self.recorded_step(row)
-                code, said = self.verify()
-                self.assertEqual((code, "x__ch00_intensity.csv" in said), (1, True), said)
-            self.recorded_step(row, force=True)
-            self.assertEqual(self.verify()[0], 0)
+            code, said = self.verify()
+            self.assertEqual((code, "x__ch00_intensity.csv" in said), (1, True), said)
+            self.recorded_step(row)                                          # makes it again (known issue 333)
+            self.assertEqual((os.path.exists(lost), self.verify()[0]), (True, 0))
 
     def test_a_record_that_another_program_holds_stays_with_its_figures(self):
         row = self.image(2)
