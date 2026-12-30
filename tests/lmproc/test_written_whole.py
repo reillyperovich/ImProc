@@ -120,7 +120,7 @@ class TestOutputsThatCannotBeHandled(unittest.TestCase):
         real = Image.open
 
         def opened(path, *a):
-            if str(path).endswith("a__two.png"):
+            if str(path).endswith(("a__two.png", "a__folder.png")):       # Windows says so for every folder
                 raise PermissionError(13, "Permission denied", path)
             return real(path, *a)
         with mock.patch.object(Image, "open", opened):
