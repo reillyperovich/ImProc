@@ -1,0 +1,2829 @@
+# Fixed numbers of the analysis, written with ImProc 1.5.0.dev0; see tests/fixed_numbers.py. Do not change by hand.
+# Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+table,row,column,value
+colour__intensity_stats,,rows,3
+colour__intensity_stats,0:R | all_voxels,name,R
+colour__intensity_stats,0:R | all_voxels,role,RGB
+colour__intensity_stats,0:R | all_voxels,n_pixels,2560
+colour__intensity_stats,0:R | all_voxels,min,0.0
+colour__intensity_stats,0:R | all_voxels,max,199.0
+colour__intensity_stats,0:R | all_voxels,mean,101.0515625
+colour__intensity_stats,0:R | all_voxels,median,102.0
+colour__intensity_stats,0:R | all_voxels,sd,58.42411341910628
+colour__intensity_stats,0:R | all_voxels,saturation_value,255.0
+colour__intensity_stats,0:R | all_voxels,saturated_n,0
+colour__intensity_stats,0:R | all_voxels,saturated_fraction,0.0
+colour__intensity_stats,0:R | all_voxels,p0.1,0.0
+colour__intensity_stats,0:R | all_voxels,p1,1.0
+colour__intensity_stats,0:R | all_voxels,p5,9.0
+colour__intensity_stats,0:R | all_voxels,p25,50.0
+colour__intensity_stats,0:R | all_voxels,p50,102.0
+colour__intensity_stats,0:R | all_voxels,p75,152.0
+colour__intensity_stats,0:R | all_voxels,p95,190.0
+colour__intensity_stats,0:R | all_voxels,p99,198.0
+colour__intensity_stats,0:R | all_voxels,p99.9,199.0
+colour__intensity_stats,0:R | all_voxels,p99.99,199.0
+colour__intensity_stats,0:G | all_voxels,name,G
+colour__intensity_stats,0:G | all_voxels,role,RGB
+colour__intensity_stats,0:G | all_voxels,n_pixels,2560
+colour__intensity_stats,0:G | all_voxels,min,0.0
+colour__intensity_stats,0:G | all_voxels,max,199.0
+colour__intensity_stats,0:G | all_voxels,mean,99.36640625
+colour__intensity_stats,0:G | all_voxels,median,100.0
+colour__intensity_stats,0:G | all_voxels,sd,57.57418553666184
+colour__intensity_stats,0:G | all_voxels,saturation_value,255.0
+colour__intensity_stats,0:G | all_voxels,saturated_n,0
+colour__intensity_stats,0:G | all_voxels,saturated_fraction,0.0
+colour__intensity_stats,0:G | all_voxels,p0.1,0.0
+colour__intensity_stats,0:G | all_voxels,p1,1.0
+colour__intensity_stats,0:G | all_voxels,p5,9.0
+colour__intensity_stats,0:G | all_voxels,p25,49.0
+colour__intensity_stats,0:G | all_voxels,p50,100.0
+colour__intensity_stats,0:G | all_voxels,p75,150.0
+colour__intensity_stats,0:G | all_voxels,p95,187.0
+colour__intensity_stats,0:G | all_voxels,p99,197.0
+colour__intensity_stats,0:G | all_voxels,p99.9,199.0
+colour__intensity_stats,0:G | all_voxels,p99.99,199.0
+colour__intensity_stats,0:B | all_voxels,name,B
+colour__intensity_stats,0:B | all_voxels,role,RGB
+colour__intensity_stats,0:B | all_voxels,n_pixels,2560
+colour__intensity_stats,0:B | all_voxels,min,0.0
+colour__intensity_stats,0:B | all_voxels,max,199.0
+colour__intensity_stats,0:B | all_voxels,mean,100.035546875
+colour__intensity_stats,0:B | all_voxels,median,98.0
+colour__intensity_stats,0:B | all_voxels,sd,57.6878513167606
+colour__intensity_stats,0:B | all_voxels,saturation_value,255.0
+colour__intensity_stats,0:B | all_voxels,saturated_n,0
+colour__intensity_stats,0:B | all_voxels,saturated_fraction,0.0
+colour__intensity_stats,0:B | all_voxels,p0.1,0.0
+colour__intensity_stats,0:B | all_voxels,p1,1.0
+colour__intensity_stats,0:B | all_voxels,p5,10.0
+colour__intensity_stats,0:B | all_voxels,p25,51.0
+colour__intensity_stats,0:B | all_voxels,p50,98.0
+colour__intensity_stats,0:B | all_voxels,p75,151.0
+colour__intensity_stats,0:B | all_voxels,p95,190.0
+colour__intensity_stats,0:B | all_voxels,p99,197.0
+colour__intensity_stats,0:B | all_voxels,p99.9,199.0
+colour__intensity_stats,0:B | all_voxels,p99.99,199.0
+colour__rgb_histogram,,rows,1
+colour__rgb_histogram,B,bins,200
+colour__rgb_histogram,B,values,2560
+colour__rgb_histogram,B,sum,256091
+colour__rgb_histogram,B,squares,34137597
+colour__rgb_histogram,G,bins,200
+colour__rgb_histogram,G,values,2560
+colour__rgb_histogram,G,sum,254378
+colour__rgb_histogram,G,squares,33762482
+colour__rgb_histogram,R,bins,200
+colour__rgb_histogram,R,values,2560
+colour__rgb_histogram,R,sum,258692
+colour__rgb_histogram,R,squares,34879476
+stack__ch00_intensity,,rows,1
+stack__ch00_intensity,,bins,440
+stack__ch00_intensity,,values,36864
+stack__ch00_intensity,,sum,6505875
+stack__ch00_intensity,,squares,1764000483
+stack__ch00_intensity (markers),,rows,7
+stack__ch00_intensity (markers),P1,value,100.0
+stack__ch00_intensity (markers),P50,value,123.0
+stack__ch00_intensity (markers),P99,value,533.0
+stack__ch00_intensity (markers),P99.99,value,539.0
+stack__ch00_intensity (markers),saturation,value,65535.0
+stack__ch00_intensity (markers),display_lo,value,127.0
+stack__ch00_intensity (markers),display_hi,value,539.0
+stack__ch01_intensity,,rows,1
+stack__ch01_intensity,,bins,840
+stack__ch01_intensity,,values,36864
+stack__ch01_intensity,,sum,10828697
+stack__ch01_intensity,,squares,6022755073
+stack__ch01_intensity (markers),,rows,7
+stack__ch01_intensity (markers),P1,value,150.0
+stack__ch01_intensity (markers),P50,value,174.0
+stack__ch01_intensity (markers),P99,value,982.0
+stack__ch01_intensity (markers),P99.99,value,989.0
+stack__ch01_intensity (markers),saturation,value,65535.0
+stack__ch01_intensity (markers),display_lo,value,178.0
+stack__ch01_intensity (markers),display_hi,value,989.0
+stack__intensity_stats,,rows,4
+stack__intensity_stats,0 | all_voxels,name,EGFP
+stack__intensity_stats,0 | all_voxels,role,FL
+stack__intensity_stats,0 | all_voxels,colour,green
+stack__intensity_stats,0 | all_voxels,n_pixels,36864
+stack__intensity_stats,0 | all_voxels,min,100.0
+stack__intensity_stats,0 | all_voxels,max,539.0
+stack__intensity_stats,0 | all_voxels,mean,176.483154296875
+stack__intensity_stats,0 | all_voxels,median,123.0
+stack__intensity_stats,0 | all_voxels,sd,129.24887563007638
+stack__intensity_stats,0 | all_voxels,saturation_value,65535.0
+stack__intensity_stats,0 | all_voxels,saturated_n,0
+stack__intensity_stats,0 | all_voxels,saturated_fraction,0.0
+stack__intensity_stats,0 | all_voxels,background,127.0
+stack__intensity_stats,0 | all_voxels,mip_p1,127.0
+stack__intensity_stats,0 | all_voxels,otsu_threshold,139.0
+stack__intensity_stats,0 | all_voxels,otsu_mask_n_pixels,889
+stack__intensity_stats,0 | all_voxels,otsu_mask_fraction,0.2893880208333333
+stack__intensity_stats,0 | all_voxels,mean_in_mask,525.9313835770529
+stack__intensity_stats,0 | all_voxels,sd_in_mask,10.306048678715536
+stack__intensity_stats,0 | all_voxels,mean_above_background_in_mask,398.9313835770529
+stack__intensity_stats,0 | all_voxels,projection,MIP over Z and T
+stack__intensity_stats,0 | all_voxels,size_z,4
+stack__intensity_stats,0 | all_voxels,size_t,3
+stack__intensity_stats,0 | all_voxels,p0.1,100.0
+stack__intensity_stats,0 | all_voxels,p1,100.0
+stack__intensity_stats,0 | all_voxels,p5,102.0
+stack__intensity_stats,0 | all_voxels,p25,111.0
+stack__intensity_stats,0 | all_voxels,p50,123.0
+stack__intensity_stats,0 | all_voxels,p75,136.0
+stack__intensity_stats,0 | all_voxels,p95,504.0
+stack__intensity_stats,0 | all_voxels,p99,533.0
+stack__intensity_stats,0 | all_voxels,p99.9,539.0
+stack__intensity_stats,0 | all_voxels,p99.99,539.0
+stack__intensity_stats,0 | mip,name,EGFP
+stack__intensity_stats,0 | mip,role,FL
+stack__intensity_stats,0 | mip,colour,green
+stack__intensity_stats,0 | mip,n_pixels,3072
+stack__intensity_stats,0 | mip,min,119.0
+stack__intensity_stats,0 | mip,max,539.0
+stack__intensity_stats,0 | mip,mean,249.09895833333334
+stack__intensity_stats,0 | mip,median,138.0
+stack__intensity_stats,0 | mip,sd,176.76533511079484
+stack__intensity_stats,0 | mip,saturation_value,65535.0
+stack__intensity_stats,0 | mip,saturated_n,0
+stack__intensity_stats,0 | mip,saturated_fraction,0.0
+stack__intensity_stats,0 | mip,background,127.0
+stack__intensity_stats,0 | mip,mip_p1,127.0
+stack__intensity_stats,0 | mip,otsu_threshold,139.0
+stack__intensity_stats,0 | mip,otsu_mask_n_pixels,889
+stack__intensity_stats,0 | mip,otsu_mask_fraction,0.2893880208333333
+stack__intensity_stats,0 | mip,mean_in_mask,525.9313835770529
+stack__intensity_stats,0 | mip,sd_in_mask,10.306048678715536
+stack__intensity_stats,0 | mip,mean_above_background_in_mask,398.9313835770529
+stack__intensity_stats,0 | mip,projection,MIP over Z and T
+stack__intensity_stats,0 | mip,size_z,4
+stack__intensity_stats,0 | mip,size_t,3
+stack__intensity_stats,0 | mip,p0.1,123.0
+stack__intensity_stats,0 | mip,p1,127.0
+stack__intensity_stats,0 | mip,p5,131.0
+stack__intensity_stats,0 | mip,p25,136.0
+stack__intensity_stats,0 | mip,p50,138.0
+stack__intensity_stats,0 | mip,p75,512.0
+stack__intensity_stats,0 | mip,p95,536.0
+stack__intensity_stats,0 | mip,p99,539.0
+stack__intensity_stats,0 | mip,p99.9,539.0
+stack__intensity_stats,0 | mip,p99.99,539.0
+stack__intensity_stats,1 | all_voxels,name,mCherry
+stack__intensity_stats,1 | all_voxels,role,FL
+stack__intensity_stats,1 | all_voxels,colour,red
+stack__intensity_stats,1 | all_voxels,n_pixels,36864
+stack__intensity_stats,1 | all_voxels,min,150.0
+stack__intensity_stats,1 | all_voxels,max,989.0
+stack__intensity_stats,1 | all_voxels,mean,293.74720594618054
+stack__intensity_stats,1 | all_voxels,median,174.0
+stack__intensity_stats,1 | all_voxels,sd,277.6513398597942
+stack__intensity_stats,1 | all_voxels,saturation_value,65535.0
+stack__intensity_stats,1 | all_voxels,saturated_n,0
+stack__intensity_stats,1 | all_voxels,saturated_fraction,0.0
+stack__intensity_stats,1 | all_voxels,background,178.0
+stack__intensity_stats,1 | all_voxels,mip_p1,178.0
+stack__intensity_stats,1 | all_voxels,otsu_threshold,189.0
+stack__intensity_stats,1 | all_voxels,otsu_mask_n_pixels,889
+stack__intensity_stats,1 | all_voxels,otsu_mask_fraction,0.2893880208333333
+stack__intensity_stats,1 | all_voxels,mean_in_mask,975.4060742407199
+stack__intensity_stats,1 | all_voxels,sd_in_mask,11.069897933989907
+stack__intensity_stats,1 | all_voxels,mean_above_background_in_mask,797.4060742407199
+stack__intensity_stats,1 | all_voxels,projection,MIP over Z and T
+stack__intensity_stats,1 | all_voxels,size_z,4
+stack__intensity_stats,1 | all_voxels,size_t,3
+stack__intensity_stats,1 | all_voxels,p0.1,150.0
+stack__intensity_stats,1 | all_voxels,p1,150.0
+stack__intensity_stats,1 | all_voxels,p5,152.0
+stack__intensity_stats,1 | all_voxels,p25,161.0
+stack__intensity_stats,1 | all_voxels,p50,174.0
+stack__intensity_stats,1 | all_voxels,p75,185.0
+stack__intensity_stats,1 | all_voxels,p95,954.0
+stack__intensity_stats,1 | all_voxels,p99,982.0
+stack__intensity_stats,1 | all_voxels,p99.9,989.0
+stack__intensity_stats,1 | all_voxels,p99.99,989.0
+stack__intensity_stats,1 | mip,name,mCherry
+stack__intensity_stats,1 | mip,role,FL
+stack__intensity_stats,1 | mip,colour,red
+stack__intensity_stats,1 | mip,n_pixels,3072
+stack__intensity_stats,1 | mip,min,173.0
+stack__intensity_stats,1 | mip,max,989.0
+stack__intensity_stats,1 | mip,mean,414.6793619791667
+stack__intensity_stats,1 | mip,median,188.0
+stack__intensity_stats,1 | mip,sd,357.8861237808829
+stack__intensity_stats,1 | mip,saturation_value,65535.0
+stack__intensity_stats,1 | mip,saturated_n,0
+stack__intensity_stats,1 | mip,saturated_fraction,0.0
+stack__intensity_stats,1 | mip,background,178.0
+stack__intensity_stats,1 | mip,mip_p1,178.0
+stack__intensity_stats,1 | mip,otsu_threshold,189.0
+stack__intensity_stats,1 | mip,otsu_mask_n_pixels,889
+stack__intensity_stats,1 | mip,otsu_mask_fraction,0.2893880208333333
+stack__intensity_stats,1 | mip,mean_in_mask,975.4060742407199
+stack__intensity_stats,1 | mip,sd_in_mask,11.069897933989907
+stack__intensity_stats,1 | mip,mean_above_background_in_mask,797.4060742407199
+stack__intensity_stats,1 | mip,projection,MIP over Z and T
+stack__intensity_stats,1 | mip,size_z,4
+stack__intensity_stats,1 | mip,size_t,3
+stack__intensity_stats,1 | mip,p0.1,174.0
+stack__intensity_stats,1 | mip,p1,178.0
+stack__intensity_stats,1 | mip,p5,181.0
+stack__intensity_stats,1 | mip,p25,186.0
+stack__intensity_stats,1 | mip,p50,188.0
+stack__intensity_stats,1 | mip,p75,960.0
+stack__intensity_stats,1 | mip,p95,986.0
+stack__intensity_stats,1 | mip,p99,989.0
+stack__intensity_stats,1 | mip,p99.9,989.0
+stack__intensity_stats,1 | mip,p99.99,989.0
+stack__spectral_windows,,rows,2
+stack__spectral_windows,0 | detection_band,name,EGFP
+stack__spectral_windows,0 | detection_band,role,FL
+stack__spectral_windows,0 | detection_band,colour,green
+stack__spectral_windows,0 | detection_band,sequence,0
+stack__spectral_windows,1 | detection_band,name,mCherry
+stack__spectral_windows,1 | detection_band,role,FL
+stack__spectral_windows,1 | detection_band,colour,red
+stack__spectral_windows,1 | detection_band,sequence,1
+stack__t_profile,,rows,6
+stack__t_profile,0 | 0,name,EGFP
+stack__t_profile,0 | 0,mean,186.49698893229166
+stack__t_profile,0 | 0,background,127.0
+stack__t_profile,0 | 0,n_pixels,12288
+stack__t_profile,0 | 0,bleach_ratio_last_first_raw,0.8916198850186
+stack__t_profile,0 | 0,bleach_ratio_last_first_bg_subtracted,0.6602758313169627
+stack__t_profile,0 | 1,name,EGFP
+stack__t_profile,0 | 1,mean,176.66805013020834
+stack__t_profile,0 | 1,background,127.0
+stack__t_profile,0 | 1,n_pixels,12288
+stack__t_profile,0 | 1,bleach_ratio_last_first_raw,0.8916198850186
+stack__t_profile,0 | 1,bleach_ratio_last_first_bg_subtracted,0.6602758313169627
+stack__t_profile,0 | 2,name,EGFP
+stack__t_profile,0 | 2,mean,166.284423828125
+stack__t_profile,0 | 2,background,127.0
+stack__t_profile,0 | 2,n_pixels,12288
+stack__t_profile,0 | 2,bleach_ratio_last_first_raw,0.8916198850186
+stack__t_profile,0 | 2,bleach_ratio_last_first_bg_subtracted,0.6602758313169627
+stack__t_profile,1 | 0,name,mCherry
+stack__t_profile,1 | 0,mean,303.828125
+stack__t_profile,1 | 0,background,178.0
+stack__t_profile,1 | 0,n_pixels,12288
+stack__t_profile,1 | 0,bleach_ratio_last_first_raw,0.9338936744664438
+stack__t_profile,1 | 0,bleach_ratio_last_first_bg_subtracted,0.8403778095119832
+stack__t_profile,1 | 1,name,mCherry
+stack__t_profile,1 | 1,mean,293.6703287760417
+stack__t_profile,1 | 1,background,178.0
+stack__t_profile,1 | 1,n_pixels,12288
+stack__t_profile,1 | 1,bleach_ratio_last_first_raw,0.9338936744664438
+stack__t_profile,1 | 1,bleach_ratio_last_first_bg_subtracted,0.8403778095119832
+stack__t_profile,1 | 2,name,mCherry
+stack__t_profile,1 | 2,mean,283.7431640625
+stack__t_profile,1 | 2,background,178.0
+stack__t_profile,1 | 2,n_pixels,12288
+stack__t_profile,1 | 2,bleach_ratio_last_first_raw,0.9338936744664438
+stack__t_profile,1 | 2,bleach_ratio_last_first_bg_subtracted,0.8403778095119832
+stack__z_profile,,rows,8
+stack__z_profile,0 | 0,name,EGFP
+stack__z_profile,0 | 0,z_um,0.0
+stack__z_profile,0 | 0,mean,144.41471354166666
+stack__z_profile,0 | 0,p99,535.0
+stack__z_profile,0 | 0,background,127.0
+stack__z_profile,0 | 0,n_pixels,3072
+stack__z_profile,0 | 1,name,EGFP
+stack__z_profile,0 | 1,z_um,1.0
+stack__z_profile,0 | 1,mean,168.0185546875
+stack__z_profile,0 | 1,p99,536.0
+stack__z_profile,0 | 1,background,127.0
+stack__z_profile,0 | 1,n_pixels,3072
+stack__z_profile,0 | 2,name,EGFP
+stack__z_profile,0 | 2,z_um,2.0
+stack__z_profile,0 | 2,mean,198.67903645833334
+stack__z_profile,0 | 2,p99,537.0
+stack__z_profile,0 | 2,background,127.0
+stack__z_profile,0 | 2,n_pixels,3072
+stack__z_profile,0 | 3,name,EGFP
+stack__z_profile,0 | 3,z_um,3.0
+stack__z_profile,0 | 3,mean,234.87565104166666
+stack__z_profile,0 | 3,p99,538.0
+stack__z_profile,0 | 3,background,127.0
+stack__z_profile,0 | 3,n_pixels,3072
+stack__z_profile,1 | 0,name,mCherry
+stack__z_profile,1 | 0,z_um,0.0
+stack__z_profile,1 | 0,mean,219.33463541666666
+stack__z_profile,1 | 0,p99,983.0
+stack__z_profile,1 | 0,background,178.0
+stack__z_profile,1 | 0,n_pixels,3072
+stack__z_profile,1 | 1,name,mCherry
+stack__z_profile,1 | 1,z_um,1.0
+stack__z_profile,1 | 1,mean,266.6744791666667
+stack__z_profile,1 | 1,p99,986.0
+stack__z_profile,1 | 1,background,178.0
+stack__z_profile,1 | 1,n_pixels,3072
+stack__z_profile,1 | 2,name,mCherry
+stack__z_profile,1 | 2,z_um,2.0
+stack__z_profile,1 | 2,mean,328.0856119791667
+stack__z_profile,1 | 2,p99,988.0
+stack__z_profile,1 | 2,background,178.0
+stack__z_profile,1 | 2,n_pixels,3072
+stack__z_profile,1 | 3,name,mCherry
+stack__z_profile,1 | 3,z_um,3.0
+stack__z_profile,1 | 3,mean,401.2177734375
+stack__z_profile,1 | 3,p99,988.0
+stack__z_profile,1 | 3,background,178.0
+stack__z_profile,1 | 3,n_pixels,3072
+display_ranges,,rows,17
+display_ranges,colour | rgb | 0,projection,single plane
+display_ranges,colour | rgb | 0,bin,1
+display_ranges,colour | rgb | 0,scale_bar_um,2.0
+display_ranges,colour | rgb | 0,scale_bar_px,8.0
+display_ranges,colour | rgb | 0,um_per_px_png,0.25
+display_ranges,colour | rgb | 0,name,RGB
+display_ranges,colour | rgb | 0,colour,native
+display_ranges,colour | rgb | 0,lo,0.0
+display_ranges,colour | rgb | 0,hi,255.0
+display_ranges,colour | rgb | 0,saturated_fraction,0.0
+display_ranges,colour | rgb | 0,own_lo,0.0
+display_ranges,colour | rgb | 0,own_hi,255.0
+display_ranges,colour | rgb | 0,role,
+display_ranges,stack | merge_noTL__t0 | 0,projection,"MIP over Z, first time point"
+display_ranges,stack | merge_noTL__t0 | 0,bin,1
+display_ranges,stack | merge_noTL__t0 | 0,scale_bar_um,2.0
+display_ranges,stack | merge_noTL__t0 | 0,scale_bar_px,8.0
+display_ranges,stack | merge_noTL__t0 | 0,um_per_px_png,0.25
+display_ranges,stack | merge_noTL__t0 | 0,name,EGFP
+display_ranges,stack | merge_noTL__t0 | 0,colour,green
+display_ranges,stack | merge_noTL__t0 | 0,lo,112.0
+display_ranges,stack | merge_noTL__t0 | 0,hi,539.0
+display_ranges,stack | merge_noTL__t0 | 0,saturated_fraction,0.018229166666666668
+display_ranges,stack | merge_noTL__t0 | 0,own_lo,112.0
+display_ranges,stack | merge_noTL__t0 | 0,own_hi,539.0
+display_ranges,stack | merge_noTL__t0 | 0,role,FL
+display_ranges,stack | merge_noTL__t0 | 1,projection,"MIP over Z, first time point"
+display_ranges,stack | merge_noTL__t0 | 1,bin,1
+display_ranges,stack | merge_noTL__t0 | 1,scale_bar_um,2.0
+display_ranges,stack | merge_noTL__t0 | 1,scale_bar_px,8.0
+display_ranges,stack | merge_noTL__t0 | 1,um_per_px_png,0.25
+display_ranges,stack | merge_noTL__t0 | 1,name,mCherry
+display_ranges,stack | merge_noTL__t0 | 1,colour,red
+display_ranges,stack | merge_noTL__t0 | 1,lo,163.0
+display_ranges,stack | merge_noTL__t0 | 1,hi,989.0
+display_ranges,stack | merge_noTL__t0 | 1,saturated_fraction,0.015950520833333332
+display_ranges,stack | merge_noTL__t0 | 1,own_lo,163.0
+display_ranges,stack | merge_noTL__t0 | 1,own_hi,989.0
+display_ranges,stack | merge_noTL__t0 | 1,role,FL
+display_ranges,stack | green_red__t0 | 0,projection,"MIP over Z, first time point"
+display_ranges,stack | green_red__t0 | 0,bin,1
+display_ranges,stack | green_red__t0 | 0,scale_bar_um,2.0
+display_ranges,stack | green_red__t0 | 0,scale_bar_px,8.0
+display_ranges,stack | green_red__t0 | 0,um_per_px_png,0.25
+display_ranges,stack | green_red__t0 | 0,name,EGFP
+display_ranges,stack | green_red__t0 | 0,colour,green
+display_ranges,stack | green_red__t0 | 0,lo,112.0
+display_ranges,stack | green_red__t0 | 0,hi,539.0
+display_ranges,stack | green_red__t0 | 0,saturated_fraction,0.018229166666666668
+display_ranges,stack | green_red__t0 | 0,own_lo,112.0
+display_ranges,stack | green_red__t0 | 0,own_hi,539.0
+display_ranges,stack | green_red__t0 | 0,role,FL
+display_ranges,stack | green_red__t0 | 1,projection,"MIP over Z, first time point"
+display_ranges,stack | green_red__t0 | 1,bin,1
+display_ranges,stack | green_red__t0 | 1,scale_bar_um,2.0
+display_ranges,stack | green_red__t0 | 1,scale_bar_px,8.0
+display_ranges,stack | green_red__t0 | 1,um_per_px_png,0.25
+display_ranges,stack | green_red__t0 | 1,name,mCherry
+display_ranges,stack | green_red__t0 | 1,colour,red
+display_ranges,stack | green_red__t0 | 1,lo,163.0
+display_ranges,stack | green_red__t0 | 1,hi,989.0
+display_ranges,stack | green_red__t0 | 1,saturated_fraction,0.015950520833333332
+display_ranges,stack | green_red__t0 | 1,own_lo,163.0
+display_ranges,stack | green_red__t0 | 1,own_hi,989.0
+display_ranges,stack | green_red__t0 | 1,role,FL
+display_ranges,stack | ch00_EGFP_green__t0 | 0,projection,"MIP over Z, first time point"
+display_ranges,stack | ch00_EGFP_green__t0 | 0,bin,1
+display_ranges,stack | ch00_EGFP_green__t0 | 0,scale_bar_um,2.0
+display_ranges,stack | ch00_EGFP_green__t0 | 0,scale_bar_px,8.0
+display_ranges,stack | ch00_EGFP_green__t0 | 0,um_per_px_png,0.25
+display_ranges,stack | ch00_EGFP_green__t0 | 0,name,EGFP
+display_ranges,stack | ch00_EGFP_green__t0 | 0,colour,green
+display_ranges,stack | ch00_EGFP_green__t0 | 0,lo,112.0
+display_ranges,stack | ch00_EGFP_green__t0 | 0,hi,539.0
+display_ranges,stack | ch00_EGFP_green__t0 | 0,saturated_fraction,0.018229166666666668
+display_ranges,stack | ch00_EGFP_green__t0 | 0,own_lo,112.0
+display_ranges,stack | ch00_EGFP_green__t0 | 0,own_hi,539.0
+display_ranges,stack | ch00_EGFP_green__t0 | 0,role,FL
+display_ranges,stack | ch00_EGFP_grey__t0 | 0,projection,"MIP over Z, first time point"
+display_ranges,stack | ch00_EGFP_grey__t0 | 0,bin,1
+display_ranges,stack | ch00_EGFP_grey__t0 | 0,scale_bar_um,2.0
+display_ranges,stack | ch00_EGFP_grey__t0 | 0,scale_bar_px,8.0
+display_ranges,stack | ch00_EGFP_grey__t0 | 0,um_per_px_png,0.25
+display_ranges,stack | ch00_EGFP_grey__t0 | 0,name,EGFP
+display_ranges,stack | ch00_EGFP_grey__t0 | 0,colour,grey
+display_ranges,stack | ch00_EGFP_grey__t0 | 0,lo,112.0
+display_ranges,stack | ch00_EGFP_grey__t0 | 0,hi,539.0
+display_ranges,stack | ch00_EGFP_grey__t0 | 0,saturated_fraction,0.018229166666666668
+display_ranges,stack | ch00_EGFP_grey__t0 | 0,own_lo,112.0
+display_ranges,stack | ch00_EGFP_grey__t0 | 0,own_hi,539.0
+display_ranges,stack | ch00_EGFP_grey__t0 | 0,role,FL
+display_ranges,stack | ch01_mCherry_red__t0 | 1,projection,"MIP over Z, first time point"
+display_ranges,stack | ch01_mCherry_red__t0 | 1,bin,1
+display_ranges,stack | ch01_mCherry_red__t0 | 1,scale_bar_um,2.0
+display_ranges,stack | ch01_mCherry_red__t0 | 1,scale_bar_px,8.0
+display_ranges,stack | ch01_mCherry_red__t0 | 1,um_per_px_png,0.25
+display_ranges,stack | ch01_mCherry_red__t0 | 1,name,mCherry
+display_ranges,stack | ch01_mCherry_red__t0 | 1,colour,red
+display_ranges,stack | ch01_mCherry_red__t0 | 1,lo,163.0
+display_ranges,stack | ch01_mCherry_red__t0 | 1,hi,989.0
+display_ranges,stack | ch01_mCherry_red__t0 | 1,saturated_fraction,0.015950520833333332
+display_ranges,stack | ch01_mCherry_red__t0 | 1,own_lo,163.0
+display_ranges,stack | ch01_mCherry_red__t0 | 1,own_hi,989.0
+display_ranges,stack | ch01_mCherry_red__t0 | 1,role,FL
+display_ranges,stack | ch01_mCherry_grey__t0 | 1,projection,"MIP over Z, first time point"
+display_ranges,stack | ch01_mCherry_grey__t0 | 1,bin,1
+display_ranges,stack | ch01_mCherry_grey__t0 | 1,scale_bar_um,2.0
+display_ranges,stack | ch01_mCherry_grey__t0 | 1,scale_bar_px,8.0
+display_ranges,stack | ch01_mCherry_grey__t0 | 1,um_per_px_png,0.25
+display_ranges,stack | ch01_mCherry_grey__t0 | 1,name,mCherry
+display_ranges,stack | ch01_mCherry_grey__t0 | 1,colour,grey
+display_ranges,stack | ch01_mCherry_grey__t0 | 1,lo,163.0
+display_ranges,stack | ch01_mCherry_grey__t0 | 1,hi,989.0
+display_ranges,stack | ch01_mCherry_grey__t0 | 1,saturated_fraction,0.015950520833333332
+display_ranges,stack | ch01_mCherry_grey__t0 | 1,own_lo,163.0
+display_ranges,stack | ch01_mCherry_grey__t0 | 1,own_hi,989.0
+display_ranges,stack | ch01_mCherry_grey__t0 | 1,role,FL
+display_ranges,stack | merge_noTL__Tmax | 0,projection,MIP over Z and T
+display_ranges,stack | merge_noTL__Tmax | 0,bin,1
+display_ranges,stack | merge_noTL__Tmax | 0,scale_bar_um,2.0
+display_ranges,stack | merge_noTL__Tmax | 0,scale_bar_px,8.0
+display_ranges,stack | merge_noTL__Tmax | 0,um_per_px_png,0.25
+display_ranges,stack | merge_noTL__Tmax | 0,name,EGFP
+display_ranges,stack | merge_noTL__Tmax | 0,colour,green
+display_ranges,stack | merge_noTL__Tmax | 0,lo,127.0
+display_ranges,stack | merge_noTL__Tmax | 0,hi,539.0
+display_ranges,stack | merge_noTL__Tmax | 0,saturated_fraction,0.018229166666666668
+display_ranges,stack | merge_noTL__Tmax | 0,own_lo,127.0
+display_ranges,stack | merge_noTL__Tmax | 0,own_hi,539.0
+display_ranges,stack | merge_noTL__Tmax | 0,role,FL
+display_ranges,stack | merge_noTL__Tmax | 1,projection,MIP over Z and T
+display_ranges,stack | merge_noTL__Tmax | 1,bin,1
+display_ranges,stack | merge_noTL__Tmax | 1,scale_bar_um,2.0
+display_ranges,stack | merge_noTL__Tmax | 1,scale_bar_px,8.0
+display_ranges,stack | merge_noTL__Tmax | 1,um_per_px_png,0.25
+display_ranges,stack | merge_noTL__Tmax | 1,name,mCherry
+display_ranges,stack | merge_noTL__Tmax | 1,colour,red
+display_ranges,stack | merge_noTL__Tmax | 1,lo,178.0
+display_ranges,stack | merge_noTL__Tmax | 1,hi,989.0
+display_ranges,stack | merge_noTL__Tmax | 1,saturated_fraction,0.015950520833333332
+display_ranges,stack | merge_noTL__Tmax | 1,own_lo,178.0
+display_ranges,stack | merge_noTL__Tmax | 1,own_hi,989.0
+display_ranges,stack | merge_noTL__Tmax | 1,role,FL
+display_ranges,stack | green_red__Tmax | 0,projection,MIP over Z and T
+display_ranges,stack | green_red__Tmax | 0,bin,1
+display_ranges,stack | green_red__Tmax | 0,scale_bar_um,2.0
+display_ranges,stack | green_red__Tmax | 0,scale_bar_px,8.0
+display_ranges,stack | green_red__Tmax | 0,um_per_px_png,0.25
+display_ranges,stack | green_red__Tmax | 0,name,EGFP
+display_ranges,stack | green_red__Tmax | 0,colour,green
+display_ranges,stack | green_red__Tmax | 0,lo,127.0
+display_ranges,stack | green_red__Tmax | 0,hi,539.0
+display_ranges,stack | green_red__Tmax | 0,saturated_fraction,0.018229166666666668
+display_ranges,stack | green_red__Tmax | 0,own_lo,127.0
+display_ranges,stack | green_red__Tmax | 0,own_hi,539.0
+display_ranges,stack | green_red__Tmax | 0,role,FL
+display_ranges,stack | green_red__Tmax | 1,projection,MIP over Z and T
+display_ranges,stack | green_red__Tmax | 1,bin,1
+display_ranges,stack | green_red__Tmax | 1,scale_bar_um,2.0
+display_ranges,stack | green_red__Tmax | 1,scale_bar_px,8.0
+display_ranges,stack | green_red__Tmax | 1,um_per_px_png,0.25
+display_ranges,stack | green_red__Tmax | 1,name,mCherry
+display_ranges,stack | green_red__Tmax | 1,colour,red
+display_ranges,stack | green_red__Tmax | 1,lo,178.0
+display_ranges,stack | green_red__Tmax | 1,hi,989.0
+display_ranges,stack | green_red__Tmax | 1,saturated_fraction,0.015950520833333332
+display_ranges,stack | green_red__Tmax | 1,own_lo,178.0
+display_ranges,stack | green_red__Tmax | 1,own_hi,989.0
+display_ranges,stack | green_red__Tmax | 1,role,FL
+display_ranges,stack | ch00_EGFP_green__Tmax | 0,projection,MIP over Z and T
+display_ranges,stack | ch00_EGFP_green__Tmax | 0,bin,1
+display_ranges,stack | ch00_EGFP_green__Tmax | 0,scale_bar_um,2.0
+display_ranges,stack | ch00_EGFP_green__Tmax | 0,scale_bar_px,8.0
+display_ranges,stack | ch00_EGFP_green__Tmax | 0,um_per_px_png,0.25
+display_ranges,stack | ch00_EGFP_green__Tmax | 0,name,EGFP
+display_ranges,stack | ch00_EGFP_green__Tmax | 0,colour,green
+display_ranges,stack | ch00_EGFP_green__Tmax | 0,lo,127.0
+display_ranges,stack | ch00_EGFP_green__Tmax | 0,hi,539.0
+display_ranges,stack | ch00_EGFP_green__Tmax | 0,saturated_fraction,0.018229166666666668
+display_ranges,stack | ch00_EGFP_green__Tmax | 0,own_lo,127.0
+display_ranges,stack | ch00_EGFP_green__Tmax | 0,own_hi,539.0
+display_ranges,stack | ch00_EGFP_green__Tmax | 0,role,FL
+display_ranges,stack | ch00_EGFP_grey__Tmax | 0,projection,MIP over Z and T
+display_ranges,stack | ch00_EGFP_grey__Tmax | 0,bin,1
+display_ranges,stack | ch00_EGFP_grey__Tmax | 0,scale_bar_um,2.0
+display_ranges,stack | ch00_EGFP_grey__Tmax | 0,scale_bar_px,8.0
+display_ranges,stack | ch00_EGFP_grey__Tmax | 0,um_per_px_png,0.25
+display_ranges,stack | ch00_EGFP_grey__Tmax | 0,name,EGFP
+display_ranges,stack | ch00_EGFP_grey__Tmax | 0,colour,grey
+display_ranges,stack | ch00_EGFP_grey__Tmax | 0,lo,127.0
+display_ranges,stack | ch00_EGFP_grey__Tmax | 0,hi,539.0
+display_ranges,stack | ch00_EGFP_grey__Tmax | 0,saturated_fraction,0.018229166666666668
+display_ranges,stack | ch00_EGFP_grey__Tmax | 0,own_lo,127.0
+display_ranges,stack | ch00_EGFP_grey__Tmax | 0,own_hi,539.0
+display_ranges,stack | ch00_EGFP_grey__Tmax | 0,role,FL
+display_ranges,stack | ch01_mCherry_red__Tmax | 1,projection,MIP over Z and T
+display_ranges,stack | ch01_mCherry_red__Tmax | 1,bin,1
+display_ranges,stack | ch01_mCherry_red__Tmax | 1,scale_bar_um,2.0
+display_ranges,stack | ch01_mCherry_red__Tmax | 1,scale_bar_px,8.0
+display_ranges,stack | ch01_mCherry_red__Tmax | 1,um_per_px_png,0.25
+display_ranges,stack | ch01_mCherry_red__Tmax | 1,name,mCherry
+display_ranges,stack | ch01_mCherry_red__Tmax | 1,colour,red
+display_ranges,stack | ch01_mCherry_red__Tmax | 1,lo,178.0
+display_ranges,stack | ch01_mCherry_red__Tmax | 1,hi,989.0
+display_ranges,stack | ch01_mCherry_red__Tmax | 1,saturated_fraction,0.015950520833333332
+display_ranges,stack | ch01_mCherry_red__Tmax | 1,own_lo,178.0
+display_ranges,stack | ch01_mCherry_red__Tmax | 1,own_hi,989.0
+display_ranges,stack | ch01_mCherry_red__Tmax | 1,role,FL
+display_ranges,stack | ch01_mCherry_grey__Tmax | 1,projection,MIP over Z and T
+display_ranges,stack | ch01_mCherry_grey__Tmax | 1,bin,1
+display_ranges,stack | ch01_mCherry_grey__Tmax | 1,scale_bar_um,2.0
+display_ranges,stack | ch01_mCherry_grey__Tmax | 1,scale_bar_px,8.0
+display_ranges,stack | ch01_mCherry_grey__Tmax | 1,um_per_px_png,0.25
+display_ranges,stack | ch01_mCherry_grey__Tmax | 1,name,mCherry
+display_ranges,stack | ch01_mCherry_grey__Tmax | 1,colour,grey
+display_ranges,stack | ch01_mCherry_grey__Tmax | 1,lo,178.0
+display_ranges,stack | ch01_mCherry_grey__Tmax | 1,hi,989.0
+display_ranges,stack | ch01_mCherry_grey__Tmax | 1,saturated_fraction,0.015950520833333332
+display_ranges,stack | ch01_mCherry_grey__Tmax | 1,own_lo,178.0
+display_ranges,stack | ch01_mCherry_grey__Tmax | 1,own_hi,989.0
+display_ranges,stack | ch01_mCherry_grey__Tmax | 1,role,FL
+scale_bars,,rows,13
+scale_bars,colour | rgb,physical_size_x_um,0.25
+scale_bars,colour | rgb,physical_size_y_um,0.25
+scale_bars,colour | rgb,bin,1
+scale_bars,colour | rgb,anisotropic,False
+scale_bars,colour | rgb,scale_bar_um,2.0
+scale_bars,colour | rgb,scale_bar_px,8.0
+scale_bars,colour | rgb,scale_bar_px_drawn,8
+scale_bars,colour | rgb,um_per_px_png,0.25
+scale_bars,colour | rgb,bar_thickness_px,3
+scale_bars,colour | rgb,bar_margin_px,4
+scale_bars,colour | rgb,target_fraction,0.15
+scale_bars,colour | rgb,pixel_size_x_check,confirmed
+scale_bars,stack | merge_noTL__t0,physical_size_x_um,0.25
+scale_bars,stack | merge_noTL__t0,physical_size_y_um,0.25
+scale_bars,stack | merge_noTL__t0,bin,1
+scale_bars,stack | merge_noTL__t0,anisotropic,False
+scale_bars,stack | merge_noTL__t0,scale_bar_um,2.0
+scale_bars,stack | merge_noTL__t0,scale_bar_px,8.0
+scale_bars,stack | merge_noTL__t0,scale_bar_px_drawn,8
+scale_bars,stack | merge_noTL__t0,um_per_px_png,0.25
+scale_bars,stack | merge_noTL__t0,bar_thickness_px,3
+scale_bars,stack | merge_noTL__t0,bar_margin_px,4
+scale_bars,stack | merge_noTL__t0,target_fraction,0.15
+scale_bars,stack | merge_noTL__t0,pixel_size_x_check,confirmed
+scale_bars,stack | green_red__t0,physical_size_x_um,0.25
+scale_bars,stack | green_red__t0,physical_size_y_um,0.25
+scale_bars,stack | green_red__t0,bin,1
+scale_bars,stack | green_red__t0,anisotropic,False
+scale_bars,stack | green_red__t0,scale_bar_um,2.0
+scale_bars,stack | green_red__t0,scale_bar_px,8.0
+scale_bars,stack | green_red__t0,scale_bar_px_drawn,8
+scale_bars,stack | green_red__t0,um_per_px_png,0.25
+scale_bars,stack | green_red__t0,bar_thickness_px,3
+scale_bars,stack | green_red__t0,bar_margin_px,4
+scale_bars,stack | green_red__t0,target_fraction,0.15
+scale_bars,stack | green_red__t0,pixel_size_x_check,confirmed
+scale_bars,stack | ch00_EGFP_green__t0,physical_size_x_um,0.25
+scale_bars,stack | ch00_EGFP_green__t0,physical_size_y_um,0.25
+scale_bars,stack | ch00_EGFP_green__t0,bin,1
+scale_bars,stack | ch00_EGFP_green__t0,anisotropic,False
+scale_bars,stack | ch00_EGFP_green__t0,scale_bar_um,2.0
+scale_bars,stack | ch00_EGFP_green__t0,scale_bar_px,8.0
+scale_bars,stack | ch00_EGFP_green__t0,scale_bar_px_drawn,8
+scale_bars,stack | ch00_EGFP_green__t0,um_per_px_png,0.25
+scale_bars,stack | ch00_EGFP_green__t0,bar_thickness_px,3
+scale_bars,stack | ch00_EGFP_green__t0,bar_margin_px,4
+scale_bars,stack | ch00_EGFP_green__t0,target_fraction,0.15
+scale_bars,stack | ch00_EGFP_green__t0,pixel_size_x_check,confirmed
+scale_bars,stack | ch00_EGFP_grey__t0,physical_size_x_um,0.25
+scale_bars,stack | ch00_EGFP_grey__t0,physical_size_y_um,0.25
+scale_bars,stack | ch00_EGFP_grey__t0,bin,1
+scale_bars,stack | ch00_EGFP_grey__t0,anisotropic,False
+scale_bars,stack | ch00_EGFP_grey__t0,scale_bar_um,2.0
+scale_bars,stack | ch00_EGFP_grey__t0,scale_bar_px,8.0
+scale_bars,stack | ch00_EGFP_grey__t0,scale_bar_px_drawn,8
+scale_bars,stack | ch00_EGFP_grey__t0,um_per_px_png,0.25
+scale_bars,stack | ch00_EGFP_grey__t0,bar_thickness_px,3
+scale_bars,stack | ch00_EGFP_grey__t0,bar_margin_px,4
+scale_bars,stack | ch00_EGFP_grey__t0,target_fraction,0.15
+scale_bars,stack | ch00_EGFP_grey__t0,pixel_size_x_check,confirmed
+scale_bars,stack | ch01_mCherry_red__t0,physical_size_x_um,0.25
+scale_bars,stack | ch01_mCherry_red__t0,physical_size_y_um,0.25
+scale_bars,stack | ch01_mCherry_red__t0,bin,1
+scale_bars,stack | ch01_mCherry_red__t0,anisotropic,False
+scale_bars,stack | ch01_mCherry_red__t0,scale_bar_um,2.0
+scale_bars,stack | ch01_mCherry_red__t0,scale_bar_px,8.0
+scale_bars,stack | ch01_mCherry_red__t0,scale_bar_px_drawn,8
+scale_bars,stack | ch01_mCherry_red__t0,um_per_px_png,0.25
+scale_bars,stack | ch01_mCherry_red__t0,bar_thickness_px,3
+scale_bars,stack | ch01_mCherry_red__t0,bar_margin_px,4
+scale_bars,stack | ch01_mCherry_red__t0,target_fraction,0.15
+scale_bars,stack | ch01_mCherry_red__t0,pixel_size_x_check,confirmed
+scale_bars,stack | ch01_mCherry_grey__t0,physical_size_x_um,0.25
+scale_bars,stack | ch01_mCherry_grey__t0,physical_size_y_um,0.25
+scale_bars,stack | ch01_mCherry_grey__t0,bin,1
+scale_bars,stack | ch01_mCherry_grey__t0,anisotropic,False
+scale_bars,stack | ch01_mCherry_grey__t0,scale_bar_um,2.0
+scale_bars,stack | ch01_mCherry_grey__t0,scale_bar_px,8.0
+scale_bars,stack | ch01_mCherry_grey__t0,scale_bar_px_drawn,8
+scale_bars,stack | ch01_mCherry_grey__t0,um_per_px_png,0.25
+scale_bars,stack | ch01_mCherry_grey__t0,bar_thickness_px,3
+scale_bars,stack | ch01_mCherry_grey__t0,bar_margin_px,4
+scale_bars,stack | ch01_mCherry_grey__t0,target_fraction,0.15
+scale_bars,stack | ch01_mCherry_grey__t0,pixel_size_x_check,confirmed
+scale_bars,stack | merge_noTL__Tmax,physical_size_x_um,0.25
+scale_bars,stack | merge_noTL__Tmax,physical_size_y_um,0.25
+scale_bars,stack | merge_noTL__Tmax,bin,1
+scale_bars,stack | merge_noTL__Tmax,anisotropic,False
+scale_bars,stack | merge_noTL__Tmax,scale_bar_um,2.0
+scale_bars,stack | merge_noTL__Tmax,scale_bar_px,8.0
+scale_bars,stack | merge_noTL__Tmax,scale_bar_px_drawn,8
+scale_bars,stack | merge_noTL__Tmax,um_per_px_png,0.25
+scale_bars,stack | merge_noTL__Tmax,bar_thickness_px,3
+scale_bars,stack | merge_noTL__Tmax,bar_margin_px,4
+scale_bars,stack | merge_noTL__Tmax,target_fraction,0.15
+scale_bars,stack | merge_noTL__Tmax,pixel_size_x_check,confirmed
+scale_bars,stack | green_red__Tmax,physical_size_x_um,0.25
+scale_bars,stack | green_red__Tmax,physical_size_y_um,0.25
+scale_bars,stack | green_red__Tmax,bin,1
+scale_bars,stack | green_red__Tmax,anisotropic,False
+scale_bars,stack | green_red__Tmax,scale_bar_um,2.0
+scale_bars,stack | green_red__Tmax,scale_bar_px,8.0
+scale_bars,stack | green_red__Tmax,scale_bar_px_drawn,8
+scale_bars,stack | green_red__Tmax,um_per_px_png,0.25
+scale_bars,stack | green_red__Tmax,bar_thickness_px,3
+scale_bars,stack | green_red__Tmax,bar_margin_px,4
+scale_bars,stack | green_red__Tmax,target_fraction,0.15
+scale_bars,stack | green_red__Tmax,pixel_size_x_check,confirmed
+scale_bars,stack | ch00_EGFP_green__Tmax,physical_size_x_um,0.25
+scale_bars,stack | ch00_EGFP_green__Tmax,physical_size_y_um,0.25
+scale_bars,stack | ch00_EGFP_green__Tmax,bin,1
+scale_bars,stack | ch00_EGFP_green__Tmax,anisotropic,False
+scale_bars,stack | ch00_EGFP_green__Tmax,scale_bar_um,2.0
+scale_bars,stack | ch00_EGFP_green__Tmax,scale_bar_px,8.0
+scale_bars,stack | ch00_EGFP_green__Tmax,scale_bar_px_drawn,8
+scale_bars,stack | ch00_EGFP_green__Tmax,um_per_px_png,0.25
+scale_bars,stack | ch00_EGFP_green__Tmax,bar_thickness_px,3
+scale_bars,stack | ch00_EGFP_green__Tmax,bar_margin_px,4
+scale_bars,stack | ch00_EGFP_green__Tmax,target_fraction,0.15
+scale_bars,stack | ch00_EGFP_green__Tmax,pixel_size_x_check,confirmed
+scale_bars,stack | ch00_EGFP_grey__Tmax,physical_size_x_um,0.25
+scale_bars,stack | ch00_EGFP_grey__Tmax,physical_size_y_um,0.25
+scale_bars,stack | ch00_EGFP_grey__Tmax,bin,1
+scale_bars,stack | ch00_EGFP_grey__Tmax,anisotropic,False
+scale_bars,stack | ch00_EGFP_grey__Tmax,scale_bar_um,2.0
+scale_bars,stack | ch00_EGFP_grey__Tmax,scale_bar_px,8.0
+scale_bars,stack | ch00_EGFP_grey__Tmax,scale_bar_px_drawn,8
+scale_bars,stack | ch00_EGFP_grey__Tmax,um_per_px_png,0.25
+scale_bars,stack | ch00_EGFP_grey__Tmax,bar_thickness_px,3
+scale_bars,stack | ch00_EGFP_grey__Tmax,bar_margin_px,4
+scale_bars,stack | ch00_EGFP_grey__Tmax,target_fraction,0.15
+scale_bars,stack | ch00_EGFP_grey__Tmax,pixel_size_x_check,confirmed
+scale_bars,stack | ch01_mCherry_red__Tmax,physical_size_x_um,0.25
+scale_bars,stack | ch01_mCherry_red__Tmax,physical_size_y_um,0.25
+scale_bars,stack | ch01_mCherry_red__Tmax,bin,1
+scale_bars,stack | ch01_mCherry_red__Tmax,anisotropic,False
+scale_bars,stack | ch01_mCherry_red__Tmax,scale_bar_um,2.0
+scale_bars,stack | ch01_mCherry_red__Tmax,scale_bar_px,8.0
+scale_bars,stack | ch01_mCherry_red__Tmax,scale_bar_px_drawn,8
+scale_bars,stack | ch01_mCherry_red__Tmax,um_per_px_png,0.25
+scale_bars,stack | ch01_mCherry_red__Tmax,bar_thickness_px,3
+scale_bars,stack | ch01_mCherry_red__Tmax,bar_margin_px,4
+scale_bars,stack | ch01_mCherry_red__Tmax,target_fraction,0.15
+scale_bars,stack | ch01_mCherry_red__Tmax,pixel_size_x_check,confirmed
+scale_bars,stack | ch01_mCherry_grey__Tmax,physical_size_x_um,0.25
+scale_bars,stack | ch01_mCherry_grey__Tmax,physical_size_y_um,0.25
+scale_bars,stack | ch01_mCherry_grey__Tmax,bin,1
+scale_bars,stack | ch01_mCherry_grey__Tmax,anisotropic,False
+scale_bars,stack | ch01_mCherry_grey__Tmax,scale_bar_um,2.0
+scale_bars,stack | ch01_mCherry_grey__Tmax,scale_bar_px,8.0
+scale_bars,stack | ch01_mCherry_grey__Tmax,scale_bar_px_drawn,8
+scale_bars,stack | ch01_mCherry_grey__Tmax,um_per_px_png,0.25
+scale_bars,stack | ch01_mCherry_grey__Tmax,bar_thickness_px,3
+scale_bars,stack | ch01_mCherry_grey__Tmax,bar_margin_px,4
+scale_bars,stack | ch01_mCherry_grey__Tmax,target_fraction,0.15
+scale_bars,stack | ch01_mCherry_grey__Tmax,pixel_size_x_check,confirmed
+pictures of stack,,rows,12
+pictures of stack,ch00_EGFP_green__Tmax,red,0.0
+pictures of stack,ch00_EGFP_green__Tmax,green,112238.0
+pictures of stack,ch00_EGFP_green__Tmax,blue,0.0
+pictures of stack,ch00_EGFP_green__Tmax,height,48
+pictures of stack,ch00_EGFP_green__Tmax,width,64
+pictures of stack,ch00_EGFP_green__t0,red,0.0
+pictures of stack,ch00_EGFP_green__t0,green,118989.0
+pictures of stack,ch00_EGFP_green__t0,blue,0.0
+pictures of stack,ch00_EGFP_green__t0,height,48
+pictures of stack,ch00_EGFP_green__t0,width,64
+pictures of stack,ch00_EGFP_grey__Tmax,red,112238.0
+pictures of stack,ch00_EGFP_grey__Tmax,green,112238.0
+pictures of stack,ch00_EGFP_grey__Tmax,blue,112238.0
+pictures of stack,ch00_EGFP_grey__Tmax,height,48
+pictures of stack,ch00_EGFP_grey__Tmax,width,64
+pictures of stack,ch00_EGFP_grey__t0,red,118989.0
+pictures of stack,ch00_EGFP_grey__t0,green,118989.0
+pictures of stack,ch00_EGFP_grey__t0,blue,118989.0
+pictures of stack,ch00_EGFP_grey__t0,height,48
+pictures of stack,ch00_EGFP_grey__t0,width,64
+pictures of stack,ch01_mCherry_grey__Tmax,red,110175.0
+pictures of stack,ch01_mCherry_grey__Tmax,green,110175.0
+pictures of stack,ch01_mCherry_grey__Tmax,blue,110175.0
+pictures of stack,ch01_mCherry_grey__Tmax,height,48
+pictures of stack,ch01_mCherry_grey__Tmax,width,64
+pictures of stack,ch01_mCherry_grey__t0,red,113718.0
+pictures of stack,ch01_mCherry_grey__t0,green,113718.0
+pictures of stack,ch01_mCherry_grey__t0,blue,113718.0
+pictures of stack,ch01_mCherry_grey__t0,height,48
+pictures of stack,ch01_mCherry_grey__t0,width,64
+pictures of stack,ch01_mCherry_red__Tmax,red,110175.0
+pictures of stack,ch01_mCherry_red__Tmax,green,0.0
+pictures of stack,ch01_mCherry_red__Tmax,blue,0.0
+pictures of stack,ch01_mCherry_red__Tmax,height,48
+pictures of stack,ch01_mCherry_red__Tmax,width,64
+pictures of stack,ch01_mCherry_red__t0,red,113718.0
+pictures of stack,ch01_mCherry_red__t0,green,0.0
+pictures of stack,ch01_mCherry_red__t0,blue,0.0
+pictures of stack,ch01_mCherry_red__t0,height,48
+pictures of stack,ch01_mCherry_red__t0,width,64
+pictures of stack,green_red__Tmax,red,110175.0
+pictures of stack,green_red__Tmax,green,112238.0
+pictures of stack,green_red__Tmax,blue,0.0
+pictures of stack,green_red__Tmax,height,48
+pictures of stack,green_red__Tmax,width,64
+pictures of stack,green_red__t0,red,113718.0
+pictures of stack,green_red__t0,green,118989.0
+pictures of stack,green_red__t0,blue,0.0
+pictures of stack,green_red__t0,height,48
+pictures of stack,green_red__t0,width,64
+pictures of stack,merge_noTL__Tmax,red,110175.0
+pictures of stack,merge_noTL__Tmax,green,112238.0
+pictures of stack,merge_noTL__Tmax,blue,0.0
+pictures of stack,merge_noTL__Tmax,height,48
+pictures of stack,merge_noTL__Tmax,width,64
+pictures of stack,merge_noTL__t0,red,113718.0
+pictures of stack,merge_noTL__t0,green,118989.0
+pictures of stack,merge_noTL__t0,blue,0.0
+pictures of stack,merge_noTL__t0,height,48
+pictures of stack,merge_noTL__t0,width,64
+pictures of colour,,rows,1
+pictures of colour,rgb,red,129166.0
+pictures of colour,rgb,green,125703.0
+pictures of colour,rgb,blue,128463.0
+pictures of colour,rgb,height,40
+pictures of colour,rgb,width,64
+flim_fit_ch1,,rows,16
+flim_fit_ch1,0,t_ns,0.04850000000000001
+flim_fit_ch1,0,counts,46.0
+flim_fit_ch1,0,model_selected,44.41351583745913
+flim_fit_ch1,8,t_ns,0.8245000000000001
+flim_fit_ch1,8,counts,41.0
+flim_fit_ch1,8,model_selected,31.41207269455319
+flim_fit_ch1,16,t_ns,1.6005000000000003
+flim_fit_ch1,16,counts,4729.0
+flim_fit_ch1,16,model_selected,4701.217865472772
+flim_fit_ch1,24,t_ns,2.3765
+flim_fit_ch1,24,counts,6635.0
+flim_fit_ch1,24,model_selected,6608.929813863484
+flim_fit_ch1,32,t_ns,3.1525000000000003
+flim_fit_ch1,32,counts,4473.0
+flim_fit_ch1,32,model_selected,4480.808058118867
+flim_fit_ch1,40,t_ns,3.928500000000001
+flim_fit_ch1,40,counts,3082.0
+flim_fit_ch1,40,model_selected,3038.377882516809
+flim_fit_ch1,48,t_ns,4.704500000000001
+flim_fit_ch1,48,counts,2127.0
+flim_fit_ch1,48,model_selected,2060.7059960887746
+flim_fit_ch1,56,t_ns,5.480500000000002
+flim_fit_ch1,56,counts,1419.0
+flim_fit_ch1,56,model_selected,1398.0449302851623
+flim_fit_ch1,64,t_ns,6.256500000000002
+flim_fit_ch1,64,counts,938.0
+flim_fit_ch1,64,model_selected,948.896607388897
+flim_fit_ch1,72,t_ns,7.0325000000000015
+flim_fit_ch1,72,counts,683.0
+flim_fit_ch1,72,model_selected,644.4661430520741
+flim_fit_ch1,80,t_ns,7.808500000000001
+flim_fit_ch1,80,counts,415.0
+flim_fit_ch1,80,model_selected,438.1247121886254
+flim_fit_ch1,88,t_ns,8.584500000000002
+flim_fit_ch1,88,counts,298.0
+flim_fit_ch1,88,model_selected,298.2675327058639
+flim_fit_ch1,96,t_ns,9.360500000000002
+flim_fit_ch1,96,counts,194.0
+flim_fit_ch1,96,model_selected,203.47304295640794
+flim_fit_ch1,104,t_ns,10.136500000000002
+flim_fit_ch1,104,counts,125.0
+flim_fit_ch1,104,model_selected,139.2218166690414
+flim_fit_ch1,112,t_ns,10.912500000000003
+flim_fit_ch1,112,counts,91.0
+flim_fit_ch1,112,model_selected,95.67266006361662
+flim_fit_ch1,120,t_ns,11.688500000000003
+flim_fit_ch1,120,counts,58.0
+flim_fit_ch1,120,model_selected,66.15526170982508
+flim_fit_ch2,,rows,16
+flim_fit_ch2,0,t_ns,0.04850000000000001
+flim_fit_ch2,0,counts,150.0
+flim_fit_ch2,0,model_selected,149.3079693575195
+flim_fit_ch2,8,t_ns,0.8245000000000001
+flim_fit_ch2,8,counts,117.0
+flim_fit_ch2,8,model_selected,116.42228144010228
+flim_fit_ch2,16,t_ns,1.6005000000000003
+flim_fit_ch2,16,counts,18394.0
+flim_fit_ch2,16,model_selected,18239.93904622876
+flim_fit_ch2,24,t_ns,2.3765
+flim_fit_ch2,24,counts,14332.0
+flim_fit_ch2,24,model_selected,14259.236966481036
+flim_fit_ch2,32,t_ns,3.1525000000000003
+flim_fit_ch2,32,counts,6461.0
+flim_fit_ch2,32,model_selected,6479.472196675852
+flim_fit_ch2,40,t_ns,3.928500000000001
+flim_fit_ch2,40,counts,3756.0
+flim_fit_ch2,40,model_selected,3738.38172773605
+flim_fit_ch2,48,t_ns,4.704500000000001
+flim_fit_ch2,48,counts,2591.0
+flim_fit_ch2,48,model_selected,2512.518879722363
+flim_fit_ch2,56,t_ns,5.480500000000002
+flim_fit_ch2,56,counts,1723.0
+flim_fit_ch2,56,model_selected,1814.5778996450304
+flim_fit_ch2,64,t_ns,6.256500000000002
+flim_fit_ch2,64,counts,1381.0
+flim_fit_ch2,64,model_selected,1349.3091461715992
+flim_fit_ch2,72,t_ns,7.0325000000000015
+flim_fit_ch2,72,counts,952.0
+flim_fit_ch2,72,model_selected,1014.9589228852024
+flim_fit_ch2,80,t_ns,7.808500000000001
+flim_fit_ch2,80,counts,765.0
+flim_fit_ch2,80,model_selected,767.329880570837
+flim_fit_ch2,88,t_ns,8.584500000000002
+flim_fit_ch2,88,counts,563.0
+flim_fit_ch2,88,model_selected,581.8519058037032
+flim_fit_ch2,96,t_ns,9.360500000000002
+flim_fit_ch2,96,counts,444.0
+flim_fit_ch2,96,model_selected,442.35723837030747
+flim_fit_ch2,104,t_ns,10.136500000000002
+flim_fit_ch2,104,counts,366.0
+flim_fit_ch2,104,model_selected,337.2917710402216
+flim_fit_ch2,112,t_ns,10.912500000000003
+flim_fit_ch2,112,counts,247.0
+flim_fit_ch2,112,model_selected,258.1163672670341
+flim_fit_ch2,120,t_ns,11.688500000000003
+flim_fit_ch2,120,counts,199.0
+flim_fit_ch2,120,model_selected,198.44005389362545
+flim_fits,,rows,8
+flim_fits,1 | 1 | gaussian,model,"Gaussian IRF, 1-exp"
+flim_fits,1 | 1 | gaussian,selected,True
+flim_fits,1 | 1 | gaussian,selected_bic,True
+flim_fits,1 | 1 | gaussian,bin_width_ns,0.09700000000000002
+flim_fits,1 | 1 | gaussian,satellite,False
+flim_fits,1 | 1 | gaussian,converged,True
+flim_fits,1 | 1 | gaussian,n_photons,200329.0
+flim_fits,1 | 1 | gaussian,n_bins,128
+flim_fits,1 | 1 | gaussian,k,5
+flim_fits,1 | 1 | gaussian,dof,123
+flim_fits,1 | 1 | gaussian,nll,571.9097029157089
+flim_fits,1 | 1 | gaussian,deviance,120.2292614119598
+flim_fits,1 | 1 | gaussian,chi2,119.49780851142177
+flim_fits,1 | 1 | gaussian,chi2_red,0.9715268984668436
+flim_fits,1 | 1 | gaussian,aic,1153.8194058314177
+flim_fits,1 | 1 | gaussian,aicc,1154.3112091101063
+flim_fits,1 | 1 | gaussian,bic,1168.0795571510157
+flim_fits,1 | 1 | gaussian,se_sys_factor,1.0
+flim_fits,1 | 1 | gaussian,a1,100157.28702224494
+flim_fits,1 | 1 | gaussian,a1_se,352.4648217274985
+flim_fits,1 | 1 | gaussian,a1_se_sys,352.4648217274985
+flim_fits,1 | 1 | gaussian,tau1_ns,1.9953178283860356
+flim_fits,1 | 1 | gaussian,tau1_ns_se,0.0064654355673581885
+flim_fits,1 | 1 | gaussian,tau1_ns_se_sys,0.0064654355673581885
+flim_fits,1 | 1 | gaussian,t0_ns,1.6009462204831277
+flim_fits,1 | 1 | gaussian,t0_ns_se,0.0012644159393693582
+flim_fits,1 | 1 | gaussian,t0_ns_se_sys,0.0012644159393693582
+flim_fits,1 | 1 | gaussian,sigma_ns,0.07949309498251624
+flim_fits,1 | 1 | gaussian,sigma_ns_se,0.0012409690423131868
+flim_fits,1 | 1 | gaussian,sigma_ns_se_sys,0.0012409690423131868
+flim_fits,1 | 1 | gaussian,b_per_bin,4.062059279188045
+flim_fits,1 | 1 | gaussian,b_per_bin_se,1.477569633187264
+flim_fits,1 | 1 | gaussian,b_per_bin_se_sys,1.477569633187264
+flim_fits,1 | 1 | gaussian,alpha1,1.0
+flim_fits,1 | 1 | gaussian,alpha1_se,0.0
+flim_fits,1 | 1 | gaussian,alpha1_se_sys,0.0
+flim_fits,1 | 1 | gaussian,f1,1.0
+flim_fits,1 | 1 | gaussian,f1_se,0.0
+flim_fits,1 | 1 | gaussian,f1_se_sys,0.0
+flim_fits,1 | 1 | gaussian,tau_amp_ns,1.9953178283860356
+flim_fits,1 | 1 | gaussian,tau_amp_ns_se,0.006465435567066754
+flim_fits,1 | 1 | gaussian,tau_amp_ns_se_sys,0.006465435567066754
+flim_fits,1 | 1 | gaussian,tau_int_ns,1.9953178283860358
+flim_fits,1 | 1 | gaussian,tau_int_ns_se,0.006465435567066754
+flim_fits,1 | 1 | gaussian,tau_int_ns_se_sys,0.006465435567066754
+flim_fits,1 | 1 | gaussian,irf_fwhm_ns,0.18719193350637842
+flim_fits,1 | 1 | gaussian,valid,True
+flim_fits,1 | 1 | gaussian,quality,ok
+flim_fits,1 | 1 | gaussian,headline_lifetime_ns,1.9953178283860356
+flim_fits,1 | 1 | gaussian,headline_lifetime_ns_se,0.006465435567066754
+flim_fits,1 | 1 | gaussian,headline_lifetime_ns_se_sys,0.006465435567066754
+flim_fits,1 | 1 | gaussian,a2,
+flim_fits,1 | 1 | gaussian,a2_se,
+flim_fits,1 | 1 | gaussian,a2_se_sys,
+flim_fits,1 | 1 | gaussian,tau2_ns,
+flim_fits,1 | 1 | gaussian,tau2_ns_se,
+flim_fits,1 | 1 | gaussian,tau2_ns_se_sys,
+flim_fits,1 | 1 | gaussian,alpha2,
+flim_fits,1 | 1 | gaussian,alpha2_se,
+flim_fits,1 | 1 | gaussian,alpha2_se_sys,
+flim_fits,1 | 1 | gaussian,f2,
+flim_fits,1 | 1 | gaussian,f2_se,
+flim_fits,1 | 1 | gaussian,f2_se_sys,
+flim_fits,1 | 2 | gaussian,model,"Gaussian IRF, 2-exp"
+flim_fits,1 | 2 | gaussian,selected,False
+flim_fits,1 | 2 | gaussian,selected_bic,False
+flim_fits,1 | 2 | gaussian,bin_width_ns,
+flim_fits,1 | 2 | gaussian,satellite,
+flim_fits,1 | 2 | gaussian,converged,
+flim_fits,1 | 2 | gaussian,n_photons,
+flim_fits,1 | 2 | gaussian,n_bins,
+flim_fits,1 | 2 | gaussian,k,
+flim_fits,1 | 2 | gaussian,dof,
+flim_fits,1 | 2 | gaussian,nll,
+flim_fits,1 | 2 | gaussian,deviance,
+flim_fits,1 | 2 | gaussian,chi2,
+flim_fits,1 | 2 | gaussian,chi2_red,
+flim_fits,1 | 2 | gaussian,aic,
+flim_fits,1 | 2 | gaussian,aicc,
+flim_fits,1 | 2 | gaussian,bic,
+flim_fits,1 | 2 | gaussian,se_sys_factor,
+flim_fits,1 | 2 | gaussian,a1,
+flim_fits,1 | 2 | gaussian,a1_se,
+flim_fits,1 | 2 | gaussian,a1_se_sys,
+flim_fits,1 | 2 | gaussian,tau1_ns,
+flim_fits,1 | 2 | gaussian,tau1_ns_se,
+flim_fits,1 | 2 | gaussian,tau1_ns_se_sys,
+flim_fits,1 | 2 | gaussian,t0_ns,
+flim_fits,1 | 2 | gaussian,t0_ns_se,
+flim_fits,1 | 2 | gaussian,t0_ns_se_sys,
+flim_fits,1 | 2 | gaussian,sigma_ns,
+flim_fits,1 | 2 | gaussian,sigma_ns_se,
+flim_fits,1 | 2 | gaussian,sigma_ns_se_sys,
+flim_fits,1 | 2 | gaussian,b_per_bin,
+flim_fits,1 | 2 | gaussian,b_per_bin_se,
+flim_fits,1 | 2 | gaussian,b_per_bin_se_sys,
+flim_fits,1 | 2 | gaussian,alpha1,
+flim_fits,1 | 2 | gaussian,alpha1_se,
+flim_fits,1 | 2 | gaussian,alpha1_se_sys,
+flim_fits,1 | 2 | gaussian,f1,
+flim_fits,1 | 2 | gaussian,f1_se,
+flim_fits,1 | 2 | gaussian,f1_se_sys,
+flim_fits,1 | 2 | gaussian,tau_amp_ns,
+flim_fits,1 | 2 | gaussian,tau_amp_ns_se,
+flim_fits,1 | 2 | gaussian,tau_amp_ns_se_sys,
+flim_fits,1 | 2 | gaussian,tau_int_ns,
+flim_fits,1 | 2 | gaussian,tau_int_ns_se,
+flim_fits,1 | 2 | gaussian,tau_int_ns_se_sys,
+flim_fits,1 | 2 | gaussian,irf_fwhm_ns,
+flim_fits,1 | 2 | gaussian,valid,
+flim_fits,1 | 2 | gaussian,quality,
+flim_fits,1 | 2 | gaussian,headline_lifetime_ns,
+flim_fits,1 | 2 | gaussian,headline_lifetime_ns_se,
+flim_fits,1 | 2 | gaussian,headline_lifetime_ns_se_sys,
+flim_fits,1 | 2 | gaussian,a2,
+flim_fits,1 | 2 | gaussian,a2_se,
+flim_fits,1 | 2 | gaussian,a2_se_sys,
+flim_fits,1 | 2 | gaussian,tau2_ns,
+flim_fits,1 | 2 | gaussian,tau2_ns_se,
+flim_fits,1 | 2 | gaussian,tau2_ns_se_sys,
+flim_fits,1 | 2 | gaussian,alpha2,
+flim_fits,1 | 2 | gaussian,alpha2_se,
+flim_fits,1 | 2 | gaussian,alpha2_se_sys,
+flim_fits,1 | 2 | gaussian,f2,
+flim_fits,1 | 2 | gaussian,f2_se,
+flim_fits,1 | 2 | gaussian,f2_se_sys,
+flim_fits,1 | 1 | none (tail),model,"tail fit, 1-exp"
+flim_fits,1 | 1 | none (tail),selected,True
+flim_fits,1 | 1 | none (tail),selected_bic,
+flim_fits,1 | 1 | none (tail),bin_width_ns,0.09700000000000002
+flim_fits,1 | 1 | none (tail),satellite,False
+flim_fits,1 | 1 | none (tail),converged,True
+flim_fits,1 | 1 | none (tail),n_photons,114054.0
+flim_fits,1 | 1 | none (tail),n_bins,100
+flim_fits,1 | 1 | none (tail),k,3
+flim_fits,1 | 1 | none (tail),dof,97
+flim_fits,1 | 1 | none (tail),nll,448.9506791051729
+flim_fits,1 | 1 | none (tail),deviance,
+flim_fits,1 | 1 | none (tail),chi2,91.8159603774793
+flim_fits,1 | 1 | none (tail),chi2_red,0.946556292551333
+flim_fits,1 | 1 | none (tail),aic,903.9013582103458
+flim_fits,1 | 1 | none (tail),aicc,904.1513582103458
+flim_fits,1 | 1 | none (tail),bic,911.7168687683102
+flim_fits,1 | 1 | none (tail),se_sys_factor,1.0
+flim_fits,1 | 1 | none (tail),a1,99883.8647643499
+flim_fits,1 | 1 | none (tail),a1_se,708.7835727169154
+flim_fits,1 | 1 | none (tail),a1_se_sys,708.7835727169154
+flim_fits,1 | 1 | none (tail),tau1_ns,1.9996762065039801
+flim_fits,1 | 1 | none (tail),tau1_ns_se,0.010554779568954058
+flim_fits,1 | 1 | none (tail),tau1_ns_se_sys,0.010554779568954058
+flim_fits,1 | 1 | none (tail),t0_ns,1.6009462204831277
+flim_fits,1 | 1 | none (tail),t0_ns_se,
+flim_fits,1 | 1 | none (tail),t0_ns_se_sys,
+flim_fits,1 | 1 | none (tail),sigma_ns,
+flim_fits,1 | 1 | none (tail),sigma_ns_se,
+flim_fits,1 | 1 | none (tail),sigma_ns_se_sys,
+flim_fits,1 | 1 | none (tail),b_per_bin,3.664789939250409
+flim_fits,1 | 1 | none (tail),b_per_bin_se,2.630970925646878
+flim_fits,1 | 1 | none (tail),b_per_bin_se_sys,2.630970925646878
+flim_fits,1 | 1 | none (tail),alpha1,1.0
+flim_fits,1 | 1 | none (tail),alpha1_se,0.0
+flim_fits,1 | 1 | none (tail),alpha1_se_sys,0.0
+flim_fits,1 | 1 | none (tail),f1,1.0
+flim_fits,1 | 1 | none (tail),f1_se,0.0
+flim_fits,1 | 1 | none (tail),f1_se_sys,0.0
+flim_fits,1 | 1 | none (tail),tau_amp_ns,1.9996762065039801
+flim_fits,1 | 1 | none (tail),tau_amp_ns_se,0.010554779568399734
+flim_fits,1 | 1 | none (tail),tau_amp_ns_se_sys,0.010554779568399734
+flim_fits,1 | 1 | none (tail),tau_int_ns,1.9996762065039801
+flim_fits,1 | 1 | none (tail),tau_int_ns_se,0.010554779568399734
+flim_fits,1 | 1 | none (tail),tau_int_ns_se_sys,0.010554779568399734
+flim_fits,1 | 1 | none (tail),irf_fwhm_ns,
+flim_fits,1 | 1 | none (tail),valid,True
+flim_fits,1 | 1 | none (tail),quality,ok
+flim_fits,1 | 1 | none (tail),headline_lifetime_ns,1.9996762065039801
+flim_fits,1 | 1 | none (tail),headline_lifetime_ns_se,0.010554779568399734
+flim_fits,1 | 1 | none (tail),headline_lifetime_ns_se_sys,0.010554779568399734
+flim_fits,1 | 1 | none (tail),a2,
+flim_fits,1 | 1 | none (tail),a2_se,
+flim_fits,1 | 1 | none (tail),a2_se_sys,
+flim_fits,1 | 1 | none (tail),tau2_ns,
+flim_fits,1 | 1 | none (tail),tau2_ns_se,
+flim_fits,1 | 1 | none (tail),tau2_ns_se_sys,
+flim_fits,1 | 1 | none (tail),alpha2,
+flim_fits,1 | 1 | none (tail),alpha2_se,
+flim_fits,1 | 1 | none (tail),alpha2_se_sys,
+flim_fits,1 | 1 | none (tail),f2,
+flim_fits,1 | 1 | none (tail),f2_se,
+flim_fits,1 | 1 | none (tail),f2_se_sys,
+flim_fits,1 | 2 | none (tail),model,"tail fit, 2-exp"
+flim_fits,1 | 2 | none (tail),selected,False
+flim_fits,1 | 2 | none (tail),selected_bic,
+flim_fits,1 | 2 | none (tail),bin_width_ns,
+flim_fits,1 | 2 | none (tail),satellite,
+flim_fits,1 | 2 | none (tail),converged,
+flim_fits,1 | 2 | none (tail),n_photons,
+flim_fits,1 | 2 | none (tail),n_bins,
+flim_fits,1 | 2 | none (tail),k,
+flim_fits,1 | 2 | none (tail),dof,
+flim_fits,1 | 2 | none (tail),nll,
+flim_fits,1 | 2 | none (tail),deviance,
+flim_fits,1 | 2 | none (tail),chi2,
+flim_fits,1 | 2 | none (tail),chi2_red,
+flim_fits,1 | 2 | none (tail),aic,
+flim_fits,1 | 2 | none (tail),aicc,
+flim_fits,1 | 2 | none (tail),bic,
+flim_fits,1 | 2 | none (tail),se_sys_factor,
+flim_fits,1 | 2 | none (tail),a1,
+flim_fits,1 | 2 | none (tail),a1_se,
+flim_fits,1 | 2 | none (tail),a1_se_sys,
+flim_fits,1 | 2 | none (tail),tau1_ns,
+flim_fits,1 | 2 | none (tail),tau1_ns_se,
+flim_fits,1 | 2 | none (tail),tau1_ns_se_sys,
+flim_fits,1 | 2 | none (tail),t0_ns,
+flim_fits,1 | 2 | none (tail),t0_ns_se,
+flim_fits,1 | 2 | none (tail),t0_ns_se_sys,
+flim_fits,1 | 2 | none (tail),sigma_ns,
+flim_fits,1 | 2 | none (tail),sigma_ns_se,
+flim_fits,1 | 2 | none (tail),sigma_ns_se_sys,
+flim_fits,1 | 2 | none (tail),b_per_bin,
+flim_fits,1 | 2 | none (tail),b_per_bin_se,
+flim_fits,1 | 2 | none (tail),b_per_bin_se_sys,
+flim_fits,1 | 2 | none (tail),alpha1,
+flim_fits,1 | 2 | none (tail),alpha1_se,
+flim_fits,1 | 2 | none (tail),alpha1_se_sys,
+flim_fits,1 | 2 | none (tail),f1,
+flim_fits,1 | 2 | none (tail),f1_se,
+flim_fits,1 | 2 | none (tail),f1_se_sys,
+flim_fits,1 | 2 | none (tail),tau_amp_ns,
+flim_fits,1 | 2 | none (tail),tau_amp_ns_se,
+flim_fits,1 | 2 | none (tail),tau_amp_ns_se_sys,
+flim_fits,1 | 2 | none (tail),tau_int_ns,
+flim_fits,1 | 2 | none (tail),tau_int_ns_se,
+flim_fits,1 | 2 | none (tail),tau_int_ns_se_sys,
+flim_fits,1 | 2 | none (tail),irf_fwhm_ns,
+flim_fits,1 | 2 | none (tail),valid,
+flim_fits,1 | 2 | none (tail),quality,
+flim_fits,1 | 2 | none (tail),headline_lifetime_ns,
+flim_fits,1 | 2 | none (tail),headline_lifetime_ns_se,
+flim_fits,1 | 2 | none (tail),headline_lifetime_ns_se_sys,
+flim_fits,1 | 2 | none (tail),a2,
+flim_fits,1 | 2 | none (tail),a2_se,
+flim_fits,1 | 2 | none (tail),a2_se_sys,
+flim_fits,1 | 2 | none (tail),tau2_ns,
+flim_fits,1 | 2 | none (tail),tau2_ns_se,
+flim_fits,1 | 2 | none (tail),tau2_ns_se_sys,
+flim_fits,1 | 2 | none (tail),alpha2,
+flim_fits,1 | 2 | none (tail),alpha2_se,
+flim_fits,1 | 2 | none (tail),alpha2_se_sys,
+flim_fits,1 | 2 | none (tail),f2,
+flim_fits,1 | 2 | none (tail),f2_se,
+flim_fits,1 | 2 | none (tail),f2_se_sys,
+flim_fits,2 | 1 | gaussian,model,"Gaussian IRF, 1-exp"
+flim_fits,2 | 1 | gaussian,selected,False
+flim_fits,2 | 1 | gaussian,selected_bic,False
+flim_fits,2 | 1 | gaussian,bin_width_ns,
+flim_fits,2 | 1 | gaussian,satellite,
+flim_fits,2 | 1 | gaussian,converged,
+flim_fits,2 | 1 | gaussian,n_photons,
+flim_fits,2 | 1 | gaussian,n_bins,
+flim_fits,2 | 1 | gaussian,k,
+flim_fits,2 | 1 | gaussian,dof,
+flim_fits,2 | 1 | gaussian,nll,
+flim_fits,2 | 1 | gaussian,deviance,
+flim_fits,2 | 1 | gaussian,chi2,
+flim_fits,2 | 1 | gaussian,chi2_red,
+flim_fits,2 | 1 | gaussian,aic,
+flim_fits,2 | 1 | gaussian,aicc,
+flim_fits,2 | 1 | gaussian,bic,
+flim_fits,2 | 1 | gaussian,se_sys_factor,
+flim_fits,2 | 1 | gaussian,a1,
+flim_fits,2 | 1 | gaussian,a1_se,
+flim_fits,2 | 1 | gaussian,a1_se_sys,
+flim_fits,2 | 1 | gaussian,tau1_ns,
+flim_fits,2 | 1 | gaussian,tau1_ns_se,
+flim_fits,2 | 1 | gaussian,tau1_ns_se_sys,
+flim_fits,2 | 1 | gaussian,t0_ns,
+flim_fits,2 | 1 | gaussian,t0_ns_se,
+flim_fits,2 | 1 | gaussian,t0_ns_se_sys,
+flim_fits,2 | 1 | gaussian,sigma_ns,
+flim_fits,2 | 1 | gaussian,sigma_ns_se,
+flim_fits,2 | 1 | gaussian,sigma_ns_se_sys,
+flim_fits,2 | 1 | gaussian,b_per_bin,
+flim_fits,2 | 1 | gaussian,b_per_bin_se,
+flim_fits,2 | 1 | gaussian,b_per_bin_se_sys,
+flim_fits,2 | 1 | gaussian,alpha1,
+flim_fits,2 | 1 | gaussian,alpha1_se,
+flim_fits,2 | 1 | gaussian,alpha1_se_sys,
+flim_fits,2 | 1 | gaussian,f1,
+flim_fits,2 | 1 | gaussian,f1_se,
+flim_fits,2 | 1 | gaussian,f1_se_sys,
+flim_fits,2 | 1 | gaussian,tau_amp_ns,
+flim_fits,2 | 1 | gaussian,tau_amp_ns_se,
+flim_fits,2 | 1 | gaussian,tau_amp_ns_se_sys,
+flim_fits,2 | 1 | gaussian,tau_int_ns,
+flim_fits,2 | 1 | gaussian,tau_int_ns_se,
+flim_fits,2 | 1 | gaussian,tau_int_ns_se_sys,
+flim_fits,2 | 1 | gaussian,irf_fwhm_ns,
+flim_fits,2 | 1 | gaussian,valid,
+flim_fits,2 | 1 | gaussian,quality,
+flim_fits,2 | 1 | gaussian,headline_lifetime_ns,
+flim_fits,2 | 1 | gaussian,headline_lifetime_ns_se,
+flim_fits,2 | 1 | gaussian,headline_lifetime_ns_se_sys,
+flim_fits,2 | 1 | gaussian,a2,
+flim_fits,2 | 1 | gaussian,a2_se,
+flim_fits,2 | 1 | gaussian,a2_se_sys,
+flim_fits,2 | 1 | gaussian,tau2_ns,
+flim_fits,2 | 1 | gaussian,tau2_ns_se,
+flim_fits,2 | 1 | gaussian,tau2_ns_se_sys,
+flim_fits,2 | 1 | gaussian,alpha2,
+flim_fits,2 | 1 | gaussian,alpha2_se,
+flim_fits,2 | 1 | gaussian,alpha2_se_sys,
+flim_fits,2 | 1 | gaussian,f2,
+flim_fits,2 | 1 | gaussian,f2_se,
+flim_fits,2 | 1 | gaussian,f2_se_sys,
+flim_fits,2 | 2 | gaussian,model,"Gaussian IRF, 2-exp"
+flim_fits,2 | 2 | gaussian,selected,True
+flim_fits,2 | 2 | gaussian,selected_bic,True
+flim_fits,2 | 2 | gaussian,bin_width_ns,0.09700000000000002
+flim_fits,2 | 2 | gaussian,satellite,False
+flim_fits,2 | 2 | gaussian,converged,True
+flim_fits,2 | 2 | gaussian,n_photons,401446.0
+flim_fits,2 | 2 | gaussian,n_bins,128
+flim_fits,2 | 2 | gaussian,k,7
+flim_fits,2 | 2 | gaussian,dof,121
+flim_fits,2 | 2 | gaussian,nll,629.8569563045005
+flim_fits,2 | 2 | gaussian,deviance,144.3892123878616
+flim_fits,2 | 2 | gaussian,chi2,143.63519651797458
+flim_fits,2 | 2 | gaussian,chi2_red,1.1870677398179716
+flim_fits,2 | 2 | gaussian,aic,1273.713912609001
+flim_fits,2 | 2 | gaussian,aicc,1274.6472459423344
+flim_fits,2 | 2 | gaussian,bic,1293.6781244564384
+flim_fits,2 | 2 | gaussian,se_sys_factor,1.0895263832592452
+flim_fits,2 | 2 | gaussian,a1,334793.9963842128
+flim_fits,2 | 2 | gaussian,a1_se,1694.7807333223375
+flim_fits,2 | 2 | gaussian,a1_se_sys,1846.5083227941377
+flim_fits,2 | 2 | gaussian,tau1_ns,0.5911031939666626
+flim_fits,2 | 2 | gaussian,tau1_ns_se,0.005479435374400073
+flim_fits,2 | 2 | gaussian,tau1_ns_se_sys,0.00596998940577288
+flim_fits,2 | 2 | gaussian,t0_ns,1.599699281563072
+flim_fits,2 | 2 | gaussian,t0_ns_se,0.0007693032729423036
+flim_fits,2 | 2 | gaussian,t0_ns_se_sys,0.000838176212598328
+flim_fits,2 | 2 | gaussian,sigma_ns,0.07946755578460978
+flim_fits,2 | 2 | gaussian,sigma_ns_se,0.0006652492596348856
+flim_fits,2 | 2 | gaussian,sigma_ns_se_sys,0.0007248066198158875
+flim_fits,2 | 2 | gaussian,b_per_bin,15.734767239649512
+flim_fits,2 | 2 | gaussian,b_per_bin_se,5.375057561696635
+flim_fits,2 | 2 | gaussian,b_per_bin_se_sys,5.856267025005592
+flim_fits,2 | 2 | gaussian,alpha1,0.820094828299976
+flim_fits,2 | 2 | gaussian,alpha1_se,0.002920583310185751
+flim_fits,2 | 2 | gaussian,alpha1_se_sys,0.0031820525709539953
+flim_fits,2 | 2 | gaussian,f1,0.49529986126881925
+flim_fits,2 | 2 | gaussian,f1_se,0.004120198424582625
+flim_fits,2 | 2 | gaussian,f1_se_sys,0.004489064887845948
+flim_fits,2 | 2 | gaussian,tau_amp_ns,0.9787215993193228
+flim_fits,2 | 2 | gaussian,tau_amp_ns_se,0.0048979729576791
+flim_fits,2 | 2 | gaussian,tau_amp_ns_se_sys,0.005336470761881698
+flim_fits,2 | 2 | gaussian,tau_int_ns,1.678515307290699
+flim_fits,2 | 2 | gaussian,tau_int_ns_se,0.011623806158429069
+flim_fits,2 | 2 | gaussian,tau_int_ns_se_sys,0.012664443483499765
+flim_fits,2 | 2 | gaussian,irf_fwhm_ns,0.18713179329121427
+flim_fits,2 | 2 | gaussian,valid,True
+flim_fits,2 | 2 | gaussian,quality,ok
+flim_fits,2 | 2 | gaussian,headline_lifetime_ns,0.9787215993193228
+flim_fits,2 | 2 | gaussian,headline_lifetime_ns_se,0.0048979729576791
+flim_fits,2 | 2 | gaussian,headline_lifetime_ns_se_sys,0.005336470761881698
+flim_fits,2 | 2 | gaussian,a2,73444.15465769467
+flim_fits,2 | 2 | gaussian,a2_se,1311.1958401370764
+flim_fits,2 | 2 | gaussian,a2_se_sys,1428.5824614491164
+flim_fits,2 | 2 | gaussian,tau2_ns,2.745673858555338
+flim_fits,2 | 2 | gaussian,tau2_ns_se,0.03238007361065534
+flim_fits,2 | 2 | gaussian,tau2_ns_se_sys,0.03527894449068544
+flim_fits,2 | 2 | gaussian,alpha2,0.17990517170002393
+flim_fits,2 | 2 | gaussian,alpha2_se,0.0029205833089506377
+flim_fits,2 | 2 | gaussian,alpha2_se_sys,0.003182052569608307
+flim_fits,2 | 2 | gaussian,f2,0.5047001387311807
+flim_fits,2 | 2 | gaussian,f2_se,0.004120198425867355
+flim_fits,2 | 2 | gaussian,f2_se_sys,0.0044890648892456945
+flim_fits,2 | 1 | none (tail),model,"tail fit, 1-exp"
+flim_fits,2 | 1 | none (tail),selected,False
+flim_fits,2 | 1 | none (tail),selected_bic,
+flim_fits,2 | 1 | none (tail),bin_width_ns,
+flim_fits,2 | 1 | none (tail),satellite,
+flim_fits,2 | 1 | none (tail),converged,
+flim_fits,2 | 1 | none (tail),n_photons,
+flim_fits,2 | 1 | none (tail),n_bins,
+flim_fits,2 | 1 | none (tail),k,
+flim_fits,2 | 1 | none (tail),dof,
+flim_fits,2 | 1 | none (tail),nll,
+flim_fits,2 | 1 | none (tail),deviance,
+flim_fits,2 | 1 | none (tail),chi2,
+flim_fits,2 | 1 | none (tail),chi2_red,
+flim_fits,2 | 1 | none (tail),aic,
+flim_fits,2 | 1 | none (tail),aicc,
+flim_fits,2 | 1 | none (tail),bic,
+flim_fits,2 | 1 | none (tail),se_sys_factor,
+flim_fits,2 | 1 | none (tail),a1,
+flim_fits,2 | 1 | none (tail),a1_se,
+flim_fits,2 | 1 | none (tail),a1_se_sys,
+flim_fits,2 | 1 | none (tail),tau1_ns,
+flim_fits,2 | 1 | none (tail),tau1_ns_se,
+flim_fits,2 | 1 | none (tail),tau1_ns_se_sys,
+flim_fits,2 | 1 | none (tail),t0_ns,
+flim_fits,2 | 1 | none (tail),t0_ns_se,
+flim_fits,2 | 1 | none (tail),t0_ns_se_sys,
+flim_fits,2 | 1 | none (tail),sigma_ns,
+flim_fits,2 | 1 | none (tail),sigma_ns_se,
+flim_fits,2 | 1 | none (tail),sigma_ns_se_sys,
+flim_fits,2 | 1 | none (tail),b_per_bin,
+flim_fits,2 | 1 | none (tail),b_per_bin_se,
+flim_fits,2 | 1 | none (tail),b_per_bin_se_sys,
+flim_fits,2 | 1 | none (tail),alpha1,
+flim_fits,2 | 1 | none (tail),alpha1_se,
+flim_fits,2 | 1 | none (tail),alpha1_se_sys,
+flim_fits,2 | 1 | none (tail),f1,
+flim_fits,2 | 1 | none (tail),f1_se,
+flim_fits,2 | 1 | none (tail),f1_se_sys,
+flim_fits,2 | 1 | none (tail),tau_amp_ns,
+flim_fits,2 | 1 | none (tail),tau_amp_ns_se,
+flim_fits,2 | 1 | none (tail),tau_amp_ns_se_sys,
+flim_fits,2 | 1 | none (tail),tau_int_ns,
+flim_fits,2 | 1 | none (tail),tau_int_ns_se,
+flim_fits,2 | 1 | none (tail),tau_int_ns_se_sys,
+flim_fits,2 | 1 | none (tail),irf_fwhm_ns,
+flim_fits,2 | 1 | none (tail),valid,
+flim_fits,2 | 1 | none (tail),quality,
+flim_fits,2 | 1 | none (tail),headline_lifetime_ns,
+flim_fits,2 | 1 | none (tail),headline_lifetime_ns_se,
+flim_fits,2 | 1 | none (tail),headline_lifetime_ns_se_sys,
+flim_fits,2 | 1 | none (tail),a2,
+flim_fits,2 | 1 | none (tail),a2_se,
+flim_fits,2 | 1 | none (tail),a2_se_sys,
+flim_fits,2 | 1 | none (tail),tau2_ns,
+flim_fits,2 | 1 | none (tail),tau2_ns_se,
+flim_fits,2 | 1 | none (tail),tau2_ns_se_sys,
+flim_fits,2 | 1 | none (tail),alpha2,
+flim_fits,2 | 1 | none (tail),alpha2_se,
+flim_fits,2 | 1 | none (tail),alpha2_se_sys,
+flim_fits,2 | 1 | none (tail),f2,
+flim_fits,2 | 1 | none (tail),f2_se,
+flim_fits,2 | 1 | none (tail),f2_se_sys,
+flim_fits,2 | 2 | none (tail),model,"tail fit, 2-exp"
+flim_fits,2 | 2 | none (tail),selected,True
+flim_fits,2 | 2 | none (tail),selected_bic,
+flim_fits,2 | 2 | none (tail),bin_width_ns,0.09700000000000002
+flim_fits,2 | 2 | none (tail),satellite,False
+flim_fits,2 | 2 | none (tail),converged,True
+flim_fits,2 | 2 | none (tail),n_photons,163221.0
+flim_fits,2 | 2 | none (tail),n_bins,100
+flim_fits,2 | 2 | none (tail),k,5
+flim_fits,2 | 2 | none (tail),dof,95
+flim_fits,2 | 2 | none (tail),nll,477.221691765061
+flim_fits,2 | 2 | none (tail),deviance,
+flim_fits,2 | 2 | none (tail),chi2,89.70584068532904
+flim_fits,2 | 2 | none (tail),chi2_red,0.9442720072139899
+flim_fits,2 | 2 | none (tail),aic,964.443383530122
+flim_fits,2 | 2 | none (tail),aicc,965.0816814024624
+flim_fits,2 | 2 | none (tail),bic,977.4692344600625
+flim_fits,2 | 2 | none (tail),se_sys_factor,1.0
+flim_fits,2 | 2 | none (tail),a1,315096.2224346077
+flim_fits,2 | 2 | none (tail),a1_se,21698.092305198297
+flim_fits,2 | 2 | none (tail),a1_se_sys,21698.092305198297
+flim_fits,2 | 2 | none (tail),tau1_ns,0.5934634144911893
+flim_fits,2 | 2 | none (tail),tau1_ns_se,0.025080664677222423
+flim_fits,2 | 2 | none (tail),tau1_ns_se_sys,0.025080664677222423
+flim_fits,2 | 2 | none (tail),t0_ns,1.599699281563072
+flim_fits,2 | 2 | none (tail),t0_ns_se,
+flim_fits,2 | 2 | none (tail),t0_ns_se_sys,
+flim_fits,2 | 2 | none (tail),sigma_ns,
+flim_fits,2 | 2 | none (tail),sigma_ns_se,
+flim_fits,2 | 2 | none (tail),sigma_ns_se_sys,
+flim_fits,2 | 2 | none (tail),b_per_bin,32.2837141567985
+flim_fits,2 | 2 | none (tail),b_per_bin_se,10.652461312908667
+flim_fits,2 | 2 | none (tail),b_per_bin_se_sys,10.652461312908667
+flim_fits,2 | 2 | none (tail),alpha1,0.805717219516834
+flim_fits,2 | 2 | none (tail),alpha1_se,0.007939355083757751
+flim_fits,2 | 2 | none (tail),alpha1_se_sys,0.007939355083757751
+flim_fits,2 | 2 | none (tail),f1,0.4792949102409931
+flim_fits,2 | 2 | none (tail),f1_se,0.007162634775442428
+flim_fits,2 | 2 | none (tail),f1_se_sys,0.007162634775442428
+flim_fits,2 | 2 | none (tail),tau_amp_ns,0.9976398288235172
+flim_fits,2 | 2 | none (tail),tau_amp_ns_se,0.041143764754983374
+flim_fits,2 | 2 | none (tail),tau_amp_ns_se_sys,0.041143764754983374
+flim_fits,2 | 2 | none (tail),tau_int_ns,1.6767128696410434
+flim_fits,2 | 2 | none (tail),tau_int_ns_se,0.043408564736740755
+flim_fits,2 | 2 | none (tail),tau_int_ns_se_sys,0.043408564736740755
+flim_fits,2 | 2 | none (tail),irf_fwhm_ns,
+flim_fits,2 | 2 | none (tail),valid,True
+flim_fits,2 | 2 | none (tail),quality,ok
+flim_fits,2 | 2 | none (tail),headline_lifetime_ns,0.9976398288235172
+flim_fits,2 | 2 | none (tail),headline_lifetime_ns_se,0.041143764754983374
+flim_fits,2 | 2 | none (tail),headline_lifetime_ns_se_sys,0.041143764754983374
+flim_fits,2 | 2 | none (tail),a2,75979.22538015053
+flim_fits,2 | 2 | none (tail),a2_se,2681.8324166234943
+flim_fits,2 | 2 | none (tail),a2_se_sys,2681.8324166234943
+flim_fits,2 | 2 | none (tail),tau2_ns,2.673814608390993
+flim_fits,2 | 2 | none (tail),tau2_ns_se,0.05869392167817904
+flim_fits,2 | 2 | none (tail),tau2_ns_se_sys,0.05869392167817904
+flim_fits,2 | 2 | none (tail),alpha2,0.19428278048316605
+flim_fits,2 | 2 | none (tail),alpha2_se,0.007939355083180258
+flim_fits,2 | 2 | none (tail),alpha2_se_sys,0.007939355083180258
+flim_fits,2 | 2 | none (tail),f2,0.5207050897590069
+flim_fits,2 | 2 | none (tail),f2_se,0.007162634775442428
+flim_fits,2 | 2 | none (tail),f2_se_sys,0.007162634775442428
+flim_phasor,,rows,2
+flim_phasor,1 | summed decay (fitted histogram),G_raw,-0.014694217405270563
+flim_phasor,1 | summed decay (fitted histogram),S_raw,0.7051497080937456
+flim_phasor,1 | summed decay (fitted histogram),G,0.4984176812459641
+flim_phasor,1 | summed decay (fitted histogram),S,0.49992542362509207
+flim_phasor,1 | summed decay (fitted histogram),tau_phase_ns,1.9954549502623478
+flim_phasor,1 | summed decay (fitted histogram),tau_modulation_ns,1.9960303070027354
+flim_phasor,1 | summed decay (fitted histogram),background_subtracted_per_bin,4.062059279188045
+flim_phasor,1 | summed decay (fitted histogram),irf_phase_rad,0.8047233408238924
+flim_phasor,1 | summed decay (fitted histogram),irf_modulation,0.9991030479444629
+flim_phasor,1 | summed decay (fitted histogram),irf_analytic_phase_rad,0.8047233416099423
+flim_phasor,1 | summed decay (fitted histogram),irf_analytic_modulation,0.9992020141522554
+flim_phasor,1 | summed decay (fitted histogram),n_photons,200329.0
+flim_phasor,2 | summed decay (fitted histogram),G_raw,0.16589919130302366
+flim_phasor,2 | summed decay (fitted histogram),S_raw,0.712813738033062
+flim_phasor,2 | summed decay (fitted histogram),G,0.6290298956464618
+flim_phasor,2 | summed decay (fitted histogram),S,0.3753784259734563
+flim_phasor,2 | summed decay (fitted histogram),tau_phase_ns,1.187211697671613
+flim_phasor,2 | summed decay (fitted histogram),tau_modulation_ns,1.848815944435274
+flim_phasor,2 | summed decay (fitted histogram),background_subtracted_per_bin,15.734767239649512
+flim_phasor,2 | summed decay (fitted histogram),irf_phase_rad,0.8040965631679613
+flim_phasor,2 | summed decay (fitted histogram),irf_modulation,0.9991035603942369
+flim_phasor,2 | summed decay (fitted histogram),irf_analytic_phase_rad,0.8040965617458268
+flim_phasor,2 | summed decay (fitted histogram),irf_analytic_modulation,0.9992025266123032
+flim_phasor,2 | summed decay (fitted histogram),n_photons,401446.0
+qc per_image_channel_metrics,,rows,24
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,name,GFP
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,role,FL
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,size_z,1
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,size_t,1
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,n_planes,1
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,n_pixels,4096
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,raw_min,90.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,raw_max,150.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,raw_mean,113.326171875
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,raw_median,105.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,raw_p99,150.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,raw_p99_9,150.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,saturation_value,65535.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,saturated_n,0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,background,90.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,background_population,90.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,popbg_mean_image,23.326171875
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,bgsub_mean_image,23.326171875
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,bgsub_p99_image,60.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,bgsub_p99_9_image,60.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,mask_fraction,0.354248046875
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,mask_n,1451
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,mask_raw_mean,137.74431426602342
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,mask_bgsub_mean,47.74431426602342
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,mask_bgsub_median,49.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,mask_bgsub_p99,60.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,mask_bgsub_p99_9,60.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,mask_bgsub_sd,10.967910734527404
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,mask_popbg_mean,47.74431426602342
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,mask_popbg_median,49.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,mask_popbg_p99,60.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,mask_popbg_p99_9,60.0
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,exposure_s,0.1
+qc per_image_channel_metrics,IT-01 | 0 | all_voxels,mask_bgsub_mean_cps,477.44314266023423
+qc per_image_channel_metrics,IT-01 | 0 | mip,name,GFP
+qc per_image_channel_metrics,IT-01 | 0 | mip,role,FL
+qc per_image_channel_metrics,IT-01 | 0 | mip,size_z,1
+qc per_image_channel_metrics,IT-01 | 0 | mip,size_t,1
+qc per_image_channel_metrics,IT-01 | 0 | mip,n_planes,1
+qc per_image_channel_metrics,IT-01 | 0 | mip,n_pixels,4096
+qc per_image_channel_metrics,IT-01 | 0 | mip,raw_min,90.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,raw_max,150.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,raw_mean,113.326171875
+qc per_image_channel_metrics,IT-01 | 0 | mip,raw_median,105.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,raw_p99,150.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,raw_p99_9,150.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,saturation_value,65535.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,saturated_n,0
+qc per_image_channel_metrics,IT-01 | 0 | mip,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,background,90.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,background_population,90.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,popbg_mean_image,23.326171875
+qc per_image_channel_metrics,IT-01 | 0 | mip,bgsub_mean_image,23.326171875
+qc per_image_channel_metrics,IT-01 | 0 | mip,bgsub_p99_image,60.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,bgsub_p99_9_image,60.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,mask_fraction,0.354248046875
+qc per_image_channel_metrics,IT-01 | 0 | mip,mask_n,1451
+qc per_image_channel_metrics,IT-01 | 0 | mip,mask_raw_mean,137.74431426602342
+qc per_image_channel_metrics,IT-01 | 0 | mip,mask_bgsub_mean,47.74431426602342
+qc per_image_channel_metrics,IT-01 | 0 | mip,mask_bgsub_median,49.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,mask_bgsub_p99,60.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,mask_bgsub_p99_9,60.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,mask_bgsub_sd,10.967910734527404
+qc per_image_channel_metrics,IT-01 | 0 | mip,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,mask_popbg_mean,47.74431426602342
+qc per_image_channel_metrics,IT-01 | 0 | mip,mask_popbg_median,49.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,mask_popbg_p99,60.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,mask_popbg_p99_9,60.0
+qc per_image_channel_metrics,IT-01 | 0 | mip,exposure_s,0.1
+qc per_image_channel_metrics,IT-01 | 0 | mip,mask_bgsub_mean_cps,477.44314266023423
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,name,RFP
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,role,FL
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,size_z,1
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,size_t,1
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,n_planes,1
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,n_pixels,4096
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,raw_min,90.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,raw_max,170.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,raw_mean,120.114013671875
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,raw_median,105.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,raw_p99,170.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,raw_p99_9,170.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,saturation_value,65535.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,saturated_n,0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,background,90.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,background_population,90.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,popbg_mean_image,30.114013671875
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,bgsub_mean_image,30.114013671875
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,bgsub_p99_image,80.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,bgsub_p99_9_image,80.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,mask_fraction,0.354248046875
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,mask_n,1451
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,mask_raw_mean,156.8711233631978
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,mask_bgsub_mean,66.8711233631978
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,mask_bgsub_median,70.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,mask_bgsub_p99,80.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,mask_bgsub_p99_9,80.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,mask_bgsub_sd,15.249518980311727
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,mask_popbg_mean,66.8711233631978
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,mask_popbg_median,70.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,mask_popbg_p99,80.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,mask_popbg_p99_9,80.0
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,exposure_s,0.1
+qc per_image_channel_metrics,IT-01 | 1 | all_voxels,mask_bgsub_mean_cps,668.711233631978
+qc per_image_channel_metrics,IT-01 | 1 | mip,name,RFP
+qc per_image_channel_metrics,IT-01 | 1 | mip,role,FL
+qc per_image_channel_metrics,IT-01 | 1 | mip,size_z,1
+qc per_image_channel_metrics,IT-01 | 1 | mip,size_t,1
+qc per_image_channel_metrics,IT-01 | 1 | mip,n_planes,1
+qc per_image_channel_metrics,IT-01 | 1 | mip,n_pixels,4096
+qc per_image_channel_metrics,IT-01 | 1 | mip,raw_min,90.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,raw_max,170.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,raw_mean,120.114013671875
+qc per_image_channel_metrics,IT-01 | 1 | mip,raw_median,105.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,raw_p99,170.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,raw_p99_9,170.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,saturation_value,65535.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,saturated_n,0
+qc per_image_channel_metrics,IT-01 | 1 | mip,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,background,90.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,background_population,90.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,popbg_mean_image,30.114013671875
+qc per_image_channel_metrics,IT-01 | 1 | mip,bgsub_mean_image,30.114013671875
+qc per_image_channel_metrics,IT-01 | 1 | mip,bgsub_p99_image,80.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,bgsub_p99_9_image,80.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,mask_fraction,0.354248046875
+qc per_image_channel_metrics,IT-01 | 1 | mip,mask_n,1451
+qc per_image_channel_metrics,IT-01 | 1 | mip,mask_raw_mean,156.8711233631978
+qc per_image_channel_metrics,IT-01 | 1 | mip,mask_bgsub_mean,66.8711233631978
+qc per_image_channel_metrics,IT-01 | 1 | mip,mask_bgsub_median,70.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,mask_bgsub_p99,80.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,mask_bgsub_p99_9,80.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,mask_bgsub_sd,15.249518980311727
+qc per_image_channel_metrics,IT-01 | 1 | mip,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,mask_popbg_mean,66.8711233631978
+qc per_image_channel_metrics,IT-01 | 1 | mip,mask_popbg_median,70.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,mask_popbg_p99,80.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,mask_popbg_p99_9,80.0
+qc per_image_channel_metrics,IT-01 | 1 | mip,exposure_s,0.1
+qc per_image_channel_metrics,IT-01 | 1 | mip,mask_bgsub_mean_cps,668.711233631978
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,name,GFP
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,role,FL
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,size_z,1
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,size_t,1
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,n_planes,1
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,n_pixels,4096
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,raw_min,90.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,raw_max,155.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,raw_mean,114.978515625
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,raw_median,105.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,raw_p99,155.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,raw_p99_9,155.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,saturation_value,65535.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,saturated_n,0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,background,90.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,background_population,90.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,popbg_mean_image,24.978515625
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,bgsub_mean_image,24.978515625
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,bgsub_p99_image,65.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,bgsub_p99_9_image,65.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,mask_fraction,0.355712890625
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,mask_n,1457
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,mask_raw_mean,142.22649279341113
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,mask_bgsub_mean,52.226492793411126
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,mask_bgsub_median,54.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,mask_bgsub_p99,65.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,mask_bgsub_p99_9,65.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,mask_bgsub_sd,11.985385099800125
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,mask_popbg_mean,52.226492793411126
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,mask_popbg_median,54.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,mask_popbg_p99,65.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,mask_popbg_p99_9,65.0
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,exposure_s,0.1
+qc per_image_channel_metrics,IT-02 | 0 | all_voxels,mask_bgsub_mean_cps,522.2649279341113
+qc per_image_channel_metrics,IT-02 | 0 | mip,name,GFP
+qc per_image_channel_metrics,IT-02 | 0 | mip,role,FL
+qc per_image_channel_metrics,IT-02 | 0 | mip,size_z,1
+qc per_image_channel_metrics,IT-02 | 0 | mip,size_t,1
+qc per_image_channel_metrics,IT-02 | 0 | mip,n_planes,1
+qc per_image_channel_metrics,IT-02 | 0 | mip,n_pixels,4096
+qc per_image_channel_metrics,IT-02 | 0 | mip,raw_min,90.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,raw_max,155.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,raw_mean,114.978515625
+qc per_image_channel_metrics,IT-02 | 0 | mip,raw_median,105.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,raw_p99,155.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,raw_p99_9,155.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,saturation_value,65535.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,saturated_n,0
+qc per_image_channel_metrics,IT-02 | 0 | mip,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,background,90.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,background_population,90.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,popbg_mean_image,24.978515625
+qc per_image_channel_metrics,IT-02 | 0 | mip,bgsub_mean_image,24.978515625
+qc per_image_channel_metrics,IT-02 | 0 | mip,bgsub_p99_image,65.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,bgsub_p99_9_image,65.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,mask_fraction,0.355712890625
+qc per_image_channel_metrics,IT-02 | 0 | mip,mask_n,1457
+qc per_image_channel_metrics,IT-02 | 0 | mip,mask_raw_mean,142.22649279341113
+qc per_image_channel_metrics,IT-02 | 0 | mip,mask_bgsub_mean,52.226492793411126
+qc per_image_channel_metrics,IT-02 | 0 | mip,mask_bgsub_median,54.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,mask_bgsub_p99,65.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,mask_bgsub_p99_9,65.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,mask_bgsub_sd,11.985385099800125
+qc per_image_channel_metrics,IT-02 | 0 | mip,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,mask_popbg_mean,52.226492793411126
+qc per_image_channel_metrics,IT-02 | 0 | mip,mask_popbg_median,54.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,mask_popbg_p99,65.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,mask_popbg_p99_9,65.0
+qc per_image_channel_metrics,IT-02 | 0 | mip,exposure_s,0.1
+qc per_image_channel_metrics,IT-02 | 0 | mip,mask_bgsub_mean_cps,522.2649279341113
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,name,RFP
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,role,FL
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,size_z,1
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,size_t,1
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,n_planes,1
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,n_pixels,4096
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,raw_min,90.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,raw_max,170.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,raw_mean,120.029541015625
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,raw_median,105.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,raw_p99,170.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,raw_p99_9,170.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,saturation_value,65535.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,saturated_n,0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,background,90.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,background_population,90.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,popbg_mean_image,30.029541015625
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,bgsub_mean_image,30.029541015625
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,bgsub_p99_image,80.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,bgsub_p99_9_image,80.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,mask_fraction,0.355712890625
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,mask_n,1457
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,mask_raw_mean,156.27728208647906
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,mask_bgsub_mean,66.27728208647906
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,mask_bgsub_median,69.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,mask_bgsub_p99,80.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,mask_bgsub_p99_9,80.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,mask_bgsub_sd,15.511900761283524
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,mask_popbg_mean,66.27728208647906
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,mask_popbg_median,69.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,mask_popbg_p99,80.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,mask_popbg_p99_9,80.0
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,exposure_s,0.1
+qc per_image_channel_metrics,IT-02 | 1 | all_voxels,mask_bgsub_mean_cps,662.7728208647906
+qc per_image_channel_metrics,IT-02 | 1 | mip,name,RFP
+qc per_image_channel_metrics,IT-02 | 1 | mip,role,FL
+qc per_image_channel_metrics,IT-02 | 1 | mip,size_z,1
+qc per_image_channel_metrics,IT-02 | 1 | mip,size_t,1
+qc per_image_channel_metrics,IT-02 | 1 | mip,n_planes,1
+qc per_image_channel_metrics,IT-02 | 1 | mip,n_pixels,4096
+qc per_image_channel_metrics,IT-02 | 1 | mip,raw_min,90.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,raw_max,170.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,raw_mean,120.029541015625
+qc per_image_channel_metrics,IT-02 | 1 | mip,raw_median,105.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,raw_p99,170.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,raw_p99_9,170.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,saturation_value,65535.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,saturated_n,0
+qc per_image_channel_metrics,IT-02 | 1 | mip,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,background,90.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,background_population,90.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,popbg_mean_image,30.029541015625
+qc per_image_channel_metrics,IT-02 | 1 | mip,bgsub_mean_image,30.029541015625
+qc per_image_channel_metrics,IT-02 | 1 | mip,bgsub_p99_image,80.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,bgsub_p99_9_image,80.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,mask_fraction,0.355712890625
+qc per_image_channel_metrics,IT-02 | 1 | mip,mask_n,1457
+qc per_image_channel_metrics,IT-02 | 1 | mip,mask_raw_mean,156.27728208647906
+qc per_image_channel_metrics,IT-02 | 1 | mip,mask_bgsub_mean,66.27728208647906
+qc per_image_channel_metrics,IT-02 | 1 | mip,mask_bgsub_median,69.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,mask_bgsub_p99,80.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,mask_bgsub_p99_9,80.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,mask_bgsub_sd,15.511900761283524
+qc per_image_channel_metrics,IT-02 | 1 | mip,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,mask_popbg_mean,66.27728208647906
+qc per_image_channel_metrics,IT-02 | 1 | mip,mask_popbg_median,69.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,mask_popbg_p99,80.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,mask_popbg_p99_9,80.0
+qc per_image_channel_metrics,IT-02 | 1 | mip,exposure_s,0.1
+qc per_image_channel_metrics,IT-02 | 1 | mip,mask_bgsub_mean_cps,662.7728208647906
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,name,GFP
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,role,FL
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,size_z,1
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,size_t,1
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,n_planes,1
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,n_pixels,4096
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,raw_min,90.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,raw_max,160.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,raw_mean,116.727294921875
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,raw_median,105.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,raw_p99,160.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,raw_p99_9,160.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,saturation_value,65535.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,saturated_n,0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,background,90.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,background_population,90.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,popbg_mean_image,26.727294921875
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,bgsub_mean_image,26.727294921875
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,bgsub_p99_image,70.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,bgsub_p99_9_image,70.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,mask_fraction,0.35693359375
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,mask_n,1462
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,mask_raw_mean,146.8926128590971
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,mask_bgsub_mean,56.89261285909711
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,mask_bgsub_median,59.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,mask_bgsub_p99,70.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,mask_bgsub_p99_9,70.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,mask_bgsub_sd,13.603234009819449
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,mask_popbg_mean,56.89261285909711
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,mask_popbg_median,59.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,mask_popbg_p99,70.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,mask_popbg_p99_9,70.0
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,exposure_s,0.1
+qc per_image_channel_metrics,IT-03 | 0 | all_voxels,mask_bgsub_mean_cps,568.9261285909711
+qc per_image_channel_metrics,IT-03 | 0 | mip,name,GFP
+qc per_image_channel_metrics,IT-03 | 0 | mip,role,FL
+qc per_image_channel_metrics,IT-03 | 0 | mip,size_z,1
+qc per_image_channel_metrics,IT-03 | 0 | mip,size_t,1
+qc per_image_channel_metrics,IT-03 | 0 | mip,n_planes,1
+qc per_image_channel_metrics,IT-03 | 0 | mip,n_pixels,4096
+qc per_image_channel_metrics,IT-03 | 0 | mip,raw_min,90.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,raw_max,160.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,raw_mean,116.727294921875
+qc per_image_channel_metrics,IT-03 | 0 | mip,raw_median,105.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,raw_p99,160.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,raw_p99_9,160.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,saturation_value,65535.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,saturated_n,0
+qc per_image_channel_metrics,IT-03 | 0 | mip,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,background,90.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,background_population,90.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,popbg_mean_image,26.727294921875
+qc per_image_channel_metrics,IT-03 | 0 | mip,bgsub_mean_image,26.727294921875
+qc per_image_channel_metrics,IT-03 | 0 | mip,bgsub_p99_image,70.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,bgsub_p99_9_image,70.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,mask_fraction,0.35693359375
+qc per_image_channel_metrics,IT-03 | 0 | mip,mask_n,1462
+qc per_image_channel_metrics,IT-03 | 0 | mip,mask_raw_mean,146.8926128590971
+qc per_image_channel_metrics,IT-03 | 0 | mip,mask_bgsub_mean,56.89261285909711
+qc per_image_channel_metrics,IT-03 | 0 | mip,mask_bgsub_median,59.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,mask_bgsub_p99,70.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,mask_bgsub_p99_9,70.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,mask_bgsub_sd,13.603234009819449
+qc per_image_channel_metrics,IT-03 | 0 | mip,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,mask_popbg_mean,56.89261285909711
+qc per_image_channel_metrics,IT-03 | 0 | mip,mask_popbg_median,59.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,mask_popbg_p99,70.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,mask_popbg_p99_9,70.0
+qc per_image_channel_metrics,IT-03 | 0 | mip,exposure_s,0.1
+qc per_image_channel_metrics,IT-03 | 0 | mip,mask_bgsub_mean_cps,568.9261285909711
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,name,RFP
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,role,FL
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,size_z,1
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,size_t,1
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,n_planes,1
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,n_pixels,4096
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,raw_min,90.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,raw_max,170.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,raw_mean,120.217529296875
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,raw_median,105.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,raw_p99,170.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,raw_p99_9,170.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,saturation_value,65535.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,saturated_n,0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,background,90.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,background_population,90.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,popbg_mean_image,30.217529296875
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,bgsub_mean_image,30.217529296875
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,bgsub_p99_image,80.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,bgsub_p99_9_image,80.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,mask_fraction,0.35693359375
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,mask_n,1462
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,mask_raw_mean,156.265389876881
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,mask_bgsub_mean,66.26538987688099
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,mask_bgsub_median,69.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,mask_bgsub_p99,80.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,mask_bgsub_p99_9,80.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,mask_bgsub_sd,15.605670615329288
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,mask_popbg_mean,66.26538987688099
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,mask_popbg_median,69.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,mask_popbg_p99,80.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,mask_popbg_p99_9,80.0
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,exposure_s,0.1
+qc per_image_channel_metrics,IT-03 | 1 | all_voxels,mask_bgsub_mean_cps,662.6538987688099
+qc per_image_channel_metrics,IT-03 | 1 | mip,name,RFP
+qc per_image_channel_metrics,IT-03 | 1 | mip,role,FL
+qc per_image_channel_metrics,IT-03 | 1 | mip,size_z,1
+qc per_image_channel_metrics,IT-03 | 1 | mip,size_t,1
+qc per_image_channel_metrics,IT-03 | 1 | mip,n_planes,1
+qc per_image_channel_metrics,IT-03 | 1 | mip,n_pixels,4096
+qc per_image_channel_metrics,IT-03 | 1 | mip,raw_min,90.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,raw_max,170.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,raw_mean,120.217529296875
+qc per_image_channel_metrics,IT-03 | 1 | mip,raw_median,105.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,raw_p99,170.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,raw_p99_9,170.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,saturation_value,65535.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,saturated_n,0
+qc per_image_channel_metrics,IT-03 | 1 | mip,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,background,90.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,background_population,90.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,popbg_mean_image,30.217529296875
+qc per_image_channel_metrics,IT-03 | 1 | mip,bgsub_mean_image,30.217529296875
+qc per_image_channel_metrics,IT-03 | 1 | mip,bgsub_p99_image,80.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,bgsub_p99_9_image,80.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,mask_fraction,0.35693359375
+qc per_image_channel_metrics,IT-03 | 1 | mip,mask_n,1462
+qc per_image_channel_metrics,IT-03 | 1 | mip,mask_raw_mean,156.265389876881
+qc per_image_channel_metrics,IT-03 | 1 | mip,mask_bgsub_mean,66.26538987688099
+qc per_image_channel_metrics,IT-03 | 1 | mip,mask_bgsub_median,69.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,mask_bgsub_p99,80.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,mask_bgsub_p99_9,80.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,mask_bgsub_sd,15.605670615329288
+qc per_image_channel_metrics,IT-03 | 1 | mip,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,mask_popbg_mean,66.26538987688099
+qc per_image_channel_metrics,IT-03 | 1 | mip,mask_popbg_median,69.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,mask_popbg_p99,80.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,mask_popbg_p99_9,80.0
+qc per_image_channel_metrics,IT-03 | 1 | mip,exposure_s,0.1
+qc per_image_channel_metrics,IT-03 | 1 | mip,mask_bgsub_mean_cps,662.6538987688099
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,name,GFP
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,role,FL
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,size_z,1
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,size_t,1
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,n_planes,1
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,n_pixels,4096
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,raw_min,90.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,raw_max,510.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,raw_mean,233.7119140625
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,raw_median,105.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,raw_p99,510.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,raw_p99_9,510.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,saturation_value,65535.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,saturated_n,0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,background,90.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,background_population,90.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,popbg_mean_image,143.7119140625
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,bgsub_mean_image,143.7119140625
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,bgsub_p99_image,420.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,bgsub_p99_9_image,420.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,mask_fraction,0.36376953125
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,mask_n,1490
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,mask_raw_mean,467.5241610738255
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,mask_bgsub_mean,377.5241610738255
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,mask_bgsub_median,409.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,mask_bgsub_p99,420.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,mask_bgsub_p99_9,420.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,mask_bgsub_sd,109.29442911253281
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,mask_popbg_mean,377.5241610738255
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,mask_popbg_median,409.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,mask_popbg_p99,420.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,mask_popbg_p99_9,420.0
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,exposure_s,0.1
+qc per_image_channel_metrics,IT-04 | 0 | all_voxels,mask_bgsub_mean_cps,3775.2416107382546
+qc per_image_channel_metrics,IT-04 | 0 | mip,name,GFP
+qc per_image_channel_metrics,IT-04 | 0 | mip,role,FL
+qc per_image_channel_metrics,IT-04 | 0 | mip,size_z,1
+qc per_image_channel_metrics,IT-04 | 0 | mip,size_t,1
+qc per_image_channel_metrics,IT-04 | 0 | mip,n_planes,1
+qc per_image_channel_metrics,IT-04 | 0 | mip,n_pixels,4096
+qc per_image_channel_metrics,IT-04 | 0 | mip,raw_min,90.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,raw_max,510.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,raw_mean,233.7119140625
+qc per_image_channel_metrics,IT-04 | 0 | mip,raw_median,105.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,raw_p99,510.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,raw_p99_9,510.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,saturation_value,65535.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,saturated_n,0
+qc per_image_channel_metrics,IT-04 | 0 | mip,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,background,90.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,background_population,90.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,popbg_mean_image,143.7119140625
+qc per_image_channel_metrics,IT-04 | 0 | mip,bgsub_mean_image,143.7119140625
+qc per_image_channel_metrics,IT-04 | 0 | mip,bgsub_p99_image,420.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,bgsub_p99_9_image,420.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,mask_fraction,0.36376953125
+qc per_image_channel_metrics,IT-04 | 0 | mip,mask_n,1490
+qc per_image_channel_metrics,IT-04 | 0 | mip,mask_raw_mean,467.5241610738255
+qc per_image_channel_metrics,IT-04 | 0 | mip,mask_bgsub_mean,377.5241610738255
+qc per_image_channel_metrics,IT-04 | 0 | mip,mask_bgsub_median,409.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,mask_bgsub_p99,420.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,mask_bgsub_p99_9,420.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,mask_bgsub_sd,109.29442911253281
+qc per_image_channel_metrics,IT-04 | 0 | mip,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,mask_popbg_mean,377.5241610738255
+qc per_image_channel_metrics,IT-04 | 0 | mip,mask_popbg_median,409.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,mask_popbg_p99,420.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,mask_popbg_p99_9,420.0
+qc per_image_channel_metrics,IT-04 | 0 | mip,exposure_s,0.1
+qc per_image_channel_metrics,IT-04 | 0 | mip,mask_bgsub_mean_cps,3775.2416107382546
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,name,RFP
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,role,FL
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,size_z,1
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,size_t,1
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,n_planes,1
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,n_pixels,4096
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,raw_min,90.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,raw_max,170.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,raw_mean,120.06640625
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,raw_median,105.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,raw_p99,170.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,raw_p99_9,170.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,saturation_value,65535.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,saturated_n,0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,background,90.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,background_population,90.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,popbg_mean_image,30.06640625
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,bgsub_mean_image,30.06640625
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,bgsub_p99_image,80.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,bgsub_p99_9_image,80.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,mask_fraction,0.36376953125
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,mask_n,1490
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,mask_raw_mean,155.0234899328859
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,mask_bgsub_mean,65.0234899328859
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,mask_bgsub_median,69.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,mask_bgsub_p99,80.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,mask_bgsub_p99_9,80.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,mask_bgsub_sd,17.390774725080227
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,mask_popbg_mean,65.0234899328859
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,mask_popbg_median,69.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,mask_popbg_p99,80.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,mask_popbg_p99_9,80.0
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,exposure_s,0.1
+qc per_image_channel_metrics,IT-04 | 1 | all_voxels,mask_bgsub_mean_cps,650.2348993288589
+qc per_image_channel_metrics,IT-04 | 1 | mip,name,RFP
+qc per_image_channel_metrics,IT-04 | 1 | mip,role,FL
+qc per_image_channel_metrics,IT-04 | 1 | mip,size_z,1
+qc per_image_channel_metrics,IT-04 | 1 | mip,size_t,1
+qc per_image_channel_metrics,IT-04 | 1 | mip,n_planes,1
+qc per_image_channel_metrics,IT-04 | 1 | mip,n_pixels,4096
+qc per_image_channel_metrics,IT-04 | 1 | mip,raw_min,90.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,raw_max,170.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,raw_mean,120.06640625
+qc per_image_channel_metrics,IT-04 | 1 | mip,raw_median,105.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,raw_p99,170.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,raw_p99_9,170.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,saturation_value,65535.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,saturated_n,0
+qc per_image_channel_metrics,IT-04 | 1 | mip,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,background,90.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,background_population,90.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,popbg_mean_image,30.06640625
+qc per_image_channel_metrics,IT-04 | 1 | mip,bgsub_mean_image,30.06640625
+qc per_image_channel_metrics,IT-04 | 1 | mip,bgsub_p99_image,80.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,bgsub_p99_9_image,80.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,mask_fraction,0.36376953125
+qc per_image_channel_metrics,IT-04 | 1 | mip,mask_n,1490
+qc per_image_channel_metrics,IT-04 | 1 | mip,mask_raw_mean,155.0234899328859
+qc per_image_channel_metrics,IT-04 | 1 | mip,mask_bgsub_mean,65.0234899328859
+qc per_image_channel_metrics,IT-04 | 1 | mip,mask_bgsub_median,69.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,mask_bgsub_p99,80.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,mask_bgsub_p99_9,80.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,mask_bgsub_sd,17.390774725080227
+qc per_image_channel_metrics,IT-04 | 1 | mip,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,mask_popbg_mean,65.0234899328859
+qc per_image_channel_metrics,IT-04 | 1 | mip,mask_popbg_median,69.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,mask_popbg_p99,80.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,mask_popbg_p99_9,80.0
+qc per_image_channel_metrics,IT-04 | 1 | mip,exposure_s,0.1
+qc per_image_channel_metrics,IT-04 | 1 | mip,mask_bgsub_mean_cps,650.2348993288589
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,name,GFP
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,role,FL
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,size_z,1
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,size_t,1
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,n_planes,1
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,n_pixels,4096
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,raw_min,90.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,raw_max,152.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,raw_mean,113.951171875
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,raw_median,105.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,raw_p99,152.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,raw_p99_9,152.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,saturation_value,65535.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,saturated_n,0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,background,90.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,background_population,90.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,popbg_mean_image,23.951171875
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,bgsub_mean_image,23.951171875
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,bgsub_p99_image,62.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,bgsub_p99_9_image,62.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,mask_fraction,0.355224609375
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,mask_n,1455
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,mask_raw_mean,139.54570446735394
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,mask_bgsub_mean,49.54570446735394
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,mask_bgsub_median,51.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,mask_bgsub_p99,62.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,mask_bgsub_p99_9,62.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,mask_bgsub_sd,11.673057964204773
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,mask_popbg_mean,49.54570446735394
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,mask_popbg_median,51.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,mask_popbg_p99,62.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,mask_popbg_p99_9,62.0
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,exposure_s,0.1
+qc per_image_channel_metrics,IT-05 | 0 | all_voxels,mask_bgsub_mean_cps,495.45704467353943
+qc per_image_channel_metrics,IT-05 | 0 | mip,name,GFP
+qc per_image_channel_metrics,IT-05 | 0 | mip,role,FL
+qc per_image_channel_metrics,IT-05 | 0 | mip,size_z,1
+qc per_image_channel_metrics,IT-05 | 0 | mip,size_t,1
+qc per_image_channel_metrics,IT-05 | 0 | mip,n_planes,1
+qc per_image_channel_metrics,IT-05 | 0 | mip,n_pixels,4096
+qc per_image_channel_metrics,IT-05 | 0 | mip,raw_min,90.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,raw_max,152.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,raw_mean,113.951171875
+qc per_image_channel_metrics,IT-05 | 0 | mip,raw_median,105.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,raw_p99,152.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,raw_p99_9,152.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,saturation_value,65535.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,saturated_n,0
+qc per_image_channel_metrics,IT-05 | 0 | mip,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,background,90.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,background_population,90.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,popbg_mean_image,23.951171875
+qc per_image_channel_metrics,IT-05 | 0 | mip,bgsub_mean_image,23.951171875
+qc per_image_channel_metrics,IT-05 | 0 | mip,bgsub_p99_image,62.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,bgsub_p99_9_image,62.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,mask_fraction,0.355224609375
+qc per_image_channel_metrics,IT-05 | 0 | mip,mask_n,1455
+qc per_image_channel_metrics,IT-05 | 0 | mip,mask_raw_mean,139.54570446735394
+qc per_image_channel_metrics,IT-05 | 0 | mip,mask_bgsub_mean,49.54570446735394
+qc per_image_channel_metrics,IT-05 | 0 | mip,mask_bgsub_median,51.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,mask_bgsub_p99,62.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,mask_bgsub_p99_9,62.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,mask_bgsub_sd,11.673057964204773
+qc per_image_channel_metrics,IT-05 | 0 | mip,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,mask_popbg_mean,49.54570446735394
+qc per_image_channel_metrics,IT-05 | 0 | mip,mask_popbg_median,51.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,mask_popbg_p99,62.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,mask_popbg_p99_9,62.0
+qc per_image_channel_metrics,IT-05 | 0 | mip,exposure_s,0.1
+qc per_image_channel_metrics,IT-05 | 0 | mip,mask_bgsub_mean_cps,495.45704467353943
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,name,RFP
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,role,FL
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,size_z,1
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,size_t,1
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,n_planes,1
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,n_pixels,4096
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,raw_min,90.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,raw_max,170.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,raw_mean,120.061279296875
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,raw_median,105.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,raw_p99,170.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,raw_p99_9,170.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,saturation_value,65535.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,saturated_n,0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,background,90.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,background_population,90.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,popbg_mean_image,30.061279296875
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,bgsub_mean_image,30.061279296875
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,bgsub_p99_image,80.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,bgsub_p99_9_image,80.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,mask_fraction,0.355224609375
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,mask_n,1455
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,mask_raw_mean,156.55876288659795
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,mask_bgsub_mean,66.55876288659795
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,mask_bgsub_median,70.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,mask_bgsub_p99,80.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,mask_bgsub_p99_9,80.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,mask_bgsub_sd,15.248789615043089
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,mask_popbg_mean,66.55876288659795
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,mask_popbg_median,70.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,mask_popbg_p99,80.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,mask_popbg_p99_9,80.0
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,exposure_s,0.1
+qc per_image_channel_metrics,IT-05 | 1 | all_voxels,mask_bgsub_mean_cps,665.5876288659795
+qc per_image_channel_metrics,IT-05 | 1 | mip,name,RFP
+qc per_image_channel_metrics,IT-05 | 1 | mip,role,FL
+qc per_image_channel_metrics,IT-05 | 1 | mip,size_z,1
+qc per_image_channel_metrics,IT-05 | 1 | mip,size_t,1
+qc per_image_channel_metrics,IT-05 | 1 | mip,n_planes,1
+qc per_image_channel_metrics,IT-05 | 1 | mip,n_pixels,4096
+qc per_image_channel_metrics,IT-05 | 1 | mip,raw_min,90.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,raw_max,170.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,raw_mean,120.061279296875
+qc per_image_channel_metrics,IT-05 | 1 | mip,raw_median,105.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,raw_p99,170.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,raw_p99_9,170.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,saturation_value,65535.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,saturated_n,0
+qc per_image_channel_metrics,IT-05 | 1 | mip,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,background,90.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,background_population,90.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,popbg_mean_image,30.061279296875
+qc per_image_channel_metrics,IT-05 | 1 | mip,bgsub_mean_image,30.061279296875
+qc per_image_channel_metrics,IT-05 | 1 | mip,bgsub_p99_image,80.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,bgsub_p99_9_image,80.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,mask_fraction,0.355224609375
+qc per_image_channel_metrics,IT-05 | 1 | mip,mask_n,1455
+qc per_image_channel_metrics,IT-05 | 1 | mip,mask_raw_mean,156.55876288659795
+qc per_image_channel_metrics,IT-05 | 1 | mip,mask_bgsub_mean,66.55876288659795
+qc per_image_channel_metrics,IT-05 | 1 | mip,mask_bgsub_median,70.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,mask_bgsub_p99,80.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,mask_bgsub_p99_9,80.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,mask_bgsub_sd,15.248789615043089
+qc per_image_channel_metrics,IT-05 | 1 | mip,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,mask_popbg_mean,66.55876288659795
+qc per_image_channel_metrics,IT-05 | 1 | mip,mask_popbg_median,70.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,mask_popbg_p99,80.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,mask_popbg_p99_9,80.0
+qc per_image_channel_metrics,IT-05 | 1 | mip,exposure_s,0.1
+qc per_image_channel_metrics,IT-05 | 1 | mip,mask_bgsub_mean_cps,665.5876288659795
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,name,GFP
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,role,FL
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,size_z,1
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,size_t,1
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,n_planes,1
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,n_pixels,4096
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,raw_min,90.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,raw_max,490.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,raw_mean,227.093017578125
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,raw_median,105.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,raw_p99,490.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,raw_p99_9,490.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,saturation_value,65535.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,saturated_n,0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,background,90.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,background_population,90.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,popbg_mean_image,137.093017578125
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,bgsub_mean_image,137.093017578125
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,bgsub_p99_image,400.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,bgsub_p99_9_image,400.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,mask_fraction,0.363525390625
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,mask_n,1489
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,mask_raw_mean,449.5392881128274
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,mask_bgsub_mean,359.5392881128274
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,mask_bgsub_median,389.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,mask_bgsub_p99,400.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,mask_bgsub_p99_9,400.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,mask_bgsub_sd,103.91429784816411
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,mask_popbg_mean,359.5392881128274
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,mask_popbg_median,389.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,mask_popbg_p99,400.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,mask_popbg_p99_9,400.0
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,exposure_s,0.1
+qc per_image_channel_metrics,IT-06 | 0 | all_voxels,mask_bgsub_mean_cps,3595.392881128274
+qc per_image_channel_metrics,IT-06 | 0 | mip,name,GFP
+qc per_image_channel_metrics,IT-06 | 0 | mip,role,FL
+qc per_image_channel_metrics,IT-06 | 0 | mip,size_z,1
+qc per_image_channel_metrics,IT-06 | 0 | mip,size_t,1
+qc per_image_channel_metrics,IT-06 | 0 | mip,n_planes,1
+qc per_image_channel_metrics,IT-06 | 0 | mip,n_pixels,4096
+qc per_image_channel_metrics,IT-06 | 0 | mip,raw_min,90.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,raw_max,490.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,raw_mean,227.093017578125
+qc per_image_channel_metrics,IT-06 | 0 | mip,raw_median,105.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,raw_p99,490.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,raw_p99_9,490.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,saturation_value,65535.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,saturated_n,0
+qc per_image_channel_metrics,IT-06 | 0 | mip,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,background,90.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,background_population,90.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,popbg_mean_image,137.093017578125
+qc per_image_channel_metrics,IT-06 | 0 | mip,bgsub_mean_image,137.093017578125
+qc per_image_channel_metrics,IT-06 | 0 | mip,bgsub_p99_image,400.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,bgsub_p99_9_image,400.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,mask_fraction,0.363525390625
+qc per_image_channel_metrics,IT-06 | 0 | mip,mask_n,1489
+qc per_image_channel_metrics,IT-06 | 0 | mip,mask_raw_mean,449.5392881128274
+qc per_image_channel_metrics,IT-06 | 0 | mip,mask_bgsub_mean,359.5392881128274
+qc per_image_channel_metrics,IT-06 | 0 | mip,mask_bgsub_median,389.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,mask_bgsub_p99,400.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,mask_bgsub_p99_9,400.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,mask_bgsub_sd,103.91429784816411
+qc per_image_channel_metrics,IT-06 | 0 | mip,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,mask_popbg_mean,359.5392881128274
+qc per_image_channel_metrics,IT-06 | 0 | mip,mask_popbg_median,389.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,mask_popbg_p99,400.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,mask_popbg_p99_9,400.0
+qc per_image_channel_metrics,IT-06 | 0 | mip,exposure_s,0.1
+qc per_image_channel_metrics,IT-06 | 0 | mip,mask_bgsub_mean_cps,3595.392881128274
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,name,RFP
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,role,FL
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,size_z,1
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,size_t,1
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,n_planes,1
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,n_pixels,4096
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,raw_min,90.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,raw_max,170.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,raw_mean,120.091552734375
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,raw_median,105.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,raw_p99,170.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,raw_p99_9,170.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,saturation_value,65535.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,saturated_n,0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,background,90.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,background_population,90.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,popbg_mean_image,30.091552734375
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,bgsub_mean_image,30.091552734375
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,bgsub_p99_image,80.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,bgsub_p99_9_image,80.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,mask_fraction,0.363525390625
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,mask_n,1489
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,mask_raw_mean,155.19879113498993
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,mask_bgsub_mean,65.19879113498993
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,mask_bgsub_median,69.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,mask_bgsub_p99,80.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,mask_bgsub_p99_9,80.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,mask_bgsub_sd,17.59168933892388
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,mask_popbg_mean,65.19879113498993
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,mask_popbg_median,69.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,mask_popbg_p99,80.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,mask_popbg_p99_9,80.0
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,exposure_s,0.1
+qc per_image_channel_metrics,IT-06 | 1 | all_voxels,mask_bgsub_mean_cps,651.9879113498993
+qc per_image_channel_metrics,IT-06 | 1 | mip,name,RFP
+qc per_image_channel_metrics,IT-06 | 1 | mip,role,FL
+qc per_image_channel_metrics,IT-06 | 1 | mip,size_z,1
+qc per_image_channel_metrics,IT-06 | 1 | mip,size_t,1
+qc per_image_channel_metrics,IT-06 | 1 | mip,n_planes,1
+qc per_image_channel_metrics,IT-06 | 1 | mip,n_pixels,4096
+qc per_image_channel_metrics,IT-06 | 1 | mip,raw_min,90.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,raw_max,170.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,raw_mean,120.091552734375
+qc per_image_channel_metrics,IT-06 | 1 | mip,raw_median,105.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,raw_p99,170.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,raw_p99_9,170.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,saturation_value,65535.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,saturated_n,0
+qc per_image_channel_metrics,IT-06 | 1 | mip,saturated_fraction,0.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,background,90.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,background_population,90.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,popbg_mean_image,30.091552734375
+qc per_image_channel_metrics,IT-06 | 1 | mip,bgsub_mean_image,30.091552734375
+qc per_image_channel_metrics,IT-06 | 1 | mip,bgsub_p99_image,80.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,bgsub_p99_9_image,80.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,mask_fraction,0.363525390625
+qc per_image_channel_metrics,IT-06 | 1 | mip,mask_n,1489
+qc per_image_channel_metrics,IT-06 | 1 | mip,mask_raw_mean,155.19879113498993
+qc per_image_channel_metrics,IT-06 | 1 | mip,mask_bgsub_mean,65.19879113498993
+qc per_image_channel_metrics,IT-06 | 1 | mip,mask_bgsub_median,69.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,mask_bgsub_p99,80.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,mask_bgsub_p99_9,80.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,mask_bgsub_sd,17.59168933892388
+qc per_image_channel_metrics,IT-06 | 1 | mip,mask_saturated_fraction,0.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,mask_popbg_mean,65.19879113498993
+qc per_image_channel_metrics,IT-06 | 1 | mip,mask_popbg_median,69.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,mask_popbg_p99,80.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,mask_popbg_p99_9,80.0
+qc per_image_channel_metrics,IT-06 | 1 | mip,exposure_s,0.1
+qc per_image_channel_metrics,IT-06 | 1 | mip,mask_bgsub_mean_cps,651.9879113498993
+qc per_image_mask,,rows,6
+qc per_image_mask,IT-01,size_z,1
+qc per_image_mask,IT-01,size_t,1
+qc per_image_mask,IT-01,n_planes,1
+qc per_image_mask,IT-01,size_y,64
+qc per_image_mask,IT-01,size_x,64
+qc per_image_mask,IT-01,is_rgb,False
+qc per_image_mask,IT-01,n_fl_channels,2
+qc per_image_mask,IT-01,mask_composite_min,11.314373016357422
+qc per_image_mask,IT-01,mask_composite_max,128.96192932128906
+qc per_image_mask,IT-01,mask_log_threshold,3.886911392211914
+qc per_image_mask,IT-01,mask_threshold_counts,47.760053031348434
+qc per_image_mask,IT-01,mask_eta,0.9510014895158098
+qc per_image_mask,IT-01,mask_n_pixels,1451
+qc per_image_mask,IT-01,mask_fraction,0.354248046875
+qc per_image_mask,IT-02,size_z,1
+qc per_image_mask,IT-02,size_t,1
+qc per_image_mask,IT-02,n_planes,1
+qc per_image_mask,IT-02,size_y,64
+qc per_image_mask,IT-02,size_x,64
+qc per_image_mask,IT-02,is_rgb,False
+qc per_image_mask,IT-02,n_fl_channels,2
+qc per_image_mask,IT-02,mask_composite_min,9.686185836791992
+qc per_image_mask,IT-02,mask_composite_max,132.7451629638672
+qc per_image_mask,IT-02,mask_log_threshold,3.903897285461426
+qc per_image_mask,IT-02,mask_threshold_counts,48.595360222859924
+qc per_image_mask,IT-02,mask_eta,0.9509056274170812
+qc per_image_mask,IT-02,mask_n_pixels,1457
+qc per_image_mask,IT-02,mask_fraction,0.355712890625
+qc per_image_mask,IT-03,size_z,1
+qc per_image_mask,IT-03,size_t,1
+qc per_image_mask,IT-03,n_planes,1
+qc per_image_mask,IT-03,size_y,64
+qc per_image_mask,IT-03,size_x,64
+qc per_image_mask,IT-03,is_rgb,False
+qc per_image_mask,IT-03,n_fl_channels,2
+qc per_image_mask,IT-03,mask_composite_min,12.333783149719238
+qc per_image_mask,IT-03,mask_composite_max,137.94595336914062
+qc per_image_mask,IT-03,mask_log_threshold,3.931567668914795
+qc per_image_mask,IT-03,mask_threshold_counts,49.98684554247386
+qc per_image_mask,IT-03,mask_eta,0.9527025631232877
+qc per_image_mask,IT-03,mask_n_pixels,1462
+qc per_image_mask,IT-03,mask_fraction,0.35693359375
+qc per_image_mask,IT-04,size_z,1
+qc per_image_mask,IT-04,size_t,1
+qc per_image_mask,IT-04,n_planes,1
+qc per_image_mask,IT-04,size_y,64
+qc per_image_mask,IT-04,size_x,64
+qc per_image_mask,IT-04,is_rgb,False
+qc per_image_mask,IT-04,n_fl_channels,2
+qc per_image_mask,IT-04,mask_composite_min,10.155040740966797
+qc per_image_mask,IT-04,mask_composite_max,486.2713623046875
+qc per_image_mask,IT-04,mask_log_threshold,4.514284133911133
+qc per_image_mask,IT-04,mask_threshold_counts,90.31217532987179
+qc per_image_mask,IT-04,mask_eta,0.9627955304928967
+qc per_image_mask,IT-04,mask_n_pixels,1490
+qc per_image_mask,IT-04,mask_fraction,0.36376953125
+qc per_image_mask,IT-05,size_z,1
+qc per_image_mask,IT-05,size_t,1
+qc per_image_mask,IT-05,n_planes,1
+qc per_image_mask,IT-05,size_y,64
+qc per_image_mask,IT-05,size_x,64
+qc per_image_mask,IT-05,is_rgb,False
+qc per_image_mask,IT-05,n_fl_channels,2
+qc per_image_mask,IT-05,mask_composite_min,10.66655158996582
+qc per_image_mask,IT-05,mask_composite_max,130.23251342773438
+qc per_image_mask,IT-05,mask_log_threshold,3.889019250869751
+qc per_image_mask,IT-05,mask_threshold_counts,47.86294072955513
+qc per_image_mask,IT-05,mask_eta,0.9505735051953207
+qc per_image_mask,IT-05,mask_n_pixels,1455
+qc per_image_mask,IT-05,mask_fraction,0.355224609375
+qc per_image_mask,IT-06,size_z,1
+qc per_image_mask,IT-06,size_t,1
+qc per_image_mask,IT-06,n_planes,1
+qc per_image_mask,IT-06,size_y,64
+qc per_image_mask,IT-06,size_x,64
+qc per_image_mask,IT-06,is_rgb,False
+qc per_image_mask,IT-06,n_fl_channels,2
+qc per_image_mask,IT-06,mask_composite_min,11.306719779968262
+qc per_image_mask,IT-06,mask_composite_max,467.09466552734375
+qc per_image_mask,IT-06,mask_log_threshold,4.450218200683594
+qc per_image_mask,IT-06,mask_threshold_counts,84.64562989847943
+qc per_image_mask,IT-06,mask_eta,0.9641680661171053
+qc per_image_mask,IT-06,mask_n_pixels,1489
+qc per_image_mask,IT-06,mask_fraction,0.363525390625
+qc per_image_channel_ratios,,rows,24
+qc per_image_channel_ratios,IT-01 | all_voxels | 0 | 1,ratio_of_means,0.7139750592600225
+qc per_image_channel_ratios,IT-01 | all_voxels | 0 | 1,num_mask_bgsub_mean,47.74431426602342
+qc per_image_channel_ratios,IT-01 | all_voxels | 0 | 1,den_mask_bgsub_mean,66.8711233631978
+qc per_image_channel_ratios,IT-01 | all_voxels | 0 | 1,median_pixel_ratio,0.7096773982048035
+qc per_image_channel_ratios,IT-01 | all_voxels | 0 | 1,pixel_ratio_valid_fraction,0.9972432804962095
+qc per_image_channel_ratios,IT-01 | all_voxels | 0 | 1,ratio_of_means_popbg,0.7139750592600225
+qc per_image_channel_ratios,IT-01 | all_voxels | 0 | 1,num_mask_popbg_mean,47.74431426602342
+qc per_image_channel_ratios,IT-01 | all_voxels | 0 | 1,den_mask_popbg_mean,66.8711233631978
+qc per_image_channel_ratios,IT-01 | all_voxels | 0 | 1,median_pixel_ratio_popbg,0.7096773982048035
+qc per_image_channel_ratios,IT-01 | all_voxels | 0 | 1,pixel_ratio_valid_fraction_popbg,0.9972432804962095
+qc per_image_channel_ratios,IT-01 | all_voxels | 1 | 0,ratio_of_means,1.4006091487795376
+qc per_image_channel_ratios,IT-01 | all_voxels | 1 | 0,num_mask_bgsub_mean,66.8711233631978
+qc per_image_channel_ratios,IT-01 | all_voxels | 1 | 0,den_mask_bgsub_mean,47.74431426602342
+qc per_image_channel_ratios,IT-01 | all_voxels | 1 | 0,median_pixel_ratio,1.4090908765792847
+qc per_image_channel_ratios,IT-01 | all_voxels | 1 | 0,pixel_ratio_valid_fraction,0.9986216402481047
+qc per_image_channel_ratios,IT-01 | all_voxels | 1 | 0,ratio_of_means_popbg,1.4006091487795376
+qc per_image_channel_ratios,IT-01 | all_voxels | 1 | 0,num_mask_popbg_mean,66.8711233631978
+qc per_image_channel_ratios,IT-01 | all_voxels | 1 | 0,den_mask_popbg_mean,47.74431426602342
+qc per_image_channel_ratios,IT-01 | all_voxels | 1 | 0,median_pixel_ratio_popbg,1.4090908765792847
+qc per_image_channel_ratios,IT-01 | all_voxels | 1 | 0,pixel_ratio_valid_fraction_popbg,0.9986216402481047
+qc per_image_channel_ratios,IT-01 | mip | 0 | 1,ratio_of_means,0.7139750592600225
+qc per_image_channel_ratios,IT-01 | mip | 0 | 1,num_mask_bgsub_mean,47.74431426602342
+qc per_image_channel_ratios,IT-01 | mip | 0 | 1,den_mask_bgsub_mean,66.8711233631978
+qc per_image_channel_ratios,IT-01 | mip | 0 | 1,median_pixel_ratio,0.7096773982048035
+qc per_image_channel_ratios,IT-01 | mip | 0 | 1,pixel_ratio_valid_fraction,0.9972432804962095
+qc per_image_channel_ratios,IT-01 | mip | 0 | 1,ratio_of_means_popbg,0.7139750592600225
+qc per_image_channel_ratios,IT-01 | mip | 0 | 1,num_mask_popbg_mean,47.74431426602342
+qc per_image_channel_ratios,IT-01 | mip | 0 | 1,den_mask_popbg_mean,66.8711233631978
+qc per_image_channel_ratios,IT-01 | mip | 0 | 1,median_pixel_ratio_popbg,0.7096773982048035
+qc per_image_channel_ratios,IT-01 | mip | 0 | 1,pixel_ratio_valid_fraction_popbg,0.9972432804962095
+qc per_image_channel_ratios,IT-01 | mip | 1 | 0,ratio_of_means,1.4006091487795376
+qc per_image_channel_ratios,IT-01 | mip | 1 | 0,num_mask_bgsub_mean,66.8711233631978
+qc per_image_channel_ratios,IT-01 | mip | 1 | 0,den_mask_bgsub_mean,47.74431426602342
+qc per_image_channel_ratios,IT-01 | mip | 1 | 0,median_pixel_ratio,1.4090908765792847
+qc per_image_channel_ratios,IT-01 | mip | 1 | 0,pixel_ratio_valid_fraction,0.9986216402481047
+qc per_image_channel_ratios,IT-01 | mip | 1 | 0,ratio_of_means_popbg,1.4006091487795376
+qc per_image_channel_ratios,IT-01 | mip | 1 | 0,num_mask_popbg_mean,66.8711233631978
+qc per_image_channel_ratios,IT-01 | mip | 1 | 0,den_mask_popbg_mean,47.74431426602342
+qc per_image_channel_ratios,IT-01 | mip | 1 | 0,median_pixel_ratio_popbg,1.4090908765792847
+qc per_image_channel_ratios,IT-01 | mip | 1 | 0,pixel_ratio_valid_fraction_popbg,0.9986216402481047
+qc per_image_channel_ratios,IT-02 | all_voxels | 0 | 1,ratio_of_means,0.7879999171551065
+qc per_image_channel_ratios,IT-02 | all_voxels | 0 | 1,num_mask_bgsub_mean,52.226492793411126
+qc per_image_channel_ratios,IT-02 | all_voxels | 0 | 1,den_mask_bgsub_mean,66.27728208647906
+qc per_image_channel_ratios,IT-02 | all_voxels | 0 | 1,median_pixel_ratio,0.7820512652397156
+qc per_image_channel_ratios,IT-02 | all_voxels | 0 | 1,pixel_ratio_valid_fraction,0.9979409746053535
+qc per_image_channel_ratios,IT-02 | all_voxels | 0 | 1,ratio_of_means_popbg,0.7879999171551065
+qc per_image_channel_ratios,IT-02 | all_voxels | 0 | 1,num_mask_popbg_mean,52.226492793411126
+qc per_image_channel_ratios,IT-02 | all_voxels | 0 | 1,den_mask_popbg_mean,66.27728208647906
+qc per_image_channel_ratios,IT-02 | all_voxels | 0 | 1,median_pixel_ratio_popbg,0.7820512652397156
+qc per_image_channel_ratios,IT-02 | all_voxels | 0 | 1,pixel_ratio_valid_fraction_popbg,0.9979409746053535
+qc per_image_channel_ratios,IT-02 | all_voxels | 1 | 0,ratio_of_means,1.2690356664125948
+qc per_image_channel_ratios,IT-02 | all_voxels | 1 | 0,num_mask_bgsub_mean,66.27728208647906
+qc per_image_channel_ratios,IT-02 | all_voxels | 1 | 0,den_mask_bgsub_mean,52.226492793411126
+qc per_image_channel_ratios,IT-02 | all_voxels | 1 | 0,median_pixel_ratio,1.2771867513656616
+qc per_image_channel_ratios,IT-02 | all_voxels | 1 | 0,pixel_ratio_valid_fraction,0.9993136582017845
+qc per_image_channel_ratios,IT-02 | all_voxels | 1 | 0,ratio_of_means_popbg,1.2690356664125948
+qc per_image_channel_ratios,IT-02 | all_voxels | 1 | 0,num_mask_popbg_mean,66.27728208647906
+qc per_image_channel_ratios,IT-02 | all_voxels | 1 | 0,den_mask_popbg_mean,52.226492793411126
+qc per_image_channel_ratios,IT-02 | all_voxels | 1 | 0,median_pixel_ratio_popbg,1.2771867513656616
+qc per_image_channel_ratios,IT-02 | all_voxels | 1 | 0,pixel_ratio_valid_fraction_popbg,0.9993136582017845
+qc per_image_channel_ratios,IT-02 | mip | 0 | 1,ratio_of_means,0.7879999171551065
+qc per_image_channel_ratios,IT-02 | mip | 0 | 1,num_mask_bgsub_mean,52.226492793411126
+qc per_image_channel_ratios,IT-02 | mip | 0 | 1,den_mask_bgsub_mean,66.27728208647906
+qc per_image_channel_ratios,IT-02 | mip | 0 | 1,median_pixel_ratio,0.7820512652397156
+qc per_image_channel_ratios,IT-02 | mip | 0 | 1,pixel_ratio_valid_fraction,0.9979409746053535
+qc per_image_channel_ratios,IT-02 | mip | 0 | 1,ratio_of_means_popbg,0.7879999171551065
+qc per_image_channel_ratios,IT-02 | mip | 0 | 1,num_mask_popbg_mean,52.226492793411126
+qc per_image_channel_ratios,IT-02 | mip | 0 | 1,den_mask_popbg_mean,66.27728208647906
+qc per_image_channel_ratios,IT-02 | mip | 0 | 1,median_pixel_ratio_popbg,0.7820512652397156
+qc per_image_channel_ratios,IT-02 | mip | 0 | 1,pixel_ratio_valid_fraction_popbg,0.9979409746053535
+qc per_image_channel_ratios,IT-02 | mip | 1 | 0,ratio_of_means,1.2690356664125948
+qc per_image_channel_ratios,IT-02 | mip | 1 | 0,num_mask_bgsub_mean,66.27728208647906
+qc per_image_channel_ratios,IT-02 | mip | 1 | 0,den_mask_bgsub_mean,52.226492793411126
+qc per_image_channel_ratios,IT-02 | mip | 1 | 0,median_pixel_ratio,1.2771867513656616
+qc per_image_channel_ratios,IT-02 | mip | 1 | 0,pixel_ratio_valid_fraction,0.9993136582017845
+qc per_image_channel_ratios,IT-02 | mip | 1 | 0,ratio_of_means_popbg,1.2690356664125948
+qc per_image_channel_ratios,IT-02 | mip | 1 | 0,num_mask_popbg_mean,66.27728208647906
+qc per_image_channel_ratios,IT-02 | mip | 1 | 0,den_mask_popbg_mean,52.226492793411126
+qc per_image_channel_ratios,IT-02 | mip | 1 | 0,median_pixel_ratio_popbg,1.2771867513656616
+qc per_image_channel_ratios,IT-02 | mip | 1 | 0,pixel_ratio_valid_fraction_popbg,0.9993136582017845
+qc per_image_channel_ratios,IT-03 | all_voxels | 0 | 1,ratio_of_means,0.8585569777043763
+qc per_image_channel_ratios,IT-03 | all_voxels | 0 | 1,num_mask_bgsub_mean,56.89261285909711
+qc per_image_channel_ratios,IT-03 | all_voxels | 0 | 1,den_mask_bgsub_mean,66.26538987688099
+qc per_image_channel_ratios,IT-03 | all_voxels | 0 | 1,median_pixel_ratio,0.8552631735801697
+qc per_image_channel_ratios,IT-03 | all_voxels | 0 | 1,pixel_ratio_valid_fraction,0.9972640218878249
+qc per_image_channel_ratios,IT-03 | all_voxels | 0 | 1,ratio_of_means_popbg,0.8585569777043763
+qc per_image_channel_ratios,IT-03 | all_voxels | 0 | 1,num_mask_popbg_mean,56.89261285909711
+qc per_image_channel_ratios,IT-03 | all_voxels | 0 | 1,den_mask_popbg_mean,66.26538987688099
+qc per_image_channel_ratios,IT-03 | all_voxels | 0 | 1,median_pixel_ratio_popbg,0.8552631735801697
+qc per_image_channel_ratios,IT-03 | all_voxels | 0 | 1,pixel_ratio_valid_fraction_popbg,0.9972640218878249
+qc per_image_channel_ratios,IT-03 | all_voxels | 1 | 0,ratio_of_means,1.1647450617358168
+qc per_image_channel_ratios,IT-03 | all_voxels | 1 | 0,num_mask_bgsub_mean,66.26538987688099
+qc per_image_channel_ratios,IT-03 | all_voxels | 1 | 0,den_mask_bgsub_mean,56.89261285909711
+qc per_image_channel_ratios,IT-03 | all_voxels | 1 | 0,median_pixel_ratio,1.1666666269302368
+qc per_image_channel_ratios,IT-03 | all_voxels | 1 | 0,pixel_ratio_valid_fraction,0.9972640218878249
+qc per_image_channel_ratios,IT-03 | all_voxels | 1 | 0,ratio_of_means_popbg,1.1647450617358168
+qc per_image_channel_ratios,IT-03 | all_voxels | 1 | 0,num_mask_popbg_mean,66.26538987688099
+qc per_image_channel_ratios,IT-03 | all_voxels | 1 | 0,den_mask_popbg_mean,56.89261285909711
+qc per_image_channel_ratios,IT-03 | all_voxels | 1 | 0,median_pixel_ratio_popbg,1.1666666269302368
+qc per_image_channel_ratios,IT-03 | all_voxels | 1 | 0,pixel_ratio_valid_fraction_popbg,0.9972640218878249
+qc per_image_channel_ratios,IT-03 | mip | 0 | 1,ratio_of_means,0.8585569777043763
+qc per_image_channel_ratios,IT-03 | mip | 0 | 1,num_mask_bgsub_mean,56.89261285909711
+qc per_image_channel_ratios,IT-03 | mip | 0 | 1,den_mask_bgsub_mean,66.26538987688099
+qc per_image_channel_ratios,IT-03 | mip | 0 | 1,median_pixel_ratio,0.8552631735801697
+qc per_image_channel_ratios,IT-03 | mip | 0 | 1,pixel_ratio_valid_fraction,0.9972640218878249
+qc per_image_channel_ratios,IT-03 | mip | 0 | 1,ratio_of_means_popbg,0.8585569777043763
+qc per_image_channel_ratios,IT-03 | mip | 0 | 1,num_mask_popbg_mean,56.89261285909711
+qc per_image_channel_ratios,IT-03 | mip | 0 | 1,den_mask_popbg_mean,66.26538987688099
+qc per_image_channel_ratios,IT-03 | mip | 0 | 1,median_pixel_ratio_popbg,0.8552631735801697
+qc per_image_channel_ratios,IT-03 | mip | 0 | 1,pixel_ratio_valid_fraction_popbg,0.9972640218878249
+qc per_image_channel_ratios,IT-03 | mip | 1 | 0,ratio_of_means,1.1647450617358168
+qc per_image_channel_ratios,IT-03 | mip | 1 | 0,num_mask_bgsub_mean,66.26538987688099
+qc per_image_channel_ratios,IT-03 | mip | 1 | 0,den_mask_bgsub_mean,56.89261285909711
+qc per_image_channel_ratios,IT-03 | mip | 1 | 0,median_pixel_ratio,1.1666666269302368
+qc per_image_channel_ratios,IT-03 | mip | 1 | 0,pixel_ratio_valid_fraction,0.9972640218878249
+qc per_image_channel_ratios,IT-03 | mip | 1 | 0,ratio_of_means_popbg,1.1647450617358168
+qc per_image_channel_ratios,IT-03 | mip | 1 | 0,num_mask_popbg_mean,66.26538987688099
+qc per_image_channel_ratios,IT-03 | mip | 1 | 0,den_mask_popbg_mean,56.89261285909711
+qc per_image_channel_ratios,IT-03 | mip | 1 | 0,median_pixel_ratio_popbg,1.1666666269302368
+qc per_image_channel_ratios,IT-03 | mip | 1 | 0,pixel_ratio_valid_fraction_popbg,0.9972640218878249
+qc per_image_channel_ratios,IT-04 | all_voxels | 0 | 1,ratio_of_means,5.805965835784694
+qc per_image_channel_ratios,IT-04 | all_voxels | 0 | 1,num_mask_bgsub_mean,377.5241610738255
+qc per_image_channel_ratios,IT-04 | all_voxels | 0 | 1,den_mask_bgsub_mean,65.0234899328859
+qc per_image_channel_ratios,IT-04 | all_voxels | 0 | 1,median_pixel_ratio,5.82608699798584
+qc per_image_channel_ratios,IT-04 | all_voxels | 0 | 1,pixel_ratio_valid_fraction,0.9966442953020134
+qc per_image_channel_ratios,IT-04 | all_voxels | 0 | 1,ratio_of_means_popbg,5.805965835784694
+qc per_image_channel_ratios,IT-04 | all_voxels | 0 | 1,num_mask_popbg_mean,377.5241610738255
+qc per_image_channel_ratios,IT-04 | all_voxels | 0 | 1,den_mask_popbg_mean,65.0234899328859
+qc per_image_channel_ratios,IT-04 | all_voxels | 0 | 1,median_pixel_ratio_popbg,5.82608699798584
+qc per_image_channel_ratios,IT-04 | all_voxels | 0 | 1,pixel_ratio_valid_fraction_popbg,0.9966442953020134
+qc per_image_channel_ratios,IT-04 | all_voxels | 1 | 0,ratio_of_means,0.17223663181697776
+qc per_image_channel_ratios,IT-04 | all_voxels | 1 | 0,num_mask_bgsub_mean,65.0234899328859
+qc per_image_channel_ratios,IT-04 | all_voxels | 1 | 0,den_mask_bgsub_mean,377.5241610738255
+qc per_image_channel_ratios,IT-04 | all_voxels | 1 | 0,median_pixel_ratio,0.17153310775756836
+qc per_image_channel_ratios,IT-04 | all_voxels | 1 | 0,pixel_ratio_valid_fraction,0.9986577181208054
+qc per_image_channel_ratios,IT-04 | all_voxels | 1 | 0,ratio_of_means_popbg,0.17223663181697776
+qc per_image_channel_ratios,IT-04 | all_voxels | 1 | 0,num_mask_popbg_mean,65.0234899328859
+qc per_image_channel_ratios,IT-04 | all_voxels | 1 | 0,den_mask_popbg_mean,377.5241610738255
+qc per_image_channel_ratios,IT-04 | all_voxels | 1 | 0,median_pixel_ratio_popbg,0.17153310775756836
+qc per_image_channel_ratios,IT-04 | all_voxels | 1 | 0,pixel_ratio_valid_fraction_popbg,0.9986577181208054
+qc per_image_channel_ratios,IT-04 | mip | 0 | 1,ratio_of_means,5.805965835784694
+qc per_image_channel_ratios,IT-04 | mip | 0 | 1,num_mask_bgsub_mean,377.5241610738255
+qc per_image_channel_ratios,IT-04 | mip | 0 | 1,den_mask_bgsub_mean,65.0234899328859
+qc per_image_channel_ratios,IT-04 | mip | 0 | 1,median_pixel_ratio,5.82608699798584
+qc per_image_channel_ratios,IT-04 | mip | 0 | 1,pixel_ratio_valid_fraction,0.9966442953020134
+qc per_image_channel_ratios,IT-04 | mip | 0 | 1,ratio_of_means_popbg,5.805965835784694
+qc per_image_channel_ratios,IT-04 | mip | 0 | 1,num_mask_popbg_mean,377.5241610738255
+qc per_image_channel_ratios,IT-04 | mip | 0 | 1,den_mask_popbg_mean,65.0234899328859
+qc per_image_channel_ratios,IT-04 | mip | 0 | 1,median_pixel_ratio_popbg,5.82608699798584
+qc per_image_channel_ratios,IT-04 | mip | 0 | 1,pixel_ratio_valid_fraction_popbg,0.9966442953020134
+qc per_image_channel_ratios,IT-04 | mip | 1 | 0,ratio_of_means,0.17223663181697776
+qc per_image_channel_ratios,IT-04 | mip | 1 | 0,num_mask_bgsub_mean,65.0234899328859
+qc per_image_channel_ratios,IT-04 | mip | 1 | 0,den_mask_bgsub_mean,377.5241610738255
+qc per_image_channel_ratios,IT-04 | mip | 1 | 0,median_pixel_ratio,0.17153310775756836
+qc per_image_channel_ratios,IT-04 | mip | 1 | 0,pixel_ratio_valid_fraction,0.9986577181208054
+qc per_image_channel_ratios,IT-04 | mip | 1 | 0,ratio_of_means_popbg,0.17223663181697776
+qc per_image_channel_ratios,IT-04 | mip | 1 | 0,num_mask_popbg_mean,65.0234899328859
+qc per_image_channel_ratios,IT-04 | mip | 1 | 0,den_mask_popbg_mean,377.5241610738255
+qc per_image_channel_ratios,IT-04 | mip | 1 | 0,median_pixel_ratio_popbg,0.17153310775756836
+qc per_image_channel_ratios,IT-04 | mip | 1 | 0,pixel_ratio_valid_fraction_popbg,0.9986577181208054
+qc per_image_channel_ratios,IT-05 | all_voxels | 0 | 1,ratio_of_means,0.7443904050886484
+qc per_image_channel_ratios,IT-05 | all_voxels | 0 | 1,num_mask_bgsub_mean,49.54570446735394
+qc per_image_channel_ratios,IT-05 | all_voxels | 0 | 1,den_mask_bgsub_mean,66.55876288659795
+qc per_image_channel_ratios,IT-05 | all_voxels | 0 | 1,median_pixel_ratio,0.7432432174682617
+qc per_image_channel_ratios,IT-05 | all_voxels | 0 | 1,pixel_ratio_valid_fraction,0.9979381443298969
+qc per_image_channel_ratios,IT-05 | all_voxels | 0 | 1,ratio_of_means_popbg,0.7443904050886484
+qc per_image_channel_ratios,IT-05 | all_voxels | 0 | 1,num_mask_popbg_mean,49.54570446735394
+qc per_image_channel_ratios,IT-05 | all_voxels | 0 | 1,den_mask_popbg_mean,66.55876288659795
+qc per_image_channel_ratios,IT-05 | all_voxels | 0 | 1,median_pixel_ratio_popbg,0.7432432174682617
+qc per_image_channel_ratios,IT-05 | all_voxels | 0 | 1,pixel_ratio_valid_fraction_popbg,0.9979381443298969
+qc per_image_channel_ratios,IT-05 | all_voxels | 1 | 0,ratio_of_means,1.343381098364522
+qc per_image_channel_ratios,IT-05 | all_voxels | 1 | 0,num_mask_bgsub_mean,66.55876288659795
+qc per_image_channel_ratios,IT-05 | all_voxels | 1 | 0,den_mask_bgsub_mean,49.54570446735394
+qc per_image_channel_ratios,IT-05 | all_voxels | 1 | 0,median_pixel_ratio,1.3448275327682495
+qc per_image_channel_ratios,IT-05 | all_voxels | 1 | 0,pixel_ratio_valid_fraction,0.9972508591065292
+qc per_image_channel_ratios,IT-05 | all_voxels | 1 | 0,ratio_of_means_popbg,1.343381098364522
+qc per_image_channel_ratios,IT-05 | all_voxels | 1 | 0,num_mask_popbg_mean,66.55876288659795
+qc per_image_channel_ratios,IT-05 | all_voxels | 1 | 0,den_mask_popbg_mean,49.54570446735394
+qc per_image_channel_ratios,IT-05 | all_voxels | 1 | 0,median_pixel_ratio_popbg,1.3448275327682495
+qc per_image_channel_ratios,IT-05 | all_voxels | 1 | 0,pixel_ratio_valid_fraction_popbg,0.9972508591065292
+qc per_image_channel_ratios,IT-05 | mip | 0 | 1,ratio_of_means,0.7443904050886484
+qc per_image_channel_ratios,IT-05 | mip | 0 | 1,num_mask_bgsub_mean,49.54570446735394
+qc per_image_channel_ratios,IT-05 | mip | 0 | 1,den_mask_bgsub_mean,66.55876288659795
+qc per_image_channel_ratios,IT-05 | mip | 0 | 1,median_pixel_ratio,0.7432432174682617
+qc per_image_channel_ratios,IT-05 | mip | 0 | 1,pixel_ratio_valid_fraction,0.9979381443298969
+qc per_image_channel_ratios,IT-05 | mip | 0 | 1,ratio_of_means_popbg,0.7443904050886484
+qc per_image_channel_ratios,IT-05 | mip | 0 | 1,num_mask_popbg_mean,49.54570446735394
+qc per_image_channel_ratios,IT-05 | mip | 0 | 1,den_mask_popbg_mean,66.55876288659795
+qc per_image_channel_ratios,IT-05 | mip | 0 | 1,median_pixel_ratio_popbg,0.7432432174682617
+qc per_image_channel_ratios,IT-05 | mip | 0 | 1,pixel_ratio_valid_fraction_popbg,0.9979381443298969
+qc per_image_channel_ratios,IT-05 | mip | 1 | 0,ratio_of_means,1.343381098364522
+qc per_image_channel_ratios,IT-05 | mip | 1 | 0,num_mask_bgsub_mean,66.55876288659795
+qc per_image_channel_ratios,IT-05 | mip | 1 | 0,den_mask_bgsub_mean,49.54570446735394
+qc per_image_channel_ratios,IT-05 | mip | 1 | 0,median_pixel_ratio,1.3448275327682495
+qc per_image_channel_ratios,IT-05 | mip | 1 | 0,pixel_ratio_valid_fraction,0.9972508591065292
+qc per_image_channel_ratios,IT-05 | mip | 1 | 0,ratio_of_means_popbg,1.343381098364522
+qc per_image_channel_ratios,IT-05 | mip | 1 | 0,num_mask_popbg_mean,66.55876288659795
+qc per_image_channel_ratios,IT-05 | mip | 1 | 0,den_mask_popbg_mean,49.54570446735394
+qc per_image_channel_ratios,IT-05 | mip | 1 | 0,median_pixel_ratio_popbg,1.3448275327682495
+qc per_image_channel_ratios,IT-05 | mip | 1 | 0,pixel_ratio_valid_fraction_popbg,0.9972508591065292
+qc per_image_channel_ratios,IT-06 | all_voxels | 0 | 1,ratio_of_means,5.514508503208661
+qc per_image_channel_ratios,IT-06 | all_voxels | 0 | 1,num_mask_bgsub_mean,359.5392881128274
+qc per_image_channel_ratios,IT-06 | all_voxels | 0 | 1,den_mask_bgsub_mean,65.19879113498993
+qc per_image_channel_ratios,IT-06 | all_voxels | 0 | 1,median_pixel_ratio,5.513888835906982
+qc per_image_channel_ratios,IT-06 | all_voxels | 0 | 1,pixel_ratio_valid_fraction,0.9952988582941572
+qc per_image_channel_ratios,IT-06 | all_voxels | 0 | 1,ratio_of_means_popbg,5.514508503208661
+qc per_image_channel_ratios,IT-06 | all_voxels | 0 | 1,num_mask_popbg_mean,359.5392881128274
+qc per_image_channel_ratios,IT-06 | all_voxels | 0 | 1,den_mask_popbg_mean,65.19879113498993
+qc per_image_channel_ratios,IT-06 | all_voxels | 0 | 1,median_pixel_ratio_popbg,5.513888835906982
+qc per_image_channel_ratios,IT-06 | all_voxels | 0 | 1,pixel_ratio_valid_fraction_popbg,0.9952988582941572
+qc per_image_channel_ratios,IT-06 | all_voxels | 1 | 0,ratio_of_means,0.1813398237427945
+qc per_image_channel_ratios,IT-06 | all_voxels | 1 | 0,num_mask_bgsub_mean,65.19879113498993
+qc per_image_channel_ratios,IT-06 | all_voxels | 1 | 0,den_mask_bgsub_mean,359.5392881128274
+qc per_image_channel_ratios,IT-06 | all_voxels | 1 | 0,median_pixel_ratio,0.18112245202064514
+qc per_image_channel_ratios,IT-06 | all_voxels | 1 | 0,pixel_ratio_valid_fraction,0.9932840832773674
+qc per_image_channel_ratios,IT-06 | all_voxels | 1 | 0,ratio_of_means_popbg,0.1813398237427945
+qc per_image_channel_ratios,IT-06 | all_voxels | 1 | 0,num_mask_popbg_mean,65.19879113498993
+qc per_image_channel_ratios,IT-06 | all_voxels | 1 | 0,den_mask_popbg_mean,359.5392881128274
+qc per_image_channel_ratios,IT-06 | all_voxels | 1 | 0,median_pixel_ratio_popbg,0.18112245202064514
+qc per_image_channel_ratios,IT-06 | all_voxels | 1 | 0,pixel_ratio_valid_fraction_popbg,0.9932840832773674
+qc per_image_channel_ratios,IT-06 | mip | 0 | 1,ratio_of_means,5.514508503208661
+qc per_image_channel_ratios,IT-06 | mip | 0 | 1,num_mask_bgsub_mean,359.5392881128274
+qc per_image_channel_ratios,IT-06 | mip | 0 | 1,den_mask_bgsub_mean,65.19879113498993
+qc per_image_channel_ratios,IT-06 | mip | 0 | 1,median_pixel_ratio,5.513888835906982
+qc per_image_channel_ratios,IT-06 | mip | 0 | 1,pixel_ratio_valid_fraction,0.9952988582941572
+qc per_image_channel_ratios,IT-06 | mip | 0 | 1,ratio_of_means_popbg,5.514508503208661
+qc per_image_channel_ratios,IT-06 | mip | 0 | 1,num_mask_popbg_mean,359.5392881128274
+qc per_image_channel_ratios,IT-06 | mip | 0 | 1,den_mask_popbg_mean,65.19879113498993
+qc per_image_channel_ratios,IT-06 | mip | 0 | 1,median_pixel_ratio_popbg,5.513888835906982
+qc per_image_channel_ratios,IT-06 | mip | 0 | 1,pixel_ratio_valid_fraction_popbg,0.9952988582941572
+qc per_image_channel_ratios,IT-06 | mip | 1 | 0,ratio_of_means,0.1813398237427945
+qc per_image_channel_ratios,IT-06 | mip | 1 | 0,num_mask_bgsub_mean,65.19879113498993
+qc per_image_channel_ratios,IT-06 | mip | 1 | 0,den_mask_bgsub_mean,359.5392881128274
+qc per_image_channel_ratios,IT-06 | mip | 1 | 0,median_pixel_ratio,0.18112245202064514
+qc per_image_channel_ratios,IT-06 | mip | 1 | 0,pixel_ratio_valid_fraction,0.9932840832773674
+qc per_image_channel_ratios,IT-06 | mip | 1 | 0,ratio_of_means_popbg,0.1813398237427945
+qc per_image_channel_ratios,IT-06 | mip | 1 | 0,num_mask_popbg_mean,65.19879113498993
+qc per_image_channel_ratios,IT-06 | mip | 1 | 0,den_mask_popbg_mean,359.5392881128274
+qc per_image_channel_ratios,IT-06 | mip | 1 | 0,median_pixel_ratio_popbg,0.18112245202064514
+qc per_image_channel_ratios,IT-06 | mip | 1 | 0,pixel_ratio_valid_fraction_popbg,0.9932840832773674
+qc intensity_flags,,rows,6
+qc intensity_flags,IT-01,item_role,reference
+qc intensity_flags,IT-01,independent_observation,True
+qc intensity_flags,IT-01,flag,not assessable
+qc intensity_flags,IT-01,stability,not applicable (not assessable)
+qc intensity_flags,IT-01,like_for_like_geometry,
+qc intensity_flags,IT-01,n_control_assigned,0
+qc intensity_flags,IT-01,n_control,
+qc intensity_flags,IT-01,expected_channel,
+qc intensity_flags,IT-01,n_expected_channels,0
+qc intensity_flags,IT-01,item_mask_bgsub_mean,
+qc intensity_flags,IT-01,ctrl_max_mask_bgsub_mean,
+qc intensity_flags,IT-01,c1_fold_over_ctrl_max,
+qc intensity_flags,IT-01,c1_mean_above_ctrl,
+qc intensity_flags,IT-01,ctrl_pooled_p99_9,
+qc intensity_flags,IT-01,item_fraction_above_p99_9,
+qc intensity_flags,IT-01,ctrl_max_fraction_above_p99_9,
+qc intensity_flags,IT-01,c2_pixel_fraction_above_ctrl,
+qc intensity_flags,IT-01,absolute_criteria_met,
+qc intensity_flags,IT-01,ratio_n_other_channels_tested,
+qc intensity_flags,IT-01,ratio_n_above_ctrl,
+qc intensity_flags,IT-01,ratio_min_fold_over_ctrl_max,
+qc intensity_flags,IT-01,ratio_max_fold_over_ctrl_max,
+qc intensity_flags,IT-01,ratio_n_control_min,
+qc intensity_flags,IT-01,c3_ratio_above_ctrl,
+qc intensity_flags,IT-01,mask_fraction,0.354248046875
+qc intensity_flags,IT-01,n_alternatives_applicable,0
+qc intensity_flags,IT-01,n_required_alternatives_applicable,0
+qc intensity_flags,IT-01,loo_n_tests,1.0
+qc intensity_flags,IT-01,loo_n_above_control,0.0
+qc intensity_flags,IT-01,loo_n_candidate,0.0
+qc intensity_flags,IT-02,item_role,reference
+qc intensity_flags,IT-02,independent_observation,True
+qc intensity_flags,IT-02,flag,not assessable
+qc intensity_flags,IT-02,stability,not applicable (not assessable)
+qc intensity_flags,IT-02,like_for_like_geometry,
+qc intensity_flags,IT-02,n_control_assigned,0
+qc intensity_flags,IT-02,n_control,
+qc intensity_flags,IT-02,expected_channel,
+qc intensity_flags,IT-02,n_expected_channels,0
+qc intensity_flags,IT-02,item_mask_bgsub_mean,
+qc intensity_flags,IT-02,ctrl_max_mask_bgsub_mean,
+qc intensity_flags,IT-02,c1_fold_over_ctrl_max,
+qc intensity_flags,IT-02,c1_mean_above_ctrl,
+qc intensity_flags,IT-02,ctrl_pooled_p99_9,
+qc intensity_flags,IT-02,item_fraction_above_p99_9,
+qc intensity_flags,IT-02,ctrl_max_fraction_above_p99_9,
+qc intensity_flags,IT-02,c2_pixel_fraction_above_ctrl,
+qc intensity_flags,IT-02,absolute_criteria_met,
+qc intensity_flags,IT-02,ratio_n_other_channels_tested,
+qc intensity_flags,IT-02,ratio_n_above_ctrl,
+qc intensity_flags,IT-02,ratio_min_fold_over_ctrl_max,
+qc intensity_flags,IT-02,ratio_max_fold_over_ctrl_max,
+qc intensity_flags,IT-02,ratio_n_control_min,
+qc intensity_flags,IT-02,c3_ratio_above_ctrl,
+qc intensity_flags,IT-02,mask_fraction,0.355712890625
+qc intensity_flags,IT-02,n_alternatives_applicable,0
+qc intensity_flags,IT-02,n_required_alternatives_applicable,0
+qc intensity_flags,IT-02,loo_n_tests,1.0
+qc intensity_flags,IT-02,loo_n_above_control,0.0
+qc intensity_flags,IT-02,loo_n_candidate,0.0
+qc intensity_flags,IT-03,item_role,reference
+qc intensity_flags,IT-03,independent_observation,True
+qc intensity_flags,IT-03,flag,not assessable
+qc intensity_flags,IT-03,stability,not applicable (not assessable)
+qc intensity_flags,IT-03,like_for_like_geometry,
+qc intensity_flags,IT-03,n_control_assigned,0
+qc intensity_flags,IT-03,n_control,
+qc intensity_flags,IT-03,expected_channel,
+qc intensity_flags,IT-03,n_expected_channels,0
+qc intensity_flags,IT-03,item_mask_bgsub_mean,
+qc intensity_flags,IT-03,ctrl_max_mask_bgsub_mean,
+qc intensity_flags,IT-03,c1_fold_over_ctrl_max,
+qc intensity_flags,IT-03,c1_mean_above_ctrl,
+qc intensity_flags,IT-03,ctrl_pooled_p99_9,
+qc intensity_flags,IT-03,item_fraction_above_p99_9,
+qc intensity_flags,IT-03,ctrl_max_fraction_above_p99_9,
+qc intensity_flags,IT-03,c2_pixel_fraction_above_ctrl,
+qc intensity_flags,IT-03,absolute_criteria_met,
+qc intensity_flags,IT-03,ratio_n_other_channels_tested,
+qc intensity_flags,IT-03,ratio_n_above_ctrl,
+qc intensity_flags,IT-03,ratio_min_fold_over_ctrl_max,
+qc intensity_flags,IT-03,ratio_max_fold_over_ctrl_max,
+qc intensity_flags,IT-03,ratio_n_control_min,
+qc intensity_flags,IT-03,c3_ratio_above_ctrl,
+qc intensity_flags,IT-03,mask_fraction,0.35693359375
+qc intensity_flags,IT-03,n_alternatives_applicable,0
+qc intensity_flags,IT-03,n_required_alternatives_applicable,0
+qc intensity_flags,IT-03,loo_n_tests,1.0
+qc intensity_flags,IT-03,loo_n_above_control,1.0
+qc intensity_flags,IT-03,loo_n_candidate,0.0
+qc intensity_flags,IT-04,item_role,treated
+qc intensity_flags,IT-04,independent_observation,True
+qc intensity_flags,IT-04,flag,above control
+qc intensity_flags,IT-04,stability,stable
+qc intensity_flags,IT-04,like_for_like_geometry,True
+qc intensity_flags,IT-04,n_control_assigned,3
+qc intensity_flags,IT-04,n_control,3.0
+qc intensity_flags,IT-04,expected_channel,0.0
+qc intensity_flags,IT-04,n_expected_channels,1
+qc intensity_flags,IT-04,item_mask_bgsub_mean,377.5241610738255
+qc intensity_flags,IT-04,ctrl_max_mask_bgsub_mean,56.89261285909711
+qc intensity_flags,IT-04,c1_fold_over_ctrl_max,6.635732516079361
+qc intensity_flags,IT-04,c1_mean_above_ctrl,True
+qc intensity_flags,IT-04,ctrl_pooled_p99_9,70.0
+qc intensity_flags,IT-04,item_fraction_above_p99_9,0.9187919463087248
+qc intensity_flags,IT-04,ctrl_max_fraction_above_p99_9,0.0
+qc intensity_flags,IT-04,c2_pixel_fraction_above_ctrl,True
+qc intensity_flags,IT-04,absolute_criteria_met,True
+qc intensity_flags,IT-04,ratio_n_other_channels_tested,1.0
+qc intensity_flags,IT-04,ratio_n_above_ctrl,1.0
+qc intensity_flags,IT-04,ratio_min_fold_over_ctrl_max,6.762470035837087
+qc intensity_flags,IT-04,ratio_max_fold_over_ctrl_max,6.762470035837087
+qc intensity_flags,IT-04,ratio_n_control_min,3.0
+qc intensity_flags,IT-04,c3_ratio_above_ctrl,True
+qc intensity_flags,IT-04,mask_fraction,0.36376953125
+qc intensity_flags,IT-04,n_alternatives_applicable,5
+qc intensity_flags,IT-04,n_required_alternatives_applicable,3
+qc intensity_flags,IT-04,loo_n_tests,
+qc intensity_flags,IT-04,loo_n_above_control,
+qc intensity_flags,IT-04,loo_n_candidate,
+qc intensity_flags,IT-05,item_role,treated
+qc intensity_flags,IT-05,independent_observation,True
+qc intensity_flags,IT-05,flag,not above control
+qc intensity_flags,IT-05,stability,stable
+qc intensity_flags,IT-05,like_for_like_geometry,True
+qc intensity_flags,IT-05,n_control_assigned,3
+qc intensity_flags,IT-05,n_control,3.0
+qc intensity_flags,IT-05,expected_channel,0.0
+qc intensity_flags,IT-05,n_expected_channels,1
+qc intensity_flags,IT-05,item_mask_bgsub_mean,49.54570446735394
+qc intensity_flags,IT-05,ctrl_max_mask_bgsub_mean,56.89261285909711
+qc intensity_flags,IT-05,c1_fold_over_ctrl_max,0.8708635792499306
+qc intensity_flags,IT-05,c1_mean_above_ctrl,False
+qc intensity_flags,IT-05,ctrl_pooled_p99_9,70.0
+qc intensity_flags,IT-05,item_fraction_above_p99_9,0.0
+qc intensity_flags,IT-05,ctrl_max_fraction_above_p99_9,0.0
+qc intensity_flags,IT-05,c2_pixel_fraction_above_ctrl,False
+qc intensity_flags,IT-05,absolute_criteria_met,False
+qc intensity_flags,IT-05,ratio_n_other_channels_tested,1.0
+qc intensity_flags,IT-05,ratio_n_above_ctrl,0.0
+qc intensity_flags,IT-05,ratio_min_fold_over_ctrl_max,0.8670250483305273
+qc intensity_flags,IT-05,ratio_max_fold_over_ctrl_max,0.8670250483305273
+qc intensity_flags,IT-05,ratio_n_control_min,3.0
+qc intensity_flags,IT-05,c3_ratio_above_ctrl,False
+qc intensity_flags,IT-05,mask_fraction,0.355224609375
+qc intensity_flags,IT-05,n_alternatives_applicable,5
+qc intensity_flags,IT-05,n_required_alternatives_applicable,3
+qc intensity_flags,IT-05,loo_n_tests,
+qc intensity_flags,IT-05,loo_n_above_control,
+qc intensity_flags,IT-05,loo_n_candidate,
+qc intensity_flags,IT-06,item_role,positive control
+qc intensity_flags,IT-06,independent_observation,True
+qc intensity_flags,IT-06,flag,above control
+qc intensity_flags,IT-06,stability,stable
+qc intensity_flags,IT-06,like_for_like_geometry,True
+qc intensity_flags,IT-06,n_control_assigned,3
+qc intensity_flags,IT-06,n_control,3.0
+qc intensity_flags,IT-06,expected_channel,0.0
+qc intensity_flags,IT-06,n_expected_channels,1
+qc intensity_flags,IT-06,item_mask_bgsub_mean,359.5392881128274
+qc intensity_flags,IT-06,ctrl_max_mask_bgsub_mean,56.89261285909711
+qc intensity_flags,IT-06,c1_fold_over_ctrl_max,6.319612864385032
+qc intensity_flags,IT-06,c1_mean_above_ctrl,True
+qc intensity_flags,IT-06,ctrl_pooled_p99_9,70.0
+qc intensity_flags,IT-06,item_fraction_above_p99_9,0.9194089993284084
+qc intensity_flags,IT-06,ctrl_max_fraction_above_p99_9,0.0
+qc intensity_flags,IT-06,c2_pixel_fraction_above_ctrl,True
+qc intensity_flags,IT-06,absolute_criteria_met,True
+qc intensity_flags,IT-06,ratio_n_other_channels_tested,1.0
+qc intensity_flags,IT-06,ratio_n_above_ctrl,1.0
+qc intensity_flags,IT-06,ratio_min_fold_over_ctrl_max,6.422996547012456
+qc intensity_flags,IT-06,ratio_max_fold_over_ctrl_max,6.422996547012456
+qc intensity_flags,IT-06,ratio_n_control_min,3.0
+qc intensity_flags,IT-06,c3_ratio_above_ctrl,True
+qc intensity_flags,IT-06,mask_fraction,0.363525390625
+qc intensity_flags,IT-06,n_alternatives_applicable,5
+qc intensity_flags,IT-06,n_required_alternatives_applicable,3
+qc intensity_flags,IT-06,loo_n_tests,
+qc intensity_flags,IT-06,loo_n_above_control,
+qc intensity_flags,IT-06,loo_n_candidate,
+qc thresholds,,rows,1
+qc thresholds,G0001,like_for_like_geometry,True
+qc thresholds,G0001,n_control_assigned,3
+qc thresholds,G0001,n_control_like_geometry,3
+qc thresholds,G0001,n_control,3
+qc thresholds,G0001,c1_ctrl_max_mask_mean,56.89261285909711
+qc thresholds,G0001,c1_ctrl_min_mask_mean,47.74431426602342
+qc thresholds,G0001,c2_ctrl_pooled_p99_9,70.0
+qc thresholds,G0001,c2_ctrl_max_fraction_above_p99_9,0.0
+qc thresholds,G0001,c2_n_pooled_reference_pixels,4370
+qc thresholds,G0001,alt_c1_log_mean3sd_mask_mean,67.8424440087752
+qc thresholds,G0001,alt_c2_log_mean3sd_fraction,0.0
+qc thresholds,G0001,alt_c2_ctrl_pooled_p99,70.0
+qc thresholds,G0001,alt_c2_ctrl_max_fraction_above_p99,0.0
+qc thresholds,G0001,alt_whole_frame_c1_ctrl_max_mean,26.727294921875
+qc thresholds,G0001,alt_whole_frame_c2_ctrl_pooled_p99_9,70.0
+qc thresholds,G0001,c3_n_other_channels,1
+qc thresholds,G0001,n_items_in_group,3
+qc reference_leave_one_out,,rows,3
+qc reference_leave_one_out,G0001 | IT-01,n_other_references,2
+qc reference_leave_one_out,G0001 | IT-01,c1_mean_above,False
+qc reference_leave_one_out,G0001 | IT-01,c1_fold,0.8392005897895604
+qc reference_leave_one_out,G0001 | IT-01,c2_pixel_fraction_above,False
+qc reference_leave_one_out,G0001 | IT-01,frac_above,0.0
+qc reference_leave_one_out,G0001 | IT-01,ctrl_max_frac,0.0
+qc reference_leave_one_out,G0001 | IT-01,c3_ratio_above,False
+qc reference_leave_one_out,G0001 | IT-01,ratio_n_tested,1
+qc reference_leave_one_out,G0001 | IT-01,ratio_n_above,0
+qc reference_leave_one_out,G0001 | IT-01,ratio_min_fold,0.8315989244756482
+qc reference_leave_one_out,G0001 | IT-02,n_other_references,2
+qc reference_leave_one_out,G0001 | IT-02,c1_mean_above,False
+qc reference_leave_one_out,G0001 | IT-02,c1_fold,0.9179837270395311
+qc reference_leave_one_out,G0001 | IT-02,c2_pixel_fraction_above,False
+qc reference_leave_one_out,G0001 | IT-02,frac_above,0.0
+qc reference_leave_one_out,G0001 | IT-02,ctrl_max_frac,0.0
+qc reference_leave_one_out,G0001 | IT-02,c3_ratio_above,False
+qc reference_leave_one_out,G0001 | IT-02,ratio_n_tested,1
+qc reference_leave_one_out,G0001 | IT-02,ratio_n_above,0
+qc reference_leave_one_out,G0001 | IT-02,ratio_min_fold,0.9178190121546431
+qc reference_leave_one_out,G0001 | IT-03,n_other_references,2
+qc reference_leave_one_out,G0001 | IT-03,c1_mean_above,True
+qc reference_leave_one_out,G0001 | IT-03,c1_fold,1.0893439290312572
+qc reference_leave_one_out,G0001 | IT-03,c2_pixel_fraction_above,True
+qc reference_leave_one_out,G0001 | IT-03,frac_above,0.23119015047879618
+qc reference_leave_one_out,G0001 | IT-03,ctrl_max_frac,0.0
+qc reference_leave_one_out,G0001 | IT-03,c3_ratio_above,True
+qc reference_leave_one_out,G0001 | IT-03,ratio_n_tested,1
+qc reference_leave_one_out,G0001 | IT-03,ratio_n_above,1
+qc reference_leave_one_out,G0001 | IT-03,ratio_min_fold,1.0895394263542562

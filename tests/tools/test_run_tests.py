@@ -29,6 +29,8 @@ class A(unittest.TestCase):
     def test_parts(self):
         for i in range(3):
             with self.subTest(i=i): self.assertLess(i, 3)
+    def test_words(self):
+        """One group that was skipped and one that failed: ok"""
     @unittest.skip("not here")
     def test_skipped(self): pass
     @unittest.expectedFailure
@@ -71,7 +73,7 @@ class RunTests(unittest.TestCase):
         self.write(test_a=GOOD, test_b=GOOD.replace("class A", "class Other"))
         code, text, rows = self.run_suite()
         self.assertEqual(code, 0, text)
-        self.assertEqual(len(rows), 12)
+        self.assertEqual(len(rows), 14)
         self.assertEqual(rows["test_a.A.test_skipped"], "skipped")
         self.assertEqual({r for n, r in rows.items() if not n.endswith("skipped")}, {"ok"})
         p = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(self.suite), "-v"], cwd=self.tmp, env=self.env,

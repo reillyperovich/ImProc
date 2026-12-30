@@ -135,9 +135,10 @@ def from_log(text: str) -> dict[str, str]:
     """{test: result} from the output of `python -m unittest ... -v`.
     A test is written as `name (module.Class.name)`, on the next line the first line of its docstring if it has one, then
     ` ... ` and the result. What the test itself prints can stand between the dots and the result, so the result is the last word
-    of the kind at the end of a line before the next test. A test that has failed only in a subtest has no result of its own there."""
+    of the kind at the end of a line before the next test. A test that has failed only in a subtest has no result of its own there. The reason of a skipped test is in quotation
+    marks, which tells it from the word in a docstring."""
     head = re.compile(r"^(?:  )?(\w+) \(([\w.]+)\)(?: [\[(].*)?(?=\n| \.\.\. )", re.M)
-    word = re.compile(r"(ok|FAIL|ERROR|skipped .*|expected failure|unexpected success)$", re.M)
+    word = re.compile(r"(ok|FAIL|ERROR|skipped [\x22'].*|expected failure|unexpected success)$", re.M)
     text = text.replace("\r\n", "\n")
     text = re.split(r"^={70}$|^-{70}\nRan ", text, maxsplit=1, flags=re.M)[0]
     found = list(head.finditer(text))
@@ -196,6 +197,10 @@ def main(argv=None) -> int:
         print(f"no tests found in {a.suite}")
         return 2
     print(f"{len(names)} tests in {len(files)} files, {a.processes} at a time", flush=True)
+    # OpenBLAS starts a thread for each core in every process, and threads that wait for work use the processor all the same: with four
+    # processes on four cores the fits of test_flim.py took 18 s of the processor instead of 5 s. The cores are shared out instead.
+    threads = str(max(1, (os.cpu_count() or 1) // a.processes))
+    env = {"OPENBLAS_NUM_THREADS": threads, "OMP_NUM_THREADS": threads, **os.environ} if a.processes > 1 else None
     results = {n: FAILED for n in broken}            # a test file that cannot be imported
     trouble = [f"cannot be imported: {n}" for n in broken]
 
@@ -206,7 +211,7 @@ def main(argv=None) -> int:
             with open(log, "wb") as fh:
                 try:
                     code = subprocess.run([sys.executable, str(Path(__file__).resolve()), a.suite, "--one-file", str(f), str(out)],
-                                          cwd=ROOT, stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT,
+                                          cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT,
                                           timeout=a.timeout * 60).returncode
                 except subprocess.TimeoutExpired:
                     code = f"none, ended after {a.timeout:g} minutes"

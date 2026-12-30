@@ -372,7 +372,7 @@ python -m unittest discover -s tests/improc -t . -v
 python -m unittest discover -s tests/tools -t . -v
 ```
 
-`python tools/run_tests.py tests/lmproc` runs the tests of LmProc with up to four test files at a time, in a third to half of the time.
+`python tools/run_tests.py tests/lmproc` runs the tests of LmProc with up to four test files at a time, in less time: 13 minutes instead of 34 on a computer with four cores.
 
 The test modules put the repository root first on `sys.path` and start their subprocesses with `PYTHONPATH` set
 to it, so inside a clone they always test the clone's source, even when a copy is installed. To test an

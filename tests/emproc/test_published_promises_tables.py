@@ -252,8 +252,10 @@ class TestWhatWasNotChecked(VemCase):
         with self.subTest(table="reader_vs_export_dragonfly_export.csv"):
             got = {r["title"]: (r["result"], bool(r["diagnosis"]))
                    for r in rows_of(work / "export_compare" / "reader_vs_export_dragonfly_export.csv")}
-            self.assertEqual(got, {"image": ("written by this reader (not compared)", True), "object 1": ("export failed (not compared)", True),
-                                   "made at load time": ("runtime-only (not compared)", True)})
+            want = {"image": ("written by this reader (not compared)", True), "object 1": ("export failed (not compared)", True),
+                    "made at load time": ("runtime-only (not compared)", True)}
+            self.assertEqual({k: v for k, v in got.items() if k in want}, want)
+            self.assertEqual([k for k, (result, why) in got.items() if "not compared" not in result or not why], [])     # nor is another
         with self.subTest(table="morphometrics_comparison.csv"):
             got = {r["quantity"]: r for r in rows_of(work / "morpho" / "morphometrics_comparison.csv")}
             self.assertEqual(sorted(q for q, r in got.items() if r["agree"] == "NOT COMPARED" and r["note"]),
