@@ -25,24 +25,24 @@ Read this first. Last updated 2026-12-26.
 
    | Module | Tests | Covers |
    |---|---|---|
-   | `test_catalog_rules` | 39 | sample-annotation windows, content duplicates and canonical copy, exclusion walk, LAS X derived series, own LIF channels, scale bars, undated series, image names that leave no output name, a session folder called NA |
+   | `test_catalog_rules` | 41 | sample-annotation windows, content duplicates and canonical copy, exclusion walk, LAS X derived series, own LIF channels, scale bars, undated series, image names that leave no output name, a session folder called NA |
    | `test_catalog_formats` | 42 | duplicate rules per format (`.vsi`, `.lif`/`.lifext`, `.oif`), excluded files, hash cache, missing-pixel table, FluoView sidecars, channels and dates, exact LIF nesting, sessions |
-   | `test_flim` | 39 | decay model, fits, the two solutions with one curve, tail fits, phasor calibration, satellite, sub-bin rule, streaming, defaults = `flim.yaml`; the whole of `analyse_lif_flim` with and without a PTU export, and with regions drawn in LAS X |
-   | `test_analysis` | 27 | resume and `--force`, `--match`/`--match-base`, z-stacks, time series, RGB, uncalibrated images, figure metadata, exact percentiles, saturation, Otsu, LIF and cellSens bands, emission profile, FLIM hook records |
+   | `test_flim` | 42 | decay model, fits, the two solutions with one curve, tail fits, phasor calibration, satellite, sub-bin rule, streaming, defaults = `flim.yaml`; the whole of `analyse_lif_flim` with and without a PTU export, and with regions drawn in LAS X |
+   | `test_analysis` | 29 | resume and `--force`, `--match`/`--match-base`, z-stacks, time series, RGB, uncalibrated images, figure metadata, exact percentiles, saturation, Otsu, LIF and cellSens bands, emission profile, FLIM hook records |
    | `test_csmip` | 14 | channel-name inheritance of cellSens projections |
    | `test_cli_config` | 10 | placeholder, missing-key and repository-path refusals, relative `config_dir`, block-file location, template = code defaults, organism names |
-   | `test_lmproc` | 13 | channel roles (LIF dye first, cellSens names), dates and naming, merge and display range, and the Bio-Formats round trip with a forced verification failure (both skipped without Java) |
+   | `test_lmproc` | 14 | channel roles (LIF dye first, cellSens names), dates and naming, merge and display range, and the Bio-Formats round trip with a forced verification failure (both skipped without Java) |
    | `test_flim_lasers` | 11 | excitation lines read from LAS X settings (one per wavelength), satellite note for two, one or no recorded lines |
    | `test_cli_strict` | 10 | unknown configuration keys and step names refused (exit code 2), exit code 1 when a series failed |
    | `test_combine` | 7 | combined PDF, and what its cover says (skipped without pypdf) |
-   | `test_qa_no_flim` | 15 | `qa_full_run` on a run without FLIM, or whose FLIM acquisitions have no decay to fit; two output folders that hold a series of one name; figures that are gone or not in the table, a record that cannot be read |
+   | `test_qa_no_flim` | 16 | `qa_full_run` on a run without FLIM, or whose FLIM acquisitions have no decay to fit; two output folders that hold a series of one name; figures that are gone or not in the table, a record that cannot be read |
    | `test_core_failure_reporting` | 83 | failures that must not pass silently: output-name collisions, a series that failed in `analyse`, `crosscheck_lif` and `qa_full_run` exit codes, damaged or partial tables, resume after an interrupted run |
    | `test_installed_layout` | 5 | a run started from an installed package without a clone: the installed template, the placeholder refusal, the installed analysis block, the clone's own files first |
    | `test_failed_conversions` | 19 | a failed or unverified conversion is never rendered or reported as verified; unnamed channels; a moved archive is not reconverted; the tools refuse to write into the repository |
    | `test_readback_metadata` | 57 | metadata in the two read-backs (1.1.0): a pixel size that reads back with another value or not at all, a renamed channel, OME-XML that cannot be parsed; names and sizes are compared as parsed XML; a conversion still passes and a doubled pixel size is rejected by both readers |
    | `test_everyday_fixes` | 18 | added after 1.1.0: LAS X tile scans and the one name resolver (trailing spaces, an occurrence that does not exist in the catalogue, spectral windows and lifetime track), files directly in a source folder, output folders inside a source folder and `combined_dir` refused, the four tables checked by `intensity-report` |
    | `test_bf_locate` | 34 | where the Bio-Formats jar and the JVM are taken from: only inside the environment that runs the pipeline unless `LMPROC_BF_JAR` / `LMPROC_JVM` name another |
-   | `test_get_bioformats` | 18 | the command that fetches Bio-Formats: only the tested file is installed; lost connections, a full disk, a copy from another computer, `--check`; the `WARNING` of a run with another file; the documents name the same release |
+   | `test_get_bioformats` | 19 | the command that fetches Bio-Formats: only the tested file is installed; lost connections, a full disk, a copy from another computer, `--check`; the `WARNING` of a run with another file; the documents name the same release |
    | `test_second_decoder` | 52 | the second, independent decode of `.lif` and `.nd2` sources and its use by `convert` and `crosscheck_lif` |
    | `test_second_decoder_ims` | 64 | the second decode of `.ims` sources with h5py, on small HDF5 files built by the test, and its use by `convert`, also with another release of Bio-Formats; planes of zeros and the cache of the Imaris reader of Bio-Formats; the pixel size of every series against the length that the file states, in its unit; the commands of README.md and RUNNING.md, word for word, on one folder with a filled-in copy of the template |
    | `test_names_and_leftovers` | 66 | files under an output name that belong to another source file or series, or to an earlier image: none is used, also not in a combined PDF, and what is not made again is moved to `_superseded/`; an `analyse` that was stopped leaves no `ok` and no gap in the tables |
@@ -95,12 +95,12 @@ Read this first. Last updated 2026-12-26.
    | `test_oir_pixel_size` | 17 | since 1.4.1: the pixel size that an `.oir` states |
    | `test_pixel_size_corrections` | 19 | since 1.4.1: smaller levels of an `.ims`, the planes of Andor Fusion, `.ims` without a known size, and `.nd2` with a former calibration |
    | `test_published_promises` | 18 | since 1.4.1: sentences of the public documents that had no test of their own |
-   | `test_sessions_table` | 71 | since 1.4.1: `sessions.csv` after a spreadsheet program has saved it, and the confirmed names of `.lsm` images whose day is another one now |
+   | `test_sessions_table` | 72 | since 1.4.1: `sessions.csv` after a spreadsheet program has saved it, and the confirmed names of `.lsm` images whose day is another one now |
    | `test_vsi_pixel_size` | 14 | since 1.4.1: the images, pixel sizes and stack folders that a `.vsi` lists; missing folders |
    | `qc/test_averages_build` | 20 | since 1.4.1: averaged documents: one for each group, with the reference values, ratios and lifetimes of the flags |
    | `qc/test_marks_copies_and_no_flim` | 21 | since 1.4.1: marked images, copies, and studies without lifetimes, decays or a file of decisions |
    | `qc/test_published_promises_references` | 3 | since 1.4.1: sentences of the QC documents about references and flags that had no test of their own |
-   | `test_published_promises_analysis` | 11 | since 1.4.1: sentences of the documents about `render`, `analyse` and FLIM that had no test of their own |
+   | `test_published_promises_analysis` | 12 | since 1.4.1: sentences of the documents about `render`, `analyse` and FLIM that had no test of their own |
    | `test_published_promises_sources` | 3 | since 1.4.1: sentences of the documents about source files, `convert` and `verify` that had no test of their own |
    | `test_published_promises_metadata` | 10 | for 1.5.0: sentences of the documents about metadata, dates, channel names, the display range, folders that cannot be read and the network that had no test of their own |
    | `test_published_promises_runs` | 14 | for 1.5.0: every setting of the FLIM analysis shows in an output, two source folders, names, a source that changes while it is read, percentiles, burned-in labels, repeated runs, `METHODS.md` of the report |
