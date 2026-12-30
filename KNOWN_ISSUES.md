@@ -475,6 +475,14 @@ Also in all earlier releases, without a message.
 - What the user sees: `mismatch` in the column `unit_check` of `<base>__flim_lasx_mapstats.csv` for these maps. The status is `ok`. The maps, the lifetimes and their units are right. An image with one plane is not concerned, nor are the maps of the mean lifetime.
 - What to do: nothing for the map itself. Do not take this `mismatch` for a fault of the file.
 
+#### 331. LmProc `convert`: channel names of another image can stay in an archive of 1.4.0 or earlier when a newer liffile is installed
+
+- What happens: when a `.lif` held several images of one name, 1.4.0 and earlier could give one of them the channel names of another (issue 166). `convert` finds such images only with a liffile that keeps one image of a name, as the version 2026.2.16 of
+  `environment-lmproc.yml` does. liffile 2026.10.3 and later finds all of them; `pip` installs such a version on Python 3.12. The question is then not asked, and the image counts as done with its earlier names. This concerns archives that were
+  made with `second_decoder.enabled: false`; with `true`, the default, these images had failed their verification and are made again. Also in 1.4.1.
+- What the user sees: nothing: the status is `ok` and the exit code 0. The pixels and the scale bar are not changed by this. The names, and the colours and labels that follow from them, can be those of another image. New conversions with either liffile are not concerned.
+- What to do: when all of this is true for your archive, run all steps once with `--force --match '<name of the .lif>'`; this makes its images again, with the names of the present catalogue. Planned: `convert` asks the question with every liffile.
+
 #### 330. LmProc `convert`: a very large image can need more memory than the computer has
 
 - What happens: a large plane is read in bands of rows, but the height of a band is the least common multiple of `tiff.tile` (512) and of the factor by which the picture is made smaller for its PNG (the longer side divided by `render.max_png_px`,

@@ -499,7 +499,7 @@ An `.ims` whose unit is no length, such as `Pixel`, has no size either; an image
 **What changed.** `convert` compares every tile of a tile scan, every plane of a wavelength scan and line scans over time with liffile, as it does with the other images of a `.lif` (known issues 159 and 160). 1.2.0 to 1.4.0 left the first two out
 and accepted them (`not compared`), and refused line scans.
 
-**What you see.** `identical` in `second_decoder` of the conversion record. An image of an earlier version that can be wrong is named in `run.log` (`NOT ACCEPTED AS DONE`) and converted again, and so is one that has the channel names of another image of the same name (known issue 166). When its pixels are wrong, it ends with
+**What you see.** `identical` in `second_decoder` of the conversion record. An image of an earlier version that can be wrong is named in `run.log` (`NOT ACCEPTED AS DONE`) and converted again, and so is one that has the channel names of another image of the same name (known issue 166). With liffile 2026.10.3 or later that second question is not asked (known issue 331). When its pixels are wrong, it ends with
 `FAILED_VERIFICATION` and exit code 1, and its earlier files are in `_superseded/`.
 
 **What to do.** Run all steps over the earlier output folder, with the source files in their place. Do not use the OME-TIFF, the pictures or the numbers of an image that fails, and replace them where you have used them.
