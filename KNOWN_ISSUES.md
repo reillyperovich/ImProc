@@ -1379,7 +1379,7 @@ Also in 1.4.0 and earlier.
 - What was wrong: the detectors, dyes and colours that the file states were not used. Mostly the channels had the role `UNKNOWN` and all PNGs were grey, although the file states red and blue. There was no `<base>__spectral_windows.csv`, no lifetimes of a FLIM image (`analysis_skipped.csv` said so), no search for the same image in another `.lif`, and an image that LAS X calculated was converted as if it were an acquisition. The column `rule` said `lif-xml-mismatch`.
 - When only the letter tells two images of a file apart (`ΔrecA` and `recA`), both had the channels, the pixel comparison or the lifetimes of `recA`, or the conversion of one of them failed.
 - The pixels, the pixel size and the scale bars were right.
-- Corrected: the names in the file are spelled as Bio-Formats spells them before they are compared. A name with a tab or a line break is still not found.
+- Corrected: the names in the file are spelled as Bio-Formats spells them before they are compared. A name with a tab or a line break is still not found. The names of the files and the column `name` are still made from what Bio-Formats gives (`H2B  mCherry`), so the folders and the OME-TIFFs keep their names.
 - Up to 1.4.2: give the images names with Latin letters in LAS X, or look up the channels there.
 
 ## Closed in this release
