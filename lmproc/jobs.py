@@ -47,6 +47,7 @@ worker_init = None
 # of the whole source file (convert.single_image_metadata parses that text for every series). Measured: about 50
 # to 110 bytes per character as the sum of the peaks of the heap pools, an upper estimate.
 HEAP_BYTES_PER_CHARACTER = 100
+MOST_ON_WINDOWS = 31                              # Windows waits for 63 handles at once, and each worker process has two (known issue 532)
 HEAP_JOBS = "with --jobs N (convert.jobs), N times jvm_heap must fit the memory of the computer."
 HEAP_RETRY_PASSED = "  (after a retry for Java heap)"
 HEAP_RECORD_KEPT = (" The output of an earlier conversion and its conversion.json are left as they are; this "

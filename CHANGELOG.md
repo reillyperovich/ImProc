@@ -91,6 +91,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `catalog`: when a `.czi` cannot be read, the next copy with the same content is converted in its place (known issue 573; UPGRADING, entry 398).
 - LmProc `render` says when an image of a display group is in another folder now, and that its pictures are not on the range of the group (known issue 570; UPGRADING, entry 100).
 - LmProc `catalog` names recordings whose first file is missing, and source files whose path is too long for Windows; both were passed over (known issue 572; UPGRADING, entry 399).
+- LmProc `convert` starts at most 31 worker processes on Windows; with 32 or more no file was converted (known issue 532).
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).

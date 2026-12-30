@@ -938,6 +938,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
         if n_jobs < convert_jobs(a, cfg):
             log(f"convert: note: {convert_jobs(a, cfg)} jobs were asked for; a source file is converted by one process, and "
                 f"there {'is' if len(files) == 1 else 'are'} {len(files)}")
+        if sys.platform == "win32" and n_jobs > _jobs.MOST_ON_WINDOWS:
+            log(f"convert: note: {n_jobs} jobs are more than Windows can wait for; {_jobs.MOST_ON_WINDOWS} are started")
+            n_jobs = _jobs.MOST_ON_WINDOWS
         apart = [path for path, _ in files if holds_jpeg_xr(path)] if n_jobs <= 1 else []
         if apart:
             log(f"convert: the pixels of {len(apart)} .czi file(s) are stored as JPEG XR. A damaged one can end Java, so the files are converted in a worker process "

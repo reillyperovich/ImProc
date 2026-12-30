@@ -1865,6 +1865,12 @@ Also in 1.4.2 and earlier.
 - Corrected: both are tried before the run starts, as the other tables are since 1.5.0. Exit code 2, and nothing is run.
 - **What to do:** close these files before a run.
 
+#### 532. LmProc `convert` on Windows: with 32 or more jobs no file was converted
+
+Also in 1.4.1 and earlier. Windows waits for 63 things at once, and each worker process needs two of them. With `--jobs 32` or more, and as many source files, `convert` ended with `ValueError: need at most 63 handles`.
+
+Now at most 31 are started on Windows, and `run.log` says so. **Up to 1.4.2:** use `--jobs 31` or less on Windows.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
