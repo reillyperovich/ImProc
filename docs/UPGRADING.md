@@ -30,6 +30,7 @@ The numbers of the entries never change.
 | 198 | vEmProc `mrc`, `session-read` | [More files and a second pixel size in `mrc`; controls that only chance decides](#198-vemproc-more-files-and-a-second-pixel-size-in-mrc-controls-that-only-chance-decides) | 1 → 0 for some sessions; 0 → 1 where a file of IMOD is incomplete | | more rows, one new column |
 | 199 | vEmProc, steps that read a Dragonfly session | [Images of 16 bits and floats, and large label images](#199-vemproc-images-of-16-bits-and-floats-and-large-label-images) | 1 → 0 for sessions that could not be read in full | | three new columns in `export_manifest.csv` |
 | 200 | Dragonfly export macro; SEmProc `report` | [Whole files from the export macro](#200-whole-files-from-the-export-macro) | | | |
+| 201 | vEmProc, steps that read a Dragonfly session | [Sessions of Dragonfly 2021 and 2022](#201-vemproc-sessions-of-dragonfly-2021-and-2022) | 1 → 0 for these sessions | | |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -126,6 +127,12 @@ A label image (multi-ROI) with labelled voxels from number 2^31 on (2048 x 2048 
 SEmProc: `summary.md` names a step whose last run did not finish.
 
 **What to do.** Use the new copy of the macro. Delete a `.part` file that stays after Dragonfly was closed in the middle of an export.
+
+### 201. vEmProc: sessions of Dragonfly 2021 and 2022
+
+**What changed.** Files that begin with `ORSZ` or `ORSD` are read by every step. Up to 1.4.1 they were refused with one line. Their index gives the place of each part of the file, and `session-read` checks that the places and the parts belong together, beside all other checks. The format is described in `docs/emproc/vem/SESSION_FORMAT.md`. It was worked out from public files; no export made by these versions of Dragonfly was compared.
+
+**What to do.** Run `session-read` on such a file first and read its checks.
 
 # From 1.4.1 to the version after it
 

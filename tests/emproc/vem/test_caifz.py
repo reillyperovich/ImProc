@@ -66,7 +66,7 @@ class ContainerTests(unittest.TestCase):
 
     def test_not_a_container(self):
         other = self.dir / "other.ORSSession"
-        other.write_bytes(b"ORSZ" + b"\x00" * 40)
+        other.write_bytes(b"ORSY" + b"\x00" * 40)
         with self.assertRaisesRegex(ValueError, "not a CAIFZ container"):
             caifz.read_caifz_index(other)
 

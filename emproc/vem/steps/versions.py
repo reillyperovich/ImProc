@@ -32,8 +32,8 @@ Outputs (<work_dir>/versions/)
                           be read (a link whose target is gone); a WARNING gives their number
 Notes
     "modified" is the file-system time and can be the time of a copy, not of the last save.
-    Header layout: see emproc.vem.caifz.read_caifz_index. A magic other than CAIFZ means the reader
-    (step `session_read`) cannot open that version. The header is read from a copy outside the
+    Header layout: see emproc.vem.caifz.read_caifz_index. A magic other than CAIFZ, ORSZ and ORSD means the
+    reader (step `session_read`) cannot open that version; for ORSZ and ORSD the column format holds no version number. The header is read from a copy outside the
     backup folders when one exists.
 How to run
     python -m emproc.vem --config <yaml> --steps versions
@@ -55,15 +55,15 @@ HISTORY_COLUMNS = ["name", "GiB", "modified", "copies", "copies_outside_backup",
 def read_header(path: str) -> tuple[str, str]:
     """Return (magic, format) from the first 12 bytes.
 
-    The magic is "CAIFZ" (5 bytes) or "ORSZ" (4 bytes; the fifth byte of such a file is data, not
-    part of the magic); any other start is shown with non-printable bytes as \\xNN."""
+    The magic is "CAIFZ" (5 bytes), "ORSZ" or "ORSD" (4 bytes; the fifth byte of such a file is data, not
+    part of the magic, and it holds no format number); any other start is shown with non-printable bytes as \\xNN."""
     try:
         with open(path, "rb") as fh:
             h = fh.read(12)
     except OSError as e:
         return "UNREADABLE", type(e).__name__
-    if h[:5] == b"CAIFZ" or h[:4] == b"ORSZ":
-        magic = h[:5].decode("ascii") if h[:5] == b"CAIFZ" else "ORSZ"
+    if h[:5] == b"CAIFZ" or h[:4] in (b"ORSZ", b"ORSD"):
+        magic = h[:5].decode("ascii") if h[:5] == b"CAIFZ" else h[:4].decode("ascii")
     else:
         magic = describe_magic(h[:5].split(b"\0")[0])
     ver = h[8:12]

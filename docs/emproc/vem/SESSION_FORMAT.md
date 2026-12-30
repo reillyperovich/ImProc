@@ -26,7 +26,21 @@ Other Dragonfly versions, and objects whose intensity slope and offset differ fr
 | 20 ... | XML object index, then NUL padding up to the stored length | VERIFIED |
 | after the XML | binary records, back to back, to the last byte of the file | VERIFIED |
 
-A different container exists (first four bytes `ORSZ`). It is **not** read by vEmProc; its layout is UNKNOWN.
+**Two older containers** (Dragonfly 2021 and 2022) begin with `ORSZ` or `ORSD`. They are read since 1.5:
+
+| Bytes | Content | Status |
+|---|---|---|
+| 0-3 | ASCII `ORSZ` (records compressed) or `ORSD` (records not compressed) | VERIFIED |
+| 4-11 | little-endian uint64: the byte at which the XML index begins | VERIFIED |
+| 12 ... | binary records, back to back, up to the XML index | VERIFIED |
+| after the records | XML object index, to the last byte of the file | VERIFIED |
+
+An `ORSZ` record is built as in section 2, but its segments are not cut at 131,591 bytes: each holds one whole Zstandard frame. An `ORSD`
+record is `<uint64 LE length> <bytes>`. The XML gives the first byte of each record (section 3), which `CAIFZ` files do not. Read and checked on
+12 public files of Dragonfly 2021.1 to 2022.2: `session-read` passes all its checks on four `ORSZ` objects and one `ORSD` session with 40 images,
+regions and label images (doi 10.5281/zenodo.14051920 and 10.5281/zenodo.8027406), and seven label images of a 5.9 GB `ORSD` session on a
+grid of 4.97e9 voxels (doi 10.5281/zenodo.5553396) give exactly the stored `TotalLabelSize`. In the others the index alone was compared
+with the first records. No export made by these versions of Dragonfly was compared.
 
 The XML is not strictly well-formed: some element names contain `:`. The parser cuts the NUL padding and replaces `:`
 by `__` in element names.
@@ -55,7 +69,10 @@ large buffer).
 
 - The `RecordOffset` attributes in the XML can all be unset (2^64 - 1). Records are therefore located by walking them;
   the reader never uses the stored offsets.
-- An element with `_dataRecordCount="n"` owns `n` consecutive records.
+- `ORSZ` and `ORSD`: the XML gives the first byte of each record, as the child or the attribute `RecordOffset` of the element that owns it
+  (`DataOffset` in a `CxvChannel`; `RecordOffsetLL` for the second record of a region; `RecordOffsetP`, `L`, `R`, `N`, `PR`, `C`, `FS` in
+  `TreeData`). Hard check: each record is named exactly once, and each named byte is the first of a record.
+- `CAIFZ`: an element with `_dataRecordCount="n"` owns `n` consecutive records.
 - Records follow the order of the elements' **end tags**: the records of an element's children come before the element's own.
   VERIFIED: for every array element the record length equals `size` x item size, and the content of the leading records
   of a channel (key/value strings, a pickled class-name list, a pickled colour map) matches the child elements in
@@ -107,6 +124,7 @@ could not be made is a row `not applicable` with the reason, and a file without 
 - On a grid of more than 2^32 voxels the object can have a second own record (attribute `RecordOffsetLL`) of uint64 pairs, with
   the runs whose indices do not fit in 32 bits. Read since 1.4.1; up to 1.4.0 these runs were left out. Seen in the public file
   of DOI 10.5281/zenodo.13382997. The counterparts of a label image (`LLBeginInt`, `LLEndInt`) are described in section 7.
+- In `ORSZ` and `ORSD` files an empty region has no record and no `RecordOffset` (seen in hidden `undoROI` objects).
 - Hard checks: length divisible by 8 (16 for the second record), `begin <= end`, begins strictly increasing, no overlap, inside the object's grid.
 - Runs may touch (`next begin == previous end + 1`), for example where a run was split at a slice boundary. Touching runs
   are valid and must not be rejected.
@@ -146,6 +164,9 @@ Records in order: `UserInfo`; `TreeData` x 7; `Labels`; `BeginInt`; `EndInt`; `L
 - Label numbers are 1..`LabelCount` (0 = unlabelled).
 - Label names: `ScalarValues_2`, one frame per label, `<uint64 LE label number><UTF-16BE name>`. ASSUMED that slot 2 is
   the name slot (the XML does not name the slots): it is the only string-typed slot.
+  Its class in the XML is `CxvArrayString`. The element is in `InternalScalars`; `LabelScalars`, which holds the measures of the labels, can have
+  elements of the same names. In `ORSZ` and `ORSD` files the entries follow one another, each closed by a NUL. Dragonfly 2021 wrote
+  `InternalScalarValues_2` instead: the texts alone, for the labels 0, 1, 2 and so on, empty for a label without a name.
 - UNKNOWN / not decoded: `LabelIntervalsStart`, `LabelIntervals` (per-label lists; not needed to rebuild the label
   image), the other scalar slots, `LabelScalars`.
 

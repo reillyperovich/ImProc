@@ -33,8 +33,8 @@ Behaviour
       missing section or key is reported at once and not after a long run.
     * Every step writes only into <work_dir>/<step name with underscores>/.
     * If a step fails (it returns 1 or raises), the failure is reported and the remaining steps
-      still run; the exit code is then 1. A session file that is not a CAIFZ container (for
-      example an older ORSZ container) is reported in one line, not with a traceback.
+      still run; the exit code is then 1. A session file that is no container of
+      Dragonfly, or one without its index, is reported in one line, not with a traceback.
     * A checking step that had nothing to check (export-compare without an export manifest)
       is reported as NOT VERIFIED, never as ok, and also makes the exit code 1.
     * After each step the elapsed time and the peak memory of the process so far are printed

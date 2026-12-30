@@ -150,15 +150,19 @@ class EndToEndTests(CliTestCase):
                 self.assertTrue((work / step / name).is_file(), f"{step}/{name} missing")
 
     def test_older_session_format_is_one_line_not_a_traceback(self):
-        """A pre-CAIFZ (ORSZ) session gives one clear line and a failed step, not a Python traceback."""
+        """A file that is no session, or a damaged one of the older format ORSZ, gives one clear line and a failed step, not a Python
+        traceback. (Whole ORSZ and ORSD files are read since 1.5: test_older_sessions.py.)"""
         config, work = self.config("orsz")
         orsz = self.dataset["data"] / "session_other_format.ORSSession"
-        code, console = run_cli(["--config", config, "--steps", "session-index", "--session", orsz, "--tag", "old"])
-        self.assertEqual(code, 1, console)
-        self.assertNotIn("Traceback", console)
-        self.assertIn("error: not a CAIFZ container", console)
-        self.assertIn("ORSZ container", console)
-        self.assertIn("summary: session-index FAILED", console)
+        other = work.parent / "other.ORSSession"
+        other.write_bytes(b"ABCD" + b"\0" * 40)
+        for file, words in ((orsz, "error: " + str(orsz) + ": the header of this ORSZ container"), (other, "error: not a CAIFZ container")):
+            with self.subTest(file=file.name):
+                code, console = run_cli(["--config", config, "--steps", "session-index", "--session", file, "--tag", file.stem])
+                self.assertEqual(code, 1, console)
+                self.assertNotIn("Traceback", console)
+                self.assertIn(words, console)
+                self.assertIn("summary: session-index FAILED", console)
 
     def test_step_with_missing_section_is_skipped(self):
         # export_compare is dropped too: with it present but no export to compare, the step is

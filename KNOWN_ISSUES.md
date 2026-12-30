@@ -819,6 +819,8 @@ What a user of 1.4.1 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **324.** vEmProc, every step that reads label images: one with voxels from 2^31 on (2048 x 2048 from slice 513 on) could not be read. On grids up to 2^32 voxels the step stopped with an unclear error, on larger ones it was refused (entry 173). The layout was read off a public session and is described in `docs/emproc/vem/SESSION_FORMAT.md`, section 7 (UPGRADING, entry 199).
 - **325.** SEmProc `report`, in all earlier releases: when `convert`, `render` or `analyse` was stopped by an error, such as a full disk, `summary.md` of the same run said "Errors and warnings: none" and could give the counts of an earlier run. It names the step now. Exit code 1 and `FAILED` on the screen were right.
 - **326.** The export macro for Dragonfly, in all earlier releases: when Dragonfly was closed or the disk was full while a TIFF was written, a part of the file stayed, and the next run of the macro left it as it was. `export-compare` found it (since 1.4.1). The file gets its name only when it is whole now (UPGRADING, entry 200).
+- **327.** vEmProc: sessions and objects that Dragonfly 2021 and 2022 saved in the older containers `ORSZ` and `ORSD` were refused with one line. All steps read them now, with the same checks (UPGRADING, entry 201).
+- **328.** vEmProc `morpho`, `mesh` and `session-read`: the names of the labels are stored in an element that has the same name as one of the measures of the labels. The one that comes last in the file was taken. In all public files that is the right one; in a file with another order the names could have been lost, or the step could have stopped. The names are looked for in their own element now.
 
 ## Fixed for the version after 1.4.1
 

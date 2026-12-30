@@ -295,11 +295,19 @@ def run(cfg) -> int:
     except (ValueError, EOFError) as err:
         check("record walk ends at end of file", "hard", type(err).__name__, idx["file_bytes"], False, str(err)[:200])
         return write_tables()
-    declared = sum(int(v) for v in re.findall(r'_dataRecordCount="(\d+)"', idx["xml"]))
+    older = idx["version"] in caifz.OLDER_CONTAINERS.values()
+    if older:                                            # the XML gives the place of each record (since 1.5)
+        try:
+            declared, reason = len(caifz.record_slots_by_offset(root, records)), ""
+        except ValueError as err:
+            declared, reason = "another set", str(err)[:300]
+    else:
+        declared, reason = sum(int(v) for v in re.findall(r'_dataRecordCount="(\d+)"', idx["xml"])), ""
     print(f"indexed {len(records)} records in {time.time() - t0:.1f} s")
-    check("record walk ends at end of file", "hard", records[-1]["end"] if records else 0, idx["file_bytes"],
-          (records[-1]["end"] if records else 0) == idx["file_bytes"])
-    check("records == sum of _dataRecordCount", "hard", len(records), declared, len(records) == declared)
+    end = records[-1]["end"] if records else 0
+    check(f"record walk ends at {'the index' if older else 'end of file'}", "hard", end, idx["records"][1], end == idx["records"][1])
+    check("records == records whose place the index gives" if older else "records == sum of _dataRecordCount", "hard", len(records),
+          declared, len(records) == declared, reason)
     if len(records) != declared:
         return write_tables()                            # records cannot be assigned to objects
     objs = caifz.caifz_objects(root, records)

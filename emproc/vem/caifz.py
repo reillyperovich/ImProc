@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
 """
-emproc.vem.caifz -- open-source reader for the Dragonfly session container (.ORSSession / .ORSObject).
+emproc.vem.caifz -- open-source reader for the Dragonfly session containers (.ORSSession / .ORSObject).
 
 Purpose
     Read a Dragonfly session without Dragonfly:
@@ -35,6 +35,11 @@ File layout
     bytes 20-..  XML index (object tree, titles, geometry), NUL-padded to the stored length
     then         binary records, back to back, to the last byte of the file
 
+    Older containers (Dragonfly 2021 and 2022, read since 1.5): "ORSZ" or "ORSD", then a little-endian uint64 with the byte at
+    which the XML index begins, the records, and the index up to the end of the file. The index gives the first byte of each
+    record (record_slots_by_offset). An ORSZ record is as below, with one whole frame in each segment; an ORSD record is
+    <u64 LE length> and the bytes themselves. Everything after that is the same for all three.
+
 Records
     record   = <u64 LE total_raw_len> followed by SEGMENTS until the frames inside them have
                produced total_raw_len bytes. total_raw_len == 0 means the record has no segment.
@@ -47,7 +52,7 @@ Records
     VERIFIED by index_caifz_records(): walking a file this way consumes it exactly to the last
     byte, yields as many records as the sum of all _dataRecordCount attributes in the XML, and
     every frame ends exactly at a segment end.
-    The RecordOffset / DataOffset values in the XML were all 2**64-1 (unset) in the files seen,
+    The RecordOffset / DataOffset values in the XML of CAIFZ files were all 2**64-1 (unset) in the files seen,
     so records can only be located by walking them in order.
     Two other readings were tried and are WRONG; they are recorded so nobody repeats them:
     "record = raw_len + compressed_len + one frame" and "each length-prefixed piece is a whole
@@ -99,8 +104,11 @@ CLASS_MULTIROI = "CxvLabeledMultiROI"
 
 
 # --------------------------------------------------------------------------- header and XML index
+OLDER_CONTAINERS = {b"ORSZ": "ORSZ", b"ORSD": "ORSD"}        # Dragonfly 2021 to 2022, read since 1.5; module header
+
+
 class UnsupportedSessionFormat(ValueError):
-    """The file is not a CAIFZ session container (for example an older ORSZ container)."""
+    """The file is no container of Dragonfly that is read here, or its index cannot be found."""
 
 
 def describe_magic(head: bytes) -> str:
@@ -111,20 +119,29 @@ def describe_magic(head: bytes) -> str:
 def read_caifz_index(path: str | os.PathLike) -> dict:
     """Read the header and XML object index of a session container (layout: module header).
 
-    Returns dict(version, xml_length, file_bytes, xml) with xml as str.
-    Raises UnsupportedSessionFormat (a ValueError) if the file does not start with the CAIFZ magic.
+    Returns dict(version, xml_length, file_bytes, xml, records) with xml as str; records: the first byte of the records and the
+    one after the last. version is the number in a CAIFZ header, else the name of the older container.
+    Raises UnsupportedSessionFormat (a ValueError) if the file starts with none of the known marks.
     """
     with open(path, "rb") as fh:
         head = fh.read(20)
+        older = OLDER_CONTAINERS.get(head[:4])
+        if older:
+            size, start = os.path.getsize(path), struct.unpack("<Q", head[4:12].ljust(8, b"\0"))[0]
+            fh.seek(min(start, size))
+            xml = fh.read() if start >= 12 else b""
+            if not xml.lstrip().startswith(b"<"):
+                raise UnsupportedSessionFormat(f"{path}: the header of this {older} container says that its index begins at byte {start}, and there is none "
+                                 f"(the file has {size} bytes): it is incomplete or damaged")
+            return dict(version=older, xml_length=len(xml), file_bytes=size, xml=xml.decode("utf-8", errors="replace"), records=(12, start))
         if head[:5] != b"CAIFZ":
-            kind = ("an ORSZ container (the session format of Dragonfly versions before CAIFZ), which vEmProc does "
-                    "not read" if head[:4] == b"ORSZ" else "not a Dragonfly session container that vEmProc can read")
-            raise UnsupportedSessionFormat(f"not a CAIFZ container: {path} starts with '{describe_magic(head[:5])}'; "
-                                           f"this is {kind}. See docs/emproc/vem/SESSION_FORMAT.md.")
+            raise UnsupportedSessionFormat(f"not a CAIFZ container: {path} starts with '{describe_magic(head[:5])}'; this is not a Dragonfly "
+                                           "session container that vEmProc can read (CAIFZ, ORSZ, ORSD). See docs/emproc/vem/SESSION_FORMAT.md.")
         xml_len = struct.unpack("<Q", head[12:20])[0]
         xml = fh.read(xml_len).decode("utf-8", errors="replace")
-    return dict(version=head[8:12].decode("ascii", errors="replace"), xml_length=xml_len,
-                file_bytes=os.path.getsize(path), xml=xml)
+    size = os.path.getsize(path)
+    return dict(version=head[8:12].decode("ascii", errors="replace"), xml_length=xml_len, file_bytes=size, xml=xml,
+                records=(20 + xml_len, size))
 
 
 def parse_caifz_xml(xml: str) -> ET.Element:
@@ -232,14 +249,16 @@ def index_caifz_records(path: str | os.PathLike) -> list[dict]:
         comp_bytes  compressed bytes (segment payloads only)
         segs        [(data_offset, seg_len), ...]
         frames      [(first_seg, stop_seg, content_size), ...]  (indices into segs)
+        stored      True where the bytes are not compressed (ORSD); a record is then one segment and one "frame"
+        older       True in an ORSZ or ORSD container
     Raises ValueError (or EOFError when the file ends inside a segment header) if the layout
     described in the module header is violated anywhere, or if the walk does not end exactly at
     the end of the file. A truncated file is therefore detected here.
     Runtime: scales with the number of records and segments; nothing is decompressed.
     """
     idx = read_caifz_index(path)
-    file_bytes = idx["file_bytes"]
-    pos = 20 + idx["xml_length"]
+    pos, file_bytes = idx["records"]                         # file_bytes: where the records end
+    stored = idx["version"] == "ORSD"
     records: list[dict] = []
     with open(path, "rb", buffering=1 << 20) as fh:
         while pos < file_bytes:
@@ -248,6 +267,13 @@ def index_caifz_records(path: str | os.PathLike) -> list[dict]:
             if len(head) < 8:
                 raise ValueError(f"file ends inside a record header at byte {pos}")
             total = struct.unpack("<Q", head)[0]
+            if stored:
+                if pos + 8 + total > file_bytes:
+                    raise ValueError(f"record {len(records)} at byte {pos}: {total} bytes, more than the file holds")
+                records.append(dict(offset=pos, raw_len=total, end=pos + 8 + total, comp_bytes=total, stored=True, older=True,
+                                    segs=[(pos + 8, total)] if total else [], frames=[(0, 1, total)] if total else []))
+                pos += 8 + total
+                continue
             cur = _SegmentCursor(fh, pos + 8, file_bytes)
             got, frames = 0, []
             while got < total:
@@ -260,11 +286,33 @@ def index_caifz_records(path: str | os.PathLike) -> list[dict]:
             if got != total:
                 raise ValueError(f"record {len(records)} at byte {pos}: frames give {got} bytes, header says {total}")
             records.append(dict(offset=pos, raw_len=total, end=cur.pos,
-                                comp_bytes=sum(n for _o, n in cur.segs), segs=cur.segs, frames=frames))
+                                comp_bytes=sum(n for _o, n in cur.segs), segs=cur.segs, frames=frames,
+                                older=idx["version"] in OLDER_CONTAINERS.values()))
             pos = cur.pos
     if pos != file_bytes:
-        raise ValueError(f"record walk ended at byte {pos}, file has {file_bytes}")
+        raise ValueError(f"record walk ended at byte {pos}, the records end at {file_bytes}")
     return records
+
+
+def _frames(path: str | os.PathLike, rec: dict):
+    """The decoded frames of one record, in order."""
+    if not rec["frames"]:
+        return
+    if not rec.get("stored"):
+        import zstandard
+        dctx = zstandard.ZstdDecompressor()
+    with open(path, "rb") as fh:
+        for first_seg, stop_seg, content in rec["frames"]:
+            parts = []
+            for off, n in rec["segs"][first_seg:stop_seg]:
+                fh.seek(off)
+                parts.append(fh.read(n))
+            data = parts[0] if len(parts) == 1 else b"".join(parts)
+            if not rec.get("stored"):
+                data = dctx.decompress(data)
+            if len(data) != content:
+                raise ValueError(f"frame decoded to {len(data)} bytes, declared {content}")
+            yield data
 
 
 def read_caifz_record(path: str | os.PathLike, rec: dict) -> bytes:
@@ -273,24 +321,9 @@ def read_caifz_record(path: str | os.PathLike, rec: dict) -> bytes:
     Each frame is decompressed in one call from its exact compressed extent, so the cost is
     linear in the record size. (Feeding a large frame to a streaming decompressor object and
     asking for the unused tail is far slower and must not be used.) Requires the `zstandard`
-    package, imported here so that code which never decodes records does not depend on it.
+    package, imported in _frames so that code which never decodes records does not depend on it.
     """
-    import zstandard
-
-    if rec["raw_len"] == 0:
-        return b""
-    dctx = zstandard.ZstdDecompressor()
-    outs = []
-    with open(path, "rb") as fh:
-        for first_seg, stop_seg, content in rec["frames"]:
-            parts = []
-            for off, n in rec["segs"][first_seg:stop_seg]:
-                fh.seek(off)
-                parts.append(fh.read(n))
-            data = dctx.decompress(parts[0] if len(parts) == 1 else b"".join(parts))
-            if len(data) != content:
-                raise ValueError(f"frame decoded to {len(data)} bytes, declared {content}")
-            outs.append(data)
+    outs = list(_frames(path, rec))
     out = outs[0] if len(outs) == 1 else b"".join(outs)
     if len(out) != rec["raw_len"]:
         raise ValueError(f"record decoded to {len(out)} bytes, declared {rec['raw_len']}")
@@ -322,6 +355,39 @@ def caifz_record_slots(root: ET.Element) -> list[tuple[ET.Element, ET.Element, i
 
     for obj in root:
         visit(obj, obj)
+    return slots
+
+
+# Elements and attributes in which an older container names the first byte of a record, and the number k of that record in its owner.
+OFFSET_NAMES = {"RecordOffset": 0, "DataOffset": 0, "RecordOffsetLL": 1,
+                **{"RecordOffset" + s: k for k, s in enumerate(("P", "L", "R", "N", "PR", "C", "FS"))}}
+
+
+def record_slots_by_offset(root: ET.Element, records: list[dict]) -> list[tuple[ET.Element, ET.Element, int]]:
+    """The same as caifz_record_slots for an ORSZ or ORSD container, whose XML gives the place of each record. Raises ValueError unless
+    every record is named exactly once and every named place is the first byte of a record."""
+    number = {r["offset"]: i for i, r in enumerate(records)}
+    slots: list = [None] * len(records)
+
+    def put(obj, owner, name, text):
+        place = int(text)
+        if place == CAIFZ_NO_OFFSET:
+            return
+        i = number.get(place)
+        if i is None or slots[i] is not None:
+            raise ValueError(f"the XML names byte {place} ({owner.tag}/{name}), where " + ("no record begins" if i is None else
+                             f"a record begins that belongs to {slots[i][1].tag} already"))
+        slots[i] = (obj, owner, OFFSET_NAMES[name])
+
+    for obj in root:
+        for el in obj.iter():
+            if el.tag in OFFSET_NAMES:
+                continue
+            for name, value in [(c.tag, c.text or "") for c in el] + list(el.attrib.items()):
+                if name in OFFSET_NAMES and value.strip():
+                    put(obj, el, name, value)
+    if None in slots:
+        raise ValueError(f"{sum(s is None for s in slots)} of {len(records)} records are named nowhere in the XML")
     return slots
 
 
@@ -417,32 +483,44 @@ def _geometry_or_reason(obj: ET.Element):
 def caifz_objects(root: ET.Element, records: list[dict]) -> list[dict]:
     """Group the records by the top-level XML object that owns them.
 
-    Returns one dict per top-level object that has at least one record:
+    Returns one dict per top-level object that has at least one record (and, in an older container, per image, region and
+    label image without any):
         obj    the XML element          cls   its tag, e.g. "CxvChannel"
         guid   32 hex digits            title text of <title> (may be None)
         geom   caifz_object_geometry(obj) or None; where that raises, a stand-in that raises the same when it is used
                (geometry_error(entry) gives the reason)
+        older  True in an ORSZ or ORSD container
         rec    {(slot, k): record_number}; slot is "(self)" for the object's own record,
                otherwise the tag of the child element that owns the record
-               ("Entry:<Key>" for <Entry Key="..."> elements).
+               ("Entry:<Key>" for <Entry Key="..."> elements, "LabelScalars/<tag>" for those in LabelScalars).
     Raises ValueError if the number of records differs from the number the XML declares.
     """
     slots = caifz_record_slots(root)
+    older = not slots and bool(records)
+    if older:
+        slots = record_slots_by_offset(root, records)
     if len(slots) != len(records):
         raise ValueError(f"{len(records)} records in the file but the XML declares {len(slots)}")
     table: dict[int, dict] = {}
+    # LabelScalars (measures of the labels) and InternalScalars (names, colours) both have elements ScalarValues_<n>.
+    measures = {id(el) for obj in root for el in obj.iterfind("LabelScalars/*")}
     for i, (obj, el, k) in enumerate(slots):
         entry = table.get(id(obj))
         if entry is None:
-            entry = table[id(obj)] = dict(obj=obj, cls=obj.tag, guid=obj.attrib.get("GUID", "")[:32],
+            entry = table[id(obj)] = dict(older=older, obj=obj, cls=obj.tag, guid=obj.attrib.get("GUID", "")[:32],
                                           title=obj.findtext("title"), geom=_geometry_or_reason(obj), rec={})
         if el is obj:
             slot = "(self)"
         elif el.tag == "Entry" and "Key" in el.attrib:
             slot = "Entry:" + el.attrib["Key"]
         else:
-            slot = el.tag
+            slot = ("LabelScalars/" if id(el) in measures else "") + el.tag
         entry["rec"][(slot, k)] = i
+    if older:                                         # an object of which the file holds no data is named all the same
+        for obj in root:
+            if obj.tag in (CLASS_CHANNEL, CLASS_ROI, CLASS_MULTIROI) and id(obj) not in table:
+                table[id(obj)] = dict(older=True, obj=obj, cls=obj.tag, guid=obj.attrib.get("GUID", "")[:32], title=obj.findtext("title"),
+                                      geom=_geometry_or_reason(obj), rec={})
     return list(table.values())
 
 
@@ -555,6 +633,10 @@ def read_caifz_roi_runs(path: str | os.PathLike, records: list[dict], entry: dic
     """
     nx, ny, nz = entry["geom"]["n"]
     own = sorted(k for slot, k in entry["rec"] if slot == "(self)")
+    if not own and entry.get("older") and not any(entry["obj"].find(n) is not None for n in ("RecordOffset", "RecordOffsetLL")):
+        # An older container writes nothing for an empty region (the state before its first edit, for example). No data can be
+        # overlooked by this: record_slots_by_offset has made sure that every record of the file has its owner.
+        return np.zeros(0, np.int64), np.zeros(0, np.int64)
     if own != ([0] if entry["obj"].find("RecordOffsetLL") is None else [0, 1]):
         raise ValueError(f"ROI {entry['title']!r} has {len(own)} record(s) of its own: layout unknown")
     parts = []
@@ -678,39 +760,49 @@ def read_caifz_multiroi_runs(path: str | os.PathLike, records: list[dict],
 def read_caifz_label_names(path: str | os.PathLike, records: list[dict], entry: dict) -> dict[int, str]:
     """Class names of a CxvLabeledMultiROI: {label number: name}.
 
-    Read from the scalar slot "ScalarValues_2": one Zstandard frame per label, each
-    <u64 LE label number><UTF-16 BIG-endian text, NUL terminated>.
+    Read from the scalar slot "ScalarValues_2" of InternalScalars: one Zstandard frame per label, each
+    <u64 LE label number><UTF-16 BIG-endian text, NUL terminated>. In the older containers these entries follow one another
+    (an ORSZ file has the number and the text in two frames). Dragonfly 2021 wrote "InternalScalarValues_2": the texts alone,
+    from label 0 on, "" for a label without a name.
     ASSUMED (not named in the XML): slot 2 is the name slot. Evidence: it is the only
     string-typed slot (type code 9 in DataTypesScalarValues) and its content equals the class
     list stored by the Segmentation Wizard. Returns {} if the slot is absent.
     Raises ValueError when a frame decodes to another length than declared, is shorter than its
     8-byte label number, or repeats a label number (a later name would silently replace an earlier one).
     """
-    import zstandard
-
-    key = ("ScalarValues_2", 0)
-    if key not in entry["rec"]:
+    key = next((k for k in (("ScalarValues_2", 0), ("InternalScalarValues_2", 0)) if k in entry["rec"]), None)
+    if key is None:
         return {}
     rec = records[entry["rec"][key]]
     names: dict[int, str] = {}
-    dctx = zstandard.ZstdDecompressor()
-    with open(path, "rb") as fh:
-        for first_seg, stop_seg, content in rec["frames"]:
-            parts = []
-            for off, n in rec["segs"][first_seg:stop_seg]:
-                fh.seek(off)
-                parts.append(fh.read(n))
-            data = dctx.decompress(b"".join(parts))
-            if len(data) != content:
-                raise ValueError(f"label-name frame decoded to {len(data)} bytes, declared {content}")
-            if len(data) < 8:
-                raise ValueError(f"label-name frame of {len(data)} bytes is shorter than its 8-byte label number")
-            number = int.from_bytes(data[:8], "little")
-            if number in names:
-                raise ValueError(f"label number {number} occurs twice in the label-name slot "
-                                 f"({names[number]!r} and {data[8:].decode('utf-16-be', 'replace').rstrip(chr(0))!r})")
-            names[number] = data[8:].decode("utf-16-be").rstrip("\x00")
+    if key[0] == "InternalScalarValues_2":
+        texts = read_caifz_record(path, rec).decode("utf-16-be").split("\x00")
+        size = int(entry["obj"].findtext("InternalScalarValues_2/size") or 0)
+        if texts.pop() or len(texts) != size:
+            raise ValueError(f"the slot with the names of the labels holds {len(texts)} texts, the XML says {size}")
+        return {number: text for number, text in enumerate(texts) if text}
+    for data in (_name_entries(read_caifz_record(path, rec)) if rec.get("older") else _frames(path, rec)):
+        if len(data) < 8:
+            raise ValueError(f"label-name frame of {len(data)} bytes is shorter than its 8-byte label number")
+        number = int.from_bytes(data[:8], "little")
+        if number in names:
+            raise ValueError(f"label number {number} occurs twice in the label-name slot "
+                             f"({names[number]!r} and {data[8:].decode('utf-16-be', 'replace').rstrip(chr(0))!r})")
+        names[number] = data[8:].decode("utf-16-be").rstrip("\x00")
     return names
+
+
+def _name_entries(data: bytes):
+    """The entries <u64 label number><UTF-16 text, NUL> that follow one another in the name record of an older container."""
+    at = 0
+    while at < len(data):
+        stop = at + 8
+        while data[stop:stop + 2] not in (b"\0\0", b""):
+            stop += 2
+        if stop >= len(data):
+            raise ValueError(f"the names of the labels end in the middle of an entry, at byte {at} of {len(data)}")
+        yield data[at:stop + 2]
+        at = stop + 2
 
 
 def runs_to_volume(begin: np.ndarray, end: np.ndarray, label, shape_zyx: tuple[int, int, int]) -> np.ndarray:

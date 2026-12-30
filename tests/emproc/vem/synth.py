@@ -145,6 +145,39 @@ class Node:
         return out + self.records
 
 
+def container_bytes(root: Node, container: str = "CAIFZ", version: str = "1619", seg_size: int = 4096) -> bytes:
+    """The whole file. container: CAIFZ (index first, records in segments, found by counting), ORSZ (index last, whole Zstandard
+    frames) or ORSD (index last, records not compressed); in the last two the index gives the first byte of each record."""
+    begin = '<?xml version="1.0" encoding="UTF-8"?>\n'
+    if container == "CAIFZ":
+        xml = (begin + root.to_xml()).encode("utf-8") + b"\0" * 64        # NUL-padded to the stored length
+        body = b"".join(encode_record(frames, seg_size) for frames in root.records_in_file_order())
+        return b"CAIFZ\0\0\0" + version.encode("ascii") + struct.pack("<Q", len(xml)) + xml + body
+    body, tree = b"", ("P", "L", "R", "N", "PR", "C", "FS")
+
+    def place(node: Node) -> Node:
+        nonlocal body
+        children = [place(c) for c in node.children if c.tag != "RecordOffset"]           # _common writes "not set"
+        attrib = dict(node.attrib)
+        for k, frames in enumerate(node.records):
+            name = "RecordOffset" + tree[k] if node.tag == "TreeData" else "RecordOffsetLL" if k else "DataOffset" \
+                if node.tag == "CxvChannel" else "RecordOffset"
+            if node.tag == "UserInfo":
+                attrib[name] = 12 + len(body)
+            else:
+                children.append(Node(name, text=str(12 + len(body))))
+            if container == "ORSD":
+                raw = b"".join(frames)
+                body += struct.pack("<Q", len(raw)) + raw
+            else:
+                if node.tag == "ScalarValues_2":                                          # number and text in two frames
+                    frames = [part for f in frames for part in (f[:8], f[8:])]
+                body += encode_record(frames, 2 ** 62)                                    # a segment is a whole frame
+        return Node(node.tag, attrib, node.text, children)
+    xml = (begin + place(root).to_xml()).encode("utf-8")
+    return container.encode("ascii") + struct.pack("<Q", 12 + len(body)) + body + xml
+
+
 def _u32(values) -> bytes:
     """Values as little-endian uint32 bytes."""
     return np.asarray(values, dtype="<u4").tobytes()
@@ -293,7 +326,8 @@ def encode_record(frames: list[bytes], seg_size: int) -> bytes:
     return out
 
 
-def write_session(path, corrupt: str | None = None, version: str = "1619", seg_size: int = 4096) -> dict:
+def write_session(path, corrupt: str | None = None, version: str = "1619", seg_size: int = 4096,
+                  container: str = "CAIFZ") -> dict:
     """Write the synthetic session container and return its known content.
 
     corrupt   None            a valid file
@@ -304,6 +338,7 @@ def write_session(path, corrupt: str | None = None, version: str = "1619", seg_s
               "total"         TotalLabelSize of the multi-ROI "labels 1" is one voxel too large
               "image_layout"  the image record holds the image with x and y swapped: every hard
                               check still passes, the layout controls must fail
+    container CAIFZ, or one of the older ones ORSZ and ORSD (container_bytes)
     Returned dict: the scene (synthetic_scene) plus `trees` (node pools per multi-ROI title),
     `n_records` and `path`.
     """
@@ -350,11 +385,8 @@ def write_session(path, corrupt: str | None = None, version: str = "1619", seg_s
             _roi("object 2", scene["object2"])]
     root = Node("XVision_Objects", {"Version": "synthetic", "SaveDate": "none"},
                 children=[channel, array_node] + rois + multi_nodes)
-    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n' + root.to_xml()).encode("utf-8")
-    xml += b"\x00" * 64                             # the index is NUL-padded to the stored length
     records = root.records_in_file_order()
-    body = b"".join(encode_record(frames, seg_size) for frames in records)
-    data = b"CAIFZ\x00\x00\x00" + version.encode("ascii") + struct.pack("<Q", len(xml)) + xml + body
+    data = container_bytes(root, container, version, seg_size)
     if corrupt == "truncate":
         data = data[:-37]
     Path(path).write_bytes(data)
@@ -493,9 +525,7 @@ def write_objects(path, channels=(), rois=(), multis=()) -> str:
 def write_nodes(path, kids) -> str:
     """A session file that holds these top-level nodes and their records."""
     root = Node("XVision_Objects", {"Version": "synthetic", "SaveDate": "none"}, children=kids)
-    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n' + root.to_xml()).encode() + b"\0" * 64
-    body = b"".join(encode_record(frames, 4096) for frames in root.records_in_file_order())
-    Path(path).write_bytes(b"CAIFZ\0\0\0" + b"1619" + struct.pack("<Q", len(xml)) + xml + body)
+    Path(path).write_bytes(container_bytes(root))
     return str(path)
 
 

@@ -125,9 +125,9 @@ runs above that limit. Versions up to 1.4.0 left it out, so voxel count, volume 
 too small; 1.4.1 reads both, and names the regions on such grids that have one record. A label image (multi-ROI) stores the
 runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own, which are read since 1.5.
 
-- **`session-index`**: reads only the XML index of a session: object classes, titles, grid size and spacing. Sessions in
-  the older `ORSZ` container (written by Dragonfly versions before the `CAIFZ` container) are not read: the step stops
-  with one line that names the format, and `versions` lists which saved sessions use which container.
+- **`session-index`**: reads only the XML index of a session: object classes, titles, grid size and spacing. The
+  older containers `ORSZ` and `ORSD` of Dragonfly 2021 and 2022 are read since 1.5, by all steps; `versions` lists which saved
+  sessions use which container.
   Titled objects without a usable voxel size or box are named in a `WARNING` and are not in the table. Since 1.4.1 the
   regions (`CxvVolume_ROI`) are in the class table, titles are written as Dragonfly shows them, and the column `objects`
   says how many objects have the same title and grid.
@@ -239,7 +239,7 @@ module (`emproc/vem/steps/<step>.py`).
 ## 5. Limits
 
 - The session reader handles image channels of 8 or 16 bits (unsigned) and of 32-bit floats, axis-aligned objects and single time points, in the
-  `CAIFZ` container only.
+  containers `CAIFZ`, `ORSZ` and `ORSD`.
 - Agreement with Dragonfly has been tested on real sessions with one Dragonfly version (2027.1.0.2243, see
   `HANDOVER.md`): every stored object of one session was voxel-identical to Dragonfly's own export, and the voxel
   counts of 57 of 57 labels and regions equalled the counts Dragonfly reports. Other versions are untested.
