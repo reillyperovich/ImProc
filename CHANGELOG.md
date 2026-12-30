@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 No image, pixel size, scale bar, measured value or file name differs from 1.4.1.
 
 ### Added
+- Zenodo DOI of version 1.4.1, [10.5281/zenodo.25694278](https://doi.org/10.5281/zenodo.25694278), listed under `identifiers` in
+  `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
 - `tools/compare_intensity_metrics.py`: compares the numbers of `lmproc.qc intensity-metrics` with those of an earlier version on random images.
 - LmProc: a `WARNING` in `run.log` for a source file that is there and cannot be read, for a conversion record or a run manifest that cannot be read, and for PNGs of an earlier run that cannot be read (known issues 260 and 262; UPGRADING, entry 161).
 - vEmProc `session-index`: a `WARNING` when the box of an object is no whole number of voxels (known issue 268; UPGRADING, entry 166).
@@ -18,6 +20,8 @@ No image, pixel size, scale bar, measured value or file name differs from 1.4.1.
   than 1 GB before it reads it.
 - LmProc: wrong or missing words in messages, and exit code 2 in place of a traceback for `crosscheck_lif` without Java (known issues 263 and 269; UPGRADING, entries 163 and 165).
 - The configuration template says that `deconvolved_suffixes` is required, and `[]` where there are none.
+- `publish.yml`: the job that builds and tests a release gets Bio-Formats and Java from `environment-lmproc.yml`, so that the tests that
+  need them run, and the same job runs in the pull request of a release, without an upload.
 
 ### Fixed
 - LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written (known issue 261; UPGRADING, entry 162).
