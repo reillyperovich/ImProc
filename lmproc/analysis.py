@@ -632,6 +632,16 @@ def analysis_dir(row: dict, acfg: dict) -> str:
     return os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "analysis")
 
 
+def former_folders(row: dict, acfg: dict, indexed: list) -> list:
+    """The folders, other than the present one, in which an analysis of this series lies: the one beside its OME-TIFF, which is the default,
+    and those of its rows in analysis_index.csv (`indexed`). After a change of analysis.output_root the figures there stay as they are, and
+    no later run looks at them (known issue 283)."""
+    now, beside = analysis_dir(row, acfg), analysis_dir(row, {})
+    others = dict.fromkeys([beside, *(os.path.dirname(x["file"]) for x in indexed if isinstance(x.get("file"), str) and x["file"])])
+    here = {os.path.normcase(os.path.realpath(now))}
+    return [d for d in others if d and os.path.normcase(os.path.realpath(d)) not in here and os.path.isfile(os.path.join(d, f"{row['out_base']}__analysis.json"))]
+
+
 def meta_dir_of(row: dict) -> str:
     return os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
 

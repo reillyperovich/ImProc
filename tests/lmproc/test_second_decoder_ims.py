@@ -1045,7 +1045,7 @@ class ConvertAnIms(unittest.TestCase):
     def test_without_h5py_a_warning_says_what_is_not_checked(self):
         """It goes by the records: what it says to do helps, and no part of it does not help without a word."""
         def warned(logs):
-            hits = [x for x in logs if x.startswith("WARNING convert: ")]
+            hits = [x for x in logs if x.startswith("WARNING convert: ") and "hold exactly the same pixels" not in x]       # both files hold one picture
             for x in hits:
                 self.assertIn("2 .ims file(s) are ok without the second decode or the check of the pixel size", x)
                 self.assertIn('--steps catalog,convert --match "[.]ims$" --force', x)

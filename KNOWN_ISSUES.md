@@ -918,6 +918,12 @@ given.
 - Corrected: a `WARNING` names these pictures, and the column `range_source` of `display_ranges.csv` says it.
 - With 1.4.1: compare the column `hi` of `display_ranges.csv` between images of one camera.
 
+#### 283. LmProc `analyse`: after a change of `analysis.output_root` the figures in the former folder stayed under good names, and nothing named them
+
+- No later run looks at the former folder, so its figures and tables can show an earlier state of an image that was converted or analysed again since.
+- Corrected: a `WARNING` names the former folders: the one beside the OME-TIFF as long as an analysis lies there, any other one in the first run after the change.
+- With 1.4.1: move the former folders away when you change `analysis.output_root`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

@@ -1366,11 +1366,14 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     otherwise = {}                                # series that keep figures made with other settings -> these settings
     drawn, bins = [], []                          # (name, why, why not again) of figures that stay although an.drawn_otherwise; names: an.bins_that_grow
     aside, there = {}, {}                         # folder -> what lies in its _superseded/, and in it itself, read once
+    former = {}                                   # folder in which an earlier analysis lies (an.former_folders) -> names of the series
     t0 = time.time()
     for r in todo.to_dict("records"):
         base = r["out_base"]
         key = (str(r["out_folder"]), str(base))
         n_rows = [len(t) for t in (idx, skipped, missing)]
+        for d in an.former_folders(r, acfg, indexed.get(key, [])):
+            former.setdefault(d, []).append(str(base))
         cst, conv = recorded_conversion(r)        # checked BEFORE the file test: a failed conversion is in tif/_failed/
         why = None
         if cst is None:
@@ -1521,6 +1524,11 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     if n_away:
         log(f"WARNING analyse: {n_away} series left out, because no converted image is where the catalogue says; figures that "
             "they have stay as they are (analysis_skipped.csv). If the archive was moved, run catalog first. Then run convert")
+    if former:
+        some = list(former)[:10]
+        log(f"WARNING analyse: figures and tables of {sum(map(len, former.values()))} series from an earlier run lie in {len(former)} other folder(s), because "
+            "analysis.output_root was another one then. They stay there, and no run looks at them any more, so they can show an earlier state of the "
+            "image. Move them away, or delete them: " + ", ".join(some) + (f", and {len(former) - 10} more" if len(former) > 10 else ""))
     if n_blind:
         log(f"analyse: {n_blind} OME-TIFF(s) could not be compared with what convert verified: their conversion record holds no "
             "SHA-256 (written by 1.2.0 or earlier). `improc verify` compares them with the run manifests")

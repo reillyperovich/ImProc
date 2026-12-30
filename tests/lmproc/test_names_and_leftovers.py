@@ -491,6 +491,20 @@ class TestEarlierFigures(unittest.TestCase):
         self.assertNotIn("x__ch02_intensity.pdf", self.figures("analysis"))
         self.assertTrue([f for f in self.figures("analysis", "_superseded") if f.endswith("x__ch02_intensity.pdf")])
 
+    def test_figures_in_a_former_folder_are_named(self):
+        """Known issue 283: after a change of analysis.output_root the earlier figures stayed under good names, and nothing said so."""
+        row, words = self.image(2), "from an earlier run lie in 1 other folder(s)"
+        beside, away = os.path.join(self.tmp, FOLDER, "analysis"), os.path.join(self.tmp, "elsewhere")
+        _, logs, _ = self.step(row)
+        self.assertNotIn(words, " ".join(logs))
+        for root, former, times in ((away, beside, 2), (None, os.path.join(away, FOLDER, "analysis"), 1)):
+            self.cfg["analysis"] = dict(self.cfg.get("analysis") or {}, output_root=root)
+            for n in range(2):                                   # the folder beside the OME-TIFF is always looked at; another one is known from the table
+                failed, logs, _ = self.step(row)
+                said = [x for x in logs if words in x]
+                self.assertEqual((failed["analyse"], len(said)), (0, int(n < times)), logs)
+                self.assertTrue(all(x.startswith("WARNING analyse: figures and tables of 1 series") and x.endswith(": " + former) for x in said), said)
+
     def leftover(self, *names):
         """Figures that 1.3.1 left beside those of the last analysis: no <base>__analysis.json lists them."""
         for n in names:
