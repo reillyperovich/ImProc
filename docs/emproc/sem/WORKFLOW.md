@@ -351,7 +351,7 @@ requires the OME-TIFF format for files with and without MapAnnotation, data-bar 
 8 and 16 bit. Any independent Bio-Formats reader can be used instead: the acceptance criterion is
 reader = OMETiffReader and PhysicalSizeX/Y = the vendor pixel size in µm.
 
-The LmProc environment has the jar of Bio-Formats and no `showinf` launcher (up to 1.4.0 the conda package `bftools` had
+The LmProc environment has the jar of Bio-Formats and no `showinf` launcher (up to 1.4.2 the conda package `bftools` had
 one, for Linux and macOS only). Call the jar directly. On Windows, save this as `showinf.bat` anywhere and point
 `EMPROC_SEM_SHOWINF` at it (paths from your environment; `java.exe` is under `Library/lib/jvm/bin`, not `Library/bin`):
 

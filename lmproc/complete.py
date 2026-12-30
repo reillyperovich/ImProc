@@ -15,9 +15,11 @@ What is checked
                 some .lif files are filled with zeros up to a multiple of 4096;
          .lsm   the chain of image file directories, and the offset and length of every strip or tile; of a
                 compressed strip (LZW, Deflate) only that it begins inside the file and not with zeros: a file cut
-                inside its last compressed strip is NOT found;
+                inside its last compressed strip is NOT found; and, since 1.4.2, that a file whose pixels are not compressed did
+                not lose some of them: the 48 bytes with which ZEN ends many files begin where the pixels end;
          .czi   the positions of the subblock directory and of the metadata in the file header, the position of every
-                subblock in the directory, and the lengths of those that stand last in the file; since 1.4.1 also whether
+                subblock in the directory, and the lengths of those that stand last in the file; since 1.4.2 the positions of
+                its attachments, which stand behind the last pixels in most files and are moved when bytes are lost before them; since 1.4.1 also whether
                 the other files of a recording that was divided into several are there (lmproc/czi_names.py, missing_parts), and
                 the same check of each of them: Bio-Formats fills one image from all, so the worst result stands for each file;
          .nd2   the signature and the position of the chunk map (the index) in the last 40 bytes; without them, the
@@ -82,6 +84,7 @@ from .vsi_pixel_size import ANOTHER_COPY, stacks_fault
 
 ZERO_RUN = 4096                       # bytes: a run of zeros at the end of a file from which on it is reported
 ZERO_LIMIT = 64 * 2 ** 20             # bytes: the run is counted up to here
+LSM_END = 48, b"\x2c\0\0\0\xffRAW"  # .lsm: the length and the first bytes of what stands behind the pixels of many files (13 of 20 public ones)
 LAST_BLOCKS = 32                      # .czi: subblocks at the end of the file whose own header is read
 ZERO_START = 16                       # .lsm: a compressed strip that begins with this many zero bytes was not filled
 ZERO_START_IN = (5, 8, 32946)         # ... for these TIFF compressions (LZW, Deflate)
@@ -256,6 +259,10 @@ def _lsm_directories(f, size: int, large: bool, order: str) -> tuple:
         if size - p >= ZERO_START and not any(_read(f, p, ZERO_START, size, f"the pixel data of image {image}")):
             raise Incomplete(f"the compressed pixel data of image {image} at byte {p:,} begin with {ZERO_START} zero bytes: "
                              "this place of the file was not filled")
+    room, mark = LSM_END
+    if not packed and 0 <= size - end < room and _read(f, size - room, len(mark), size, "the end of the file") == mark:
+        raise Incomplete(f"the pixel data end at byte {end:,}, {size - end} bytes before the end of the file, and {room} bytes should follow them: {room - size + end} "
+                         "bytes of the file are missing, and every pixel behind the gap is moved", room - size + end)
     if packed:
         # where the last compressed strip ends is not known: up to the next thing that is known, or the end of the
         # file, so that zeros there are reported (check 2)
@@ -273,7 +280,7 @@ def check_czi(f, size: int) -> tuple:
     head = _read(f, 0, 32 + 80, size, "the file header")
     # major, minor, 2 reserved (int32), primary GUID, file GUID (16 bytes each), file part (int32), directory (int64),
     # metadata (int64), update pending (int32), attachment directory (int64)
-    part, directory, metadata = struct.unpack("<iqq", head[32 + 48:32 + 68])
+    part, directory, metadata, _, attached = struct.unpack("<iqqiq", head[32 + 48:32 + 80])
 
     def segment(pos, name, what):
         b = _read(f, pos, 32, size, what)
@@ -293,6 +300,14 @@ def check_czi(f, size: int) -> tuple:
         end = metadata + 32 + 256 + struct.unpack("<i", _read(f, metadata + 32, 4, size, "the metadata"))[0]
         if end > size:
             raise Incomplete(f"the metadata end at byte {end:,}, the file has {size:,} bytes", end - size)
+    if attached:                                       # they can be all that stands behind the last pixels (59 of 96 public files): bytes that are lost there move them
+        length = segment(attached, b"ZISRAWATTDIR", "the list of the attachments")
+        n = struct.unpack("<i", _read(f, attached + 32, 4, size, "the list of the attachments"))[0]
+        for i in range(n if 0 < n <= (length - 256) // 128 else 0):        # 128 bytes each: "A1", 10 bytes, position (int64), file part (int32) ...
+            entry = _read(f, attached + 32 + 256 + 128 * i, 24, size, "the list of the attachments")
+            place, file_part = struct.unpack("<qi", entry[12:])
+            if entry[:2] == b"A1" and file_part == part:
+                segment(place, b"ZISRAWATTACH", f"attachment {i + 1} of {n}")
     count = struct.unpack("<i", _read(f, directory + 32, 4, size, "the subblock directory"))[0]
     if count < 0 or used < 128:
         raise Unknown("a subblock directory that is not known")
