@@ -490,9 +490,10 @@ class Hist:
                 "median": float(np.percentile(a, 50, method="inverted_cdf")) if a.size else None,
                 "percentiles": pv}
 
-    def count_ge(self, thr) -> int:
+    def count_ge(self, thr):
+        """How many values are `thr` or more; None without `thr`: nothing was counted, which is not 0 (known issue 446)."""
         if thr is None:
-            return 0
+            return None
         if self.is_int:
             i = int(math.ceil(thr)) - self.offset
             return int(self.counts[max(i, 0):].sum()) if self.counts is not None and i < len(self.counts) else 0
@@ -1780,7 +1781,7 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                              population=pop, n_pixels=s_["n"], min=s_.get("min"), max=s_.get("max"),
                              mean=s_.get("mean"), median=s_.get("median"), sd=s_.get("sd"),
                              saturation_value=sat, saturation_rule=sat_rule,
-                             saturated_n=hh.count_ge(sat), saturated_fraction=(hh.count_ge(sat) / s_["n"]) if s_["n"] else None,
+                             saturated_n=hh.count_ge(sat), saturated_fraction=(hh.count_ge(sat) / s_["n"]) if s_["n"] and sat is not None else None,
                              background=bg, background_method=bg_txt, mip_p1=p1_mip,
                              otsu_threshold=thr, otsu_mask_n_pixels=nmask,
                              otsu_mask_fraction=nmask / mip.size,
@@ -2110,6 +2111,7 @@ def _intensity_figure(row, st, c, chans, d, P, pbin, psrc, mip, cfg, acfg, versi
                 projection_source=psrc, display=disp, saturation_value=sat, saturation_rule=sat_rule,
                 background=bg, background_method=bg_txt, otsu_threshold=thr, otsu_mask_n_pixels=nmask,
                 n_voxels=h.n, histogram_binning=w, percentile_method="inverted_cdf (exact)",
+                display_percentile_method="linear" if disp["percentiles"] else "",      # render.display_range: between two values
                 pixel_size_um={"x": st.px_x, "y": st.px_y, "z": st.px_z},
                 nonlinear_adjustment="none")
     write_json(side, stem + ".json")
@@ -2255,7 +2257,7 @@ def _rgb_figure(row, st, per_ch, out_dir, base, acfg, versions, common_side, sat
                 r = dict(series=base, channel=f"{c}:{nm_}", name=nm_, role="RGB", population="all_voxels",
                          n_pixels=s_["n"], min=s_["min"], max=s_["max"], mean=s_["mean"], median=s_["median"],
                          sd=s_["sd"], saturation_value=sat, saturation_rule=sat_rule, saturated_n=h.count_ge(sat),
-                         saturated_fraction=h.count_ge(sat) / s_["n"])
+                         saturated_fraction=None if sat is None else h.count_ge(sat) / s_["n"])
                 for p, v in s_["percentiles"].items():
                     r[f"p{p:g}"] = v
                 srows.append(r)

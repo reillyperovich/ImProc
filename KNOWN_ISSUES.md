@@ -1622,6 +1622,14 @@ Also in 1.4.0 and earlier. It concerns only configurations that set `flim.fit.fi
 
 Also in 1.4.0 and earlier. When a decay was fitted and every model was refused, `not_fitted_reason` in `reports/flim_fit_summary.csv` said that LAS X stored no decay histogram. The table gives the reason of the analysis now, as `fit_selection` in `<base>__flim_summary.json` does. No fitted number was wrong.
 
+#### 446. LmProc `analyse`: an image without a saturation value had 0 saturated voxels
+
+Also in 1.4.0 and earlier.
+
+- For an image of decimal numbers (`float32`, for example), `saturation_value` is empty in `<base>__intensity_stats.csv`, but `saturated_n` was 0 and `saturated_fraction` 0.0. Nothing had been counted. The two cells are empty now.
+- The side file of an intensity figure named the percentile method of the table (`percentile_method`) and not the other one of the grey range of the panel. It is in `display_percentile_method` now: `linear`, between two values.
+- No other number is concerned.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

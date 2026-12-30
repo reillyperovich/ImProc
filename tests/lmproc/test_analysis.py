@@ -172,6 +172,13 @@ class TestIntensity(unittest.TestCase):
         green = an.OKABE_ITO["green"]
         self.assertEqual(seen, [([(green, "-", green), (green, "--", "white")], False, False)])
 
+    def test_without_a_saturation_value_nothing_is_counted(self):
+        """Known issue 446: an image of decimal numbers had `saturated_n` 0, as if it had been examined."""
+        for dtype in (np.float32, np.uint16):
+            h = an.Hist(np.dtype(dtype))
+            h.add(np.arange(12, dtype=dtype).reshape(3, 4))
+            self.assertEqual((h.count_ge(None), h.count_ge(10)), (None, 2))
+
     def test_zstack(self):
         r, d = self._zstack()
         res = an.analyse_series(r, self.cfg, VERSIONS, self.acfg)
