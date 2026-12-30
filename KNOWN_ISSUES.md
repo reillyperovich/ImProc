@@ -856,6 +856,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **400.** vEmProc `inventory` and `versions`, in all earlier releases: one file was counted as several copies when the configured roots lie inside each other, or when a link leads to it. `copies` and `copies_outside_backup` could then say 3 for a session that exists once. Do not delete a copy because of these numbers alone (UPGRADING, entry 267).
 - **401.** SEmProc `catalog`, in all earlier releases: with sources that lie inside each other, a file was listed as a duplicate of itself, and a link to a file as its copy. The pictures were converted once and correctly (UPGRADING, entry 268).
 - **402.** vEmProc `versions`, in all earlier releases: two different session files with the same name and the same number of bytes were counted as two copies of one version (UPGRADING, entry 269).
+- **403.** SEmProc and vEmProc, in all earlier releases: two runs into one `work_dir` at the same time mixed their tables and pictures, and the second one could end with exit code 0. Do not start a second run before the first has ended (UPGRADING, entry 280).
 
 ## Fixed for the version after 1.4.2
 

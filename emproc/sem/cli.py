@@ -31,7 +31,8 @@ Exit code
     0  every requested step succeeded
     1  at least one item of a step failed, or the run manifest (improc_manifest.json) could not be
        written (since 1.2.0)
-    2  wrong command line or configuration (including a value of IMPROC_IDENTICAL_BYTES other than 0 or 1)
+    2  wrong command line or configuration (including a value of IMPROC_IDENTICAL_BYTES other than 0 or 1);
+       or another run is writing to the same work_dir (since 1.5)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -41,7 +42,7 @@ import sys
 import time
 import traceback
 
-from emproc.outputs import begin, finish
+from emproc.outputs import InUse, begin, finish, hold, release
 from emproc.sem import __version__
 from emproc.sem.config import ConfigError, load_config
 from emproc.sem.steps import STEP_ORDER, StepInputError, load_step
@@ -106,6 +107,19 @@ def main(argv: list[str] | None = None) -> int:
     except (ConfigError, ValueError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
+    try:                                           # a second run into the same work_dir mixed its files with this one (up to 1.4.2)
+        held = hold([(cfg.work_dir, "run")])
+    except InUse as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+    try:
+        return run_steps(args, cfg, steps, argv)
+    finally:
+        release(held)
+
+
+def run_steps(args, cfg, steps: list[str], argv) -> int:
+    """Run the steps of a checked configuration; returns the exit code."""
     cfg.requested_steps = steps
     cfg.argv = list(sys.argv if argv is None else argv)
     # Provenance: one run manifest per run (see docs/PROVENANCE.md). Records only what this run

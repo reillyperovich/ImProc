@@ -54,6 +54,7 @@ The numbers of the entries never change.
 | 267 | vEmProc `inventory`, `versions` | [One file is one copy, however many paths lead to it](#267-vemproc-inventory-and-versions-one-file-is-one-copy-however-many-paths-lead-to-it) | | | lower numbers of copies where roots lie inside each other, or links exist |
 | 268 | SEmProc `catalog` | [A file that two sources hold, or that a link leads to, is no duplicate](#268-semproc-catalog-a-file-that-two-sources-hold-or-that-a-link-leads-to-is-no-duplicate) | | | fewer rows and duplicates where sources lie inside each other, or links exist |
 | 269 | vEmProc `versions` | [Two versions with one name and one size have two rows](#269-vemproc-versions-two-versions-with-one-name-and-one-size-have-two-rows) | | | more rows in `session_history.csv` in this rare case, with a warning |
+| 280 | SEmProc and vEmProc, all steps | [A second run into the same work_dir is refused](#280-semproc-and-vemproc-a-second-run-into-the-same-work_dir-is-refused) | 0 or 1 → 2 for the second run | | none: the second run writes nothing |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -347,6 +348,15 @@ its full size with zeros at its end. The step compares the start, the object ind
 **What you see.** Nothing in most cases. Where such files differ, a row for each version and a WARNING. A file that cannot be read has a row of its own, too.
 
 **What to do.** The middle of the files is not read: compare a checksum of the whole files before you delete one.
+
+### 280. SEmProc and vEmProc: a second run into the same work_dir is refused
+**What changed.** Two runs into one `work_dir` at the same time mixed their tables and pictures, also when they had different sources, and the second one could end with exit code 0. The
+second run ends with exit code 2 now, before it writes anything. In vEmProc this holds for each step and tag: other steps, and sessions with other tags, still run side by side.
+
+**What you see.** "another run is writing to ... at this moment". While a run works there is a file `_unfinished/run.lock` (vEmProc: `<step>/_unfinished/<step>.lock`); it goes at the end. A
+run that was killed leaves the file but blocks nobody. A drive without locks gives a NOTE, and the run goes on without this protection.
+
+**What to do.** Wait until the first run has ended, or give each run a `work_dir` of its own. If two runs may have overlapped in the past, run once more.
 
 # From 1.4.2 to the version after it
 
