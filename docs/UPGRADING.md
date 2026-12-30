@@ -38,6 +38,7 @@ converted again.
 | 173 | LmProc `convert` | [A change of `convert.on_pixel_size_mismatch` reaches converted images](#173-a-change-of-converton_pixel_size_mismatch-reaches-converted-images) | unchanged |  | images whose size the setting decides are made again after a change to `ome` or `vendor` |
 | 174 | LmProc `convert`, `report` | [Planes that are copies of an earlier plane are named](#174-planes-that-are-copies-of-an-earlier-plane-are-named) | unchanged |  | text in the column `source_check_note` of `conversion_log.csv` |
 | 175 | LmProc `catalog` | [A `.vsi` whose pixel files may not be read is refused](#175-a-vsi-whose-pixel-files-may-not-be-read-is-refused) | 0 → 1 for a link to a folder that cannot be read |  | no image instead of the small preview picture |
+| 176 | LmProc `analyse` (FLIM) | [A lifetime at the end of its range is `poor`; no phasor without a pulse frequency](#176-a-lifetime-at-the-end-of-its-range-is-poor-no-phasor-without-a-pulse-frequency) | unchanged |  | `quality` in `<base>__flim_fits.csv` can change from `ok` to `poor` |
 
 ### 58. Python 3.12
 
@@ -269,6 +270,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** The folder in `access_denied.csv`, the file with the class `unreadable` in `catalog_files.csv`, a line `UNREADABLE ...` in `run.log`, and exit code 1.
 
 **What to do.** Give the user who runs ImProc the right to read the folder, and run `catalog` and `convert` again. For an image that an earlier version made of the preview picture, add `--force` and `--match`.
+
+### 176. A lifetime at the end of its range is `poor`; no phasor without a pulse frequency
+
+**What changed.** The quality flag has one more reason: `tau1_ns at the end of the allowed range`. The lifetimes themselves are the same. When the file gives a pulse frequency of 0 or none that is a number, no phasor is made; its row was filled with `inf` (known issue 276).
+
+**What you see.** `poor: ...` and `[POOR FIT]` in the title of the figure. For the phasor, a row in `analysis_skipped.csv` with the reason.
+
+**What to do.** Analyse FLIM images again (`--steps analyse --force`) when you use the column `quality` to choose fits. A range can be widened with `fit.tau_bounds_ns`.
 
 # From 1.4.0 to 1.4.1
 

@@ -1236,7 +1236,7 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
 
 def quality_flag(res, fc) -> str:
     """'ok' or 'poor: <reasons>' (photons < min_photons, chi2_red outside
-    chi2_red_range, not converged)."""
+    chi2_red_range, not converged, a lifetime at the end of the range in which it was looked for: the decay does not fix it then)."""
     why = []
     if res["n_photons"] < fc["min_photons"]:
         why.append(f"photons {res['n_photons']:.0f} < {fc['min_photons']}")
@@ -1245,6 +1245,9 @@ def quality_flag(res, fc) -> str:
         why.append(f"chi2_red {res['chi2_red']:.3g} outside [{lo}, {hi}]")
     if not res["converged"]:
         why.append("not converged")
+    ends = [x for x in str(res.get("at_bound") or "").split(";") if re.match(r"tau\d", x)]           # not the tail of the IRF, tauirf
+    if ends:                                     # known issue 276
+        why.append(f"{', '.join(ends)} at the end of the allowed range")
     return "ok" if not why else "poor: " + "; ".join(why)
 
 
@@ -2486,6 +2489,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                                   "notes": f"{chname}: {why_nofit}"})
             fitres = None
             if dec is not None:
+                if not dec["period_s"] and not freq_hz > 0:
+                    raise ValueError(f"the file states neither the period of the decay of {chname} nor a pulse frequency above 0")
                 per = dec["period_s"] or 1.0 / freq_hz
                 fitres = fit_all_models(dec["counts"], dec["t_center_s"], dec["step_s"], per, fc["fit"], lasx_irf=dec.get("lasx_irf"))
                 sel = fitres["fits"][fitres["selected"]] if fitres["selected"] is not None else min(fitres["fits"], key=lambda r: r["aic"])
@@ -2577,7 +2582,12 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 chinfo["satellite_hypothesis"] = sat_note
 
             # ---------------- C. phasor -----------------------------------
-            if fitres is not None:
+            if fitres is not None and not (np.isfinite(freq_hz) and freq_hz > 0):          # apparent lifetimes are the phase through the frequency: `inf`
+                why_no = f"the file gives the pulse frequency as {freq_hz:g} Hz, and a phasor needs it (LaserPulseFrequency)"
+                chinfo["phasor_skipped"] = why_no
+                skip_recs.append({"file": "", "kind": "flim_phasor", "channel": c + 1, "scale_bar_um": "", "n_photons": None, "skipped": why_no,
+                                  "notes": f"{chname}: {why_no}"})
+            elif fitres is not None:
                 irfp = irf_phasor(sel, freq_hz)
                 bg = sel.get("b_per_bin", 0.0) if fc["phasor"]["subtract_background_summed"] else 0.0
                 win = sel["_arrays"]["window"]

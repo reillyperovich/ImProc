@@ -91,6 +91,7 @@ to 64, and from 170.
 - **LmProc `catalog` refuses a `.vsi` or `.oif` whose folder of pixel files cannot be read** (known issue 252; UPGRADING, entry 175), also behind a link. Tests: `tests/lmproc/test_left_out.py`.
 - **LmProc `analyse`: the unit check of the amplitude maps of a FLIM z-stack** compares the range over all planes, not their sum (known issue 254), and FLIM images whose names differ in capitals only keep apart files. Tests: `tests/lmproc/test_published_promises.py`, `test_drawn_bars.py`.
 - **LmProc `convert` names images that hold exactly the same pixels** although their files are no copies of each other (known issue 275). Tests: `tests/lmproc/test_repeated_planes.py`.
+- **LmProc FLIM: a lifetime at the end of its allowed range is `poor`, and no phasor is made without a pulse frequency** (known issue 276; UPGRADING, entry 176). Tests: `tests/lmproc/test_flim.py`, `test_published_promises.py`.
 
 ## 1.4.1 - 2026-12-27
 

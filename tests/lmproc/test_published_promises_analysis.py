@@ -177,7 +177,7 @@ class TestQualityFlags(FolderCase):
 
     def test_every_own_fit_has_its_flag(self):
         """FLIM_METHODS.md: "Every own fit carries a **quality flag** (`quality` in `<base>__flim_fits.csv` and in the figure: `ok`, or
-        `poor` with the reasons: too few photons, χ²_red outside `fit.chi2_red_range`, not converged); poor fits are reported, not hidden".
+        `poor` with the reasons: too few photons, χ²_red outside `fit.chi2_red_range`, not converged, a lifetime at the end of its allowed range); poor fits are reported, not hidden".
         One lifetime is fitted to decays with one, with two, with few photons and without noise (χ²_red near 0). Section 3: a candidate
         with a τ, σ or τ_IRF within 1 % of a bound is not valid, `at bound: tauirf_ns`; here the exponential tail of a Gaussian pulse."""
         with Drawn() as drawn:

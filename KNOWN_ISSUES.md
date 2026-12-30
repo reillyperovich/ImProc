@@ -870,6 +870,13 @@ given.
 - Corrected: `convert` compares the SHA-256 values of the planes of all images of the run, and a `WARNING` at its end names those with exactly the same pixels. Both stay converted, because only a person can say which file is the recording. An image that is empty or has one row is left out.
 - With 1.4.1: equal lists `plane_sha256` in two `<name>.conversion.json` files show it.
 
+#### 276. LmProc `analyse`, FLIM: a lifetime at the end of its allowed range had the quality `ok`, and a phasor without a pulse frequency gave `inf`
+
+- When a fit ends with a lifetime at the lower or upper end of the range in which it is looked for, the decay does not fix this lifetime. The column `valid` was `False`, but `quality` could be `ok`, and the figure had no `[POOR FIT]`. This concerns fits of which no model was valid.
+- When the file gives a pulse frequency of 0, the two apparent lifetimes of the phasor were `inf` in `<base>__flim_phasor.csv`.
+- Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 176.
+- With 1.4.1: use a lifetime only when `valid` is `True` too.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0
