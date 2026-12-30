@@ -446,7 +446,7 @@ from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um, r
                      second_decoder_check,
                      values_not_compared_and_in_doubt, verify_with_bioformats, verify_with_tifffile)
 from .verify import (NO_UNIT, ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
-                     SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
+                     PIXEL_SIZE_POLICIES, SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
 from .second_decode import READERS  # noqa: E402
 
 
@@ -1480,6 +1480,7 @@ RESUME_NO_TIMES = ("version 1.4.0 or earlier gave its planes times (DeltaT) that
                    "(known issue 241)")
 RESUME_PIXEL_SIZE = "its pixel size is not the one that the file states"
 # reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
+RESUME_SETTING = "its pixel size was decided with another value of convert.on_pixel_size_mismatch"
 RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"
 
 
@@ -1528,6 +1529,20 @@ def pixel_size_wrong(row: dict, rec: dict | None = None) -> str:
         wrong += [f"{ax.upper()} {a['bioformats_um']:.6g} um, by the full image {a['expected_um']:.6g} um" for ax, a in check["axes"].items()
                   if a.get("expected_um") and relative_difference(a["bioformats_um"], a["expected_um"]) > 0.3]
     return f"{RESUME_PIXEL_SIZE}: {', '.join(wrong)}" + (f" ({check['vendor_source']})" if check["vendor_source"] else "") if wrong else told
+
+
+def size_setting_changed(rec: dict, now: str) -> str:
+    """How the pixel size of a converted image would be another one with the present convert.on_pixel_size_mismatch (`now`), or "". rec: its
+    conversion record. Only where Bio-Formats and the file disagree does the setting decide anything (known issue 274):
+    a difference   `ome` keeps the size of Bio-Formats, `vendor` writes the stated one, and `refuse` accepts neither;
+    no length      `ome` keeps the size of Bio-Formats; the other two write none."""
+    check = (rec.get("verification") or {}).get("pixel_size_check") or {}
+    then, planes = check.get("policy"), (rec.get("series_info") or {}).get("size_z") or 0
+    if then not in PIXEL_SIZE_POLICIES or then == now or rec.get("status") != "ok":
+        return ""
+    axes = [ax.upper() for ax, a in (check.get("axes") or {}).items()
+            if a.get("outcome") == "mismatch" or a.get("outcome") == "no_length" and "ome" in (then, now) and (ax != "z" or planes > 1)]
+    return f"{RESUME_SETTING}: {then} then, {now} now ({', '.join(axes)})" if axes else ""
 
 
 def record_wrong_pixel_size(row: dict, why: str) -> None:
@@ -1581,8 +1596,8 @@ def of_an_earlier_catalogue(row: dict) -> bool:
     return not (isinstance(v, str) and v.strip())
 
 
-def pixel_size_lines(rows: list) -> tuple:
-    """(lines, number of images with a wrong size): the lines of run.log on the pixel size of the converted series `rows`: how many were confirmed
+def pixel_size_lines(rows: list, setting: str | None = None) -> tuple:
+    """(lines, number of images with a wrong size; setting: convert.on_pixel_size_mismatch of this run): the lines of run.log on the pixel size of the converted series `rows`: how many were confirmed
     by a second reading of the file, and the names of those whose size is wrong, or rests on one reading alone. Nobody can see either in the
     picture."""
     found, wrong, own_line, unread = {}, [], set(), set()
@@ -1615,6 +1630,13 @@ def pixel_size_lines(rows: list) -> tuple:
     if SIZE_MISMATCH in found:
         lines.append(f"WARNING convert: {n[SIZE_MISMATCH]} image(s) keep the pixel size of Bio-Formats although the file states another one "
                      f"(convert.on_pixel_size_mismatch: ome): {names([x for x, _ in found[SIZE_MISMATCH]])}")
+    # `refuse` is the default, and an image can have been accepted with another setting for it alone (--match), so it stays; but it is said
+    other = [f"{r['out_folder']}/{r['out_base']} ({why.removeprefix(RESUME_SETTING + ': ')})" for r in rows if setting == "refuse"
+             for why in [size_setting_changed(recorded_conversion(r)[1], setting)] if why]
+    if other:
+        lines.append(f"WARNING convert: {len(other)} image(s) were accepted with another value of convert.on_pixel_size_mismatch, and the present one, refuse, "
+                     f"does not change them: {names(other)}. If they are to be refused, run convert "
+                     "with --force and --match for them")
     alone = [x for x in found.get(SIZE_NOT_COMPARED, []) + found.get(SIZE_CHECK_NOT_RECORDED, []) if x[0] not in own_line]
     if alone:
         lines.append(f"WARNING convert: the pixel size of {len(alone)} image(s) could not be confirmed by a second reading of the file with this version, "

@@ -457,6 +457,11 @@ def convert_jobs(a, cfg: dict) -> int:
     return int(n if n is not None else (cfg.get("convert") or {}).get("jobs", 1))
 
 
+def size_setting(cfg: dict) -> str:
+    """convert.on_pixel_size_mismatch of this run."""
+    return str((cfg.get("convert") or {}).get("on_pixel_size_mismatch", "refuse"))
+
+
 # A template placeholder is a value that BEGINS with '<name>' ('<data-root>', '<output-root>/_pipeline').
 # Regular-expression values of the template never begin with '<'.
 _PLACEHOLDER = re.compile(r"^<[^<>]+>")
@@ -839,7 +844,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 if {"render", "analyse", "analyze", "report"} & set(steps):
                     failed["wrong_pixel_size"] = len(wrong)
             if {"render", "analyse"} & set(steps):  # pictures and figures with a bar are made: say which size nothing confirmed
-                for line in pixel_size_lines([r for r in todo.to_dict("records") if recorded_conversion(r)[0] == "ok"])[0]:
+                for line in pixel_size_lines([r for r in todo.to_dict("records") if recorded_conversion(r)[0] == "ok"], size_setting(cfg))[0]:
                     log(line)
         rest = series[(series.action == "convert") & ~series.out_tif.isin(set(todo.out_tif))] if {"catalog", "convert"} & set(steps) and "out_tif" in series else []
         if len(rest):                             # --match, --match-base or --limit: the others are not converted again in this run
@@ -952,7 +957,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
             log(f"WARNING convert: {len(names)} image(s) were decoded by Bio-Formats alone, because the second decoder did not compare them "
                 f"({why}). Nothing shows that they are wrong, and nothing but Bio-Formats shows that they are right: " + ", ".join(names[:20])
                 + (f" and {len(names) - 20} more" if len(names) > 20 else ""))
-        lines, n_wrong_size = pixel_size_lines([r for _, records in files for r in records])
+        lines, n_wrong_size = pixel_size_lines([r for _, records in files for r in records], size_setting(cfg))
         for line in lines + black_plane_lines([r for _, records in files for r in records]):
             log(line)
         note_compared_sizes([r for p, r in compared.items() if p not in edited], versions["lmproc"])

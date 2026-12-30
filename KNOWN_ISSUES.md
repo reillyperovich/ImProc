@@ -855,6 +855,13 @@ given.
 - Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 172.
 - With 1.4.1: read all lines, and the key `source_second_decoder` of `<name>.verify.json`.
 
+#### 274. LmProc `convert`: a change of `convert.on_pixel_size_mismatch` did nothing for images that were converted before
+
+- An image of which Bio-Formats and the file state different pixel sizes was `already done` after the setting had been changed from `ome` to `vendor`, or from `vendor` to `ome`. It kept the size, and the scale bar, of the former setting, with exit code 0 and no line that said so.
+- After a change from `ome` or `vendor` back to `refuse` the accepted size stayed too. A `WARNING` named images kept with `ome`, but not that the setting is another one now.
+- Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 173.
+- With 1.4.1: after a change of this setting, run `convert` with `--force` and `--match` for the images that `conversion_log.csv` lists with `MISMATCH` or `replaced` in the column `pixel_size_x_check`, then `render` and `analyse`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

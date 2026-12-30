@@ -35,6 +35,7 @@ converted again.
 | 170 | LmProc `convert` | [A source file that changes while it is converted](#170-a-source-file-that-changes-while-it-is-converted) | 0 → 1 for such a file |  | such an image has no output, or keeps its earlier one |
 | 171 | LmProc `convert`, `render` | [No pictures beside a conversion that is not verified](#171-no-pictures-beside-a-conversion-that-is-not-verified) | 0 → 1 with `render` alone when an OME-TIFF is gone or has another size |  | such pictures are in `_superseded/` |
 | 172 | LmProc `verify` | [The first line says when Bio-Formats alone read the source](#172-the-first-line-says-when-bio-formats-alone-read-the-source) | unchanged |  | one more row in `<name>.verify.csv` for planes that the source does not hold |
+| 173 | LmProc `convert` | [A change of `convert.on_pixel_size_mismatch` reaches converted images](#173-a-change-of-converton_pixel_size_mismatch-reaches-converted-images) | unchanged |  | images whose size the setting decides are made again after a change to `ome` or `vendor` |
 
 ### 58. Python 3.12
 
@@ -242,6 +243,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** The same exit codes and the same words in the JSON record. Only the first line and the added rows differ.
 
 **What to do.** Nothing, unless a script of yours looks for `VERIFIED:` with the colon: use the exit code, and `source_second_decoder.passed` of the JSON record (`true`, or `null` when nothing was compared).
+
+### 173. A change of `convert.on_pixel_size_mismatch` reaches converted images
+
+**What changed.** The record of an image holds the setting with which it was made. When the present setting is `ome` or `vendor` and would give this image another pixel size, `convert` makes it again (known issue 274). An image of which both readers give the same size is left as it is. `refuse` is the default, and an image can have been accepted on purpose with another setting and `--match`. So a change back to `refuse` changes nothing, but a `WARNING` names these images in every run.
+
+**What you see.** `NOT ACCEPTED AS DONE ...: its pixel size was decided with another value of convert.on_pixel_size_mismatch: ome then, vendor now (X, Y)`. The earlier files and their pictures go to `_superseded/`. With `refuse`: `WARNING convert: N image(s) were accepted with another value of convert.on_pixel_size_mismatch`.
+
+**What to do.** Run `render` and `analyse` after `convert`. To refuse an image that was accepted before, set `refuse` and run `convert` with `--force` and `--match` for it.
 
 # From 1.4.0 to 1.4.1
 

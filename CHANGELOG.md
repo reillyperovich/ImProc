@@ -86,6 +86,7 @@ to 64, and from 170.
 - **LmProc: no pictures of an image that is not verified any more** (known issue 271; UPGRADING, entry 171): `render` refuses an image whose OME-TIFF is gone or has another size, and `convert` moves the pictures of an image whose new conversion failed. Tests: `tests/lmproc/test_pictures_of_failed_images.py`.
 - **LmProc `analyse` counts the grey values of large images in parts** (known issue 272; `count_values` in `lmproc/analysis.py`): the same numbers, without a copy of 8 bytes per value. Tests: `tests/lmproc/test_counts_in_parts.py`.
 - **LmProc `verify` says in its first line when no second reader compared the source** (known issue 273; UPGRADING, entry 172), and its table counts the planes that the source does not hold. Tests: `tests/lmproc/test_verify.py`.
+- **LmProc `convert`: a change of `convert.on_pixel_size_mismatch` reaches images that are converted already** (known issue 274; UPGRADING, entry 173): they are made again, or named when the setting is `refuse`. Tests: `tests/lmproc/test_confirmed_pixel_sizes.py`.
 
 ## 1.4.1 - 2026-12-27
 

@@ -183,8 +183,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     from . import convert as cv
     from .bf import Source
     from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_LATE_DATE, RESUME_NEW_PART, RESUME_NO_HASH,
-                          RESUME_NO_TIMES, RESUME_OTHER_NAMES, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE, RESUME_PROJECTION, RESUME_SOURCE_CHANGED,
-                          convert_series, file_sha256, pixel_size_wrong, recorded_output_sha256,
+                          RESUME_NO_TIMES, RESUME_OTHER_NAMES, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE, RESUME_PROJECTION, RESUME_SETTING, RESUME_SOURCE_CHANGED,
+                          convert_series, file_sha256, pixel_size_wrong, size_setting_changed, recorded_output_sha256,
                           recorded_second_decode, recorded_sources, resume_state,
                           second_decode_status, set_aside_pictures, source_state)
 
@@ -280,7 +280,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         except OSError as e:
             where = f"could not be moved to _superseded/ ({e!r})"[:300]
         log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; converted again, the present file {where}")
-        if why.startswith((RESUME_PIXEL_SIZE, RESUME_IN_DOUBT, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_OTHER_NAMES, RESUME_NEW_PART)):
+        if why.startswith((RESUME_PIXEL_SIZE, RESUME_IN_DOUBT, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_OTHER_NAMES, RESUME_NEW_PART, RESUME_SETTING)):
             move_pictures(r)                      # they show the fault; now, because the new conversion can fail or be stopped
 
     def cut_as_recorded(r, state, text):
@@ -337,6 +337,10 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             part = new_part(r) if done and path.lower().endswith(".czi") else ""
             if part:
                 done, why = False, f"{RESUME_NEW_PART}: {part}"
+            setting = str((cfg.get("convert") or {}).get("on_pixel_size_mismatch", "refuse"))
+            other = size_setting_changed(cv.recorded_conversion(r)[1], setting) if done and setting != "refuse" else ""
+            if other:                             # `refuse` is the default: cli.py names the images that were accepted with another setting
+                done, why = False, other
         if done and force and not refuse_suspect:
             rows.append(r)
             continue
@@ -353,7 +357,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             if why.startswith((RESUME_CHANGED, RESUME_SOURCE_CHANGED, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE)):
                 not_accepted(r, why)
             elif why.startswith((RESUME_NO_HASH, RESUME_PROJECTION, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_OTHER_NAMES,
-                                  RESUME_LATE_DATE, RESUME_NEW_PART, RESUME_NO_TIMES)):
+                                  RESUME_LATE_DATE, RESUME_NEW_PART, RESUME_NO_TIMES, RESUME_SETTING)):
                 unproven.append((r, why))
                 if not why.startswith(RESUME_NO_HASH):        # its pictures show another projection, whatever the OME-TIFF is
                     before[id(r)] = ""
