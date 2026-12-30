@@ -381,7 +381,7 @@ class TestAveragedDocuments(unittest.TestCase):
 
     def lifetimes(self, qc):
         """Lifetime tables: E1 without a recorded laser line, M1 and M2 with 5 % and 8 % of the laser, a baseline at 5 %."""
-        row = dict(flim_channel=1, acq_date="2000-01-01", band="500-550", chi2_red=1.0, minor_pulse=False, tau_int_ns=2.0, g=0.5, s=0.4, is_expected_channel=True)
+        row = dict(flim_channel=1, detector="HyD NDD 1", acq_date="2000-01-01", band="500-550", chi2_red=1.0, minor_pulse=False, tau_int_ns=2.0, g=0.5, s=0.4, is_expected_channel=True)
         rows = [dict(row, item_id=i, line_nm=nm, excitation_config=c, usable=nm is not None, is_baseline_reference=i in PLANES)
                 for i, nm, c in (("E1", None, "unknown"), ("M1", 920, "920@5%"), ("M2", 920, "920@8%"), ("R1", 920, "920@5%"), ("R2", None, "unknown"))]
         for name in ("flim_pulse_resolved_per_line.csv", "flim_evidence_per_channel.csv"):

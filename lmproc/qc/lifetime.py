@@ -452,6 +452,9 @@ def parse_excitation(js):
         tun = [r for r in recs if abs(float(r["nm"]) - 1045.0) >= 0.5]
         if not (fixed or tun):
             raise ValueError("no excitation line in the record")
+        if len({round(float(r["nm"]), 1) for r in tun}) > 1:       # up to 1.4.2 only the first was kept (known issue 578)
+            return dict(fixed_nm=None, fixed_pct=np.nan, tunable_nm=None, tunable_pct=np.nan, lines="unknown", config="unknown",
+                        several=" and ".join(f"{float(r['nm']):g} nm" for r in tun))
         pct = lambda r: float(r["pct"]) if r.get("pct") is not None else np.nan     # power not recorded: NaN
         d = dict(fixed_nm=1045 if fixed else None, fixed_pct=pct(fixed[0]) if fixed else np.nan,
                  tunable_nm=int(round(float(tun[0]["nm"]))) if tun else None,
@@ -667,6 +670,39 @@ def several_flim_images(folder, name, names) -> list:
     return [x for x in stems if not any(x == n or x.startswith(n + "__") for n in names if n.startswith(name + "__"))]
 
 
+def channel_of_detectors(summary, *tables) -> dict:
+    """{detector: FLIM channel} for HyD NDD 1 to 3. The number of a FLIM channel counts the detectors that were in use: with NDD 1 switched off,
+    channel 1 is NDD 2. `analyse` writes the name of the detector beside each channel (__flim_summary.json, __flim_fits.csv, __flim_phasor.csv).
+    Up to 1.4.2 channel k was taken for NDD k (known issue 574); so it is where no name is recorded. A detector that the file does not have
+    gets a number that no channel has."""
+    dets, named = [f"HyD NDD {k}" for k in (1, 2, 3)], {}
+    for c, d in ((summary or {}).get("channels") or {}).items():
+        if isinstance(d, dict) and d.get("detector") in dets:
+            named[int(c) + 1] = d["detector"]
+    for t in tables:
+        if t is not None and {"channel", "detector"} <= set(t.columns):
+            named.update({int(c): d for c, d in zip(t["channel"], t["detector"]) if d in dets})
+    if not named:
+        return {d: k for k, d in enumerate(dets, 1)}
+    of = {d: c for c, d in sorted(named.items(), reverse=True)}
+    free = iter(k for k in range(1, 10) if k not in named)
+    return {d: of[d] if d in of else next(free) for d in dets}
+
+
+def other_time_axis(summary) -> str:
+    """What the FLIM data of an image say against the pulse rate and the bin width of the configuration ("" when nothing). The photons of a
+    pulse are computed with the bin width: with bins of twice the width they are twice too many (known issue 575)."""
+    out = []
+    for key, unit, factor, now, name in (("frequency_hz", "MHz", 1e-6, REP_RATE_MHZ, "flim.rep_rate_mhz"), ("tcspc_resolution_s", "ns", 1e9, BIN_NS, "flim.tcspc_bin_ns")):
+        try:
+            of_file = float((summary or {}).get(key)) * factor
+        except (TypeError, ValueError):
+            continue
+        if np.isfinite(of_file) and of_file > 0 and abs(of_file / now - 1) > 0.01:
+            out.append(f"{of_file:.5g} {unit} in the file, {name} is {now:.5g}")
+    return "; ".join(out)
+
+
 def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     ca, st, flim = load_phase1(qc_dir)
     log(f"[evidence] FLIM acquisitions in 04_control_assignment.csv: {len(flim)}")
@@ -679,7 +715,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     px_cache = read_cache(cache_px) if (os.path.exists(cache_px) and not recompute_px and cache_px not in changed) else None
 
     copies = copied_references(ca, flim)
-    rows, decays, px_jobs, sources, analysed_again, phasors = [], {}, [], {}, set(), set()
+    rows, decays, px_jobs, sources, analysed_again, phasors, other_axis, many_lines = [], {}, [], {}, set(), set(), [], []
     for _, it in flim.iterrows():
         base = os.path.join(it["analysis_dir"], it["image_name"])
         several = several_flim_images(it["analysis_dir"], it["image_name"], set(flim["image_name"]))
@@ -698,8 +734,10 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
         if summ is not None and phas is not None:
             sources[it["item_id"]] = base + "__analysis.json"
             px_jobs.append((it["item_id"], summ, phas[phas["what"].str.startswith("summed")]))
-        for k in (1, 2, 3):
-            det = f"HyD NDD {k}"
+        if why := other_time_axis(summ):
+            other_axis.append(f"{it['item_id']} ({why})")
+        of_detector = channel_of_detectors(summ, fits, phas)
+        for det, k in of_detector.items():
             r = dict(item_id=it["item_id"], session_folder=it["session_folder"], image_name=it["image_name"],
                      treatment=it["treatment"], reference_class=it["reference_class"], unit_role=it["unit_role"],
                      assessability=it["assessability"], control_tier=it["control_tier"],
@@ -712,6 +750,8 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
             if len(srow) == 1:
                 srow = srow.iloc[0]
                 ex = parse_excitation(srow["excitation"])
+                if ex.get("several"):
+                    many_lines.append(f"{it['item_id']} {det} ({ex['several']})")
                 r.update(acq_date=srow["acq_date"], intensity_channel_index=int(srow["channel"]),
                          intensity_channel_name=srow["name"], em_class=srow["em_class"],
                          band_begin_nm=srow["band_begin_nm"], band_end_nm=srow["band_end_nm"],
@@ -724,8 +764,8 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
             else:
                 ex = dict(fixed_nm=None, tunable_nm=None, lines="unknown", config="unknown")
                 r.update(intensity_channel_index=np.nan, band="unknown", excitation_lines="unknown", excitation_config="unknown")
-            r["channel_mapping_method"] = ("detector name: lmproc FLIM channel k and LAS X fit channel k-1 both carry "
-                                           f"detector '{det}'; intensity channel = the row of 03_acquisition_settings "
+            r["channel_mapping_method"] = (f"detector name: lmproc FLIM channel {k} and LAS X fit channel {k - 1} "
+                                           f"are those of detector '{det}'; intensity channel = the row of 03_acquisition_settings "
                                            f"with detector '{det}' (name '<detector> Intensity')")
             r["is_expected_channel"] = bool(r.get("intensity_channel_index") in expected)
             # cross-check band and excitation against __spectral_windows.csv
@@ -821,6 +861,13 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
                 decays[(it["item_id"], k)] = (dd["t_ns"].to_numpy(float), dd["counts"].to_numpy(float), fit_lines(ex))
                 r["decay_file"] = os.path.basename(dpath)
             rows.append(r)
+    if other_axis:
+        raise SystemExit(f"flim-flags: refused: {len(other_axis)} FLIM image(s) have another pulse rate or bin width than the configuration, so their photon numbers "
+                         f"and fits would be wrong: {'; '.join(other_axis[:6])}{'; ...' if len(other_axis) > 6 else ''}. Set these two values in the section flim of "
+                         "the configuration (--config). Images with different values need a QC folder each")
+    if many_lines:
+        log(f"[evidence] WARNING: {len(many_lines)} channel(s) have more than one laser line beside 1045 nm in table 03: {'; '.join(many_lines[:6])}"
+            f"{'; ...' if len(many_lines) > 6 else ''}. This step can tell a pulse of 1045 nm and one other apart, no more: the line is treated as not recorded")
     ev = pd.DataFrame(rows)
     # A value that no row holds (no __flim_fits.csv, no LAS X map statistics or no phasor table anywhere in the run)
     # is a column of NA, never an absent column: baseline, shift and reference read these columns by name, and in

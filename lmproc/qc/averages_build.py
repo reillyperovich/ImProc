@@ -713,14 +713,15 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
             axd = fig.add_axes([0.58, 0.20, 0.36, 0.32]); note = ""
             fe = D.fe[D.fe.item_id.isin(items)]; exp_fe = fe[fe.is_expected_channel.map(b)] if not is_ref and fe.is_expected_channel.map(b).any() else fe
             if len(exp_fe):
-                cfg = exp_fe.excitation_config.value_counts().index[0]; chn = int(exp_fe.flim_channel.value_counts().index[0]); band = exp_fe[exp_fe.flim_channel == chn].band.iloc[0]
+                cfg = exp_fe.excitation_config.value_counts().index[0]; det_ = exp_fe.detector.value_counts().index[0]; band = exp_fe[exp_fe.detector == det_].band.iloc[0]
                 def pooled(ids_, cfg_):
                     """Sum of the stored decay histograms over acquisitions, on the time bins common to all of them
                     (stored histograms differ by one trimmed bin between files, so bins are matched by time, not by row)."""
                     ser = []
                     for i in ids_:
-                        if not ((D.fe.item_id == i) & (D.fe.excitation_config == cfg_) & (D.fe.flim_channel == chn)).any(): continue
-                        p = analysis_file(i, f"__flim_fit_ch{chn}.csv")
+                        chn = D.fe.flim_channel[(D.fe.item_id == i) & (D.fe.excitation_config == cfg_) & (D.fe.detector == det_)]      # its number can differ between images (known issue 574)
+                        if not len(chn): continue
+                        p = analysis_file(i, f"__flim_fit_ch{int(chn.iloc[0])}.csv")
                         if p:
                             d = rd(p); ser.append(pd.Series(d.counts.values.astype(float), index=np.round(d.t_ns.values.astype(float), 3)))
                     if not ser: return None, None, 0

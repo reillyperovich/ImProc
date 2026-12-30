@@ -435,6 +435,39 @@ class TestTextsOfTheLifetimeTables(unittest.TestCase):
         n = flim_counts(pd.Series([lifetime.FLAG_REFERENCE] * 3), c, pd.Series([False, True, True]))
         self.assertEqual((n["Untreated baselines"], n["references in no baseline"]), (1, 2))
 
+    def test_the_channel_of_a_detector_is_read_from_its_name(self):
+        """KNOWN_ISSUES 574: with NDD 1 switched off, FLIM channel 1 is that of NDD 2."""
+        of = lifetime.channel_of_detectors
+        ndd = [f"HyD NDD {k}" for k in (1, 2, 3)]
+        usual = dict(zip(ndd, (1, 2, 3)))
+        self.assertEqual(of(None), usual)                                                       # nothing says which one it is
+        self.assertEqual(of({"channels": {"0": {"detector": "HyD S 1"}}}, None), usual)         # a detector that this step does not read
+        self.assertEqual(of({"channels": {str(k): {"detector": d} for k, d in enumerate(ndd)}}), usual)
+        off = {ndd[0]: 3, ndd[1]: 1, ndd[2]: 2}
+        self.assertEqual(of({"channels": {"0": {"detector": ndd[1]}, "1": {"detector": ndd[2]}}}), off)
+        self.assertEqual(of({}, pd.DataFrame({"channel": [1, 1, 2], "detector": [ndd[1], ndd[1], ndd[2]]}), None), off)
+
+    def test_another_pulse_rate_or_bin_width_is_refused(self):
+        """KNOWN_ISSUES 575: the photons of a pulse are computed with the bin width of the configuration."""
+        out = self.archive()
+        d = os.path.dirname(out)
+        for item in ("R-0", "F-01"):
+            with open(os.path.join(d, "analysis", f"img_{item}__flim_summary.json"), "w", encoding="utf-8") as fh:
+                json.dump({"frequency_hz": 80.0e6, "tcspc_resolution_s": 9.697e-11 if item == "R-0" else 1.9394e-10, "channels": {}}, fh)
+        before = Path(out, "flim_evidence_per_channel.csv").read_bytes()
+        rc, txt = run("flim-flags", "evidence", "--qc", os.path.join(d, "qc"), "--out-dir", out, "--config", os.path.join(d, "qc_test.yaml"))
+        self.assertEqual(rc, 1, txt)
+        self.assertIn("1 FLIM image(s) have another pulse rate or bin width than the configuration", txt)
+        self.assertIn("F-01 (0.19394 ns in the file, flim.tcspc_bin_ns is 0.09697)", txt)
+        self.assertEqual(Path(out, "flim_evidence_per_channel.csv").read_bytes(), before)
+        self.assertEqual(lifetime.other_time_axis({"frequency_hz": 19.505e6, "tcspc_resolution_s": None}), "19.505 MHz in the file, flim.rep_rate_mhz is 80")
+
+    def test_two_lines_beside_1045_nm_are_not_one(self):
+        """KNOWN_ISSUES 578: 488 and 561 nm were reported as a single line of 488 nm."""
+        read = lambda *nm: lifetime.parse_excitation(json.dumps([dict(nm=x, pct=5.0) for x in nm]))
+        self.assertEqual([read(*x)["lines"] for x in ((1045, 920), (488,), (488, 561), (1045, 488, 561))], ["1045+920", "488", "unknown", "unknown"])
+        self.assertEqual(read(488, 561)["several"], "488 nm and 561 nm")
+
     def test_a_reference_without_a_date_and_one_that_is_excluded_are_in_no_baseline(self):
         """KNOWN_ISSUES 483: they were called members, one missing date ended in a TypeError, and four references without a date were 'n < 3'."""
         out = self.archive()
