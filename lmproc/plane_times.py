@@ -46,8 +46,8 @@ The time between two time points (TimeIncrement) comes from another place in the
 Exposure times of an .nd2: Bio-Formats (8.0.0 and 9.0.0) collects the numbers that it finds in the settings and gives them to the channels in turn. When a laser
 scanner recorded several channels in one scan, the first channel gets the time that was set, the second one the time that the scan took, and the others get
 that, too, or none (6 s, 5.8 s, none for three channels of one scan of 5.8 s). The file records the setting of each channel (PicturePlanes, SampleIndex): the exposure in the text of this setting when
-a camera wrote one, else its ExposureTime. That is taken here. The text can be rounded (24 ms for 24.3 ms): when ExposureTime agrees with it within one step
-of its last digit, ExposureTime is taken, and a value of Bio-Formats that is either of the two stays. When the setting states neither, the value of Bio-Formats stays, but not when it differs between channels of
+a camera wrote one, else its ExposureTime. That is taken here. The text can be rounded (24 ms for 24.3 ms): when ExposureTime rounds to it and is
+not nearer to the text of another setting, ExposureTime is taken, and a value of Bio-Formats that is either of the two stays. When the setting states neither, the value of Bio-Formats stays, but not when it differs between channels of
 one setting.
 
 Usage:   changes = correct_times(src)        src: lmproc.bf.Source; corrects src.meta. {series: {OME field: what was changed}}
@@ -408,9 +408,15 @@ def correct_czi(src) -> dict:
 
 
 def rounded(m) -> float:
-    """How far a time in seconds can be from the text that shows it, whether the text was rounded or cut off: one step of its last digit. m: the match of
-    a number and its unit."""
-    return 10.0 ** -len(m[1].partition(".")[2]) * {"s": 1.0, "ms": 1e-3}.get(m[2], 1e-6) * (1 + 1e-9)
+    """How far a time in seconds can be from the text that shows it rounded: half a step of its last digit. m: the match of a number and its unit."""
+    return 0.5 * 10.0 ** -len(m[1].partition(".")[2]) * {"s": 1.0, "ms": 1e-3}.get(m[2], 1e-6) * (1 + 1e-9)
+
+
+def _time_in_the_text(setting: dict) -> tuple:
+    """(whether a camera wrote an exposure into the text of this setting, the time in seconds or None, how far the exact time can be from it)."""
+    text = re.findall(r"^\s*Exposure:\s*(.*?)\s*$", str(setting.get("SpecSettings") or ""), re.M)
+    m = re.fullmatch(r"([\d.]+)\s*(s|ms|[\u00b5\u03bcu]s)", text[0]) if len(set(text)) == 1 else None
+    return (True, round(float(m[1]) * {"s": 1.0, "ms": 1e-3}.get(m[2], 1e-6), 12), rounded(m)) if m else (bool(text), None, 0.0)
 
 
 def nd2_exposures(path: str) -> list:
@@ -424,18 +430,15 @@ def nd2_exposures(path: str) -> list:
             facts = f.unstructured_metadata()
         planes = next(facts[k] for k in facts if k.startswith("ImageMetadataSeq"))["SLxPictureMetadata"]["PicturePlanes"]
         settings, out = rows(planes.get("SampleSetting")), []
+        shown_times = [_time_in_the_text(v) for v in settings]
         for plane in rows(planes.get("PlaneNew") or planes.get("Plane")):
             k = int(plane.get("SampleIndex") or 0)
-            shows = None
-            text = re.findall(r"^\s*Exposure:\s*(.*?)\s*$", str(settings[k].get("SpecSettings") or ""), re.M)
-            if text:                                                    # a camera: the time that was set; ExposureTime can be that of another channel
-                m = re.fullmatch(r"([\d.]+)\s*(s|ms|[\u00b5\u03bcu]s)", text[0]) if len(set(text)) == 1 else None
-                shows = time = round(float(m[1]) * {"s": 1.0, "ms": 1e-3}.get(m[2], 1e-6), 12) if m else None
-                exact = float(settings[k].get("ExposureTime") or 0) / 1e3
-                if m and abs(exact - time) <= rounded(m):                # the text shows a rounded number: 24 ms for 24.3 ms
-                    time = exact
-            else:
-                time = float(settings[k].get("ExposureTime") or 0) / 1e3
+            camera, shows, half = shown_times[k]
+            time = float(settings[k].get("ExposureTime") or 0) / 1e3
+            # a camera: the time that was set. The text shows it rounded, 24 ms for 24.3 ms; ExposureTime is the exact one, or that of another channel
+            if camera and (shows is None or abs(time - shows) > half or any(
+                    other is not None and abs(time - other) <= abs(time - shows) for i, (_, other, _) in enumerate(shown_times) if i != k and other != shows)):
+                time = shows
             out.append((k, time if time and 0 < time < float("inf") else None, shows if time else None))
         return out
     except Exception as e:                                              # an old .nd2, a TIFF file with this name, a damaged one

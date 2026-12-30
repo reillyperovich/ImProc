@@ -596,6 +596,10 @@ class Nd2(unittest.TestCase):
         rounded = self.recorded([0, 1, 2], (self.CAMERA.format("24 ms"), 24.3), (self.CAMERA.format("2.1 ms"), 2.09619), (self.CAMERA.format("625 ms"), 625.451))
         self.assertEqual([k for k, *_ in rounded], [0, 1, 2])
         np.testing.assert_allclose([v for _, *v in rounded], [(0.0243, 0.024), (0.00209619, 0.0021), (0.625451, 0.625)], rtol=1e-12)
+        # ... but not when it can be the time of another channel
+        for a, b, times in (("1 s", "2 s", (2000.0, 2000.0)), ("24 ms", "25 ms", (25.0, 25.0)), ("1 s", "1.4 s", (1400.0, 1400.0))):
+            got = self.recorded([0, 1], (self.CAMERA.format(a), times[0]), (self.CAMERA.format(b), times[1]))
+            self.assertEqual([v for _, v, _ in got], [shown for _, _, shown in got], (a, b))
         self.assertEqual(self.recorded([0], (self.CAMERA.format("Multi"), 40.0)), [(0, None, None)])
         with self.assertRaisesRegex(ValueError, "cannot be read"):
             self.recorded([1], (scan, 5.0))                             # a setting that is not there
