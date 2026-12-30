@@ -288,8 +288,8 @@ Each command exits with code 0. The version printed is `1.4.2`.
 The same checks, and more (every template found in the installed package and copied unchanged, an unfilled
 LmProc template refused for its placeholders, the analysis parameters read from the installed block, and the quick
 start `python -m improc quickstart` for every arm the installation can run), are made by one script of the
-repository. Run it with the Python of the environment that holds the installation, from a
-folder outside any clone:
+repository. It is for a plain installation: after an editable one, which uses the files of the clone, it prints FAIL for
+them. Run it with the Python of the environment that holds the installation, from a folder outside any clone:
 
 ```bat
 python <clone>\tools\check_install.py --repo <clone>
@@ -352,7 +352,7 @@ Notes:
   `$ENV/bin/lmproc`, which starts it); `CONDA_PREFIX` is not searched. Setting it as above does no harm, and
   ImProc 1.2.0 and earlier also looked there.
 - Size memory from the data: a vEmProc `session-read` of a session with about 0.66 billion label voxels needed
-  about 14.3 GiB ([RUNNING.md](../RUNNING.md)). ImProc uses no GPU.
+  about 14.3 GiB up to 1.4.2, and less since 1.5 ([RUNNING.md](../RUNNING.md)). ImProc uses no GPU.
 - Python environments that keep pip packages outside `site-packages` (on a separate path added only to the
   interpreter that the tool itself starts) hide them from the subprocesses that some tests start with
   `PYTHONPATH` set to the repository root; build the environment with conda, mamba or micromamba as above.
