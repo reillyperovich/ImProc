@@ -31,6 +31,8 @@ Passes (lmproc.catalog.classify_files / build_catalog):
                  folder (FluoView per-plane .tif + .pty/.roi/.lut/.bmp)
         .lif  -> the .lif + '<stem>.lifext' when present (LAS X extension
                  file; config duplicates.lif_include_lifext, default true)
+        .oir  -> the .oir + the files <stem>_00001, _00002 ... in which a long
+                 recording goes on (since 1.4.2; lmproc/complete.py, oir_parts)
         other single-file formats -> the file itself
     content key = SHA-256 over the sorted list of (path relative to the
     container, size, SHA-256 of the file). Two containers are duplicates
@@ -147,6 +149,10 @@ def pixel_files(path: str, lif_include_lifext: bool = True) -> list:
         ext = os.path.splitext(path)[0] + ".lifext"
         if os.path.isfile(ext):
             out.append(ext)
+    elif low.endswith(".oir"):
+        from .complete import oir_parts
+        with contextlib.suppress(OSError):                 # no such folder: the .oir itself is missing, too
+            out += oir_parts(path)
     return out
 
 
@@ -307,8 +313,8 @@ def content_key(path: str, cache: HashCache, lif_include_lifext: bool = True) ->
     """SHA-256 over (relative name, size, sha256) of every pixel-bearing file.
     The container's own name is replaced by '<container>', the cellSens
     pixel folder _<stem>_ by '_<stem>_', the FluoView companion folder
-    '<name>.oif.files' by '<container>.files' and the LAS X '<stem>.lifext'
-    by '<container>ext', so a renamed copy with identical bytes is still
+    '<name>.oif.files' by '<container>.files', the LAS X '<stem>.lifext'
+    by '<container>ext' and '<stem>_00001' of a long .oir by '<container>_00001', so a renamed copy with identical bytes is still
     recognised as the same content."""
     base = os.path.dirname(path)
     name = os.path.basename(path)
@@ -324,6 +330,8 @@ def content_key(path: str, cache: HashCache, lif_include_lifext: bool = True) ->
             rel = "<container>.files/" + rel[len(name) + 7:]
         elif rel.lower() == (stem + ".lifext").lower():
             rel = "<container>ext"
+        elif name.lower().endswith(".oir"):                # one of its further files (pixel_files)
+            rel = "<container>" + rel[len(stem):]
         items.append(f"{rel.lower()}\t{os.path.getsize(f)}\t{cache.get(f)}")
     return hashlib.sha256("\n".join(sorted(items)).encode()).hexdigest()
 

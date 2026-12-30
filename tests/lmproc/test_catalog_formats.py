@@ -318,6 +318,23 @@ class TestDedupeE(unittest.TestCase):
         self.assertEqual(f.loc[p2, "canonical_copy"], p1)
         self.assertEqual(f.loc[p1, "duplicate_relation"], "")
 
+    def test_the_further_files_of_a_long_oir_are_a_part_of_its_content(self):
+        """KNOWN_ISSUES 265: up to 1.4.1 only the .oir itself was compared. A whole recording could be called the copy of one that lacks a further file."""
+        def recording(folder, name="long", parts=(b"P" * 30, b"Q" * 10)):
+            path = os.path.join(self.R1, folder, name + ".oir")
+            write(path, b"O" * 50)
+            for i, data in enumerate(parts, 1):
+                write(os.path.join(self.R1, folder, f"{name}_{i:05d}"), data)
+            return path
+        whole, renamed = recording("a"), recording("bb", "other_name")
+        cut = recording("c", parts=(b"P" * 30,))                              # its path is as short as that of `whole`
+        changed = recording("dd", parts=(b"P" * 30, b"R" * 10))                # as large as `whole`, one part differs
+        exchanged = recording("ee", parts=(b"Q" * 10, b"P" * 30))              # the same parts in another order
+        f = self.classify().set_index("path")
+        self.assertEqual([f.loc[p, "file_class"] for p in (whole, renamed, cut, changed, exchanged)], ["raw", "duplicate", "raw", "raw", "raw"])
+        self.assertEqual(f.loc[renamed, "canonical_copy"], whole)
+        self.assertEqual([int(f.loc[p, "payload_bytes"]) for p in (whole, cut)], [90, 80])
+
     def test_vsi_same_pixels_different_header(self):
         """cellSens re-saved .vsi: header bytes differ, .ets identical -> one copy."""
         s1 = os.path.join(self.R1, "labdata2", "dec_19_2028", "slide1")

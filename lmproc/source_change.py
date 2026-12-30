@@ -29,7 +29,9 @@ RUN_CATALOG = "Its names, channels and dates in the catalogue can be those of th
 
 def stamp(path: str) -> str:
     """"<bytes>@<time of change in ns>" of a source file; for a .vsi or .oif also "+<files>:<bytes>@<latest time>" of its folder of pixel
-    files. "" when it cannot be read."""
+    files, and for an .oir of the files in which it goes on (since 1.4.2; "+0:0@0" when there are none, so that a stamp of 1.4.1, which
+    did not look at them, can be told from it). "" when it cannot be read."""
+    from .complete import oir_parts
     def one(p):
         st = os.stat(p)
         return st.st_size, st.st_mtime_ns
@@ -38,8 +40,9 @@ def stamp(path: str) -> str:
         text, stem = f"{size}@{time}", os.path.splitext(path)[0]
         folder = {".vsi": os.path.join(os.path.dirname(path), f"_{os.path.basename(stem)}_"), ".oif": path + ".files"}.get(
             os.path.splitext(path)[1].lower(), "")
-        if folder and os.path.isdir(folder):
-            all_ = [one(os.path.join(d, f)) for d, _, names in os.walk(folder) for f in names]
+        further = path.lower().endswith(".oir")
+        if further or folder and os.path.isdir(folder):
+            all_ = [one(p) for p in oir_parts(path)] if further else [one(os.path.join(d, f)) for d, _, names in os.walk(folder) for f in names]
             text += f"+{len(all_)}:{sum(s for s, _ in all_)}@{max((t for _, t in all_), default=0)}"
         return text
     except OSError:
@@ -61,6 +64,8 @@ def changed_since_catalog(path: str, then) -> str:
         a, b = parts(then), parts(now)
     except ValueError:
         return ""
+    if path.lower().endswith(".oir") and len(a) == 1:      # a catalogue of 1.4.1: it says nothing of the further files
+        b = b[:1]
     if [x[:-1] for x in a] == [x[:-1] for x in b] and all(min(abs(abs(x[-1] - y[-1]) - h * 10 ** 9) for h in (0, 3600)) <= 2 * 10 ** 9
                                                          for x, y in zip(a, b)):
         return ""

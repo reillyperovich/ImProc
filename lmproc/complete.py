@@ -507,6 +507,16 @@ def pixel_files(path: str, not_listed: list) -> list:
     return sorted(found)
 
 
+def oir_parts(path: str) -> list:
+    """The files <name>_00001, <name>_00002 ... (without an extension) in which a long .oir goes on, sorted; [] for other
+    files."""
+    folder, name = os.path.split(os.path.splitext(os.path.abspath(path))[0])
+    if os.path.splitext(path)[1].lower() != ".oir":
+        return []
+    return sorted(os.path.join(folder, f) for f in os.listdir(folder)
+                  if f.startswith(name) and re.fullmatch(r"_[0-9]{5}", f[len(name):]))
+
+
 def stack_folders(path: str) -> list:
     """The folders of the image stacks of a .vsi: the folders `stack<number>` directly in _<name>_; [] for other files."""
     stem, ext = os.path.splitext(os.path.basename(path))
