@@ -104,6 +104,13 @@ to 64.
   longer has the upper limit of 1.4.0. The results are the same as with 0.7, which the environment file keeps.
 - **LmProc: Bio-Formats 8.1.0 to 9.0.0 returns zeros for an `.ims` image of more than one Z plane that is stored in blocks of
   one plane** (known issue 90). ImProc switches the cause off, a cache of its Imaris reader, before it reads a plane.
+- **LmProc `catalog`: a long Olympus `.oir` could be taken for the copy of an incomplete one.** Only the `.oir` itself was compared, not
+  the files in which the recording goes on (`<name>_00001`, ...). Of two recordings with the same first file, of which one lacked a further file or
+  had another one, a single one was converted. The further files now count as a part of the recording, as those of a `.vsi` or an
+  `.oif` do. One that is changed between `catalog` and `convert` is noticed, too.
+- LmProc `convert`: an image with planes whose data are damaged in the source file, as the second decoder of the format reads them, stays
+  converted, but is not counted as one that was only not compared. The record, `run.log` and the end of the run say which planes to look at:
+  Bio-Formats gives pixels for them without an error.
 
 ## 1.4.1 - 2026-12-27
 

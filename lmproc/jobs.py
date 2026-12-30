@@ -569,12 +569,27 @@ def not_decoded_twice(rows: list) -> dict:
             continue
         if "a picture of the label or an overview" in str(second.get("reason")):       # no recorded plane; `convert` says so in a `note:`
             continue
+        if second.get("planes_unreadable"):                                            # it says that something is wrong: damaged_planes
+            continue
         why = str(second.get("reason") or "") if second.get("decoder") else "an earlier release converted them without a second decoder"
         if "(for example M, the tiles of a tile scan)" in why:              # the words of 1.2.0 to 1.4.0 (verify.lif_not_compared_and_in_doubt)
             why = ('1.4.0 or an earlier version did not compare tile scans and wavelength scans of a .lif; this version does, after --steps '
                    'catalog,convert --match "[.]lif$" --force')
         if "second_decoder.enabled: false" not in str(second.get("reason")):
             out.setdefault((f"{second['decoder']}: {why}" if second.get("decoder") else why)[:300], []).append(f"{r['out_folder']}/{r['out_base']}")
+    return out
+
+
+def damaged_planes(rows: list) -> list:
+    """["<out_folder>/<out_base> (<planes> of <planes of the series>)", ...]: the converted series of which the second decoder could not decode a plane, because
+    its data are damaged in the source file. Bio-Formats can give wrong pixels for such data without an error. From the conversion records."""
+    from .convert import recorded_conversion
+    out = []
+    for r in rows:
+        status, rec = recorded_conversion(r)
+        second = ((rec.get("verification") or {}).get("second_decoder") or {}) if status == "ok" else {}
+        if second.get("planes_unreadable"):
+            out.append(f"{r['out_folder']}/{r['out_base']} ({second['planes_unreadable']:,} of {len(rec.get('plane_sha256') or []):,} planes)")
     return out
 
 

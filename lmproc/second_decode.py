@@ -404,6 +404,8 @@ def _compare(reader, rec: dict, bf_hashes: list, max_listed: int) -> dict:
         rec["planes_unreadable"] = len(damaged)
         rec["exception"] = damaged[min(damaged)][:TEXT]
         black = sum(bf_hashes[i] == blank for i in damaged)
+        reader.warnings.append(f"look at the image: the data of {len(damaged):,} of the {len(zct):,} planes are damaged in the file, as {lib} reads them: "
+                               f"{named(damaged)}. Bio-Formats gives pixels for them without an error, and they can be wrong")
         not_done.append(f"{len(damaged):,} of the {len(zct):,} planes cannot be decoded by {lib}, their data are damaged: {named(damaged)} "
                         f"({rec['exception']})" + (f"; Bio-Formats gives an empty plane for {black:,} of them" if black else ""))
     if undecided:

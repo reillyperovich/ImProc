@@ -405,6 +405,7 @@ class OifWithStandIn(Case):
             fh.truncate(os.path.getsize(tif) - 50)
         rec = self.not_compared("1 of the 12 planes cannot be decoded by oiffile", self.path("a.oif"), self.a)
         self.assertEqual((rec["planes"], rec["planes_unreadable"]), (11, 1))
+        self.assertIn("look at the image: the data of 1 of the 12 planes are damaged in the file, as oiffile reads them: Z 0 C 0 T 0", rec["warning"])
         self.fails("1 of 11 plane(s) decode differently", self.path("a.oif"), self.a, edit=lambda a: a.__setitem__((1, 1, 1), 9))
         with open(os.path.join(self.write(compression="lzw") + ".files", "s_C002Z001T001.tif"), "r+b") as fh:
             fh.seek(-300, os.SEEK_END)                           # tifffile fills up a strip that ends early, and only logs it
