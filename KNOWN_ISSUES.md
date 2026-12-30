@@ -1427,6 +1427,31 @@ Also in 1.4.0 and earlier.
 - Pixels, pixel sizes and pictures are not concerned. A comparison of channels by `emission_profile` can be: it looks at the exposure times.
 - Up to 1.4.2: read the exposure times in the program of the vendor.
 
+#### 454. LmProc `report`: sentences of the methods text that are not true for the images
+
+Also in 1.4.0 and earlier.
+
+- `METHODS_batch_conversion.md` said `channel colours were assigned by fluorophore (GFP/mStayGold, green ...)` for every run. A `.lif` channel without a known dye is drawn in the display colour that is stored in the file. In a public file a GFP image is drawn red for this reason.
+- It said `Images were filed by acquisition date` also when no image has a date.
+- Corrected: the text names both ways to a colour, and says for how many images no date is known.
+- Up to 1.4.2: look at the column `rule` of `channel_table.csv`, and at the names of the folders (`NODATE_...`), before you use the paragraph.
+
+#### 460. LmProc `report`: PNGs that were moved aside were counted
+
+Also in 1.4.0 and earlier.
+
+- After `--steps convert,report --force` without `render`, the methods text and `summary.json` counted the scale bars and display ranges of PNGs that lie in `_superseded/` (29 for 1).
+- Corrected: only the PNGs that are in the folder `png/` are counted, and `reports/scale_bars.csv`, `scale_bar_missing.csv` and `display_ranges.csv` have rows for these only.
+- Up to 1.4.2: run `render` before `report`.
+
+#### 461. LmProc `report`: `metadata_corrections.csv` did not name the folder
+
+Also in 1.4.0 and earlier.
+
+- The table had the columns `image`, `field` and `value`. Two images of the same name in two output folders could not be told apart.
+- Corrected: the last column is `out_folder`.
+- Up to 1.4.2: the same changes are in `enriched` of `meta/<image>.conversion.json`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

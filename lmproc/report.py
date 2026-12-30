@@ -331,7 +331,7 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
             ch_rows.append(dict(image=r["out_base"], out_folder=r["out_folder"], carries_fusion=carries,
                                 **{k: c.get(k) for k in ("index", "name", "role", "colour", "rule", "detector", "dye", "gating")}))
         for k, val in (d.get("enriched") or {}).items():
-            corr.append(dict(image=r["out_base"], field=k, value=val))
+            corr.append(dict(image=r["out_base"], field=k, value=val, out_folder=r["out_folder"]))
         px, pz = catalogue_pixel_size_x(r), r.get("physical_size_z_um")
         written = d.get("physical_size_written") or {}      # what the OME-TIFF holds, also a vendor value (1.2.0 and later)
         px, pz = (written[ax].get("um") if written.get(ax) else v for ax, v in (("x", px), ("z", pz)))
@@ -385,6 +385,11 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
     def of_now(name, folder, path, variant):
         """Not a row of an image that has another folder or name now. A member of a display group that is no image of the catalogue is a row "folder/name"."""
         return (folder, name) in now or (variant == GROUP_SKIP_VARIANT and "/" in name) or bool(series_of(name, folder, path) & now)
+    shown = {(str(r.out_folder), str(r.out_base)): set(pngs[r.out_png_dir].get(r.out_base, ())) for r in conv.itertuples()}
+
+    def png_gone(name, folder, png):
+        """A row of a PNG that is not there now: `convert` moved it aside, and `render` has not made it again (known issue 460)."""
+        return (folder, name) in shown and png not in ("", "nan") and re.split(r"[\\/]", png)[-1] not in shown[folder, name]
     n_rows, tables = {}, {}                        # None: the table cannot be read, so the number is not known
     for name in ("display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv",
                  "access_denied.csv", "excluded_paths.csv", "path_too_long.csv"):
@@ -393,6 +398,8 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         if table is not None and "base" in table:
             cells = zip(table["base"], *(table[c] if c in table else [""] * len(table) for c in ("out_folder", "file", "variant")))
             table = table[pd.Series([of_now(*c) for c in cells], index=table.index, dtype=bool)]
+            if "png" in table and "out_folder" in table:
+                table = table[pd.Series([not png_gone(*map(str, c)) for c in zip(table["base"], table["out_folder"], table["png"])], index=table.index, dtype=bool)]
         n_rows[name] = None if table is None else len(table)
         tables[name] = table
         if table is not None and os.path.exists(src):
@@ -415,6 +422,7 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         "pngs_with_scale_bar": n_rows["scale_bars.csv"],
         "pngs_without_scale_bar": n_rows["scale_bar_missing.csv"],
         "folders_access_denied": n_rows["access_denied.csv"],
+        "undated_of_series_converted_ok": int(((wu_df.status == "ok") & wu_df.acquisition_date.isna()).sum()),
         "sources": cfg.get("sources"), "output_root": cfg.get("output_root"),
         "series_converted_ok": int((log_df.status == "ok").sum()),
         # of these, how many an independent second decoder compared ("identical"), and how many it did not
@@ -722,20 +730,25 @@ SHA-256 digest of each decoded source plane was compared with the digests of
 the same plane read back from the OME-TIFF by two independent readers
 (tifffile and Bio-Formats), and the OME-XML was validated against the OME
 schema; files failing any check were quarantined. {_size_text(s)}"""
+    # known issue 454: the sentence spoke of a date also when no image has one
+    n_nodate, n_ok = int(s.get("undated_of_series_converted_ok") or 0), s["series_converted_ok"]
+    date_text = "" if n_nodate and n_nodate >= n_ok else f"acquisition date {day_text}, "
+    undated_text = f"No date of acquisition is known for {n_nodate} of the {n_ok} images; their folders begin with NODATE.\n" if n_nodate else ""
     filed = f"""No image was converted and verified (ImProc `lmproc` {v.get('lmproc')}, git {v.get('git_commit')}),
 so there is no conversion to describe.
 """ if not made else f"""Images were filed by
-acquisition date {day_text}, organism and the
+{date_text}organism and the
 experiment description taken from the original folder names.
-"""
+{undated_text}"""
     ranges = _range_text(s, r)
     recorded = "Display ranges are recorded for every\nPNG." if ranges else (
         "TODO: the display ranges\nare not known here, because display_ranges.csv cannot be read or holds no row: run the step render.")
     shown = "No PNG image was rendered.\n" if not s["png_files"] else f"""For display, PNG images (8-bit RGB; Pillow {v.get('pillow')}) were rendered from
 maximum-intensity projections over Z ({over_t}) with
-a linear display range per channel{' ' + ranges if ranges else ''}; channel colours were assigned by fluorophore
-(GFP/mStayGold, green; mCherry/mScarlet/RFP, red; Cy5/far-red chlorophyll
-autofluorescence, magenta; DAPI, blue). {recorded} PNGs were used only for viewing and figure layout; all measurements are
+a linear display range per channel{' ' + ranges if ranges else ''}; channel colours were assigned by the
+name or the dye of the channel (for example GFP, green; mCherry, red; Cy5, magenta;
+DAPI, blue) or, for a `.lif` channel without a known dye, by the display colour that is
+stored in the file; a channel with neither is grey (the column rule of channel_table.csv says which for each channel). {recorded} PNGs were used only for viewing and figure layout; all measurements are
 made on the OME-TIFFs.{flim_text}
 {bar_text}
 """

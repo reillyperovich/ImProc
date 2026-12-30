@@ -175,7 +175,7 @@ distinct band-pass of the channel's group contains that channel's OME `EmissionW
 by `convert`, see [WORKFLOW.md](WORKFLOW.md), section 3.2); it is then marked `band_confidence = inferred_validated`,
 otherwise it is listed as missing. cellSens does not record laser lines; they are listed as missing (an OME
 `ExcitationWavelength` is used if present). Exposure per channel = OME `Plane ExposureTime`; that of a `.czi` is the
-time that the file records for the channel (since 1.4.1), and empty when Bio-Formats gives none for it.
+time that the file records for the channel (since 1.4.1), and empty when Bio-Formats gives none for it. That of an `.nd2` is the time that the file records for the channel, too (known issue 451).
 
 **Other formats.** OME `ExcitationWavelength` (line) and `EmissionWavelength` (a single value without band edges, so
 the band is listed as missing).

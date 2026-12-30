@@ -1738,8 +1738,8 @@ def same_image_lines(rows: list) -> list:
             key = (tuple(planes), *(info.get(k) for k in ("pixel_type", "size_x", "size_y", "size_z", "size_c", "size_t", "rgb_channel_count")))
             of.setdefault(key, []).append(f"{r['out_folder']}/{r['out_base']}")
     again = [" = ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "") for names in of.values() if len(names) > 1]
-    return [f"WARNING convert: {len(again)} group(s) of images hold exactly the same pixels, although their files are no copies of each other (another name, time or "
-            "identifier of the image in the file, two files of one recording, or two images of one file): " + "; ".join(again[:10]) + (f"; and {len(again) - 10} more" if len(again) > 10 else "")
+    return [f"WARNING convert: {len(again)} group(s) of images hold exactly the same pixels. Their files differ (another name, time or "
+            "identifier of the image in the file, two files of one recording, or two images of one file), or duplicates.by_content is false and copies are converted: " + "; ".join(again[:10]) + (f"; and {len(again) - 10} more" if len(again) > 10 else "")
             + ". Count each recording once. To convert one of two files only, name the other in 'exclude_files'"] if again else []
 
 

@@ -541,6 +541,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 312 | LmProc | [Texts in the figures of `analyse` no longer cover each other](#312-texts-in-the-figures-of-analyse-no-longer-cover-each-other) |  |  | figures `intensity`, `spectral_windows`, `z_profile`, `t_profile` and `emission_profile` |
 | 313 | LmProc `analyse` | [Bands and laser lines that were not read are no longer called absent](#313-bands-and-laser-lines-that-were-not-read-are-no-longer-called-absent) |  |  | other texts in `spectral_windows`, `emission_profile` and `spectral_missing.csv` |
 | 314 | LmProc `convert`, `verify` | [Exposure times of `.nd2` images are those of the file](#314-exposure-times-of-nd2-images-are-those-of-the-file) | `verify`: 1 for an image of an earlier version with a wrong exposure time |  | other `Plane.ExposureTime` and `exposure_s` for `.nd2` images of laser scanners |
+| 315 | LmProc `report` | [The methods text and the counts of `report` say what is there](#315-the-methods-text-and-the-counts-of-report-say-what-is-there) |  |  | other sentences and counts in `METHODS_batch_conversion.md` and `summary.json`; a new last column in `metadata_corrections.csv` |
 
 ### 58. Python 3.12
 
@@ -1116,6 +1117,14 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** `convert` names the `.nd2` images of an earlier version that have other times in a `WARNING`. They are not converted again by themselves.
 
 **What to do.** When you use exposure times of `.nd2` images, run `--steps catalog,convert --match "[.]nd2$" --force`, and then the other steps. The pixels do not change.
+
+### 315. The methods text and the counts of `report` say what is there
+
+**What changed.** The methods text says how the colours were chosen and how many images have no date (known issue 454). PNGs that were moved aside are not counted (known issue 460). `metadata_corrections.csv` has the column `out_folder` at its end (known issue 461).
+
+**What you see.** Other sentences and numbers after `report`. `summary.json` has the new entry `undated_of_series_converted_ok`. The pictures and all other tables are the same.
+
+**What to do.** Run `--steps report` again before you use the paragraph in a text. A script that reads `metadata_corrections.csv` by the names of the columns needs no change.
 
 # From 1.4.1 to 1.4.2
 
