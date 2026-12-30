@@ -191,10 +191,14 @@ AICc = AIC + 2k(k + 1)/(n − k − 1) and BIC = k ln n + 2·NLL are reported fo
 `fit.irf_models` × `fit.models` × the satellite options above. A candidate is *valid* if it converged; no τ, σ or τ_IRF
 lies within `fit.bound_rtol` (relative) of a bound (an EMG fit whose τ_IRF runs to its lower bound has collapsed to the
 nested Gaussian model and is reported invalid, `at bound: tauirf_ns`); for two or more components every
-αᵢ/SE(αᵢ) ≥ `fit.min_amplitude_z`; and every ratio τᵢ₊₁/τᵢ ≥ `fit.min_tau_ratio`. Among valid candidates ordered by the
+αᵢ/SE(αᵢ) ≥ `fit.min_amplitude_z`, where a standard error that cannot be calculated does not pass (after 1.4.2, known issue 437); and every ratio τᵢ₊₁/τᵢ ≥ `fit.min_tau_ratio`. Among valid candidates ordered by the
 number of free parameters k, a candidate with more parameters replaces the current choice only if it lowers the
 criterion by at least `fit.delta_criterion_min`; candidates with equal k compete on the criterion alone. The reported
-model uses `fit.criterion` (AIC); the BIC choice is reported alongside (`selected_bic`). Fits with fewer than
+model uses `fit.criterion` (AIC); the BIC choice is reported alongside (`selected_bic`). When a candidate that is not valid
+has a criterion lower than that of the selected one by `fit.delta_criterion_min` or more, the decay holds more than the
+selected model says, and its lifetimes can be far off although χ²_red is near 1: `selection_reason`, the caption and a
+`WARNING` of `run.log` name that candidate, its τ_amp and τ_int, and why it is not valid (after 1.4.2, known issue 438).
+The quality stays as it is. Fits with fewer than
 `fit.min_photons` photons or χ²_red outside `fit.chi2_red_range` are flagged **poor** in the CSV and the figure; they
 are reported, not hidden.
 

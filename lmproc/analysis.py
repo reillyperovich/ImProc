@@ -1938,6 +1938,8 @@ def run_flim_hook(row, out_dir, base, acfg, um_per_px, occurrence=0, log=print, 
                     skipped.append(dict(series=base, kind=r.get("kind", "flim"), channel=r.get("channel", ""),
                                         reason=str(r["skipped"])[:400], flim_image=p))
                 elif isinstance(r, dict):
+                    if r.get("warning"):
+                        log(f"WARNING analyse {base}: {r['warning']} (known issue 438)")
                     idx.append(dict(series=base, file=r.get("file", ""), kind=r.get("kind", "flim"),
                                     channel=r.get("channel", ""), scale_bar_um=r.get("scale_bar_um", ""),
                                     notes=r.get("notes", f"FLIM image {p}")))

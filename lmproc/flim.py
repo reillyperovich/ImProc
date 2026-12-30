@@ -1268,9 +1268,10 @@ def _validate(r, fc):
         why.append("at bound: " + r["at_bound"])
     for i in range(n):
         s = r[f"alpha{i+1}_se"]
-        z = r[f"alpha{i+1}"] / s if s > 0 else float("inf")
-        if n > 1 and not (z >= fc["min_amplitude_z"]):
-            why.append(f"alpha{i+1}/SE = {z:.2g} < {fc['min_amplitude_z']}")
+        if n > 1 and not s > 0:                      # NaN or 0: the decay does not fix the amplitude (known issue 437)
+            why.append(f"the SE of alpha{i+1} cannot be calculated")
+        elif n > 1 and not (r[f"alpha{i+1}"] / s >= fc["min_amplitude_z"]):
+            why.append(f"alpha{i+1}/SE = {r[f'alpha{i+1}'] / s:.2g} < {fc['min_amplitude_z']}")
     for i in range(n - 1):
         if r[f"tau{i+2}_ns"] / r[f"tau{i+1}_ns"] < fc["min_tau_ratio"]:
             why.append(f"tau{i+2}/tau{i+1} < {fc['min_tau_ratio']}")
@@ -1318,6 +1319,18 @@ def select_model(fits, crit, delta):
                  f"{crit.upper()} = {fits[sel][crit]:.1f}")
 
 
+def better_refused(fits, sel, crit, delta) -> str:
+    """The candidate that fits best among those that the validity rules refuse, when its criterion is lower than that of the selected fit by >= delta: the
+    decay holds more than the selected model says then, and its lifetimes can be far off. '' when there is none (known issue 438)."""
+    if sel is None:
+        return ""
+    r = min((r for r in fits if not r["valid"] and np.isfinite(r[crit])), key=lambda r: r[crit], default=None)
+    if r is None or not fits[sel][crit] - r[crit] >= delta:
+        return ""
+    return (f"a model that the validity rules refuse fits clearly better: {model_label(r)}, {crit.upper()} lower by {fits[sel][crit] - r[crit]:.1f}, "
+            f"tau_amp = {r['tau_amp_ns']:.4g} ns, tau_int = {r['tau_int_ns']:.4g} ns; refused because {r['invalid_reason']}")
+
+
 def _end_with_the_run():
     """A worker of the fit ends when the run does. Ctrl+C ends a program in which a JVM runs at once, so nothing closes the
     pool, and a worker would wait for its next fit for ever."""
@@ -1343,7 +1356,7 @@ def fit_all_models(counts, t_center_s, step_s, period_s, fc, lasx_irf=None) -> d
       choice: select_model() with fc['criterion'] (AIC default); the BIC
       choice is reported as well ('selected_bic').
     Returns {'fits', 'selected', 'reason', 'selected_bic', 'reason_bic',
-             'satellite_detected'}.
+             'satellite_detected', 'better_refused'}.
     """
     y = np.asarray(counts, float); t_ns = np.asarray(t_center_s) * 1e9
     sat = detect_satellite(y, t_ns, fc)
@@ -1373,8 +1386,9 @@ def fit_all_models(counts, t_center_s, step_s, period_s, fc, lasx_irf=None) -> d
     crit = fc["criterion"].lower()
     sel, reason = select_model(fits, crit, fc["delta_criterion_min"])
     sel_b, reason_b = select_model(fits, "bic", fc["delta_criterion_min"])
-    return {"fits": fits, "selected": sel, "reason": reason, "selected_bic": sel_b, "reason_bic": reason_b,
-            "satellite_detected": sat}
+    better = better_refused(fits, sel, crit, fc["delta_criterion_min"])
+    return {"fits": fits, "selected": sel, "reason": reason + (f"; BUT {better}" if better else ""), "selected_bic": sel_b, "reason_bic": reason_b,
+            "satellite_detected": sat, "better_refused": better}
 
 
 # ---------------------------------------------------------------------------
@@ -2603,6 +2617,9 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                           "satellite_detected": fitres["satellite_detected"], "satellite_hypothesis": sat_note}, csv_rows=crows)
                 chinfo["fit"] = {k: v for k, v in sel.items() if not k.startswith("_")}
                 chinfo["fit_selection"] = fitres["reason"]
+                if fitres["better_refused"]:
+                    W.records[-1]["warning"] = (f"the lifetimes of {chname} can be wrong although the fit has the quality \"{sel['quality']}\": "
+                                                f"selected is {model_label(sel)} with tau_amp = {sel['tau_amp_ns']:.4g} ns, but {fitres['better_refused']}")
                 chinfo["fit_selection_bic"] = fitres["reason_bic"]
                 chinfo["tail_fit"] = {k: v for k, v in (tsel or {}).items() if not k.startswith("_")}
                 chinfo["satellite_hypothesis"] = sat_note

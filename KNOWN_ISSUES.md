@@ -1238,6 +1238,23 @@ Also in 1.4.0 and earlier.
 - Corrected: these rows are left out.
 - Up to 1.4.2: run `analyse` without `fit_window_ns` for such images.
 
+#### 437. LmProc `analyse`, FLIM: a lifetime whose amplitude has no standard error counted as well determined
+
+Also in 1.4.0 and earlier.
+
+- A fit of two or three lifetimes is valid only when each amplitude is at least twice its standard error. Where the error could not be calculated, the rule passed. That happens when the decay does not fix the amplitudes at all, for example when a lifetime and the tail of the instrument response are alike.
+- What the user sees: a selected fit with an empty `tau_amp_ns_se` in `<base>__flim_fits.csv`, `valid` True and quality `ok`.
+- Corrected: such a fit is not valid, and the reason says that the standard error cannot be calculated.
+- Up to 1.4.2: do not use a fit whose standard errors are empty. In the four public recordings that were tried there was none.
+
+#### 438. LmProc `analyse`, FLIM: a fit could be called `ok` although a refused model fits far better
+
+Also in 1.4.0 and earlier.
+
+- When the best model breaks a validity rule, a simpler one is selected. It can have a χ²_red near 1 and the quality `ok`, and lifetimes that are far off. In made-up decays of 50,000 photons with three lifetimes and a tail in the instrument response, the selected amplitude-weighted lifetime was up to 48 % too long, by 9 to 20 times its standard error. Nothing said so.
+- Corrected: a `WARNING` in `run.log`, the column `selection_reason` and the caption name the better model, by how much its criterion is lower, its lifetimes, and why it was refused. The choice of the model and the quality are the same as before.
+- Up to 1.4.2: in `<base>__flim_fits.csv`, compare the `aic` of the selected fit with those of the fits whose `valid` is False. A difference of 10 or more in favour of the latter is such a case. It was found in one of four public recordings.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

@@ -150,6 +150,8 @@ to 64, and from 170.
 - `lmproc.qc consolidate` names the references without recorded laser lines; they were left out, and the text could say `all references` (known issue 434, UPGRADING entry 306). Test in `tests/lmproc/qc/test_rules.py`.
 - LmProc `analyse`: an emission profile is not called comparable any more when the file does not state the excitation, or neither gain nor exposure time (known issue 435, UPGRADING entry 307). Test in `tests/lmproc/test_analysis.py`.
 - `lmproc.qc flim-flags`: the pulse-resolved fit does not fail any more when `fit_window_ns` is set and LAS X stored a fit (known issue 432, UPGRADING entry 308). Test in `tests/lmproc/qc/test_failure_review_flim.py`.
+- FLIM: a fit of two or three lifetimes whose amplitudes have no standard error is not valid any more (known issue 437, UPGRADING entry 309). Test in `tests/lmproc/test_flim.py`.
+- FLIM: a `WARNING` names a decay for which a model that the validity rules refuse fits clearly better than the selected one (known issue 438, UPGRADING entry 309). Tests: `tests/lmproc/test_flim.py`, `tests/lmproc/test_published_promises_analysis.py`.
 
 ## 1.4.2 - unreleased
 

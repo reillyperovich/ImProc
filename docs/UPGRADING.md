@@ -77,6 +77,7 @@ converted again.
 | 306 | `lmproc.qc consolidate`, `avg-summary` | [References without recorded laser lines are named](#306-references-without-recorded-laser-lines-are-named) | unchanged |  | other words in `reference_excitation_match`; `mixed` in place of `all` or `none` in `refs_same_excitation` |
 | 307 | LmProc `analyse` | [An emission profile says when it is not known whether its channels can be compared](#307-an-emission-profile-says-when-it-is-not-known-whether-its-channels-can-be-compared) | unchanged |  | `directly_comparable` False in place of True when the file does not state the excitation, or neither gain nor exposure time |
 | 308 | `lmproc.qc flim-flags` | [Images with a fit window get their pulse-resolved fit](#308-images-with-a-fit-window-get-their-pulse-resolved-fit) | unchanged |  | a fit and a flag in place of `fit failed`, only with `flim.fit.fit_window_ns` |
+| 309 | LmProc `analyse` (FLIM) | [Fits whose amplitudes have no error, and better fits that are refused](#309-fits-whose-amplitudes-have-no-error-and-better-fits-that-are-refused) | unchanged |  | another selected model where the errors of the old one were empty; a new `WARNING` |
 
 ### 58. Python 3.12
 
@@ -596,6 +597,14 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** A fit in place of `fit failed`.
 
 **What to do.** Run `python -m lmproc.qc flim-flags` again when you use `fit_window_ns`. `analyse` need not run again.
+
+### 309. Fits whose amplitudes have no error, and better fits that are refused
+
+**What changed.** A fit of two or three lifetimes whose amplitudes have no standard error is not valid any more (known issue 437). When a model that is not valid fits clearly better than the selected one, the program says so (known issue 438).
+
+**What you see.** In the first case another model is selected, so `tau_amp_ns` and `tau_int_ns` change. In the second case nothing changes but the text: `selection_reason` and the caption end with `BUT a model that the validity rules refuse fits clearly better`, and `run.log` has a `WARNING`.
+
+**What to do.** Run `analyse` again for images with FLIM data. Look at the decays that a `WARNING` names before you use their lifetimes.
 
 # From 1.4.1 to 1.4.2
 
