@@ -271,11 +271,12 @@ class HashCache:
     `seed(csv)` adds rows of an integrity manifest (columns path, size,
     mtime_ns, sha256; e.g. <work_dir>/pre_run_raw_manifest.csv) so files
     hashed there are not read again; a row is only used while the file's
-    size and mtime_ns are unchanged.
+    size and mtime_ns are unchanged. A hash that cannot be written into the table (keep_hash_row) is used all the same:
+    up to 1.4.1 its file counted as one that cannot be read, and two equal files were converted twice (KNOWN_ISSUES 290).
     """
 
-    def __init__(self, csv_path: str | None, seed_csv: str | None = None):
-        self.csv = csv_path
+    def __init__(self, csv_path: str | None, seed_csv: str | None = None, log=print):
+        self.csv, self.log, self.refused = csv_path, log, []
         self.d = hash_rows(csv_path, ("mtime_ns", int)) if csv_path else {}
         self.n_seeded = 0
         if seed_csv:
@@ -296,7 +297,7 @@ class HashCache:
         if k not in self.d:
             self.d[k] = file_sha256(path)
             if self.csv:
-                add_hash_row(self.csv, dict(path=k[0], bytes=k[1], mtime_ns=str(k[2]), sha256=self.d[k]))
+                keep_hash_row(self.csv, dict(path=k[0], bytes=k[1], mtime_ns=str(k[2]), sha256=self.d[k]), self.log, self.refused)
         return self.d[k]
 
 
@@ -406,7 +407,7 @@ def find_content_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_cs
     cand = df[df.file_class.isin(classes) & (df.payload_bytes > 0)]
     sizes = cand.payload_bytes.value_counts()
     coll = cand[cand.payload_bytes.isin(sizes[sizes > 1].index)]
-    cache = HashCache(cache_csv, dcfg.get("hash_seed_manifest"))
+    cache = HashCache(cache_csv, dcfg.get("hash_seed_manifest"), log=log)
     if cache.n_seeded:
         log(f"  content dedupe: {cache.n_seeded} file hashes seeded from {dcfg.get('hash_seed_manifest')}")
     log(f"  content dedupe: {len(coll)} of {len(cand)} containers share a payload size -> hashing")
@@ -455,7 +456,7 @@ def find_pixel_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_csv:
     ser = pd.Series(sizes, dtype="int64")
     vc = ser.value_counts()
     coll = ser[ser.isin(vc[vc > 1].index)]
-    cache = HashCache(cache_csv, dcfg.get("hash_seed_manifest"))
+    cache = HashCache(cache_csv, dcfg.get("hash_seed_manifest"), log=log)
     log(f"  pixel dedupe: {len(coll)} of {len(ser)} containers share a pixel-file size -> hashing")
     keys = {}
     for p in coll.index:

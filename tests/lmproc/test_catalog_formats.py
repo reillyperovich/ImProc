@@ -908,6 +908,20 @@ class TestExclusionAndCache(unittest.TestCase):
         c2 = dd.HashCache(os.path.join(tmp, "cache.csv"))      # persisted with integer mtime_ns
         self.assertIn((p, 3, os.stat(p).st_mtime_ns), c2.d)
 
+    def test_copies_are_found_while_the_hash_cache_is_locked(self):
+        """Known issue 290: the cache is open in another program. Up to 1.4.1 the log said "cannot hash" the source file, and both copies were
+        converted."""
+        with tempfile.TemporaryDirectory() as tmp:
+            files = [os.path.join(tmp, f) for f in ("a.czi", "b.czi")]
+            for p in files:
+                write(p, b"the same")
+            df = pd.DataFrame(dict(path=files, file_class="raw", payload_bytes=8, root_priority=0))
+            said, unhashed = [], []
+            with mock.patch.object(dd, "add_hash_row", side_effect=PermissionError(13, "Permission denied")):
+                out = dd.find_content_duplicates(df, {"raw"}, {}, os.path.join(tmp, "content_hashes.csv"), log=said.append, unhashed=unhashed)
+            self.assertEqual((len(out), unhashed), (1, []), said)
+            self.assertEqual(len([x for x in said if "content_hashes.csv cannot be written" in x]), 1, said)
+
     def test_a_part_of_a_row_in_the_hash_cache(self):
         """A full disk or a power cut can leave one: it is passed over, and the next row gets a line of its own. Up to 1.3.1
         every later `catalog` ended with a ValueError."""

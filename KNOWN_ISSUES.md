@@ -960,6 +960,12 @@ given.
 - Corrected: a line of its own names these images.
 - With 1.4.1: `improc verify <output folder>` names a record that was changed since it was written.
 
+#### 290. LmProc: copies of a file were converted twice while `content_hashes.csv` was open in another program
+
+- `catalog` could not add a hash to the table and took this for a source file that cannot be read: `cannot hash <source file>` in `run.log`, and "duplicate check not done" in `catalog_files.csv`. The first copies of the files were then converted as images of their own.
+- Corrected: the hash is known, so it is used, and a WARNING names the table that cannot be written. A later run reads the files again.
+- With 1.4.1: close the table, and run `catalog` again. Rows of `catalog_files.csv` with "duplicate check not done" show the files.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0
