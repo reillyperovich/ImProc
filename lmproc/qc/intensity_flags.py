@@ -50,6 +50,7 @@ RULES IMPLEMENTED (full text: INTENSITY_METHODS.md)
     tiers            A, B, C     absolute (counts) + ratio            -> at most 'above control'
                      A-, B-, C-  exposure-normalised absolute (counts per second; camera systems with
                                  known exposure on both sides only) + ratio  -> at most 'candidate'
+                                 (a reference is divided by the shorter of the two exposures, see shorter())
                      D           ratio only                           -> at most 'candidate'
                      no like-for-like reference geometry: ratio only (MIP image on both sides) -> at most 'candidate'
     references       the images of control_items, each once; of a reference and its copy, or an image derived from it, only the
@@ -239,13 +240,23 @@ def observation(d: Data, iid: str, pop: str, E: int, E_level: str, others: dict,
     return o
 
 
+def shorter(a: float, b: float) -> float:
+    """Exposure by which the counts of a reference (b) are divided when they are compared with those of an image (a): the shorter of the two (known issue 393).
+
+    The counts above the background hold light, which grows with the exposure t, and a part that does not: the background is a low percentile, so
+    the camera noise alone gives about 2.3 SD of it. S = L t + N, in which L and N of an image are not known apart. An image without label, exposed for a, can
+    then show at most S(b) * max(1, a / b) counts, or S(b) / min(a, b) per second of a. An image above that is above its reference in counts AND in counts
+    per second. Up to 1.4.2 the counts were divided by b: with a < b the noise alone exceeded the references."""
+    return min(a, b)
+
+
 def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier: bool) -> dict:
     """Apply criteria c1-c3 to target observation `tgt` against reference observations `refs`.
     mode: 'counts' (settings matched), 'cps' (exposure-normalised), None (no absolute criterion)."""
     ev = dict(n_ref=len(refs), mode=mode, c1=None, c2=None, c3=None, abs_ok=None)
     # ---------------- absolute criteria ---------------------------------------------------------
     if mode in ("counts", "cps") and refs:
-        sc = (lambda o: 1.0) if mode == "counts" else (lambda o: 1.0 / o["exp_E"])
+        sc = (lambda o: 1.0) if mode == "counts" else (lambda o: 1.0 / (o["exp_E"] if o is tgt else shorter(tgt["exp_E"], o["exp_E"])))
         ref_means = [r["mean"] * sc(r) for r in refs]
         ub = upper_bound(ref_means, opt["bound"])
         if ub is None:                                    # mean + 3 SD not computable (n < 3 or values <= 0): control maximum
@@ -254,7 +265,7 @@ def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier:
         ev.update(signal=tm, ctrl_means_min=min(ref_means), ctrl_means_max=max(ref_means), c1_bound=ub,
                   c1=None if ub is None else bool(tm > ub), c1_fold=None if not ub or ub <= 0 else tm / ub)
         pct = 99.9 if opt["pixel_pct"] == "p99.9" else 99.0
-        ck = (tuple((r["item_id"], r["E"], r["pop"], r["masked"]) for r in refs), mode, pct)
+        ck = (tuple((r["item_id"], r["E"], r["pop"], r["masked"]) for r in refs), mode, pct, tuple(sc(r) for r in refs))
         if ck not in d.pool_cache:                        # pooled reference pixels: computed once per reference set
             hv, hc = [], []
             for r in refs:
@@ -290,7 +301,7 @@ def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier:
             known = all(x is not None and x > 0 for x in (tgt["exp_E"], to["exp"], r["exp_E"], ro["exp"]))
             if known:                                     # counts-per-second ratio on both sides
                 tr = to[rs] * to["exp"] / tgt["exp_E"]
-                rr = ro[rs] * ro["exp"] / r["exp_E"]
+                rr = ro[rs] * max(to["exp"], ro["exp"]) / shorter(tgt["exp_E"], r["exp_E"])      # the largest ratio that this reference allows
                 lvl = "matched" if strict else "exposure-normalised"
             else:
                 tr, rr = to[rs], ro[rs]
@@ -648,7 +659,7 @@ def main(argv=None):
             key = (r["tier"], r["comp_class"], tuple(r["refs"]), r["mode"], r["rpop"],
                    str(a_.loc[r["E"], "sig_relaxed"] if r["tier"] != "D" else a_.loc[r["E"], "em_class"]),
                    tuple(sorted(str(a_.loc[p["other_channel"], "sig_strict"]) for p in r["ev"]["pairs"])),
-                   str(a_.loc[r["E"], "sig_strict"]),
+                   str(a_.loc[r["E"], "sig_strict"]), r["tgt"]["exp_E"] if r["mode"] == "cps" else None,   # the thresholds depend on the exposure of the image
                    tuple(sorted(r["ref_E"].items())))
             if key not in groups:
                 gid = f"G{len(groups) + 1:04d}"

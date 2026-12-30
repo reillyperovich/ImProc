@@ -87,6 +87,11 @@ class _Case(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.top, True)
         self.s = Study(self.top)
 
+    def reset(self):
+        shutil.rmtree(self.top)
+        os.makedirs(self.top)
+        self.s = Study(self.top)
+
 
 class TestSaturatedOtherChannel(_Case):
     """Known issue 395. References 1 : 7.4; the image is 1.5 times as thick, with the same ratio, or labelled."""
@@ -113,6 +118,53 @@ class TestSaturatedOtherChannel(_Case):
     def test_saturated_and_not_above_stays_a_result(self):
         t = self.study(.5, 4095)                                    # the true ratio is lower still
         self.assertEqual((t.flag, t.c3_ratio_above_ctrl), ("not above control", False))
+
+
+class TestShorterExposure(_Case):
+    """Known issue 393. No light at all in the expected channel: offset 100 and read noise only, whatever the exposure; tissue in the other channel."""
+
+    def study(self, exposure, rate=0, n=20, channels=2):                       # rate: light of the images, none in the references
+        rng = np.random.default_rng(8)
+        im = lambda t, rate: np.clip(np.round(rng.normal(100, 3, (2, 64, 64)) + rng.poisson([DISC * rate * t, DISC * 300 * .2])), 0, None)[:channels]
+        for k in range(4):
+            self.s.add(f"R{k}", im(.2, 0), exposure=[.2, .2][:channels])
+        for k in range(n):
+            self.s.add(f"T{k}", im(exposure, rate), "A- same date", [f"R{j}" for j in range(4)], exposure=[exposure, .2][:channels])
+        f = self.s.flags()
+        return f[f.item_role == "treated"]
+
+    def seen(self, f, column):
+        return set(f[column].astype(str))
+
+    def test_a_shorter_exposure_without_light_is_not_flagged(self):
+        f = self.study(.1)
+        self.assertLessEqual((f.flag != "not above control").sum(), 3)      # by chance, as with equal exposures; up to 1.4.2 all 20 were 'candidate'
+        self.assertLessEqual((f.c1_mean_above_ctrl.astype(str) == "True").sum(), 6)
+        self.assertLess(abs(f.c1_fold_over_ctrl_max.median() - 1), .05)     # up to 1.4.2: 2
+
+    def test_a_shorter_exposure_and_no_other_channel(self):
+        f = self.study(.1, channels=1)
+        self.assertLessEqual((f.flag == "candidate").sum(), 6)              # up to 1.4.2 all 20
+
+    def test_a_shorter_exposure_with_label_is_found(self):
+        f = self.study(.1, rate=1000, n=5)
+        self.assertEqual((self.seen(f, "flag"), self.seen(f, "c1_mean_above_ctrl"), self.seen(f, "c3_ratio_above_ctrl")), ({"candidate"}, {"True"}, {"True"}))
+
+    def test_a_longer_exposure_is_compared_as_before(self):
+        self.assertEqual(self.seen(self.study(.4, n=5), "c1_mean_above_ctrl"), {"False"})
+        self.reset()
+        self.assertEqual(self.seen(self.study(.4, rate=2000, n=5), "c1_mean_above_ctrl"), {"True"})
+
+    def test_a_longer_exposure_of_the_other_channel_does_not_lift_the_ratio(self):
+        """The other channel holds no light either: the ratio of noise to noise."""
+        rng = np.random.default_rng(9)
+        im = lambda: np.clip(np.round(rng.normal(100, 3, (2, 64, 64))), 0, None)
+        for k in range(4):
+            self.s.add(f"R{k}", im(), exposure=[.2, .1])
+        for k in range(20):
+            self.s.add(f"T{k}", im(), "D settings differ", [f"R{j}" for j in range(4)], exposure=[.2, .4])
+        f = self.s.flags()
+        self.assertLessEqual((f.c3_ratio_above_ctrl.astype(str) == "True").sum(), 8)      # up to 1.4.2 all 20
 
 
 if __name__ == "__main__":

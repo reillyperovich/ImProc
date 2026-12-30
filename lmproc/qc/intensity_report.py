@@ -491,7 +491,8 @@ Let E be the expected channel, x the in-mask background-subtracted value.
 * **c3 (ratio).** For each other fluorescence channel O of the item (excluding the other expected channels and the table-04
   `secondary_channels`, in which the same fluorophore also emits): R = mean_mask(x_E) / mean_mask(x_O). Criterion: R(item) > R of every
   reference (fold = R(item) / max R(reference) > 1) for EVERY evaluable other channel. Where the exposure times of both channels are
-  recorded on both sides the ratio is formed from counts per second (identical to the raw ratio when exposures are equal). Comparison
+  recorded on both sides the ratio is formed from counts per second (identical to the raw ratio when exposures are equal; when they differ,
+  the reference gets the shorter of the two exposures for E and the longer for O, the largest ratio that it allows). Comparison
   level of a pair: "matched" (both channels strictly matched), "exposure-normalised", or "raw, settings differ". In tiers A, B, C pairs
   at the level "raw, settings differ" are not used. A pair is not evaluable when the item's denominator mean is not positive; a reference
   does not contribute to a pair when its ratio is not positive or its other channel is saturated. When the other channel of the item itself is
@@ -635,6 +636,8 @@ Verification against lmproc, maximum absolute deviation per statistic:
 1. **Settings that a file does not record.** Some formats, for example the `.vsi` files of cellSens, do not record laser power and camera
    gain. For such images "settings matched" means same channel name, objective, bit depth and exposure time only. Exposure normalisation (counts per
    second) assumes a linear camera response and equal illumination power and gain; it is used only in tiers A-, B-, C- and yields at most "candidate".
+   The camera noise does not grow with the exposure, so noise alone gives more counts per second in a shorter exposure. The signal of a reference is therefore divided
+   by the shorter of the two exposures: an item is above it only when it is above in counts and in counts per second. Weak labels taken with another exposure can be missed.
 2. **Small reference sets.** Most groups have very few reference images. A control maximum of one or two images is not a statistical limit;
    the leave-one-out table quantifies how often a reference image itself exceeds the others.
 3. **Tier D and other unmatched comparisons.** Ratios formed under different laser power, gain or detection bands are dominated by the
