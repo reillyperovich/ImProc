@@ -14,6 +14,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc `catalog`: one file name that is not UTF-8 text does not stop the step (known issue 311), and a Hitachi pixel size with a decimal comma is read where the magnification fits (312; UPGRADING, entry 194).
 - SEmProc `catalog`: a pixel size that contradicts the scale in the Hitachi picture is refused (new module `emproc/sem/drawn_scale.py`; known issue 313; UPGRADING, entry 195).
 - SEmProc `convert`: a Hitachi text file or a Zeiss header that was changed after `catalog` is found, and the text file is part of the `conversion_id` (known issue 314; UPGRADING, entry 196).
+- SEmProc: the pixel size of a SmartSEM header that writes it with too few digits, or without names, is read from the fourth unnamed value (known issues 315 and 316); the scale bar of upright pictures is not thicker than long, and wide, low pictures get a larger label (known issue 317; UPGRADING, entry 197).
 
 ### Added
 - vEmProc and SEmProc: `step_status` in `improc_manifest.json` says how each step ended, and a step that did not finish leaves a mark in `_unfinished/` (known issue 309; UPGRADING, entry 192).

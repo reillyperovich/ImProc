@@ -180,8 +180,10 @@ def render_valid(region: np.ndarray, lo: float | None, hi: float | None, px_nm: 
                  bar_label=bar_label(L), bar_px=bar_px, bar_fraction=L / width_nm,
                  bar_drawn_length_nm=bar_px * dpx, bar_rel_error=(bar_px * dpx - L) / L, in_range=in_range)
     s = max(1, int(round(min(h, w) / 400)))
+    if w > 2 * h:                                      # a wide, low picture is shown at its width: a label for that, of 1/14 of the rows at most
+        s = max(s, min(int(round(w / 640)), h // 200))
     label = text_mask(facts["bar_label"], s)
-    thick = max(2, int(round(h * 0.012)))
+    thick = max(2, int(round(min(h, w) * 0.012)))      # up to 1.4.1 of h: on a very upright picture the bar was thicker than long
     pad, margin = 2 * s, max(4, int(round(0.02 * w)))
     box_w = max(bar_px, label.shape[1]) + 2 * pad
     box_h = label.shape[0] + thick + 3 * pad

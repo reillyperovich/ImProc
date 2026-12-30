@@ -48,6 +48,9 @@ Purpose
         HITACHI_PHOTO_WIDTH_OF_MODEL (since 1.4.1). For one of these, values that are more than HITACHI_CONTRADICTION
         (5 %) apart read mismatch. A smaller difference reads not_checked: the three TM3000 of the public files have
         162, 164 and 170 mm. For another model it is not known whether 127 mm is right: not_checked, too.
+    A SmartSEM header may write "Image Pixel Size" with too few digits ("0.9 nm" for 0.918 nm). Where the size reads mismatch for that reason
+    alone (unrounded_size), the fourth unnamed value is used, and checked against the field width like any size (since 1.5).
+    A SmartSEM header without any name gives the fourth value, too, and reads not_checked (since 1.5).
     A frame whose columns differ from the raster that the header names (dp_image_store, DataSize) was cropped or
     resized after it was saved, so its pixel size reads mismatch. An ap_pixel_size in a header that names no raster
     is never ok (not_checked for 512, 1024, 2048, ... columns, no size for any other number). When none of these values exists the row reads
@@ -81,6 +84,7 @@ from emproc.sem.zeiss import split_value
 CALIBRATION_TOLERANCE = 0.005
 RASTER_OF_AP_PIXEL_SIZE = 1024
 UNNAMED_PIXEL_SIZE_KEY = "_unnamed_03"      # fourth unnamed line of the CZ_SEM tag: metres, 1024-pixel raster
+UNNAMED_PIXEL_SIZE_AGAIN = "_unnamed_11"    # the same value once more
 PIXEL_SIZE_RANGE_NM = (1e-3, 1e6)           # 1 pm to 1 mm; anything else is no pixel size of an SEM image
 HITACHI_PHOTO_WIDTH_MM = 127.0              # width of the photograph for which Hitachi defines the magnification
 # InstructName -> the width measured in public files (127.0 mm within 0.06 %; TM3000: one instrument has 163.97 to 164.10 mm)
@@ -360,6 +364,31 @@ def decimal_comma(values_by_key: dict[str, str]) -> str | None:
     return size if abs(float(size) - expected) <= HITACHI_CONTRADICTION * expected else None
 
 
+def smartsem_fourth_value(values_by_key: dict[str, str]) -> float | None:
+    """The fourth unnamed value of the tag in nm (pixel size on a 1024-pixel raster, 7 digits), or None. SmartSEM writes it a second time as the
+    twelfth value; without this repetition the lines are not those of the known layout."""
+    first, second = (split_value(values_by_key.get(k) or "") for k in (UNNAMED_PIXEL_SIZE_KEY, UNNAMED_PIXEL_SIZE_AGAIN))
+    if first[0] is None or first != second or first[1]:
+        return None
+    nm = float(units.to_decimal(first[0])) * 1e9
+    return nm if PIXEL_SIZE_RANGE_NM[0] <= nm <= PIXEL_SIZE_RANGE_NM[1] else None
+
+
+def unrounded_size(values_by_key: dict[str, str], px: float, cols: int, rows: int, width_um: float | None, height_um: float | None,
+                   tolerance: float) -> float | None:
+    """The size in nm with all its digits where ap_image_pixel_size is it with too few ("0.9 nm" for 0.918 nm), else None. Both must hold: the
+    fourth unnamed value for the stored raster lies within half of the last digit written, and it agrees with the stored field width
+    (and height, where there is one) within the tolerance."""
+    fourth = smartsem_fourth_value(values_by_key)
+    number, unit = split_value(values_by_key.get("ap_image_pixel_size") or "")
+    if fourth is None or number is None or not width_um or re.search("[eE]", number):
+        return None
+    fine = fourth * RASTER_OF_AP_PIXEL_SIZE / cols
+    half_digit = units.convert("0.5", unit, "length", "nm") * 10.0 ** -len(number.partition(".")[2])
+    near = [abs(fine * n / 1000.0 - um) / um <= tolerance for n, um in ((cols, width_um), (rows, height_um)) if um]
+    return fine if all(near) and abs(fine - px) <= half_digit * (1 + 1e-6) else None
+
+
 def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
               tolerance: float = CALIBRATION_TOLERANCE) -> tuple[dict, list[tuple[str, str]]]:
     """Normalised metadata fields of one micrograph.
@@ -469,6 +498,25 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
         else:
             out["pixel_size_x_nm"] = out["pixel_size_x_nm"] * RASTER_OF_AP_PIXEL_SIZE / n
             out["pixel_size_scaling"] = f"ap_pixel_size x {RASTER_OF_AP_PIXEL_SIZE} / {n}"
+    nameless, rounded = False, ""
+    if vendor == "zeiss" and cols:
+        if out["pixel_size_source_key"] is None and all(k.startswith("_unnamed_") for k in values_by_key):
+            # A header of unnamed values only (since 1.5; up to 1.4.1 such a picture had no size). Nothing in it can confirm the value.
+            fourth = smartsem_fourth_value(values_by_key)
+            if fourth is not None and cols % SMARTSEM_RASTER_STEP == 0:
+                nameless = True
+                out["pixel_size_x_nm"], out["pixel_size_source_key"] = fourth * RASTER_OF_AP_PIXEL_SIZE / cols, UNNAMED_PIXEL_SIZE_KEY
+                out["pixel_size_scaling"] = f"{UNNAMED_PIXEL_SIZE_KEY} x {RASTER_OF_AP_PIXEL_SIZE} / {cols}"
+                codes.pop("pixel_size_x_nm", None)
+        elif out["pixel_size_source_key"] == "ap_image_pixel_size" and out["pixel_size_x_nm"] is not None and raster_cols == cols:
+            px, width, height = out["pixel_size_x_nm"], out.get("field_width_um"), out.get("field_height_um")
+            if width and abs(px * cols / 1000.0 - width) / width > tolerance:
+                fine = unrounded_size(values_by_key, px, cols, rows, width, height, tolerance)
+                if fine is not None:
+                    out["pixel_size_x_nm"], out["pixel_size_source_key"] = fine, UNNAMED_PIXEL_SIZE_KEY
+                    out["pixel_size_scaling"] = f"{UNNAMED_PIXEL_SIZE_KEY} x {RASTER_OF_AP_PIXEL_SIZE} / {cols}"
+                    rounded = (f"; the size is the fourth unnamed value of the tag, of which ap_image_pixel_size "
+                               f"({values_by_key['ap_image_pixel_size'].strip()}) is the same with fewer digits")
     # Square pixels: both vendors store one pixel size.
     out["pixel_size_y_nm"] = out["pixel_size_x_nm"]
     if out["pixel_size_x_nm"] is None:
@@ -476,7 +524,7 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
     # Calibration cross-check against the stored field width / height, or the second value of the header.
     px = out["pixel_size_x_nm"]
     width, height = out.get("field_width_um"), out.get("field_height_um")
-    basis = " and ".join(t for t, v in (("stored field width", width), ("stored field height", height)) if v)
+    basis = " and ".join(t for t, v in (("stored field width", width), ("stored field height", height)) if v) + rounded
     if not basis:
         width, basis = second_field_width_um(vendor, values_by_key, px, raster_cols, cols, tolerance)
     diffs = []
@@ -485,7 +533,11 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
     if px is not None and height and rows:
         diffs.append(abs(px * rows / 1000.0 - height) / height)
     out["calibration_tolerance"] = tolerance
-    if diffs:
+    if nameless:
+        out["calibration_rel_diff"], out["calibration_check"] = None, "not_checked"
+        width, basis = None, ("the header holds values without names; the size is its fourth value, which SmartSEM defines for 1024 columns, "
+                              f"and {cols} columns are taken as the whole raster")
+    elif diffs:
         out["calibration_rel_diff"] = max(diffs)
         out["calibration_check"] = "mismatch" if max(diffs) > tolerance else "ok"
         if assumed_raster and out["calibration_check"] == "ok":

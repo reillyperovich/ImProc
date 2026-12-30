@@ -26,6 +26,7 @@ The numbers of the entries never change.
 | 194 | SEmProc `catalog`, `convert` | [Hitachi pictures in JPEG, BMP and grey colour TIFF are read, and three kinds of files that stopped or were left out](#194-semproc-more-hitachi-pictures-are-read) | 1 → 0 for a folder with such pictures; a file name that is not UTF-8: the others are read, 1 | | more micrographs; new column `source_format` |
 | 195 | SEmProc `catalog` | [The scale in a Hitachi picture can contradict the pixel size, and the choice of the pixel size can be made per file](#195-semproc-the-scale-in-a-hitachi-picture-can-contradict-the-pixel-size) | 0 → 1 for a picture whose scale contradicts its text file | | no scale bar for such a picture; three new columns; new setting `catalog.on_calibration_mismatch_of` |
 | 196 | SEmProc `convert`, `render`, `analyse` | [A text file that was changed is a source file that was changed](#196-semproc-a-text-file-that-was-changed-is-a-source-file-that-was-changed) | 0 → 1 for `convert` alone after such a change | | new `conversion_id` for Hitachi pictures; two new columns |
+| 197 | SEmProc `catalog`, `render` | [Pixel sizes from the unnamed values of a SmartSEM header, and scale bars of upright and wide pictures](#197-semproc-pixel-sizes-from-the-unnamed-values-of-a-smartsem-header-and-scale-bars-of-upright-and-wide-pictures) | 1 → 0 for some pictures | | a pixel size and a scale bar where there was none; another thickness or label size of the bar on upright and on wide, low pictures |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -90,6 +91,14 @@ With `catalog.on_calibration_mismatch: field_width`, a field of view that gives 
 **What you see.** `h.txt changed since catalog: ...` for a picture whose text file was corrected after `catalog`. Another `conversion_id` than in the OME-TIFFs of earlier versions, which change with each version anyway.
 
 **What to do.** Run all steps again after a text file was changed.
+
+### 197. SEmProc: pixel sizes from the unnamed values of a SmartSEM header, and scale bars of upright and wide pictures
+
+**What changed.** A SmartSEM header starts with values without names. The fourth is the pixel size in metres for 1,024 columns, with seven digits. It is used in two cases. (1) The header states `ap_image_pixel_size` with so few digits that it contradicts the stored field width (`0.9 nm` for 0.918 nm): the fourth value is taken if it rounds to the one written and agrees with the field width and height. `calibration_check` is `ok`, and `calibration_basis` says which value was used. (2) The header has no names at all: the size is taken with `calibration_check` = `not_checked`. In both cases `pixel_size_source_key` is `_unnamed_03`.
+
+The thickness of the scale bar is 1.2 % of the shorter side of the picture; it was 1.2 % of the rows. The label of a picture more than twice as wide as high is larger. Pictures that are wider than high, and not more than twice, look as before.
+
+**What to do.** Where a picture gets `not_checked`, compare the scale bar with the one in the picture.
 
 # From 1.4.1 to the version after it
 

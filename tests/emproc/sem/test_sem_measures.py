@@ -290,6 +290,21 @@ class TestPngAndScaleBar(unittest.TestCase):
         self.assertEqual(img3.shape, (64, 80))
         self.assertEqual(facts3["display_pixel_size_nm"], 50.0)
 
+    def test_bar_of_a_very_upright_and_of_a_wide_low_picture(self):
+        """Known issue 317: the bar was 25 rows thick and 20 pixels long; the label of 2048 x 590 pixels was 7 rows high."""
+        def drawn(rows, cols):                             # (rows of the bar, columns of the bar, rows of the label)
+            img, facts = png.render_valid(np.full((rows, cols), 100, np.uint8), None, None, 10.0, 2048)
+            self.assertTrue(facts["drawn"], facts["reason"])
+            ys, xs = np.nonzero(img == 255)
+            whole = [y for y in np.unique(ys) if (img[y] == 255).sum() == facts["bar_px"] and np.ptp(xs[ys == y]) + 1 == facts["bar_px"]]
+            thick = next(n for n in range(1, len(whole) + 1) if whole[-1] - n not in whole)
+            return thick, facts["bar_px"], int(whole[-1] - thick - ys.min() + 1)
+        thick, long, _label = drawn(2048, 80)
+        self.assertLess(thick, long)
+        self.assertEqual(thick, 2)
+        self.assertGreaterEqual(drawn(590, 2048)[2], 14)
+        self.assertEqual(drawn(700, 1280)[0], 8)           # an ordinary picture: as before
+
     def test_render_valid_keeps_stored_grey_levels(self):
         # 8- and 16-bit regions keep their values and bit depth: no display stretch (since 1.2.0)
         for dtype in (np.uint8, np.uint16):

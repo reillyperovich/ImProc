@@ -202,6 +202,54 @@ class ZeissWithoutFieldWidth(unittest.TestCase):
                                  ("mismatch", "pixel size x columns of the Store resolution"))
 
 
+class ZeissFourthValue(unittest.TestCase):
+    """Known issues 315 and 316. The numbers are those of two public headers: 1024 columns with "0.9 nm" and 940.0 nm x 705.0 nm, and
+    2048 columns whose header holds values without names."""
+    FINE = ("0", "0", "0", "9.179739e-010", "4.000064e+005", "6", "2.0e+004", "2.35", "3.6e-010", "2.8e-003", "1", "9.179739e-010")
+    ROUNDED = {"AP_IMAGE_PIXEL_SIZE": "0.9 nm", "AP_PIXEL_SIZE": "0.9 nm", "AP_WIDTH": "940.0 nm", "AP_HEIGHT": "705.0 nm",
+               "DP_IMAGE_STORE": "1024 * 768"}
+
+    def test_a_size_with_too_few_digits(self):
+        v, _m = zeiss_fields(1024, 768, self.ROUNDED, unnamed=self.FINE)       # up to 1.4.1: mismatch, 1.96 %, no size
+        self.assertEqual((v["calibration_check"], v["pixel_size_source_key"], v["pixel_size_scaling"]), ("ok", "_unnamed_03", "_unnamed_03 x 1024 / 1024"))
+        self.assertAlmostEqual(v["pixel_size_x_nm"], 0.9179739, 9)
+        self.assertLess(v["calibration_rel_diff"], 0.0005)
+        self.assertIn("ap_image_pixel_size (0.9 nm) is the same with fewer digits", v["calibration_basis"])
+
+    def test_every_other_contradiction_stays_one(self):
+        other = lambda n, value: self.FINE[:n] + (value,) + self.FINE[n + 1:]
+        for what, cols, rows, change, unnamed in (
+                ("0.8 is no rounded 0.918", 1024, 768, {"AP_IMAGE_PIXEL_SIZE": "0.8 nm"}, self.FINE),
+                ("0.90 has two digits", 1024, 768, {"AP_IMAGE_PIXEL_SIZE": "0.90 nm"}, self.FINE),
+                ("another field width", 1024, 768, {"AP_WIDTH": "960.0 nm"}, self.FINE),
+                ("another field height", 1024, 768, {"AP_HEIGHT": "760.0 nm"}, self.FINE),
+                ("cropped", 1000, 750, {}, self.FINE),
+                ("no raster named", 1024, 768, {"DP_IMAGE_STORE": ""}, self.FINE),
+                ("not written twice", 1024, 768, {}, other(11, "1.0e-009")),
+                ("no fourth value", 1024, 768, {}, self.FINE[:3])):
+            with self.subTest(what):
+                v, _m = zeiss_fields(cols, rows, {**self.ROUNDED, **change}, unnamed=unnamed)
+                self.assertEqual((v["calibration_check"], v["pixel_size_source_key"]), ("mismatch", "ap_image_pixel_size"))
+
+    def nameless(self, cols, unnamed):
+        values = {f"_unnamed_{i:02d}": u for i, u in enumerate(unnamed)}
+        return fields.normalise("zeiss", values, rows=cols * 3 // 4, cols=cols)
+
+    def test_a_header_without_names(self):
+        line = ("0", "0", "0", "1.835938e-007", "2.0e+003", "6", "1.5e+004", "2.461", "1.2e-010", "1.08e-002", "1", "1.835938e-007")
+        v, missing = self.nameless(2048, line)
+        self.assertEqual((v["calibration_check"], v["calibration_decision"], v["pixel_size_source_key"]), ("not_checked", "vendor", "_unnamed_03"))
+        self.assertAlmostEqual(v["pixel_size_x_nm"], 91.7969, 9)               # the bar in that picture: 20 um on 218 pixels
+        self.assertIsNone(v["pixel_size_field_width_nm"])
+        self.assertNotIn("pixel_size_x_nm", dict(missing))
+        self.assertIn("NOT CHECKED: the header holds values without names", fields.unchecked_text(v))
+        for what, cols, unnamed in (("cropped", 2000, line), ("not written twice", 2048, line[:11]), ("zero", 2048, ("0",) * 12),
+                                    ("no length of a pixel", 2048, tuple(s.replace("e-007", "e+007") for s in line))):
+            with self.subTest(what):
+                v, _m = self.nameless(cols, unnamed)
+                self.assertEqual((v["pixel_size_x_nm"], v["calibration_decision"]), (None, "missing"))
+
+
 class ZeissRasterOfTheHeader(unittest.TestCase):
     DROP = ("AP_IMAGE_PIXEL_SIZE",)
 
