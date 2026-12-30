@@ -382,7 +382,7 @@ def file_without_its_first(path: str) -> str:
 def name_files_without_their_first(df: pd.DataFrame, log=print) -> None:
     """The reason of such files, and one WARNING for each recording."""
     lost = {}
-    for i, r in df[df.ext.isin([".ets", ""]) | (df.file_class == "sidecar") & (df.ext != ".lifext")].iterrows():
+    for i, r in df[(df.ext == ".ets") | df["name"].astype(str).str.fullmatch(r".+_[0-9]{5}") | (df.file_class == "sidecar") & (df.ext != ".lifext")].iterrows():
         first = file_without_its_first(r.path)
         if first:
             df.at[i, "file_class"], df.at[i, "reason"] = "sidecar", f"a file of {os.path.basename(first)}, which is not there: nothing was read"

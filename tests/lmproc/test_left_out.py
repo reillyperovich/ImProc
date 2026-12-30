@@ -126,7 +126,7 @@ class TestFilesWithoutTheirFirst(Case):
 
     def test_they_are_named(self):
         part = b"OLYMPUSRAWFORMAT" + bytes(90)
-        for name in ("whole.oir", "whole_00001", "lost_00001", "lost_00002"):
+        for name in ("whole.oir", "whole_00001", "lost_00001", "lost_00002", "x 0.5um_00001"):
             self.file(self.src, name, data=part + name.encode())
         self.file(self.src, "notes_00001"), self.file(self.src, "loose.ets")                              # another file, and one in no folder of a .vsi
         for head, below in (("whole.vsi", "_whole_/stack1/frame_t.ets"), ("lost.vsi", "_lost_/stack1/frame_t.ets"), ("whole.oif", "whole.oif.files/s_C001.tif"),
@@ -136,12 +136,12 @@ class TestFilesWithoutTheirFirst(Case):
                 self.file(self.src, head)
         f = self.classes()
         named = {rel.replace(os.sep, "/"): r.reason for rel, r in f.iterrows() if "is not there: nothing was read" in r.reason}
-        self.assertEqual(sorted(named), ["_lost_/stack1/frame_t.ets", "lost.oif.files/s_C001.tif", "lost_00001", "lost_00002"])
+        self.assertEqual(sorted(named), ["_lost_/stack1/frame_t.ets", "lost.oif.files/s_C001.tif", "lost_00001", "lost_00002", "x 0.5um_00001"])
         self.assertEqual(named["lost_00002"], "a file of lost.oir, which is not there: nothing was read")
         self.assertEqual({f.file_class[x] for x in ("lost_00001", "lost_00002")}, {"sidecar"})
-        said = self.said("WARNING: 3 recording(s) are not converted", os.path.join(self.src, "lost.oir") + " (2 file(s))", os.path.join(self.src, "lost.vsi") + " (1 file(s))")
+        said = self.said("WARNING: 4 recording(s) are not converted", os.path.join(self.src, "lost.oir") + " (2 file(s))", os.path.join(self.src, "lost.vsi") + " (1 file(s))")
         self.assertEqual(len(said), 1)
-        for first in ("lost.oir", "lost.vsi", "lost.oif"):
+        for first in ("lost.oir", "x 0.5um.oir", "lost.vsi", "lost.oif"):
             self.file(self.src, first)
         self.assertFalse([x for x in self.classes().reason if "nothing was read" in x] + self.said("recording(s) are not converted"))
 
