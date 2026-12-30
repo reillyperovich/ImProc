@@ -89,6 +89,7 @@ to 64, and from 170.
 - **LmProc `convert`: a change of `convert.on_pixel_size_mismatch` reaches images that are converted already** (known issue 274; UPGRADING, entry 173): they are made again, or named when the setting is `refuse`. Tests: `tests/lmproc/test_confirmed_pixel_sizes.py`.
 - **LmProc names planes that are copies of an earlier plane** (known issue 236; UPGRADING, entry 174). Tests: `tests/lmproc/test_repeated_planes.py`.
 - **LmProc `catalog` refuses a `.vsi` or `.oif` whose folder of pixel files cannot be read** (known issue 252; UPGRADING, entry 175), also behind a link. Tests: `tests/lmproc/test_left_out.py`.
+- **LmProc `analyse`: the unit check of the amplitude maps of a FLIM z-stack** compares the range over all planes, not their sum (known issue 254), and FLIM images whose names differ in capitals only keep apart files. Tests: `tests/lmproc/test_published_promises.py`, `test_drawn_bars.py`.
 
 ## 1.4.1 - 2026-12-27
 

@@ -2363,7 +2363,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                             _show(axs[1, j], rgb, f"amplitude A{comp}", why2)
                             _cbar(fig, axs[1, j], 0, hi_a, fc["display"]["map_cmap"], "A (LAS X units, binned sum)")
                             st_a = _map_stats(f"FlimAmplitude {comp}", av, np.ones_like(av), "LAS X amplitude units",
-                                              unit_check(av, ka.uuid, stats, None, "FlimAmplitude", rtol), 0.5)
+                                              unit_check(_child_range(ka, c, fc["max_ram_gb"]), ka.uuid, stats, None, "FlimAmplitude", rtol), 0.5)
                             mapstat_rows.append({"channel": c + 1, "detector": det.get("Name"), "child": ka.path, **st_a})
                         else:
                             axs[1, j].axis("off")

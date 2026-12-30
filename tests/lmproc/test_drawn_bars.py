@@ -657,6 +657,7 @@ class TestAnalysedFigures(InAFolder):
         self.assertEqual(analysis.flim_stems("a", ["x/FLIM"]), ["a"])
         self.assertEqual(analysis.flim_stems("a", ["x/FLIM Compressed", "x/FLIM Compressed Crop", "x/b/FLIM Compressed"]),
                          ["a__FLIM_Compressed", "a__FLIM_Compressed_Crop", "a__FLIM_Compressed_2"])
+        self.assertEqual(analysis.flim_stems("a", ["x/Flim", "x/FLIM", "x/flim_2"]), ["a__Flim", "a__FLIM_2", "a__flim_2_2"])   # capitals: one file on Windows and macOS
         seen = []
         one = lambda path, image, folder, stem, cfg, um, **_: seen.append((image, stem)) or [dict(file=stem + ".png", kind="k")]      # noqa: E731
         with mock.patch("lmproc.flim.analyse_lif_flim", one), mock.patch.object(analysis, "flim_images_of", lambda *_: ["x/A", "x/B", "x/A"]):

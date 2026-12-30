@@ -158,7 +158,8 @@ class TestStoredLifetimeMaps(unittest.TestCase):
                  f"</StackPlaneIndex><RawDataStartTime>{STEP / 2}</RawDataStartTime><RawDataTimeStep>{STEP}</RawDataTimeStep><Period>"
                  f"{1 / FREQ}</Period><RawDataFrequency>{' '.join(map(str, counts))}</RawDataFrequency></LifetimeDecays></LifetimeDecays>")
         stats = (f"<Images><Images><UniqueIdentifier>u1</UniqueIdentifier><Identifier>FlimMeanDecayTime</Identifier><Channels><Minimum>"
-                 f"4e-09</Minimum><Maximum>{highest * 1e-9}</Maximum></Channels></Images></Images><FastFlimImage><UniqueIdentifier>u2"
+                 f"4e-09</Minimum><Maximum>{highest * 1e-9}</Maximum></Channels></Images><Images><UniqueIdentifier>FlimAmplitude 1 ch1</UniqueIdentifier>"
+                 f"<Identifier>FlimAmplitude</Identifier><Channels><Minimum>4e-09</Minimum><Maximum>{highest * 1e-9}</Maximum></Channels></Images></Images><FastFlimImage><UniqueIdentifier>u2"
                  f"</UniqueIdentifier><Channels><Mean>{mean * 1e-9}</Mean></Channels></FastFlimImage>")
         xml = ET.fromstring(f"<Element><Data><SingleMoleculeDetection><Dataset><FlimData>{decay}{stats}</FlimData></Dataset>"
                             f"</SingleMoleculeDetection></Data></Element>")
@@ -229,13 +230,14 @@ class TestStoredLifetimeMaps(unittest.TestCase):
         for name, times, photons, mean in (("equal", np.stack([self.HALF] * 5), np.stack([flat] * 5), (LASX_TAU + 4.0) / 2),
                                            ("two", two, np.stack([3 * flat, flat]), (3 * 4.0 + LASX_TAU) / 4)):
             with self.subTest(name):
-                stem = self.run_flim(photons, times=times, mean=mean, more=("FlimDecayTime 1 ch1", "ChiSquare ch1", "ChiSquare 1 ch1"), phasor=True)
+                stem = self.run_flim(photons, times=times, mean=mean, more=("FlimDecayTime 1 ch1", "FlimAmplitude 1 ch1", "ChiSquare ch1", "ChiSquare 1 ch1"), phasor=True)
                 table = self.statistics(stem)
                 for kind, figure in (("FlimMeanDecayTime", "lasx_meantau_ch1"), ("Fast Flim", "fastflim_ch1")):
                     self.assertAlmostEqual(table.photon_weighted_mean[kind], mean, places=2)
                     self.assertEqual(table.n_photons[kind], photons.sum())
                     self.assertEqual(table.unit_check[kind], "verified")
                     self.assertIn(f"{len(times)} Z planes", load_json(f"{stem}{figure}.json")["notes"])
+                self.assertEqual(table.unit_check["FlimAmplitude 1"], "verified")                    # not the sum over Z (known issue 254)
                 for figure in ("lasx_tauhist_ch1", "lasx_fitqc_ch1", "phasor_ch1"):              # each figure from these maps
                     self.assertIn(f"{len(times)} Z planes", load_json(f"{stem}{figure}.json")["notes"])
 

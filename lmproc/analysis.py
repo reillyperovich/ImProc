@@ -1813,14 +1813,15 @@ def flim_images_of(lif_path: str, name: str, occurrence: int = 0) -> list:
 
 def flim_stems(base: str, images: list) -> list:
     """The start of the file names of each raw FLIM image of a series: <base>, and <base>__<name of the FLIM image> when there are
-    several. Up to 1.4.0 all had <base>, so that the last one replaced the figures and tables of the others (KNOWN_ISSUES 153)."""
+    several. Up to 1.4.0 all had <base>, so that the last one replaced the figures and tables of the others (KNOWN_ISSUES 153). Names that differ in
+    capitals only are one name on Windows and macOS, so they count as equal here (since after 1.4.1)."""
     from . import naming as nm
     if len(images) == 1:
         return [base]
     out = []
     for p in images:
         name = f"{base}__{nm.safe(str(p).rsplit('/', 1)[-1], 40) or 'FLIM'}"
-        out.append(next(x for x in (name, *(f"{name}_{k}" for k in range(2, len(images) + 2))) if x not in out))
+        out.append(next(x for x in (name, *(f"{name}_{k}" for k in range(2, len(images) + 2))) if x.lower() not in [y.lower() for y in out]))
     return out
 
 

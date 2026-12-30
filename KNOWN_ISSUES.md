@@ -586,12 +586,6 @@ Also in all earlier releases, without a message.
   written is not in the folder `tif/` of its session. An unfinished file of it can be left in `tif/_staging/`, which no step reads: do not use it.
 - What to do: run the same command once more with `--jobs 2`. Finished images stay done; when the file crashes again, only one worker process ends, `run.log` names the file, the other files are converted, and the exit code is 1. This needs two or more source files in the run: with one alone, also by `--match`, no worker process is started. Then copy the file again from where it was first saved, or leave it out with `exclude_files`.
 
-#### 254. LmProc `analyse`: the unit of an amplitude map of a FLIM z-stack is called `mismatch` although it is right
-
-- What happens: for the amplitude maps that LAS X fitted (`flim_lasx_components`), the sum over the planes of a z-stack is compared with the range that LAS X stored for one plane.
-- What the user sees: `mismatch` in the column `unit_check` of `<base>__flim_lasx_mapstats.csv` for these maps. The status is `ok`. The maps, the lifetimes and their units are right. An image with one plane is not concerned, nor are the maps of the mean lifetime.
-- What to do: nothing for the map itself. Do not take this `mismatch` for a fault of the file.
-
 ### vEmProc (volume EM)
 
 #### 187. vEmProc: what a step cannot find out by itself
@@ -863,6 +857,13 @@ given.
 - Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 175.
 - With 1.4.1: see that the user who runs ImProc can open the folders behind such links. A `.vsi` image that is much smaller than the recording is such a picture.
 
+#### 254. LmProc `analyse`: the unit of an amplitude map of a FLIM z-stack was called `mismatch` although it is right
+
+- For the amplitude maps that LAS X fitted (`flim_lasx_components`), the sum over the planes of a z-stack was compared with the range that LAS X stored for the planes. The column `unit_check` of `<base>__flim_lasx_mapstats.csv` said `mismatch`. The maps, the lifetimes and their units were right. An image with one plane was not concerned.
+- Corrected: the range over all planes is compared, as for the lifetimes since 1.4.1.
+- Also corrected: two raw FLIM images of one series whose names differ in capitals only (`FLIM`, `Flim`) got file names that are one name on Windows and macOS, where the second replaced the first. The second one gets `_2`.
+- With 1.4.1: do not take this `mismatch` for a fault of the file.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0
@@ -941,7 +942,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   now the mean interval of the times of the planes, or none (entry 92). The time courses that `analyse` draws and writes were right, and so were the times of the planes, except in images of the
   reference scan of an `.oif` or `.oib`: their planes had the times 0 s, 1 s, 2 s and so on, which are only the numbers of the planes. They have none now.
   `convert` names the `.oif` and `.oib` images of an earlier version that still have a wrong interval, also when their source files are gone.
-- **153.** `analyse`, in all earlier releases: of several raw FLIM images in one series, only the figures and tables of the last one were kept (entry 93). None of five public files has such a series. Still so, without a message, when the FLIM images have the same name (seen in a file made for the test).
+- **153.** `analyse`, in all earlier releases: of several raw FLIM images in one series, only the figures and tables of the last one were kept (entry 93). None of five public files has such a series. When two of them have the same path in the file, only the first is analysed, and `analyse` reports the other as an error.
 - **155.** Imaris `.ims` of Andor Fusion (Dragonfly), in all earlier releases: the distance between the planes was too small by one part in n for n planes: 2 % for 51 planes, 10 % for 10, half for 2. The file
   states the first and the last focus position, which are n − 1 steps apart, and Bio-Formats divides by n. All 13 public stacks of Fusion that were found are so. The step that the settings in the file
   state is put in now (entry 95). X, Y and the scale bars were right.
