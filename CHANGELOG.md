@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+The tree has the version number 1.5.0.dev0, so that a record made with it is not taken for one of a release.
+
 Not released, and not a part of 1.4.2. What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), entries 58
 to 64, and from 170.
 

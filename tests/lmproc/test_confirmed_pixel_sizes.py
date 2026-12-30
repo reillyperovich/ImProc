@@ -128,6 +128,14 @@ class WhatTheCheckSays(unittest.TestCase):
                     self.assertEqual({ax: a["outcome"] for ax, a in axes.items()}, {"x": x, "y": x, "z": z})
 
 
+class OrderOfVersions(unittest.TestCase):
+    def test_a_development_version_comes_after_the_release_before_it(self):
+        """What `convert` and `report` ask of the version in a record ("was it before 1.4.1?") must have the same answer for a development version."""
+        order = [cv.version_of_record({"versions": {"lmproc": v}}) for v in ("", "1.3.1", "1.4.0", "1.4.1", "1.4.2", "1.5.0.dev0")]
+        self.assertEqual(order, sorted(set(order)))
+        self.assertGreater(order[-1], cv.SIZES_COMPARED_SINCE)
+
+
 class ThroughTheCommandLine(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

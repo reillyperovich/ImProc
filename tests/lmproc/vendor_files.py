@@ -9,11 +9,14 @@ that names the planes: they are no model of what a microscope writes. No library
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import itertools
 import os
 import struct
+import time
 
 import numpy as np
 
+_COUNT = itertools.count(1)              # own_time
 XML = '<?xml version="1.0" encoding="ASCII"?>\n'
 
 
@@ -36,6 +39,12 @@ def oir_blocks(planes: list, rows: int) -> list:
         for k, y in enumerate(range(0, a.shape[0], rows)):
             out.append((f"{prefix}_0_1_{guid(c)}_{k}", y * row, a[y: y + rows].astype(a.dtype.newbyteorder("<")).tobytes()))
     return out
+
+
+def own_time(path) -> None:
+    """Give a file that was just written a time of change that no other one has. LmProc knows a file again by its path, size and time (lru_cache), and the
+    clock of Windows can stand still between two files that a test writes to one path."""
+    os.utime(path, ns=(time.time_ns(), time.time_ns() // 10 ** 9 * 10 ** 9 + next(_COUNT) * 10 ** 4))
 
 
 def write_oir(path, blocks, shape, channels=(0,), axes=(), dtype="uint16", name="recording", part=False, in_frame=None, closed=True, texts=0):
@@ -84,6 +93,7 @@ def write_oir(path, blocks, shape, channels=(0,), axes=(), dtype="uint16", name=
         head, index = head[:32] + b"\xff" * 24 + head[56:], b""
     with open(path, "wb") as fh:
         fh.write(head + b"".join(parts) + index)
+    own_time(path)
 
 
 # --- .oif ----------------------------------------------------------------------------------------------------
@@ -139,6 +149,7 @@ def write_oif(path, planes: dict, sizes: dict, order: str, references=(), compre
              ("Version Info", {"SystemName": '"FLUOVIEW FV1000"', "FileVersion": '"1.2.6.0"', "SystemVersion": '"4.2.1.0"'})]
     with open(path, "wb") as fh:
         fh.write(ini(main))
+    own_time(path)
     return folder
 
 
@@ -198,6 +209,7 @@ def write_lsm(path, planes, z=1, t=1, m=1, p=1, scan=0, bits=None, compress=None
                   planar, 1)
     with open(path, "wb") as fh:
         fh.write(out)
+    own_time(path)
 
 
 # --- .czi ----------------------------------------------------------------------------------------------------
@@ -250,3 +262,4 @@ def write_czi(path, blocks, stated=(), behind=b"", part=0):
     out += behind
     with open(path, "wb") as fh:
         fh.write(out)
+    own_time(path)
