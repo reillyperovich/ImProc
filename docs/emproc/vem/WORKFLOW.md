@@ -151,7 +151,9 @@ runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own
   the row is `not applicable` with the note "not decisive": a bright region in the middle of a volume lies partly on itself after the exchange, and failed right sessions
   before. Since 1.5, where a single region does not decide, up to 100 regions on that grid are judged together as one, in a row that begins with
   their number (`57 ROIs together: ...`): one of many like cells stands out no more in the wrong order than any other place does. A wrong order of
-  regions that have no grey level of their own is not found by this control. With `session_read.export_titles` set, the
+  regions that have no grey level of their own is not found by this control. The image is looked at a second time without the median of each row and column (since 1.5), so an edge, shading or
+  scan lines do not decide: the row is `not applicable` when the exchanged order fits better only because of them. Exchanged regions that follow whole rows, such as a level layer, or two label classes one
+  above the other, are therefore not found (known issue 545). When no control of a region or label image was decisive, a `WARNING` says that the order of x and y was tested on the image only. With `session_read.export_titles` set, the
   named objects are also written as TIFF to `<work_dir>/session_read/export_<tag>/`, in the layout used by the
   Dragonfly export macro. Since 1.4.1 every file is read back with two readers (tifffile and Pillow) and compared with
   the decoded object voxel for voxel; a file that differs, or a title that no object has, fails the step. Where Pillow is not
