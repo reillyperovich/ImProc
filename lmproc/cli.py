@@ -858,7 +858,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .verify import h5py_installed
         hpath = os.path.join(wd, "source_hashes.csv")
         usable = check_hash_table(hpath, log)
-        hcache = read_hash_rows(hpath, ("mtime", float)) if usable else {}
+        hcache = read_hash_rows(hpath, ("mtime", float), log) if usable else {}
         set_aside_changed(["source_checks.csv"], wd, log, ROWS_AWAY.format("convert"))
         refused = []               # source_hashes.csv, when it takes no row
         second = []                # second decode of every series that is ok or already done, one status each

@@ -71,6 +71,23 @@ class TestLockedHashTable(unittest.TestCase):
         self.assertEqual((len(got), unhashed), (1, []))
         self.assertEqual(len([x for x in logs if x.startswith("WARNING") and "content_hashes.csv cannot be written" in x]), 1, logs)
 
+    def test_a_table_that_cannot_be_read_either(self):
+        """A folder in its place, which no program can open as a file: `catalog` ended with a traceback up to 1.4.1."""
+        d, logs = tempfile.mkdtemp(prefix="lmproc_dup_"), []
+        for name in ("a.lif", "b.lif"):
+            with open(os.path.join(d, name), "wb") as fh:
+                fh.write(b"same" * 100)
+        table = os.path.join(d, "content_hashes.csv")
+        os.mkdir(table)
+        df = pd.DataFrame([dict(path=os.path.join(d, n), file_class="raw", payload_bytes=400, root_priority=0) for n in ("a.lif", "b.lif")])
+        unhashed = []
+        got = dd.find_content_duplicates(df, {"raw"}, {}, table, logs.append, unhashed)
+        self.assertEqual((len(got), unhashed), (1, []))
+        for what in ("read", "written"):
+            self.assertEqual(len([x for x in logs if x.startswith("WARNING") and f"content_hashes.csv cannot be {what}" in x]), 1, logs)
+        with self.assertRaises(OSError):                       # other callers, without a log: as before
+            dd.hash_rows(table, ("mtime_ns", int))
+
     def test_the_log_on_the_same_full_disk(self):
         refused = []
         with mock.patch.object(dd, "add_hash_row", side_effect=OSError(28, "No space left on device")):

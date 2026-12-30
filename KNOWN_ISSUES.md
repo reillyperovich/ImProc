@@ -675,7 +675,7 @@ because of them, and none is another one now.
 - **260.** LmProc, in 1.3.1 to 1.4.1: when a source file was in its place and could not be read (rights, a network drive, a program that locks it), the images that an earlier run had made of it counted as done, and no message
   said that nothing had been compared. A `WARNING` names the file, the error and the images now (entry 161).
 - **261.** LmProc `catalog`, in all earlier releases: when `content_hashes.csv` in the work folder could not be written, because it was write-protected or open in another program, files of the same size were not compared, so a copy was
-  converted beside its original. The line in `run.log` said "cannot hash" and named the source file, not the table. The files are compared all the same now, and a `WARNING` names the table (entry 162).
+  converted beside its original. The line in `run.log` said "cannot hash" and named the source file, not the table. When it could not be read either, `catalog` ended with a traceback. The files are compared all the same now, and a `WARNING` names the table (entry 162).
 - **262.** LmProc, in all earlier releases: other files that could not be read were passed over without a word: the conversion record of an image that the catalogue does not hold, a run manifest (without it a record that somebody
   edited is not noticed), the PNGs of an earlier run, and `original_metadata.json`, from which `render` takes the number of bits. Each is named now (entry 161).
 - **263.** LmProc, words: `run.log` and `catalog_files.csv` said "Bio-Formats cannot open it" of a file that ImProc itself refuses; the reason for a `.lif` image that liffile does not have counted its occurrences from 0;

@@ -96,7 +96,7 @@ def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None =
     table = os.path.join(work_dir, "source_hashes.csv")
     if usable is None:
         usable = check_hash_table(table, log)
-    have = {**(hash_rows(table, ("mtime", float)) if usable else {}), **(read or {})}
+    have = {**(hash_rows(table, ("mtime", float), log) if usable else {}), **(read or {})}
     to_read, refused, not_read = {}, [] if refused is None else refused, {}
     for r in rows:
         for path, (was, _) in recorded_sources(r).items():

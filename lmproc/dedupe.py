@@ -204,13 +204,21 @@ def file_sha256(path: str, chunk: int = 16 << 20) -> str:
     return h.hexdigest()
 
 
-def hash_rows(csv_path: str, key: tuple) -> dict:
+def hash_rows(csv_path: str, key: tuple, log=None) -> dict:
     """{(path, bytes, time): SHA-256} of a table to which rows are only added (content_hashes.csv, source_hashes.csv); key:
     the column of the time and its type. A row that is not complete is passed over: a full disk or a power cut can leave a
-    part of one."""
+    part of one. log: a table that cannot be read (closed to this user, locked) is named and counts as empty, because it only
+    saves reading the files again; without log it is an OSError."""
     out, (column, kind) = {}, key
     if not os.path.exists(csv_path):
         return out
+    if log is not None:
+        try:
+            return hash_rows(csv_path, key)
+        except OSError as e:
+            log(f"WARNING: {csv_path} cannot be read ({type(e).__name__}: {e.strerror or e}). If it is open in another program, close it there. "
+                "This run reads the source files again to compare them")
+            return out
     with open(csv_path, encoding="utf-8", errors="replace", newline="") as fh, contextlib.suppress(csv.Error):
         for r in csv.DictReader(fh):
             with contextlib.suppress(TypeError, ValueError):
@@ -271,7 +279,7 @@ class HashCache:
 
     def __init__(self, csv_path: str | None, seed_csv: str | None = None, log=print):
         self.csv, self.log, self.refused = csv_path, log, []           # refused: the table, when it takes no row (keep_hash_row)
-        self.d = hash_rows(csv_path, ("mtime_ns", int)) if csv_path else {}
+        self.d = hash_rows(csv_path, ("mtime_ns", int), log) if csv_path else {}
         self.n_seeded = 0
         if seed_csv:
             self.seed(seed_csv)

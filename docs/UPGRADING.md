@@ -23,7 +23,7 @@ or file name changes, no setting was added, removed or renamed, and the environm
 |---|---|---|---|---|---|
 | 160 | `lmproc.qc` `intensity-metrics` | [One plane at a time in memory](#160-lmprocqc-intensity-metrics-one-plane-at-a-time-in-memory) | | | the same numbers |
 | 161 | LmProc `convert`, `render` and the steps after them | [Files that cannot be read are named](#161-lmproc-files-that-cannot-be-read-are-named) | | | new `WARNING` lines; a longer `range_source` where the number of bits is not known |
-| 162 | LmProc `catalog` | [Copies are found although `content_hashes.csv` cannot be written](#162-lmproc-catalog-copies-are-found-although-content_hashescsv-cannot-be-written) | | | a copy that was converted beside its original is a duplicate |
+| 162 | LmProc `catalog`, `convert` | [Copies are found although `content_hashes.csv` cannot be written](#162-lmproc-catalog-copies-are-found-although-content_hashescsv-cannot-be-written) | 1 → 0 when a table of hashes cannot be read | | a copy that was converted beside its original is a duplicate |
 | 163 | LmProc | [Words of messages, and `crosscheck_lif`](#163-lmproc-words-of-messages-and-crosscheck_lif) | 1 → 2 with `crosscheck_lif` without Java or Bio-Formats | | other texts in `run.log` and in columns with a reason |
 | 164 | SEmProc | [`errors.csv` first, and steps that failed in `summary.md`](#164-semproc-errorscsv-first-and-steps-that-failed-in-summarymd) | | | more lines in `errors.csv` and `summary.md` |
 | 165 | LmProc and SEmProc `report` | [Methods texts](#165-methods-texts-of-lmproc-and-semproc) | | | more sentences |
@@ -50,7 +50,8 @@ Known issues 260 and 262. `run.log` has a `WARNING` for each of these now:
 
 ### 162. LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written
 
-Known issue 261. When the table is write-protected or open in another program, such as Excel, the files are compared all the same, and a `WARNING` names the table.
+Known issue 261. When the table is write-protected or open in another program, such as Excel, the files are compared all the same, and a `WARNING` names the table. A table that cannot be read either (`source_hashes.csv` too) is named,
+and the files are read again; it ended the step with a traceback and exit code 1.
 
 - What you see: a file that is a copy of another one has the class `duplicate` in `catalog_files.csv`, where an earlier version, in this case only, converted it beside its original.
 - What to do: close the table. If `run.log` of an earlier run has the words "cannot hash", run `catalog` again and look at `duplicates.csv`.
