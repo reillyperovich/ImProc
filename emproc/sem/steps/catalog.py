@@ -195,6 +195,7 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
             errors.add(f["file"], "left out (no OME-TIFF, no picture): the file is a TIFF by its first bytes, but its name does not end in .tif or "
                                   ".tiff. Read a copy with that ending", "warning")
     sidecars = {}
+    other_forms = {}                                # sidecar -> why its form is not read
     named_like = {}                                 # (folder, stem) -> the sidecar with this name, whatever it names
     for f in files:
         if Path(f["file"]).suffix.lower() not in SIDECAR_EXT:
@@ -215,6 +216,11 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
                 continue
             f["kind"], f["vendor"] = "hitachi_sidecar", "hitachi"
             named_like[Path(f["file"]).parent, Path(f["file"]).stem] = f["file"]
+            if hitachi.other_form(sc["entries"]):          # its image is named, but in a key that is not read
+                f["kind"], f["note"] = "hitachi_sidecar_orphan", hitachi.other_form(sc["entries"])
+                other_forms[f["file"]] = f["note"]
+                errors.add(f["file"], f["note"], "warning")
+                continue
             if sc["image"] is None:
                 f["kind"], f["note"] = "hitachi_sidecar_orphan", "ImageName not found in the folder"
                 errors.add(f["file"], "sidecar names an image that is not in its folder" if any(
@@ -272,6 +278,9 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
             f["note"] = f"not read: {torn}, which has its name, could not be read"
         elif f["kind"] == "other" and own in sidecars and sidecars[own]["image"].stem == Path(f["file"]).stem:
             f["note"] = f"a copy in another format: its sidecar names {sidecars[own]['image'].name}"
+        elif left_out and own in other_forms:
+            f["note"] = f"left out: {Path(own).name}, which has its name, is {other_forms[own]}"
+            errors.add(f["file"], f"left out (no OME-TIFF, no picture): {Path(own).name}, which has its name, is {other_forms[own]}", "warning")
         elif left_out and own:
             f["note"] = f"left out: no sidecar names it; {Path(own).name} names another image or none"
             errors.add(f["file"], f"left out (no OME-TIFF, no picture): the sidecar with its name, {Path(own).name}, names "
@@ -623,6 +632,11 @@ def run(cfg) -> int:
         print(f"catalog: {len(other)} TIFF file(s) are neither Zeiss SmartSEM files nor named by a Hitachi sidecar, so they are not "
               f"read (kind tiff_other in catalog/files.csv): {fields.names_text(other, 3)}")
     left = [f for f in files if str(f.get("note") or "").startswith("left out")]
+    form = [f for f in left if "of another form" in f["note"]]
+    left = [f for f in left if f not in form]
+    if form:
+        print(f"catalog: WARNING: {len(form)} image(s) left out, because the text file with their name has a form that is not read "
+              f"(reasons in catalog/errors.csv): {fields.names_text(form)}")
     if left:
         print(f"catalog: WARNING: {len(left)} image(s) left out, because the sidecar with their name names another image "
               f"(reasons in catalog/errors.csv): {fields.names_text(left)}")

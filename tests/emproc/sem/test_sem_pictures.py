@@ -206,6 +206,23 @@ class Pictures(PictureCase):
         code, text = self.steps()
         self.assertEqual((code, self.rows()["a.bmp"]["calibration_check"]), (0, "ok"), text)
 
+    def test_a_text_file_of_another_form_gives_the_true_reason(self):
+        """Known issue 423: the text of a transmission microscope names its picture, in the key "File name"."""
+        text = synth.sidecar_text("a.tif", S4800)
+        self.put("a.jpg", sidecar=text.replace("ImageName=", "File name="))
+        self.put("b.bmp")
+        code, screen = self.steps("catalog")
+        self.assertEqual((code, list(self.rows())), (0, ["b.bmp"]), screen)
+        told = "\n".join(self.errors())
+        self.assertEqual(told.count("a [SemImageFile] text of another form (key 'File name' in the place of ImageName, instrument "), 2, told)
+        self.assertNotIn("names another image or none", told)
+        self.assertIn("WARNING: 1 image(s) left out, because the text file with their name has a form that is not read", screen)
+        self.assertNotIn("names another image", screen)
+        self.assertNotIn("without the key ImageName", told)
+        notes = {f["relpath"]: f["note"] for f in read_csv(self.work / "catalog" / "files.csv")}
+        self.assertTrue(notes["a.txt"].startswith("a [SemImageFile] text of another form"), notes)
+        self.assertTrue(notes["a.jpg"].startswith("left out: a.txt, which has its name, is a [SemImageFile] text of another form"), notes)
+
     def test_a_picture_whose_text_file_names_another_one_is_named(self):
         """JPEG and BMP files were left out without a word, a TIFF with a warning. A copy beside the named image is no loss."""
         self.put("a.jpg", sidecar=synth.sidecar_text("elsewhere.jpg", S4800))

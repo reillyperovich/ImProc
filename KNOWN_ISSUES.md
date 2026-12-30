@@ -879,6 +879,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **420.** SEmProc `catalog`, since the drawn scale of Zeiss pictures is measured (after 1.4.2): the rows of the picture below the data bar were searched for it, too, so that some scales were not compared (UPGRADING, entry 296).
 - **421.** vEmProc `session-index`, up to 1.4.2: `session_index_classes.csv` counted references to objects, also to deleted ones, in place of the objects of the file; an object that nothing refers to, or whose identifier is not 32 digits long, was not counted (UPGRADING, entry 297).
 - **422.** vEmProc `session-index` and `session-read`, up to 1.4.2: a Dragonfly file without any image, ROI or multi-ROI, such as an exported vector field, gave empty tables with "ok" and no reason (UPGRADING, entry 298).
+- **423.** SEmProc `catalog`, up to 1.4.2: pictures of the Hitachi HF5000, whose text files have the first line of a scanning electron microscope but other keys, were left out with the untrue reason that the text file names no image or another one (UPGRADING, entry 299).
 
 ## Fixed for the version after 1.4.2
 

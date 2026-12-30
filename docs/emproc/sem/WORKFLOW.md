@@ -35,7 +35,7 @@ files that a sidecar names. A SmartSEM picture with another ending or none is no
 | `zeiss_multiframe` | same, more than one page: listed and skipped with a warning |
 | `hitachi_sidecar` | `.txt` whose first non-empty line is `[SemImageFile]` and whose `ImageName` (or `FileName`) exists in the same folder |
 | `hitachi_image` | the image named by such a sidecar (`ImageName`, or `FileName` in the files of the S-3600N): TIFF, and JPEG and BMP since 1.5 |
-| `hitachi_sidecar_orphan` | sidecar whose image is absent (warning) |
+| `hitachi_sidecar_orphan` | sidecar whose image is absent, or a text of another form that is not read, such as that of the HF5000 (warning; the note says which) |
 | `text_unreadable` | `.txt` that cannot be opened, so it may be a sidecar that was not recognised (warning in `errors.csv`) |
 | `zeiss_tag_unreadable` | TIFF whose tag 34118 tifffile could not read and dropped (for example a value beyond the end of a truncated file); the tifffile message is in `note` (warning in `errors.csv`) |
 | `tiff_other`, `tiff_unreadable`, `other` | everything else (`tiff_unreadable`, and a TIFF, JPEG or BMP whose own sidecar names another image: warning in `errors.csv`) |

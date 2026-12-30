@@ -73,6 +73,7 @@ The numbers of the entries never change.
 | 296 | SEmProc `catalog` | [The drawn scale is looked for in the data bar alone](#296-semproc-the-drawn-scale-is-looked-for-in-the-data-bar-alone) | | the columns `drawn_scale_...` of some Zeiss pictures | none |
 | 297 | vEmProc `session-index` | [The class table counts the objects of the file](#297-vemproc-the-class-table-counts-the-objects-of-the-file) | | `distinct_objects` in `session_index_classes.csv`; rows can be added or go | run the step again |
 | 298 | vEmProc `session-index`, `session-read` | [A file with nothing that can be read is named](#298-vemproc-a-file-with-nothing-that-can-be-read-is-named) | | one more row in `reader_validation_<tag>.csv` for such a file | none |
+| 299 | SEmProc `catalog` | [The true reason for text files of another form](#299-semproc-the-true-reason-for-text-files-of-another-form) | | `note` in `files.csv`, messages in `errors.csv` for such files | none |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -530,6 +531,14 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** For example: `WARNING: the file holds no image, ROI or multi-ROI, the only objects that are read here; it holds CxvVectorField: nothing was decoded`. The step still ends with "ok", because nothing in the file is damaged. Files with at least one of the three kinds give the same output as before.
 
 **What to do.** Nothing. If you expected an image or a segmentation, export that object from Dragonfly.
+
+### 299. SEmProc: the true reason for text files of another form
+
+**What changed.** The transmission microscope Hitachi HF5000 writes a text file beside each picture that begins with `[SemImageFile]`, like that of a Hitachi scanning electron microscope, but with other keys and units. SEmProc does not read this form. Up to 1.4.2 it said that the text file names no image, which is not so: it names it in the key `File name` (known issue 423). Now the message says that the form is another one and is not read, and names the instrument.
+
+**What you see.** `WARNING: 6 image(s) left out, because the text file with their name has a form that is not read`, and the reason for each file in `errors.csv`. The files are left out as before; the text files keep the kind `hitachi_sidecar_orphan`.
+
+**What to do.** Nothing. The text file holds the magnification and a `PixelSize`; its unit was not compared with a second source, so check it with the scale bar before you use it elsewhere.
 
 # From 1.4.2 to the version after it
 
