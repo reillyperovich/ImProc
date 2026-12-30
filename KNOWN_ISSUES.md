@@ -911,6 +911,13 @@ given.
 - Corrected: such a picture is named in the `WARNING` on files that could not be moved, and the former record stays until the new one is whole.
 - With 1.4.1: after a run with a message on a full disk or on missing permission, correct that and run the same steps with `--force`.
 
+#### 282. LmProc `render`: a colour picture was up to 64 times brighter than others of the same camera, when the saved metadata could not be read, and nothing said so
+
+- A colour-camera image of more than 8 bits is drawn over all grey values that its camera can give. When `<name>.original_metadata.json`, which holds the bits that the file states, was damaged or could not be read, the fewest bits that hold the image were taken without a message (1,023 in place of 65,535 for a dark image).
+- The OME-TIFF, the pixel size and the scale bar are not concerned.
+- Corrected: a `WARNING` names these pictures, and the column `range_source` of `display_ranges.csv` says it.
+- With 1.4.1: compare the column `hi` of `display_ranges.csv` between images of one camera.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

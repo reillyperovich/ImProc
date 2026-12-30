@@ -134,6 +134,7 @@ def scale(img, lo, hi):
 
 
 RANGE_NATIVE = "native values (colour camera)"
+BITS_NOT_READ = "the fewest that hold this image: what the file states cannot be read"
 
 
 def colour_range(row: dict, img: np.ndarray) -> tuple:
@@ -142,7 +143,8 @@ def colour_range(row: dict, img: np.ndarray) -> tuple:
     8 bits per sample: 255, the values as they are. More: 2^bits - 1, so that nothing is cut at 255 (known issue 138). The bits are
     those that analyse takes for the saturation value (analysis.saturation_value). Where the file states none, a camera of 12 bits
     is stored like one of 16, and its picture would be almost black: then the fewest of 8, 10, 12, 14 and 16 bits that hold the
-    image. Floating-point samples: up to the highest one."""
+    image. When the metadata that `convert` saved cannot be read, the text says that the bits are not those of the file (known issue
+    282). Floating-point samples: up to the highest one."""
     from .analysis import STATES_BITS, bits_of_the_file, file_type, saturation_value
     from .convert import recorded_conversion
     rec = recorded_conversion(row)[1]
@@ -154,14 +156,14 @@ def colour_range(row: dict, img: np.ndarray) -> tuple:
     if kind in ("float", "double"):
         return top or 1.0, "0 to the highest value (colour camera, floating-point values)"
     try:
-        stated = bits_of_the_file(row, 1) if file_type(row) in STATES_BITS else None
+        stated, camera = bits_of_the_file(row, 1) if file_type(row) in STATES_BITS else None, "colour camera"
     except (OSError, ValueError):
-        stated = None
+        stated, camera = None, f"colour camera; {BITS_NOT_READ}"
     facts = ((rec.get("verification") or {}).get("checks") or {}).get("pixel_facts") or {}
     hi = saturation_value(kind, (facts.get("significant_bits") or {}).get("read_back"), stated, top)[0]
     if hi == np.iinfo(kind).max and stated != np.iinfo(kind).bits:
         hi = next((2.0 ** b - 1 for b in (8, 10, 12, 14, 16) if top <= 2 ** b - 1), hi)
-    return float(hi), RANGE_NATIVE if hi == 255 else f"full range of {int(hi).bit_length()} bits (colour camera)"
+    return float(hi), f"native values ({camera})" if hi == 255 else f"full range of {int(hi).bit_length()} bits ({camera})"
 
 
 # ---- display groups (render.display_groups) -------------------------------------------------------------------

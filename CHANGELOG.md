@@ -98,6 +98,7 @@ to 64, and from 170.
 - **LmProc: numbers of `render.scale_bar` that have no meaning are refused, and a key without a value has its default** (known issue 278; UPGRADING, entry 177). Tests: `tests/lmproc/test_config_values.py`.
 - **LmProc `render.label_display_range`: a long name is not cut at the edge of the picture** (known issue 205; UPGRADING, entry 178). Tests: `tests/lmproc/test_display_groups.py`.
 - **LmProc: a former picture that cannot be read is named, and a conversion record stays when the new one cannot be written** (known issue 281). Tests: `tests/lmproc/test_written_whole.py`.
+- **LmProc `render` names colour pictures whose bits per value could not be read** (known issue 282). Tests: `tests/lmproc/test_colour_camera.py`.
 
 ## 1.4.1 - 2026-12-27
 

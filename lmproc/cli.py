@@ -1082,7 +1082,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .convert import projection_unproven, recorded_conversion
         from .report import STATUS_OUTPUT_CHANGED, STATUS_OUTPUT_MISSING, conversion_status
         from .verify import SIZE_CHECK_NOT_RECORDED
-        from .render import (GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, averaged_otherwise, member_id, members_on_another_range,
+        from .render import (BITS_NOT_READ, GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, averaged_otherwise, member_id, members_on_another_range,
                              plan_display_groups, render_series)
         set_aside_changed(["display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv"], wd, log,
                           ROWS_AWAY.format("render"))
@@ -1174,6 +1174,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
             log(f"WARNING render: {len(no_number)} image(s) hold pixels without a finite number (NaN or infinite). They are left out of the "
                 "display range; NaN is drawn black. How many: column not_finite_px of display_ranges.csv: "
                 + ", ".join(no_number[:20]) + (f", and {len(no_number) - 20} more" if len(no_number) > 20 else ""))
+        no_bits = sorted({f"{x['out_folder']}/{x['base']}" for x in allp if BITS_NOT_READ in str(x.get("range_source"))})
+        if no_bits:
+            log(f"WARNING render: the bits per value of {len(no_bits)} colour picture(s) are the fewest that hold the image, because "
+                "<name>.original_metadata.json, which holds those that the file states, cannot be read: they can be brighter than others of the same "
+                "camera. Convert them again (--steps convert,render --force --match-base): "
+                + ", ".join(no_bits[:20]) + (f", and {len(no_bits) - 20} more" if len(no_bits) > 20 else ""))
         one_value = sorted({f"{x['out_folder']}/{x['base']} ({x['name']}: {x['all_black_value']:g})" for x in allp if "all_black_value" in x})
         if one_value:
             log(f"WARNING render: {len(one_value)} channel(s) are drawn all black although their pixels are not 0: (nearly) every pixel of the "

@@ -20,6 +20,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -91,6 +92,16 @@ class TestColourCamera(unittest.TestCase):
                 self.assertLessEqual(abs(got - a * 255 / hi).max(), 0.51)
                 self.assertEqual(row["range_source"], "native values (colour camera)" if hi == 255 else
                                  f"full range of {hi.bit_length()} bits (colour camera)")
+
+    def test_the_bits_of_the_file_cannot_be_read(self):
+        """Known issue 282: the picture was up to 64 times brighter than others of the same camera, and nothing said why."""
+        a = np.round(GRADIENT * 900)
+        self.assertEqual(self.draw(a, "uint16", stated=16)["rgb"][1]["hi"], 65535)
+        for error in (PermissionError(13, "Permission denied"), ValueError("no JSON object")):
+            with mock.patch("lmproc.analysis.bits_of_the_file", side_effect=error):
+                _, row, text = self.draw(a, "uint16", stated=16)["rgb"]
+            self.assertEqual(row["hi"], 1023)
+            self.assertEqual(row["range_source"], "full range of 10 bits (colour camera; the fewest that hold this image: what the file states cannot be read)")
 
     def test_floating_point_and_nan(self):
         a = GRADIENT * 0.8
