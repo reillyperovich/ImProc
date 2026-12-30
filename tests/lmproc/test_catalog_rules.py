@@ -743,6 +743,23 @@ class TestDedupeAndExclude(unittest.TestCase):
         self.assertEqual(len(exc), 1)
         self.assertEqual([d["path"] for d in den], [os.path.join(tmp, "missing_root")])
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "other systems have no such names")
+    def test_a_name_that_is_not_utf8(self):
+        """Known issue 356: one such name ended the whole step with a UnicodeEncodeError when a table was written."""
+        with tempfile.TemporaryDirectory() as tmp:
+            top = os.fsencode(tmp)
+            os.mkdir(top + b"/Bl\xe4tter")
+            for name in (b"/good.lif", b"/Gr\xf6sse.czi", b"/Gr\xf6sse.txt", b"/Bl\xe4tter/a.lsm", "/Größe.lif".encode()):
+                with open(top + name, "wb") as fh:
+                    fh.write(b"x" * 100)
+            df = cat.walk_sources([tmp], denied=(den := []), excluded=(exc := []))
+            self.assertEqual(sorted(df.name), ["Größe.lif", "good.lif"])
+            self.assertEqual(sorted(d["path"] for d in den), [os.path.join(tmp, "Bl\\xe4tter"), os.path.join(tmp, "Gr\\xf6sse.czi")])
+            self.assertEqual({d["error"] for d in den}, {cat.NOT_TEXT})
+            self.assertEqual([(d["path"], d["rule"]) for d in exc], [(os.path.join(tmp, "Gr\\xf6sse.txt"), "a name that is not UTF-8 text")])
+            for t in (df, pd.DataFrame(den), pd.DataFrame(exc)):
+                t.to_csv(os.path.join(tmp, "t.csv"), index=False)                      # each can be written
+
     def _vsi(self, folder, stem, payload):
         os.makedirs(os.path.join(folder, f"_{stem}_", "stack1"), exist_ok=True)
         with open(os.path.join(folder, stem + ".vsi"), "wb") as fh:

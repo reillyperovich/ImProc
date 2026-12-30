@@ -431,6 +431,15 @@ class TestSpectral(unittest.TestCase):
         np.testing.assert_allclose(df.band_centre_nm, [525, 625])
         self.assertFalse(df.directly_comparable.any())               # different detectors
         self.assertIn("detector", df.comparability_note.iloc[0])
+        light = '[{"nm": 488.0, "pct": 5.0}]'                        # known issue 435: what the file does not state is not "the same"
+        for excitation, exposure, said in ((light, 0.1, "same detector settings and excitation"), ("[]", 0.1, "does not state the excitation setting"),
+                                           (light, None, "does not state the gain or the exposure time")):
+            for w in win["channels"]:
+                w.update(detector="D", excitation=excitation, exposure_s=exposure)
+            r, _ = spx.emission_profile("ep", None, win, per_ch, stats, out, self.acfg, VERSIONS, {})
+            df = pd.read_csv(os.path.join(out, "ep__emission_profile.csv"))
+            self.assertIn(said, df.comparability_note[0])
+            self.assertEqual((df.directly_comparable.all(), "not known" in r["notes"]), (said.startswith("same"), not said.startswith("same")))
 
 
 class TestFlimHook(unittest.TestCase):

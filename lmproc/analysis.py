@@ -382,6 +382,19 @@ class OmeStack:
         a = self.pages[self.map[(z, c, t)]].asarray()
         return a.astype(a.dtype.newbyteorder("="), copy=False)
 
+    def parts(self, z: int, c: int, t: int):
+        """The same plane in parts, for what needs each value and not its place: the tiles, [y, x, sample], of a colour picture that is stored in
+        tiles; else the plane in one piece. A colour photo of a whole slide does not fit into the memory (known issue 334)."""
+        page = self.pages[self.map[(z, c, t)]]
+        page = getattr(page, "aspage", lambda: page)()       # a frame has no positions of its own
+        if not (page.is_tiled and page.samplesperpixel > 1 and page.planarconfig == 1 and page.shape == (self.sy, self.sx, page.samplesperpixel)):
+            yield self.plane(z, c, t)
+            return
+        for data, (*_, y, x, _), _ in page.segments(maxworkers=1, buffersize=1 << 26):      # one after the other: with more, many are held at once
+            h, w = min(page.tilelength, self.sy - y), min(page.tilewidth, self.sx - x)
+            a = np.zeros((h, w, page.samplesperpixel), self.dtype) + page.nodata if data is None else data[0, :h, :w]
+            yield a.astype(self.dtype, copy=False)
+
     def close(self):
         self.tf.close()
 
@@ -901,6 +914,13 @@ def fitted_from_an_export(row: dict, acfg: dict) -> bool:
             and flim.settings(acfg.get("flim") or {})["fit"]["source"] != "lasx_stored_decay")
 
 
+def planes_apart_not_done(acfg: dict) -> bool:
+    """Whether the configuration asks for one decay per plane, which no step makes (known issue 364)."""
+    from . import flim
+    fit = flim.settings(acfg.get("flim") or {})["fit"]
+    return fit["z_mode"] == "per_z" and fit["source"] != "lasx_stored_decay"
+
+
 def _export_can_be_read(row: dict, acfg: dict) -> bool:
     """Whether the PTU export is there from which the decays in <base>__flim_fits.csv were fitted; True when it was none, False when
     that table cannot be opened. Without the export `analyse` fits the decay that LAS X stored, and makes no phasor of each pixel."""
@@ -1049,6 +1069,17 @@ def listed_outputs(record: dict):
         return None
 
 
+BESIDE = "files_beside"          # key of <base>__analysis.json (since 1.5.0): beside_the_outputs
+
+
+def beside_the_outputs(names, outputs) -> list:
+    """The files that `analyse` wrote for a series and that "outputs" does not list: the tables and the side files (.json) beside its figures. A
+    PDF of a listed PNG is not among them (missing_files asks for it)."""
+    listed = {os.path.basename(str(f).replace("\\", "/")) for f in outputs}
+    pdfs = {os.path.splitext(f)[0] + ".pdf" for f in listed if f.lower().endswith(".png")}
+    return sorted(set(names) - listed - pdfs)
+
+
 def bases_beside(row: dict) -> list:
     """The base names of the conversion records in the folder of this series (and its own): a file <base>__* belongs to
     the longest of them that fits, so that those of X__DECON are not taken for files of X."""
@@ -1174,7 +1205,8 @@ def bins_that_grow(row: dict, acfg: dict, record: dict) -> bool:
 
 
 def drawn_otherwise(row: dict, acfg: dict, record: dict) -> str:
-    """Why a figure of this record is wrong or shows another display range than the PNGs (known issue 185), in words; else ""."""
+    """Why a figure of this record is wrong, shows another display range than the PNGs (known issue 185), or lifetimes of another PTU export, in
+    words; else ""."""
     out = []
     if any("__t_profile." in f for f in listed_outputs(record) or []):
         entry = _f(row.get("lif_entry"))
@@ -1194,7 +1226,29 @@ def drawn_otherwise(row: dict, acfg: dict, record: dict) -> str:
         out.append("the histogram of its 32-bit whole numbers has bins that are not whole numbers wide")
     if panels := panels_of_another_range(row, acfg, record):
         out.append(panels)
+    if export := another_export(row, acfg, record):
+        out.append(export)
     return "; ".join(out)
+
+
+def another_export(row: dict, acfg: dict, record: dict) -> str:
+    """Whether a PTU export was put into its folder or replaced after the lifetimes of this record were fitted (known issue 357), in words; else "".
+    An export that is gone changes nothing (fitted_from_an_export), and an analysis of an earlier version does not say which one was there."""
+    from . import flim
+    for f in listed_outputs(record) or []:
+        if not f.endswith("__flim_summary.json"):
+            continue
+        summary = side_file(analysis_dir(row, acfg), f)
+        if flim.EXPORT_USED not in summary:
+            continue
+        was = summary[flim.EXPORT_USED]
+        try:
+            now = flim.export_there(str(row["path"]), str(summary["image_path"]), flim.settings(acfg.get("flim") or {}), was)
+        except (OSError, KeyError):                   # it cannot be read at this moment
+            continue
+        if now and now["sha256"] != (was or {}).get("sha256"):
+            return f"the PTU export {now['name']} was " + ("replaced" if was else "put into its folder") + " after its lifetimes were fitted"
+    return ""
 
 
 def scale_bar_of(folder: str, figure: str):
@@ -1222,12 +1276,13 @@ def analysis_record(row: dict, acfg: dict) -> dict:
 
 
 def missing_files(row: dict, acfg: dict, record: dict) -> list:
-    """The files that <base>__analysis.json lists and that are not in the analysis folder, or are empty (0 bytes, as a copy that was
-    stopped leaves them). A figure is listed as its PNG and is there only with its PDF, which the combined PDF is made of."""
+    """The files that <base>__analysis.json lists (outputs and, since 1.5.0, BESIDE) and that are not in the analysis folder, or are empty
+    (0 bytes, as a copy that was stopped leaves them). A figure is listed as its PNG and is there only with its PDF, which the combined PDF is made of."""
     folder = analysis_dir(row, acfg)
     listed = [f for f in listed_outputs(record) or [] if f]
     pdfs = [os.path.splitext(f)[0] + ".pdf" for f in listed if f.lower().endswith(".png")]
-    return [f for f in dict.fromkeys(listed + pdfs)
+    beside = [os.path.basename(str(f)) for f in record.get(BESIDE) or []]
+    return [f for f in dict.fromkeys(listed + pdfs + beside)
             if not os.path.exists(os.path.join(folder, f)) or not os.path.getsize(os.path.join(folder, f))]
 
 
@@ -1293,7 +1348,7 @@ def why_again(row: dict, acfg: dict) -> str:
             STATUS_OF_AN_EARLIER_READING: why_an_earlier_reading(record),
             STATUS_IN_FALSE_COLOURS: "version 1.4.0 or earlier drew its image panel, which has no scale bar, in false colours and not in "
                                      "grey (known issue 139)",
-            STATUS_DRAWN_OTHERWISE: f"{detail} (known issue 185 or 242, or a setting of render was changed)",
+            STATUS_DRAWN_OTHERWISE: f"{detail} (known issue 185, 242 or 357, or a setting of render was changed)",
             STATUS_FILES_MISSING: f"files that its record lists are gone: {detail}",
             STATUS_UNREADABLE: "its record cannot be read",
             "ok": "its OME-TIFF is not the file that was analysed"}.get(status, f"its last analysis has the status {status}")
@@ -1776,11 +1831,13 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
 
     note_absent_products(row, acfg, made=[r["file"] for r in idx])
     status = "partial" if errors else "ok"
+    made = product_files(row, acfg)               # all of this run: those of an earlier one were moved away at the start
     summ = dict(common_side, status=status, series=base, out_folder=row.get("out_folder"), **{SCALE_BARS_COUNTED: True},
-                n_outputs=len(idx), outputs=[r["file"] for r in idx], skipped=skipped, errors=errors,
+                n_outputs=len(idx), outputs=[r["file"] for r in idx],
+                **{BESIDE: beside_the_outputs(made, [r["file"] for r in idx])}, skipped=skipped, errors=errors,
                 index=idx, spectral_missing=missing)       # the rows of the tables in reports/ (recorded_rows)
     write_json(summ, os.path.join(out_dir, f"{base}__analysis.json"),      # the next run takes the series as done from here on
-               finished=[os.path.join(out_dir, f) for f in product_files(row, acfg)])
+               finished=[os.path.join(out_dir, f) for f in made])
     return {"index": idx, "skipped": skipped, "spectral_missing": missing, "status": status, "errors": errors}
 
 
@@ -2144,9 +2201,9 @@ def _rgb_pass(st: OmeStack, c: int) -> dict:
     hs = [Hist(st.dtype) for _ in range(st.spp)]
     for t in range(st.st):
         for z in range(st.sz):
-            a = st.plane(z, c, t)
-            for s in range(st.spp):
-                hs[s].add(a[..., s])
+            for a in st.parts(z, c, t):
+                for s in range(st.spp):
+                    hs[s].add(a[..., s])
     return {"rgb_hists": hs}
 
 

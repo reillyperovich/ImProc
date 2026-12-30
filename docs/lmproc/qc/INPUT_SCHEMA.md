@@ -125,7 +125,7 @@ One row per catalogue item: treatment, expected channel and the reference images
 | `control_tier` | intensity-flags, flim-flags, consolidate, avg-build | first word = tier code A, B, C, A-, B-, C-, D or none, followed by its description |
 | `n_control` | intensity-flags, dup-apply | number of assigned reference items |
 | `control_items` | intensity-flags, intensity-report, dup-apply | ';'-separated item ids of the assigned references |
-| `tif_path` | intensity-metrics, review-select, avg-thumbnails | absolute path of the OME-TIFF (read-only) |
+| `tif_path` | intensity-metrics, review-select, avg-thumbnails | absolute path of the OME-TIFF (read-only). intensity-metrics reads whole numbers from 0 to 65,535; an image with negative values, 32-bit or floating-point pixels ends it with exit code 1 |
 | `analysis_dir` | intensity-metrics, flim-flags | folder with the lmproc per-item tables of the item |
 
 ## `duplicates/duplicate_sets.csv`

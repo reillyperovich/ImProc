@@ -62,7 +62,7 @@ TWO = [dict(index=0, name="a", role="FL", colour="green"), dict(index=1, name="b
 class Case(tj.JobsCase):
     """`convert` with the stand-in reader, then the steps after it on what it left."""
 
-    FILES = (("a.vsi", 2), ("b.vsi", 1))
+    FILES = (("a.scn", 2), ("b.scn", 1))
 
     def rows(self, root):
         out = super().rows(root)
@@ -105,7 +105,7 @@ class TestNameOfAnotherSource(Case):
         self.assertEqual(self.failed["convert"], 0)
 
     def test_render_makes_no_png_of_the_other_image(self):
-        failed, logs = self.steps(self.root, self.given_to(self.root, "new.vsi"), ["render"])
+        failed, logs = self.steps(self.root, self.given_to(self.root, "new.scn"), ["render"])
         self.assertEqual([f for f in self.names(self.root, "png") if f.startswith("b_01")], [])
         self.assertTrue([f for f in self.names(self.root, "png") if f.startswith("a_01")])
         self.assertIn("render: 1 series NOT rendered because their conversion is not verified (png_skipped.csv)", logs)
@@ -116,16 +116,16 @@ class TestNameOfAnotherSource(Case):
         self.steps(self.root, self.rows(self.root), ["render"])
         before = [f for f in self.names(self.root, "png") if f.startswith("b_01")]
         self.assertTrue(before)
-        _, logs = self.steps(self.root, self.given_to(self.root, "new.vsi"), ["render"])
+        _, logs = self.steps(self.root, self.given_to(self.root, "new.scn"), ["render"])
         self.assertEqual([f for f in self.names(self.root, "png") if f.startswith("b_01")], [])
         aside = [f.partition("__")[2] for f in self.names(self.root, "png", "_superseded")]
         self.assertEqual(sorted(f for f in aside if f.startswith("b_01")), before)
         self.assertTrue([x for x in logs if x.startswith(f"render: {len(before)} earlier PNG(s)")], logs)
 
     def test_the_tables_do_not_call_it_converted(self):
-        st = self.statuses(self.given_to(self.root, "new.vsi"))
+        st = self.statuses(self.given_to(self.root, "new.scn"))
         self.assertEqual(st, {"a_01": "ok", "a_02": "ok", "b_01": cv.STATUS_RECORD_OF_ANOTHER})
-        got = [r for r in report._load_reports(pd.DataFrame(self.given_to(self.root, "new.vsi")))
+        got = [r for r in report._load_reports(pd.DataFrame(self.given_to(self.root, "new.scn")))
                if r["_row"]["out_base"] == "b_01"][0]
         self.assertEqual(sorted(got), ["_row", "reason", "status"])          # no value of the other image
         self.assertIn("run convert", got["reason"])
@@ -140,7 +140,7 @@ class TestNameOfAnotherSource(Case):
     def test_analyse_and_combine_leave_it_out(self):
         with mock.patch.object(an, "analyse_series", return_value=dict(index=[], skipped=[], spectral_missing=[],
                                                                       status="ok", errors=[])) as run:
-            self.steps(self.root, self.given_to(self.root, "new.vsi"), ["analyse"])
+            self.steps(self.root, self.given_to(self.root, "new.scn"), ["analyse"])
         self.assertEqual([c.args[0]["out_base"] for c in run.call_args_list], ["a_01", "a_02"])
         rep = os.path.join(self.root, "_pipeline", "reports")
         why = pd.read_csv(os.path.join(rep, "analysis_skipped.csv"))
@@ -148,10 +148,10 @@ class TestNameOfAnotherSource(Case):
                          ["conversion not verified (status RECORD_OF_ANOTHER_SOURCE)"])
         pdfs = pd.read_csv(os.path.join(rep, "qa_combined_pdfs.csv")).set_index("item")
         self.assertEqual(pdfs.status["b_01"], "not-verified")
-        self.assertIsNone(an.input_identity(self.given_to(self.root, "new.vsi")[-1])["plane_sha256_digest"])
+        self.assertIsNone(an.input_identity(self.given_to(self.root, "new.scn")[-1])["plane_sha256_digest"])
 
     def test_qa_full_run_names_it(self):
-        rows = self.given_to(self.root, "new.vsi")
+        rows = self.given_to(self.root, "new.scn")
         self.steps(self.root, rows, ["render", "analyse"])
         cfg = os.path.join(self.tmp, "run.yaml")
         with open(cfg, "w", encoding="utf8") as fh:
@@ -162,11 +162,11 @@ class TestNameOfAnotherSource(Case):
         self.assertEqual((code, st.conversion["b_01"], st.conversion["a_01"]), (1, cv.STATUS_RECORD_OF_ANOTHER, "ok"))
 
     def test_convert_replaces_it_and_all_is_well_again(self):
-        with open(os.path.join(self.tmp, "src", "new.vsi"), "wb") as fh:
+        with open(os.path.join(self.tmp, "src", "new.scn"), "wb") as fh:
             fh.write(b"new" * 50)
-        failed, logs, _ = self.run_convert("o", 1, rows=lambda root: self.given_to(root, "new.vsi"))
+        failed, logs, _ = self.run_convert("o", 1, rows=lambda root: self.given_to(root, "new.scn"))
         self.assertEqual(failed["convert"], 0, logs)
-        self.assertEqual(set(self.statuses(self.given_to(self.root, "new.vsi")).values()), {"ok"})
+        self.assertEqual(set(self.statuses(self.given_to(self.root, "new.scn")).values()), {"ok"})
 
     def test_an_archive_that_was_moved_is_the_same_source(self):
         rows = self.rows(self.root)
@@ -223,7 +223,7 @@ class TestForce(Case):
         _, _, root = self.run_convert(name, 1)
         row = self.rows(root)[-1]
         change(row)
-        os.environ[tj.BAD] = "b.vsi"
+        os.environ[tj.BAD] = "b.scn"
         try:
             failed, logs, _ = self.run_convert(name, n_jobs, force=True)
         finally:
@@ -236,7 +236,7 @@ class TestForce(Case):
     def of_another_source(row):
         with open(cv.record_path(row), encoding="utf8") as fh:
             rec = json.load(fh)
-        rec["source"] = os.path.join(os.path.dirname(row["path"]), "gone.vsi")
+        rec["source"] = os.path.join(os.path.dirname(row["path"]), "gone.scn")
         with open(cv.record_path(row), "w", encoding="utf8") as fh:
             json.dump(rec, fh)
 
@@ -288,7 +288,7 @@ class TestProjectionRecordBefore100(Case):
             rec = json.load(fh)
         rec.pop("channel_name_inheritance", None)
         for source, why in ((row["path"], "converted before the channel-name rule"),
-                            (os.path.join(self.tmp, "src", "gone.vsi"), cv.RESUME_OTHER_SERIES)):
+                            (os.path.join(self.tmp, "src", "gone.scn"), cv.RESUME_OTHER_SERIES)):
             with open(cv.record_path(row), "w", encoding="utf8") as fh:
                 json.dump(dict(rec, source=source), fh)
             done, said = cv.resume_state(row)
@@ -490,6 +490,14 @@ class TestEarlierFigures(unittest.TestCase):
         self.assertIn("x__ch01_intensity.pdf", pdfs.inputs)
         self.assertNotIn("x__ch02_intensity.pdf", self.figures("analysis"))
         self.assertTrue([f for f in self.figures("analysis", "_superseded") if f.endswith("x__ch02_intensity.pdf")])
+
+    def test_a_decay_for_each_plane_is_not_made_and_the_run_says_so(self):
+        """Known issue 364: analysis.flim.fit.z_mode: per_z gave the same tables as sum_all_z, byte for byte, without a word."""
+        row = self.image(2)
+        for fit, n in (({}, 0), ({"z_mode": "per_z"}, 1), ({"z_mode": "per_z", "source": "lasx_stored_decay"}, 0)):
+            self.cfg["analysis"] = dict(self.cfg.get("analysis") or {}, flim={"fit": fit})
+            failed, logs, _ = self.step(row)
+            self.assertEqual((failed["analyse"], len([x for x in logs if x.startswith("WARNING analyse: analysis.flim.fit.z_mode: per_z does nothing")])), (0, n), logs)
 
     def test_figures_in_a_former_folder_are_named(self):
         """Known issue 283: after a change of analysis.output_root the earlier figures stayed under good names, and nothing said so."""
@@ -869,7 +877,8 @@ class TestEarlierFigures(unittest.TestCase):
                                                          "y.csv": os.path.join(aside, "20300101T000000Z__y.csv")})
 
     def test_a_table_that_is_lost_is_not_taken_for_moved(self):
-        """An earlier one lies in `_superseded/`, with other or even the same bytes; no run moved the one that is gone."""
+        """An earlier one lies in `_superseded/`, with other or even the same bytes; no run moved the one that is gone.
+        So `improc verify` names it as missing until `analyse` has made it again."""
         row, lost = self.image(1), os.path.join(self.tmp, FOLDER, "analysis", "x__ch00_intensity.csv")
         for same in (False, True):
             self.recorded_step(row)
@@ -879,12 +888,10 @@ class TestEarlierFigures(unittest.TestCase):
             to = cv.superseded_names(os.path.dirname(lost))["x__ch00_intensity.csv"]
             self.assertEqual(core.read_bytes(to) == core.read_bytes(lost), same)
             os.remove(lost)
-            for _ in range(2):
-                self.recorded_step(row)
-                code, said = self.verify()
-                self.assertEqual((code, "x__ch00_intensity.csv" in said), (1, True), said)
-            self.recorded_step(row, force=True)
-            self.assertEqual(self.verify()[0], 0)
+            code, said = self.verify()
+            self.assertEqual((code, "x__ch00_intensity.csv" in said), (1, True), said)
+            self.recorded_step(row)                                          # makes it again (known issue 333)
+            self.assertEqual((os.path.exists(lost), self.verify()[0]), (True, 0))
 
     def test_a_record_that_another_program_holds_stays_with_its_figures(self):
         row = self.image(2)
@@ -974,7 +981,7 @@ class TestEarlierFigures(unittest.TestCase):
         self.step(row)
         lost = os.path.join(self.tmp, FOLDER, "analysis", "x__ch01_intensity.png")
         self.assertIn(lost, self.table("index").file.tolist())
-        for gone in (lost, lost[:-4] + ".pdf"):                              # the combined PDF is made of the PDFs
+        for gone in (lost, lost[:-4] + ".pdf", lost[:-4] + ".csv", lost[:-4] + ".json"):      # the combined PDF is made of the PDFs; known issue 333
             os.remove(gone)
             failed, _, pdfs = self.step(row, combine=True)
             self.assertEqual((failed["combine"], pdfs.status), (1, "not-verified"))

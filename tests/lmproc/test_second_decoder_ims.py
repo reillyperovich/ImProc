@@ -453,7 +453,7 @@ class SecondDecodeIms(unittest.TestCase):
             self.assertNotIn("warning", rec)
         rec = V.second_decoder_check(self.path, ".ims", self.info, self.zct, self.bf, enabled=False)
         self.assertEqual((rec["status"], rec["passed"], rec["decoder"]), ("not compared", None, "h5py"))
-        self.assertIn(".ims: h5py", V.second_decoder_check("a.vsi", ".vsi", self.info, self.zct, self.bf)["reason"])
+        self.assertIn(".ims: h5py", V.second_decoder_check("a.scn", ".scn", self.info, self.zct, self.bf)["reason"])
 
     def test_blocks_that_were_never_stored_give_a_warning(self):
         """Both readers give zeros for them, so the comparison passes: the record must say that the data are not there."""
@@ -498,7 +498,7 @@ class PlanesOfZerosThatNobodyConfirmed(unittest.TestCase):
         self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
         self.assertEqual(rec["bioformats_imaris_cache"], bf.IMARIS_CACHE_OFF)
         self.assertNotIn("zero_planes_not_confirmed", rec)
-        self.assertEqual(self.check([self.zero] * 3, ext=".vsi")["passed"], None)             # another format: no rule
+        self.assertEqual(self.check([self.zero] * 3, ext=".scn")["passed"], None)             # another format: no rule
 
     def test_switched_off_on_purpose_is_a_warning(self):
         rec = self.check([self.zero, *self.good[:2]], enabled=False, imaris_cache=bf.IMARIS_CACHE_OFF)
@@ -516,7 +516,7 @@ class PlanesOfZerosThatNobodyConfirmed(unittest.TestCase):
             self.assertEqual("warning" in rec, warned)                                        # the other release is still named
             self.assertNotIn("all zeros", rec.get("warning", ""))
         self.assertNotIn("second_decoder.enabled", self.check([self.zero] * 3)["reason"])     # it is on: no advice to switch it on
-        self.assertEqual(self.check([self.zero] * 3, ext=".vsi", enabled=False)["passed"], None)    # another format: no rule
+        self.assertEqual(self.check([self.zero] * 3, ext=".scn", enabled=False)["passed"], None)    # another format: no rule
 
     def test_a_cache_that_could_not_be_switched_off_fails(self):
         for enabled in (True, False):

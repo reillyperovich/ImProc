@@ -582,12 +582,12 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
         else: ax2.set_axis_off(); ax2.text(0, 0.5, "No other fluorescence channel:\nno channel ratio", fontsize=8)
         # averaged survival curves of in-mask pixel values
         allmax = np.nanmax([D.met[(D.met.item_id.isin(items + refs)) & (D.met.em_class == em)].mask_popbg_p99_9.max(), 10]); grid = np.logspace(0, np.log10(max(allmax * 3, 10)), 120)
-        def curves(lst, sg):
+        def curves(lst, sg, at=grid):
             cs = []
             for i in lst:
                 ch, pop = sg[i][1], sg[i][2]
                 if ch is None: continue
-                c = ccdf(i, ch, pop, grid)
+                c = ccdf(i, ch, pop, at)
                 if c is not None: cs.append(c)
             return np.array(cs)
         cg, cr = curves(items, sig), curves(refs, rsig)
@@ -598,9 +598,9 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
         ax3.set_xscale("log"); ax3.set_yscale("log"); ax3.set_ylim(1e-6, 1.5); ax3.set_xlabel("grey value above background (raw units; exposure NOT normalised on this panel)"); ax3.set_ylabel("fraction of tissue-mask pixels above")
         ax3.set_title("Averaged pixel-intensity distribution (thin lines: single images; thick: mean over images)" + ("" if absolute_ok or same_set else "  [settings differ: shape only]" if is_ref else f"  [{'settings differ between sets' if not tier_ok else 'sets not comparable'}: shape only]"), loc="left"); ax3.legend(loc="lower left")
         if len(cg):
-            for q in (10, 100, 1000):
-                j = int(np.argmin(np.abs(grid - q))); rec("fraction of mask pixels above background + x", f"x = {q}", "group mean", float(cg.mean(0)[j]), len(cg)); 
-                if len(cr): rec("fraction of mask pixels above background + x", f"x = {q}", "references mean", float(cr.mean(0)[j]), len(cr))
+            above = 10, 100, 1000          # counted at x itself, not at the nearest point of the drawn curve (known issue 433)
+            for name, c in ("group mean", curves(items, sig, above)), ("references mean", curves(refs, rsig, above)):
+                for q, share in zip(above, c.mean(0) if len(c) else ()): rec("fraction of mask pixels above background + x", f"x = {q}", name, float(share), len(c))
         fig.text(0.07, 0.10, "Dot colours: blue = intensity + visual evidence, orange = visual only, pink = intensity only, dark grey = no evidence, light grey = reference images.", fontsize=7)
         if ex_note: fig.text(0.07, 0.078, "\n".join(_tw.wrap(ex_note, 150)), fontsize=6.5, va="top", color="#333333", linespacing=1.25)
         save(pdf, fig); plt.close(fig)
@@ -908,6 +908,9 @@ def main(argv=None) -> int:
     if refusal:
         print(refusal, file=sys.stderr); return 1
     print(note)
+    from lmproc.qc.averages_thumbnails import steps_left_out
+    if why := steps_left_out(a.qc):
+        print(why, file=sys.stderr); return 1
     set_paths(a.qc, a.root)
     n, okv, okr = verify_against_flags(); print(f"self-check against intensity_flags.csv: {okv}/{n} image values and {okr}/{n} reference maxima equal")
     if okv != n or okr != n: sys.exit("self-check failed: the plotted signal is not the quantity the flags were computed from: " + ", ".join(UNEQUAL))

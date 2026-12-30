@@ -1591,8 +1591,9 @@ def lasx_phasor_frame_check(pint, preal, pimag, dec, frequency_hz, tol) -> dict:
     with (a) the raw (uncalibrated) phasor at bin-centre phases. Returns
     {'frame': 'raw' | 'undetermined', 'dG', 'dS', ...}.
     """
-    w = np.where(np.isfinite(preal) & np.isfinite(pimag), pint, 0.0)
-    G = float((preal * w).sum() / w.sum()); S = float((pimag * w).sum() / w.sum())
+    ok = np.isfinite(preal) & np.isfinite(pimag) & np.isfinite(pint)          # one pixel without a number made both sums NaN (known issue 430)
+    w = np.where(ok, pint, 0.0)
+    G, S = (float((np.where(ok, v, 0.0) * w).sum() / w.sum()) for v in (preal, pimag))
     _, g0, s0 = phasor_of_histogram(dec["counts"], dec["t_center_s"], frequency_hz)
     d = math.hypot(G - g0, S - s0)
     return {"frame": "raw" if d <= tol else "undetermined", "lasx_weighted_G": G, "lasx_weighted_S": S,
@@ -1691,7 +1692,6 @@ def accumulate_raw(src: HistogramSource, fc_all: dict) -> dict:
       decay_masked[c]   sum of histograms of pixels with photons >=
                         fit.mask_min_photons_per_pixel (per z-plane pixel),
       decay_all[c]      unmasked sum,
-      decay_z[c][z]     per-z masked sums (fit.z_mode == 'per_z'),
       I[c], IG[c], IS[c] (Y,X) photon sum and photon-weighted raw-phasor sums
                         over z (phasor of each pixel's z-summed decay =
                         IG/I, IS/I; phasorpy phasor_from_signal per band),
@@ -1700,23 +1700,20 @@ def accumulate_raw(src: HistogramSource, fc_all: dict) -> dict:
     """
     from phasorpy.phasor import phasor_from_signal
     fit, ph = fc_all["fit"], fc_all["phasor"]
-    Z, C, Y, X, H = (src.sizes[k] for k in "ZCYXH")
+    C, Y, X, H = (src.sizes[k] for k in "CYXH")
     thr = float(fit["mask_min_photons_per_pixel"])
     phase = 2 * math.pi * src.frequency_hz * np.asarray(src.t_center_s)
     acc = {"decay_masked": np.zeros((C, H)), "decay_all": np.zeros((C, H)),
-           "decay_z": np.zeros((C, Z, H)) if fit["z_mode"] == "per_z" else None,
            "I": np.zeros((C, Y, X)), "IG": np.zeros((C, Y, X)), "IS": np.zeros((C, Y, X)),
            "n_pixels_masked": np.zeros(C, np.int64), "mask_threshold": thr, "sizes": dict(src.sizes),
            "n_bands": 0}
-    for z, c, y0, y1, blk in src.bands(fc_all["max_ram_gb"]):
+    for _, c, y0, y1, blk in src.bands(fc_all["max_ram_gb"]):
         b = blk.astype(np.float64)
         inten = b.sum(axis=-1)
         m = inten >= thr
         acc["decay_all"][c] += b.reshape(-1, H).sum(axis=0)
         dm = b[m].sum(axis=0) if m.any() else 0.0
         acc["decay_masked"][c] += dm
-        if acc["decay_z"] is not None:
-            acc["decay_z"][c, z] += dm
         acc["n_pixels_masked"][c] += int(m.sum())
         with np.errstate(invalid="ignore", divide="ignore"):
             _, g, s = phasor_from_signal(b, axis=-1, sample_phase=phase)
@@ -1741,6 +1738,21 @@ def find_ptu_export(lif_path, image_path, fc_all) -> str | None:
         if os.path.isfile(p):
             return p
     return None
+
+
+EXPORT_USED = "ptu_export"       # key of <base>__flim_summary.json (since 1.5.0): export_there
+
+
+def export_there(lif_path, image_path, fc_all, known: dict | None = None) -> dict | None:
+    """What identifies the PTU export of this acquisition that is there now: name, bytes, mtime_ns and sha256; None when there is none, or
+    `fit.source` does not use one. known: what an earlier call gave; while bytes and mtime_ns are the same, the file is not read again."""
+    path = find_ptu_export(lif_path, image_path, fc_all) if fc_all["fit"]["source"] in ("auto", "ptu") else None
+    if path is None:
+        return None
+    from .dedupe import file_sha256
+    st = os.stat(path)
+    now = dict(name=os.path.basename(path), bytes=st.st_size, mtime_ns=st.st_mtime_ns)
+    return known if known and all(known.get(k) == v for k, v in now.items()) else dict(now, sha256=file_sha256(path))
 
 
 # ---------------------------------------------------------------------------
@@ -2239,6 +2251,10 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
         ph_set = lasx_phasor_settings(fd)
         # raw per-pixel source (PTU export) if configured and present
         raw_src, raw_acc, raw_note = None, None, ""
+        try:
+            export = export_there(lif_path, image_path, fc)      # before it is read; also one that cannot be used
+        except OSError:
+            export = None                         # so the next run looks at it again
         if fc["fit"]["source"] in ("auto", "ptu"):
             pth = find_ptu_export(lif_path, image_path, fc)
             if pth:
@@ -2259,7 +2275,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
         summary = {"lif_path": lif_path, "image_path": image_path, "base": base, "calibration_um_per_px": cal,
                    "calibration_source": cal_src, "frequency_hz": freq_hz, "tcspc_resolution_s": flim.tcspc_resolution,
                    "raw_format": ra.get("Format"), "decay_source_note": raw_note, "detectors": dets,
-                   "detection_windows_nm": windows, "recorded_laser_lines": lasers, "lasx_phasor_settings": ph_set,
+                   EXPORT_USED: export, "detection_windows_nm": windows, "recorded_laser_lines": lasers, "lasx_phasor_settings": ph_set,
                    "channels": {}}
         fit_rows, lasx_rows, mapstat_rows, phasor_rows, curve_rows = [], [], [], [], []
         skip_recs = []          # channels without own fit/phasor, with the reason (-> analysis_skipped.csv)
@@ -2366,8 +2382,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                             rgb, sbc2, why2 = _barred(rgb, um, b, render_cfg, no_um, y_by_x)
                             _show(axs[1, j], rgb, f"amplitude A{comp}", why2)
                             _cbar(fig, axs[1, j], 0, hi_a, fc["display"]["map_cmap"], "A (LAS X units, binned sum)")
-                            st_a = _map_stats(f"FlimAmplitude {comp}", av, np.ones_like(av), "LAS X amplitude units",
-                                              unit_check(_child_range(ka, c, fc["max_ram_gb"]), ka.uuid, stats, None, "FlimAmplitude", rtol), 0.5)
+                            st_a = _map_stats(f"FlimAmplitude {comp}", av, w, "LAS X amplitude units",
+                                              unit_check(_child_range(ka, c, fc["max_ram_gb"]), ka.uuid, stats, None, "FlimAmplitude", rtol), thr_l)
                             mapstat_rows.append({"channel": c + 1, "detector": det.get("Name"), "child": ka.path, **st_a})
                         else:
                             axs[1, j].axis("off")
@@ -2627,7 +2643,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     from phasorpy.phasor import phasor_threshold
                     Gc, Sc = calibrate(G, S, irfp)
                     mean_ = np.asarray(I, float)
-                    Gf, Sf = np.nan_to_num(Gc), np.nan_to_num(Sc)
+                    lit = np.isfinite(Gc) & np.isfinite(Sc) & (mean_ > 0)    # a pixel without photons has no phasor: NaN, which the filter leaves out (up to 1.4.2: 0)
+                    Gf, Sf = np.where(lit, Gc, np.nan), np.where(lit, Sc, np.nan)
                     mf, Gf, Sf = median_filter()(mean_, Gf, Sf, size=int(fc["phasor"]["median_size"]),
                                                  repeat=int(fc["phasor"]["median_repeat"]))
                     mt, Gt, St = phasor_threshold(mf, Gf, Sf, mean_min=float(fc["phasor"]["min_photons_per_pixel"]))

@@ -121,7 +121,7 @@ class TestDamagedTables(tp.Case):
             self.assertEqual(self.run_of(step), [])
             right = {n: read(os.path.join(self.wd, n)) for n in names}
             keys = {n: len(pd.read_csv(os.path.join(self.wd, n), dtype=str)) for n in names}
-            self.assertEqual(self.run_of(step, match=r"b\.vsi"), [])          # the rows of the other images are kept
+            self.assertEqual(self.run_of(step, match=r"b\.scn"), [])          # the rows of the other images are kept
             self.assertEqual({n: len(pd.read_csv(os.path.join(self.wd, n), dtype=str)) for n in names}, keys)
             self.assertEqual(ts.verify(self.root)[0], 0)
             for name in names:
@@ -130,7 +130,7 @@ class TestDamagedTables(tp.Case):
                         with open(os.path.join(self.wd, name), "wb") as fh:
                             fh.write(bad)
                         self.assertEqual(ts.verify(self.root)[0], 1)
-                        said = self.run_of(step, match=r"b\.vsi")
+                        said = self.run_of(step, match=r"b\.scn")
                         self.assertEqual(len(said), 1, said)
                         self.assertRegex(said[0], rf"^WARNING: {name} is not as the last run manifest lists it: it is not used, it is "
                                                   rf"now .*_superseded.*; {step} without --match and --limit makes")
@@ -169,7 +169,7 @@ class TestDamagedTables(tp.Case):
             return real(*a)
         self.disturbed = self.CATALOGUE | {listed[f] for f in others}
         with mock.patch.object(cli, "write_source_checks", later):
-            self.assertEqual(self.run_of("convert", match=r"b\.vsi"), [])
+            self.assertEqual(self.run_of("convert", match=r"b\.scn"), [])
         self.assertEqual(sorted(x.split("WARNING: ")[1].split(" was changed by something else while this run went on")[0]
                                 for x in self.said.splitlines()), others)
         code, said = ts.verify(self.root)
@@ -227,7 +227,7 @@ class TestDamagedTables(tp.Case):
         right = rows()
         self.assertGreater(len(right), len(records))
         self.assertEqual((self.run_of("analyse"), rows()), ([], right))
-        for opts in ({}, dict(match=r"b\.vsi")):
+        for opts in ({}, dict(match=r"b\.scn")):
             with self.subTest(opts):
                 with open(table, "ab") as fh:
                     fh.write(b"\r\n")
@@ -262,7 +262,7 @@ class TestDamagedTables(tp.Case):
             tables.name_unreadable_manifests([self.wd, self.wd, self.root, None], said.append)
             self.assertEqual(len(said), 1, said)
             self.assertTrue(said[0].startswith(f"WARNING: {path} cannot be read ("), said)
-            self.assertEqual(len([x for x in self.run_of("render", match=r"b\.vsi") if x.startswith(f"WARNING: {path} cannot be read (")]), 1)
+            self.assertEqual(len([x for x in self.run_of("render", match=r"b\.scn") if x.startswith(f"WARNING: {path} cannot be read (")]), 1)
         with open(path, "wb") as fh:
             fh.write(whole)
         tables.name_unreadable_manifests([self.wd, self.root], said := [].append)
@@ -278,7 +278,7 @@ class TestDamagedTables(tp.Case):
         name = os.path.join(self.wd, "display_ranges.csv")
         with open(name, "ab") as fh:
             fh.write(b'2030,"cut')
-        said = self.run_of("render", match=r"b\.vsi")
+        said = self.run_of("render", match=r"b\.scn")
         self.assertEqual(len(said), 1, said)
         self.assertRegex(said[0], r"^WARNING: display_ranges.csv cannot be read \(ParserError: ")
 
@@ -295,7 +295,7 @@ class TestDamagedTables(tp.Case):
                 raise PermissionError("open")
             return real(path)
         with mock.patch("lmproc.convert.move_aside", move_aside):
-            said = self.run_of("render", match=r"b\.vsi")
+            said = self.run_of("render", match=r"b\.scn")
         self.assertEqual(len(said), 1, said)
         self.assertIn("it could not be moved to _superseded/ (PermissionError; is it open in another program?)", said[0])
         self.assertLess(len(pd.read_csv(os.path.join(self.wd, "scale_bar_missing.csv"))), n)       # its rows were not read

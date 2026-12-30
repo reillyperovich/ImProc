@@ -382,7 +382,8 @@ class VerifyStep(unittest.TestCase):
                 ({}, "VERIFIED: ", []),
                 ({"status": "not compared", "passed": None, "reason": "czifile is not installed"}, "VERIFIED AGAINST BIO-FORMATS ALONE: ", []),
                 ({"planes_not_recorded": 2, "planes_incomplete": 1, "planes_displaced": 3}, "VERIFIED: ",
-                 ["not compared: 2 plane(s) are not", "not compared: 1 plane(s) are only", "not compared: 3 plane(s) hold"])):
+                 ["not compared: 2 plane(s) are not", "not compared: 1 plane(s) are only", "not compared: 3 plane(s) hold"]),
+                ({"chunks_not_stored": 4, "chunks_in_planes": 9}, "VERIFIED: ", ["not compared: 4 block(s) of the 9 are not in the source"])):
             with self.subTest(extra=extra), mock.patch.object(V, "second_decoder_check", return_value=dict(rec, **extra)):
                 said = io.StringIO()
                 with contextlib.redirect_stdout(said):

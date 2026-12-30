@@ -526,8 +526,11 @@ def missing_parts(path: str, others: list | None = None) -> tuple:
                       n.startswith((first + "(", first + " (")) or n[:n.rindex("(")].rstrip() == first) and is_czi(os.path.join(folder, n)))]
             if others is not None:
                 others += _read_with(heads[0], [os.path.join(folder, n) for n in beside if os.path.splitext(n)[0] == begin or n.startswith((begin + "(", begin + " ("))])
-        if short:
-            ours = [n for n in beside if one_recording(heads[0], _head(*_asked([os.path.join(folder, n)])[0]))]
+        if short or beside:
+            parts = {n: _head(*_asked([os.path.join(folder, n)])[0]) for n in beside}
+            ours = [n for n, h in parts.items() if one_recording(heads[0], h)]
+            if not short and not any(h["part"] and h["recording"] == heads[0]["recording"] and any(h["recording"]) for h in parts.values()):
+                ours = []                                        # it holds all that it states, and no file beside it says that it is a later part of it
             # an exact copy is no part of the recording
             heads += [h for h in (read_heads(os.path.join(folder, n)) for n in ours) if h != heads[0]]
             if heads[0]["part"] == 0 and any(n.startswith((stem + "(", stem + " (")) for n in ours):

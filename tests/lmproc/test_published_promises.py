@@ -630,6 +630,55 @@ class TestNoNetworkConnection(unittest.TestCase):
                         reader.close()
         self.assertEqual(asked, [])
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no named pipes on this system")
+    def test_no_file_that_the_xml_names_is_opened(self):
+        """Known issue 197: file://computer/folder is a shared folder on Windows, and no setting of Java stops its opening. Bio-Formats 9.0.0 asks for nothing outside
+        the XML (8.0.0 did). A named pipe stands in the place of the file: that somebody opens it can be seen."""
+        why = core.java_missing()
+        if why:
+            self.skipTest(why)
+        from lmproc.bf import start_jvm
+        start_jvm()
+        from jpype import JClass
+        from loci.common.xml import XMLTools
+        from loci.formats import ImageReader
+
+        def image(xml, path):
+            tifffile.tiffcomment(path, xml.encode("utf8"))
+            reader = ImageReader()
+            try:
+                reader.setId(path)
+            finally:
+                reader.close()
+        with tempfile.TemporaryDirectory() as tmp:
+            tif, pipe = os.path.join(tmp, "a.ome.tif"), os.path.join(tmp, "pipe")
+            tifffile.imwrite(tif, np.zeros((2, 64, 80), np.uint16), metadata={"axes": "CYX"}, ome=True)
+            xml = tifffile.tiffcomment(tif)
+            begin = xml.index("<OME")
+            for kind in (f'<!DOCTYPE OME SYSTEM "file://{pipe}">', f'<!DOCTYPE OME [<!ENTITY e SYSTEM "file://{pipe}">]>', f'<!DOCTYPE OME [<!ENTITY % e SYSTEM "file://{pipe}"> %e;]>'):
+                text = xml[:begin] + kind + xml[begin:].replace("</OME>", "&e;</OME>" if "ENTITY e" in kind else "</OME>")
+                for name, read in (("an image", lambda: image(text, tif)), ("DOM", lambda: XMLTools.parseDOM(text)),
+                                   ("SAX", lambda: XMLTools.parseXML(text, JClass("org.xml.sax.helpers.DefaultHandler")()))):
+                    with self.subTest(name, kind=kind[:30]):
+                        os.mkfifo(pipe)
+                        opened, done = [], threading.Event()
+
+                        def wait():                                # the opening ends when somebody opens the pipe to read: a parser, or the line below
+                            while not done.is_set():
+                                with open(pipe, "wb"):
+                                    opened.append(1)
+                        t = threading.Thread(target=wait, daemon=True)
+                        t.start()
+                        with contextlib.suppress(Exception):       # that such a file is refused is no fault
+                            read()
+                        by_a_parser = bool(opened)
+                        done.set()
+                        while t.is_alive():
+                            os.close(os.open(pipe, os.O_RDONLY | os.O_NONBLOCK))
+                            t.join(0.05)
+                        os.unlink(pipe)
+                        self.assertFalse(by_a_parser)
+
     def test_java_looks_up_no_name_of_a_computer(self):
         """The same sentence: a name in such an address would be asked for at the name server of the network."""
         why = core.java_missing()

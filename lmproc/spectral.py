@@ -455,6 +455,17 @@ def comparability(rows: list) -> tuple:
     return bool(diff), [PLAIN.get(k, k) for k in diff]
 
 
+def not_stated(rows: list) -> list:
+    """What the file does not state for some channel, so that nobody knows whether it is the same for all: the excitation, or both gain and exposure time
+    (known issue 435)."""
+    return [what for what, gone in (("the excitation setting", lambda r: r.get("excitation") in (None, "", "[]")),
+                                    ("the gain or the exposure time", lambda r: all(_missing(r.get(k)) for k in ("gain", "exposure_s")))) if any(gone(r) for r in rows)]
+
+
+def _missing(v) -> bool:
+    return v is None or v == "" or v != v
+
+
 PLAIN = {"detector": "detector", "detector_type": "detector type", "detector_mode": "detector mode",
          "gain": "gain", "exposure_s": "exposure time", "excitation": "excitation setting",
          "sequence": "acquisition sequence"}
@@ -482,6 +493,7 @@ def emission_profile(base, st, win, per_ch, stats_rows, out_dir, acfg, versions,
     if n == 0:
         return None, "empty Otsu mask on the channel sum"
     flag, diff = comparability(use)
+    unknown = [] if flag else not_stated(use)
     out = []
     for r in use:
         v = per_ch[r["channel"]]["mip"][mask].astype(np.float64) - bg[r["channel"]]
@@ -493,8 +505,9 @@ def emission_profile(base, st, win, per_ch, stats_rows, out_dir, acfg, versions,
                         n_mask_pixels=n, detector=r.get("detector"), detector_type=r.get("detector_type"),
                         detector_mode=r.get("detector_mode"), gain=r.get("gain"), exposure_s=r.get("exposure_s"),
                         excitation=r.get("excitation"), sequence=r.get("sequence"),
-                        directly_comparable=not flag,
+                        directly_comparable=not flag and not unknown,
                         comparability_note=("not directly comparable: differ in " + ", ".join(diff)) if flag else
+                        "not known whether directly comparable: the file does not state " + ", ".join(unknown) if unknown else
                         "same detector settings and excitation"))
     mx = max(abs(o["mean_bg_subtracted"]) for o in out) or 1.0
     for o in out:
@@ -524,6 +537,8 @@ def emission_profile(base, st, win, per_ch, stats_rows, out_dir, acfg, versions,
             diff_note = " Excitation not recorded in the metadata."
         else:
             diff_note = ""
+        if unknown:
+            diff_note = " Not known whether directly comparable: the file does not state " + ", ".join(unknown) + "."
         if flag or diff_note:
             import textwrap
             fig.text(0.01, -0.04, textwrap.fill(("Not directly comparable: channels differ in " + ", ".join(diff) +
@@ -538,9 +553,9 @@ def emission_profile(base, st, win, per_ch, stats_rows, out_dir, acfg, versions,
     an.write_json(dict(common_side, figure=files, csv=csvp, kind="emission_profile", mask_rule=
                        "Otsu (256 bins) on sum over FL channels of (MIP - background); mask = sum > threshold",
                        otsu_threshold=thr, n_mask_pixels=n, projection="per-channel MIP (as intensity analysis)",
-                       directly_comparable=not flag, differing=diff), stem + ".json")
+                       directly_comparable=not flag and not unknown, differing=diff, not_stated=unknown), stem + ".json")
     return dict(series=base, file=files[1], kind="emission_profile", channel="all", scale_bar_um="",
-                notes=("not directly comparable: " + ", ".join(diff)) if flag else "line/point plot (no image panel)"), ""
+                notes=("not directly comparable: " + ", ".join(diff)) if flag else "not known whether directly comparable: not stated: " + ", ".join(unknown) if unknown else "line/point plot (no image panel)"), ""
 
 
 def analyse_spectral(row, st, chans, per_ch, stats_rows, out_dir, base, cfg, acfg, versions, common_side,

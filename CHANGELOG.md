@@ -124,6 +124,8 @@ to 64, and from 170.
 - 68 tests of sentences in the public documents that had no test of their own (`test_published_promises_*.py` in `tests/`).
 - `tools/run_tests.py` runs a suite of tests with several test files at a time and fails if one of the tests did not run. The `tests`
   workflow uses it.
+- **LmProc `convert` names a pixel size that no light microscope has, and pixels that are not square** (known issue 354, UPGRADING entry 235). Both readings of the size take a damaged number from the file, so they agree.
+- **LmProc `convert`, `verify`: a second decoder for cellSens `.vsi`** (known issue 362, UPGRADING entry 246).
 
 ### Changed
 - `publish.yml`: the job that builds and tests a release gets Bio-Formats and Java from `environment-lmproc.yml`, so that the tests that
@@ -188,11 +190,36 @@ to 64, and from 170.
 - **LmProc QC: treatments, organisms and sessions that are numbers keep their leading zeros**; `01` and `1` were one group (known issue 284; UPGRADING, entry 181). Tests: `tests/lmproc/qc/test_tables_and_counts.py`.
 - **LmProc `analyse`: Z and time profiles say how many pixels without a number were left out** (known issue 285). Tests: `tests/lmproc/test_negative_values.py`.
 - **LmProc `convert` needs less memory for very large planes** (known issue 330): 0.5 GB in place of 3.1 GB to read and average a colour plane of 36,000 x 17,000 pixels, with the same pixels and projections. Tests: `tests/lmproc/test_large_planes.py`.
+- **LmProc `analyse` needs less memory for very large colour pictures** (known issue 334): 0.2 GB in place of more than 5 GB for 24,000 x 24,000 pixels, with the same numbers. Tests: `tests/lmproc/test_large_planes.py`.
 - **LmProc `convert`: `Exp.czi` was converted without the later files of its recording when their names have two spaces before the number**, as `Exp  (1).czi`. It is refused now, with the reason (known issue 351, UPGRADING entry 231).
 - `lmproc.qc flim-flags`: the reason why an image has no baseline names groups of references that disagree (known issue 363; UPGRADING, entry 247).
 - `improc.provenance.embed_tiff` leaves an OME-TIFF that is cut short as it is (known issue 390). It wrote the record where the missing pixels
   belong, so that the file could be read again, with wrong pixels.
 - The template of LmProc explains every key by a comment, as its document says; five had none of their own.
+- **LmProc `verify`: the table names the blocks of an `.ims` that the file does not hold** (known issue 352, UPGRADING entry 232). For every format, a series now passes the second decoder only when each of its planes was compared or is counted among those that the file does not hold; no case is known in which this was not so.
+- **LmProc `catalog`: a `.vsi` or `.oif` with the same pixel files as another one and another pixel size was left out without a word.** A `WARNING` gives both sizes now (known issue 353, UPGRADING entry 233).
+- **LmProc `render`: a colour picture with signed samples was drawn at half its brightness** when its highest value needs 15 bits, or 7 bits for `int8` (known issue 335, UPGRADING entry 234).
+- **LmProc `convert`: a good colour snapshot in a `.lif` was refused when its width leaves 3 after a division by 4** (known issue 355, UPGRADING entry 236).
+- **LmProc `qa_full_run` and `analyse` did not notice that a table beside a figure, the saved metadata, a combined PDF or a source file was gone, empty or cut short** (known issue 333, UPGRADING entry 237).
+- **LmProc `catalog`: one file name that is not UTF-8 text ended the whole step** (known issue 356, UPGRADING entry 238). The file is named, and the others are converted.
+- **LmProc `analyse`: a PTU export that came or was replaced after the analysis was not noticed** (known issue 357, UPGRADING entry 241).
+- **`lmproc.qc flim-flags`: the spread of the phasor could be that of earlier maps in the `.lif`** (known issue 119, UPGRADING entry 239).
+- **`lmproc.qc avg-build` and `avg-summary` refuse when a thumbnail or a measurement is of an earlier image** (known issue 121, UPGRADING entry 240). They wrote a document that mixed the two, with the status `ok`.
+- **LmProc `convert`: a divided `.czi` recording without one of its middle files is refused from its first file too** (known issue 358, UPGRADING entry 242).
+- **LmProc `convert`: stacks of a `.lif` with filled-up rows, which Bio-Formats reads wrongly, are found by the second decoder** (known issue 359, UPGRADING entry 243).
+- **LmProc `render`: names the images whose merged pictures show other channels or colours than before** (known issue 361, UPGRADING entry 245).
+- **LmProc `analyse` says that `analysis.flim.fit.z_mode: per_z` does nothing** (known issue 364, UPGRADING entry 248). `docs/lmproc/WORKFLOW.md` also says that the label with the display range shortens names of more than 48 characters.
+- **LmProc `convert`, `verify`: a compressed tile of a `.czi` or `.vsi` with a lost part is named as damaged** (known issue 365, UPGRADING entry 249).
+- **LmProc `catalog` does not list a file as a duplicate of itself, and does not call a link a copy** (known issue 366, UPGRADING entry 300). Tests: `tests/lmproc/test_left_out.py`.
+- **LmProc refuses a second run with the same `work_dir` while the first one works** (known issue 367, UPGRADING entry 301). Tests: `tests/lmproc/test_two_runs.py`.
+- **`check_sources` names a link that it does not follow; the files behind it were left out without a word** (known issue 368, UPGRADING entry 302). Test in `tests/lmproc/test_complete.py`.
+- **FLIM: pixels without photons are left out of the median of the per-pixel phasor; beside them it was pulled to (0, 0)** (known issue 369, UPGRADING entry 303). Tests: `tests/lmproc/test_flim.py`, `tests/lmproc/qc/test_failure_review_flim.py`.
+- FLIM: one pixel without a number in the phasor maps of LAS X does not remove all per-pixel phasors any more (known issue 430, UPGRADING entry 303). Test in `tests/lmproc/test_flim.py`.
+- FLIM: the rows `FlimAmplitude` of `<base>__flim_lasx_mapstats.csv` are weighted by photons and leave out dark pixels, as the document says (known issue 431, UPGRADING entry 304). Test in `tests/lmproc/test_flim.py`.
+- `lmproc.qc avg-build`: the share of pixels above 10, 100 and 1000 is counted at these values, not at the nearest point of the drawn curve (known issue 433, UPGRADING entry 305). Test in `tests/lmproc/qc/test_averages_build.py`.
+- `lmproc.qc consolidate` names the references without recorded laser lines; they were left out, and the text could say `all references` (known issue 434, UPGRADING entry 306). Test in `tests/lmproc/qc/test_rules.py`.
+- LmProc `analyse`: an emission profile is not called comparable any more when the file does not state the excitation, or neither gain nor exposure time (known issue 435, UPGRADING entry 307). Test in `tests/lmproc/test_analysis.py`.
+- `lmproc.qc flim-flags`: the pulse-resolved fit does not fail any more when `fit_window_ns` is set and LAS X stored a fit (known issue 432, UPGRADING entry 308). Test in `tests/lmproc/qc/test_failure_review_flim.py`.
 
 ## 1.4.2 - unreleased
 

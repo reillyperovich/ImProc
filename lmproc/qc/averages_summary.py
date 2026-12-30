@@ -408,6 +408,9 @@ def main(argv=None) -> int:
     if refusal:
         print(refusal, file=sys.stderr); return 1
     print(note)
+    from lmproc.qc.averages_thumbnails import steps_left_out
+    if why := steps_left_out(a.qc):
+        print(why, file=sys.stderr); return 1
     B.set_paths(a.qc, a.root)
     QC, ROOT = a.qc, a.root; AVG = os.path.join(QC, "averages")
     REFS = a.references or (os.path.join(QC, "references", "reference_lifetimes.csv") if os.path.exists(os.path.join(QC, "references", "reference_lifetimes.csv")) else PACKAGED_REFERENCES)

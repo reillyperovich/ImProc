@@ -260,7 +260,7 @@ def _lsm_directories(f, size: int, large: bool, order: str) -> tuple:
             raise Incomplete(f"the compressed pixel data of image {image} at byte {p:,} begin with {ZERO_START} zero bytes: "
                              "this place of the file was not filled")
     room, mark = LSM_END
-    if not packed and 0 <= size - end < room and _read(f, size - room, len(mark), size, "the end of the file") == mark:
+    if not packed and not large and 0 <= size - end < room and _read(f, size - room, len(mark), size, "the end of the file") == mark:
         raise Incomplete(f"the pixel data end at byte {end:,}, {size - end} bytes before the end of the file, and {room} bytes should follow them: {room - size + end} "
                          "bytes of the file are missing, and every pixel behind the gap is moved", room - size + end)
     if packed:

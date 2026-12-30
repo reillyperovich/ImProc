@@ -443,18 +443,6 @@ Also in 1.3.1 and earlier.
   a file in an output folder of ImProc. The file does not say which of the two views shows the sample as it lay on the microscope: before
   you report a direction of rotation, check it with a sample of which you know it.
 
-#### 119. `lmproc.qc flim-flags`: the spread of the phasor can be that of earlier maps in a `.lif`
-
-Found by the review before the release of 1.4.0. Also in 1.3.1 and earlier.
-
-- What happens: the centroid and the spread of the phasor of the single pixels (the columns `ph_px_..._recomputed`, `ph_px_sd_G`,
-  `ph_px_sd_S` and `ph_px_cov_GS` of `flim_evidence_per_channel.csv`) are kept in `_cache_perpixel_phasor_spread.csv` while the fitted
-  response of the instrument (IRF) of the image is the same. When LAS X has made the phasor maps in the `.lif` again, with another filter
-  for example, and the stored decay is the same, so is the IRF, and the values of the earlier maps stay. When the maps were made for
-  the first time, the note that the `.lif` has none stays.
-- What the user sees: nothing; the exit code is 0. No lifetime, flag or figure uses these values.
-- What to do: after such work in LAS X, run all steps of `lmproc`, then `python -m lmproc.qc flim-flags all` with `--recompute-pixel-spread`.
-
 #### 120. LmProc: a file that is changed while a run still goes on can be listed as right
 
 Found by the review before the release of 1.4.0. Also in 1.3.1 and earlier. Two rare cases were made for a test:
@@ -467,23 +455,6 @@ Found by the review before the release of 1.4.0. Also in 1.3.1 and earlier. Two 
 - What to do: do not change or copy anything in an output folder while a run goes on, and save an annotated picture under another name or
   in another folder. When it has happened, run the same steps once more with `--force`, and `--match` for the image.
 
-#### 121. `lmproc.qc avg-build` and `avg-summary` do not notice that a step before them was left out
-
-Found by the review before the release of 1.4.0. Also in 1.3.1 and earlier.
-
-- What happens: the two steps put the pictures and the numbers that are there into one document, and compare neither with the present image.
-  After an image was converted again from another source file, the document shows its earlier picture beside the new numbers when
-  `avg-thumbnails` was left out, and the new picture beside the earlier numbers when the `intensity-` steps were left out.
-- What the user sees: nothing; the status is `ok` and the exit code is 0.
-- What to do: after images were converted again, run the step `analyse` of `lmproc`, and then these steps of `lmproc.qc` in this order:
-  `intensity-metrics`, `intensity-flags`, `intensity-report`; when there are FLIM images `flim-flags all` (1.3.1 and earlier: with
-  `--refit`), `flim-flags reference` with its `--table` when you use it, and `flim-flags sensitivity`; then `consolidate`,
-  `avg-thumbnails`, `avg-build`, `avg-summary`.
-  `intensity-metrics`, `flim-flags` and `avg-thumbnails` find by themselves what they have to make again.
-- One case more was made for a test and is not known from a real file: `avg-thumbnails` compares the bytes of the planes, not their
-  width and height, so an image with the same bytes in another arrangement keeps its earlier picture. Delete the folder
-  `averages/_thumbs/` before the steps then.
-
 #### 122. LmProc: a changed setting under `analysis:` does not make figures again that are there
 
 Also in 1.3.1 and earlier.
@@ -491,8 +462,8 @@ Also in 1.3.1 and earlier.
 - What happens: `analyse` compares its figures with the image and its conversion, not with the settings. After a change of the
   background, of the percentiles or of the FLIM fit, new images have the new setting, and the others keep the earlier one. In the same way, the label
   in the annotation of an OME-TIFF (`construct_annotation`) stays that of the conversion after a change under `constructs`; the tables
-  of `report`, the PNGs and the cover of a combined PDF have the new one. A PTU export that is put into its folder, or replaced, after the
-  analysis is not noticed either: the lifetimes of the stored decay, or of the earlier export, stay.
+  of `report`, the PNGs and the cover of a combined PDF have the new one. For a PTU export that came or was
+  replaced later, see 357.
 - Changed in 1.4.1: changed percentiles or display groups under `render:` make the figures again, without `--force`.
 - What the user sees: since 1.4.1, one `WARNING analyse` in `run.log` names the images and the settings under `analysis:` and `render:` that differ; for the other cases above, nothing. The status stays `ok` and the exit code 0. Each `<figure>.json` states the settings that it was made with
   (`analysis_config`; for the FLIM figures `flim_config`), and `<base>__intensity_stats.csv` states the background (column
@@ -512,8 +483,8 @@ Also in 1.3.1 and earlier.
 
 Also in 1.4.0 and earlier.
 
-- What happens: for `.lif`, `.nd2` and `.ims`, a second program decodes each plane, independent of Bio-Formats. It cannot do so for every image: a FLIM histogram, images of the same name that cannot be told apart, a file that the second program cannot
-  open, or a package that is not installed. Such an image is converted all the same, with the status `ok` and exit code 0. Its pixels rest on Bio-Formats alone, as those of all other formats do.
+- What happens: a second program decodes each plane, independent of Bio-Formats (up to 1.4.2 only for `.lif`, `.nd2` and `.ims`). It cannot do so for every image: a FLIM histogram, images of the same name that cannot be told apart, a file that the
+  second program cannot open, or a package that is not installed. Such an image is converted all the same, with the status `ok` and exit code 0. Its pixels rest on Bio-Formats alone.
   A damaged `.nd2` of another kind than the one that 1.4.1 refuses can still keep Bio-Formats busy, also for ever. LmProc does not end this by itself.
   A single number in the configuration is checked for its type, but not for its size: `tiff.zlib_level: 99` is not refused before the run starts.
   A linked folder inside a source folder is named, but not searched. When it leads to a folder that is under `sources` or excluded anyway, it stands only in `excluded_paths.csv`, and the exit code stays 0.
@@ -591,34 +562,6 @@ Also in all earlier releases, without a message.
   `baseline_match`. No message, exit code 0. Images whose own day and laser setting have three references or more are not concerned.
 - What to do: look for such rows, and compare `tau_mean_a_ns` with `tau_mean_b_ns` and the phasor means beside them. Where they differ by more than the references of one group do, do not use the flags of the images that were compared with
   the pooled baseline. Record more references: four or more in each group, and better one group of its own for each day and laser setting. The images, the lifetimes and the other tables are right.
-
-#### 337. LmProc `convert`: a stack of a `.lif` whose rows are filled up can have wrong pixels
-
-- What happens: LAS X can fill the rows of a picture up to a multiple of 4 bytes, when the width does not fit (colour or 8 bits: a width that 4 does not divide; 16 bits: an odd width). When such an image has more than one plane (Z, time or several grey channels), Bio-Formats 8.0.0 can read from the wrong place.
-  Of 16 made-up colour stacks, 7 were converted with wrong pixels and the status `ok`, and of 60 made-up grey images 25. The others were right, were refused by the second decoder or could not be read. Single colour pictures were right, also those of public files. No public file with such a stack is known. Also in 1.4.1.
-- What the user sees: the status `ok` and exit code 0, with a `WARNING` in `run.log`: "not compared by the second decoder: liffile cannot decode this image: ... stride=".
-- What to do: do not use an image with more than one plane that has this `WARNING` before it was compared with the picture in LAS X; or export it from LAS X as TIFF. Planned: such an image is refused.
-
-#### 335. LmProc `render`: a colour picture with signed values can be drawn at half brightness
-
-- What happens: a colour image of a type that can hold negative numbers (`int16`), for which the file states no number of bits, with a highest value from 16,384 to 32,767, is drawn with the range 0 to 65,535. The type ends at 32,767, so the
-  picture is half as bright as it should be; with `int8` the range is always 0 to 255 in place of 0 to 127. Also in 1.4.1. No microscope format is known to write such images; none was among the public files that were run.
-- What the user sees: a dark PNG, and "full range of 16 bits (colour camera)" in `range_source` of `display_ranges.csv` ("native values (colour camera)" with `int8`). The OME-TIFF, the numbers of `analyse` and the scale bar are right.
-- What to do: draw such a picture from the OME-TIFF. Planned: the range ends where the type ends.
-
-#### 334. LmProc `analyse`: a very large colour picture can need more memory than the computer has
-
-- What happens: to count the grey values, NumPy makes a copy of a channel with 8 bytes for each pixel. A public `.czi` picture of 32,534 x 36,252 pixels in 8-bit colour needed 13 to 14 GB, about 12 bytes for each pixel. Also in 1.4.1.
-- What the user sees: the system can end the run without a message; the exit code is 137 on Linux. The images that were converted are right and stay done. The figures and tables of `analyse` are missing for this image and for those after it.
-- What to do: use a computer with more memory, or run `--steps catalog,convert,render,report` without `analyse`; for the other images, `analyse` can be run with `--match` or `--match-base`. Planned: the values are counted in parts.
-
-#### 333. LmProc `qa_full_run`: a table beside a figure, or a source file, can be gone without a word
-
-- What happens: `python -m lmproc.tools.qa_full_run` looks for the files that `<base>__analysis.json` lists, which are the figures and `<base>__intensity_stats.csv`, and for the OME-TIFF and the PNGs. It does not look for the tables with the values of a figure (such as `<base>__ch00_intensity.csv`, `<base>__z_profile.csv`,
-  `<base>__spectral_windows.csv`), the `.json` files beside the figures, the combined PDF, `<base>.original_metadata.json` and `<base>.proj.npz`. `analyse` takes an image as done in the same way, so a later run does not make such a table again. A source file that is gone, or was cut short since the run, is not named either. Also in 1.4.1.
-- What the user sees: exit code 0 when such a file is gone or empty.
-- What to do: run `python -m improc verify <output folder>` too. It names every file of the output folder that is gone or changed, with exit code 1. To make the files again, run `--steps convert,render,analyse --force --match-base "<name of the image>"`; this needs the source file. For source files that were cut short, run
-  `python -m lmproc.tools.check_sources <folder>`. Planned: `qa_full_run` names all of them.
 
 ### vEmProc (volume EM)
 
@@ -885,6 +828,8 @@ given.
   that were `unreadable` for another reason (entry 60). What stays open is under 27 and 91 above.
 - **54** and **161, in part.** LmProc `convert`, `catalog`, `check_sources`, Olympus `.oir`: the further files of a long recording are checked too, where 1.4.1
   looks at the first one only; and an `.lsm` of 4 GiB or more is refused when its uncompressed pixels are longer than the file (entry 64).
+- **197**, the rest. LmProc on Windows: an address of the form `file://computer/folder` in the XML of an image is not opened any more. The XML parser of Bio-Formats 9.0.0 asks for nothing outside the XML; that of 8.0.0, which 1.4.2 and earlier use, does. Shown on Linux with a
+  file in the place of the shared folder (`tests/lmproc/test_published_promises.py`), not on Windows itself.
 - **90.** LmProc `convert`, Imaris `.ims`, in no release of ImProc: **Bio-Formats 8.1.0 to 9.0.0 returns zeros, without an error,
   for an image of more than one Z plane that is stored in HDF5 blocks of one plane.** Its Imaris reader keeps the last blocks of a
   stack in memory, and the code that takes a plane out of that memory does not know the shape in which the HDF5 library returns such blocks. Seen in one
@@ -929,7 +874,7 @@ given.
 #### 272. LmProc `analyse`: a very large image needed 8 bytes of memory for each value on top of itself
 
 - The grey values of a whole plane were counted in one piece. For a public photo of 32,534 x 36,252 pixels in colour this took about 13 GB, and the system ended the run without a message of ImProc.
-- Corrected: the values are counted in parts of 2^24. The counts, the statistics and the Otsu threshold are the same. The image itself still has to fit into the memory.
+- Corrected: the values are counted in parts of 2^24. The counts, the statistics and the Otsu threshold are the same. The image itself still had to fit into the memory (for colour pictures corrected with known issue 334).
 - With 1.4.1: run `analyse` for such an image alone (`--match-base`), on a computer with more memory.
 
 #### 273. LmProc `verify`: the first line said `VERIFIED` alike with and without a second reader of the source
@@ -1048,6 +993,7 @@ given.
 
 - The rules of `lmproc/channels.py` knew `Alexa 488` and `A488`, but not `AF488`, `AF546`, `AF555`, `AF568`, `AF594`, `AF633`, `AF647`, `AF660` and `AF405`. Such a channel had the role `UNKNOWN`: it had a grey picture, was in no merge, and `report` listed it for a person to decide.
 - Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 182.
+- `AF532`, `AF680` and `i594` stay `UNKNOWN` on purpose, as `Alexa Fluor 532` and `Alexa Fluor 680` do: no rule gives these a colour.
 - With 1.4.1: make the merge from the OME-TIFF.
 
 #### 287. LmProc: the same file converted at the same commit from two clones could differ in one character of its metadata
@@ -1134,6 +1080,215 @@ given.
 - An image that an earlier version made in this way is named by `convert` in the `WARNING` of known issue 162.
 - Up to 1.4.2: give the files names with one space before the number.
 
+#### 352. LmProc `verify`: the table did not name blocks that an Imaris `.ims` does not hold
+
+- An `.ims` can lack blocks of the image. Every reader gives zeros for them, so Bio-Formats and h5py agree. A `WARNING` and the JSON record said so, but the table `<name>.verify.csv` had one row `pass` for the planes of the source, as known issue 273 describes for the other formats.
+- Corrected: a row `not compared: ... block(s) of the ... are not in the source` stands in the table.
+- With 1.4.2: read the `WARNING`, or `source_second_decoder.warning` of `<name>.verify.json`.
+
+#### 353. LmProc `catalog`: a `.vsi` or `.oif` with the same pixel files and another pixel size was left out without a word
+
+- When two of these files have equal pixel files and different headers, one is converted and the other is a duplicate. `catalog` did not open the duplicate, so nothing said that it states another pixel size, for example after a new calibration. The exit code was 0. The same fault for the other formats is known issue 269.
+- Corrected: such a copy is opened, and a `WARNING` gives both sizes, also in the column `reason` of `catalog_files.csv` and in `duplicates.csv`. Which file is converted has not changed.
+- Shown with two copies of a public Olympus image, one with twice the pixel size.
+- Up to 1.4.2: compare the sizes yourself for the rows with the relation `same-pixels-different-header` in `duplicates.csv`.
+
+#### 334. LmProc `analyse`: a very large colour picture needed several times its size in memory
+
+- `analyse` read each plane of a colour picture in one piece and copied each colour. A picture of 24,000 x 24,000 pixels (1.7 GB) ended the process on a computer with 5 GB free.
+- Corrected: the values are counted tile by tile, with the same result. The same picture needs 0.2 GB now.
+- Up to 1.4.2: run `analyse` for this picture alone (`--match-base`) on a computer with more memory: about five times the size of the uncompressed picture.
+
+#### 335. LmProc `render`: a bright colour picture with signed 16-bit samples was drawn at half its brightness
+
+- A colour image with samples of the kind `int16`, a highest value from 16,384 to 32,767 and no stated number of bits got the display range 0 to 65,535. A signed sample ends at 32,767, so the picture had half of its brightness. The table gave the range, and the values in the OME-TIFF are right.
+- Corrected: the range ends at the highest value that the kind of sample can hold. For `int8` it is 0 to 127 (was 0 to 255).
+- Up to 1.4.2: draw the picture from the OME-TIFF. No public file with such samples is known.
+
+#### 354. LmProc `convert`: a pixel size that no microscope has was "confirmed" without a remark
+
+- Both readings of the pixel size take what the file says. When one digit of this number is damaged or wrong, both agree, and the image was `ok` with, for example, 6 m per pixel, or with another size in Y than in X. `run.log` said nothing.
+- Corrected: a `WARNING` at the end of `convert`, the column `pixel_size_x_note` and the text of every PNG name an image whose pixel is smaller than 1 nm or larger than 1 mm, or not square (more than 1 % between X and Y). No size is changed, and no image is refused for it.
+- What it cannot find: a wrong number that is the same in X and Y and lies between these limits (known issue 5).
+- Up to 1.4.2: look at `physical_size_x_um` and `physical_size_y_um` in `catalog_series.csv`.
+
+#### 355. LmProc `convert`: a good colour snapshot of some widths in a Leica `.lif` was refused
+
+- LAS X fills the rows of a colour picture up to a multiple of 4 bytes. When 3 bytes are added (a width of 1,063 pixels, or any other that leaves 3 when it is divided by 4), `liffile` takes them for one more pixel, and each row is moved against the one before. Bio-Formats reads the picture rightly, so the two disagreed: `FAILED_VERIFICATION`, `1 of 1 plane(s) decode differently in Bio-Formats and liffile`, exit code 1, and no image. Known issue 297 is the case in which liffile refuses the picture.
+- Corrected: such a picture is read by the places of its rows, which its XML states. Shown with a public file (Zenodo 5895076) and with made-up pictures of 16 widths.
+- Up to 1.4.2: set `second_decoder.enabled: false` for this file alone (`--match`), or export the snapshot from LAS X.
+
+#### 333. LmProc `qa_full_run`, `analyse`: files that are gone or empty were not noticed
+
+- `qa_full_run` ended with exit code 0 and no word when one of these files was gone, or was empty: a table or a `.json` beside a figure (`<base>__ch00_intensity.csv`, `__t_profile.csv`, `__spectral_windows.csv`), `<base>.original_metadata.json`, `<base>.proj.npz`, the combined PDF, a source file; or when a source file had been cut short since. `analyse` did not make the missing table again, because `<base>__analysis.json` lists the figures only.
+- Corrected: `<base>__analysis.json` lists these files, too (`files_beside`). `analyse` makes them again, and `qa_full_run` gives the image the status `ANALYSIS_FILES_MISSING`. The other files have a line each and exit code 1. A source file that is not there any more, and a `.proj.npz`, which is computed again, have a line that begins with `note` and do not change the exit code. Shown by taking 40 files, one by one, out of a run on three public files.
+- An analysis of an earlier version has no such list. It stays valid, and one `WARNING` says for which images this was not checked.
+- Up to 1.4.2: `python -m improc verify <output_root>` names each file that is gone or changed.
+
+#### 356. LmProc `catalog`: one file name that is not UTF-8 text ended the whole step
+
+- On Linux, an archive that was packed on an old Windows system can give file names whose letters with accents are no UTF-8 text. One such name, also that of a file that is no image, ended `catalog` with a `UnicodeEncodeError` that named no file, and no image was converted.
+- Corrected: an image file or a folder with such a name is left out and named, with `\xf6` in place of the letter, in `run.log` and `access_denied.csv` (exit code 1). Any other file with such a name is listed in `excluded_paths.csv`. All other images are converted.
+- Up to 1.4.2: rename the file (`convmv` does it for a whole folder), or name its folder in `exclude_paths`.
+
+#### 357. LmProc `analyse`, FLIM: a PTU export that came or was replaced after the analysis was not noticed
+
+- With `analysis.flim.ptu.search_dirs`, the lifetimes of a Leica FLIM image can be fitted from the photons of a PTU export. When the export was put into its folder, or replaced, after the first `analyse`, the image was `already analysed`. The lifetimes of the decay that LAS X stored, or of the earlier export, stayed, with exit code 0 and no word.
+- Corrected: `<base>__flim_summary.json` holds the name, the size and the SHA-256 of the export. With another one, the image is analysed again.
+- An export that is gone changes nothing, as before.
+- Up to 1.4.2, and for analyses made by these versions: run `--steps analyse --force --match` for the image after a change of its export.
+
+#### 119. `lmproc.qc flim-flags`: the spread of the phasor could be that of earlier maps in a `.lif`
+
+- The centroid and the spread of the phasor of the single pixels (`ph_px_..._recomputed`, `ph_px_sd_G`, `ph_px_sd_S`, `ph_px_cov_GS` in `flim_evidence_per_channel.csv`) are kept in a cache while the fitted response of the instrument is the same. When LAS X had made the phasor maps in the `.lif` again, with another filter for example, the values of the earlier maps stayed. No lifetime, flag or figure uses these values.
+- Corrected: the cache holds the SHA-256 of the `.lif` that was analysed, and the maps are read again when it is another one.
+- Up to 1.4.2: run `python -m lmproc.qc flim-flags all` with `--recompute-pixel-spread` after such work in LAS X.
+
+#### 121. `lmproc.qc avg-build` and `avg-summary` did not notice that a step before them was left out
+
+- After an image was converted again from another source file, the averaged document showed its earlier picture beside the new numbers when `avg-thumbnails` was left out, and the new picture beside the earlier numbers when the `intensity-` steps were left out. The status was `ok` and the exit code 0.
+- Corrected: both steps compare the planes, the channels and the pixel size of each thumbnail, and the planes of each measurement, with the conversion record of the image. When one is of another image, they refuse, and name the images and the steps to run.
+- What this cannot see: an image without a conversion record, a thumbnail of 1.3.1 or earlier, and a step `analyse` of `lmproc` that was left out. For a measurement of 1.4.2 or earlier, only the size of the OME-TIFF is compared.
+- One case more was made for a test and is not known from a real file: an image with the same bytes in another arrangement (width and height) keeps its earlier picture. Delete the folder `averages/_thumbs/` before the steps then.
+- Up to 1.4.2: after images were converted again, run all steps of `lmproc.qc` in their order.
+
+#### 358. LmProc: a missing middle file of a divided `.czi` recording was not refused from its first file
+
+- When a file between the others was missing, the later files were refused as incomplete, and so was the first file when its metadata state how many time points, positions or tiles the recording has. When they do not state it, the first file looked whole: its image was made without the missing part. The status was `ok`, at most with a `WARNING`.
+- Corrected: the first file is refused, too, when a file beside it says that it is a later part of the same recording and a part between them is not there. When only the last files are missing and no number states it, nothing shows it, as before.
+- Up to 1.4.2: when `run.log` refuses one file of a divided recording as incomplete, do not use the images of its other files.
+
+#### 359. LmProc `convert`, Leica `.lif`: Bio-Formats reads a stack with filled-up rows wrongly
+
+- LAS X fills the rows of a colour picture up to a multiple of 4 bytes. Bio-Formats 9.0.0 reads a single plane of this kind rightly, but not a stack over Z or time or a grey image of several channels: every plane is wrong. When the stack is the last image in the file, Bio-Formats stops with `newPosition > limit`, and there is no image. When another image follows, it gives wrong pixels. `liffile` refuses many of these images, so up to 1.4.2 they had the status `ok` with the `WARNING` `not compared by the second decoder`.
+- Shown with made-up colour and grey files. No public file with such a stack is known.
+- Corrected: the second decoder reads such an image by the places of its rows, which its XML states. It finds the difference, and the image gets `FAILED_VERIFICATION`. Such a stack cannot be converted: export it from LAS X as TIFF. The new reader gives the same planes as `liffile` for 147 images of public files whose rows are not filled up.
+- Up to 1.4.2: look for `stride=` in the `WARNING` lines of `run.log`, and do not use an image that is named there.
+
+#### 337. LmProc `convert`: a stack of a `.lif` whose rows are filled up could have wrong pixels
+
+- The same as entry 359, which says what is corrected. In 1.4.2 it is open.
+
+#### 360. LmProc: a `.czi` or `.lsm` that lost some bytes among its pixels could be taken as whole
+
+- The same as entry 336, which 1.4.2 corrects. The numbers were given on two branches.
+- Tried with copies of 95 public files from which bytes were taken: 55 of 79 `.czi` and 10 of 16 `.lsm` were taken as whole; none is now. All 116 whole public files are still accepted.
+- Still not found: a gap in an `.lsm` without the 48 bytes of ZEN at its end that the positions do not show, bytes that were changed but not lost, and a gap in an `.lsm` with compression that its decoder accepts.
+- Up to 1.4.1: compare the size of each file with the original.
+
+#### 361. LmProc `render`: a merged picture with other channels than before was not named
+
+- When a rule or the configuration gave a channel another role or colour than in the earlier run, `render` drew `merge`, `merge_noTL` and the pairs with it, under the same file names. The earlier pictures went to `png/_superseded/`, and no line said that the new ones show other channels. This happens with every archive of 1.4.1 that holds channels such as `AF488` (known issue 286).
+- Corrected: one `WARNING render` names the images, with the channels before and now.
+- Up to 1.4.2: compare the text `Channels` in the PNG with that of the one in `png/_superseded/`.
+
+#### 362. LmProc `convert`, `verify`: the pixels of a cellSens `.vsi` rested on Bio-Formats alone
+
+Also in 1.4.0 and earlier.
+
+- For a `.vsi` there was no second decoder. Its images had `not compared` in the column `second_decoder` and the status `ok`, and the list of images decoded by Bio-Formats alone did not name them. A fault of Bio-Formats in such a file could not be noticed.
+- Corrected: ImProc reads the tiles of the `.ets` files itself, and every plane must be the same.
+- Up to 1.4.2: compare a few planes with cellSens. What was compared when this was written is in `docs/lmproc/WORKFLOW.md`, section 3.2; no fault of Bio-Formats was found in those files.
+- JPEG 2000 with loss: the two decoders round differently, by one grey value in 0.5 % of the pixels of a public slide. The standard allows it. Such an image is `not compared`, with this reason, when no pixel differs by more than 3 with 8 bits or 8 with 16 bits, and fails otherwise.
+- Not found: a mistake that both readers make, because there is no public description of the format, and a fault of the JPEG library, which both can share.
+
+#### 364. LmProc `analyse`: `analysis.flim.fit.z_mode: per_z` does nothing
+
+Also in 1.4.0 and earlier.
+
+- The setting was described as one decay for each plane of a stack. The decays were added up in memory and never fitted or written. The tables are the same as with `sum_all_z`, byte for byte.
+- Corrected: the documents say so, and `analyse` writes one `WARNING`. A lifetime for each plane is still not made.
+- What to do: fit planes separately only with another program, or export one PTU file for each plane.
+
+#### 365. LmProc `convert`, `verify`: a compressed tile that lost a part was taken as good
+
+- When a part of the compressed data of a `.czi` tile was not written or not copied, zeros can stand in its place. A decoder of JPEG or JPEG XR can give pixels for such data without an error. Bio-Formats and the second decoder use the same library for these two, so both gave the same wrong pixels: status `ok`, `identical`. A public slide with 600 zeros in the middle of one JPEG XR tile passed; with 4,096 zeros the decoder gave an error in this slide, but not in every one.
+- Corrected: a tile with many zeros in a row inside its compressed data counts as damaged, in `.czi` and `.vsi`: 4,096 or more for JPEG XR and Zstandard, 512 or more for the others. A good JPEG XR tile can have about 1,300 where a bright part ends at a black one.
+- Not found: a smaller lost part, or one that holds other bytes; and lossless JPEG, in which a flat area is many zeros. Tiles without compression can hold zeros as pixels: planes of zeros are named, as before.
+- Up to 1.4.2: run `lmproc verify` of the new version on the converted image, with its source.
+
+#### 366. LmProc `catalog`: a file was listed as a duplicate of itself
+
+Also in 1.4.0 and earlier.
+
+- When one folder of `sources` lies in another one, each file in it was found twice. `duplicates.csv` listed it as a duplicate, with its own path as the copy to keep. A link to a file (symbolic or hard) was listed as a copy with the same content.
+- Who deletes the files in `duplicates.csv` to save space can delete an only copy. **LmProc never deletes a source file.** The converted images were right, and each was made once.
+- Corrected: a file is listed once, under the source that comes first, and `run.log` names the source that lies in another one. A link has `same-file-through-a-link` in `duplicate_relation`, and the reason says that it is no second copy. A copy of a `.vsi` or `.oif` whose pixel files are links says how many.
+- Up to 1.4.2: before you delete anything named in `duplicates.csv`, compare `path` and `canonical_copy`, and look whether one of them is a link.
+
+#### 367. LmProc: two runs with one `work_dir` at the same time mixed their tables
+
+Also in 1.4.0 and earlier.
+
+- Two runs that were started with the same `work_dir` both wrote `catalog_series.csv`, `conversion_log.csv` and the other tables. The last one won: a report could hold the images of the other run only. Both ended with exit code 0. The OME-TIFFs and pictures were right.
+- Corrected: the second run is refused with exit code 2 before it writes anything. A run that was killed blocks nobody.
+- Two runs can still write into one `output_root` at the same time when each has a `work_dir` and a `config_dir` of its own.
+- Not protected: a network drive without file locks. A `NOTE` says so at the start.
+- Up to 1.4.2: start one run after the other. When two were mixed, run each configuration again without `--force`; what is converted stays.
+
+#### 368. `check_sources`: files behind a link to a folder were left out without a word
+
+Also in 1.4.0 and earlier.
+
+- `python -m lmproc.tools.check_sources` does not follow a link to a folder, and it did not say so. The files behind it were not checked, and the exit code was 0. A link to a folder that is not there was not named either. `catalog` names both.
+- Corrected: `NOT CHECKED` names the link and where it leads, and the exit code is 1. A link to a folder that is looked at anyway is not named.
+- Up to 1.4.2: give the linked folder to the command too.
+
+#### 369. FLIM: pixels without photons pulled the per-pixel phasor to (0, 0)
+
+Also in 1.4.0 and earlier.
+
+- The per-pixel phasor is smoothed with a 3 x 3 median. Pixels without photons went into it with the phasor (0, 0). Beside dark pixels the result was too small, or (0, 0) itself: thin or small structures on a dark background are concerned.
+- Made-up images with one lifetime of 2 ns, true G 0.50: a full image gave 0.50, lines of 2 pixels 0.48, discs with a radius of 2 pixels 0.34, lines of 1 pixel 0.07.
+- Concerned: the row `per-pixel maps` of `<base>__flim_phasor.csv`, the phasor plot with its maps and histograms, and the columns `ph_px_*` of `lmproc.qc flim-flags`. The fits, the phasor of the summed decay and the flags are right. The apparent phase lifetime was within 3 %.
+- Corrected: a pixel without photons is left out of the median, as FLIM_METHODS.md says.
+- Up to 1.4.2: use the row `summed decay` and the fits.
+
+#### 430. FLIM: one pixel without a number removed all per-pixel phasors
+
+- When a phasor map of LAS X held one pixel that is no number, the check of the maps gave no number. No per-pixel phasor was reported, and the note said that the maps were not in the raw frame. Nothing wrong was reported. No file with such a pixel is known.
+- Corrected: such pixels are left out of the check.
+
+#### 431. FLIM: the statistics of the amplitude maps had no threshold and no weights
+
+Also in 1.4.0 and earlier.
+
+- The rows `FlimAmplitude` of `<base>__flim_lasx_mapstats.csv` have the columns `n_photons` and `photon_weighted_mean`, and FLIM_METHODS.md says that pixels with few photons are left out. For the amplitudes all pixels were used with the same weight, and `n_photons` was the number of pixels.
+- Made-up image, half of it bright (amplitude 50) and half dark (amplitude 1): the table gave the mean 25.5 for all 400 pixels. It is 50 for the 200 bright ones.
+- Corrected. The rows of the lifetimes and the maps were right.
+- Up to 1.4.2: do not use these rows.
+
+#### 433. `lmproc.qc avg-build`: the share of bright pixels was not counted at the value that the row names
+
+Also in 1.4.0 and earlier.
+
+- The table of each averaged document has three rows `fraction of mask pixels above background + x` for x = 10, 100 and 1000. The share was taken at the nearest point of the drawn curve, which can lie below x. Then it counted pixels with the value x, too.
+- Seen with made-up images: 0.814 for 0.757 (8 bits, x = 10), and 0.534 for 0.480 (16 bits, x = 100). The figures, the signals, the ratios and the flags are right.
+- Corrected: counted at x.
+- Up to 1.4.2: do not use these three rows.
+
+#### 434. `lmproc.qc consolidate`: references without recorded laser lines were left out without a word
+
+Also in 1.4.0 and earlier.
+
+- `reference_excitation_match` said `all references share the excitation lines` when only one of four references had recorded lines and these were the same. The three others were not named. In the same way it could say that no reference shares them.
+- Corrected: the text says `some references share ...` or `no reference with recorded lines shares ...`, and names the references without a record.
+- Up to 1.4.2: look for references without `excitation` in table 03.
+
+#### 435. LmProc `analyse`: an emission profile was called comparable although the excitation is not recorded
+
+Also in 1.4.0 and earlier.
+
+- `<base>__emission_profile.csv` said `directly_comparable` True and `same detector settings and excitation` when the file states no excitation for any channel. The figure said `Excitation not recorded`. The same happened when neither gain nor exposure time was recorded.
+- Corrected: `directly_comparable` is False, and `comparability_note` says what the file does not state. The values are right.
+- Up to 1.4.2: look at the columns `excitation`, `gain` and `exposure_s` first.
+
+#### 432. `lmproc.qc flim-flags`: with a fit window, the pulse-resolved fit could fail without a reason
+
+- With `flim.fit.fit_window_ns` set, `<base>__flim_fit_ch<k>.csv` can have rows that hold only the stored fit of LAS X. `flim-flags` read them as a part of the decay, and the table said `fit failed`. The image had no lifetime flag.
+- Corrected: these rows are left out.
+- Up to 1.4.2: run `analyse` without `fit_window_ns` for such images.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
@@ -1144,7 +1299,7 @@ because of them. Images can be concerned by 265 (a long `.oir` with an incomplet
   one image, and by default 12 images are worked on at a time. When the memory was used up, the system could end the step without a message (exit code 137 on Linux). Nothing wrong was written: the tables of such a run were missing. The step
   reads one plane at a time now and took 0.23 to 0.30 GB for the same images. All numbers are the same (entry 160).
 - **260.** LmProc, in 1.3.1 to 1.4.1: when a source file was in its place and could not be read (rights, a network drive, a program that locks it), the images that an earlier run had made of it counted as done, and no message
-  said that nothing had been compared. A `WARNING` names the file, the error and the images now (entry 161). Still open: `convert` and `report` in one run with `--match` name such a file only when `--match` selects it; `report` alone names all.
+  said that nothing had been compared. A `WARNING` names the file, the error and the images now (entry 161). After 1.4.2 this also holds for images that `--match` left out of `convert` when `report` runs with it.
 - **261.** LmProc `catalog`, in all earlier releases: when `content_hashes.csv` in the work folder could not be written, because it was write-protected or open in another program, files of the same size were not compared, so a copy was
   converted beside its original. The line in `run.log` said "cannot hash" and named the source file, not the table. The files are compared all the same now, and a `WARNING` names the table (entry 162). Still open: a table that is closed for reading, too, stops a run over a finished output folder, as before,
   because the table is compared with the run manifest first.
@@ -1167,11 +1322,11 @@ because of them. Images can be concerned by 265 (a long `.oir` with an incomplet
 - **268.** vEmProc `session-index`: `nx`, `ny` and `nz` are the size of the box divided by the voxel size, rounded. When the box is no whole number of voxels, a `WARNING` says so now (entry 166).
 - **269.** LmProc `catalog`, in all earlier releases: when two files hold the same pixels and state different pixel sizes, for example because a copy was calibrated again in the program of the microscope, one of them was converted, with its own size, and
   nothing said that the other one states another size. Which one it is rests on `duplicates:` in the configuration, and at last on the length of the path. A `WARNING` gives both sizes now, also in the column `duplicate_check` of `catalog_series.csv` and in
-  `duplicates.csv` (entry 168). Shown with two copies of a public `.lif`. Which one is converted has not changed. Still open: for files that `catalog` does not open, because their pixel files are equal and only the header differs (relation
+  `duplicates.csv` (entry 168). Shown with two copies of a public `.lif`. Which one is converted has not changed. Still open in 1.4.2 and corrected after it (entry 353): for files that `catalog` does not open, because their pixel files are equal and only the header differs (relation
   `same-pixels-different-header` in `duplicates.csv`; `.vsi` and `.oif`), the sizes are not compared.
 - **336.** LmProc `convert`, in all earlier releases: a `.czi` or an uncompressed `.lsm` that had lost some bytes in the middle of its pixels could be converted with the status `ok`, and the pixels behind the gap were read from the wrong place. In a `.czi` this could happen when the bytes were missing in the last tile and only
   attachments (a small preview and others) stand behind it; in an `.lsm` when no more than 48 bytes were missing, because many of these files end with 48 bytes that are no pixels. Shown with public files from which bytes were taken on purpose; no file that lost bytes in this way is known. A copy that stops early loses its end, and that was
-  found before. Such a file is refused as incomplete now ([docs/UPGRADING.md](docs/UPGRADING.md), entry 210).
+  found before. Such a file is refused as incomplete now ([docs/UPGRADING.md](docs/UPGRADING.md), entry 210). Entry 360 gives the tests and what is still not found.
 
 ## Closed in 1.4.1
 

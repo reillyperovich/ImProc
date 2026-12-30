@@ -195,6 +195,38 @@ class TestCompleteFiles(unittest.TestCase):
         r = look(bytes(data), ".lsm")
         self.assertEqual((r["outcome"], r["missing_bytes"]), ("incomplete", total - one + longer - len(data)), r)
 
+    def test_bytes_that_are_lost_among_the_pixels(self):
+        """Known issue 360: bytes behind the pixels hid that some of them were gone, and the rest of the picture was moved."""
+        import tifffile
+        end = b"\x2c\0\0\0\xffRAW" + bytes(range(40))
+        whole = lsm() + end
+        with tifffile.TiffFile(io.BytesIO(whole)) as tf:
+            at = max(tf.pages[-1].dataoffsets) + 100
+        self.assertEqual(look(whole, ".lsm")["outcome"], "complete")
+        self.assertEqual(look(lsm() + b"\1" * 48, ".lsm")["outcome"], "complete")                  # another end says nothing
+        for lost in (1, 2, 16, 47, 48, 49, 200):
+            r = look(whole[:at] + whole[at + lost:], ".lsm")
+            self.assertEqual(r["outcome"], "incomplete", lost)
+            self.assertIn(f"{lost} bytes of the file are missing" if lost <= 48 else "the file has", r["reason"])
+
+        def with_list(data, place):                              # the position of the list stands at byte 104
+            return data[:104] + struct.pack("<q", place) + data[112:] + segment(b"ZISRAWATTDIR", b"\0" * 9000)
+        data = czi()
+        whole = with_list(data, len(data))
+        self.assertEqual(look(whole, ".czi")["outcome"], "complete")
+        for place in (len(data) + 2, len(data) + 256, len(data) - 16, len(whole) + 5):
+            r = look(with_list(data, place), ".czi")
+            self.assertEqual(r["outcome"], "incomplete", place)
+            self.assertIn("the list of the attachments", r["reason"])
+        # the usual case: the lists and the metadata before the pixels, and an attachment behind them
+        entry = (b"A1".ljust(12, b"\0") + struct.pack("<qi", len(data) + 32 + 256 + 128, 0)).ljust(128, b"\0")
+        whole = data[:104] + struct.pack("<q", len(data)) + data[112:] + segment(b"ZISRAWATTDIR", struct.pack("<i", 1).ljust(256, b"\0") + entry)
+        self.assertEqual(look(whole + segment(b"ZISRAWATTACH", b"\5" * 300), ".czi")["outcome"], "complete")
+        self.assertIn("3 subblocks", look(whole + segment(b"ZISRAWATTACH", b"\5" * 300), ".czi")["reason"])
+        r = look(whole + segment(b"ZISRAWATTACH", b"\5" * 300)[2:], ".czi")
+        self.assertEqual(r["outcome"], "incomplete")
+        self.assertIn("attachment 1 of 1", r["reason"])
+
     def test_an_lsm_of_4_gib_and_more(self):
         data, size = lsm(pages=3), 2 ** 32 + 5
         _, _, total = co._lsm_directories(io.BytesIO(data), len(data), False, "<")
@@ -705,6 +737,33 @@ class TestCheckSourcesTool(PathCase):
         code, out, _ = self.run_tool(src, "--counts", "--out", table)
         self.assertEqual((code, self.tmp in out, "d.lif" in out), (1, False, False), out)
         self.assertEqual(len(os.listdir(os.path.join(self.tmp, "o", "_superseded"))), 1)      # the earlier table
+
+    def test_a_link_that_is_not_followed_is_named(self):
+        """Known issue 368: the files behind it were left out without a word, exit code 0."""
+        src, far = os.path.join(self.tmp, "src"), os.path.join(self.tmp, "far")
+        self.put("src/a.czi", czi())
+        self.put("far/b.lif", lif()[:-10])
+        self.put("src/p.vsi", b"II*\0" + pixels(300))
+        self.put("pix/stack1/frame_t_0.ets", ets())
+        try:
+            os.symlink(os.path.join(self.tmp, "pix"), os.path.join(src, "_p_"), target_is_directory=True)      # read with its .vsi: not named
+            os.symlink(src, os.path.join(src, "back"), target_is_directory=True)                               # looked at anyway: not named
+            self.assertEqual(self.run_tool(src)[0], 0)
+            os.symlink(far, os.path.join(src, "old"), target_is_directory=True)
+        except OSError as e:                                                 # Windows without the privilege
+            self.skipTest(f"a symbolic link cannot be made here: {e}")
+        code, out, _ = self.run_tool(src)
+        self.assertEqual((code, [ln for ln in out.splitlines() if "NOT CHECKED" in ln]),
+                         (1, [f"NOT CHECKED {os.path.join(src, 'old')}: a link to {os.path.realpath(far)}, which is not followed: name that folder too"]))
+        code, out, _ = self.run_tool(src, "--counts")
+        self.assertEqual((code, self.tmp in out, "a link that is not followed" in out), (1, False, True), out)
+        code, out, _ = self.run_tool(src, far)
+        self.assertEqual((code, "NOT CHECKED" in out, "INCOMPLETE" in out), (1, False, True), out)
+        os.rename(far, far + "_2")
+        code, out, _ = self.run_tool(src)
+        self.assertEqual(code, 1)
+        self.assertIn("old: a link to", out)
+        self.assertIn("which is not there", out)
 
     def test_the_table_is_never_written_beside_the_sources(self):
         """Up to 1.4.0 it was, and a table of the user with that name was moved into a new folder _superseded there."""

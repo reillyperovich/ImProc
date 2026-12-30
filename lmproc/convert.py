@@ -476,7 +476,7 @@ from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um, r
                      lif_not_compared_and_in_doubt, lif_series_occurrence, nd2_not_compared_and_in_doubt, never_recorded, only_zeros, planes_of_zeros, repeated_planes,
                      second_decoder_check,
                      values_not_compared_and_in_doubt, verify_with_bioformats, verify_with_tifffile)
-from .verify import (NO_UNIT, ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
+from .verify import (NO_MICROSCOPE, NO_UNIT, NOT_SQUARE, ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
                      PIXEL_SIZE_POLICIES, SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
 from .second_decode import READERS  # noqa: E402
 
@@ -1692,6 +1692,10 @@ def pixel_size_lines(rows: list, setting: str | None = None) -> tuple:
     one = [name for of in found.values() for name, text in of if text.endswith(ONE_UM)]
     if one:
         lines.append(f"WARNING convert: {len(one)} image(s) have {ONE_UM}, before you use a scale bar: {names(one)}")
+    for what, advice in ((NO_MICROSCOPE, "The number in the file is damaged or wrong"), (NOT_SQUARE, "This is right for a scan along Z, for example. Otherwise the size of one axis is wrong")):
+        odd = [f"{name} {text[text.rindex(what) + len(what) + 1:]}" for of in found.values() for name, text in of if f"; {what}" in text]
+        if odd:                                    # both readings take what the file says, so they agree
+            lines.append(f"WARNING convert: {len(odd)} image(s) have {what}: {names(odd)}. {advice}: compare with the software of the microscope before you use a scale bar")
     bare = [name for of in found.values() for name, text in of if NO_UNIT in text]
     if bare:
         lines.append(f"WARNING convert: the file of {len(bare)} image(s) names no unit for its lengths, and micrometres are assumed. Nothing in the "
