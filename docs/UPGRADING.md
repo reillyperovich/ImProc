@@ -5,8 +5,8 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 220, 230 to 249 and 300 to 319, 340 to 348, 380 to 384, 390 to 399 and 460 to 465) and, for SEmProc and
-  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 209, 250 to 299, 320 to 339 and 360 to 365). These changes are not released yet.
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 220, 230 to 249 and 300 to 319, 340 to 348, 380 to 384, 390 to 401 and 460 to 465) and, for SEmProc and
+  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 209, 250 to 299, 320 to 339 and 360 to 367). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169, 210 and 211). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167), and the image of a damaged `.czi` or `.lsm` is set aside (entry 210).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
@@ -995,6 +995,8 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 397 | LmProc | [The objective of a `.vsi`](#397-the-objective-of-a-vsi) |  |  | metadata only |
 | 398 | LmProc | [A copy of a `.czi` takes the place of one that cannot be read](#398-a-copy-of-a-czi-takes-the-place-of-one-that-cannot-be-read) |  | new images | an image more |
 | 399 | LmProc `catalog` | [Pixel files that cannot be read are named](#399-pixel-files-that-cannot-be-read-are-named) | 1 for a path that is too long |  | messages |
+| 400 | LmProc | [No excitation line of a laser that was off (`.oif`, `.oib`)](#400-no-excitation-line-of-a-laser-that-was-off-oif-oib) | no | no | yes |
+| 401 | LmProc | [A PTU export must have as many channels as the acquisition has detectors](#401-a-ptu-export-must-have-as-many-channels-as-the-acquisition-has-detectors) | no | no | yes |
 
 ### 58. Python 3.12
 
@@ -1635,7 +1637,7 @@ of its own from each link, and from a file once more for each source that holds 
 
 **What changed.** For a `.czi`, the excitation in `<base>__spectral_windows` was the best wavelength of the dye. It is that of the laser or the lamp now, as the file states it (known issue 475).
 
-**What you see.** For example 405 nm in place of 353 nm for DAPI on a confocal microscope. No line, and a row in `spectral_missing.csv`, when the file does not state the light. The column `laser` says where the value comes from.
+**What you see.** For example 405 nm in place of 353 nm for DAPI on a confocal microscope. No line, and a row in `spectral_missing.csv`, when LmProc finds no light in the file. The column `laser` says where the value comes from.
 
 **What to do.** Figures of an earlier version stay until their image is analysed again: `--steps analyse --force`. Correct excitation wavelengths of `.czi` images that you took from them.
 
@@ -1832,6 +1834,18 @@ of its own from each link, and from a file once more for each source that holds 
 **What changed.** `catalog` names the recordings whose first file is not there, and the source files whose path is too long for Windows (known issue 572).
 
 **What to do.** Copy the missing `.oir`, `.oif` or `.vsi` from where it was first saved. For a path that is too long, copy the folder to a place with a shorter path.
+
+### 400. No excitation line of a laser that was off (`.oif`, `.oib`)
+
+**What changed.** A channel of an `.oif` or `.oib` has no excitation wavelength when the file says that no laser of this wavelength was on (known issue 593).
+
+**What to do.** `--steps convert,analyse --force --match "[.]oi[fb]$"` makes the OME-TIFFs, tables and figures of these images again. Images whose lasers were on do not change.
+
+### 401. A PTU export must have as many channels as the acquisition has detectors
+
+**What changed.** Otherwise it is not used, because nobody can tell which channel belongs to which detector (known issue 595).
+
+**What to do.** Look for the `WARNING` in `run.log`. The stored decay is fitted in its place, or nothing with `fit.source: ptu`.
 
 # From 1.4.1 to 1.4.2
 

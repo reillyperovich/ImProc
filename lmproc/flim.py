@@ -1601,7 +1601,7 @@ def irf_phasor(res, frequency_hz) -> dict:
     """
     Phasor of the FITTED IRF (Gaussian or EMG, incl. satellite), (i) passed
     through the identical binning and recorded window (primary calibration;
-    numerically exact for the binning) and (ii) analytic (reference): phase
+    exact for bins that fill the laser period, see known issue 597) and (ii) analytic (reference): phase
     omega t0 [+ atan(omega tau_irf)], modulation exp(-omega^2 sigma^2 / 2)
     [/ sqrt(1 + omega^2 tau_irf^2)].
     """
@@ -1720,13 +1720,16 @@ class PtuHistogramSource(HistogramSource):
     PicoQuant PTU exported from LAS X FLIM/FCS ('Export Raw Data'), decoded
     with ptufile (optional dependency; not in the pinned environment).
     Decodes one channel at a time. The frames of a scan that was repeated are
-    added (frame=-1) before a pixel is compared with the mask. A PTU has no Z
-    axis: only an export of as many frames as the acquisition has Z planes
-    (`planes`) is taken for a stack (known issue 563). Tested on one public
-    export of LAS X (a single plane), else on made-up data only.
+    added (frame=-1) before a pixel is compared with the mask. An export of as
+    many frames as the acquisition has Z planes (`planes`) is taken for a stack
+    (known issue 563). ptufile leaves out the channels before the first and
+    after the last one with photons, so an export with another number of
+    channels than the acquisition has detectors (`detectors`) is refused: which
+    is which cannot be told (known issue 595). Tested on one public export of
+    LAS X (a single plane), else on made-up data only.
     """
 
-    def __init__(self, path, planes=1):
+    def __init__(self, path, planes=1, detectors=None):
         try:
             import ptufile
         except ImportError as exc:
@@ -1734,6 +1737,8 @@ class PtuHistogramSource(HistogramSource):
         self.path = path
         self.ptu = ptufile.PtuFile(path)
         shp = dict(zip(self.ptu.dims, self.ptu.shape))
+        if detectors and shp.get("C", 1) != detectors:
+            raise ValueError(f"it has photons in {shp.get('C', 1)} channel(s) and the acquisition has {detectors} detector(s), so which channel belongs to which detector is not known")
         # the bins of one laser period, which bands() asks for: the last photons of a file can lie in one bin more (529 for 528 in an export of LAS X; known issue 458)
         frames = shp.get("T", 1)
         self.sizes = {"Z": planes if frames == planes else 1, "C": shp.get("C", 1), "Y": shp["Y"], "X": shp["X"], "H": int(self.ptu.number_bins_in_period)}
@@ -2339,7 +2344,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
             pth = find_ptu_export(lif_path, image_path, fc)
             if pth:
                 try:
-                    raw_src = PtuHistogramSource(pth, max(map(n_planes, [flim] + kids)))
+                    raw_src = PtuHistogramSource(pth, max(map(n_planes, [flim] + kids)), nch)
                     raw_acc = accumulate_raw(raw_src, fc)
                 except Exception as exc:
                     raw_note = f"PTU export {pth} could not be used ({type(exc).__name__}: {exc})"

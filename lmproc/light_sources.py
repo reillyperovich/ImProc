@@ -9,14 +9,17 @@ The light in the OME metadata of an .oir, .lsm, .oib or .oif, and the objective 
       both are taken out.
 .lsm  Bio-Formats gives the wavelengths of the light that was used to the lasers of the microscope in turn, so that a laser named "Diode 405-30"
       has 633 nm (known issue 561). A name with one wavelength in it states the right one, and that is taken; a laser with another name, such as
-      "Argon/2", which has several lines, gets none. A laser for which Bio-Formats gives no wavelength stays without.
-.oib, .oif  A channel can refer to a laser of another wavelength than its own light, which is right (known issue 561): the reference is taken out.
+      "Argon/2", which has several lines, gets none, because its wavelength can be that of another laser. The wavelength stays when there is no other:
+      one laser only, or lasers without any name (known issue 561). A laser for which Bio-Formats gives no wavelength stays without.
+.oib, .oif  The file lists the lasers of the microscope and which of them were on ([Laser 0 Parameters] Laser Enable). The wavelength that it states with a
+      channel can be a laser that was off (known issue 593): it is taken out, and the channel keeps its reference to a laser. For any other channel that
+      refers to a laser of another wavelength than its own light, the reference is taken out (known issue 561).
 .vsi  cellSens writes the objective and, behind it, the filters and mirrors of the light path under one name ("Microscope Objective Name #1", "#2" ...), and
       Bio-Formats can take the last one as the model of the objective: "D405/488/561/640" for "UPLSAPO S" (known issue 571). The first one is taken,
       as lmproc.spectral does.
 
 Usage:   changes = correct_light(src)             src: lmproc.bf.Source; corrects src.meta. {series: {OME field: what was changed}}
-         rows = oir_channels(path)                [{"name", "begin_nm", "end_nm", "laser_nm" (or None)}] of the channels of an .oir. ValueError
+         rows = oir_channels(path)                [{"name", "begin_nm", "end_nm", "lasers_nm": [...]}] of the channels of an .oir. ValueError
                                                   or OSError: they cannot be read
          light, why = oir_light(path, n)          for lmproc.spectral: ([([nm], source of the value)] for n channels, "") or ([], why there is none)
 Credit:  Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -42,9 +45,10 @@ def oir_channels(path: str) -> list:
         for phase in every(first(root, "imageInfo"), "phase"):
             for c in every(phase, "channel"):
                 stated = {k: v for e in c.iter() for k, v in values(e).items() if v}
-                m = re.match(r"LD(\d{3,4})_", stated.get("laserDataId", ""))
+                named = {v for e in c.iter() for k, v in values(e).items() if k == "laserDataId"} & on          # a channel can name several
+                numbers = {int(m[1]) for v in named if (m := re.match(r"LD(\d{3,4})_", v))}
                 out.append(dict(name=stated.get("name", ""), begin_nm=number(stated.get("startWavelength")), end_nm=number(stated.get("endWavelength")),
-                                laser_nm=float(m[1]) if m and int(m[1]) in lines and stated["laserDataId"] in on else None))
+                                lasers_nm=[float(x) for x in sorted(numbers & lines)]))
         return out
     except (ET.ParseError, TypeError, struct.error) as e:
         raise ValueError(f"the settings in the file cannot be read ({type(e).__name__})") from e
@@ -58,7 +62,7 @@ def oir_light(path: str, n: int) -> tuple:
         return [], f"the source file cannot be read ({e})"
     if len(rows) != n:
         return [], f"the source file names {len(rows)} channel(s) and the image has {n}"
-    return [([r["laser_nm"]] if r["laser_nm"] else [], FROM) for r in rows], ""
+    return [(r["lasers_nm"], FROM) for r in rows], ""
 
 
 def line_in_the_name(model: str):
@@ -133,11 +137,12 @@ def _oir(src, s: int) -> dict:
     for c, (light, end) in enumerate(given):
         if light is None and end is None:
             continue
-        laser = rows[c]["laser_nm"] if rows else None
+        lasers = rows[c]["lasers_nm"] if rows else []
+        laser = lasers[0] if len(lasers) == 1 else None                         # the field holds one
         if laser != light:
             m.setChannelExcitationWavelength(None if laser is None else Length(Double(laser), UNITS.NANOMETER), s, c)
             changes[f"Channel[{c}].ExcitationWavelength({'removed' if laser is None else 'corrected'})"] = (
-                (f"{light:g} nm" if light else "none") + (f" -> {laser:g} nm: the laser of the channel" if laser else f": {why or 'the file names no laser of the channel that was on'}")
+                (f"{light:g} nm" if light else "none") + (f" -> {laser:g} nm: the laser of the channel" if laser else f": {why or ('the channel had several lasers, ' + ', '.join(f'{x:g}' for x in lasers) + ' nm' if lasers else 'the file names no laser of the channel that was on')}")
                 + "; Bio-Formats gives the first edge of the detection band")
         if end is not None:
             m.setChannelEmissionWavelength(None, s, c)
@@ -150,6 +155,9 @@ def _lsm(src, s: int) -> dict:
     from ome.units import UNITS
     from ome.units.quantity import Length
     root, changes = src.meta.getRoot(), {}
+    lasers = [x for i in range(int(root.sizeOfInstrumentList())) for k in range(int(root.getInstrument(i).sizeOfLightSourceList()))
+              for x in [root.getInstrument(i).getLightSource(k)] if x.getClass().getSimpleName() == "Laser"]
+    no_other = len(lasers) == 1 or not any(str(x.getModel() or "").strip() for x in lasers)      # whose wavelength it could be (known issue 561)
     done = src.__dict__.setdefault("_lasers_put_right", {})                    # the lasers belong to the file; every series names what was changed
     for i in range(int(root.sizeOfInstrumentList())):
         instrument = root.getInstrument(i)
@@ -159,7 +167,7 @@ def _lsm(src, s: int) -> dict:
                 was, model = nm(laser.getWavelength()), str(laser.getModel() or "")
                 now = line_in_the_name(model)
                 done[i, k] = ""
-                if was is not None and was != now:
+                if was is not None and was != now and not (now is None and no_other):
                     laser.setWavelength(None if now is None else Length(Double(now), UNITS.NANOMETER))
                     done[i, k] = f"{was:g} nm -> {f'{now:g} nm' if now else 'none'}: " + ("the name of the laser states it" if now else "the name of the laser states no single line") + f" ({model})"
             if done.get((i, k)):
@@ -167,8 +175,21 @@ def _lsm(src, s: int) -> dict:
     return changes
 
 
+def lasers_that_were_on(gmd: dict):
+    """The wavelengths of the lasers that were on in an .oif or .oib, by its metadata from Bio-Formats; None when it does not say so of every laser that it lists."""
+    on = set()
+    listed = sorted({m[0] for k in gmd if (m := re.match(r"\[Laser \d+ Parameters\] ", str(k)))})
+    for head in listed:
+        enabled, wave = str(gmd.get(head + "Laser Enable", "")).strip(), number(str(gmd.get(head + "LaserWavelength", "")).strip())
+        if enabled not in ("0", "1") or (enabled == "1" and not wave):
+            return None
+        if enabled == "1":
+            on.add(wave)
+    return on or None
+
+
 def _olympus(src, s: int) -> dict:
-    m, changes = src.meta, {}
+    m, changes, on = src.meta, {}, lasers_that_were_on(src.global_metadata())
     root = m.getRoot()
     lasers = {str(x.getID()): nm(x.getWavelength()) for i in range(int(root.sizeOfInstrumentList()))
               for k in range(int(root.getInstrument(i).sizeOfLightSourceList()))
@@ -177,6 +198,10 @@ def _olympus(src, s: int) -> dict:
         channel = root.getImage(s).getPixels().getChannel(c)
         used, light = channel.getLightSourceSettings(), nm(channel.getExcitationWavelength())
         laser = lasers.get(str(used.getID())) if used is not None else None
+        if on and light and all(abs(x - light) >= 1 for x in on):
+            channel.setExcitationWavelength(None)
+            changes[f"Channel[{c}].ExcitationWavelength(removed)"] = f"{light:g} nm: by the file no laser of this wavelength was on, but {', '.join(f'{x:g}' for x in sorted(on))} nm"
+            continue
         if laser and light and abs(laser - light) >= 1:
             channel.setLightSourceSettings(None)
             changes[f"Channel[{c}].LightSourceSettings(removed)"] = f"{used.getID()} is a laser of {laser:g} nm, and the channel was excited at {light:g} nm"
