@@ -493,6 +493,9 @@ def run(cfg) -> int:
         unchecked = fields.unchecked_text(row)
         if unchecked:
             errors.add(r["file"], unchecked, "warning", id_=rid)
+        tilt = fields.tilt_correction_text(row)
+        if tilt:
+            errors.add(r["file"], tilt, "warning", id_=rid)
         db = info["databar"]
         row.update(databar_present=db["present"], databar_first_row=db["first_row"],
                    databar_rows=db["rows"], valid_rows=db["valid_rows"],
@@ -576,7 +579,8 @@ def run(cfg) -> int:
           f"{sum(1 for r in errors.rows if r['severity'] == 'error')} errors")
     for line in fields.calibration_lines(micro):
         print("catalog: " + line)
-    for start, what in (("read with the sidecar", "image(s) read with a sidecar of another name that names them"),
+    for start, what in (("taken with the tilt correction", "image(s) taken with tilt correction, so that X and Y do not have the same scale for every surface"),
+                        ("read with the sidecar", "image(s) read with a sidecar of another name that names them"),
                         ("files hold these pixels", "image(s) whose pixels another file holds with another pixel size")):
         named = sorted({r["file"] for r in errors.rows if start in r["message"]})
         if named:

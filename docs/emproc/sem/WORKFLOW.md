@@ -99,8 +99,8 @@ identical; image-processing keys (ImgEnhance, EdgeEnhance, NoiseRejection, …) 
 source_index, relpath, folder, n_vendor_keys, metadata_parser, metadata_encoding,
 pixel_size_source_key, calibration_check, calibration_rel_diff, pixel_size_header_nm,
 pixel_size_field_width_nm, calibration_decision, status, message, calibration_tolerance,
-pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scale_um, drawn_scale_check, sidecar_file, sidecar_sha256`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
-`calibration_basis` since 1.4.1, `source_format` (TIFF, JPEG or BMP) and the last five since 1.5).
+pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scale_um, drawn_scale_check, sidecar_file, sidecar_sha256, tilt_correction, tilt_correction_deg`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
+`calibration_basis` since 1.4.1, `source_format` (TIFF, JPEG or BMP) and the last seven since 1.5).
 
 | field | Zeiss key (unit as stored) | Hitachi key (documented unit) |
 |---|---|---|
@@ -121,6 +121,7 @@ pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scal
 | scan_rotation_deg | `ap_scanrotation` | `RasterRotation` (no unit: unit_unknown) |
 | stage_x/y/z_mm | `ap_stage_at_x/y/z` | `StagePositionX/Y/Z` (TODO: nm assumed) |
 | stage_tilt / rotation_deg | `ap_stage_at_t` / `ap_stage_at_r` | `StagePositionT` / `R` (no unit: unit_unknown) |
+| tilt_correction / tilt_correction_deg (since 1.5) | `dp_tilt_correction` (`On`, `Off`; German `Ein`, `Aus`) / `ap_tilt_angle`, which is filled in when the correction is off, too | not recorded |
 | cryo_stage_fitted / set_c / actual_c | `dp_cryo_stage_fitted`; `ap_cryo_stage_set_t` / `_actual_t` only if fitted | not recorded |
 | user_text / sample_id / operator_text | `sv_user_text` / `sv_sample_id` / `sv_operator` | `Comment` / `SampleName` / `UserName` |
 
@@ -449,7 +450,8 @@ read from `.git` when available, timestamp; since 1.2.0 also `calibration_tolera
 | deterministic | sorted rows, fixed formatting, no timestamps outside run_info.json, improc_manifest.json and, by default, the record embedded in OME-TIFFs and PNGs | yes (two runs with `--identical-bytes`, identical bytes) |
 
 Limits: no calibration-specimen check; the pixel size holds across the beam: on a surface parallel to a tilted stage, lengths up the slope are
-too short by the cosine of the angle, unless the tilt correction of the microscope was on (the methods text names such micrographs, since 1.4.2); multi-frame SmartSEM TIFFs are only listed; a Hitachi TIFF with more than one
+too short by the cosine of the angle, unless the tilt correction of the microscope was on (the methods text names such micrographs, since 1.4.2). With the correction on, lengths
+in Y are right along a surface tilted by its angle, and too long by 1/cosine across the beam: a `WARNING` and `errors.csv` name such micrographs (since 1.5); multi-frame SmartSEM TIFFs are only listed; a Hitachi TIFF with more than one
 image is a failed item (since 1.4.1; a page marked as a smaller copy does not count); the grey
 values of a JPEG are those that the file holds, close to but not equal to those of the detector (reader note), and damage inside a JPEG that
 is not cut short cannot be seen; a colour picture is a failed item unless red, green and blue are equal in every pixel (since 1.5); image-quality measures are

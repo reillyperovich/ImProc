@@ -36,6 +36,7 @@ The numbers of the entries never change.
 | 203 | vEmProc `session-read`, `morpho` | [Stored volumes of the labels are compared](#203-vemproc-stored-volumes-of-the-labels-are-compared) | 0 → 1 when they all differ by one factor | | new rows |
 | 250 | vEmProc, steps that read a Dragonfly session | [Objects of one grid with different voxel sizes are named](#250-vemproc-objects-of-one-grid-with-different-voxel-sizes-are-named) | | | a `WARNING`, and a row in the table of checks |
 | 251 | vEmProc `mrc`, `truez` | [8-bit volumes with a minimum below 0 are read as signed](#251-vemproc-8-bit-volumes-with-a-minimum-below-0-are-read-as-signed) | | | `voxel_mode`; the noise of such a volume in `truez` |
+| 252 | SEmProc `catalog`, `report` | [micrographs taken with tilt correction are named](#252-semproc-micrographs-taken-with-tilt-correction-are-named) | | | two more columns in `micrographs.csv`; a `WARNING`; the methods text |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -170,6 +171,14 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 **What you see.** `voxel_mode` in `mrc_headers.csv` reads `8-bit, signed (the header gives a minimum below 0)`. The noise and grey values that `truez` measures in such a volume change.
 
 **What to do.** Run `truez` again if its volume is one of these. Volumes from FIB-SEM programs, which hold unsigned bytes, are read as before.
+
+### 252. SEmProc: micrographs taken with tilt correction are named
+
+**What changed.** `micrographs.csv` has the columns `tilt_correction` and `tilt_correction_deg` at its end (Zeiss). When the correction was on and changes the scale in Y by more than 0.5 %, `catalog` prints a `WARNING`, `errors.csv` has a warning for the micrograph, and the methods text says so (known issue 372). The exit code stays 0. Pixel sizes, pictures and scale bars do not change; a scale bar lies along X, where the size holds.
+
+**What you see.** The methods text no longer adds "unless the microscope corrected the tilt" when the headers say that it did not. Headers written with a German user interface no longer leave `mixing` empty.
+
+**What to do.** Check lengths, areas and shapes that you measured in the named micrographs. Along a surface tilted by the angle of the correction they are right. Across the beam, multiply lengths in Y by the factor in `errors.csv`.
 
 # From 1.4.2 to the version after it
 

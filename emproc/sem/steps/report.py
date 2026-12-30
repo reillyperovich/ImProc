@@ -37,7 +37,7 @@ from pathlib import Path
 from emproc.outputs import unfinished
 from emproc.sem import __version__
 from emproc.sem.config import REPO_ROOT
-from emproc.sem.fields import split_basis
+from emproc.sem.fields import split_basis, tilt_correction_text
 from emproc.sem.steps._common import need_table, optional_table, same_size
 from emproc.sem.tables import num, write_csv
 
@@ -163,7 +163,9 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     n_unc = sum(1 for r in rows if r.get("pixel_size_x_nm") and r.get("calibration_check") == "not_checked")
     n_ion = sum(1 for r in rows if split_basis(r)[1])           # also one whose size was refused
     decel = [r for r in rows if r["landing_energy_kv"]]
-    tilts = [{"tilt": abs(num(r.get("stage_tilt_deg")) or 0.0)} for r in rows if r.get("pixel_size_x_nm")]      # the direction does not matter
+    corrected = [{"tilt": abs(num(r.get("tilt_correction_deg")) or 0.0)} for r in rows if tilt_correction_text(r)]
+    tilts = [{"tilt": abs(num(r.get("stage_tilt_deg")) or 0.0), "known": bool(r.get("tilt_correction"))} for r in rows      # the direction does not matter
+             if r.get("pixel_size_x_nm") and not tilt_correction_text(r)]
     tilted = [t for t in tilts if t["tilt"] >= 1.0]
     gas = [r for r in rows if in_gas(r)]
     n_converted = sum(r["id"] in done["convert"] for r in rows)
@@ -207,8 +209,11 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
          + (f" {n_ion} micrograph{'s were' if n_ion != 1 else ' was'} recorded with the ion beam according to the header, and it is not "
             "known whether the pixel size of the header holds for such an image." if n_ion else "")
          + (f" The stage was tilted by {num_range(tilted, 'tilt', 'degrees')} for {len(tilted)} micrograph{'s' if len(tilted) != 1 else ''}; one pixel size "
-            "is used for X and Y, so that lengths along a surface that was tilted with the stage are up to 1/cos(tilt) times as long as they measure in the image, unless "
-            "the microscope corrected the tilt." if tilted else ""),
+            "is used for X and Y, so that lengths along a surface that was tilted with the stage are up to 1/cos(tilt) times as long as they measure in the image"
+            + ("." if all(t["known"] for t in tilted) else ", unless the microscope corrected the tilt.") if tilted else "")
+         + (f" {len(corrected)} micrograph{'s were' if len(corrected) != 1 else ' was'} taken with the tilt correction of the microscope"
+            + (f" ({num_range(corrected, 'tilt', 'degrees')})" if all(t["tilt"] for t in corrected) else "")
+            + "; the pixel size holds in X, and in Y only along a surface that is tilted by this angle." if corrected else ""),
          (f"A burned-in information bar was detected in {n_bar} micrograph{'s' if n_bar != 1 else ''}"
           + (f"; its rows were excluded from {without_bar} but kept in the converted files" if without_bar else "") + ". "
           if n_bar else "")
