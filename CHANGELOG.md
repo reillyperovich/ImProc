@@ -82,6 +82,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc: the excitation wavelength of an `.oir` channel is its laser; it was the first edge of the detection band (known issue 560). The lasers in the OME-XML of an `.lsm` have the wavelength of their names, and a channel of an `.oib` or `.oif` refers to no laser of another wavelength (known issue 561; UPGRADING, entry 390). Tests in `tests/lmproc/test_light_sources.py`.
 - LmProc `convert`: each tile of a `.lif` tile scan has its own date and times, and no longer those of the first tile (known issue 566; UPGRADING, entry 395).
 - LmProc `convert`: the time between two time points of a `.lif` time series (`TimeIncrement`) is the one that passed, not the one that was set (known issue 567; UPGRADING, entry 395).
+- LmProc `analyse`: **the frames of a PTU export are added before the mask of the photons is applied.** Each frame was compared with it, so dim pixels were missing in the fit (known issue 563; UPGRADING, entry 392).
+- LmProc `analyse`: no mean lifetime is derived from the start values of a LAS X fit that was never made (known issue 564; UPGRADING, entry 393).
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).

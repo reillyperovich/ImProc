@@ -1736,6 +1736,18 @@ Also in 1.4.1 and earlier; the fault of known issue 152 in another format. `Time
 
 Now it is the mean time between the time points, or left out when they are not at equal intervals. `convert` names the images of an earlier version that have the wrong one. **Up to 1.4.2:** take the interval from `DeltaT`.
 
+#### 563. LmProc `analyse`: the frames of a PTU export were taken for Z planes, so the mask left out most pixels
+
+Also in 1.4.1 and earlier. **Lifetimes can be wrong.** Only for a FLIM image whose photons were read from a PTU export of LAS X with more than one frame (a scan that was repeated). The mask (`mask_min_photons_per_pixel`, 20) was applied to each frame and not to the pixel. In a made-up image of 300 and 100 photons in a pixel, recorded in 10 frames, the dim half was left out: a lifetime of 4.0 ns alone in place of 4.0 and 1.0 ns. With fewer photons in a frame no pixel was left.
+
+Now the frames are added first. An export with as many frames as the acquisition has Z planes is still taken for a stack. The column `decay_source` of the table of the fits says which was done. **Up to 1.4.2:** set `mask_min_photons_per_pixel` to 0, or to 20 divided by the number of frames.
+
+#### 564. LmProc `analyse`: lifetimes of a LAS X fit that was never made
+
+Also in 1.4.1 and earlier. LAS X keeps the start values of a fit that nobody made in the file. The table `lasx_fitparams` had mean lifetimes that LmProc derived from them, like those of a real fit. The rows of LAS X itself said `Valid = 0`.
+
+Now no value is derived when LAS X marks no parameter as valid and its chi-square is 0. **Up to 1.4.2:** do not use the derived rows of a channel whose parameters all have `valid` 0.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

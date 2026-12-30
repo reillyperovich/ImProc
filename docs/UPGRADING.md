@@ -563,6 +563,8 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 348 | LmProc `analyse` | [Long lifetimes with few photons are fitted from a second start](#348-long-lifetimes-with-few-photons-are-fitted-from-a-second-start) |  |  | `<base>__flim_fits.csv` and what is made from it, only for decays whose first start was noise |
 | 390 | LmProc `convert` and `analyse` | [The light of `.oir`, `.lsm` and `.oib` images](#390-the-light-of-oir-lsm-and-oib-images) |  |  | wavelengths in the OME-XML of `.oir`, `.lsm`, `.oib` and `.oif` images; `<base>__spectral_windows.*` of `.oir` images; no pixel, picture or intensity |
 | 395 | LmProc | [The times of `.lif` images](#395-the-times-of-lif-images) |  |  | metadata only |
+| 392 | LmProc | [PTU exports of a repeated scan](#392-ptu-exports-of-a-repeated-scan) |  |  | **other lifetimes** |
+| 393 | LmProc | [No mean lifetimes from a LAS X fit that was not made](#393-no-mean-lifetimes-from-a-las-x-fit-that-was-not-made) |  |  | rows are gone |
 
 ### 58. Python 3.12
 
@@ -1300,6 +1302,18 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What changed.** Each tile of a `.lif` tile scan has its own date and times in the OME-TIFF, and no longer those of the first tile (known issue 566). The time between two time points (`TimeIncrement`) of a `.lif` time series is the one that passed, and no longer the one that was set; there is none when the time points are not at equal intervals (known issue 567). Names and folders stay.
 
 **What to do.** Nothing, when you do not use these times. `convert` names the time series of an earlier version that have another time than their planes. To make the OME-TIFFs again, run `--steps catalog,convert --match "[.](lif)$" --force`, then the other steps.
+
+### 392. PTU exports of a repeated scan
+
+**What changed.** The frames of a PTU export are added before a pixel is compared with `mask_min_photons_per_pixel` (known issue 563). Before, each frame was compared by itself, so dim pixels were missing in the fit.
+
+**What to do.** Only if you use PTU exports (`flim.ptu.search_dirs`) of scans that were repeated: run `--steps analyse,report --match "[.](lif)$" --force` and compare the lifetimes. The fits concerned have `raw per-pixel histograms` in the column `decay_source`. All others stay.
+
+### 393. No mean lifetimes from a LAS X fit that was not made
+
+**What changed.** `<name>__flim_lasx_fitparams.csv` has no derived mean lifetimes for a channel for which LAS X holds start values only (known issue 564).
+
+**What to do.** Nothing for new images. If you took a mean lifetime from this table, check the column that says whether LAS X marks the parameters as valid: if none is, the value is no result.
 
 # From 1.4.1 to 1.4.2
 
