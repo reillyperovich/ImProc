@@ -242,7 +242,7 @@ conda activate lmproc
 python -m pip install --no-deps -r pip.txt
 ```
 
-(Tried on 2026-12-27 as a dry run of micromamba and pip for `win-64`: exactly the 122 conda packages of lmproc and the 117 of
+(Tried on 2026-12-30 as a dry run of micromamba and pip for `win-64`: exactly the 128 conda packages of lmproc and the 117 of
 emproc were chosen, and every pip package was found.)
 
 ## Known limits of a plain pip install
@@ -371,6 +371,8 @@ python -m unittest discover -s tests/lmproc -v
 python -m unittest discover -s tests/improc -t . -v
 python -m unittest discover -s tests/tools -t . -v
 ```
+
+`python tools/run_tests.py tests/lmproc` runs the tests of LmProc with up to four test files at a time, in less time: 13 minutes instead of 34 on a computer with four cores.
 
 The test modules put the repository root first on `sys.path` and start their subprocesses with `PYTHONPATH` set
 to it, so inside a clone they always test the clone's source, even when a copy is installed. To test an

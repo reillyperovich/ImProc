@@ -98,6 +98,12 @@ to 64, and from 170.
 - **LmProc `render` names each channel whose picture is black although its pixels are not 0**, for example a wholly saturated one (known issue 279; UPGRADING, entry 179). Tests: `tests/lmproc/test_negative_values.py`.
 - **LmProc names the images whose source file was replaced by an incomplete one** (known issue 280; UPGRADING, entry 180). Tests: `tests/lmproc/test_source_state.py`.
 - **LmProc `analyse` names the folders in which figures of an earlier run stay after a change of `analysis.output_root`** (known issue 283). Tests: `tests/lmproc/test_names_and_leftovers.py`.
+- **Tests that hold the measurements still**: `tests/lmproc/test_fixed_numbers.py` and `tests/emproc/test_fixed_numbers.py` analyse made
+  recordings with every step and compare 4,095 numbers of the result tables with stored ones. The numbers are those of 1.4.1, too.
+  How they are renewed when a measurement is changed on purpose: `tests/fixed_numbers.py`.
+- 35 tests of sentences in the public documents that had no test of their own (`test_published_promises_*.py` in `tests/`).
+- `tools/run_tests.py` runs a suite of tests with several test files at a time and fails if one of the tests did not run. The `tests`
+  workflow uses it.
 
 ### Changed
 - `publish.yml`: the job that builds and tests a release gets Bio-Formats and Java from `environment-lmproc.yml`, so that the tests that
@@ -163,6 +169,9 @@ to 64, and from 170.
 - **LmProc `analyse`: Z and time profiles say how many pixels without a number were left out** (known issue 285). Tests: `tests/lmproc/test_negative_values.py`.
 - **LmProc `convert` needs less memory for very large planes** (known issue 330): 0.5 GB in place of 3.1 GB to read and average a colour plane of 36,000 x 17,000 pixels, with the same pixels and projections. Tests: `tests/lmproc/test_large_planes.py`.
 - **LmProc `convert`: `Exp.czi` was converted without the later files of its recording when their names have two spaces before the number**, as `Exp  (1).czi`. It is refused now, with the reason (known issue 351, UPGRADING entry 231).
+- `improc.provenance.embed_tiff` leaves an OME-TIFF that is cut short as it is (known issue 390). It wrote the record where the missing pixels
+  belong, so that the file could be read again, with wrong pixels.
+- The template of LmProc explains every key by a comment, as its document says; five had none of their own.
 
 ## 1.4.2 - unreleased
 

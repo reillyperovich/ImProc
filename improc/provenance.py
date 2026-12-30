@@ -808,7 +808,8 @@ def embed_tiff(path, arm: str | None = None, step: str | None = None, rec: dict 
     The tag value is rewritten in place by tifffile.tiffcomment (a longer value is written at the end
     of the file and the tag offset updated; the old value is zeroed); image strips and tiles are not
     read or rewritten. A TIFF whose first ImageDescription is absent or not OME-XML is skipped:
-    adding or replacing another tool's description could change how that tool reads the file.
+    adding or replacing another tool's description could change how that tool reads the file. So is a file that
+    is cut short.
     Writers that build OME-XML themselves call embed_ome_xml() before writing instead."""
     if not embedding_enabled():
         return _note(path, "tiff", "disabled")
@@ -818,6 +819,14 @@ def embed_tiff(path, arm: str | None = None, step: str | None = None, rec: dict 
             tag = tif.pages.first.tags.get(270)
             if tag is None:
                 return _note(path, "tiff", "skipped", "no ImageDescription; not OME-TIFF")
+            # A longer description is written at the end of the file. In a file whose end is missing that would be the place of
+            # the missing pixels, which could then be read, wrongly and without an error (known issue 390).
+            size = os.path.getsize(path)
+            pages = list(tif.pages)
+            for page in pages:
+                pages.extend(page.pages or ())          # smaller copies, which a page can hold (SubIFDs)
+                if any(n and start + n > size for start, n in zip(page.dataoffsets, page.databytecounts)):
+                    return _note(path, "tiff", "skipped", "pixel data end after the end of the file; the file is cut short")
             raw = tag.value if isinstance(tag.value, bytes) else str(tag.value).encode("utf-8")
         raw = raw.rstrip(b"\0")
         if b"<OME" not in raw[:4000]:
