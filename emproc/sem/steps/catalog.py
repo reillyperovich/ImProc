@@ -368,7 +368,7 @@ def _read_one(cand: dict, cfg, notes: list) -> dict:
         raise ValueError("the image holds pixels that are infinite or not a number: it is not converted, rendered or measured")
     if what == "TIFF":
         _check_grey_scale(rec["file"], frame, notes)
-        lossy, turned = pictures.tiff_facts(rec["file"])
+        lossy, turned, cand["perhaps_lossy"] = pictures.tiff_facts(rec["file"])
         if lossy:                                      # no microscope software is known to write it: a converter did
             what = pictures.JPEG_IN_TIFF
         cand["turned"] = turned not in (0, 1)
@@ -572,6 +572,9 @@ def run(cfg) -> int:
         if rep.get("turned"):
             errors.add(r["file"], "the TIFF is marked as turned or mirrored (tag Orientation), so a viewer shows it in another position. The OME-TIFF and the picture have the "
                                   "pixels as they are stored, without the mark: look which position is right, above all where left and right matter", "warning", id_=rid)
+        if rep.get("perhaps_lossy"):
+            errors.add(r["file"], f"the TIFF is stored with the compression {rep['perhaps_lossy']}, which exists with and without loss, and the file does not say which it is. No "
+                                  "microscope is known to write it: a program that saved the picture again may have changed the grey values", "warning", id_=rid)
         hole = pictures.zero_hole(r["file"])
         if hole:
             errors.add(r["file"], (f"{hole[1]} bytes of the file from byte {hole[0]} on are zero, and they begin and end at multiples of {pictures.BLOCK} "
@@ -677,6 +680,7 @@ def run(cfg) -> int:
                         ("present but not readable", "SmartSEM TIFF(s) left out, because their header could not be read"),
                         ("but its name does not end in .tif", "TIFF(s) left out, because their name does not end in .tif or .tiff"),
                         ("marked as turned or mirrored", "TIFF(s) marked as turned or mirrored: a viewer shows them in another position than the converted files"),
+                        ("which exists with and without loss", "TIFF(s) stored with a compression that can lose grey values"),
                         ("read with the sidecar", "image(s) read with a sidecar of another name that names them"),
                         ("files hold these pixels", "image(s) whose pixels another file holds with another pixel size")):
         named = sorted({r["file"] for r in errors.rows if start in r["message"]})

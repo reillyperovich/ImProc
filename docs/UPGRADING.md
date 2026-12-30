@@ -629,9 +629,9 @@ headers only; in 273 public headers without one the two values are equal, and no
 
 ### 323. SEmProc: pictures that were stored as JPEG are named in the results
 
-**What changed.** A JPEG does not hold the grey values of the detector: noise measured from it is too low (a made-up picture with noise 12 gave 11.9 from the TIFF and 0.7 from a JPEG of quality 30). Only `reader_notes.csv`, the column `source_format` and the OME-TIFF said that a picture was a JPEG, and the methods text said "converted losslessly" (known issue 466). For a TIFF that holds its picture as JPEG, as some converters write it, nothing said so.
+**What changed.** A JPEG does not hold the grey values of the detector: noise measured from it is too low (a made-up picture with noise 12 gave 11.9 from the TIFF and 0.7 from a JPEG of quality 30). Only `reader_notes.csv`, the column `source_format` and the OME-TIFF said that a picture was a JPEG, and the methods text said "converted losslessly" (known issue 466). For a TIFF that holds its picture as JPEG, as some converters write it, nothing said so. A TIFF with JPEG 2000, JPEG XR, JPEG XL, WebP or LERC inside can have loss as well, and the file does not say whether it has: it gets a warning.
 
-**What you see.** In the methods text, for example `2 of the micrographs were stored as JPEG before they were converted, so the grey values are not exactly those of the detector`; in `summary.md` the row `stored as JPEG, with loss`; `TIFF with JPEG` in `source_format`. The conversion itself is the same.
+**What you see.** In the methods text, for example `2 of the micrographs were stored as JPEG before they were converted, so the grey values are not exactly those of the detector`; in `summary.md` the row `stored as JPEG, with loss`; `TIFF with JPEG` in `source_format`; `WARNING: 1 TIFF(s) stored with a compression that can lose grey values`. The conversion itself is the same.
 
 **What to do.** Do not compare noise or sharpness between JPEG and TIFF pictures. Save as TIFF at the microscope where you can.
 
@@ -659,7 +659,7 @@ headers only; in 273 public headers without one the two values are equal, and no
 
 **What to do.** Run the step again if you use the names of labels. When names differ, trust neither before you have looked in Dragonfly.
 
-### 327. vEmProc,: an image or region without data is named in newer sessions, too
+### 327. vEmProc: an image or region without data is named in newer sessions, too
 
 **What changed.** A region that is empty, or an image whose data are missing, has no data record in the session file. In sessions of the older forms (ORSD, ORSZ) such an object is listed, in the newer form (CAIFZ) it was in no table and no message (known issue 470). It is listed in both now. The hidden undo buffers of Dragonfly, which are often empty, stay out: apart from them, no object without data was found in three public sessions of the newer form.
 

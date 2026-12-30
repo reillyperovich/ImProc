@@ -114,17 +114,21 @@ def zero_hole(path: str | os.PathLike) -> tuple[int, int] | None:
 
 
 LOSSY = {6, 7, 33007, 34892}                        # values of the TIFF tag Compression: JPEG in its old and new form, and two private ones
+# JPEG 2000 (4 numbers), JPEG XR (2), JPEG XL (2), WebP (2) and LERC exist with and without loss; the tag does not say which it is
+PERHAPS_LOSSY = {33003, 33004, 33005, 34712, 22610, 34934, 50002, 52546, 34927, 50001, 34887}
 JPEG_IN_TIFF = "TIFF with JPEG"                     # source_format of such a file
 
 
-def tiff_facts(path) -> tuple[bool, int]:
-    """(whether the first page is stored as JPEG, with loss; its Orientation, 1 where the tag is absent)."""
+def tiff_facts(path) -> tuple[bool, int, str]:
+    """(whether the first page is stored as JPEG, with loss; its Orientation, 1 where the tag is absent; the name of a compression
+    that exists with and without loss, or "")."""
     import tifffile
 
     with tifffile.TiffFile(path) as tif:
         page = tif.pages.first
         turned = page.tags.valueof(ORIENTATION, 1)
-        return int(page.compression) in LOSSY, int(turned) if isinstance(turned, int) else 1
+        perhaps = getattr(page.compression, "name", str(page.compression)) if int(page.compression) in PERHAPS_LOSSY else ""
+        return int(page.compression) in LOSSY, int(turned) if isinstance(turned, int) else 1, perhaps
 
 
 def _read_tiff(path, notes):
