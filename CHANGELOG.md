@@ -18,6 +18,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc `catalog`: the information bar of a float picture with grey values between 0 and 1 is found (known issue 253).
 - SEmProc: a warning for a TIFF whose name has no TIFF ending (known issue 318); the methods text names a tilted stage (known issue 319).
 - vEmProc `mrc`: `.rec`, `.st`, `.ali` and `.preali` files of IMOD are read, and the second pixel size of FEI1 and FEI2 extended headers is compared (known issues 320 and 321); `session-read`: a layout control that only chance decides is no failure (known issue 322; UPGRADING, entry 198).
+- vEmProc: Dragonfly images of 16 bits and of 32-bit floats are read (known issue 323), and label images with voxels from 2^31 on (known issue 324; UPGRADING, entry 199).
 
 ### Added
 - vEmProc and SEmProc: `step_status` in `improc_manifest.json` says how each step ended, and a step that did not finish leaves a mark in `_unfinished/` (known issue 309; UPGRADING, entry 192).

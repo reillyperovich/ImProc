@@ -19,7 +19,7 @@ Checks (written to reader_validation_<tag>.csv; kind = "hard", "control" or "not
     hard     structural facts that must hold or the decoding is wrong: the record walk ends at
              the last byte of the file; number of records == sum of _dataRecordCount in the XML;
              every array object has record length == <size> * item size; every channel record
-             has nx*ny*nz bytes; every ROI / multi-ROI passes the run-table checks of
+             has the bytes of nx*ny*nz voxels; every ROI / multi-ROI passes the run-table checks of
              emproc.vem.caifz (for multi-ROIs these include: live runs sum to the XML attribute
              TotalLabelSize). Any failed hard check makes the step return 1.
              If the record walk itself fails (for example on a truncated file) that is recorded
@@ -159,7 +159,7 @@ def readback_error(path, arr: np.ndarray) -> str:
         try:
             n = 0
             for n, plane in enumerate(planes(), start=1):
-                if n > len(arr) or plane.dtype != arr.dtype or not np.array_equal(plane, arr[n - 1]):
+                if n > len(arr) or plane.dtype != arr.dtype or not np.array_equal(plane, arr[n - 1], equal_nan=arr.dtype.kind == "f"):
                     return f"slice {n - 1} read back with {name} is not the slice that was written"
             if n != len(arr):
                 return f"{name} reads {n} slices, {len(arr)} were written"
@@ -181,6 +181,8 @@ def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[lis
         kind = EXPORT_KINDS[o["cls"]]
         if kind == "channel":
             arr = caifz.read_caifz_channel(session, records, o)
+            row.update(dragonfly_data_type=o["obj"].findtext("DataType"), value_slope=o["obj"].findtext("ValueSlope"),
+                       value_offset=o["obj"].findtext("ValueOffset"))      # not applied to the voxels
         elif kind == "roi":
             arr = caifz.runs_to_volume(*caifz.read_caifz_roi_runs(session, records, o), 1, (nz, ny, nx))
         else:
@@ -341,7 +343,7 @@ def run(cfg) -> int:
             # a constant slice has no defined correlation: the control cannot be applied, which is
             # neither a pass nor a failure
             check(f"channel '{o['title']}' y-neighbour correlation vs swapped layout", "not applicable",
-                  "undefined", "n/a", True, f"slice {nz // 2}: min {int(s.min())}, max {int(s.max())}")
+                  "undefined", "n/a", True, f"slice {nz // 2}: min {s.min():.6g}, max {s.max():.6g}")
         elif nx == ny:
             check(f"channel '{o['title']}' y-neighbour correlation vs swapped layout", "not applicable", "nx == ny", "n/a", True,
                   "the layout was not tested on this image: with as many columns as rows this control cannot tell x and y apart")

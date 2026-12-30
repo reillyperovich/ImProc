@@ -11,7 +11,7 @@ Purpose
       * read_caifz_record()        decode one record to bytes
       * caifz_record_slots(), caifz_objects(), caifz_object_geometry()
                                    which record belongs to which XML element / object
-      * read_caifz_channel()       image channel -> (z, y, x) uint8
+      * read_caifz_channel()       image channel -> (z, y, x) uint8, uint16 or float32
       * read_caifz_roi_runs()      ROI -> run table (begin, end)
       * read_caifz_multiroi_runs() multi-ROI -> run table (begin, end, label)
       * read_caifz_label_names()   multi-ROI class names
@@ -503,25 +503,34 @@ def is_undo_buffer(entry: dict) -> bool:
     return (entry["title"] or "").startswith(UNDO_TITLE_PREFIX)
 
 
+# <DataType> of a CxvChannel -> how its voxels are stored. 0: by the record length and the images; 2 and 6 (since 1.5): by public files.
+# 6 was compared with the source of the image: a slice of "40C filtered (20% input).ORSObject" is, bit for bit, one of 40C_filtered.mrc (32-bit
+# float; doi 10.5281/zenodo.16927937), though the object has a ValueSlope of 0.078. 2: the record holds two bytes per voxel in all 56 images seen,
+# titles of the same session say "16bit", and only the unsigned reading gives a smooth image and lies in the display window that the file stores
+# (doi 10.5281/zenodo.11658230 and 13382997).
+CHANNEL_DTYPES = {"0": "<u1", "2": "<u2", "6": "<f4"}
+
+
 def read_caifz_channel(path: str | os.PathLike, records: list[dict], entry: dict) -> np.ndarray:
     """Decode the voxel buffer of a CxvChannel to a (z, y, x) array.
 
-    Only <DataType>0</DataType> has been met and checked (unsigned 8-bit, one byte per voxel);
+    <DataType> 0 (unsigned 8-bit), 2 (unsigned 16-bit) and 6 (32-bit float) are read, see CHANNEL_DTYPES;
     any other value raises NotImplementedError because its meaning is UNKNOWN.
-    The stored bytes are returned unchanged: <ValueSlope>/<ValueOffset> are NOT applied
+    The stored values are returned unchanged: <ValueSlope>/<ValueOffset> are NOT applied
     (whether Dragonfly applies them on export is NOT VERIFIED).
-    Raises ValueError if the record length differs from nx*ny*nz.
+    Raises ValueError if the record length is not that of nx*ny*nz voxels.
     """
     obj = entry["obj"]
-    if obj.findtext("DataType") != "0":
+    if obj.findtext("DataType") not in CHANNEL_DTYPES:
         raise NotImplementedError(f"CxvChannel DataType {obj.findtext('DataType')!r}: layout unknown")
+    dtype = np.dtype(CHANNEL_DTYPES[obj.findtext("DataType")])
     if obj.findtext("TSize") not in (None, "1"):
         raise NotImplementedError("time series channels (TSize > 1) are not handled")
     nx, ny, nz = entry["geom"]["n"]
     rec = records[entry["rec"][("(self)", 0)]]
-    if rec["raw_len"] != nx * ny * nz:
-        raise ValueError(f"channel record holds {rec['raw_len']} bytes, grid needs {nx * ny * nz}")
-    return np.frombuffer(read_caifz_record(path, rec), dtype=np.uint8).reshape(nz, ny, nx)
+    if rec["raw_len"] != nx * ny * nz * dtype.itemsize:
+        raise ValueError(f"channel record holds {rec['raw_len']} bytes, grid needs {nx * ny * nz * dtype.itemsize}")
+    return np.frombuffer(read_caifz_record(path, rec), dtype=dtype).reshape(nz, ny, nx)
 
 
 def read_caifz_roi_runs(path: str | os.PathLike, records: list[dict], entry: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -580,6 +589,24 @@ def _u32(path, records, entry, slot, k=0) -> np.ndarray:
     return np.frombuffer(read_caifz_record(path, records[entry["rec"][(slot, k)]]), dtype="<u4").astype(np.int64)
 
 
+def _long_runs(path, records, entry, begin: np.ndarray, end: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Run limits of the live nodes with those of the records LLBeginInt and LLEndInt put in (see read_caifz_multiroi_runs)."""
+    far = begin >= 2 ** 31
+    if not np.array_equal(far, end >= 2 ** 31) or not np.array_equal(begin[far], end[far]):
+        raise ValueError("multi-ROI runs beyond voxel 2^31 do not name one place in LLBeginInt and LLEndInt")
+    if not far.any():
+        return begin, end
+    if any((s, 0) not in entry["rec"] for s in ("LLBeginInt", "LLEndInt")):
+        raise ValueError("multi-ROI runs beyond voxel 2^31 name places in LLBeginInt and LLEndInt, which hold no record")
+    long_begin, long_end = (np.frombuffer(read_caifz_record(path, records[entry["rec"][(s, 0)]]), dtype="<u8") for s in ("LLBeginInt", "LLEndInt"))
+    place = 2 ** 32 - begin[far]
+    if long_begin.size != long_end.size or place.max() >= long_begin.size or max(long_begin.max(), long_end.max()) >= 2 ** 63:
+        raise ValueError("multi-ROI runs beyond voxel 2^31 name places that LLBeginInt and LLEndInt do not have")
+    begin, end = begin.copy(), end.copy()
+    begin[far], end[far] = long_begin[place].astype(np.int64), long_end[place].astype(np.int64)
+    return begin, end
+
+
 def read_caifz_multiroi_runs(path: str | os.PathLike, records: list[dict],
                              entry: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Decode a CxvLabeledMultiROI to its runs: (begin, end, label), sorted by begin.
@@ -594,18 +621,17 @@ def read_caifz_multiroi_runs(path: str | os.PathLike, records: list[dict],
     nodes are those reachable through left/right from <LabelData><TreeData Root="...">.
     Node 0 is a header and is never live; parent[0] is NOT the root (that reading was tried and
     reaches almost nothing). The meaning of TreeData 5 and 6 is UNKNOWN in detail; neither is
-    used. On a grid of more than 2**32 voxels Dragonfly writes the run limits a second time (LLBeginInt, LLEndInt);
-    their layout is not known, so such a multi-ROI is refused (since 1.4.1; 1.4.0 stopped at a check or, where every
-    voxel lies above the limit, could have named wrong slices).
+    used.
+    A run that reaches voxel 2**31 or beyond lies in two more records, LLBeginInt and LLEndInt (uint64 each, since 1.5): BeginInt and
+    EndInt of its node then hold, as a negative signed 32-bit number, minus the place of the run in these records; place 0 is
+    never used. Refused in 1.4.1, where 1.4.0 stopped at a check or, on a grid of more than 2**32 voxels, could name wrong slices.
+    VERIFIED on three label images of a public session (doi 10.5281/zenodo.13382997), see docs/emproc/vem/SESSION_FORMAT.md, section 7.
     Checked on every call (ValueError otherwise):
         parent[Root] == 0; nodes reached == IntervalCount; begin-sorted live nodes follow the
         `next` chain; live runs do not overlap; no live label is 0; inside the grid; and the
         run lengths sum to the object's TotalLabelSize attribute (Dragonfly's own voxel count).
     """
     obj = entry["obj"]
-    if beyond_32_bits(entry["geom"]) and obj.find("LabelData/LLBeginInt") is not None and int(obj.attrib["TotalLabelSize"]):
-        raise ValueError(f"multi-ROI {entry['title']!r} lies on a grid of more than 2^32 voxels: its run limits are in LLBeginInt "
-                         "and LLEndInt, and the layout of these records is not known")
     tree = obj.find("LabelData/TreeData")
     root_id, n_intervals = int(tree.attrib["Root"]), int(tree.attrib["IntervalCount"])
     total = int(obj.attrib["TotalLabelSize"])
@@ -633,8 +659,13 @@ def read_caifz_multiroi_runs(path: str | os.PathLike, records: list[dict],
     if int(np.count_nonzero(live)) != reached or reached != n_intervals:
         raise ValueError(f"multi-ROI tree reaches {np.count_nonzero(live)} nodes, XML IntervalCount is {n_intervals}")
     nodes = np.nonzero(live)[0]
-    nodes = nodes[np.argsort(begin[nodes], kind="stable")]
-    b, e, lab = begin[nodes], end[nodes], label[nodes]
+    if obj.find("LabelData/LLBeginInt") is not None:
+        begin, end = _long_runs(path, records, entry, begin[nodes], end[nodes])
+    else:
+        begin, end = begin[nodes], end[nodes]
+    order = np.argsort(begin, kind="stable")
+    nodes, b, e = nodes[order], begin[order], end[order]
+    lab = label[nodes]
     nx, ny, nz = entry["geom"]["n"]
     if (np.any(e < b) or np.any(b[1:] <= e[:-1]) or e[-1] >= nx * ny * nz or np.any(lab == 0)
             or not np.array_equal(nxt[nodes][:-1], nodes[1:])):

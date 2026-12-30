@@ -30,6 +30,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
@@ -348,6 +349,49 @@ class Mesh(Base):
 class SessionRead(Base):
     def checks(self) -> pd.DataFrame:
         return self.table("session_read/reader_validation_t.csv")
+
+    def test_images_of_16_bit_and_float_are_read_and_exported(self):
+        """Known issue 323: only 8-bit images were read, and a session with another one failed."""
+        region = np.zeros((6, 60, 90), bool)
+        region[1:5, 8:25, 50:80] = True
+        img = image_of(region).astype(np.float64)
+        wide = np.round(img * 257).astype("<u2")                              # above 32767: a signed reading would show it
+        real = (img * 0.37 - 40.5).astype("<f4")
+        holes = real.copy()
+        holes[0, 0, 0] = np.nan                                               # a voxel without a value is kept, and is no failure
+        self.assertGreater(wide.max(), 32767)
+        s = self.session(channels=[("wide", wide), ("real", real), ("holes", holes)], rois=[("r", region)])
+        code, text = self.step("session_read", s, export_titles=["wide", "real", "holes"])
+        self.assertEqual(code, 0, text)
+        folder = self.work / "session_read" / "export_t"
+        for row in pd.read_csv(folder / "export_manifest.csv").itertuples():
+            want = dict(wide=wide, real=real, holes=holes)[row.title]
+            got = tifffile.imread(folder / row.output_file)
+            self.assertEqual((got.dtype, got.shape, got.tobytes()), (want.dtype, want.shape, want.tobytes()), row.title)
+            self.assertEqual((row.dragonfly_data_type, row.value_slope, row.value_offset), (2 if row.title == "wide" else 6, 1, 0))
+
+    def test_a_float_export_is_compared_value_by_value(self):
+        """A voxel without a value (NaN) in both is no difference, and small float values are not equal "within 0.5"."""
+        from emproc.vem.steps import export_compare
+        stored = (np.random.default_rng(5).random((3, 4, 5)) / 100).astype("<f4")
+        entry = dict(obj=ET.fromstring("<CxvChannel><ValueSlope>0.5</ValueSlope><ValueOffset>0</ValueOffset></CxvChannel>"))
+        self.assertIn("ValueSlope (0.5)", export_compare.diagnose("channel", stored * np.float32(0.5), stored, entry))
+        self.assertEqual(export_compare.diagnose("channel", stored + np.float32(0.01), stored, entry), "unexplained")
+        whole = np.arange(60, dtype="<u2").reshape(3, 4, 5)
+        self.assertIn("within 0.5", export_compare.diagnose("channel", np.round(whole * 0.5).astype("<u2"), whole, entry))
+
+        region = np.zeros((6, 60, 90), bool)
+        region[1:5, 8:25, 50:80] = True
+        image = image_of(region).astype("<f4")
+        image[0, 0, 0] = np.nan
+        s = self.session(channels=[("holes", image)], rois=[("r", region)])
+        self.assertEqual(self.step("session_read", s, export_titles=["holes"])[0], 0)
+        folder = self.work / "session_read" / "export_t"
+        synth.as_dragonfly(folder)
+        cfg = Config({"session": {"path": s, "tag": "t"}, "work_dir": str(self.work), "export_compare": {"export_dir": str(folder)}})
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = load_step("export_compare").run(cfg)
+        self.assertEqual(code, 0, out.getvalue())
 
     def test_a_control_that_cannot_be_made_is_named(self):
         square = np.zeros((10, 48, 48), bool)

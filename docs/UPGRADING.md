@@ -28,6 +28,7 @@ The numbers of the entries never change.
 | 196 | SEmProc `convert`, `render`, `analyse` | [A text file that was changed is a source file that was changed](#196-semproc-a-text-file-that-was-changed-is-a-source-file-that-was-changed) | 0 → 1 for `convert` alone after such a change | | new `conversion_id` for Hitachi pictures; two new columns |
 | 197 | SEmProc `catalog`, `render` | [Pixel sizes from the unnamed values of a SmartSEM header, and scale bars of upright and wide pictures](#197-semproc-pixel-sizes-from-the-unnamed-values-of-a-smartsem-header-and-scale-bars-of-upright-and-wide-pictures) | 1 → 0 for some pictures | | a pixel size and a scale bar where there was none; another thickness or label size of the bar on upright and on wide, low pictures |
 | 198 | vEmProc `mrc`, `session-read` | [More files and a second pixel size in `mrc`; controls that only chance decides](#198-vemproc-more-files-and-a-second-pixel-size-in-mrc-controls-that-only-chance-decides) | 1 → 0 for some sessions; 0 → 1 where a file of IMOD is incomplete | | more rows, one new column |
+| 199 | vEmProc, steps that read a Dragonfly session | [Images of 16 bits and floats, and large label images](#199-vemproc-images-of-16-bits-and-floats-and-large-label-images) | 1 → 0 for sessions that could not be read in full | | three new columns in `export_manifest.csv` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -108,6 +109,14 @@ The thickness of the scale bar is 1.2 % of the shorter side of the picture; it w
 `session-read`: a layout control fails when the exchanged order of x and y fits better by more than chance: a neighbour correlation that is higher by more than 0.02 and is above four standard errors of plain noise; for regions and labels, a value that is larger by more than a tenth and is above 5 % of the standard deviation of the image. Up to 1.4.1 any larger value was a failure.
 
 **What to do.** Read the `WARNING` lines of `mrc`, and compare a volume that is named with the settings of the microscope. A session that failed by chance passes now; the rows `not decisive` of the validation table give both numbers.
+
+### 199. vEmProc: images of 16 bits and floats, and large label images
+
+**What changed.** Images with unsigned 16-bit or 32-bit float voxels are read; up to 1.4.1 only 8-bit images were. The voxels are given and exported as they are stored. Dragonfly keeps a slope and an offset beside them (`ValueSlope`, `ValueOffset`); they are not applied, and `export_manifest.csv` holds them with the type in the new columns `dragonfly_data_type`, `value_slope` and `value_offset`.
+
+A label image (multi-ROI) with labelled voxels from number 2^31 on (2048 x 2048 from slice 513 on) is read. Up to 1.4.1 the step stopped or left it out with an error. The number of voxels must equal the number that Dragonfly stored, as before. Label images below this limit are read as before.
+
+**What to do.** Run `session-read`, `morpho`, `mesh` and `traced` again for sessions that ended with exit code 1 for one of these reasons. For grey values in the unit of the original image, compute value x slope + offset; whether Dragonfly's own export does so is compared by `export-compare`.
 
 # From 1.4.1 to the version after it
 

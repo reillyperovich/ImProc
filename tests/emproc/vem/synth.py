@@ -467,15 +467,15 @@ def write_stl_octahedron(path, a: float, centre=(0.0, 0.0, 0.0)) -> dict:
 def write_objects(path, channels=(), rois=(), multis=()) -> str:
     """A session file with the given objects, on the voxel size of the synthetic session; several may share a title.
 
-    channels: (title, uint8 array z, y, x); rois: (title, mask); multis: (title, label image, {number: name})."""
+    channels: (title, uint8, uint16 or float32 array z, y, x); rois: (title, mask); multis: (title, label image, {number: name})."""
     rng = np.random.default_rng(1)
     kids = []
     for title, a in channels:
         nz, ny, nx = a.shape
         kids.append(Node("CxvChannel", {"GUID": guid_of(title) + "CxvChannel", "isRepresentable": "true"},
                          children=_common("CxvChannel", title) + [
-                             Node("DataType", text="0"), Node("TSize", text="1"), Node("ValueSlope", text="1"),
-                             Node("ValueOffset", text="0"), _geometry((nx, ny, nz))],
+                             Node("DataType", text={"u": "0", "H": "2", "f": "6"}.get(a.dtype.char, "0")), Node("TSize", text="1"),
+                             Node("ValueSlope", text="1"), Node("ValueOffset", text="0"), _geometry((nx, ny, nz))],
                          records=[[np.ascontiguousarray(a).tobytes()]]))
     for title, mask in rois:
         kids.append(_roi(title, mask))
@@ -487,6 +487,11 @@ def write_objects(path, channels=(), rois=(), multis=()) -> str:
         if kid.attrib["GUID"] in seen:
             kid.attrib["GUID"] = kid.children[0].text = f"{i:08X}" + kid.attrib["GUID"][8:]
         seen.add(kid.attrib["GUID"])
+    return write_nodes(path, kids)
+
+
+def write_nodes(path, kids) -> str:
+    """A session file that holds these top-level nodes and their records."""
     root = Node("XVision_Objects", {"Version": "synthetic", "SaveDate": "none"}, children=kids)
     xml = ('<?xml version="1.0" encoding="UTF-8"?>\n' + root.to_xml()).encode() + b"\0" * 64
     body = b"".join(encode_record(frames, 4096) for frames in root.records_in_file_order())

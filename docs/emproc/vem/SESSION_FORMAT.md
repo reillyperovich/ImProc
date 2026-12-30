@@ -86,7 +86,14 @@ could not be made is a row `not applicable` with the reason, and a file without 
 
 ## 5. `CxvChannel` (image)
 
-- Own record = `nx*ny*nz` bytes, unsigned 8-bit, when `DataType` is 0. VERIFIED by record length.
+- Own record = `nx*ny*nz` voxels of the type that `DataType` names, little-endian. VERIFIED by record length for the three types read:
+
+  | `DataType` | Voxel | Evidence |
+  |---|---|---|
+  | 0 | unsigned 8-bit | sessions compared with Dragonfly's own export |
+  | 2 | unsigned 16-bit (since 1.5) | the most common type in public files; titles that name 16 bits; values above 32767 and pictures without jumps, as only this reading gives them |
+  | 6 | 32-bit float (since 1.5) | an image of doi 10.5281/zenodo.16927937 equals, bit for bit, a slice of the MRC volume beside it (y turned round) |
+
 - UNKNOWN: any other `DataType` (the reader refuses it); the meaning of `DataDescription`.
 - The stored bytes are returned unchanged. The XML can carry an intensity slope and offset; whether Dragonfly applies
   them when exporting has not been tested with a slope and offset other than 1 and 0.
@@ -99,8 +106,7 @@ could not be made is a row `not applicable` with the reason, and a file without 
   both ends, sorted, not overlapping.
 - On a grid of more than 2^32 voxels the object can have a second own record (attribute `RecordOffsetLL`) of uint64 pairs, with
   the runs whose indices do not fit in 32 bits. Read since 1.4.1; up to 1.4.0 these runs were left out. Seen in the public file
-  of DOI 10.5281/zenodo.13382997. The counterparts of a label image (`LLBeginInt`, `LLEndInt`) were seen in no public file, so a
-  label image that has them is refused.
+  of DOI 10.5281/zenodo.13382997. The counterparts of a label image (`LLBeginInt`, `LLEndInt`) are described in section 7.
 - Hard checks: length divisible by 8 (16 for the second record), `begin <= end`, begins strictly increasing, no overlap, inside the object's grid.
 - Runs may touch (`next begin == previous end + 1`), for example where a run was split at a slice boundary. Touching runs
   are valid and must not be rejected.
@@ -131,6 +137,12 @@ Records in order: `UserInfo`; `TreeData` x 7; `Labels`; `BeginInt`; `EndInt`; `L
 - Hard checks on every label image: `parent[Root] == 0`; nodes reached == XML `IntervalCount`; begin-sorted live nodes
   follow N; live runs do not overlap; no live label is 0; runs inside the grid; **run lengths sum to the XML attribute
   `TotalLabelSize`**.
+- A run that reaches voxel 2^31 or beyond (2048 x 2048 from slice 513 on) does not fit in the signed 32-bit numbers of `BeginInt` and
+  `EndInt`. Its limits lie in two more records, `LLBeginInt` and `LLEndInt` (uint64 each), and both `BeginInt` and `EndInt` of its node
+  hold minus its place there, as a signed 32-bit number: 4294967295 is place 1. Place 0 is never used, and the records have spare
+  places at the end. Read since 1.5. VERIFIED on the label images of doi 10.5281/zenodo.13382997: three of them (two of
+  3.05e9 voxels, one of 4.46e9) give exactly the stored `TotalLabelSize`, and all 809,537,753 voxels of a region that was made from
+  a label of the largest one (360,727,208 of them beyond 2^31) lie in that label.
 - Label numbers are 1..`LabelCount` (0 = unlabelled).
 - Label names: `ScalarValues_2`, one frame per label, `<uint64 LE label number><UTF-16BE name>`. ASSUMED that slot 2 is
   the name slot (the XML does not name the slots): it is the only string-typed slot.
