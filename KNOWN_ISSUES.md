@@ -605,6 +605,16 @@ Also in all earlier releases, without a message.
 - What the user sees: `mismatch` in the column `unit_check` of `<base>__flim_lasx_mapstats.csv` for these maps. The status is `ok`. The maps, the lifetimes and their units are right. An image with one plane is not concerned, nor are the maps of the mean lifetime.
 - What to do: nothing for the map itself. Do not take this `mismatch` for a fault of the file.
 
+#### 330. LmProc `convert`: a very large image can need more memory than the computer has
+
+- What happens: a large plane is read in bands of rows, but the height of a band is the least common multiple of `tiff.tile` (512) and of the factor by which the picture is made smaller for its PNG (the longer side divided by `render.max_png_px`,
+  rounded up). When that factor is odd, the band is high. An image of 83,350 x 47,388 pixels has the factor 11 and bands of 5,632 rows. For 8-bit colour that is 1.4 GB for one band, held once in Java and once in Python, and four times that for the
+  averaged picture: more than 7 GB, by calculation and by a measurement with made-up pixels. Also in earlier releases.
+- What the user sees: the system can end the run without a message; the exit code is 137 on Linux. A public `.vsi` of this size was ended so at 7.4 GB. Nothing wrong is written: the image is missing, and so are those that come after it. An unfinished file can be
+  left in `tif/_staging/`, which no step reads: do not use it. With several jobs only one worker process ends, and `run.log` names the file. When the Java heap is smaller than one band, the image gets the status `FAILED_JAVA_HEAP` instead.
+- What to do: use a computer with more memory, or convert this image with a configuration of its own (another `output_root`) in which the factor divides `tiff.tile`, for example 16. For the image above that is `render.max_png_px: 5210`: 83,350 / 5,210,
+  rounded up, is 16, the bands have 512 rows, and the calculated need is 0.6 GB in place of 7.1 GB in Python. The pixels of the OME-TIFF do not depend on this setting; the PNG is smaller. This was calculated and not tried with the image itself. Planned: smaller bands for every factor.
+
 ### vEmProc (volume EM)
 
 #### 187. vEmProc: what a step cannot find out by itself
@@ -856,7 +866,9 @@ because of them. Images can be concerned by 267 (an archive of 1.2.0 or earlier 
   short is refused, and the second decoder names the planes and rows that are missing in a `WARNING` (entries 63 and 64).
 - **266.** SEmProc `METHODS_sem.md`: a folder that holds only copies of files in other folders was missing in the text, and nothing said that the stage had been tilted. Both are named now; no number changed (entry 165). The methods text of LmProc did not say for how many images nobody knows whether the source file is complete; it gives their number and the possible reasons now.
 - **267.** LmProc `convert`, up to 1.4.1, in an archive of 1.2.0 or earlier: such a record holds no SHA-256 of the OME-TIFF, and the first run took it from the run manifest (`ACCEPTED AS DONE`) and asked nothing else. So images that the version itself calls wrong,
-  for example `.lsm` with a time that is 5 hours late, projections cut at zero, or pixels in doubt, had the status `ok` after this run, and only the next one made them again. Pixel sizes were compared in the first run, too.
+  for example `.lsm` with a time that is 5 hours late, projections cut at zero, or pixels in doubt, had the status `ok` after this run, and only the next one made them again. No wrong pixel size or scale bar was accepted for this reason: the first run compared the pixel size of each image with the second reading of its source file, as every run does,
+  and made an image with another size again (`NOT ACCEPTED AS DONE ... its pixel size is not the one that the file states`). For a format without a second reading no run can compare it, and `convert` says so at its end. Such an `.lsm` of one plane could keep a
+  placeholder for the size in Z (0.0001 fm) and for the time interval (1.0) in its OME-XML until the next run; no scale bar uses them. Shown with six public `.lsm` files: X, Y, pixels and scale bars were equal before and after.
   All questions are asked in the first run now (entry 167). Whether you are concerned: run `convert` once more; `NOT ACCEPTED AS DONE` in `run.log` names each image that is made again.
 - **268.** vEmProc `session-index`: `nx`, `ny` and `nz` are the size of the box divided by the voxel size, rounded. When the box is no whole number of voxels, a `WARNING` says so now (entry 166).
 - **269.** LmProc `catalog`, in all earlier releases: when two files hold the same pixels and state different pixel sizes, for example because a copy was calibrated again in the program of the microscope, one of them was converted, with its own size, and
