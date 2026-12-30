@@ -1241,7 +1241,7 @@ Also in 1.4.0 and earlier.
 - The per-pixel phasor is smoothed with a 3 x 3 median. Pixels without photons went into it with the phasor (0, 0). Beside dark pixels the result was too small, or (0, 0) itself: thin or small structures on a dark background are concerned.
 - Made-up images with one lifetime of 2 ns, true G 0.50: a full image gave 0.50, lines of 2 pixels 0.48, discs with a radius of 2 pixels 0.34, lines of 1 pixel 0.07.
 - Concerned: the row `per-pixel maps` of `<base>__flim_phasor.csv`, the phasor plot with its maps and histograms, and the columns `ph_px_*` of `lmproc.qc flim-flags`. The fits, the phasor of the summed decay and the flags are right. The apparent phase lifetime was within 3 %.
-- Corrected: a pixel without photons is left out of the median, as FLIM_METHODS.md says.
+- Corrected: a pixel without photons is left out of the median, as FLIM_METHODS.md says. The median is calculated by LmProc now: that of phasorpy 0.7 can be too high when the window holds an even number of pixels, which happens only beside such pixels.
 - Up to 1.4.2: use the row `summed decay` and the fits.
 
 #### 430. FLIM: one pixel without a number removed all per-pixel phasors

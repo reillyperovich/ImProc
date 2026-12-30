@@ -1568,13 +1568,22 @@ def calibrate(g, s, irfp) -> tuple:
     return phasor_transform(np.asarray(g, float), np.asarray(s, float), -irfp["phase_rad"], 1.0 / irfp["modulation"])
 
 
-def median_filter():
-    """phasorpy's phasor_filter_median: it is in phasorpy.phasor up to phasorpy 0.7 and in phasorpy.filter from 0.8 on."""
-    try:
-        from phasorpy.filter import phasor_filter_median
-    except ImportError:
-        from phasorpy.phasor import phasor_filter_median
-    return phasor_filter_median
+def median_of_lit(a, size=3, repeat=1) -> np.ndarray:
+    """Median of the size x size pixels around each pixel of a map (Y, X), without the pixels that are NaN, which stay NaN; `repeat` times. At the edge the outermost
+    pixels are repeated, as in phasorpy and scipy ("nearest"). phasorpy's phasor_filter_median, used up to 1.4.2, gives the same when no pixel is NaN; with an
+    even number of pixels in the window its version 0.7 can give too high a value (it takes the mean of the middle value and one that need not be the next)."""
+    a, size = np.asarray(a, float), int(size)
+    before = size // 2
+    rows = max(1, int(2e7) // (a.shape[1] * size * size))         # bands of rows: at most 160 MB at a time
+    for _ in range(int(repeat)):
+        wide, out = np.pad(a, (before, size - 1 - before), mode="edge"), np.empty_like(a)
+        for y in range(0, a.shape[0], rows):
+            band = wide[y:y + rows + size - 1]
+            v = np.sort(np.lib.stride_tricks.sliding_window_view(band, (size, size)).reshape(-1, a.shape[1], size * size), axis=-1)      # NaN last
+            n = np.maximum(np.isfinite(v).sum(-1, keepdims=True), 1)
+            out[y:y + rows] = (np.take_along_axis(v, (n - 1) // 2, -1) + np.take_along_axis(v, n // 2, -1))[..., 0] / 2
+        a = np.where(np.isfinite(a), out, np.nan)
+    return a
 
 
 def apparent_lifetimes(g, s, frequency_hz) -> tuple:
@@ -2645,9 +2654,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     mean_ = np.asarray(I, float)
                     lit = np.isfinite(Gc) & np.isfinite(Sc) & (mean_ > 0)    # a pixel without photons has no phasor: NaN, which the filter leaves out (up to 1.4.2: 0)
                     Gf, Sf = np.where(lit, Gc, np.nan), np.where(lit, Sc, np.nan)
-                    mf, Gf, Sf = median_filter()(mean_, Gf, Sf, size=int(fc["phasor"]["median_size"]),
-                                                 repeat=int(fc["phasor"]["median_repeat"]))
-                    mt, Gt, St = phasor_threshold(mf, Gf, Sf, mean_min=float(fc["phasor"]["min_photons_per_pixel"]))
+                    Gf, Sf = (median_of_lit(v, fc["phasor"]["median_size"], fc["phasor"]["median_repeat"]) for v in (Gf, Sf))
+                    mt, Gt, St = phasor_threshold(mean_, Gf, Sf, mean_min=float(fc["phasor"]["min_photons_per_pixel"]))
                     with np.errstate(invalid="ignore", divide="ignore"):
                         tp, tm = apparent_lifetimes(Gt, St, freq_hz)
                     ok = np.isfinite(Gt) & np.isfinite(St)

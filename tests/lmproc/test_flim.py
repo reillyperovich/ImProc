@@ -578,6 +578,27 @@ def decay_entry(counts, channel=0, **index):
             f"<Period>{T}</Period><RawDataFrequency>{' '.join(str(int(v)) for v in counts)}</RawDataFrequency></LifetimeDecays>")
 
 
+class TestMedian(unittest.TestCase):
+    def test_against_scipy(self):
+        """median_of_lit gives numpy's nanmedian of each window, whatever the size of map and window, and phasorpy's filter where no pixel is NaN."""
+        import warnings
+
+        from scipy.ndimage import generic_filter, median_filter
+        r = np.random.default_rng(4)
+        for k in range(60):
+            a, size, repeat = r.normal(size=r.integers(1, 25, 2)), int(r.choice([1, 2, 3, 4, 5])), int(r.integers(0, 3))
+            if k % 2:
+                a[r.random(a.shape) < r.random()] = np.nan
+            want = a
+            for _ in range(repeat):
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")                      # a window without a number
+                    want = np.where(np.isfinite(want), generic_filter(want, np.nanmedian, size=size, mode="nearest"), np.nan)
+            np.testing.assert_allclose(F.median_of_lit(a, size, repeat), want, rtol=1e-14)
+        a = r.random((300, 200))
+        np.testing.assert_array_equal(F.median_of_lit(a), median_filter(a, size=3, mode="nearest"))
+
+
 class TestStoredDecays(unittest.TestCase):
     """The .lif is a stand-in that holds one photon-counting channel and the decay histograms that LAS X stores in the XML."""
 

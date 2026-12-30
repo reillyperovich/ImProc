@@ -503,7 +503,7 @@ def perpixel_spread(summary_json, phasor_rows):
     each, channel outside the map stack, IRF phasor not finite): never an absent value without a reason. A map that
     cannot be read raises (the caller records it as px_error, which fails the step)."""
     import liffile
-    from lmproc.flim import median_filter
+    from lmproc.flim import median_of_lit
     res = {}
     chans = [int(c) for c in phasor_rows["channel"]]
     with liffile.LifFile(summary_json["lif_path"]) as lif:
@@ -531,7 +531,7 @@ def perpixel_spread(summary_json, phasor_rows):
             continue
         w_all = arr["Phasor Intensity"][c]
         g, s = (np.where(w_all > 0, arr[nm][c], np.nan) for nm in ("Phasor Real", "Phasor Imaginary"))      # no photons, no phasor (known issue 369)
-        g, s = np.stack([median_filter()(i, a, b, size=3)[1:] for i, a, b in zip(w_all, g, s)], axis=1)      # each plane by itself
+        g, s = (np.stack([median_of_lit(p) for p in v]) for v in (g, s))                # each plane by itself
         z = (g + 1j * s) * np.exp(-1j * row["irf_phase_rad"]) / row["irf_modulation"]
         m = (w_all >= PIXEL_MIN_PHOTONS) & np.isfinite(z)
         if m.sum() < 2:

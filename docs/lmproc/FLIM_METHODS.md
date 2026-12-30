@@ -225,9 +225,9 @@ reported lifetimes.
 `Phasor Real/Imaginary` maps are used, after a frame check: their photon-weighted mean (weights `Phasor Intensity`,
 photons per pixel) must equal the raw (uncalibrated) phasor of the stored whole-image decay within a distance of
 `phasor.frame_check_tol` (frame `raw`). lmproc then applies its own IRF calibration. If the check fails (frame
-`undetermined`), no per-pixel phasor is reported and the reason is recorded. Median filter: phasorpy `phasor_filter_median`, `phasor.median_size` ×
+`undetermined`), no per-pixel phasor is reported and the reason is recorded. Median filter: `lmproc.flim.median_of_lit`, `phasor.median_size` ×
 `phasor.median_size`, `phasor.median_repeat` repetition(s). A pixel without photons has no phasor and is left out of the median (up to 1.4.2 it counted as (0, 0),
-known issue 369); threshold ≥ `phasor.min_photons_per_pixel` photons after
+known issue 369). Where every pixel has photons this is the filter `phasor_filter_median` of phasorpy, which was used up to 1.4.2; threshold ≥ `phasor.min_photons_per_pixel` photons after
 filtering (phasorpy `phasor_threshold`). Outputs: photon-weighted 2-D phasor histogram (`phasor.hist_bins` bins) with
 the universal semicircle, the summed-decay phasor (+) and the fitted τᵢ positions (o); τ_φ and τ_m maps with scale
 bars; their photon-weighted histograms; `<base>__flim_phasor.csv`.
