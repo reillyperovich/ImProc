@@ -45,7 +45,7 @@ converted again.
 | 179 | LmProc `render` | [A black picture of pixels that are not 0 is named](#179-a-black-picture-of-pixels-that-are-not-0-is-named) | unchanged |  | pictures unchanged; a new column in `display_ranges.csv` when there is such a channel |
 | 180 | LmProc `render`, `analyse`, `report` | [An image whose source file was replaced by an incomplete one is named](#180-an-image-whose-source-file-was-replaced-by-an-incomplete-one-is-named) | unchanged |  | unchanged |
 | 181 | LmProc QC | [Treatments, organisms and sessions that are numbers stay as they are written](#181-treatments-organisms-and-sessions-that-are-numbers-stay-as-they-are-written) | unchanged | names made of such a label keep its leading zeros | other groups when two labels differ only in leading zeros |
-| 182 | LmProc `catalog`, `render`, `analyse` | [Channels named AF488, AF594 and so on have a colour and are in the merges](#182-channels-named-af488-af594-and-so-on-have-a-colour-and-are-in-the-merges) | unchanged | new PNGs `merge_...` and one in colour for such channels | pixel values, sizes and tables unchanged |
+| 182 | LmProc `catalog`, `render`, `analyse` | [Channels named AF488, AF594 and so on have a colour and are in the merges](#182-channels-named-af488-af594-and-so-on-have-a-colour-and-are-in-the-merges) | unchanged | new PNGs `merge_...` and one in colour for such channels | **merged pictures change under the same names**; `role` and `colour` in the tables; pixel values and sizes unchanged |
 | 183 | LmProc `catalog`, `convert` | [A later file of a divided .CZI recording is refused on Linux, too](#183-a-later-file-of-a-divided-czi-recording-is-refused-on-linux-too) | 0 → 1 for such files | no image of the later files any more | the image of the first file is unchanged |
 | 184 | LmProc `catalog`, `convert` | [A damaged file of a divided .czi recording is found with any numbers in the names](#184-a-damaged-file-of-a-divided-czi-recording-is-found-with-any-numbers-in-the-names) | 0 → 1 for such files | unchanged | no image of such a recording |
 | 185 | LmProc `convert` | [One worker process converts the files when a .czi holds JPEG XR pixels](#185-one-worker-process-converts-the-files-when-a-czi-holds-jpeg-xr-pixels) | a crash of Java → 1 | unchanged | unchanged |
@@ -64,6 +64,7 @@ converted again.
 | 242 | LmProc `convert` | [A divided `.czi` without a middle file is refused from its first file too](#242-a-divided-czi-without-a-middle-file-is-refused-from-its-first-file-too) | 0 → 1 when only the first file was converted; else unchanged |  | no image of the first file when a middle file is missing |
 | 243 | LmProc `convert` | [Stacks of a `.lif` with filled-up rows are compared](#243-stacks-of-a-lif-with-filled-up-rows-are-compared) | 0 → 1 when a file holds such a stack |  | no image of such a stack; before, one with wrong pixels |
 | 244 | LmProc `convert` | [A `.czi` or `.lsm` that lost bytes among its pixels is refused](#244-a-czi-or-lsm-that-lost-bytes-among-its-pixels-is-refused) | 0 → 1 for such a file |  | an earlier image of such a file goes to `_superseded/` |
+| 245 | LmProc `render` | [Merged pictures with other channels than before are named](#245-merged-pictures-with-other-channels-than-before-are-named) | unchanged |  | one more line in `run.log` |
 
 ### 58. Python 3.12
 
@@ -342,7 +343,11 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 
 **What changed.** `AF` before the number of an Alexa Fluor dye, also as `AF 488`, `AF-488` or within `AF488-T1`, is read as the dye: 405 blue, 488 green, 546, 555, 568 and 594 red, 633, 647 and 660 magenta. Such a channel was drawn in grey only (known issue 286).
 
-**What to do.** Nothing for new images. For earlier ones, `--steps render` draws the missing pictures; no new conversion is needed. In the figures of `analyse`, the lines of such a channel in the profiles have its colour after `--steps analyse --force`.
+**Pictures that you have already used can change.** The next run with `render` draws `merge_noTL`, `merge_all` and the pairs of earlier images again, now with these channels, under the same file names. In a public file whose merge showed DAPI alone, it shows five more dyes. The earlier pictures go to `png/_superseded/`. One `WARNING render` names the images (entry 245).
+
+**What you see in the tables.** Such a channel has the role `FL` and a colour, instead of `UNKNOWN`, in `channel_table.csv` and `worked_up_images.csv`, and in `<base>__intensity_stats.csv` after `--steps analyse --force`. The conversion record keeps `UNKNOWN`. No pixel value, size or measured number changes.
+
+**What to do.** Compare the merged pictures that you have used with the new ones. No new conversion is needed. In the figures of `analyse`, the lines of such a channel in the profiles have its colour after `--steps analyse --force`.
 
 ### 183. A later file of a divided .CZI recording is refused on Linux, too
 
@@ -481,6 +486,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `the source file is incomplete: attachment 1 of 3 does not stand at byte ..., where the file names it`, or `... 48 bytes should follow them: 16 bytes of the file are missing`. The status is `REFUSED_INCOMPLETE_SOURCE` and the exit code 1. An image that an earlier version made of the file is set aside at the next `convert`, without `--force`.
 
 **What to do.** Copy the file again from where it was first saved, and compare the two. A `.czi` that lost only its attachments is refused, too: with `convert.on_incomplete_source: convert` it is converted.
+
+### 245. Merged pictures with other channels than before are named
+
+**What changed.** `render` compares the channels and colours of each merged picture with those of the PNG of the earlier run (known issue 361).
+
+**What you see.** `WARNING render: merged pictures of N image(s) show other channels or colours than those of an earlier run with the same file names`, with the names, once.
+
+**What to do.** When you have already used one of these pictures, compare it with the new one. The earlier one is in `png/_superseded/`.
 
 # From 1.4.1 to 1.4.2
 

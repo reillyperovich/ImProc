@@ -384,6 +384,25 @@ class CommandLine(Base):
                 skipped = list(csv.DictReader(fh))
         return code, skipped, cfg
 
+    def test_a_merge_with_other_channels_than_before_is_named(self):
+        """Known issue 361: a rule that knows more names (286) put more channels into a merge under the same file name, without a word."""
+        def chans(*known):
+            return [dict(index=i, name=n, role="FL" if n in known else "UNKNOWN", colour=c if n in known else None, rule="set for the test")
+                    for i, (n, c) in enumerate((("GFP", "green"), ("mCherry", "red"), ("odd", "blue")))]
+
+        def lines(*known):
+            code, _, cfg = self.run_render({"a": write_series(self.out, "a", 4000.0, channels=chans(*known))}, {})
+            self.assertEqual(code, 0)
+            with open(os.path.join(cfg["work_dir"], "run.log"), encoding="utf8") as fh:
+                return [x for x in fh if "show other channels or colours" in x]
+        self.assertEqual(lines("GFP", "mCherry"), [])
+        self.assertEqual(lines("GFP", "mCherry"), [])
+        said = lines("GFP", "mCherry", "odd")
+        self.assertEqual(len(said), 1)
+        self.assertIn("merged pictures of 1 image(s)", said[0])
+        self.assertIn("/a (merge_noTL: GFP (green), mCherry (red); now GFP (green), mCherry (red), odd (blue))", said[0])
+        self.assertEqual(len(lines("GFP", "mCherry", "odd")), 1)              # said once, not again
+
     def test_every_member_rendered_exit_code_0(self):
         code, skipped, cfg = self.run_render(self.series(), {"g": {"members": [S, C], "reference": S}})
         self.assertEqual(code, 0)

@@ -1109,7 +1109,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         set_aside_changed(["display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv"], wd, log,
                           ROWS_AWAY.format("render"))
         allp, alls, bars, nobars, pngs = [], [], [], [], []
-        earlier, n_aside, not_moved, other_size = EarlierPngs(), 0, [], []
+        earlier, n_aside, not_moved, other_size, other_channels = EarlierPngs(), 0, [], [], []
         n_png = n_rfail = n_rskip = n_gskip = n_blind = 0
         # display groups (render.display_groups): ranges of each group's reference, from every series to convert
         # (a reference need not be selected by --match to lend its range)
@@ -1132,8 +1132,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
                                            + ". Run --steps convert, then this step again")
                     # render_series makes no PNG for a conversion that failed verification (one row, variant "all"),
                     # nor for a member of a display group that cannot be rendered on its group's range
+                    others = []
                     p, s_ = render_series(r, cfg, versions, bars=bars, bars_missing=nobars,
-                                          display=plans.get(member_id(r)), made=made)
+                                          display=plans.get(member_id(r)), made=made, other_channels=others)
+                    if others:                    # one of them is enough: the same channels came or went in the others
+                        variant, was, now = others[0]
+                        other_channels.append(f"{r['out_folder']}/{r['out_base']} ({variant}: {', '.join(was)}; now {', '.join(now)})")
                     allp += p
                     alls += s_
                     n_rskip += sum(1 for x in s_ if x.get("variant") == NOT_VERIFIED_VARIANT)
@@ -1208,6 +1212,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 "projection has the same value, given behind the name, so that there is no contrast to show. When it is the highest value "
                 "that the camera or detector gives, the image is saturated. Column all_black_value of display_ranges.csv: "
                 + ", ".join(one_value[:20]) + (f", and {len(one_value) - 20} more" if len(one_value) > 20 else ""))
+        if other_channels:
+            log(f"WARNING render: merged pictures of {len(other_channels)} image(s) show other channels or colours than those of an earlier run with the same file "
+                "names, because the channels are read or configured otherwise now. The earlier ones are in png/_superseded/. Do not compare the two, and check "
+                "the ones that you have used: " + "; ".join(other_channels[:20]) + (f"; and {len(other_channels) - 20} more" if len(other_channels) > 20 else ""))
         if other_size:
             log(f"WARNING render: the PNGs of {len(other_size)} image(s) have the size of the render.max_png_px with which they were converted, "
                 "not that of the configuration now. For the new size, run `--steps convert,render --force` for them (--match-base): "

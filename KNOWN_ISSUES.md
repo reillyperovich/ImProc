@@ -1097,6 +1097,12 @@ given.
 - Still not found: a gap in an `.lsm` without these 48 bytes at its end that the positions do not show, bytes that were changed but not lost, and a gap in an `.lsm` with compression that its decoder accepts.
 - Up to 1.4.2: compare the size of each file with the original.
 
+#### 361. LmProc `render`: a merged picture with other channels than before was not named
+
+- When a rule or the configuration gave a channel another role or colour than in the earlier run, `render` drew `merge`, `merge_noTL` and the pairs with it, under the same file names. The earlier pictures went to `png/_superseded/`, and no line said that the new ones show other channels. This happens with every archive of 1.4.1 that holds channels such as `AF488` (known issue 286).
+- Corrected: one `WARNING render` names the images, with the channels before and now.
+- Up to 1.4.2: compare the text `Channels` in the PNG with that of the one in `png/_superseded/`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

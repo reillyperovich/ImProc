@@ -137,6 +137,7 @@ to 64, and from 170.
 - **LmProc `convert`: a divided `.czi` recording without one of its middle files is refused from its first file too** (known issue 358, UPGRADING entry 242).
 - **LmProc `convert`: stacks of a `.lif` with filled-up rows, which Bio-Formats reads wrongly, are found by the second decoder** (known issue 359, UPGRADING entry 243).
 - **LmProc `convert`: a `.czi` or `.lsm` that lost some bytes among its pixels is refused; it could be taken as whole** (known issue 360, UPGRADING entry 244).
+- **LmProc `render`: names the images whose merged pictures show other channels or colours than before** (known issue 361, UPGRADING entry 245).
 
 ## 1.4.2 - unreleased
 
