@@ -140,6 +140,19 @@ def names_differ(text: str, names: dict[int, str]) -> tuple[str, int]:
         f"; and {len(other) - 5} more" if len(other) > 5 else ""), len(both)
 
 
+def tiff_spacing(path) -> list[float] | None:
+    """The voxel size (x, y, z) in nm that the macro wrote into the TIFF itself, or None when it holds none. The manifest is rewritten by every
+    run of the macro, and up to 1.4.2 a second run left the file as it was (known issue 484)."""
+    import tifffile
+
+    try:
+        with tifffile.TiffFile(path) as tif:
+            told = json.loads(tif.pages.first.description)
+        return [float(told[f"spacing_{a}"]) * 1e9 for a in "xyz"]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def run(cfg) -> int:
     """Compare the export with the reader; see the module header for the return value."""
     session = cfg.session_path
@@ -227,6 +240,10 @@ def run(cfg) -> int:
                 wrong = text
             elif not np.isclose(ratio[0], 1, rtol=1e-6, atol=0):
                 print(f"  WARNING: {r.title!r}: {text}, the same factor on every axis: another unit, or another size")
+        inside = tiff_spacing(exp / r.output_file)
+        if not wrong and inside and None not in sizes and not np.allclose(inside, sizes, rtol=1e-6, atol=0):
+            wrong = (f"the TIFF says {[float(f'{v:.6g}') for v in inside]} nm and the manifest {[float(f'{v:.6g}') for v in sizes]} nm for a voxel: the file is of an "
+                     "earlier run of the macro, before the size was changed in Dragonfly. Delete it and run the macro again")
         if wrong:
             row.update(diagnosis=wrong, result="different")
             rows.append(row)

@@ -79,8 +79,11 @@ step `export-compare` of the vEmProc command line (`python -m emproc.vem`).
 6. Close Dragonfly **without saving the session**. The macro only reads objects. If its fallback
    route was needed (the log then says `getAsNDArray(0) failed, trying getAsChannel`), it created
    a temporary channel and deleted it again; not saving guarantees the session file is unchanged.
-7. It is safe to run the macro again into the same folder: files that already exist are skipped
-   (`SKIP_EXISTING = True`), so an interrupted export can be resumed.
+7. It is safe to run the macro again into the same folder, so an interrupted export can be resumed: a file is left
+   as it is (`SKIP_EXISTING = True`) when the manifest of the run before has the same object with the same grid,
+   voxel size, number of voxels and label names, and its counts are kept in the manifest. Any other file is written again. Up to 1.4.2 every existing file
+   was left, also with a voxel size that was corrected in Dragonfly afterwards, and the counts of the first run were lost.
+   After painting or erasing, export into a new folder: a change that keeps the number of labelled voxels is not seen.
 
 If the console refuses the line in step 4, Dragonfly may offer another way to execute a Python
 file (for example a script-runner plugin). That route is untested as well.
@@ -101,8 +104,9 @@ file (for example a script-runner plugin). That route is untested as well.
 ### How to report errors
 
 Open an issue at https://github.com/reillyperovich/ImProc/issues and attach these two small text files
-from the output folder. They contain object titles and numbers, no image data; the issue is public, so
-check that the object titles are fit to share, or replace them, before attaching:
+from the output folder. They contain object titles and numbers, no image data. `export_log.txt` also holds the path of the
+output folder in its first line and other paths in the traceback of a failure, often with your user name. The issue is public, so
+check that the titles and paths are fit to share, or replace them, before attaching:
 
 1. `export_manifest.csv`
 2. `export_log.txt` (it holds the full Python traceback of every failure)

@@ -25,6 +25,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import ntpath
 import os
 import re
 from pathlib import Path
@@ -71,9 +72,10 @@ def parse_interpolation_xml(path: str | os.PathLike) -> dict:
     blended = {tuple(sorted((z_of(a), z_of(b)))) for a, b in zip(s1, s2) if None not in (z_of(a), z_of(b))}
     steps = [b - a for a, b in zip(phys, phys[1:]) if (a, b) in blended
              or is_slice_number and any(abs(m - n) == 1 for m in numbers[a] for n in numbers[b])]
-    src_dir = os.path.dirname(next(s for s in s1 if s)) if any(s1) else ""
+    # The microscope PC writes Windows paths; os.path does not take them apart on Linux and macOS (ntpath knows both signs).
+    src_dir = ntpath.dirname(next(s for s in s1 if s)) if any(s1) else ""
     return dict(virtual_z_um=np.array(vz), w=np.array(w),
-                src1=[os.path.basename(s) for s in s1], src2=[os.path.basename(s) for s in s2],
+                src1=[ntpath.basename(s) for s in s1], src2=[ntpath.basename(s) for s in s2],
                 physical_z_um=np.array(phys), physical_dz_um=np.array(steps),
                 n_dz_left_out=max(len(phys) - 1, 0) - len(steps), n_physical_files=len({s for s in s1 + s2 if s}),
                 source_dir=src_dir)

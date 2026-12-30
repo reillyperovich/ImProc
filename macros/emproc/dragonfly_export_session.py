@@ -58,7 +58,9 @@ Parameters (edit the block "USER SETTINGS" below)
     TITLE_MUST_CONTAIN         "" exports everything; otherwise only titles containing this text,
                                or any one of several texts if a tuple is given
     COMPRESS_LABELS            True writes ROI / multi-ROI TIFFs with lossless zlib compression
-    SKIP_EXISTING              True leaves files that already exist untouched (safe to re-run)
+    SKIP_EXISTING              True leaves a file untouched when the manifest of the run before has the same object with the
+                               same grid, voxel size, voxel count and names (safe to re-run); any other file is written again
+                               (since 1.5; before, every existing file was left, also with a former voxel size)
 
 How to run
     See the README next to this file (step by step, with what to send back if it fails).
@@ -198,6 +200,33 @@ def write_manifest(path, rows):
     os.replace(path + ".part", path)
 
 
+def read_manifest(path):
+    """{(kind, guid): row} of the run before in the same folder, {} if there is none or it cannot be read."""
+    try:
+        with open(path, newline="", encoding="utf-8") as fh:
+            return {(r["kind"], r["guid"]): r for r in csv.DictReader(fh)}
+    except (OSError, KeyError, ValueError, csv.Error):
+        return {}
+
+
+SAME_GRID = ("title", "output_file", "nx", "ny", "nz", "nt", "spacing_x", "spacing_y", "spacing_z")
+CHECKED = ("dtype", "array_route", "file_bytes")            # empty in a manifest whose counts were lost by a second run before 1.5
+
+
+def still_valid(before, row, path, obj):
+    """True when the file at `path` was written for this object as it is now: the run before says so, and the size on disk is the one it wrote.
+    A change in Dragonfly that keeps the number of labelled voxels, such as a label exchanged with another one, is not seen."""
+    if not before or before["status"] not in ("exported", "skipped (file exists)") or not all(before.get(k) for k in CHECKED):
+        return False
+    if before["file_bytes"] != str(os.path.getsize(path)) or any(before[k] != ("" if row[k] is None else str(row[k])) for k in SAME_GRID):
+        return False
+    if row["kind"] == "channel":
+        return (before["value_slope"], before["value_offset"]) == (str(obj.getSlope()), str(obj.getOffset()))
+    if before["total_voxel_count_dragonfly"] != str(obj.getTotalVoxelCount()):
+        return False
+    return row["kind"] != "multiroi" or json.loads(before["label_names"]) == {str(n): obj.getLabelName(n) for n in json.loads(before["label_numbers"])}
+
+
 # ---------------------------------------------------------------------------- 3. Dragonfly object model (run inside version 2027.1.0.2243 only)
 def _load_object_model():
     """Return Dragonfly's `ors` module (ORSModel.ors). Only available inside Dragonfly."""
@@ -316,6 +345,8 @@ def run():
         jobs.append(("roi", ors.ROI, export_roi))
     if EXPORT_MULTIROIS:
         jobs.append(("multiroi", ors.MultiROI, export_multiroi))
+    manifest = os.path.join(out_dir, MANIFEST_NAME)
+    earlier = read_manifest(manifest)            # of the run before: its counts are kept for the files that are left as they are
     rows = []
     for kind, cls, exporter in jobs:
         objects = list(cls.getAllInstances())
@@ -340,9 +371,14 @@ def run():
                     name = f"{kind}_{index:03d}_{safe_name(row['title'])}_{row['guid'][:8]}.tif"
                     path = os.path.join(out_dir, name)
                     row["output_file"] = name
-                    if SKIP_EXISTING and os.path.exists(path):
+                    before = earlier.get((kind, str(row["guid"])))
+                    if SKIP_EXISTING and os.path.exists(path) and still_valid(before, row, path, obj):
+                        row.update({k: v for k, v in before.items() if k in row and row[k] == "" and k != "error"})
+                        row["counts_match"] = {"True": True, "False": False}.get(row["counts_match"], "")
                         row["status"] = "skipped (file exists)"
                     else:
+                        if SKIP_EXISTING and os.path.exists(path):
+                            log(f"   {name}: written again, because the manifest does not say that the file holds the object as it is now")
                         exporter(obj, row, path, log)
                         row["status"] = "exported"
             except Exception as err:
@@ -351,13 +387,17 @@ def run():
                 log(f"ERROR on {kind} #{index} ({row.get('title')!r}); traceback follows\n" + traceback.format_exc())
             row["seconds"] = round(time.time() - started, 1)
             rows.append(row)
-            write_manifest(os.path.join(out_dir, MANIFEST_NAME), rows)     # rewritten after every object
+            done = {(r["kind"], str(r["guid"])) for r in rows}             # rewritten after every object; what this run has not reached keeps its former row
+            write_manifest(manifest, rows + [r for k, r in earlier.items() if k not in done])
             log(f"   {kind} #{index} {row.get('title')!r}: {row['status']}"
                 + (f", counts_match={row['counts_match']}" if row.get("counts_match") != "" else ""))
+    write_manifest(manifest, rows)                                         # the objects of this session only
     n_err = sum(r["status"] == "ERROR" for r in rows)
+    n_kept = sum(r["status"] == "skipped (file exists)" for r in rows)
     n_exp = sum(r["status"] == "exported" for r in rows)
     n_bad = sum(r.get("counts_match") is False for r in rows)
     log(f"export finished: {n_exp} exported, {n_err} error(s), {n_bad} voxel-count mismatch(es), "
+        + (f"{n_kept} file(s) of an earlier run left as they are, " if n_kept else "") +
         f"{len(rows)} object(s) listed in {MANIFEST_NAME}")
     return rows
 

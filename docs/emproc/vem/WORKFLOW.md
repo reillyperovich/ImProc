@@ -156,7 +156,7 @@ runs from voxel 2^31 on (2048 x 2048 from 513 slices on) in records of their own
   `macros/emproc/dragonfly_export_session.py`, object by object and voxel for voxel; where they differ it tests simple
   explanations (flips, intensity scaling) and names the one that fits. Every object that is not identical is printed
   with its diagnosis. The table is `reader_vs_export_<export_compare.tag>.csv` (`dragonfly_export` when no tag is given). Since 1.4.1 the files that a second run of the macro left as they were (manifest status
-  `skipped (file exists)`) are compared too, and a TIFF that cannot be read is one row `different`. Since 1.4.1 the order of the axes and the proportions of the voxel are compared too, and a
+  `skipped (file exists)`) are compared too, and a TIFF that cannot be read is one row `different`. Since 1.5 the voxel size inside the TIFF is compared too. Since 1.4.1 the order of the axes and the proportions of the voxel are compared too, and a
   voxel size that differs by one factor on every axis gets a `WARNING`. Dragonfly can return objects that it creates
   when it loads a session and that are not stored in the session file (seen with Dragonfly 2027.1: a channel titled `volume_roi_channel <multi-ROI title>`); an exported
   object with no match in the session that the export marks as not representable is listed as

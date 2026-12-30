@@ -76,6 +76,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc `export-compare` compares the names of the labels, too (known issue 469; UPGRADING, entry 326).
 - vEmProc names an image or a region without data in sessions of the newer form, too (known issue 470; UPGRADING, entry 327).
 - vEmProc `mrc`: a `WARNING` for a file that holds a stack of volumes (known issue 471; UPGRADING, entry 328).
+- vEmProc: the Dragonfly macro writes a file again when the object has changed and keeps the counts of the run before; `export-compare` compares the voxel size inside the TIFF (known issue 484; UPGRADING, entry 329).
+- vEmProc `traced`: label images on one slice, or on slices of which no two touch, are listed (known issue 485; UPGRADING, entry 330).
+- vEmProc `truez`: Windows paths are taken apart on every system, and a slice spacing that is one step short is named (known issue 486; UPGRADING, entry 331).
+- vEmProc `mrc`: size and date in the table are those of the file that was read, and an inventory that is older than the files is named (known issue 487; UPGRADING, entry 332).
 - vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
 - vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
 - vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).

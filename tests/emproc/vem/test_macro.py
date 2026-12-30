@@ -263,6 +263,47 @@ class MacroStandInTests(unittest.TestCase):
         self.assertEqual(rows["class_b ROI"]["status"], "skipped (file exists)")      # safe to re-run
         self.assertEqual(rows["image 1"]["status"], "exported")
 
+    def test_a_second_run_writes_changed_objects_again_and_keeps_the_counts(self):
+        """Known issue 484: every file that was there was left as it was, also with a voxel size that had been corrected in Dragonfly, and the counts were lost."""
+        by_title = {o.title: o for o in install_stand_in(self.scene)}
+        roi, labelled = by_title["class_b ROI"], by_title["labels 1"]
+        roi.getTotalVoxelCount = lambda: 1                                     # Dragonfly's own count disagrees with the array
+        mod, one = self._run()
+        self.assertIs(one["class_b ROI"]["counts_match"], False)
+        kept = (self.out / mod.MANIFEST_NAME).read_text(encoding="utf-8")
+        _mod, two = self._run()
+        self.assertEqual({r["status"] for r in two.values()}, {"skipped (file exists)", "skipped (time series, not handled)"})
+        self.assertIs(two["class_b ROI"]["counts_match"], False)               # the mismatch is still told
+        self.assertEqual(two["labels 1"]["label_names"], one["labels 1"]["label_names"])
+        log = (self.out / mod.LOG_NAME).read_text(encoding="utf-8")
+        self.assertIn("export finished: 0 exported, 0 error(s), 1 voxel-count mismatch(es), 5 file(s) of an earlier run left as they are", log)
+        self.assertEqual(kept.count("\n"), (self.out / mod.MANIFEST_NAME).read_text(encoding="utf-8").count("\n"))
+        # a corrected voxel size, a new name of a label, a voxel more: these files are written again, the others are left
+        labelled.names = {**labelled.names, 1: "another name"}
+        by_title["image 1"].spacing = (7e-9, 7e-9, 9e-9)
+        by_title["object 2"].array = by_title["object 2"].array.copy()
+        by_title["object 2"].array.flat[0] = 1 - by_title["object 2"].array.flat[0]
+        mod, three = self._run()
+        self.assertEqual({t for t, r in three.items() if r["status"] == "exported"}, {"labels 1", "image 1", "object 2"})
+        with tifffile.TiffFile(self.out / three["image 1"]["output_file"]) as tif:
+            self.assertEqual(json.loads(tif.pages[0].description)["spacing_z"], 9e-9)
+        self.assertEqual(json.loads(three["labels 1"]["label_names"]),
+                         {str(k): v for k, v in labelled.names.items()})
+
+    def test_a_second_run_that_is_stopped_keeps_the_rows_of_the_first(self):
+        """Known issue 484."""
+        mod, _rows = self._run()
+        before = pd.read_csv(self.out / mod.MANIFEST_NAME, dtype=str).fillna("")
+
+        def stop(*_a):
+            raise KeyboardInterrupt
+        objects = {o.title: o for o in install_stand_in(self.scene)}
+        objects["class_b ROI"].getTitle = stop
+        with self.assertRaises(KeyboardInterrupt):
+            self._run()
+        after = pd.read_csv(self.out / mod.MANIFEST_NAME, dtype=str).fillna("")
+        self.assertEqual(sorted(after.guid), sorted(before.guid))
+
     def test_a_file_that_was_cut_short_is_not_left_for_the_next_run(self):
         """Up to 1.4.1 the part of the file stayed under the final name, and the next run left it as it was: "skipped (file exists)"."""
         real = tifffile.imwrite

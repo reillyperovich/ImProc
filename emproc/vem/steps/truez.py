@@ -178,6 +178,9 @@ def run(cfg) -> int:
     else:
         print("virtual dz: the volume has one slice, so there is no spacing to compare")
     # The header stores nz or nz - 1 spacings over nz slices; any other ratio means that the two disagree (NaN too).
+    if nz > 1 and abs(hdr_dz / xml_dz - 1) > DZ_TOLERANCE >= abs(hdr_dz / xml_dz / ((nz - 1) / nz) - 1):
+        print(f"WARNING: the spacing of the MRC header is {1 - hdr_dz / xml_dz:.1%} smaller than that of the sidecar. This is taken for the length of {nz - 1} steps "
+              f"divided by {nz} slices, as some programs write it; in a volume of so few slices a wrong size can look the same")
     dz_agree = nz == 1 or any(abs(hdr_dz / xml_dz / f - 1) <= DZ_TOLERANCE for f in (1.0, (nz - 1) / nz))
 
     ysl, xsl = common_valid_crop(vol, margin)
