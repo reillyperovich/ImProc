@@ -87,6 +87,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `analyse` names the places of a mosaic that no tile covers, which the statistics count as measured (known issue 562; UPGRADING, entry 391).
 - LmProc `analyse`: a wavelength scan of a `.lif` no longer has the detection band of one of its steps (known issue 565; UPGRADING, entry 394).
 - LmProc `analyse` makes the tables of `.czi` and `.oir` images again whose excitation line an earlier version took from the OME metadata (known issue 569; UPGRADING, entry 396).
+- LmProc `convert`: the objective in the OME-TIFF of a `.vsi` is no longer the name of a mirror or filter (known issue 571; UPGRADING, entry 397).
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).

@@ -627,7 +627,7 @@ class Source:
             from .plane_times import correct_times
             self.times_corrected = correct_times(self)           # corrects self.meta
         self.light_corrected = {}
-        if str(path).lower().endswith((".oir", ".lsm", ".oib", ".oif")):
+        if str(path).lower().endswith((".oir", ".lsm", ".oib", ".oif", ".vsi")):
             from .light_sources import correct_light
             self.light_corrected = correct_light(self)           # corrects self.meta
 

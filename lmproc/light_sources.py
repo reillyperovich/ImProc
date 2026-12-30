@@ -1,5 +1,5 @@
 """
-The light in the OME metadata of an .oir, .lsm, .oib or .oif, put right where Bio-Formats (8.0.0 and 9.0.0) gives another one than the file states.
+The light in the OME metadata of an .oir, .lsm, .oib or .oif, and the objective of a .vsi, put right where Bio-Formats (8.0.0 and 9.0.0) gives another one than the file states.
 
 .oir  Bio-Formats writes the two edges of the detection band of a channel as its excitation and its emission wavelength: 430 and 470 nm for a
       channel that was excited at 405 nm and detected from 430 to 470 nm (known issue 560). The file names the laser of each channel
@@ -11,6 +11,9 @@ The light in the OME metadata of an .oir, .lsm, .oib or .oif, put right where Bi
       has 633 nm (known issue 561). A name with one wavelength in it states the right one, and that is taken; a laser with another name, such as
       "Argon/2", which has several lines, gets none. A laser for which Bio-Formats gives no wavelength stays without.
 .oib, .oif  A channel can refer to a laser of another wavelength than its own light, which is right (known issue 561): the reference is taken out.
+.vsi  cellSens writes the objective and, behind it, the filters and mirrors of the light path under one name ("Microscope Objective Name #1", "#2" ...), and
+      Bio-Formats can take the last one as the model of the objective: "D405/488/561/640" for "UPLSAPO S" (known issue 571). The first one is taken,
+      as lmproc.spectral does.
 
 Usage:   changes = correct_light(src)             src: lmproc.bf.Source; corrects src.meta. {series: {OME field: what was changed}}
          rows = oir_channels(path)                [{"name", "begin_nm", "end_nm", "laser_nm" (or None)}] of the channels of an .oir. ValueError
@@ -74,11 +77,41 @@ def nm(length):
 def correct_light(src) -> dict:
     """See the head of this module."""
     path = str(src.path).lower()
+    if path.endswith(".vsi"):
+        return _vsi(src)
     out = {}
     for s in range(src.series_count):
         changes = (_oir if path.endswith(".oir") else _lsm if path.endswith(".lsm") else _olympus)(src, s)
         if changes:
             out[s] = changes
+    return out
+
+
+def light_path(metadata: dict) -> list:
+    """The names that cellSens gives the parts of the light path, the objective first."""
+    found = [(int(k[1]), v) for k, v in ((re.fullmatch(r"Microscope Objective Name\s*#(\d+)", k), v) for k, v in metadata.items()) if k]
+    return [v for _, v in sorted(found)]
+
+
+def _vsi(src) -> dict:
+    """The model of an objective that is another part of the light path. An objective to which images with different first names refer stays."""
+    m, first, out = src.meta, {}, {}
+    ids = {str(m.getObjectiveID(i, o)): (i, o) for i in range(int(m.getInstrumentCount())) for o in range(int(m.getObjectiveCount(i)))}
+    for s in range(src.series_count):
+        refers = m.getRoot().getImage(s).getObjectiveSettings()
+        at = ids.get(str(refers.getID())) if refers is not None else None
+        names = light_path(src.series_metadata(s)) or light_path(src.global_metadata())
+        if at and names:
+            first.setdefault(at, {})[s] = names
+    for (i, o), images in first.items():
+        given = m.getObjectiveModel(i, o)
+        if given is None or len({names[0] for names in images.values()}) != 1:
+            continue
+        name = next(iter(images.values()))[0]
+        if str(given) != name and all(str(given) in names[1:] for names in images.values()):
+            m.setObjectiveModel(name, i, o)
+            out.update({s: {"Objective.Model(corrected)": f"{given} -> {name}: the file names the objective first, then the filters and mirrors of the light path"} for s in images})
+    src.reader.setSeries(0)
     return out
 
 

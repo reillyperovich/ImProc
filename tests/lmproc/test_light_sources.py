@@ -62,6 +62,28 @@ class TestLight(unittest.TestCase):
             self.assertIn("does not begin", ls.correct_light(src)[0]["Channel[0].ExcitationWavelength(removed)"])
             self.assertEqual(self.waves(src), [(None, None)] * 2)
 
+    def test_the_objective_of_a_vsi_is_no_mirror(self):
+        """Bio-Formats took the last part of the light path, the name of a dichroic mirror (known issue 571)."""
+        from loci.common.services import ServiceFactory
+        from loci.formats.services import OMEXMLService
+        names = {"Microscope Objective Name #1": "UPLSAPO S", "Microscope Objective Name #2": "B525/50", "Microscope Objective Name #10": "D405/488", "Microscope Objective Type #1": "1"}
+        image = ("<Image ID='Image:{0}'><ObjectiveSettings ID='Objective:0:{1}'/><Pixels ID='Pixels:{0}' DimensionOrder='XYCZT' Type='uint8' SizeX='4' SizeY='4' SizeZ='1' SizeC='1' SizeT='1'>"
+                 "<MetadataOnly/></Pixels></Image>")
+        for model, metadata, want in (("D405/488", [names, names], "UPLSAPO S"), ("UPLSAPO S", [names, names], "UPLSAPO S"), ("My lens", [names, names], "My lens"),
+                                      ("D405/488", [{}, {}], "D405/488"), ("D405/488", [names, {**names, "Microscope Objective Name #1": "PLN"}], "D405/488")):
+            with self.subTest(model=model, metadata=metadata):
+                xml = ("<OME xmlns='http://www.openmicroscopy.org/Schemas/OME/2016-06'><Instrument ID='Instrument:0'>"
+                       f"<Objective ID='Objective:0:0' Model='{model}'/></Instrument>{image.format(0, 0)}{image.format(1, 0)}</OME>")
+                src = mock.Mock(path="a.VSI", series_count=2, meta=ServiceFactory().getInstance(OMEXMLService).createOMEXMLMetadata(xml),
+                                series_metadata=lambda s: metadata[s], global_metadata=dict)
+                changes = ls.correct_light(src)
+                self.assertEqual(str(src.meta.getObjectiveModel(0, 0)), want)
+                self.assertEqual(sorted(changes), [0, 1] if want != model else [])
+
+        src = mock.Mock(path="a.vsi", series_count=1, meta=ServiceFactory().getInstance(OMEXMLService).createOMEXMLMetadata(
+            xml[:xml.index("<ObjectiveSettings")] + xml[xml.index("<Pixels"):xml.index("</Image>")] + "</Image></OME>"), series_metadata=lambda s: names)
+        self.assertEqual(ls.correct_light(src), {})                                                    # an image that names no objective
+
     def test_the_table_of_an_oir_shows_the_laser_also_for_an_ome_tiff_of_an_earlier_version(self):
         st = types.SimpleNamespace(channels=[dict(excitation_nm=430.0, emission_nm=470.0)], planes={})
         with mock.patch.object(ls, "settings", return_value=oir_text(("CH1", 430, 470, "LD405_1"))):

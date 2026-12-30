@@ -568,6 +568,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 394 | LmProc | [No detection band for a wavelength scan](#394-no-detection-band-for-a-wavelength-scan) |  |  | a band is missing |
 | 395 | LmProc | [The times of `.lif` images](#395-the-times-of-lif-images) |  |  | metadata only |
 | 396 | LmProc | [Tables of the light of `.czi` and `.oir` are made again](#396-tables-of-the-light-of-czi-and-oir-are-made-again) |  |  | tables and figures are made again |
+| 397 | LmProc | [The objective of a `.vsi`](#397-the-objective-of-a-vsi) |  |  | metadata only |
 
 ### 58. Python 3.12
 
@@ -1335,6 +1336,12 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What changed.** `analyse` makes the tables of a `.czi` or `.oir` image of an earlier version again when their excitation line comes from the OME metadata (known issue 569). The lines can be others than before (known issues 475 and 560).
 
 **What to do.** Nothing. The first run takes longer.
+
+### 397. The objective of a `.vsi`
+
+**What changed.** The name of the objective in the OME-TIFF of a `.vsi` is the objective, and no longer another part of the light path (known issue 571).
+
+**What to do.** Nothing, when you do not read `<Objective Model>`. To make the OME-TIFFs again, run `--steps catalog,convert --match "[.](vsi)$" --force`, then the other steps.
 
 # From 1.4.1 to 1.4.2
 

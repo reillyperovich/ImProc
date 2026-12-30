@@ -1766,6 +1766,12 @@ In the versions after 1.4.1 that correct known issues 475 and 560 and are not re
 
 Now such a table is made again.
 
+#### 571. LmProc `convert`: the objective of a `.vsi` was the name of a mirror
+
+Also in 1.4.1 and earlier. cellSens writes the objective and the filters and mirrors of the light path under one name, and Bio-Formats (8.0.0 and 9.0.0) can take the last one: `<Objective Model="D405/488/561/640">` for an `UPLSAPO S`. The magnification, the numerical aperture and the pixel size are right.
+
+Now it is the first name, as in the table of `analyse`, and `metadata_corrections.csv` has a row. **Up to 1.4.2:** take the objective from `<name>__spectral_windows.json`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
