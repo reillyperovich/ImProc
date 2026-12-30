@@ -513,7 +513,7 @@ the absolute path of the source file or of the output, with every folder name in
   `*__spectral_windows.json` and `*__flim_summary.json` (`lif_path`). **Every combined PDF (`*__analysis_ALL.pdf`): its cover prints the path of the source file.**
 * `lmproc.qc`: the table of the items (`*_control_assignment*.csv`, also the copy that `dup-apply` keeps), `review_key*_UNBLINDED.csv`, `flim_flags.csv` and the other FLIM tables, `_cache/`.
 * SEmProc: the tables in `catalog/` and `convert/`, `errors.csv` of every step, and `acquisition_table.csv`, `run_info.json` and `summary.md` in `report/`.
-* vEmProc: the tables in `inventory/`, `mrc/`, `truez/` (`source_dir`, a folder of the microscope PC) and `versions/`, `morphometrics_comparison.csv` and `export_log.txt`.
+* vEmProc: the tables in `inventory/`, `mrc/` and `versions/`, `morphometrics_comparison.csv` and `export_log.txt`. The tables in `truez/` hold a folder of the microscope PC (`source_dir`).
 * The console output of every command.
 
 The metadata that the microscope wrote are kept too, and they can hold the name of the person who recorded the image, and
