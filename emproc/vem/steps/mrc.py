@@ -51,7 +51,8 @@ import os
 import pandas as pd
 
 from emproc.vem import mrc as reader
-from emproc.vem.steps import move_aside
+from emproc.outputs import unfinished
+from emproc.vem.steps import NOT_VERIFIED, UnfinishedInventory, move_aside
 
 MRC_EXTENSIONS = (".mrc", ".mrcs", ".map")      # .mrc always; .mrcs and .map only with the "MAP " stamp
 HEADER_COLUMNS = ["path", "GiB", "modified", "nx", "ny", "nz", "mode", "voxel_x_nm", "voxel_y_nm", "voxel_z_nm",
@@ -66,6 +67,9 @@ def inventory_table(cfg, section: str) -> pd.DataFrame:
     if not os.path.isfile(path):
         raise FileNotFoundError(f"inventory table not found: {path} (run the step 'inventory' first, "
                                 f"or set {section}.inventory_csv)")
+    if unfinished(os.path.dirname(path), "inventory"):      # up to 1.4.1 the table of the run before was read (known issue 305)
+        raise UnfinishedInventory(f"the last run of the step inventory did not finish, so {path} can be missing files, cut short or of an "
+                                  "earlier run: run inventory again first")
     # A folder can be called 20260101 or NA: names are text, and only an empty size is a missing value (since 1.4.1).
     return pd.read_csv(path, dtype={c: str for c in ("root", "reldir", "name", "ext", "modified")}, keep_default_na=False,
                        na_values={"bytes": [""], "copies_same_name_size": [""]})
@@ -88,7 +92,8 @@ def run(cfg) -> int:
     """Write mrc_headers.csv (and mrc_crosscheck.csv with crosscheck: true).
 
     Returns 1 if any volume is incomplete, its header unreadable, its voxel mode not read, or (with
-    crosscheck: true) the second reader differs or cannot open it; else 0.
+    crosscheck: true) the second reader differs or cannot open it; else NOT_VERIFIED when
+    the inventory lists no MRC file (since 1.5), else 0.
     Every file is still read and listed: one bad file does not stop the others being recorded."""
     out = cfg.out_dir("mrc")
     inv = inventory_table(cfg, "mrc")
@@ -126,6 +131,8 @@ def run(cfg) -> int:
           + (f"; {len(not_mrc)} file(s) named .map or .mrcs without the MRC stamp skipped (mrc_skipped_not_mrc.csv)"
              if not_mrc else ""))
     print(f"wrote {out / 'mrc_headers.csv'}")
+    if not len(df):                               # up to 1.4.1: "0 field(s) agree" and ok (known issue 308)
+        print("NOT VERIFIED: the inventory lists no MRC file, so nothing was read: check inventory.roots")
     if len(df):
         # An MRC file holds its voxel size once; nothing in it can confirm the value.
         print("The voxel sizes are those of the file headers and are not confirmed: the header holds them once (the extended "
@@ -181,4 +188,4 @@ def run(cfg) -> int:
         # A table of an earlier run beside new headers would confirm volumes that can have changed since (up to 1.4.0 it stayed).
         print(f"mrc_crosscheck.csv of an earlier run does not belong to these headers: it is now {aside} "
               "(mrc.crosscheck: true makes a new one)")
-    return failed
+    return failed or (0 if len(df) else NOT_VERIFIED)

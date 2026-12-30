@@ -21,6 +21,7 @@ The numbers of the entries never change.
 |---|---|---|---|---|---|
 | 190 | SEmProc `catalog` | [The difference of the pixel size check is the real one, and an impossible field width is refused](#190-semproc-the-difference-of-the-pixel-size-check-is-the-real-one-and-an-impossible-field-width-is-refused) | 0 → 1 with `field_width` for a picture with such a field width | | `calibration_rel_diff` and `pixel_size_field_width_nm` of Hitachi pictures without a field of view |
 | 191 | SEmProc `convert`, `render`, `analyse`, `report` | [Steps that are run alone say when their tables or source files do not fit](#191-semproc-steps-that-are-run-alone-say-when-their-tables-or-source-files-do-not-fit) | 0 → 1 after an unfinished `catalog`, or with a table that was cut short | | a `WARNING` for a source file that was replaced |
+| 192 | vEmProc | [A failed step is named in its folder, and later steps do not use its tables](#192-vemproc-a-failed-step-is-named-in-its-folder-and-later-steps-do-not-use-its-tables) | 0 → 1 for `mrc` without an MRC file | | `ERROR` rows in `export_manifest.csv`; `step_status` in the manifest |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -38,6 +39,14 @@ With `catalog.on_calibration_mismatch: field_width`, a field of view that gives 
 **What you see.** `the last run of the step catalog did not finish`, or a `WARNING` that names the source files that are not the ones that were converted. The exit code stays 0 for the `WARNING`, because the pictures are right for the former file. Source files that cannot be read, for example on a drive that is not connected, are named in one line.
 
 **What to do.** Run all steps again.
+
+### 192. vEmProc: a failed step is named in its folder, and later steps do not use its tables
+
+**What changed.** A step leaves a mark in `<work_dir>/<step>/_unfinished/` when it ends with an error or is stopped; `mrc` and `truez` stop while the inventory has one (known issue 305). `session-read` goes on when one export file cannot be written, and gives that object the status `ERROR` (306). A box that is no whole number of voxels is named (307). `mrc` ends `NOT VERIFIED`, exit code 1, when the inventory lists no MRC file (308). `improc_manifest.json` of both arms holds `step_status` (309).
+
+**What you see.** `the last run of the step inventory did not finish`; a `WARNING` that names the objects; `ERROR` in `export_manifest.csv`.
+
+**What to do.** Close the table or the TIFF that is open in another program, and run the step again. If a former `session-read` with `export_titles` ended with a `PermissionError`, delete its `export_<tag>/` and run it again: that folder can hold TIFFs of two voxel sizes.
 
 # From 1.4.1 to the version after it
 

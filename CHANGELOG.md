@@ -9,6 +9,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc `catalog`: a stored field of view that gives pixels outside 1 pm to 1 mm is refused with `on_calibration_mismatch: field_width`, too (known issue 300; UPGRADING, entry 190).
 - SEmProc `catalog`: `calibration_rel_diff` is the real difference where the magnification confirms the pixel size, not 0 (known issue 301; UPGRADING, entry 190).
 - SEmProc: a step that is run alone stops when the last `catalog` did not finish (known issue 302), `convert` finds a `metadata_long.csv` that was cut short (303), and `render` and `analyse` name the source files that were replaced since `convert` (304; UPGRADING, entry 191).
+- vEmProc: `mrc` and `truez` do not read the inventory of an earlier run after one that did not finish (known issue 305), one locked TIFF does not stop the export of `session-read` (306), a box that is no whole number of voxels is named (307), and `mrc` without an MRC file is `NOT VERIFIED` (308; UPGRADING, entry 192).
+
+### Added
+- vEmProc and SEmProc: `step_status` in `improc_manifest.json` says how each step ended, and a step that did not finish leaves a mark in `_unfinished/` (known issue 309; UPGRADING, entry 192).
 
 ## Unreleased
 

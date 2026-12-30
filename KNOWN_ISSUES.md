@@ -809,6 +809,11 @@ What a user of 1.4.1 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **302.** SEmProc, in all earlier releases: after a `catalog` that did not finish, `convert`, `render`, `analyse` or `report` run alone took its tables as they were, also when they were cut short or of an earlier run. They now stop (UPGRADING, entry 191).
 - **303.** SEmProc, in all earlier releases: when `catalog/metadata_long.csv` had been cut short, `convert` wrote OME-TIFFs without a part of the vendor keys, with status `ok`. Such an image is now `failed` (UPGRADING, entry 191).
 - **304.** SEmProc, in all earlier releases: `render` or `analyse` without `convert`, after a source file had been replaced, showed or measured the former picture without a word. A `WARNING` now names these files (UPGRADING, entry 191).
+- **305.** vEmProc, in all earlier releases: when `inventory` could not write its table, `mrc` and `truez` read the one of the run before, and listed volumes that were not there any more. They now stop (UPGRADING, entry 192).
+- **306.** vEmProc `session-read` with `export_titles`, in all earlier releases: one TIFF that was open in another program stopped the export. The manifest and the TIFFs after it stayed those of the run before, which can have another voxel size. The object now has the status `ERROR` in the manifest, and the others are exported (UPGRADING, entry 192).
+- **307.** vEmProc, in all earlier releases: when the box of an object in a session was no whole number of voxels, the number of columns, rows or slices was rounded without a word. A `WARNING` names these objects now (UPGRADING, entry 192).
+- **308.** vEmProc `mrc`, in all earlier releases: an inventory without an MRC file gave "0 MRC files" and `ok`. The step now ends `NOT VERIFIED` (UPGRADING, entry 192).
+- **309.** vEmProc and SEmProc, in all earlier releases: nothing in the output folder said that a step had failed. The manifest now holds `step_status`, and a step that ended with an error or was stopped leaves a mark in `_unfinished/` (UPGRADING, entry 192).
 
 ## Fixed for the version after 1.4.1
 

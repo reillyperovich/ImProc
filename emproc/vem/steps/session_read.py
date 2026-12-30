@@ -166,10 +166,10 @@ def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[lis
     exp = Path(export_dir)
     exp.mkdir(parents=True, exist_ok=True)
     man, damaged, once = [], [], []
-    for i, o in enumerate(o for o in objs if o["cls"] in EXPORT_KINDS and o["title"] in titles):
+    def export(i, o, row):
+        """One object: its row of the manifest is filled in, its file written and read back."""
         nx, ny, nz = o["geom"]["n"]
         kind = EXPORT_KINDS[o["cls"]]
-        row = dict.fromkeys(mod.MANIFEST_COLUMNS, "")
         if kind == "channel":
             arr = caifz.read_caifz_channel(session, records, o)
         elif kind == "roi":
@@ -192,7 +192,6 @@ def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[lis
         # record safely: embed_tiff leaves the file unchanged and logs the skip, which the run manifest shows in its
         # `embedded` field (docs/PROVENANCE.md). The file is covered by the manifest.
         _prov.embed_tiff(exp / name, "vem", "session-read")
-        man.append(row)
         wrong = readback_error(exp / name, arr)
         if wrong:
             row.update(status="ERROR", error=wrong)
@@ -200,9 +199,21 @@ def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[lis
             print(f"FAILED: {kind} '{o['title']}' -> {exp / name}: {wrong}")
         else:
             why = readback.not_read(arr.dtype)
-            once += [f"{name}: {why}"] if why else []
+            once.extend([f"{name}: {why}"] if why else [])
             print(f"exported {kind} '{o['title']}' -> {exp / name} (read back with tifffile"
                   + (f": identical; {why})" if why else " and Pillow: identical)"))
+
+    for i, o in enumerate(o for o in objs if o["cls"] in EXPORT_KINDS and o["title"] in titles):
+        row = dict.fromkeys(mod.MANIFEST_COLUMNS, "")
+        row.update(kind=EXPORT_KINDS[o["cls"]], index=i, title=o["title"], guid=o["guid"] + o["cls"], class_name=o["cls"])
+        man.append(row)
+        try:
+            export(i, o, row)
+        except Exception as err:            # a file that is open in another program: up to 1.4.1 the export stopped here, and the manifest
+            why = f"{type(err).__name__}: {err}"        # and the other files stayed those of the run before (known issue 306)
+            row.update(status="ERROR", error=why)
+            damaged.append(f"{row['output_file'] or o['title']}: {why}")
+            print(f"FAILED: {row['kind']} '{o['title']}': not exported: {why}. A file of this object in {exp} is of an earlier run: do not use it")
     with open(exp / mod.MANIFEST_NAME, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=mod.MANIFEST_COLUMNS)
         w.writeheader()

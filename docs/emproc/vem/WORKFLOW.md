@@ -16,7 +16,7 @@ python -m emproc.vem --list-steps
 
 | Guarantee | How it is enforced |
 |---|---|
-| Sources are never modified | Source files are opened read-only; every output is written under `work_dir`, which is refused inside the repository and inside a source folder |
+| Sources are never modified | Source files are opened read-only; every output is written under `work_dir`, which is refused inside the repository and inside a folder of `inventory.roots` or `versions.roots`. The folders of `session.path`, `truez.mrc` and `mesh.stl` are not compared with it |
 | A truncated or half-copied volume is not analysed | `mrc` compares the size promised by the header with the size on disk; a truncated volume or an unreadable header makes `mrc` fail (exit code 1) |
 | A volume is read in its own byte order and voxel mode, or refused | `mrc` takes the byte order from the machine stamp (bytes 212 to 215) and reads big-endian files as big-endian; a volume whose byte order cannot be found, or whose voxel mode is not read (modes read: 0, 1, 2, 6), makes `mrc` fail (exit code 1) with a line naming the reason. Since 1.2.0; 1.1.0 read every header as little-endian |
 | A session is decoded completely or not at all | `session-read` walks every record to the last byte of the file and checks the run table of every label image against the total stored in the file (for a region the file stores none, [SESSION_FORMAT.md](SESSION_FORMAT.md), section 6); any failure is reported and gives a non-zero exit code |

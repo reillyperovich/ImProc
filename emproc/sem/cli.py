@@ -137,7 +137,8 @@ def main(argv: list[str] | None = None) -> int:
             results += [(s, "NOT RUN") for s in steps if s != name]
             break
     print("\nsummary: " + ", ".join(f"{n} {r}" for n, r in results))
-    manifests = _prov.write_run_manifests(prov_roots, prov_before, "sem", ",".join(steps))
+    manifests = _prov.write_run_manifests(prov_roots, prov_before, "sem", ",".join(steps),
+                                          status={cfg.work_dir: dict(results)})
     if manifests.failed:                           # since 1.2.0: a run without its manifest is not a complete run
         print(f"FAILED: {len(manifests.failed)} run manifest(s) not written (reason above); exit code 1")
         return 1

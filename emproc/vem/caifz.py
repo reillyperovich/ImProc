@@ -327,6 +327,7 @@ def caifz_record_slots(root: ET.Element) -> list[tuple[ET.Element, ET.Element, i
 
 VOXEL_SIZE_TOLERANCE = 1e-6          # largest relative difference between the two voxel sizes of one object
 VOXEL_SIZE_RANGE_NM = (1e-2, 1e5)    # 0.01 nm to 0.1 mm; a size outside is named in a warning (an image without a scale)
+BOX_TOLERANCE = 0.01                 # of a voxel: a box further from a whole number of voxels is named
 
 
 def _second_voxel_size(obj: ET.Element) -> tuple[np.ndarray, float] | None:
@@ -341,7 +342,8 @@ def _second_voxel_size(obj: ET.Element) -> tuple[np.ndarray, float] | None:
 def caifz_object_geometry(obj: ET.Element) -> dict | None:
     """Voxel grid of an object from its <orientationBox>: n = (nx, ny, nz), spacing in nm, origin in nm.
 
-    The XML stores spacing and total size in metres; n is size / spacing rounded to an integer. size_check says whether
+    The XML stores spacing and total size in metres; n is size / spacing rounded to an integer. rounded: the box is no whole
+    number of voxels, so n is a guess (since 1.5). size_check says whether
     a second value of the file confirms the spacing (ok, not_checked), z_is_slice whether the third grid axis is z, so that
     a z position is a slice number.
     Returns None if the object has no orientationBox. Raises ValueError, with the title of the object, for a voxel size
@@ -376,6 +378,7 @@ def caifz_object_geometry(obj: ET.Element) -> dict | None:
     origin = box.find("origin")
     return dict(size_check="not_checked" if second is None else "ok", z_is_slice=z_is_slice, axes=axes,
                 n=tuple(int(round(s / d)) for s, d in zip(size, spacing)),
+                rounded=max(abs(s / d - round(s / d)) for s, d in zip(size, spacing)) > BOX_TOLERANCE,
                 spacing_nm=tuple(d * 1e9 for d in spacing),
                 origin_nm=tuple(float(origin.attrib[a]) * 1e9 for a in "xyz") if origin is not None else None)
 
@@ -469,6 +472,10 @@ def voxel_size_lines(objects: list[dict]) -> list[str]:
     if odd:
         out.append(f"WARNING: the voxel size of {len(odd)} object(s) is not between 0.01 nm and 0.1 mm; check that the "
                    f"image was loaded with its scale: {names(odd)}")
+    parts = [o for o in objects if o["geom"]["rounded"]]
+    if parts:                                     # up to 1.4.1 the number was rounded without a word (known issue 307)
+        out.append(f"WARNING: the box of {len(parts)} object(s) is no whole number of voxels, so their number of columns, rows or slices was "
+                   f"rounded, and the voxel size or the box in the file is wrong: {names(parts)}")
     if bad:
         out.append(f"WARNING: {len(bad)} object(s) have no voxel grid that can be used: " + "; ".join(bad[:10])
                    + (f"; and {len(bad) - 10} more" if len(bad) > 10 else ""))
