@@ -218,7 +218,7 @@ def run(cfg) -> int:
     if any(max(v) > UNEQUAL_VOXELS * min(v) for v in (o["geom"]["spacing_nm"] for o in final + regions)):
         print("WARNING: the voxels are not cubes, and the areas of curved or tilted surfaces are then too large: for spheres by "
               "about 10 % at 10 x 10 x 16 nm, 21 % at 10 x 10 x 50 nm and 24 % at 4 x 7 x 31 nm (cubic voxels: 8 to 9 %)")
-    names = {}
+    names, numbers = {}, []
     if title:
         o = final[0]
         nx, ny, nz = o["geom"]["n"]
@@ -309,7 +309,7 @@ def run(cfg) -> int:
         if not pairs:                                 # up to 1.4.0 no row, and the step ended ok
             comp.append(dict(quantity="multi-ROI labels vs class ROIs of another session", this_code="", dragonfly="",
                              dragonfly_source=Path(other).name, agree="NOT COMPARED", note="compare_roi_to_label not given"))
-        rest = [f"{k} {v!r}" for k, v in sorted(names.items()) if v not in pairs.values()]
+        rest = [f"{k} {v!r}" for k, v in sorted({**dict.fromkeys(map(int, numbers), ""), **names}.items()) if v not in pairs.values()]
         if pairs and rest:
             comp.append(dict(quantity="labels that compare_roi_to_label does not name", this_code=len(rest), dragonfly="", dragonfly_source=Path(other).name,
                              agree="n/a", note="not compared: " + ", ".join(rest[:20]) + (f" and {len(rest) - 20} more" if len(rest) > 20 else "")))

@@ -58,7 +58,7 @@ CATALOGUE_FORM = 1
 
 def catalogue_settings(cfg) -> list[dict]:
     """Rows of catalog/settings.csv: the settings with which the catalogue is made, as text that can be compared."""
-    values = {"catalogue_form": CATALOGUE_FORM, "sources": [os.path.abspath(s) for s in cfg.sources], "exclude_globs": cfg.exclude_globs}
+    values = {"catalogue_form": CATALOGUE_FORM, "sources": [os.path.realpath(s) for s in cfg.sources], "exclude_globs": cfg.exclude_globs}
     values.update({f"{section}.{key}": v for section in ("catalog", "databar") for key, v in sorted(cfg.sections[section].items())})
     return [{"setting": k, "value": json.dumps(v, ensure_ascii=False)} for k, v in values.items()]
 
@@ -82,12 +82,12 @@ def other_settings(cfg, rows: list[dict] | None) -> str:
 
 
 def _alike(key: str, value: str | None):
-    """A setting in a form in which two ways to write the same thing are equal: the order of the patterns of exclude_globs, and for a source folder
-    a link to it and, on Windows, capital letters (known issue 505). Another place of the same files is not found out here: catalog must read them."""
+    """A setting in a form in which two ways to write the same thing are equal: the order of the patterns of exclude_globs, and, on Windows,
+    capital letters in the path of a source folder (known issue 505). A link was followed when the catalogue was made: it can lead elsewhere now. Another place of the same files is not found out here: catalog must read them."""
     if value is None or key not in ("sources", "exclude_globs"):
         return value
     values = json.loads(value)
-    return sorted(set(values)) if key == "exclude_globs" else [os.path.normcase(os.path.realpath(s)) for s in values]
+    return sorted(set(values)) if key == "exclude_globs" else [os.path.normcase(s) for s in values]
 
 
 def catalogue_row(micro: dict[str, dict], rid: str) -> dict:
@@ -165,6 +165,9 @@ def other_text_file(c: dict, m: dict) -> bool:
     return bool(c.get("sidecar_sha256") and m.get("sidecar_sha256") and c["sidecar_sha256"] != m["sidecar_sha256"])
 
 
+FORMER_NAME = "convert/conversion.csv lists this micrograph under its former name"
+
+
 def former_names(conv: list[dict] | None, micro, files: list[dict]) -> list[dict]:
     """Rows of an error table for the micrographs that convert/conversion.csv lists under a name that the picture has no more, because files were
     renamed, moved or exchanged after the conversion and convert was not run again. The identifier goes with the content, so the pictures are right;
@@ -179,7 +182,7 @@ def former_names(conv: list[dict] | None, micro, files: list[dict]) -> list[dict
             continue
         taken = owner.get(was)
         out.append({"severity": "error" if taken else "warning", "id": m["id"], "file": m["file"], "message":
-                    f"convert/conversion.csv lists this micrograph under its former name {was}"
+                    f"{FORMER_NAME} {was}"
                     + (f", which is now the name of another one ({taken}): two samples can be exchanged in that table" if taken else "")
                     + ". Run all steps again"})
     return out

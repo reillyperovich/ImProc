@@ -322,7 +322,7 @@ class MacroStandInTests(unittest.TestCase):
         self.assertEqual([p.name.partition("__")[2] for p in (self.out / "_superseded").iterdir()], [former])
         log = (self.out / mod.LOG_NAME).read_text(encoding="utf-8")
         self.assertIn(f"1 file(s) of an earlier run hold objects of this run under another name; they are now in _superseded/: {former}", log)
-        self.assertIn(f"WARNING: 1 TIFF(s) in the folder are in no row of export_manifest.csv: no object of the session is now as they hold it. Look what they are before you use them: {stray.name}", log)
+        self.assertIn(f"WARNING: 1 TIFF(s) in the folder are in no row of export_manifest.csv: this run could not tell that they hold an object as it is now. Look what they are before you use them: {stray.name}", log)
         _mod, three = self._run(TITLE_MUST_CONTAIN="class_b")                          # an export in parts: nothing of the rest is moved
         self.assertEqual(len(list((self.out / "_superseded").iterdir())), 1)
         self.assertEqual(three["class_b ROI"]["status"], "skipped (file exists)")
@@ -348,6 +348,19 @@ class MacroStandInTests(unittest.TestCase):
         man = pd.read_csv(self.out / mod.MANIFEST_NAME, dtype=str).fillna("").set_index("title").loc["labels 1"]
         self.assertEqual((man.status, man.output_file), ("skipped (title filter)", ""))
         self.assertIn(one["labels 1"]["output_file"], (self.out / mod.LOG_NAME).read_text(encoding="utf-8").split("are in no row")[1])
+
+    def test_an_error_of_a_part_before_stays_in_the_manifest(self):
+        """Known issue 506."""
+        labelled = {o.title: o for o in install_stand_in(self.scene)}["labels 1"]
+        real, labelled.getXSize = labelled.getXSize, lambda: 99
+        _mod, one = self._run(EXPORT_CHANNELS=False, EXPORT_ROIS=False)
+        self.assertEqual(one["labels 1"]["status"], "ERROR")
+        for part in (dict(EXPORT_MULTIROIS=False), dict(TITLE_MUST_CONTAIN="class_b")):
+            mod, two = self._run(**part)
+            self.assertEqual((two["labels 1"]["status"], two["labels 1"]["error"]), ("ERROR", one["labels 1"]["error"]))
+            self.assertIn("1 error(s)", (self.out / mod.LOG_NAME).read_text(encoding="utf-8").splitlines()[-1])
+        labelled.getXSize = real                                                         # exported at last
+        self.assertEqual(self._run()[1]["labels 1"]["status"], "exported")
 
     def test_the_manifest_of_a_label_image_with_thousands_of_labels_is_read(self):
         """Known issue 506: Python reads cells of up to 131072 characters only, so the manifest counted as missing."""

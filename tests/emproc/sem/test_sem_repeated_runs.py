@@ -98,6 +98,13 @@ class CatalogueOfOtherSettings(Case):
             self.skipTest("this system makes no links")
         code, text = self.steps("render,report", src=link, exclude_globs=["old/*", "tmp/*"])
         self.assertEqual(code, 0, text)
+        self.assertEqual(self.steps(src=link)[0], 0)
+        synth.write_zeiss(self.base / "day 2" / "a.tif", frame=synth.content(seed=5))
+        link.unlink()
+        link.symlink_to(self.base / "day 2", target_is_directory=True)     # the same path, and another folder
+        for src in (link, self.base / "day 2"):
+            code, text = self.steps("report", src=src)
+            self.assertEqual((code, "sources was" in text), (1, True), text)
 
     def test_settings_of_the_later_steps_can_change(self):
         synth.write_zeiss(self.src / "a.tif")
@@ -181,7 +188,8 @@ class WhatTheMethodsTextCounts(Case):
     def test_the_vacuum_of_a_tabletop_microscope(self):
         """Known issue 508: these models have no high vacuum, and "1" is no pressure of theirs."""
         for i, (word, model, expected) in enumerate((("High", "TM3000", ("setting High (pressure not recorded)", "")), ("1", "TM4000", ("setting 1 (pressure not recorded)", "")),
-                                                     ("30", "TM4000", ("variable pressure", "30")), ("High", "S-3600N", ("high vacuum", "")), ("1", "S-3400", ("variable pressure", "1")))):
+                                                     ("30", "TM4000", ("variable pressure", "30")), ("High", "S-3600N", ("high vacuum", "")), ("1", "S-3400", ("variable pressure", "1")),
+                                                     ("", "TM3000", ("", "")), ("0", "TM3000", ("setting 0 (pressure not recorded)", "")), ("", "S-3400", ("high vacuum", "")))):
             with self.subTest(word=word, model=model):
                 src = self.base / str(i)
                 synth.write_hitachi(src, "a", vacuum=word, overrides={"InstructName": model})
@@ -210,7 +218,11 @@ class WhatTheMethodsTextCounts(Case):
         code, text = self.steps()
         self.assertEqual(code, 1, text)
         self.assertNotIn("described with", self.methods())
-        self.assertEqual(self.methods().count("Not described: 1 micrograph file of this folder that could not be read"), 2, self.methods())
+        self.assertEqual(self.methods().count("Not described: 1 file of this folder that could not be read"), 2, self.methods())
+        (self.src / "c").mkdir()
+        (self.src / "c" / "zero.tif").write_bytes(b"")                           # no micrograph at all in this folder
+        self.steps()
+        self.assertEqual(self.methods().count("Not described: 1 file of this folder that could not be read"), 3, self.methods())
 
     def test_a_rounded_cycle_time_gives_an_upper_limit(self):
         from emproc.sem.fields import scan_facts
@@ -261,8 +273,9 @@ class LeftOutOrLeftOver(Case):
                 code, text = self.steps(steps)
                 self.assertEqual(code, 1, text)
                 self.assertEqual("catalog: WARNING: convert/conversion.csv lists 2 micrograph(s) under a former file name" in text, "catalog" in steps, text)
-                self.assertEqual(self.text("report/summary.md").count("two samples can be exchanged in that table"), 4)      # of catalog and of report
-        code, text = self.steps()
+                self.assertEqual(self.text("report/summary.md").count("two samples can be exchanged in that table"), 2)
+        for step in ("convert", "render", "analyse", "report"):              # one by one, after catalog
+            code, text = self.steps(step)
         self.assertEqual((code, "former" in text + self.text("report/summary.md")), (0, False), text)
         names = {r["id"]: r["file"] for r in read_csv(self.work / "catalog" / "micrographs.csv")}
         self.assertEqual({r["id"]: r["source_file"] for r in read_csv(self.work / "convert" / "conversion.csv")}, names)
@@ -325,6 +338,13 @@ class LeftOutOrLeftOver(Case):
             (self.src / "best" / name).write_bytes((self.src / "session" / name).read_bytes())
         self.assertEqual(self.steps()[0], 0)
         self.assertEqual(len(read_csv(self.work / "catalog" / "twins.csv")), 1)
+
+    def test_a_file_under_both_names_is_no_pair(self):
+        made = synth.write_hitachi(self.src, "leaf", band=40)
+        for end in (".tif", ".txt"):
+            (self.src / f"leaf_raw{end}").write_bytes(made["image" if end == ".tif" else "sidecar"].read_bytes())
+        self.steps()
+        self.assertEqual(read_csv(self.work / "catalog" / "twins.csv"), [])
 
     def test_a_twin_with_another_outcome_counts(self):
         """Known issue 508: the verdict of the tool depended on which of the two files has the smaller identifier."""

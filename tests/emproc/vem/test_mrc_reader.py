@@ -536,15 +536,17 @@ class SessionReadControls(unittest.TestCase):
         self.assertEqual(code, 0, console)
         self.assertIn("reported only (session_read.controls: report)", console)
 
-    def regions(self, name: str, contrast: float, exchanged: bool = False, seed: int = 0) -> tuple[int, str, pd.DataFrame]:
-        """One run on a textured image with three round regions, whose grey values are `contrast` standard deviations above it."""
+    def regions(self, name: str, contrast: float, exchanged: bool = False, seed: int = 0, scale: int = 1, cells: int = 3) -> tuple[int, str, pd.DataFrame]:
+        """One run on a textured image with round regions of radius 10 x scale, whose grey values are `contrast` standard deviations above it."""
         rng = np.random.default_rng(seed)
-        z, y, x = np.mgrid[:12, :100, :140]
+        ny, nx, r = 100 * scale, 140 * scale, 10 * scale
+        z, y, x = np.mgrid[:12, :ny, :nx]
         grey = ndi.gaussian_filter(rng.normal(size=z.shape), (0, 1.5, 1.5))
         grey /= grey.std()
-        masks = [(z - 6) ** 2 * 9 + (y - rng.integers(11, 89)) ** 2 + (x - rng.integers(11, 129)) ** 2 <= 100 for _ in range(3)]
+        texture = grey
+        masks = [(z - 6) ** 2 * 9 * scale ** 2 + (y - rng.integers(r + 1, ny - r - 1)) ** 2 + (x - rng.integers(r + 1, nx - r - 1)) ** 2 <= r * r for _ in range(cells)]
         for m in masks:
-            grey = grey + contrast * m
+            grey = np.where(m, texture + contrast, grey)
         if exchanged:                                      # as a reader would see them that takes x for y
             masks = [m.transpose(0, 2, 1).reshape(m.shape) for m in masks]
         path = synth.write_objects(self.base / f"{name}.ORSSession", channels=[("day 0", np.clip(120 + 25 * grey, 0, 255).astype(np.uint8))],
@@ -552,14 +554,15 @@ class SessionReadControls(unittest.TestCase):
         cfg = Config({"work_dir": str(self.base / f"work_{name}"), "session": {"path": str(path), "tag": "t"}, "session_read": {}})
         code, console = run_quiet(session_read.run, cfg)
         table = pd.read_csv(self.base / f"work_{name}" / "session_read" / "reader_validation_t.csv")
-        return code, console, table[table.check.str.contains("ROI 'cell")]
+        return code, console, table[table.check.str.contains("ROI")]
 
     def test_regions_without_a_grey_level_of_their_own_fail_no_right_session(self):
         """Known issue 507: 0.05 standard deviations were taken for more than chance, whatever the size of the region and the texture."""
         for seed in range(12):
             with self.subTest(seed=seed):
                 code, console, rows = self.regions(f"none_{seed}", 0.0, seed=seed)
-                self.assertEqual((code, len(rows)), (0, 3), console)
+                self.assertEqual((code, rows.check.str.contains("ROI 'cell").sum()), (0, 3), console)
+                rows = rows[rows.check.str.contains("ROI '|ROIs together")]
                 self.assertTrue(rows.note.str.contains("in image 'day 0'").all(), rows.note.tolist())
 
     def test_exchanged_regions_that_stand_out_still_fail(self):
@@ -568,6 +571,26 @@ class SessionReadControls(unittest.TestCase):
                 with self.subTest(seed=seed, contrast=contrast):
                     self.assertEqual(self.regions(f"wrong_{seed}", contrast, exchanged=True, seed=seed)[0], 1)
                     self.assertEqual(self.regions(f"right_{seed}", contrast, seed=seed)[0], 0)
+
+    def test_exchanged_regions_in_an_image_of_more_than_256_columns_fail(self):
+        """The limit is calculated on a reduced image: a first version gave a larger one, and hardly any wrong order failed."""
+        for exchanged in (True, False):
+            self.assertEqual(self.regions("large", 2.0, exchanged=exchanged, scale=3)[0], int(exchanged))
+        rng = np.random.default_rng(3)
+        image = ndi.gaussian_filter(rng.normal(size=(2, 300, 520)), (0, 6, 6))
+        z, y, x = np.mgrid[:2, :520, :300]                                  # laid out with x and y exchanged
+        begin, end, _label = synth.volume_to_runs(((y - 200) ** 2 + (x - 90) ** 2 <= 900).astype(np.uint8))
+        full, reduced = (session_read.chance_contrast(image, begin, end, side=side) for side in (520, 128))
+        self.assertLess(abs(reduced / full - 1), 0.1)
+
+    def test_one_of_many_like_cells_is_judged_with_the_others(self):
+        """Exchanged, one of many like cells stands out no more than any other place does; all of them together do."""
+        found = 0
+        for seed in range(6):
+            found += self.regions(f"many_wrong_{seed}", 2.0, exchanged=True, seed=seed, cells=25)[0]
+            code, console, rows = self.regions(f"many_right_{seed}", 2.0, seed=seed, cells=25)
+            self.assertEqual(code, 0, console)
+        self.assertEqual(found, 6)
 
     def test_other_values_are_refused(self):
         cfg = Config({"work_dir": str(self.base / "work_x"), "session": {"path": "s.ORSSession"},

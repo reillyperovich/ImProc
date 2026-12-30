@@ -132,17 +132,27 @@ def run(cfg) -> int:
     files["content"] = ""
     for (name, size), g in files.groupby(["name", "bytes"]):
         if g.key.nunique() > 1:
-            of_file = {k: index_and_end(p) for k, p in g.drop_duplicates("key")[["key", "path"]].itertuples(index=False)}
+            paths = dict(g.drop_duplicates("key")[["key", "path"]].itertuples(index=False))
+            of_file = {k: index_and_end(p) for k, p in paths.items()}
+            read = {k: c for k, c in of_file.items() if not c.startswith("unreadable")}
+            of_file.update({k: f"{c} {k}" for k, c in of_file.items() if k not in read})       # a file of its own: never called a copy (known issue 540)
             files.loc[g.index, "content"] = g.key.map(of_file)
-            if len(set(of_file.values())) > 1:
-                print(f"WARNING: {len(of_file)} files are named {name!r} and have {size} bytes, but they are {len(set(of_file.values()))} different versions (their indexes "
+            if len(read) < len(of_file):
+                print(f"WARNING: {len(of_file) - len(read)} of {len(of_file)} files named {name!r} with {size} bytes could not be read, so it is not known whether they are "
+                      "copies: each has a row of its own")
+            if len(set(read.values())) > 1:
+                print(f"WARNING: {len(read)} files are named {name!r} and have {size} bytes, but they are {len(set(read.values()))} different versions (their indexes "
                       "or their ends differ): each has a row of its own")
-    for (name, size, _content), g in files.groupby(["name", "bytes", "content"]):
+    itself = set(files.key[~files.link.astype(bool)])
+    listed = files[~(files.link.astype(bool) & files.key.isin(itself))]       # a link with another name is no further version of the file that is listed, too
+    for (name, size, _content), g in listed.groupby(["name", "bytes", "content"]):
         # One path for each file: not a link where the file itself was found, too, and one outside the backup folders if there is one.
         # The header is read from a copy outside the backup folders if one exists.
         g = g.sort_values(["link", "in_backup", "path"]).drop_duplicates("key").sort_values(["in_backup", "path"])
         in_backup = g.in_backup.astype(bool)
         magic, fmt = read_header(g.path.iloc[0])
+        if magic == "UNREADABLE":
+            errors.append((g.path.iloc[0], f"the file could not be read ({fmt})"))
         out_rows.append(dict(name=name, GiB=round(size / 2**30, 2), modified=g.modified.min(), copies=len(g),
                              copies_outside_backup=int((~in_backup).sum()), only_in_backup=bool(in_backup.all()),
                              in_corrupt_folder=bool(g.in_corrupt.any()), magic=magic, format=fmt, read_from=g.path.iloc[0]))
