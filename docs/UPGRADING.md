@@ -108,6 +108,7 @@ The numbers of the entries never change.
 | 365 | vEmProc `versions`, `inventory` and others | [Files that may not be opened are no copies, and five small ones](#365-vemproc-files-that-may-not-be-opened-are-no-copies-and-five-small-ones) | `inventory` ends with 1 when a file may not be read (Linux, macOS) | | look at rows with `UNREADABLE` in an earlier `session_history.csv` |
 | 366 | vEmProc `session-read` | [Edges, shading and scan lines do not decide the order of x and y](#366-vemproc-edges-shading-and-scan-lines-do-not-decide-the-order-of-x-and-y) | a right session with resin or padding at an edge does not end with 1 any more | | run `session-read` again if it ended with 1 only for a layout control |
 | 367 | SEmProc `catalog` and `report` | [Files of two versions, left out pictures and three small faults](#367-semproc-files-of-two-versions-left-out-pictures-and-three-small-faults) | `report` ends with 1 when the OME-TIFFs, pictures or measured values were made by another version | | after an update run all steps again |
+| 368 | SEmProc `report` and vEmProc `session-read` | [Pictures without a text file are named, and a control that decides nothing says so](#368-semproc-pictures-without-a-text-file-are-named-and-a-control-that-decides-nothing-says-so) | `report` ends with 0 when all files are of one version, also when it runs with a later one | | read the new sentence and `WARNING` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -161,7 +162,7 @@ With `catalog.on_calibration_mismatch: field_width`, a field of view that gives 
 
 **What this check does not show.** An agreement is no proof. A factor between two such lengths (2, 2.5, 5, 10 and others) is not seen, and the label is not read. So an agreement never makes a size `ok`: a size that nothing else confirms stays `not_checked`, and its warning only adds what was seen. Pictures without such a scale, and those of the S-3600N, are not measured. Zeiss pictures: entry 259.
 
-**What you see.** The new columns `drawn_scale_px`, `drawn_scale_um` and `drawn_scale_check` (`agrees`, `contradicts` or empty) in `micrographs.csv`; `calibration_check` = `scale_mismatch` and `calibration_decision` = `refused_drawn_scale` for a refused picture. Pixel sizes and scale bars of the others do not change.
+**What you see.** The new columns `drawn_scale_px`, `drawn_scale_um` and `drawn_scale_check` (`agrees`, `contradicts` or empty) in `micrographs.csv`; `calibration_check` = `scale_mismatch` (`mismatch` when the field width contradicts, too) and `calibration_decision` = `refused_drawn_scale` for a refused picture. Pixel sizes and scale bars of the others do not change.
 
 **What to do.** Read the label in the picture that is named, and look for its original. If the pixel size holds all the same (eleven equal lines of the specimen can look like a scale), say so for this file: `on_calibration_mismatch_of: {"folder/picture.tif": pixel_size}` in the section `catalog`. This setting is new, takes paths as in the column `relpath` or patterns, and gives single files the same choices as `on_calibration_mismatch` gives all files of a run: SmartSEM's own crops beside whole pictures, for example. `field_width` does not help against the scale in the picture.
 
@@ -885,6 +886,20 @@ In made-up sessions, 0 of 360 right ones without decisive regions failed, and 12
 **What you see.** The files, rows and sentences above.
 
 **What to do.** After an update, run `--steps all`. In a methods text that you took from an earlier version, compare the number of micrographs with your folder.
+
+### 368. SEmProc: pictures without a text file are named, and a control that decides nothing says so
+
+**What changed.** Five points (known issue 544).
+
+- The methods text of SEmProc did not name TIFF, JPEG and BMP files beside the described micrographs that have no metadata of a microscope and no text file. Perhaps a text file was lost. A sentence counts them now. PNG exports of Hitachi pictures and the `._` files that macOS writes on some drives are not counted (versions after 1.4.2 counted them as not described).
+- `report` compares the versions that made the OME-TIFFs, pictures and measured values with the version that made the catalogue, and the methods text names that one. Before, it took the version that ran `report`.
+- `session-read` gives a `WARNING` when it looked at regions or a label image and none decided whether x and y are in the right order, although the image did.
+- `session-read` also compares the outlines of the regions in both orders: read in the wrong one, a region falls into thin strips. This finds an exchange of x and y for layers across the image, too, which have no grey value of their own once the median of each row is taken away. In made-up sessions with such layers, 180 of 180 exchanged ones failed and 0 of 180 right ones.
+- The second look of `session-read`, without the lines and edges of an image, takes at most 32 slices. It could be slow for large volumes (version after 1.4.2 only).
+
+**What you see.** The sentence `N further picture files of this folder have no metadata of a microscope and no text file`, and the `WARNING`.
+
+**What to do.** Look for lost text files when the sentence counts pictures that you took as micrographs.
 
 # From 1.4.2 to the version after it
 

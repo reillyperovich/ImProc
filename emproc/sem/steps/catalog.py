@@ -45,7 +45,7 @@ from pathlib import Path
 import numpy as np
 
 from emproc.sem import databar, drawn_scale, fields, hitachi, pictures, zeiss
-from emproc.sem.steps._common import Errors, catalogue_settings, former_names, optional_table, read_frame, write_tables
+from emproc.sem.steps._common import Errors, catalogue_settings, former_names, note_version, optional_table, read_frame, write_tables
 from emproc.sem.tables import file_sha256, pixel_sha256
 from emproc.outputs import begin, file_key, finish, printable
 
@@ -711,6 +711,7 @@ def run(cfg) -> int:
         ("databar.csv", sorted(db_rows, key=lambda d: d["id"]), DATABAR_COLUMNS),
         ("reader_notes.csv", sorted(note_rows, key=lambda d: (d["id"], d["note"])), NOTE_COLUMNS),
     ])
+    note_version(out_dir)
     finish(out_dir, "catalog")
     n_ok = sum(1 for m in micro if m["status"] == "ok")
     print(f"catalog: {len(files)} files, {len(cands)} micrograph files, {len(micro)} unique "

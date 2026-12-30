@@ -38,6 +38,7 @@ from emproc.outputs import unfinished
 from emproc.sem import __version__
 from emproc.sem.config import REPO_ROOT
 from emproc.sem.fields import split_basis, tilt_correction_text
+from emproc.sem.steps.catalog import PICTURE_EXT
 from emproc.sem.steps._common import FORMER_NAME, former_names, made_by, need_table, optional_table, other_text_file, same_size
 from emproc.sem.tables import num, write_csv
 
@@ -211,7 +212,14 @@ def not_read_text(n: int) -> str:
     return (f" Not described: {n} file{'s' if n != 1 else ''} of this folder that could not be read as micrographs or were left out (reasons in catalog/errors.csv)." if n else "")
 
 
-def methods_paragraph(rows: list[dict], done: dict[str, set], same_pixels: dict[str, str] | None = None, others: dict[str, str] | None = None) -> str:
+def nameless_text(n: int) -> str:
+    """The sentence on pictures beside the described ones that hold no metadata and have no text file (known issue 544)."""
+    return (f" {n} further picture file{'s' if n != 1 else ''} of this folder {'have' if n != 1 else 'has'} no metadata of a microscope and no text file, so {'they are' if n != 1 else 'it is'} "
+            f"not described; it is not known whether {'they are' if n != 1 else 'it is a'} micrograph{'s' if n != 1 else ''}." if n else "")
+
+
+def methods_paragraph(rows: list[dict], done: dict[str, set], same_pixels: dict[str, str] | None = None, others: dict[str, str] | None = None,
+                      version: str = __version__) -> str:
     """Generated methods text for the micrographs of one folder (see module header). done: ids with status ok of the steps
     convert, render and analyse (empty for a step that was not run); the text states only what was done."""
     vendors = ", ".join(sorted({VENDOR_NAME.get(r["vendor"], r["vendor"]) for r in rows}))
@@ -306,7 +314,7 @@ def methods_paragraph(rows: list[dict], done: dict[str, set], same_pixels: dict[
          + "Files were catalogued"
          + (f" and {'' if n_converted == len(rows) else f'{n_converted} of them '}converted losslessly to OME-TIFF (pixel "
             f"SHA-256 verified on read-back) ({n_converted} of {len(rows)} converted)" if n_converted else "")
-         + f" with SEmProc (emproc.sem {__version__}, ImProc, Reilly Perovich, "
+         + f" with SEmProc (emproc.sem {version}, ImProc, Reilly Perovich, "
            "https://orcid.org/0009-0002-2767-9060)."
          + (" Made by another version of it: the files of " + ", ".join(f"{s} ({v})" for s, v in others.items()) + "." if others else "")]
     return " ".join(x.replace("  ", " ") for x in p if x)
@@ -411,9 +419,10 @@ def run(cfg) -> int:
     missed = left_out(micro, conv, disp, qual)
     stale += missed + other_run(micro, conv, disp, qual) + former_names(conv, micro, files)
     ran = [s for s, rows in (("convert", conv), ("render", disp), ("analyse", qual)) if rows]
-    others = {s: v for s in ran if (v := made_by(cfg, s)) != __version__}
+    version = made_by(cfg, "catalog")                 # `report` alone may be of a later version (known issue 544)
+    others = {s: v for s in ran if (v := made_by(cfg, s)) != version}
     stale += [{"severity": "error", "id": "", "file": s, "message": f"the files of the step {s} were made by another version of emproc.sem ({v}), and the catalogue by "
-               f"{__version__}: numbers of two versions would stand side by side. Run all steps again (--steps all)"} for s, v in others.items()]
+               f"{version}: numbers of two versions would stand side by side. Run all steps again (--steps all)"} for s, v in others.items()]
     cut = [s for s in ("convert", "render", "analyse") if unfinished(cfg.work_dir / s, s)]     # since 1.5; without catalog there is no report
     said = {s for s, why in getattr(cfg, "failed_steps", []) if why}              # of this run: named below with the error
     tables["report"] = stale + [{"severity": "warning", "id": "", "file": s, "message": f"the last run of the step {s} did not finish: its tables and "
@@ -499,11 +508,17 @@ def run(cfg) -> int:
         if f["role"] in ("duplicate", "same_file"):
             copies.setdefault((int(f["source_index"]), Path(f["relpath"]).parent.as_posix()), []).append(f)
     where = {m["id"]: (int(m["source_index"]), m["folder"]) for m in micro if m["status"] == "ok"}
+    nameless: dict[tuple, int] = {}                     # folder -> pictures without metadata of a microscope: perhaps their text file was lost
     failed: dict[tuple, int] = {}                       # folder -> micrograph files that could not be read
     for m in micro:
         if m["status"] != "ok":
             failed[(int(m["source_index"]), m["folder"])] = failed.get((int(m["source_index"]), m["folder"]), 0) + 1
     for f in files:                                     # TIFFs that were to be micrographs and could not be opened or whose header could not be read
+        name = Path(f["relpath"])
+        if name.name.startswith("._") or f["kind"] == "other" and (f["note"] or "").startswith("left out: ") and name.suffix.lower() not in PICTURE_EXT:
+            continue                                    # the companion that macOS writes for each file on some drives; an export (known issue 544)
+        if f["kind"] in ("tiff_other", "other") and not f["note"] and name.suffix.lower() in PICTURE_EXT:
+            nameless[int(f["source_index"]), name.parent.as_posix()] = nameless.get((int(f["source_index"]), name.parent.as_posix()), 0) + 1
         if (f["kind"] in ("tiff_unreadable", "zeiss_tag_unreadable", "zeiss_multiframe")
                 or f["kind"] in ("tiff_other", "other") and (f["note"] or "").startswith(("left out: ", "not read: ", "a TIFF by its first bytes, not read"))):
             place = (int(f["source_index"]), Path(f["relpath"]).parent.as_posix())
@@ -522,8 +537,8 @@ def run(cfg) -> int:
     done = {step: {r["id"] for r in rows or [] if r["status"] == "ok"}
             for step, rows in (("convert", conv), ("render", disp), ("analyse", qual))}
     for (si, folder), rows in sorted(groups.items()):
-        M += [f"## Source {si}, folder `{folder}`", "", methods_paragraph(rows, done, same_pixels, others) + copies_text(copies.get((si, folder), []), where, (si, folder))
-              + not_read_text(failed.get((si, folder), 0)), ""]
+        M += [f"## Source {si}, folder `{folder}`", "", methods_paragraph(rows, done, same_pixels, others, version) + copies_text(copies.get((si, folder), []), where, (si, folder))
+              + not_read_text(failed.get((si, folder), 0)) + nameless_text(nameless.get((si, folder), 0)), ""]
     for (si, folder), n in sorted((k, len(some)) for k, some in copies.items()):
         if (si, folder) not in described:
             M += [f"## Source {si}, folder `{folder}`", "", (f"The {n} micrograph files here are byte-identical copies of files in other folders" if n != 1 else
