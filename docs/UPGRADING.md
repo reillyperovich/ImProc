@@ -57,6 +57,7 @@ The numbers of the entries never change.
 | 280 | SEmProc and vEmProc, all steps | [A second run into the same work_dir is refused](#280-semproc-and-vemproc-a-second-run-into-the-same-work_dir-is-refused) | 0 or 1 → 2 for the second run | | none: the second run writes nothing |
 | 281 | vEmProc, steps that read a session | [Tables of two saves of one session are named](#281-vemproc-tables-of-two-saves-of-one-session-are-named) | 0 → 1 when the session is saved during the run | | none; a warning |
 | 282 | SEmProc, runs without `report` | [Pictures with the former pixel size are named at once](#282-semproc-pictures-with-the-former-pixel-size-are-named-at-once) | | | none; a warning |
+| 283 | SEmProc `catalog`, `render`, `analyse` | [Very large pictures need much less memory](#283-semproc-very-large-pictures-need-much-less-memory) | 1 → 0 where memory ran out | | none |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -375,6 +376,16 @@ The step `report` refuses that, but nothing said so until it was run. Every run 
 **What you see.** A WARNING with the number of such files and the two pixel sizes of the first. The exit code does not change.
 
 **What to do.** Run all steps again.
+
+### 283. SEmProc: very large pictures need much less memory
+**What changed.** `analyse` needed 42 bytes for each pixel of a picture, `catalog` 17 and `render` 11. SmartSEM can store pictures of 32,768 x 24,576 pixels; one of them needed 34 GB, so the
+step or the whole program ended for want of memory on most computers. Pictures of 8 and 16 bits are read in bands now: about 2 to 4 bytes for each pixel. A run of all steps on such
+a picture took 4 GB and a minute and a half, most of the memory in `convert`, which reads each file back with two programs.
+
+**What you see.** The same numbers and the same pictures (compared on 274 public and made-up pictures; the largest difference is 4 in the sixteenth digit, which no table shows), and a
+faster `analyse`. Pictures of 32-bit numbers and of floats need as much memory as before.
+
+**What to do.** Nothing. Run large pictures again that failed.
 
 # From 1.4.2 to the version after it
 

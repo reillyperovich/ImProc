@@ -53,6 +53,43 @@ PILE_FACTOR, PILE_FRACTION, PILE_PIXELS, PILE_LEVELS = 3.0, 1e-4, 10, 20
 MAD_TO_SIGMA = 1.482602218505602
 
 
+BAND_ROWS = 512            # rows that are taken at a time from a picture of whole numbers, for the memory only
+
+
+def _small_whole(region) -> bool:
+    """8 or 16 bits: all sums below are then exact in whole numbers, so they can be made band by band (since 1.5; 42 bytes for each pixel before)."""
+    return region.dtype.kind in "ui" and region.dtype.itemsize <= 2
+
+
+def _counts(region: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(values present, their counts), as np.unique gives them."""
+    if not _small_whole(region) or not region.size:
+        return np.unique(region, return_counts=True)
+    low = int(np.iinfo(region.dtype).min)
+    c = np.zeros(1 << (8 * region.dtype.itemsize), np.int64)
+    for r in range(0, region.shape[0], BAND_ROWS):
+        c += np.bincount(region[r:r + BAND_ROWS].ravel().astype(np.intp) - low, minlength=len(c))
+    at = np.flatnonzero(c)
+    return (at + low).astype(region.dtype), c[at]
+
+
+def _median(values: np.ndarray, counts: np.ndarray) -> float:
+    """Median of sorted values that occur `counts` times."""
+    upto, n = np.cumsum(counts), int(counts.sum())
+    return (float(values[np.searchsorted(upto, (n - 1) // 2, "right")]) + float(values[np.searchsorted(upto, n // 2, "right")])) / 2
+
+
+def _mean_var(values: np.ndarray, counts: np.ndarray) -> tuple[float, float]:
+    """Mean and variance of whole numbers that occur `counts` times, without a rounding error before the last division."""
+    pairs = [(int(v), int(c)) for v, c in zip(values, counts)]
+    n, s1, s2 = sum(c for _v, c in pairs), sum(v * c for v, c in pairs), sum(v * v * c for v, c in pairs)
+    return s1 / n, (n * s2 - s1 * s1) / (n * n)
+
+
+def _row_means(region: np.ndarray) -> np.ndarray:
+    return region.mean(axis=1, dtype=np.float64) if _small_whole(region) else region.astype(np.float64).mean(axis=1)
+
+
 def _value(v) -> int | float:
     """A grey value as a Python number: the value itself for a float image, a whole number for every other."""
     return float(v) if isinstance(v, np.floating) else int(v)
@@ -63,9 +100,11 @@ def histogram(region: np.ndarray) -> list[tuple[int | float, int]]:
     if region.dtype.kind == "f" and not np.isfinite(region).all():
         raise ValueError("the image holds pixels that are infinite or not a number: no histogram, no measures")
     if region.dtype == np.uint8:
-        c = np.bincount(region.ravel(), minlength=256)
+        c = np.zeros(256, np.int64)
+        v, n = _counts(region)
+        c[v] = n
         return [(int(v), int(n)) for v, n in enumerate(c)]
-    vals, cnt = np.unique(region, return_counts=True)
+    vals, cnt = _counts(region)
     return [(_value(v), int(n)) for v, n in zip(vals, cnt)]
 
 
@@ -79,7 +118,7 @@ def clipping_levels(region: np.ndarray) -> tuple[int | None, int | None]:
     """(black_level, white_level) of the module header: the grey values at which an image of whole numbers is clipped, or None."""
     if region.dtype.kind not in "ui":
         return None, None
-    values, counts = np.unique(region, return_counts=True)
+    values, counts = _counts(region)
     if len(values) < PILE_LEVELS:
         return None, None
     least = max(PILE_PIXELS, PILE_FRACTION * region.size)
@@ -94,9 +133,11 @@ def clipping_levels(region: np.ndarray) -> tuple[int | None, int | None]:
 
 def noise_sigma(region: np.ndarray) -> float | None:
     """Robust noise sigma (see module header); None if fewer than 100 usable windows."""
-    I = region.astype(np.float64)
-    if I.shape[0] < 3 or I.shape[1] < 3:
+    if region.shape[0] < 3 or region.shape[1] < 3:
         return None
+    if _small_whole(region):
+        return _noise_sigma_whole(region)
+    I = region.astype(np.float64)
     r = (I[:-2, :-2] - 2 * I[:-2, 1:-1] + I[:-2, 2:]
          - 2 * I[1:-1, :-2] + 4 * I[1:-1, 1:-1] - 2 * I[1:-1, 2:]
          + I[2:, :-2] - 2 * I[2:, 1:-1] + I[2:, 2:])
@@ -122,11 +163,54 @@ def noise_sigma(region: np.ndarray) -> float | None:
     return float(MAD_TO_SIGMA * np.median(np.abs(r - med)) / 6.0)
 
 
+def _residual(I: np.ndarray) -> np.ndarray:
+    """The 3 x 3 high-pass kernel of the module header."""
+    return (I[:-2, :-2] - 2 * I[:-2, 1:-1] + I[:-2, 2:]
+            - 2 * I[1:-1, :-2] + 4 * I[1:-1, 1:-1] - 2 * I[1:-1, 2:]
+            + I[2:, :-2] - 2 * I[2:, 1:-1] + I[2:, 2:])
+
+
+def _noise_sigma_whole(region: np.ndarray) -> float | None:
+    """noise_sigma for 8 and 16 bits: the residuals are whole numbers, so their counts give the same medians with little memory."""
+    mx = dtype_max(region.dtype)
+    black, white = clipping_levels(region)
+    most = 16 * max(mx, 1)                                  # no residual is larger
+    c = np.zeros(2 * most + 1, np.int64)
+    for r0 in range(0, region.shape[0] - 2, BAND_ROWS):
+        a = region[r0:r0 + BAND_ROWS + 2]                   # two rows of the next band: the windows are 3 rows high
+        clip = (a == 0) | (a == mx)
+        if black is not None:
+            clip |= a <= black
+        if white is not None:
+            clip |= a >= white
+        r = _residual(a.astype(np.int32))
+        if clip.any():
+            rows = clip[:-2] | clip[1:-1] | clip[2:]
+            r = r[~(rows[:, :-2] | rows[:, 1:-1] | rows[:, 2:])]
+        c += np.bincount(r.ravel() + most, minlength=len(c))
+    at = np.flatnonzero(c)
+    if c.sum() < 100:
+        return None
+    med = _median(at - most, c[at])
+    off = np.abs(at - most - med)
+    order = np.argsort(off, kind="stable")
+    return float(MAD_TO_SIGMA * _median(off[order], c[at][order]) / 6.0)
+
+
 def sharpness(region: np.ndarray) -> tuple[float | None, float | None]:
     """(variance of the Laplacian, that divided by the region variance)."""
-    I = region.astype(np.float64)
-    if I.shape[0] < 3 or I.shape[1] < 3:
+    if region.shape[0] < 3 or region.shape[1] < 3:
         return None, None
+    if _small_whole(region):
+        most = 4 * max(dtype_max(region.dtype), 1) * 2
+        c = np.zeros(2 * most + 1, np.int64)
+        for r0 in range(0, region.shape[0] - 2, BAND_ROWS):
+            a = region[r0:r0 + BAND_ROWS + 2].astype(np.int32)
+            c += np.bincount((a[:-2, 1:-1] + a[2:, 1:-1] + a[1:-1, :-2] + a[1:-1, 2:] - 4 * a[1:-1, 1:-1]).ravel() + most, minlength=len(c))
+        at = np.flatnonzero(c)
+        v, var = _mean_var(at - most, c[at])[1], _mean_var(*_counts(region))[1]
+        return v, (v / var if var > 0 else None)
+    I = region.astype(np.float64)
     lap = I[:-2, 1:-1] + I[2:, 1:-1] + I[1:-1, :-2] + I[1:-1, 2:] - 4 * I[1:-1, 1:-1]
     v = float(lap.var())
     var = float(I.var())
@@ -136,7 +220,7 @@ def sharpness(region: np.ndarray) -> tuple[float | None, float | None]:
 def stripe(region: np.ndarray) -> dict:
     """Row-stripe measures (see module header); None values for fewer than 16 rows."""
     out = {"stripe_index": None, "stripe_hf_std": None, "stripe_peak_period_rows": None}
-    m = region.astype(np.float64).mean(axis=1)
+    m = _row_means(region)
     n = m.size
     if n < 16:
         return out
@@ -163,11 +247,16 @@ def measures(region: np.ndarray) -> dict:
     """All measures of the module header for one region."""
     n = region.size
     mx = dtype_max(region.dtype)
-    I = region.astype(np.float64)
     rows = region.shape[0]
-    m = I.mean(axis=1)
+    m = _row_means(region)
+    if _small_whole(region):
+        average, variance = _mean_var(*_counts(region))
+        deviation = variance ** 0.5
+    else:
+        I = region.astype(np.float64)
+        average, deviation = float(I.mean()), float(I.std())
     out = {"rows_analysed": rows, "cols": region.shape[1], "min": _value(region.min()), "max": _value(region.max()),
-           "mean": float(I.mean()), "std": float(I.std()),
+           "mean": average, "std": deviation,
            "saturated_count": int(np.count_nonzero(region == mx)) if mx is not None else None,
            "zero_count": int(np.count_nonzero(region == 0))}
     out["saturated_fraction"] = out["saturated_count"] / n if mx is not None else None
@@ -183,7 +272,7 @@ def measures(region: np.ndarray) -> dict:
     if rows >= 2:
         out["drift_slope_per_row"] = float(np.polyfit(np.arange(rows, dtype=np.float64), m, 1)[0])
         t = max(1, rows // 10)
-        mean = float(I.mean())
+        mean = average
         out["drift_top_bottom_rel"] = float((m[-t:].mean() - m[:t].mean()) / mean) if mean else None
     else:
         out["drift_slope_per_row"] = out["drift_top_bottom_rel"] = None

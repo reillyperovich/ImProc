@@ -859,6 +859,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **403.** SEmProc and vEmProc, in all earlier releases: two runs into one `work_dir` at the same time mixed their tables and pictures, and the second one could end with exit code 0. Do not start a second run before the first has ended (UPGRADING, entry 280).
 - **404.** vEmProc, in all earlier releases: after a session was saved again and some steps were run, the tables of the other steps stayed beside theirs and described the earlier state without a word; so could the steps of one run when the session was saved meanwhile (UPGRADING, entry 281).
 - **405.** SEmProc, in all earlier releases: after `catalog` was run alone with another setting, the OME-TIFFs and pictures of the run before kept the former pixel size and scale bar, and only the step `report` said so (UPGRADING, entry 282).
+- **406.** SEmProc `analyse`, `catalog` and `render`, in all earlier releases: they needed 42, 17 and 11 bytes for each pixel, so a picture of 32,768 x 24,576 pixels, which SmartSEM can store, needed 34 GB of memory (UPGRADING, entry 283).
 
 ## Fixed for the version after 1.4.2
 
