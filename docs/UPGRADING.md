@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 167). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
+- From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 168). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
@@ -30,6 +30,7 @@ Only in an archive of 1.2.0 or earlier, images can be made again one run earlier
 | 165 | LmProc and SEmProc `report` | [Methods texts](#165-methods-texts-of-lmproc-and-semproc) | | | more sentences |
 | 166 | vEmProc `session-index` | [A box that is no whole number of voxels is named](#166-vemproc-session-index-a-box-that-is-no-whole-number-of-voxels-is-named) | | | a new `WARNING` |
 | 167 | LmProc `convert` | [An archive of 1.2.0 or earlier: all questions in the first run](#167-lmproc-convert-an-archive-of-120-or-earlier-all-questions-in-the-first-run) | 0 → 1 in the first run when such an image cannot be converted again | | images that 1.4.1 made again in the second run are made again in the first |
+| 168 | LmProc `catalog` | [Copies with another pixel size are named](#168-lmproc-catalog-copies-with-another-pixel-size-are-named) | | | a new `WARNING`, and its text in `duplicate_check` |
 
 ### 160. `lmproc.qc intensity-metrics`: one plane at a time in memory
 
@@ -80,7 +81,7 @@ Known issues 264 and 265.
 
 ### 165. Methods texts of LmProc and SEmProc
 
-Known issues 266 and 269. If you copied a methods text into a document, compare it with the new one:
+Known issue 266. If you copied a methods text into a document, compare it with the new one:
 
 - LmProc `report`: a new note gives the number of images for which it was not checked whether the source file is complete, the possible reasons, and the columns of `conversion_log.csv` that hold the reason of each image.
 - SEmProc `METHODS_sem.md`: a folder that holds only copies has a paragraph. When the stage was tilted by 1 degree or more, a sentence gives the tilt, and says that lengths along a surface that was tilted with the stage can be up to
@@ -97,6 +98,15 @@ the other questions of [From 1.4.0 to 1.4.1](#from-140-to-141) and earlier parts
 
 - What you see: `NOT ACCEPTED AS DONE` with the reason, and the image is made again, in the first run. Images without such a fault are `ACCEPTED AS DONE`, as before.
 - What to do: if a version from 1.3.0 to 1.4.1 ran only once over an archive of 1.2.0 or earlier, run all steps once more.
+
+### 168. LmProc `catalog`: copies with another pixel size are named
+
+Known issue 269. Two files with the same pixels count as copies, also when they state different pixel sizes. One of them is converted, as before, with the size that it states.
+
+- What you see: `WARNING <file> series N is not converted: same pixels, but another pixel size than <other file> series M, which is converted: X 0.17 um here, 0.76 um there`. The same text stands in `duplicate_check` of
+  `catalog_series.csv` and in `duplicates.csv`.
+- What to do: find out which size is right. When it is that of the file that was not converted, add the other file to `exclude_files` and run `--steps catalog,convert`, then the other steps. For `.vsi` and `.oif` files with the relation
+  `same-pixels-different-header` in `duplicates.csv` the sizes are not compared: look at them yourself if one of the files was calibrated again.
 
 # From 1.4.0 to 1.4.1
 

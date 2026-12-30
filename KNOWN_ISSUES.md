@@ -666,8 +666,8 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
-sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given. No pixel size, scale bar or file name of 1.4.1 was wrong
-because of them. Images can be concerned by 267 only: in an archive of 1.2.0 or earlier over which a later version ran just once.
+sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given. ImProc 1.4.1 calculated no pixel size and no scale bar wrongly
+because of them. Images can be concerned by 267 (an archive of 1.2.0 or earlier over which a later version ran just once), and scale bars by 269 (two copies of a file with different pixel sizes).
 
 - **259.** `lmproc.qc intensity-metrics`, in all earlier releases: the step kept all planes of an image in memory, with several copies. Five channels of 45 planes with 1,900 x 1,900 pixels took 3.1 to 6.4 GB for
   one image, and by default 12 images are worked on at a time. When the memory was used up, the system could end the step without a message (exit code 137 on Linux). Nothing wrong was written: the tables of such a run were missing. The step
@@ -684,12 +684,15 @@ because of them. Images can be concerned by 267 only: in an archive of 1.2.0 or 
 - **264.** SEmProc `catalog`, `convert`, `render` and `analyse`, in all earlier releases: `errors.csv` was written after the other tables. When one of them could not be written, for example because it was open in Excel, `errors.csv` stayed that of the
   earlier run, without the files that must not be used. It is the first one now, and it names all of these files, not only the first ten (entry 164).
 - **265.** SEmProc `report`, in all earlier releases: when a step had ended with `FAILED`, `summary.md` could still say "Errors and warnings: none". The exit code and `run.log` were right. The step and its error are listed now, unless `catalog` itself could not finish: then `report` does not run, and `summary.md` stays that of the earlier run (entry 164).
-- **266.** SEmProc `METHODS_sem.md`: a folder that holds only copies of files in other folders was missing in the text, and nothing said that the stage had been tilted. Both are named now; no number changed (entry 165).
+- **266.** SEmProc `METHODS_sem.md`: a folder that holds only copies of files in other folders was missing in the text, and nothing said that the stage had been tilted. Both are named now; no number changed (entry 165). The methods text of LmProc did not say for how many images nobody knows whether the source file is complete; it gives their number and the possible reasons now.
 - **267.** LmProc `convert`, up to 1.4.1, in an archive of 1.2.0 or earlier: such a record holds no SHA-256 of the OME-TIFF, and the first run took it from the run manifest (`ACCEPTED AS DONE`) and asked nothing else. So images that the version itself calls wrong,
   for example `.lsm` with a time that is 5 hours late, projections cut at zero, or pixels in doubt, had the status `ok` after this run, and only the next one made them again. Pixel sizes were compared in the first run, too.
   All questions are asked in the first run now (entry 167). Whether you are concerned: run `convert` once more; `NOT ACCEPTED AS DONE` in `run.log` names each image that is made again.
 - **268.** vEmProc `session-index`: `nx`, `ny` and `nz` are the size of the box divided by the voxel size, rounded. When the box is no whole number of voxels, a `WARNING` says so now (entry 166).
-- **269.** LmProc `report`: the methods text did not say for how many images nobody knows whether the source file is complete. It gives their number, the possible reasons and the columns that hold the reason of each image now (entry 165).
+- **269.** LmProc `catalog`, in all earlier releases: when two files hold the same pixels and state different pixel sizes, for example because a copy was calibrated again in the program of the microscope, one of them was converted, with its own size, and
+  nothing said that the other one states another size. Which one it is rests on `duplicates:` in the configuration, and at last on the length of the path. A `WARNING` gives both sizes now, also in the column `duplicate_check` of `catalog_series.csv` and in
+  `duplicates.csv` (entry 168). Shown with two copies of a public `.lif`. Which one is converted has not changed. Still open: for files that `catalog` does not open, because their pixel files are equal and only the header differs (relation
+  `same-pixels-different-header` in `duplicates.csv`; `.vsi` and `.oif`), the sizes are not compared.
 
 ## Closed in 1.4.1
 

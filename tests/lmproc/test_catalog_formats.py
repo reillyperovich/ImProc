@@ -461,6 +461,31 @@ class TestDedupeE(unittest.TestCase):
         self.assertEqual(f2.loc[b, "canonical_copy"], a)
         self.assertEqual(f2.loc[c, "file_class"], "raw")
 
+    def test_a_copy_with_another_pixel_size_is_named(self):
+        """Same pixels, but a copy was calibrated again: one is converted, and up to 1.4.1 nothing said that the sizes differ (KNOWN_ISSUES 269)."""
+        both = {".vsi": (cat.decoded_series_duplicates, "decoded_series_sha256"), ".lif": (cat.lif_series_duplicates, "lif_block_sha256")}
+        for ext, (find, digest) in both.items():
+            a, b = (os.path.join(self.R1, d, "c_01" + ext) for d in ("x", "y_longer"))
+            files = pd.DataFrame(dict(path=[a, b], root_priority=[0, 0]))
+            for here, there, said in (((0.2, 0.2, None), (0.1, 0.1, None), "X 0.2 um here, 0.1 um there; Y 0.2 um here, 0.1 um there"),
+                                      ((None, 0.1, 1.0), (0.1, 0.1, 1.0), "X none here, 0.1 um there"), ((0.1, 0.1, 2.0), (0.1, 0.1, 1.0), "Z 2 um here, 1 um there"),
+                                      ((0.1, 0.1, 1.0), (0.1, 0.1 * (1 + 1e-9), 1.0), ""), ((None,) * 3, (None,) * 3, "")):
+                rows = [dict(path=p, name="n", ext=ext, file_class="raw", action="convert", series=0, size_x=8, size_y=8, size_z=2, size_c=1, size_t=1, lif_uuid="u",
+                             lif_index=0, pixel_type="uint16", acquisition_date="2029-09-22T19:16:56", **{f"physical_size_{ax}_um": v for ax, v in zip("xyz", um)})
+                        for p, um in ((a, there), (b, here))]
+                logs = []
+                with self.subTest(ext=ext, here=here, there=there), mock.patch.object(cat, digest, return_value="same"):
+                    out = find(pd.DataFrame(rows), files, self.cfg, log=logs.append)
+                    self.assertEqual(list(out.action), ["convert", "skip:duplicate-series"])        # as before
+                    warned = [x for x in logs if x.startswith("WARNING")]
+                    self.assertEqual(len(warned), bool(said), logs)
+                    self.assertEqual(out.duplicate_check[0], "")
+                    self.assertEqual(out.duplicate_check[1].endswith(": " + said) if said else out.duplicate_check[1] == "", True, out.duplicate_check[1])
+                    if said:
+                        self.assertIn(f"{b} series 0 is not converted: same pixels, but another pixel size than {a} series 0, which is converted: {said}.", warned[0])
+                        row = cat.duplicate_series_csv(out).iloc[0]
+                        self.assertEqual((row.duplicate_relation, row.reason), ("same-series-pixels-other-container", out.duplicate_check[1]))
+
     def test_process_name_never_canonical(self):
         """Identical pixels in block_*.vsi and Process_*.vsi (cellSens processing output) -> block_* kept."""
         f = os.path.join(self.R1, "bx53_maps", "Folder_20300305")

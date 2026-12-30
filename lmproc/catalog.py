@@ -1241,6 +1241,24 @@ def lif_block_sha256(path: str, image_path: str, k: int, chunk: int = 64 << 20) 
         return h.hexdigest()
 
 
+def say_other_pixel_sizes(s: pd.DataFrame, pairs: list, log=print) -> None:
+    """A copy with the same pixels and another pixel size (a file that was calibrated again, for example) is a duplicate all the same: one of the two is
+    converted, with its own size. Nothing here can tell which size is right, so both are named, in run.log and in the column duplicate_check (row of the
+    copy, also in duplicates.csv). Up to 1.4.1 nothing said so (KNOWN_ISSUES 269). pairs: (index of the skipped series, index of the one that is converted)."""
+    from .verify import relative_difference
+    for i, k in pairs:
+        other = []
+        for ax in "xyz":
+            a, b = (float(v) if pd.notna(v := s.at[j, f"physical_size_{ax}_um"]) else None for j in (i, k)) if f"physical_size_{ax}_um" in s else (None, None)
+            if (a is None) != (b is None) or a is not None and relative_difference(a, b) > 1e-6:       # 1e-6: the same number, stored with fewer digits
+                other.append(f"{ax.upper()} {'none' if a is None else f'{a:.6g} um'} here, {'none' if b is None else f'{b:.6g} um'} there")
+        if other:
+            text = f"same pixels, but another pixel size than {s.at[k, 'path']} series {int(s.at[k, 'series'])}, which is converted: {'; '.join(other)}"
+            s.at[i, "duplicate_check"] = text
+            log(f"WARNING {s.at[i, 'path']} series {int(s.at[i, 'series'])} is not converted: {text}. The scale bar is that of the converted file: make sure "
+                "that its size is the right one. If it is not, leave that file out (exclude_files) and run --steps catalog,convert, then the other steps")
+
+
 def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, log=print) -> pd.DataFrame:
     """
     LAS X project files grow: a later copy of a .lif can hold every image of
@@ -1255,7 +1273,8 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
     Equal keys with DIFFERENT pixel hashes are kept and flagged
     (duplicate_of 'DIFFERENT-PIXELS:...'), never dropped. A series that could not be compared, because its block or
     that of the canonical image cannot be hashed, is kept too, with the reason in column duplicate_check. So is
-    tile 2 to N of a tile scan: only tile 1 is compared (NOT_COMPARED).
+    tile 2 to N of a tile scan: only tile 1 is compared (NOT_COMPARED). A skipped series with another pixel size than the
+    canonical one is named (say_other_pixel_sizes).
     """
     s = series.copy()
     for c in ("duplicate_of", "series_pixel_sha256", "duplicate_check"):
@@ -1272,7 +1291,7 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
         lif.lif_uuid.fillna(""), lif["name"].fillna(""), lif.size_x, lif.size_y, lif.size_z, lif.size_c,
         lif.size_t, lif.pixel_type, lif.acquisition_date.fillna(""))]
     prio, cut = dict(zip(files.path, files.root_priority)), functools.lru_cache(None)(dd.is_incomplete)
-    n_hashed = 0
+    n_hashed, skipped = 0, []
     for key, g in lif.groupby("skey"):
         if g.path.nunique() < 2:
             continue
@@ -1309,6 +1328,7 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
                 s.at[i, "duplicate_of"] = f"{canon_path}::{g.at[i, 'name']}"
                 if s.at[i, "action"] == "convert":
                     s.at[i, "action"] = "skip:duplicate-series"
+                    skipped.append((i, canon[0]))
             else:
                 s.at[i, "duplicate_of"] = f"DIFFERENT-PIXELS: same key as {canon_path}::{g.at[i, 'name']} (kept)"
     log(f"  lif series dedupe: {n_hashed} series pixel blocks hashed; "
@@ -1321,6 +1341,7 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
     if n_open:
         log(f"  duplicate check NOT done for {n_open} series of .lif files whose pixels could not be hashed (kept; reason "
             "in catalog_series.csv, column duplicate_check, and in duplicates.csv)")
+    say_other_pixel_sizes(s, skipped, log)
     return s
 
 
@@ -1410,7 +1431,7 @@ def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: di
     nothing else running. The digests are those of a pass with one thread.
     """
     s = series.copy()
-    for c in ("duplicate_of", "series_pixel_sha256"):
+    for c in ("duplicate_of", "series_pixel_sha256", "duplicate_check"):
         if c not in s:
             s[c] = ""
     dc = cfg.get("duplicates") or {}
@@ -1462,7 +1483,7 @@ def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: di
                     f"beside other series and was read again alone")
     finally:
         _plane_gate = _NO_GATE
-    n_h = len(all_h)
+    n_h, skipped = len(all_h), []
     for g in groups:
         hashes = {i: all_h[i] for i in g.index if i in all_h}
         for i, hsh in hashes.items():
@@ -1478,11 +1499,13 @@ def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: di
             if hashes[i] == hashes[ci[0]]:
                 s.at[i, "duplicate_of"] = f"{canon_path}::s{int(g.at[ci[0], 'series'])}"
                 s.at[i, "action"] = "skip:duplicate-series"
+                skipped.append((i, ci[0]))
             else:
                 s.at[i, "duplicate_of"] = (f"DIFFERENT-PIXELS: same key as {canon_path}::s"
                                            f"{int(g.at[ci[0], 'series'])} (kept)")
     log(f"  decoded series dedupe: {n_h} series decoded and hashed; "
         f"{int((s.action == 'skip:duplicate-series').sum())} series now skip:duplicate-series in total")
+    say_other_pixel_sizes(s, skipped, log)
     return s
 
 
