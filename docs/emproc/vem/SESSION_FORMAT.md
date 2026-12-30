@@ -40,7 +40,10 @@ record is `<uint64 LE length> <bytes>`. The XML gives the first byte of each rec
 12 public files of Dragonfly 2021.1 to 2022.2: `session-read` passes all its checks on four `ORSZ` objects and one `ORSD` session with 40 images,
 regions and label images (doi 10.5281/zenodo.14051920 and 10.5281/zenodo.8027406), and seven label images of a 5.9 GB `ORSD` session on a
 grid of 4.97e9 voxels (doi 10.5281/zenodo.5553396) give exactly the stored `TotalLabelSize`. In the others the index alone was compared
-with the first records. No export made by these versions of Dragonfly was compared.
+with the first records. The strongest test is one scan that is public in both forms (doi 10.5281/zenodo.21475584): an `ORSD` session of
+Dragonfly 2022.2, and the `CAIFZ` session that Dragonfly 2024.1 wrote after further work on it. The image (1445 x 1999 x 335, 16 bits) and the 14 label
+images that both hold are identical, voxel for voxel, with the same names, voxel size and identifiers. No TIFF export made by the older versions was
+compared.
 
 The XML is not strictly well-formed: some element names contain `:`. The parser cuts the NUL padding and replaces `:`
 by `__` in element names.
@@ -159,7 +162,7 @@ Records in order: `UserInfo`; `TreeData` x 7; `Labels`; `BeginInt`; `EndInt`; `L
   `EndInt`. Its limits lie in two more records, `LLBeginInt` and `LLEndInt` (uint64 each), and both `BeginInt` and `EndInt` of its node
   hold minus its place there, as a signed 32-bit number: 4294967295 is place 1. Place 0 is never used, and the records have spare
   places at the end. Read since 1.5. VERIFIED on the label images of doi 10.5281/zenodo.13382997: three of them (two of
-  3.05e9 voxels, one of 4.46e9) give exactly the stored `TotalLabelSize`, and all 809,537,753 voxels of a region that was made from
+  3.00e9 labelled voxels, one of 4.46e9) give exactly the stored `TotalLabelSize`, and all 809,537,753 voxels of a region that was made from
   a label of the largest one (360,727,208 of them beyond 2^31) lie in that label.
 - Label numbers are 1..`LabelCount` (0 = unlabelled).
 - Label names: `ScalarValues_2`, one frame per label, `<uint64 LE label number><UTF-16BE name>`. ASSUMED that slot 2 is
@@ -167,8 +170,14 @@ Records in order: `UserInfo`; `TreeData` x 7; `Labels`; `BeginInt`; `EndInt`; `L
   Its class in the XML is `CxvArrayString`. The element is in `InternalScalars`; `LabelScalars`, which holds the measures of the labels, can have
   elements of the same names. In `ORSZ` and `ORSD` files the entries follow one another, each closed by a NUL. Dragonfly 2021 wrote
   `InternalScalarValues_2` instead: the texts alone, for the labels 0, 1, 2 and so on, empty for a label without a name.
+- Measures of the labels: `LabelScalars` holds `ScalarValuesSlotCount` arrays `ScalarValues_<k>` of doubles, position = label number (0
+  unused). `DescriptionScalarValues` gives their names in this order, `ScalarValuesDimensionUnit_<k>` their units, `SlopeScalarValues` and
+  `OffsetScalarValues` one number each (1 and 0 in all files seen). Since 1.5 the measure `volume` in cubic metres is compared with the decoded
+  voxels. VERIFIED on doi 10.5281/zenodo.13490759 (Dragonfly 2022.2, `ORSZ`; the names are those of a pore-network plugin): all 9,297 labels of two label images have exactly the
+  stored volume. The measure `surface_area` of the same labels is 0.57 to 0.71 times the area that marching cubes give (320 labels): it is
+  another estimate, and the two must not be compared.
 - UNKNOWN / not decoded: `LabelIntervalsStart`, `LabelIntervals` (per-label lists; not needed to rebuild the label
-  image), the other scalar slots, `LabelScalars`.
+  image), the other scalar slots.
 
 ## 8. Other objects (not decoded)
 

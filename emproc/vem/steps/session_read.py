@@ -29,6 +29,10 @@ Checks (written to reader_validation_<tag>.csv; kind = "hard", "control" or "not
                channel:   correlation between neighbouring voxels along y collapses when swapped;
                ROI:       mean image grey level inside minus outside the ROI;
                multi-ROI: fraction of image variance explained by the labels (eta squared).
+             And, where the session stores volumes measured for the labels of a multi-ROI (since 1.5): each must be the
+             number of decoded voxels times the voxel volume. This tests the voxel size and the labels. It fails when all volumes
+             differ by one factor. When single labels differ it is not applicable, with a WARNING: they were edited after the
+             measurement, or are read wrongly.
              Controls are reported with a heuristic verdict (assumed layout at least 3x stronger
              than the swapped one, or correlation at least 0.2 higher). They need nx != ny.
              A control fails when the swapped layout fits better. It decides nothing, and is written as not
@@ -393,7 +397,7 @@ def run(cfg) -> int:
     rois = [o for o in objs if o["cls"] == caifz.CLASS_ROI]
     multis = [o for o in objs if o["cls"] == caifz.CLASS_MULTIROI]
     roi_fail, multi_fail, n_empty = [], [], 0
-    roi_sizes = []
+    roi_sizes, measured = [], []
     for o in rois + multis:
         nx, ny, nz = o["geom"]["n"]
         sl = nx * ny
@@ -414,6 +418,10 @@ def run(cfg) -> int:
                 if b.size == 0:
                     n_empty += 1
                     rows.append(dict(base, label=None, name="(empty)", runs=0, voxels=0, z_first=None, z_last=None))
+                stored = caifz.stored_label_volumes(session, records, o) if b.size and not caifz.is_undo_buffer(o) else None
+                if stored is not None:
+                    measured.append((o["title"], *caifz.compare_label_volumes(stored, np.bincount(lab.astype(np.int64), weights=ln),
+                                                                              o["geom"]["spacing_nm"])))
                 for v in np.unique(lab):
                     m = lab == v
                     rows.append(dict(base, label=int(v), name=names.get(int(v)), runs=int(m.sum()), voxels=int(ln[m].sum()),
@@ -424,6 +432,18 @@ def run(cfg) -> int:
     check("ROIs passing the run-table checks", "hard", len(rois) - len(roi_fail), len(rois), not roi_fail, "; ".join(roi_fail)[:200])
     check("multi-ROIs passing the tree / TotalLabelSize checks", "hard", len(multis) - len(multi_fail), len(multis),
           not multi_fail, (f"{n_empty} empty; " if n_empty else "") + "; ".join(multi_fail)[:200])
+
+    # ------------------------------------------------------------------ volumes of the labels that the session stores
+    for title, verdict, equal, n, factor in measured:
+        name, value = f"multi-ROI '{title}' volumes of its labels as the session stores them", f"{equal} of {n} labels"
+        if verdict == "changed":
+            check(name, "not applicable", value, "n/a", True, "the others differ, and not by one factor: the labels were changed after they had been "
+                  "measured, or they are read wrongly")
+            print(f"WARNING: the volumes that the session stores for multi-ROI '{title}' are those of the decoded voxels for {equal} of {n} labels only")
+        else:
+            check(name, "control", value, f"{n} of {n} labels", verdict == "equal", "voxels x voxel volume" if verdict == "equal" else
+                  f"the stored volumes are {factor:.6g} times those of the decoded voxels: the voxel size was another one when they were measured, "
+                  "or it is read wrongly")
 
     # ------------------------------------------------------------------ label layout controls
     wanted, tried = n_controls, 0

@@ -23,6 +23,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc `session-read`: exported TIFFs of an earlier run are moved to `_superseded/` (known issue 329; UPGRADING, entry 202).
 
 ### Added
+- vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).
 - vEmProc reads the older Dragonfly containers `ORSZ` and `ORSD` (known issue 327; UPGRADING, entry 201).
 - vEmProc and SEmProc: `step_status` in `improc_manifest.json` says how each step ended, and a step that did not finish leaves a mark in `_unfinished/` (known issue 309; UPGRADING, entry 192).
 - SEmProc reads Hitachi pictures in JPEG and BMP, and colour pictures that hold only grey (new module `emproc/sem/pictures.py`; known issue 310; UPGRADING, entry 194).

@@ -805,6 +805,54 @@ def _name_entries(data: bytes):
         at = stop + 2
 
 
+def stored_label_volumes(path: str | os.PathLike, records: list[dict], entry: dict) -> np.ndarray | None:
+    """The volumes of the labels of a CxvLabeledMultiROI that the session stores in LabelScalars (measured by Dragonfly or a plugin of it), in m3 (position = label number,
+    0 unused), or None when there is no measure "volume" in cubic metres, without a slope or an offset.
+    VERIFIED on 9,297 labels of doi 10.5281/zenodo.13490759 (two label images): each equals the number of its voxels times the voxel volume."""
+    stored = entry["obj"].find("LabelScalars")
+    names = [] if stored is None else [e.attrib.get("Value", "").strip().lower() for e in stored.iterfind("DescriptionScalarValues/Entry")]
+    if names.count("volume") != 1:
+        return None
+    k = names.index("volume")
+    unit = stored.find(f"ScalarValuesDimensionUnit_{k}")
+
+    def doubles(tag):
+        slot = entry["rec"].get((f"LabelScalars/{tag}", 0))
+        return None if slot is None else np.frombuffer(read_caifz_record(path, records[slot]), "<f8")
+    if unit is None or unit.findtext("registrationKey") != "CANONICAL_DIMENSION_METER_VOLUME" or unit.attrib.get("dimensionConversionFactor") != "1":
+        return None
+    for tag, nothing in (("SlopeScalarValues", 1.0), ("OffsetScalarValues", 0.0)):
+        numbers = doubles(tag)
+        if numbers is None or len(numbers) <= k or numbers[k] != nothing:
+            return None
+    return doubles(f"ScalarValues_{k}")
+
+
+def compare_label_volumes(stored: np.ndarray, voxels: np.ndarray, spacing_nm) -> tuple[str, int, int, float]:
+    """Compare the volumes that the session stores with those of the decoded voxels. voxels: their number per label, from 0 on.
+    Returns (verdict, equal labels, labels, factor); the factor is the median of stored / decoded. Verdicts:
+        "equal"    every label has its stored volume, within 1e-6;
+        "scaled"   nine labels in ten, of at least two sizes, differ by one and the same factor: the image had another voxel size when
+                   it was measured, or the voxel size is read wrongly;
+        "changed"  anything else: the labels were changed after they had been measured, or they are read wrongly."""
+    n = max(len(stored), len(voxels))
+    a, m = np.zeros(n), np.zeros(n)
+    a[:len(stored)], m[:len(voxels)] = stored, voxels
+    m *= float(np.prod(spacing_nm)) * 1e-27
+    a, m = a[1:], m[1:]
+    used = (a != 0) | (m != 0)
+    a, m = a[used], m[used]
+    equal = int(np.count_nonzero(np.abs(a - m) <= 1e-6 * m))
+    both = (a > 0) & (m > 0)
+    ratio = a[both] / m[both]
+    factor = float(np.median(ratio)) if ratio.size else float("nan")
+    if equal == a.size:
+        return "equal", equal, int(a.size), factor
+    alike = np.abs(ratio - factor) <= 1e-6 * factor
+    scaled = abs(factor - 1) > 1e-6 and np.count_nonzero(alike) >= 0.9 * a.size and np.unique(m[both][alike]).size > 1
+    return "scaled" if scaled else "changed", equal, int(a.size), factor
+
+
 def runs_to_volume(begin: np.ndarray, end: np.ndarray, label, shape_zyx: tuple[int, int, int]) -> np.ndarray:
     """Paint disjoint inclusive runs of linear voxel indices into a dense (z, y, x) label array.
 
