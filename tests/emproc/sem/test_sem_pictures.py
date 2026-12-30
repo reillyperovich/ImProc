@@ -207,15 +207,18 @@ class Pictures(PictureCase):
         self.assertEqual((code, self.rows()["a.bmp"]["calibration_check"]), (0, "ok"), text)
 
     def test_tilt_compensation_of_a_hitachi_microscope_is_named(self):
-        """Known issue 428: TiltCompensation was "not recorded by the vendor", and with it on one pixel size does not hold for X and Y."""
+        """Known issue 428: TiltCompensation was "not recorded by the vendor". What a number other than 0 means is not known: no more is said."""
         for i, (name, value) in enumerate((("a.bmp", "45"), ("b.bmp", "0"), ("c.bmp", None))):
             text = synth.sidecar_text(name, S4800, drop=("FOV",))
             self.put(name, synth.content(rows=960, cols=1280, seed=i), text + (f"TiltCompensation={value}\r\n" if value else ""))
-        code, screen = self.steps("catalog")
+        code, screen = self.steps("catalog,report")
         self.assertEqual(code, 0, screen)
-        self.assertEqual({k: r["tilt_correction"] for k, r in self.rows().items()}, {"a.bmp": "true", "b.bmp": "false", "c.bmp": ""})
-        told = [e for e in read_csv(self.work / "catalog" / "errors.csv") if "tilt correction" in e["message"]]
-        self.assertEqual([(Path(e["file"]).name, "the scale in Y is not known" in e["message"]) for e in told], [("a.bmp", True)])
+        self.assertEqual({k: r["tilt_correction"] for k, r in self.rows().items()}, {"a.bmp": "", "b.bmp": "false", "c.bmp": ""})
+        told = [e for e in read_csv(self.work / "catalog" / "errors.csv") if "TiltCompensation=45" in e["message"]]
+        self.assertEqual([(Path(e["file"]).name, "Do not rely on the scale in Y" in e["message"]) for e in told], [("a.bmp", True)])
+        reasons = [r["reason"] for r in read_csv(self.work / "catalog" / "missing_fields.csv") if r["field"] == "tilt_correction"]
+        self.assertEqual(sorted(reasons), ["ambiguous:TiltCompensation", "not_recorded_by_vendor"])
+        self.assertIn("The text file of 1 micrograph names a tilt compensation", (self.work / "report" / "METHODS_sem.md").read_text(encoding="utf-8"))
 
     def test_a_slowed_beam_is_named(self):
         """Known issue 427: DecelerationVoltage stands in the text files of most models and was not looked at."""
@@ -240,10 +243,11 @@ class Pictures(PictureCase):
             self.put(name, synth.content(rows=960, cols=1280, seed=int(date[:2]) + int(serial[0])), text)
         put("a.bmp", "21/01/2015", "1-01")
         put("b.bmp", "06/01/2015", "1-01")
+        put("d.bmp", "03/25/2015", "1-01")                                  # 25 is the day in any order
         put("c.bmp", "06/01/2015", "2-02")                                  # of another microscope: read as before
         code, screen = self.steps("catalog")
         self.assertEqual(code, 0, screen)
-        self.assertEqual({k: r["date"] for k, r in self.rows().items()}, {"a.bmp": "", "b.bmp": "", "c.bmp": "2015-06-01"})
+        self.assertEqual({k: r["date"] for k, r in self.rows().items()}, {"a.bmp": "", "b.bmp": "", "c.bmp": "2015-06-01", "d.bmp": "2015-03-25"})
         told = [m for m in self.errors() if "day or the month" in m]
         self.assertEqual(len(told), 1, self.errors())
         self.assertIn("Date=06/01/2015", told[0])

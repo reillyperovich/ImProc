@@ -497,7 +497,8 @@ def run(cfg) -> int:
             continue
         if info.get("date") and rep["vendor"] == "hitachi" and info.get("serial_raw") in day_first:
             stored = info["values"]["Date"].strip()
-            if int(stored.split("/")[0]) != int(stored.split("/")[1]):          # 05/05/2015 is the same day in both orders
+            first, second = (int(n) for n in stored.split("/")[:2])
+            if first != second and second <= 12:            # 05/05/2015 is one day in both orders, and 25 in the second place is the day
                 info["date"] = None
                 info["missing"] = sorted(info["missing"] + [("date", "ambiguous:Date")])
                 errors.add(r["file"], f"the first number of Date={stored} can be the day or the month: other text files of this microscope "
@@ -551,7 +552,7 @@ def run(cfg) -> int:
         slowed = fields.deceleration_text(info["values"]) if rep["vendor"] == "hitachi" else ""
         if slowed:
             errors.add(r["file"], slowed, "warning", id_=rid)
-        tilt = fields.tilt_correction_text(row)
+        tilt = fields.tilt_correction_text(row) or (fields.tilt_compensation_text(info["values"]) if rep["vendor"] == "hitachi" else "")
         if tilt:
             errors.add(r["file"], tilt, "warning", id_=rid)
         db = info["databar"]

@@ -258,7 +258,7 @@ class TestZeiss(unittest.TestCase):
         for raw, want in {"24 Mai 2023": "2023-05-24", "5 M\u00e4r 2024": "2024-03-05", "7 Avr 2022": "2022-04-07", "14 Mars 2022": "2022-03-14",
                           "9 Juin 2022": "2022-06-09", "1 Okt 2020": "2020-10-01", "31 Dez 2020": "2020-12-31", "4 Juil 2021": "2021-07-04",
                           "3 F\u00e9v 2021": "2021-02-03", "16 Apr 2024": "2024-04-16", "2 Sept 2024": "2024-09-02",
-                          "4 Jui 2021": None, "1 Xyz 2020": None, "1 2 2020": None}.items():
+                          "4 Jui 2021": None, "1 Xyz 2020": None, "1 2 2020": None, "45 Mai 2020": None, "30 Feb 2020": None, "29 Feb 2020": "2020-02-29"}.items():
             v, missing = self._norm(overrides={"AP_DATE": raw})
             self.assertEqual((v["date"], dict(missing).get("date")), (want, None if want else "format_unknown:ap_date"), raw)
 

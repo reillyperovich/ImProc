@@ -884,7 +884,7 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **425.** SEmProc `catalog`, up to 1.4.2: dates with a German or French month name were not read, so that the period in the methods text left these pictures out (UPGRADING, entry 205).
 - **426.** SEmProc `catalog`, up to 1.4.2: for a Hitachi microscope that writes the day before the month, dates of the first twelve days of a month were read with day and month exchanged, also where its other dates showed the order (UPGRADING, entry 206).
 - **427.** SEmProc `catalog` and `report`, up to 1.4.2: beam deceleration of a Hitachi microscope (`DecelerationVoltage`) was not looked at: the methods text gave the accelerating voltage alone, and the reason for the blank landing energy was "not recorded" (UPGRADING, entry 207).
-- **428.** SEmProc `catalog` and `report`, up to 1.4.2: the tilt compensation of newer Hitachi microscopes (`TiltCompensation`) was not looked at, so that a picture taken with it had one pixel size for X and Y without a warning (UPGRADING, entry 208).
+- **428.** SEmProc `catalog` and `report`, up to 1.4.2: the tilt compensation of newer Hitachi microscopes (`TiltCompensation`) was not looked at, and the reason for the blank `tilt_correction` was "not recorded"; whether the scale in Y holds with it is not known (UPGRADING, entry 208).
 
 ## Fixed for the version after 1.4.2
 
@@ -1562,7 +1562,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   not these steps ran; it gives the dates that were read as the dates of all micrographs; and it names the vacuum mode "Variable Pressure" without the pressure. (3) Of a Hitachi TIFF with several pages only the first was converted; a Hitachi
   micrograph with some encodings of its sidecar was left out; vendor text that is not one line of key and value is in `reader_notes.csv` only. No table said so.
   What stays: folders below a source that are symbolic links are not scanned; a warning names them now. And Hitachi dates are read as month/day/year: a computer set to day/month/year writes 12/03/2023 for 12 March, which is read as 3 December. When
-  another date of the same folder cannot be month/day/year, the methods text says so. Since 426 no date of such a microscope is used.
+  another date of the same folder cannot be month/day/year, the methods text says so. Since 426 no date of such a microscope that could be read in both orders is used.
 - **171.** LmProc `convert` and `render`, in all earlier releases: PNGs were missing for line scans of one or two rows (exit code 1) and for the further colour channels of an image that has several (no message), and `<base>__rgb.png` of such an image showed the highest value of all its colour channels. The tables `<base>__rgb_histogram_c1.csv` and further ones of `analyse` also held the rows of the colour channels before them. The OME-TIFF was right. Look for `size_c` above `rgb_channel_count`, with `rgb_channel_count` above 1, in `series_info` of `<base>.conversion.json`; `convert` makes these images again. The PNGs that a series had made before an error stayed without a row in a
   table.
 - **193.** `python -m improc verify`, in all earlier releases: it did not notice that manifests of earlier runs were gone. After `_superseded/` was deleted, its `OK` held for the files of the last run only. In an output whose last manifest was written by 1.4.0

@@ -210,13 +210,13 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 
 **What changed.** SmartSEM writes the month in the language of its user interface. Dates such as `24 Mai 2023`, `5 Mär 2024`, `7 Avr 2022` and `9 Juin 2022` were not read: the column `date` was blank, with the reason `format_unknown:ap_date`, and the period in the methods text left these pictures out (known issue 425). German and French month names are read now, and `oui` and `non` like `yes` and `no`.
 
-**What you see.** 18 of 575 public Zeiss pictures have a date now and had none; no other date changed. The month `Jui` alone, which can be June or July, is still not read.
+**What you see.** 18 of 575 public Zeiss pictures have a date now and had none; no other date changed. The month `Jui` alone, which can be June or July, is still not read, and a day that does not exist, such as `45 Mai 2020`, gives no date.
 
 **What to do.** If your methods text has the words "date not read", run `--steps catalog,report` again.
 
 ### 206. SEmProc: no date where a Hitachi microscope writes the day first
 
-**What changed.** SEmProc reads the `Date` of a Hitachi text file as month/day/year, which is right for 12 of 16 public instruments and probable for three more. A tabletop microscope writes the date as its Windows is set, so the day can come first. `21/01/2015` was then left blank, but `06/01/2015` of the same microscope was read as 1 June without a word (known issue 426). Now, where a microscope (`SerialNumber`) has one date whose first number is above 12, its other dates are left blank as well, with a warning.
+**What changed.** SEmProc reads the `Date` of a Hitachi text file as month/day/year, which is right for 12 of 16 public instruments and probable for three more. A tabletop microscope writes the date as its Windows is set, so the day can come first. `21/01/2015` was then left blank, but `06/01/2015` of the same microscope was read as 1 June without a word (known issue 426). Now, where a microscope (`SerialNumber`) has one date whose first number is above 12, its other dates that could be read in both orders are left blank as well, with a warning.
 
 **What you see.** `the first number of Date=06/01/2015 can be the day or the month: other text files of this microscope (SerialNumber) have the day first. No date is used`. None of the 745 public Hitachi text files changes. If all pictures of a run were taken on the first twelve days of a month, nothing in the files shows the order, and the month is still taken first.
 
@@ -232,11 +232,11 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 
 ### 208. SEmProc: tilt compensation of a Hitachi microscope is named
 
-**What changed.** The text files of newer Hitachi models hold `TiltCompensation`. SEmProc gave "not recorded" as the reason for the blank `tilt_correction` (known issue 428). With the compensation on, the microscope scans Y in smaller steps, so that the one pixel size of the file holds in X only. Such a picture gets the warning now that a Zeiss picture with tilt correction has had since entry 252.
+**What changed.** The text files of newer Hitachi models hold `TiltCompensation`. SEmProc gave "not recorded" as the reason for the blank `tilt_correction` (known issue 428). By its name it compensates the scan in Y for the tilt of the specimen, as the tilt correction of a Zeiss microscope does (entry 252); the one pixel size of the file would then not hold in Y. No public file has a value other than 0, so neither the meaning of such a number nor its effect is known. A picture with one gets a warning now, and a sentence in the methods text.
 
-**What you see.** For a value other than 0: `taken with the tilt correction of the microscope on, and the header gives no usable angle: the pixel size holds in X; the scale in Y is not known`. The public text files of the SU3800, SU8200, SU8600 and TM4000 all say 0; the column `tilt_correction` is `false` for them, and the methods text no longer adds "unless the microscope corrected the tilt".
+**What you see.** For example `TiltCompensation=45: by its name, the scan in Y was compensated for the tilt of the specimen, as Zeiss microscopes can do. What the number means is not known. Do not rely on the scale in Y before you have checked it`; `tilt_correction` stays blank, with the reason `ambiguous:TiltCompensation`. The public text files of the SU3800, SU8200, SU8600 and TM4000 all say 0: `tilt_correction` is `false` for them, and the methods text no longer adds "unless the microscope corrected the tilt".
 
-**What to do.** Do not measure lengths in Y in pictures with this warning, unless you know the angle that was set.
+**What to do.** For a picture with this warning, compare a known length in Y with the picture before you measure in Y.
 
 ### 250. vEmProc: objects of one grid with different voxel sizes are named
 

@@ -196,6 +196,7 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     n_ion = sum(1 for r in rows if split_basis(r)[1])           # also one whose size was refused
     decel = [r for r in rows if r["landing_energy_kv"]]
     slowed = sum("ambiguous:DecelerationVoltage" in (r.get("missing_fields") or "").split(";") for r in rows)
+    compensated = sum("ambiguous:TiltCompensation" in (r.get("missing_fields") or "").split(";") for r in rows)
     corrected = [abs(num(r.get("tilt_correction_deg")) or 0.0) for r in rows if tilt_correction_text(r)]
     corrected = [{"tilt": t if t < 90 else 0.0} for t in corrected]              # 0: no usable angle, and none is stated
     tilts = [{"tilt": abs(num(r.get("stage_tilt_deg")) or 0.0), "known": bool(r.get("tilt_correction"))} for r in rows      # the direction does not matter
@@ -248,6 +249,8 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
          + (f" The files state a stage tilt of {num_range(unitless, 'tilt', '').strip()} without a unit (degrees are likely) for {len(unitless)} micrograph{'s' if len(unitless) != 1 else ''}; "
             "one pixel size is used for X and Y, so that lengths along a surface that was tilted with the stage are longer than they measure in the image, unless the microscope "
             "corrected the tilt." if unitless else "")
+         + (f" The text file{'s' if compensated != 1 else ''} of {compensated} micrograph{'s' if compensated != 1 else ''} name{'' if compensated != 1 else 's'} a tilt "
+            "compensation; its effect on the scale in Y is not known." if compensated else "")
          + (f" {len(corrected)} micrograph{'s were' if len(corrected) != 1 else ' was'} taken with the tilt correction of the microscope"
             + (f" ({num_range(corrected, 'tilt', 'degrees')})" if all(t["tilt"] for t in corrected) else "")
             + "; the pixel size holds in X, and in Y only along a surface that is tilted by this angle." if corrected else ""),

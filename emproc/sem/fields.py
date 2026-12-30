@@ -53,7 +53,7 @@ Purpose
       * Hitachi Date is MM/DD/YYYY: 11 of 16 public instruments have a day above 12 in the second place, and for a 12th the authors
         name the day (doi 10.5281/zenodo.24407607); three can be either. A first field above 12 is a format_unknown. One TM3000 writes DD-MM-YYYY (not read):
         tabletop microscopes follow the setting of Windows. Where one microscope has a first field above 12, its other dates
-        with "/" are left blank, too (ambiguous:Date, since 1.5).
+        that can be read in both orders are left blank, too (ambiguous:Date, since 1.5).
     Calibration cross-check: pixel size x columns (rows) against the stored field width (height);
     calibration_check = mismatch if they differ by more than the tolerance (configuration key
     catalog.calibration_tolerance, default CALIBRATION_TOLERANCE = 0.005 = 0.5 %; the value used is written
@@ -94,6 +94,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import calendar
 import math
 import re
 
@@ -325,7 +326,10 @@ def _zeiss_date(raw: str) -> str | None:
         return None
     name = m.group(2).lower()
     month = _MONTHS.get(name[:3]) or _MONTHS_LONG.get(name[:3]) or _MONTHS_LONG.get(name[:4])
-    return f"{int(m.group(3)):04d}-{month:02d}-{int(m.group(1)):02d}" if month else None
+    day, year = int(m.group(1)), int(m.group(3))
+    if not month or not 1 <= year <= 9999 or not 1 <= day <= calendar.monthrange(year, month)[1]:       # "45 Mai 2020" is no day
+        return None
+    return f"{year:04d}-{month:02d}-{day:02d}"
 
 
 def _hitachi_date(raw: str) -> str | None:
@@ -333,7 +337,7 @@ def _hitachi_date(raw: str) -> str | None:
     if not m:
         return None
     month, day, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
-    if not (1 <= month <= 12 and 1 <= day <= 31):
+    if not (1 <= month <= 12 and 1 <= year <= 9999 and 1 <= day <= calendar.monthrange(year, month)[1]):
         return None
     return f"{year:04d}-{month:02d}-{day:02d}"
 
@@ -649,10 +653,12 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
         codes["probe_current_a"] = f"placeholder:{'ap_iprobe' if vendor == 'zeiss' else 'ProbeCurrent'}"
     if vendor == "hitachi":
         tilt = split_value(values_by_key.get("TiltCompensation") or "")[0]              # newer models; 0 in every public file
-        if tilt is not None:                                # what another number means is not known: on, without an angle
-            out["tilt_correction"] = bool(float(tilt))
+        if tilt is not None and float(tilt):                # a switch, an angle or a mode: no public file shows it
+            codes["tilt_correction"] = codes["tilt_correction_deg"] = "ambiguous:TiltCompensation"
+        elif tilt is not None:
+            out["tilt_correction"] = False
             codes.pop("tilt_correction", None)
-            codes["tilt_correction_deg"] = "ambiguous:TiltCompensation" if float(tilt) else "not_applicable:tilt_correction_off"
+            codes["tilt_correction_deg"] = "not_applicable:tilt_correction_off"
         slowed, unread = values_by_key.get("DecelerationVoltage") or "", []                # in the text files of most models
         volts = _convert_number(slowed, "DecelerationVoltage", "voltage", "V", "V", unread) if slowed.strip() else None
         if unread:
@@ -834,6 +840,16 @@ def tilt_correction_text(row: dict) -> str:
         return ""
     return (f"{start} ({abs(float(angle)):g} degrees): the pixel size holds in X, and in Y only along a surface that is tilted by this angle "
             f"against the plane across the beam. Lengths in Y across the beam are {factor:.4g} times what the pixel size gives")
+
+
+def tilt_compensation_text(values_by_key: dict[str, str]) -> str:
+    """'' or the warning for a Hitachi micrograph whose TiltCompensation is not 0 (known issue 428)."""
+    stored = (values_by_key.get("TiltCompensation") or "").strip()
+    number = split_value(stored)[0]
+    if number is None or not float(number):
+        return ""
+    return (f"TiltCompensation={stored}: by its name, the scan in Y was compensated for the tilt of the specimen, as Zeiss microscopes can do. What the number "
+            "means is not known. Do not rely on the scale in Y before you have checked it")
 
 
 def deceleration_text(values_by_key: dict[str, str]) -> str:
