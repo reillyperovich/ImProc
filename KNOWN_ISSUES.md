@@ -581,12 +581,6 @@ Also in all earlier releases, without a message.
 - Since the next version, `convert` with one job gives such a file (JPEG XR) to a worker process, so that only this file fails, with one file in the run, too ([docs/UPGRADING.md](docs/UPGRADING.md), entry 185). `catalog` still reads in the one process.
 - With 1.4.1: run the same command once more with `--jobs 2`. Finished images stay done; when the file crashes again, only one worker process ends, `run.log` names the file, the other files are converted, and the exit code is 1. This needs two or more source files in the run: with one alone, also by `--match`, no worker process is started. Then copy the file again from where it was first saved, or leave it out with `exclude_files`.
 
-#### 400. vEmProc `inventory` and `versions`: one file can be counted as several copies
-
-- What happens: when the configured roots lie inside each other, a file is counted once for each root that leads to it. A link to a file is counted as a copy, too. Also in all earlier releases.
-- What the user sees: `copies` and `copies_outside_backup` in `session_history.csv` say 3, for example, for a session that exists once; `copies_same_name_size` in `inventory.csv` and the lines `ALL ROOTS` are too high in the same way. No message, exit code 0.
-- What to do: **do not delete a file because of these numbers alone.** Check that no root lies inside another one, and compare the checksums of two files before you take one for the copy of the other. Planned: a file is counted once.
-
 #### 338. `lmproc.qc flim-flags`: three references are always found to agree with three others
 
 - What happens: before `flim-flags` puts two groups of references together (two days, or two laser settings of one day), a permutation test compares them, and they are put together when it finds no difference
