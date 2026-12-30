@@ -1195,7 +1195,8 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                 hit = nm.resolve_image(lif_paths, nmx, k, lif_spans, bf_count[key])
                 named = nm.images_named(lif_paths, nmx)
                 held = sum(lif_spans[i] for i in named)
-                if 0 < held < bf_count[key]:  # liffile keeps one of several images of a name, and which one is not known
+                # more images than series: a Bio-Formats that spells the letters right would need another rule (naming.images_named)
+                if 0 < held < bf_count[key] or len(named) > bf_count[key]:   # liffile keeps one of several images of a name, and which one is not known
                     hit = None                # (since 1.4.1): the names, the colours or the pixels of another image otherwise
                     lif_ids = dict(lif_entry=-1, lif_tile=0)               # later steps do not look for it by its name either
                 ent, tile = (lif_flat[hit[0]], hit[1]) if hit else (None, 0)
