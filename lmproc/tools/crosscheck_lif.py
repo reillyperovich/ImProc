@@ -19,13 +19,13 @@ Output   --out CSV: file, path, series, name, match ('uuid' | 'name+occurrence' 
          liffile_dims, planes, mismatched, status ('identical' | 'MISMATCH' | 'no liffile match' | 'not compared'
          | 'ERROR'), error (the exception text of an ERROR row: a .lif that could not be opened gives one ERROR
          row per series; the other files are still checked; the reason of a 'not compared' row: a FLIM image,
-         or a dimension such as M, the tiles of a tile scan, that one Bio-Formats series does not have; of a
+         or an axis that one Bio-Formats series does not have; of a
          MISMATCH row: what differs).
 Method   the comparison is lmproc.verify.second_decode_lif, which `convert` also runs on every .lif series
          (since after 1.1.0): one plane in memory at a time; the image is found by the UniqueID of the catalogue,
          else by the LAS X path and its occurrence among all series of the file, as the catalogue pairs them
          (before, by the image name among the catalogue's series to convert). A tile scan takes one occurrence
-         per tile, so a tile is paired with its tile scan ('not compared', dimension M) and not with a later
+         per tile, so a tile is compared with its place in the tile scan and not with a later
          image of the same name (up to 1.2.0: KNOWN_ISSUES 32).
 Exit code 0 = every series identical; 1 = any other status, or no .lif series to check (prints NOT VERIFIED);
          2 = wrong command line, --out inside the code repository, or a value of IMPROC_IDENTICAL_BYTES other

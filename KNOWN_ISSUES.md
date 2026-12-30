@@ -627,6 +627,19 @@ Also in all earlier releases, without a message.
 - What to do: nothing for pictures and measurements of size: the compression itself changes single pixels by more. Do not compare the mean brightness of such slides with that of slides of another compression, or decoded by other software,
   when a difference below one grey level matters.
 
+#### 456. Nikon `.nd2` of a colour camera: three grey pictures in place of a colour one
+
+- What happens: Bio-Formats gives the three colours of such a file as three channels named Blue, Green and Red. LmProc gives them the role `UNKNOWN`, so each is drawn in grey with a display range of its own, and there is no colour picture. The pixels in the OME-TIFF are right. Also in 1.4.0 and earlier. Seen in two public files.
+- What the user sees: `UNKNOWN` in `channel_table.csv` and three grey PNGs. No message.
+- What to do: open the OME-TIFF in Fiji and merge the channels by their names, with one display range for all three.
+
+#### 457. Imaris `.ims`: the times of a time series are not in the output
+
+- What happens: an `.ims` states the date and time of each time point. Bio-Formats does not pass them on, so the OME-TIFF has neither `DeltaT` nor `TimeIncrement`, and `time_s` in `<base>__t_profile.csv` is empty. Also in 1.4.0 and earlier.
+- They are not taken over because they can be placeholders: of 11 public time series that were looked at, two begin on 2000-01-01 and two more have exactly 1 s between their time points, which programs also write when they know no time.
+- What the user sees: the note `no DeltaT/TimeIncrement in OME` in `analysis_index.csv`. It does not say that the source file has times.
+- What to do: read the times in Imaris, or in the entries `TimePoint1`, `TimePoint2` and so on of `DataSetInfo/TimeInfo` with an HDF5 viewer. Do not use them when they begin on 2000-01-01.
+
 ### vEmProc (volume EM)
 
 #### 187. vEmProc: what a step cannot find out by itself

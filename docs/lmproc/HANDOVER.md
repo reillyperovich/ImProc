@@ -26,9 +26,9 @@ Read this first. Last updated 2026-12-26.
    | Module | Tests | Covers |
    |---|---|---|
    | `test_catalog_rules` | 39 | sample-annotation windows, content duplicates and canonical copy, exclusion walk, LAS X derived series, own LIF channels, scale bars, undated series, image names that leave no output name, a session folder called NA |
-   | `test_catalog_formats` | 41 | duplicate rules per format (`.vsi`, `.lif`/`.lifext`, `.oif`), excluded files, hash cache, missing-pixel table, FluoView sidecars, channels and dates, exact LIF nesting, sessions |
-   | `test_flim` | 34 | decay model, fits, the two solutions with one curve, tail fits, phasor calibration, satellite, sub-bin rule, streaming, defaults = `flim.yaml`; the whole of `analyse_lif_flim` with and without a PTU export, and with regions drawn in LAS X |
-   | `test_analysis` | 23 | resume and `--force`, `--match`/`--match-base`, z-stacks, time series, RGB, uncalibrated images, figure metadata, exact percentiles, saturation, Otsu, LIF and cellSens bands, emission profile, FLIM hook records |
+   | `test_catalog_formats` | 42 | duplicate rules per format (`.vsi`, `.lif`/`.lifext`, `.oif`), excluded files, hash cache, missing-pixel table, FluoView sidecars, channels and dates, exact LIF nesting, sessions |
+   | `test_flim` | 39 | decay model, fits, the two solutions with one curve, tail fits, phasor calibration, satellite, sub-bin rule, streaming, defaults = `flim.yaml`; the whole of `analyse_lif_flim` with and without a PTU export, and with regions drawn in LAS X |
+   | `test_analysis` | 27 | resume and `--force`, `--match`/`--match-base`, z-stacks, time series, RGB, uncalibrated images, figure metadata, exact percentiles, saturation, Otsu, LIF and cellSens bands, emission profile, FLIM hook records |
    | `test_csmip` | 14 | channel-name inheritance of cellSens projections |
    | `test_cli_config` | 10 | placeholder, missing-key and repository-path refusals, relative `config_dir`, block-file location, template = code defaults, organism names |
    | `test_lmproc` | 13 | channel roles (LIF dye first, cellSens names), dates and naming, merge and display range, and the Bio-Formats round trip with a forced verification failure (both skipped without Java) |
@@ -43,7 +43,7 @@ Read this first. Last updated 2026-12-26.
    | `test_everyday_fixes` | 18 | added after 1.1.0: LAS X tile scans and the one name resolver (trailing spaces, an occurrence that does not exist in the catalogue, spectral windows and lifetime track), files directly in a source folder, output folders inside a source folder and `combined_dir` refused, the four tables checked by `intensity-report` |
    | `test_bf_locate` | 34 | where the Bio-Formats jar and the JVM are taken from: only inside the environment that runs the pipeline unless `LMPROC_BF_JAR` / `LMPROC_JVM` name another |
    | `test_get_bioformats` | 18 | the command that fetches Bio-Formats: only the tested file is installed; lost connections, a full disk, a copy from another computer, `--check`; the `WARNING` of a run with another file; the documents name the same release |
-   | `test_second_decoder` | 51 | the second, independent decode of `.lif` and `.nd2` sources and its use by `convert` and `crosscheck_lif` |
+   | `test_second_decoder` | 52 | the second, independent decode of `.lif` and `.nd2` sources and its use by `convert` and `crosscheck_lif` |
    | `test_second_decoder_ims` | 64 | the second decode of `.ims` sources with h5py, on small HDF5 files built by the test, and its use by `convert`, also with another release of Bio-Formats; planes of zeros and the cache of the Imaris reader of Bio-Formats; the pixel size of every series against the length that the file states, in its unit; the commands of README.md and RUNNING.md, word for word, on one folder with a filled-in copy of the template |
    | `test_names_and_leftovers` | 66 | files under an output name that belong to another source file or series, or to an earlier image: none is used, also not in a combined PDF, and what is not made again is moved to `_superseded/`; an `analyse` that was stopped leaves no `ok` and no gap in the tables |
    | `test_verify` | 44 | the step `verify`: an existing OME-TIFF, written by any converter, checked against its source |
@@ -55,7 +55,7 @@ Read this first. Last updated 2026-12-26.
    | `test_convert_jobs` | 20 | `convert` with worker processes (`--jobs`): the same outputs, tables and log order as one job, one writer, a worker that fails, ends or is killed fails only its file and the next run converts the rest, a projection waits for its parent file |
    | `test_convert_heap_retry` | 18 | the Java heap of `convert`: the warning before the series of a file, one more attempt after the file is opened again, the message and the record of a series that fails again |
    | `test_complete` | 44 | the check for incomplete source files, on small files built by the test, cut at every length or with more bytes behind them, and the command `check_sources` |
-   | `test_source_state` | 55 | `convert` with an incomplete, a replaced or a missing source file; the place of a file that failed a check |
+   | `test_source_state` | 56 | `convert` with an incomplete, a replaced or a missing source file; the place of a file that failed a check |
    | `test_planes_of_zeros` | 6 | images of which some planes hold nothing but zeros: named at the end of `convert` and in `source_check_note`, from the records of earlier versions too |
    | `test_repeated_planes` | 7 | images of which some planes hold exactly the picture of an earlier plane: named at the end of `convert` and in `source_check_note` |
    | `test_written_whole` | 5 | a run that is stopped while it writes a picture, a figure or a table of `report` leaves no part of it |
@@ -69,7 +69,7 @@ Read this first. Last updated 2026-12-26.
    | `test_stopped_runs` | 13 | images, figures, tables of the catalogue and combined PDFs that a stopped run had finished have a manifest as soon as the next run begins, and `python -m improc verify` checks them; a file that was damaged after the stop or after a complete run stays CHANGED; a stop at the moment when a record or a combined PDF gets its name; a changed table of hashes is not used; names that the output cannot show |
    | `test_tables` | 22 | the tables that a run takes over from the run before: one that was changed, was cut short or cannot be moved is not used, and the next complete run makes its rows again; `report` with a damaged table, with a table without a row, and after images got another folder; owner, group and rights of `sessions.csv`; a file that is damaged while a run goes on, also one of another step or when `render` ends with an error; the rows of an archive of 1.3.1; rows behind those that a manifest lists; the command line with `tee` and Ctrl+C |
    | `test_changed_files` | 15 | an OME-TIFF or a projection that was changed after `convert`: `analyse` and `render` refuse it, `convert` makes it again, and figures that 1.3.1 made of it are made again; a record without a SHA-256 is said |
-   | `test_lif_channels` | 39 | what LmProc reads of the channels of a `.lif` itself: dyes and laser lines of the right channel, saturation of 12-bit and 14-bit images (also of `.czi` and `.vsi`), nothing said where the file does not show it; whole runs with Bio-Formats on small `.lif` files built by the test, and tables of 1.3.1 made again once |
+   | `test_lif_channels` | 42 | what LmProc reads of the channels of a `.lif` itself: dyes and laser lines of the right channel, saturation of 12-bit and 14-bit images (also of `.czi` and `.vsi`), nothing said where the file does not show it; whole runs with Bio-Formats on small `.lif` files built by the test, and tables of 1.3.1 made again once |
    | `test_ctrl_c` | 7 | Ctrl+C while Java or the HDF5 library is busy: the process ends after 5 seconds at the latest with exit code 130, with a real Java, also when it is pressed twice or nobody reads the output; Ctrl+C is taken by Python, not by Java |
    | `test_collect_versions` | 22 | the commit and the check for local changes that a run records: slow or failing git, no index lock, line endings |
    | `test_quickstart` | 1 | the LmProc arm of `python -m improc quickstart` |
@@ -88,12 +88,12 @@ Read this first. Last updated 2026-12-26.
    | `test_left_out` | 14 | since 1.4.1: what `catalog` leaves out is named: folders, links, excluded paths, undated images, unfinished files |
    | `test_lif_sizes` | 10 | since 1.4.1: no pixel size where a `.lif` states no length; the size of a `.lif` against its length |
    | `test_lsm_pixel_size` | 17 | since 1.4.1: the pixel size that an `.lsm` states |
-   | `test_methods_text` | 10 | since 1.4.1: the methods text and `summary.json` say what was done in this archive, and no more |
+   | `test_methods_text` | 13 | since 1.4.1: the methods text and `summary.json` say what was done in this archive, and no more |
    | `test_nd2_pixel_size` | 5 | since 1.4.1: the pixel size of an `.nd2` against the package nd2, and images that were never calibrated |
    | `test_negative_values` | 12 | since 1.4.1: negative grey values and pixels without a number in projections, display ranges and PNGs |
    | `test_oif_pixel_size` | 27 | since 1.4.1: the pixel size that an `.oif` or `.oib` states |
    | `test_oir_pixel_size` | 17 | since 1.4.1: the pixel size that an `.oir` states |
-   | `test_pixel_size_corrections` | 18 | since 1.4.1: smaller levels of an `.ims`, the planes of Andor Fusion, `.ims` without a known size, and `.nd2` with a former calibration |
+   | `test_pixel_size_corrections` | 19 | since 1.4.1: smaller levels of an `.ims`, the planes of Andor Fusion, `.ims` without a known size, and `.nd2` with a former calibration |
    | `test_published_promises` | 18 | since 1.4.1: sentences of the public documents that had no test of their own |
    | `test_sessions_table` | 71 | since 1.4.1: `sessions.csv` after a spreadsheet program has saved it, and the confirmed names of `.lsm` images whose day is another one now |
    | `test_vsi_pixel_size` | 14 | since 1.4.1: the images, pixel sizes and stack folders that a `.vsi` lists; missing folders |
@@ -111,7 +111,7 @@ Read this first. Last updated 2026-12-26.
    | `test_large_planes` | 6 | for 1.5.0: a plane is read and projected in parts of a limited size, with the same numbers |
    | `test_pictures_of_failed_images` | 3 | for 1.5.0: no pictures of an image whose conversion is not verified any more |
    | `test_planes_not_compared` | 2 | for 1.5.0: a plane that no second reader compared is never counted as confirmed |
-   | `test_second_decoder_vsi` | 13 | for 1.5.0: the second decoder for cellSens `.vsi`, on made-up files: places of tiles, axes, colours, compression, damage |
+   | `test_second_decoder_vsi` | 15 | for 1.5.0: the second decoder for cellSens `.vsi`, on made-up files: places of tiles, axes, colours, compression, damage |
    | `test_source_changes_while_read` | 6 | for 1.5.0: a source file that is changed, cut or taken away while `convert` reads it |
    | `test_two_runs` | 6 | for 1.5.0: a second run with the same `work_dir` is refused; a run that was killed blocks nobody |
    | `qc/test_intensity_metrics_planes` | 6 | since 1.4.2: `intensity-metrics` plane by plane gives the numbers of the whole stack |
