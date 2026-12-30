@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 324) and, for SEmProc and
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 325) and, for SEmProc and
   vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and 250 to 291). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169, 210 and 211). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
@@ -551,6 +551,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 322 | LmProc `analyse` (FLIM) | [Standard errors of decays without background](#322-standard-errors-of-decays-without-background) |  |  | larger `_se` and `_se_sys` where the fitted background is near 0; some models that were refused are valid |
 | 323 | LmProc `analyse` (FLIM) | [The phasor with a fit window](#323-the-phasor-with-a-fit-window) |  |  | with `fit_window_ns` only: other phasors and apparent lifetimes |
 | 324 | LmProc `analyse` | [Empty saturation cells for decimal images](#324-empty-saturation-cells-for-decimal-images) |  |  | `saturated_n` and `saturated_fraction` empty in place of 0, only without a saturation value |
+| 325 | LmProc `catalog` | [The rule of a dye that the table does not know](#325-the-rule-of-a-dye-that-the-table-does-not-know) |  |  | other text in `rule` |
 
 ### 58. Python 3.12
 
@@ -1204,6 +1205,12 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What changed.** Without a saturation value, `saturated_n` and `saturated_fraction` in `<base>__intensity_stats.csv` are empty, not 0 (known issue 446). The side file of an intensity figure has one more key, `display_percentile_method`.
 
 **What to do.** Nothing for images of whole numbers. A script that adds up these columns has to expect empty cells.
+
+### 325. The rule of a dye that the table does not know
+
+**What changed.** For a `.lif` channel with a dye that the table does not know, `rule` is `lif:LUT=red;dye not in the table: <dye>`, not `lif:LUT=red;no-dye` (known issue 447). `no-dye` stays for a channel without a dye.
+
+**What to do.** Nothing. Look at channels with the new rule: their colour comes from the LUT, not from the dye.
 
 # From 1.4.1 to 1.4.2
 

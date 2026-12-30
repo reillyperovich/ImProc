@@ -169,10 +169,11 @@ def classify_lif(lif_channel_props: list):
                     rule += f" (acquisition LUT was {lut})"
             else:
                 colour = LUT_COLOURS.get(lut)
+                why = f"dye not in the table: {dye}" if dye else "no-dye"               # known issue 447
                 if colour in (None, "grey"):
-                    role, rule, colour = "UNKNOWN", f"lif:LUT={lut or 'none'};no-dye", None
+                    role, rule, colour = "UNKNOWN", f"lif:LUT={lut or 'none'};{why}", None
                 else:
-                    role, rule = "FL", f"lif:LUT={lut};no-dye"
+                    role, rule = "FL", f"lif:LUT={lut};{why}"
             label += " Intensity" if gate else ""
         out.append(dict(index=c, name=label, role=role, colour=colour, rule=rule,
                         detector=det, channel_type=ctype, gating=gate, lut=lut, dye=dye))

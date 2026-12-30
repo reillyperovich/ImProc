@@ -1630,6 +1630,10 @@ Also in 1.4.0 and earlier.
 - The side file of an intensity figure named the percentile method of the table (`percentile_method`) and not the other one of the grey range of the panel. It is in `display_percentile_method` now: `linear`, between two values.
 - No other number is concerned.
 
+#### 447. LmProc, Leica `.lif`: the rule `no-dye` for a dye that the colour table does not know
+
+Also in 1.4.0 and earlier. A channel whose dye setting is not in the table of names gets the colour of its LUT, as documented. But its `rule` in the channel table said `no-dye`, so you could not see that there is a dye to look at. It says `dye not in the table: <dye>` now. Colours and pictures are the same.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
