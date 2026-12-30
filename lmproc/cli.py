@@ -1174,6 +1174,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
             log(f"WARNING render: {len(no_number)} image(s) hold pixels without a finite number (NaN or infinite). They are left out of the "
                 "display range; NaN is drawn black. How many: column not_finite_px of display_ranges.csv: "
                 + ", ".join(no_number[:20]) + (f", and {len(no_number) - 20} more" if len(no_number) > 20 else ""))
+        one_value = sorted({f"{x['out_folder']}/{x['base']} ({x['name']}: {x['all_black_value']:g})" for x in allp if "all_black_value" in x})
+        if one_value:
+            log(f"WARNING render: {len(one_value)} channel(s) are drawn all black although their pixels are not 0: (nearly) every pixel of the "
+                "projection has the same value, given behind the name, so that there is no contrast to show. When it is the highest value "
+                "that the camera or detector gives, the image is saturated. Column all_black_value of display_ranges.csv: "
+                + ", ".join(one_value[:20]) + (f", and {len(one_value) - 20} more" if len(one_value) > 20 else ""))
         if other_size:
             log(f"WARNING render: the PNGs of {len(other_size)} image(s) have the size of the render.max_png_px with which they were converted, "
                 "not that of the configuration now. For the new size, run `--steps convert,render --force` for them (--match-base): "

@@ -18,15 +18,19 @@ How to run (repository root, environment-lmproc.yml)
     python -m unittest discover -s tests/lmproc -p test_negative_values.py -v
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import contextlib
+import io
 import json
 import os
 import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 import pandas as pd
+import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
@@ -35,9 +39,11 @@ sys.path.insert(0, HERE)
 from PIL import Image  # noqa: E402
 
 from lmproc import analysis as an  # noqa: E402
+from lmproc import cli  # noqa: E402
 from lmproc import convert as cv  # noqa: E402
 from lmproc import render as rd  # noqa: E402
 import test_analysis as ta  # noqa: E402
+from test_cli_strict import filled  # noqa: E402
 from test_display_groups import FOLDER, render_cfg  # noqa: E402
 
 CHANNEL = [{"index": 0, "name": "GFP", "role": "FL", "colour": "green"}]
@@ -198,6 +204,38 @@ class TestThePicture(unittest.TestCase):
         self.assertGreater(got[10, 60], got[10, 40])
         got, row = self.grey(self.series("nothing", np.full((48, 96), np.nan, np.float32)))
         self.assertEqual((got.max(), row["lo"], row["hi"], row["not_finite_px"]), (0, 0.0, 1.0, 48 * 96))
+
+    def test_one_value_is_not_taken_for_no_signal(self):
+        """Known issue 279: a wholly saturated projection is drawn black, like one that holds nothing; now the run says which it is."""
+        nearly = np.full((48, 96), 255, np.uint8)
+        nearly[0, :10] = 7                                     # 0.2 % of the pixels, below the first percentile
+        some = np.zeros((48, 96), np.uint8)
+        some[5, 5] = 9
+        rows = []
+        for base, plane, value in (("full", np.full((48, 96), 255, np.uint8), 255), ("nearly", nearly, 255), ("empty", np.zeros((48, 96), np.uint8), None),
+                                   ("ramp8", np.tile(np.arange(96, dtype=np.uint8), (48, 1)), None), ("spot", some, None)):
+            with self.subTest(base):
+                rows.append(self.series(base, plane, "uint8"))
+                os.makedirs(os.path.dirname(rows[-1]["out_tif"]), exist_ok=True)
+                with open(rows[-1]["out_tif"], "wb") as fh:          # `render` looks whether it is there, and does not read it
+                    fh.write(b"x")
+                got, row = self.grey(rows[-1])
+                self.assertEqual(row.get("all_black_value"), value)
+                if value:
+                    self.assertEqual(got[1:, :].max(), 0)
+        cfg = filled(self.root)
+        cfg.update(output_root=self.root, work_dir=os.path.join(self.root, "_pipeline"))
+        os.makedirs(cfg["work_dir"], exist_ok=True)
+        pd.DataFrame(rows).assign(catalog_version="1.4.1", series_class="raw").to_csv(os.path.join(cfg["work_dir"], "catalog_series.csv"), index=False)
+        with open(os.path.join(self.root, "c.yaml"), "w", encoding="utf8") as fh:
+            yaml.safe_dump(cfg, fh)
+        with mock.patch("lmproc.bf.start_jvm"), mock.patch.object(cli, "collect_versions", return_value={"lmproc": "test", "git_commit": "x"}), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli.main(["--config", os.path.join(self.root, "c.yaml"), "--steps", "render"]), 0)
+        with open(os.path.join(cfg["work_dir"], "run.log"), encoding="utf8") as fh:
+            said = [line for line in fh if "drawn all black" in line]
+        self.assertEqual(len(said), 1)
+        self.assertRegex(said[0], r"WARNING render: 2 channel\(s\) .*full \(.*: 255\), .*nearly \(.*: 255\)$")
 
     def test_a_projection_of_an_earlier_version(self):
         old = self.series("old", RAMP, now=False)

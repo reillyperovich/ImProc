@@ -891,6 +891,13 @@ given.
 - Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 178.
 - With 1.4.1: give the range in the legend of the figure, from `display_ranges.csv`.
 
+#### 279. LmProc `render`: a wholly saturated projection was drawn black, like one that holds nothing, and nothing said which it was
+
+- When (nearly) every pixel of a projection has the same value, there is no contrast to show, and the picture is black. That is also so when the value is 255 of 255. The column `saturated_fraction` of `display_ranges.csv` was 0 for it, because the display range began at that value. Public example: `LineScan_T3500.czi` ([Zenodo 10577621](https://zenodo.org/records/10577621)), whose maximum over time is 255 in each pixel.
+- The OME-TIFF and its values are right, and `analyse` counts the saturated pixels.
+- Corrected: `render` names such channels in a `WARNING`, with the value. See [docs/UPGRADING.md](docs/UPGRADING.md), entry 179. The pictures are as before.
+- With 1.4.1: for a black picture look at `lo` in `display_ranges.csv`. When `hi` is `lo` + 1 and `lo` is not 0, it is such a projection.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

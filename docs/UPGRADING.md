@@ -41,6 +41,7 @@ converted again.
 | 176 | LmProc `analyse` (FLIM) | [A lifetime at the end of its range is `poor`; no phasor without a pulse frequency](#176-a-lifetime-at-the-end-of-its-range-is-poor-no-phasor-without-a-pulse-frequency) | unchanged |  | `quality` in `<base>__flim_fits.csv` can change from `ok` to `poor` |
 | 177 | LmProc, all steps | [Impossible numbers of `render.scale_bar` are refused](#177-impossible-numbers-of-renderscale_bar-are-refused) | 2 for a configuration with such a value |  | unchanged for values that are in the range |
 | 178 | LmProc `render` | [A long label of `render.label_display_range` is not cut](#178-a-long-label-of-renderlabel_display_range-is-not-cut) | unchanged |  | pictures with such a label differ in the line at the top |
+| 179 | LmProc `render` | [A black picture of pixels that are not 0 is named](#179-a-black-picture-of-pixels-that-are-not-0-is-named) | unchanged |  | pictures unchanged; a new column in `display_ranges.csv` when there is such a channel |
 
 ### 58. Python 3.12
 
@@ -294,6 +295,12 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What changed.** A line that is wider than the picture has smaller letters, down to 8 pixels. When that is not enough, `...` stands for its middle. Up to now its end was missing at the right edge (known issue 205). A label that fits is drawn as before, and so are all pictures without this setting, which is off unless you turn it on.
 
 **What to do.** Nothing. For new pictures: `--steps render --force`. The PNG text `DisplayRange_label` always holds the whole line.
+
+### 179. A black picture of pixels that are not 0 is named
+
+**What changed.** When (nearly) every pixel of a projection has the same value and this value is not 0, the picture has no contrast and is black. The run now says so in a `WARNING` with the name, the channel and the value. The value is also in the column `all_black_value` of `display_ranges.csv` and in the text of the PNG (known issue 279).
+
+**What to do.** Look at the value. When it is the highest one that the camera or detector gives, the image is saturated and cannot be used for intensities. When it is low, the channel holds only the offset of the detector.
 
 # From 1.4.0 to 1.4.1
 

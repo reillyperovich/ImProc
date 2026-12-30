@@ -698,6 +698,9 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
                 n_not = P[c].size - int(np.isfinite(P[c]).sum())
                 if n_not:                        # said only when there are any (display_ranges.csv, text of the PNG)
                     rng[c]["not_finite_px"] = n_not
+                fin = P[c][np.isfinite(P[c])]
+                if how_ == RANGE_OWN and fin.size and 0 != fin.max() <= lo:        # (nearly) one value: no contrast (known issue 279)
+                    rng[c]["all_black_value"] = float(fin.max())
                 extra[c] = dict(display_group="" if display is None else display["group"], range_source=how_,
                                 range_reference=ref_, own_lo=own_lo, own_hi=own_hi, own_percentiles=list(pct))
         fl = [ch for ch in chans if ch["role"] == "FL" and ch["index"] in v]
