@@ -139,7 +139,9 @@ LEICA .lif IMAGE NAMES AND TILE SCANS (lmproc.naming.resolve_image)
     record the match for the later steps (lmproc.analysis, lmproc.spectral).
     When liffile finds fewer images of a name than Bio-Formats (it keeps one
     of several images with the same path), none is taken for any of them: the
-    channels are UNKNOWN, and lif_entry is -1 (since 1.4.1).
+    channels are UNKNOWN, and lif_entry is -1 (since 1.4.1). liffile 2026.10.3
+    and later finds each of them, and each has its own names; the column
+    lif_images_of_name, which is there when it is above 1, says how many.
 
 UNDATED SERIES (never crash, never invent a date)
     1. LIF child image without AcquisitionDate -> date of its parent
@@ -1118,6 +1120,9 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                     derived_rule, parent_acq = ent["derived_rule"], ent["parent"]
                     j = sum(1 for p in lif_paths[: hit[0]] if nm.name_key(p) == key)   # k-th image of that name
                     lif_ids = dict(lif_entry=j, lif_tile=tile)
+                    of_name = sum(nm.name_key(p) == key for p in lif_paths)
+                    if of_name > 1:           # liffile 2026.10.3 and later finds each (convert.names_of_another_lif_image)
+                        lif_ids["lif_images_of_name"] = of_name
                     if tile == 0:             # identifiers and LIF duplicate detection stay with tile 1
                         lif_ids.update(lif_uuid=ent.get("uuid", ""), lif_memblock=ent.get("memblock", ""),
                                        lif_block_bytes=ent.get("nbytes", 0), lif_index=j)

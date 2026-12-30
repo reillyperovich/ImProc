@@ -794,11 +794,14 @@ def projection_of_an_earlier_version(record: dict, projection) -> str:
 
 def names_of_another_lif_image(record: dict, row: dict) -> bool:
     """True when a .lif holds several images of this name of which liffile finds fewer (lif_entry -1, lmproc.catalog.probe_file), and
-    the record has other channel names than the catalogue has now: they were those of the image that liffile keeps."""
-    try:
-        if float(row.get("lif_entry")) != -1:
-            return False
-    except (TypeError, ValueError):               # no .lif, or a catalogue without this column
+    the record has other channel names than the catalogue has now: they were those of the image that liffile keeps. The same when liffile
+    (2026.10.3 and later) now finds all of them (lif_images_of_name), and the record is one of 1.4.0 or earlier, made with a liffile that did not."""
+    def number(column):
+        try:
+            return float(row.get(column))
+        except (TypeError, ValueError):           # no .lif, or a catalogue without this column
+            return float("nan")
+    if number("lif_entry") != -1 and not (number("lif_images_of_name") > 1 and version_of_record(record) < (1, 4, 1)):
         return False
     now = row.get("channels") or "[]"
     now = json.loads(now) if isinstance(now, str) else now

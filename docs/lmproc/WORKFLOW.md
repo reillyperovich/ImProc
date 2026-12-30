@@ -216,6 +216,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
      `lif_tile` (0 for tile 1) record the match; the LIF identifiers and duplicate detection stay with tile 1.
      When several images of a `.lif` have the same path, liffile gives only one of them, and which one is not known. Since
      1.4.1 none is taken for any of them: their channels are UNKNOWN, `lif_entry` is −1, and they are never a duplicate.
+     liffile 2026.10.3 and later, which an installation with pip can have, gives all of them: each has its own channels, and the
+     column `lif_images_of_name` says how many there are.
    * cellSens projections store no channel names; their channels are UNKNOWN unless `csmip.py` proves that the
      channel count and order equal those of the projected parent (every channel's pixels equal the parent MIP in at
      least `cs_projection.inherit_min_equal_fraction` of the pixels, unique best match). Only names are inherited; the

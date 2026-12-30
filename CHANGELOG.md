@@ -86,6 +86,9 @@ to 64.
   the files in which the recording goes on (`<name>_00001`, ...). Of two recordings with the same first file, of which one lacked a further file or
   had another one, a single one was converted. The further files now count as a part of the recording, as those of a `.vsi` or an
   `.oif` do. One that is changed between `catalog` and `convert` is noticed, too.
+- LmProc: an archive of 1.4.0 or earlier in which an image of a `.lif` has the channel names of another image of the same name (known issue 166) is
+  put right also with liffile 2026.10.3 and later, which an installation with pip gets. This liffile finds every image of a repeated name, and 1.4.1
+  then took the wrong names for right ones. New column `lif_images_of_name` in `catalog_series.csv`, for these images only.
 - LmProc `convert`: an image with planes whose data are damaged in the source file, as the second decoder of the format reads them, stays
   converted, but is not counted as one that was only not compared. The record, `run.log` and the end of the run say which planes to look at:
   Bio-Formats gives pixels for them without an error.

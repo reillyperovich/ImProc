@@ -354,7 +354,7 @@ class TestImagesOfOneName(FolderCase):
                     self.assertEqual(sorted(reasons.index), sorted(kinds))
                     for text in reasons:
                         self.assertRegex(text, r"'scan' occurrence 3 not found .*file holds 2 image\(s\) of that name" if name == "scan"
-                                         else "several images of the name 'twin', and liffile finds only 1 of them")
+                                         else "several images of the name 'twin', and liffile finds only [12] of them")
                     continue
                 self.assertEqual(reasons.to_dict(), {})
                 windows = pd.read_csv(os.path.join(out, f"{base}__spectral_windows.csv"))
