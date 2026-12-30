@@ -610,6 +610,17 @@ def unequal_sizes(objects: list[dict]) -> list[str]:
                               if o["cls"] in (CLASS_CHANNEL, CLASS_ROI, CLASS_MULTIROI) and not geometry_error(o) and o["geom"] and not is_undo_buffer(o))
 
 
+def nothing_to_read(classes) -> str:
+    """The warning for a file with none of the three classes that this reader decodes, else "" (known issue 422). `classes`: the
+    class names of the objects in the file."""
+    classes = set(classes)
+    if classes & {CLASS_CHANNEL, CLASS_ROI, CLASS_MULTIROI}:
+        return ""
+    others = sorted(classes)
+    return ("the file holds no image, ROI or multi-ROI, the only objects that are read here"
+            + (f"; it holds {', '.join(others[:10])}" + (f" and {len(others) - 10} more classes" if len(others) > 10 else "") if others else ""))
+
+
 def intensity_scales(objects: list[dict]) -> list[str]:
     """One sentence per image whose <ValueSlope> is not 1 or whose <ValueOffset> is not 0 (known issue 376): the reader gives the stored
     values, and the file does not say in which unit the scaled ones are. In the only public images with such a scale that were

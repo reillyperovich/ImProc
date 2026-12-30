@@ -83,12 +83,14 @@ def in_gas(row: dict) -> bool:
 def dates_missing(rows: list[dict]) -> str:
     """'' or the note on the micrographs without a date, for the methods text."""
     none = [r for r in rows if not r["date"]]
-    unread = [r for r in none if any(m.startswith(("format_unknown:Date", "format_unknown:ap_date"))
+    unread = [r for r in none if any(m.startswith(("format_unknown:Date", "format_unknown:ap_date", "ambiguous:Date"))
                                      for m in (r.get("missing_fields") or "").split(";"))]
     # Hitachi dates are read as month/day/year; one that cannot be so (25/03/2023) puts the others in doubt, too
     odd = len(none) < len(rows) and any("format_unknown:Date" in (r.get("missing_fields") or "").split(";") for r in unread)
     parts = [f"date not read for {len(unread)}"] if unread else []
     parts += [f"date not recorded for {len(none) - len(unread)}"] if len(none) > len(unread) else []
+    if any("ambiguous:Date" in (r.get("missing_fields") or "").split(";") for r in unread):           # since 1.5: none of them is read
+        return f" ({'; '.join(parts)}; the microscope writes the day first)"
     parts += ["one that is not month/day/year was found: check the order of day and month here"] if odd else []
     return f" ({'; '.join(parts)})" if parts else ""
 
@@ -193,6 +195,8 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     n_unc = sum(1 for r in rows if r.get("pixel_size_x_nm") and r.get("calibration_check") == "not_checked")
     n_ion = sum(1 for r in rows if split_basis(r)[1])           # also one whose size was refused
     decel = [r for r in rows if r["landing_energy_kv"]]
+    slowed = sum("ambiguous:DecelerationVoltage" in (r.get("missing_fields") or "").split(";") for r in rows)
+    compensated = sum("ambiguous:TiltCompensation" in (r.get("missing_fields") or "").split(";") for r in rows)
     corrected = [abs(num(r.get("tilt_correction_deg")) or 0.0) for r in rows if tilt_correction_text(r)]
     corrected = [{"tilt": t if t < 90 else 0.0} for t in corrected]              # 0: no usable angle, and none is stated
     tilts = [{"tilt": abs(num(r.get("stage_tilt_deg")) or 0.0), "known": bool(r.get("tilt_correction"))} for r in rows      # the direction does not matter
@@ -210,6 +214,7 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
          f"Accelerating voltage {num_range(rows, 'accelerating_voltage_kv', 'kV')}"
          + (f"; landing energy with beam deceleration {num_range(decel, 'landing_energy_kv', 'kV')}"
             + (f" ({len(decel)} of {len(rows)} micrographs)" if len(decel) < len(rows) else "") if decel else "")
+         + (f"; beam deceleration on for {slowed} micrograph{'s' if slowed != 1 else ''} (landing energy not known)" if slowed else "")
          + f"; working distance {num_range(rows, 'working_distance_mm', 'mm')}"
          + f"; detector {cat_values(rows, 'detector')}"
          + second_signal(rows)
@@ -244,6 +249,8 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
          + (f" The files state a stage tilt of {num_range(unitless, 'tilt', '').strip()} without a unit (degrees are likely) for {len(unitless)} micrograph{'s' if len(unitless) != 1 else ''}; "
             "one pixel size is used for X and Y, so that lengths along a surface that was tilted with the stage are longer than they measure in the image, unless the microscope "
             "corrected the tilt." if unitless else "")
+         + (f" The text file{'s' if compensated != 1 else ''} of {compensated} micrograph{'s' if compensated != 1 else ''} name{'' if compensated != 1 else 's'} a tilt "
+            "compensation; its effect on the scale in Y is not known." if compensated else "")
          + (f" {len(corrected)} micrograph{'s were' if len(corrected) != 1 else ' was'} taken with the tilt correction of the microscope"
             + (f" ({num_range(corrected, 'tilt', 'degrees')})" if all(t["tilt"] for t in corrected) else "")
             + "; the pixel size holds in X, and in Y only along a surface that is tilted by this angle." if corrected else ""),

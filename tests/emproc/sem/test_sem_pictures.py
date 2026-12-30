@@ -206,6 +206,70 @@ class Pictures(PictureCase):
         code, text = self.steps()
         self.assertEqual((code, self.rows()["a.bmp"]["calibration_check"]), (0, "ok"), text)
 
+    def test_tilt_compensation_of_a_hitachi_microscope_is_named(self):
+        """Known issue 428: TiltCompensation was "not recorded by the vendor". What a number other than 0 means is not known: no more is said."""
+        for i, (name, value) in enumerate((("a.bmp", "45"), ("b.bmp", "0"), ("c.bmp", None))):
+            text = synth.sidecar_text(name, S4800, drop=("FOV",))
+            self.put(name, synth.content(rows=960, cols=1280, seed=i), text + (f"TiltCompensation={value}\r\n" if value else ""))
+        code, screen = self.steps("catalog,report")
+        self.assertEqual(code, 0, screen)
+        self.assertEqual({k: r["tilt_correction"] for k, r in self.rows().items()}, {"a.bmp": "", "b.bmp": "false", "c.bmp": ""})
+        told = [e for e in read_csv(self.work / "catalog" / "errors.csv") if "TiltCompensation=45" in e["message"]]
+        self.assertEqual([(Path(e["file"]).name, "Do not rely on the scale in Y" in e["message"]) for e in told], [("a.bmp", True)])
+        reasons = [r["reason"] for r in read_csv(self.work / "catalog" / "missing_fields.csv") if r["field"] == "tilt_correction"]
+        self.assertEqual(sorted(reasons), ["ambiguous:TiltCompensation", "not_recorded_by_vendor"])
+        self.assertIn("The text file of 1 micrograph names a tilt compensation", (self.work / "report" / "METHODS_sem.md").read_text(encoding="utf-8"))
+
+    def test_a_slowed_beam_is_named(self):
+        """Known issue 427: DecelerationVoltage stands in the text files of most models and was not looked at."""
+        for name, volts in (("a.bmp", "1500 Volt"), ("b.bmp", "0 Volt")):
+            text = synth.sidecar_text(name, {**S4800, "DecelerationVoltage": volts}, drop=("FOV",))
+            self.put(name, synth.content(rows=960, cols=1280, seed=len(volts)), text)
+        code, screen = self.steps("catalog,report")
+        self.assertEqual(code, 0, screen)
+        told = [m for m in self.errors() if "beam deceleration" in m]
+        self.assertEqual(len(told), 1, self.errors())
+        self.assertIn("DecelerationVoltage=1500 Volt", told[0])
+        self.assertEqual({k: r["landing_energy_kv"] for k, r in self.rows().items()}, {"a.bmp": "", "b.bmp": ""})
+        reasons = {r["id"]: r["reason"] for r in read_csv(self.work / "catalog" / "missing_fields.csv") if r["field"] == "landing_energy_kv"}
+        self.assertEqual(sorted(reasons.values()), ["ambiguous:DecelerationVoltage", "not_applicable:beam_deceleration_off"])
+        self.assertIn("; beam deceleration on for 1 micrograph (landing energy not known)",
+                      (self.work / "report" / "METHODS_sem.md").read_text(encoding="utf-8"))
+
+    def test_dates_of_a_microscope_that_writes_the_day_first(self):
+        """Known issue 426: 21/01/2015 was left empty, and 06/01/2015 of the same microscope was read as 1 June."""
+        def put(name, date, serial):
+            text = synth.sidecar_text(name, {**S4800, "Date": date, "SerialNumber": serial}, drop=("FOV",))
+            self.put(name, synth.content(rows=960, cols=1280, seed=int(date[:2]) + int(serial[0])), text)
+        put("a.bmp", "21/01/2015", "1-01")
+        put("b.bmp", "06/01/2015", "1-01")
+        put("d.bmp", "03/25/2015", "1-01")                                  # 25 is the day in any order
+        put("c.bmp", "06/01/2015", "2-02")                                  # of another microscope: read as before
+        code, screen = self.steps("catalog")
+        self.assertEqual(code, 0, screen)
+        self.assertEqual({k: r["date"] for k, r in self.rows().items()}, {"a.bmp": "", "b.bmp": "", "c.bmp": "2015-06-01", "d.bmp": "2015-03-25"})
+        told = [m for m in self.errors() if "day or the month" in m]
+        self.assertEqual(len(told), 1, self.errors())
+        self.assertIn("Date=06/01/2015", told[0])
+        self.assertIn("ambiguous:Date", (self.work / "catalog" / "missing_fields.csv").read_text(encoding="utf-8"))
+
+    def test_a_text_file_of_another_form_gives_the_true_reason(self):
+        """Known issue 423: the text of a transmission microscope names its picture, in the key "File name"."""
+        text = synth.sidecar_text("a.tif", S4800)
+        self.put("a.jpg", sidecar=text.replace("ImageName=", "File name="))
+        self.put("b.bmp")
+        code, screen = self.steps("catalog")
+        self.assertEqual((code, list(self.rows())), (0, ["b.bmp"]), screen)
+        told = "\n".join(self.errors())
+        self.assertEqual(told.count("a [SemImageFile] text of another form (key 'File name' in the place of ImageName, instrument "), 2, told)
+        self.assertNotIn("names another image or none", told)
+        self.assertIn("WARNING: 1 image(s) left out, because the text file with their name has a form that is not read", screen)
+        self.assertNotIn("names another image", screen)
+        self.assertNotIn("without the key ImageName", told)
+        notes = {f["relpath"]: f["note"] for f in read_csv(self.work / "catalog" / "files.csv")}
+        self.assertTrue(notes["a.txt"].startswith("a [SemImageFile] text of another form"), notes)
+        self.assertTrue(notes["a.jpg"].startswith("left out: a.txt, which has its name, is a [SemImageFile] text of another form"), notes)
+
     def test_a_picture_whose_text_file_names_another_one_is_named(self):
         """JPEG and BMP files were left out without a word, a TIFF with a warning. A copy beside the named image is no loss."""
         self.put("a.jpg", sidecar=synth.sidecar_text("elsewhere.jpg", S4800))

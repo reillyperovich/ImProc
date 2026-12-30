@@ -103,6 +103,17 @@ class Measure(unittest.TestCase):
         flat[700:740, 600:640] = 0                                      # a block is no line with strokes
         self.assertIsNone(drawn_scale.measure(flat, bar, "zeiss"))
 
+    def test_the_picture_below_the_information_bar_is_not_searched(self):
+        """Known issue 420: SmartSEM can leave rows of the picture below its bar, and a like shape there hid the scale or took its place."""
+        for bars, want in ((1, 40), (0, None)):
+            frame, _n = smartsem(first=600, bars=bars)                  # the bar ends at row 659
+            frame[660:] = 243
+            frame[700:702, 200:271] = 0
+            frame[690:712, [200, 201, 269, 270]] = 0
+            bar = {"present": True, "first_row": 600, "band_last_row": 659}
+            got = drawn_scale.measure(frame, bar, "zeiss")
+            self.assertEqual(got and got[0], want)
+
     def test_nothing_where_nothing_was_drawn(self):
         for frame in (synth.content(rows=960, cols=1280), np.zeros((960, 1280), np.uint8), np.full((40, 30), 7, np.uint8)):
             self.assertIsNone(drawn_scale.measure(frame, databar.detect(frame)))

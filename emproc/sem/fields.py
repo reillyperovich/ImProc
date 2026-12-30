@@ -50,8 +50,10 @@ Purpose
       * Hitachi Vacuum blank = high vacuum; a number = variable pressure, chamber_pressure_pa = it.
       * Hitachi StagePositionX/Y/Z numbers: TODO nm assumed (undocumented); StagePositionT/R,
         RasterRotation have no unit -> unit_unknown (raw value kept in metadata_long.csv).
-      * Hitachi Date is MM/DD/YYYY (TODO: confirm against Hitachi documentation); a first field
-        above 12 is a format_unknown.
+      * Hitachi Date is MM/DD/YYYY: 11 of 16 public instruments have a day above 12 in the second place, and for a 12th the authors
+        name the day (doi 10.5281/zenodo.24407607); three can be either. A first field above 12 is a format_unknown. One TM3000 writes DD-MM-YYYY (not read):
+        tabletop microscopes follow the setting of Windows. Where one microscope has a first field above 12, its other dates
+        that can be read in both orders are left blank, too (ambiguous:Date, since 1.5).
     Calibration cross-check: pixel size x columns (rows) against the stored field width (height);
     calibration_check = mismatch if they differ by more than the tolerance (configuration key
     catalog.calibration_tolerance, default CALIBRATION_TOLERANCE = 0.005 = 0.5 %; the value used is written
@@ -92,6 +94,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import calendar
 import math
 import re
 
@@ -218,10 +221,14 @@ HITACHI_NOT_RECORDED = ["field_height_um", "landing_energy_kv", "mixing", "line_
 
 _MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep",
                                        "oct", "nov", "dec"], start=1)}
+# SmartSEM writes the month in the language of its user interface. "Mai", "M\u00e4r", "Avr", "Juin" and "Mars" are in public files, the
+# others of the two languages follow from them. "Jui" alone is not known: it can be June or July (known issue 425).
+_MONTHS_LONG = {"m\u00e4r": 3, "mrz": 3, "mai": 5, "okt": 10, "dez": 12,                                            # German
+                "f\u00e9v": 2, "fev": 2, "avr": 4, "juin": 6, "juil": 7, "ao\u00fb": 8, "aou": 8, "d\u00e9c": 12}      # French
 LEAST_PROBE_CURRENT_A = 1e-12                           # Zeiss: less than this was not measured (0.1 pA): see the module header
 NO_PROBE_CURRENT_A = 2e-7                                # "200.0 nA" of SmartSEM: see the module header
-_TRUE = {"on", "yes", "true", "ein", "ja"}               # SmartSEM writes them in the language of its user interface
-_FALSE = {"off", "no", "false", "aus", "nein"}
+_TRUE = {"on", "yes", "true", "ein", "ja", "oui"}               # SmartSEM writes them in the language of its user interface
+_FALSE = {"off", "no", "false", "aus", "nein", "non"}
 
 
 def _seconds(text: str | None) -> float | None:
@@ -314,10 +321,15 @@ def _apply_map(fmap: dict, values_by_key: dict[str, str], vendor: str, out: dict
 
 
 def _zeiss_date(raw: str) -> str | None:
-    m = re.fullmatch(r"(\d{1,2})\s+([A-Za-z]{3})\w*\s+(\d{4})", raw.strip())
-    if not m or m.group(2).lower() not in _MONTHS:
+    m = re.fullmatch(r"(\d{1,2})\s+([^\W\d_]{3,})\.?\s+(\d{4})", raw.strip())
+    if not m:
         return None
-    return f"{int(m.group(3)):04d}-{_MONTHS[m.group(2).lower()]:02d}-{int(m.group(1)):02d}"
+    name = m.group(2).lower()
+    month = _MONTHS.get(name[:3]) or _MONTHS_LONG.get(name[:3]) or _MONTHS_LONG.get(name[:4])
+    day, year = int(m.group(1)), int(m.group(3))
+    if not month or not 1 <= year <= 9999 or not 1 <= day <= calendar.monthrange(year, month)[1]:       # "45 Mai 2020" is no day
+        return None
+    return f"{year:04d}-{month:02d}-{day:02d}"
 
 
 def _hitachi_date(raw: str) -> str | None:
@@ -325,7 +337,7 @@ def _hitachi_date(raw: str) -> str | None:
     if not m:
         return None
     month, day, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
-    if not (1 <= month <= 12 and 1 <= day <= 31):
+    if not (1 <= month <= 12 and 1 <= year <= 9999 and 1 <= day <= calendar.monthrange(year, month)[1]):
         return None
     return f"{year:04d}-{month:02d}-{day:02d}"
 
@@ -450,7 +462,7 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
     unit; Hitachi: keys as written). tolerance: relative difference above which the calibration
     cross-check reads mismatch (catalog.calibration_tolerance). Returns (values, missing) where
     missing is a sorted list of (field, reason) with reason absent | empty | unit_unknown:<key> |
-    format_unknown:<key> | not_recorded_by_vendor | not_applicable:<why>.
+    format_unknown:<key> | ambiguous:<key> | not_recorded_by_vendor | not_applicable:<why>.
     """
     out: dict = {f: None for f in METADATA_FIELDS}
     out["pixel_size_source_key"] = None
@@ -475,6 +487,10 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
             else:
                 out["serial"] = raw
                 codes["instrument"] = "format_unknown:sv_serial_number"
+        model = (values_by_key.get("dp_sem") or "").strip()
+        if out["instrument"] is None and model:             # the serial number is blank or without a model, and the header names the model
+            out["instrument"] = model                       # a second time (since 1.5, known issue 424)
+            codes.pop("instrument", None)
         _special("date", "ap_date", values_by_key, _zeiss_date, out, codes)
         _special("time", "ap_time", values_by_key, _time, out, codes)
         decel = _bool(values_by_key.get("dp_stage_bias_high", ""))
@@ -636,6 +652,19 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
         out["probe_current_a"] = None
         codes["probe_current_a"] = f"placeholder:{'ap_iprobe' if vendor == 'zeiss' else 'ProbeCurrent'}"
     if vendor == "hitachi":
+        tilt = split_value(values_by_key.get("TiltCompensation") or "")[0]              # newer models; 0 in every public file
+        if tilt is not None and float(tilt):                # a switch, an angle or a mode: no public file shows it
+            codes["tilt_correction"] = codes["tilt_correction_deg"] = "ambiguous:TiltCompensation"
+        elif tilt is not None:
+            out["tilt_correction"] = False
+            codes.pop("tilt_correction", None)
+            codes["tilt_correction_deg"] = "not_applicable:tilt_correction_off"
+        slowed, unread = values_by_key.get("DecelerationVoltage") or "", []                # in the text files of most models
+        volts = _convert_number(slowed, "DecelerationVoltage", "voltage", "V", "V", unread) if slowed.strip() else None
+        if unread:
+            codes["landing_energy_kv"] = unread[0]
+        elif volts is not None:                             # whether AcceleratingVoltage is that before or after it, no public file shows
+            codes["landing_energy_kv"] = "ambiguous:DecelerationVoltage" if volts else "not_applicable:beam_deceleration_off"
         if codes.get("stage_tilt_deg", "").startswith("unit_unknown"):       # said in the methods text with these words, not taken as degrees
             number, _unit = split_value(values_by_key["StagePositionT"])
             out["stage_tilt_stored"] = float(number)
@@ -813,6 +842,26 @@ def tilt_correction_text(row: dict) -> str:
             f"against the plane across the beam. Lengths in Y across the beam are {factor:.4g} times what the pixel size gives")
 
 
+def tilt_compensation_text(values_by_key: dict[str, str]) -> str:
+    """'' or the warning for a Hitachi micrograph whose TiltCompensation is not 0 (known issue 428)."""
+    stored = (values_by_key.get("TiltCompensation") or "").strip()
+    number = split_value(stored)[0]
+    if number is None or not float(number):
+        return ""
+    return (f"TiltCompensation={stored}: by its name, the scan in Y was compensated for the tilt of the specimen, as Zeiss microscopes can do. What the number "
+            "means is not known. Do not rely on the scale in Y before you have checked it")
+
+
+def deceleration_text(values_by_key: dict[str, str]) -> str:
+    """'' or the warning for a Hitachi micrograph taken with beam deceleration, whose landing energy is not known (known issue 427)."""
+    stored = (values_by_key.get("DecelerationVoltage") or "").strip()
+    number = split_value(stored)[0]
+    if number is None or not float(number):
+        return ""
+    return (f"taken with beam deceleration (DecelerationVoltage={stored}, AcceleratingVoltage={(values_by_key.get('AcceleratingVoltage') or '').strip()}): the "
+            "text file does not say with which energy the beam met the specimen, and the column accelerating_voltage_kv may not be it")
+
+
 def old_catalogue_text(rows: list[dict]) -> str:
     """The refusal of a catalog/micrographs.csv written before 1.4.1, or ''. Its sizes were not checked as now."""
     if not rows or "calibration_basis" in rows[0]:
@@ -823,7 +872,7 @@ def old_catalogue_text(rows: list[dict]) -> str:
 
 
 def missing_column(missing: list[tuple[str, str]]) -> str:
-    """Text of the micrographs.csv missing_fields cell: field names, or unit_/format_unknown codes.
+    """Text of the micrographs.csv missing_fields cell: field names, or unit_unknown, format_unknown and ambiguous codes.
 
     not_recorded_by_vendor and not_applicable entries are left out of the cell (they are listed in
     missing_fields.csv).
@@ -832,5 +881,5 @@ def missing_column(missing: list[tuple[str, str]]) -> str:
     for field, reason in missing:
         if reason.startswith(("not_recorded", "not_applicable")):
             continue
-        items.append(reason if reason.startswith(("unit_unknown", "format_unknown")) else field)
+        items.append(reason if reason.startswith(("unit_unknown", "format_unknown", "ambiguous")) else field)
     return ";".join(sorted(set(items)))

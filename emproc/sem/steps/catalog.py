@@ -38,6 +38,7 @@ from __future__ import annotations
 import fnmatch
 import logging
 import os
+import re
 from pathlib import Path
 
 import numpy as np
@@ -195,6 +196,7 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
             errors.add(f["file"], "left out (no OME-TIFF, no picture): the file is a TIFF by its first bytes, but its name does not end in .tif or "
                                   ".tiff. Read a copy with that ending", "warning")
     sidecars = {}
+    other_forms = {}                                # sidecar -> why its form is not read
     named_like = {}                                 # (folder, stem) -> the sidecar with this name, whatever it names
     for f in files:
         if Path(f["file"]).suffix.lower() not in SIDECAR_EXT:
@@ -215,6 +217,11 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
                 continue
             f["kind"], f["vendor"] = "hitachi_sidecar", "hitachi"
             named_like[Path(f["file"]).parent, Path(f["file"]).stem] = f["file"]
+            if hitachi.other_form(sc["entries"]):          # its image is named, but in a key that is not read
+                f["kind"], f["note"] = "hitachi_sidecar_orphan", hitachi.other_form(sc["entries"])
+                other_forms[f["file"]] = f["note"]
+                errors.add(f["file"], f["note"], "warning")
+                continue
             if sc["image"] is None:
                 f["kind"], f["note"] = "hitachi_sidecar_orphan", "ImageName not found in the folder"
                 errors.add(f["file"], "sidecar names an image that is not in its folder" if any(
@@ -272,6 +279,9 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
             f["note"] = f"not read: {torn}, which has its name, could not be read"
         elif f["kind"] == "other" and own in sidecars and sidecars[own]["image"].stem == Path(f["file"]).stem:
             f["note"] = f"a copy in another format: its sidecar names {sidecars[own]['image'].name}"
+        elif left_out and own in other_forms:
+            f["note"] = f"left out: {Path(own).name}, which has its name, is {other_forms[own]}"
+            errors.add(f["file"], f"left out (no OME-TIFF, no picture): {Path(own).name}, which has its name, is {other_forms[own]}", "warning")
         elif left_out and own:
             f["note"] = f"left out: no sidecar names it; {Path(own).name} names another image or none"
             errors.add(f["file"], f"left out (no OME-TIFF, no picture): the sidecar with its name, {Path(own).name}, names "
@@ -426,6 +436,18 @@ def _sidecars_disagree(group: list[dict]) -> str:
             + "): no pixel size is used. Keep the sidecar that belongs to the image")
 
 
+def _day_first(cands: list[dict]) -> set[str]:
+    """Serial numbers of the Hitachi microscopes with a date such as 21/01/2015. A TM3000 writes the date as its Windows is set, and a
+    date such as 06/01/2015 of the same microscope is then 6 January, not 1 June (known issue 426)."""
+    found = set()
+    for c in cands:
+        values = hitachi.entry_map(c["sidecar"]["entries"]) if c["sidecar"] else {}
+        date = re.fullmatch(r"(\d{1,2})/(\d{1,2})/\d{4}", (values.get("Date") or "").strip())
+        if date and int(date[1]) > 12 >= int(date[2]) and values.get("SerialNumber"):
+            found.add(values["SerialNumber"].strip())
+    return found
+
+
 def run(cfg) -> int:
     """Run the catalog step (see module header); 0 = no failed item, 1 otherwise."""
     out_dir = cfg.out_dir("catalog")
@@ -447,6 +469,7 @@ def run(cfg) -> int:
     micro, meta_rows, missing_rows, db_rows, note_rows, dup_rows = [], [], [], [], [], []
     hitachi_info: dict[tuple, dict] = {}
     used_patterns: set = set()
+    day_first = _day_first(cands)
     for set_no, (sha, group) in enumerate(groups.items(), start=1):
         rep = group[0]
         rid, seen = ids[sha], {}
@@ -472,6 +495,14 @@ def run(cfg) -> int:
             row.update(status="failed", message=msg[:300])
             micro.append(row)
             continue
+        if info.get("date") and rep["vendor"] == "hitachi" and info.get("serial_raw") in day_first:
+            stored = info["values"]["Date"].strip()
+            first, second = (int(n) for n in stored.split("/")[:2])
+            if first != second and second <= 12:            # 05/05/2015 is one day in both orders, and 25 in the second place is the day
+                info["date"] = None
+                info["missing"] = sorted(info["missing"] + [("date", "ambiguous:Date")])
+                errors.add(r["file"], f"the first number of Date={stored} can be the day or the month: other text files of this microscope "
+                                      "(SerialNumber) have the day first. No date is used", "warning", id_=rid)
         for k in fields.METADATA_FIELDS + ["averaging_applied", "pixel_time_us", "stage_tilt_stored", "serial_raw", "pixel_size_source_key", "calibration_check", "calibration_rel_diff",
                                            "pixel_size_header_nm", "pixel_size_field_width_nm", "calibration_decision",
                                            "calibration_tolerance", "pixel_size_scaling", "calibration_basis",
@@ -518,7 +549,10 @@ def run(cfg) -> int:
         unchecked = fields.unchecked_text(row)
         if unchecked:
             errors.add(r["file"], unchecked, "warning", id_=rid)
-        tilt = fields.tilt_correction_text(row)
+        slowed = fields.deceleration_text(info["values"]) if rep["vendor"] == "hitachi" else ""
+        if slowed:
+            errors.add(r["file"], slowed, "warning", id_=rid)
+        tilt = fields.tilt_correction_text(row) or (fields.tilt_compensation_text(info["values"]) if rep["vendor"] == "hitachi" else "")
         if tilt:
             errors.add(r["file"], tilt, "warning", id_=rid)
         db = info["databar"]
@@ -623,6 +657,11 @@ def run(cfg) -> int:
         print(f"catalog: {len(other)} TIFF file(s) are neither Zeiss SmartSEM files nor named by a Hitachi sidecar, so they are not "
               f"read (kind tiff_other in catalog/files.csv): {fields.names_text(other, 3)}")
     left = [f for f in files if str(f.get("note") or "").startswith("left out")]
+    form = [f for f in left if "of another form" in f["note"]]
+    left = [f for f in left if f not in form]
+    if form:
+        print(f"catalog: WARNING: {len(form)} image(s) left out, because the text file with their name has a form that is not read "
+              f"(reasons in catalog/errors.csv): {fields.names_text(form)}")
     if left:
         print(f"catalog: WARNING: {len(left)} image(s) left out, because the sidecar with their name names another image "
               f"(reasons in catalog/errors.csv): {fields.names_text(left)}")

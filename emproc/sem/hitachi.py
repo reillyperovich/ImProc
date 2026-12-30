@@ -152,6 +152,19 @@ def read_sidecar(path: str | os.PathLike, encodings=SUPPORTED_ENCODINGS) -> dict
     return {"entries": entries, "encoding": enc, "anomalies": anomalies, "image": image}
 
 
+def other_form(entries: list[dict]) -> str:
+    """The reason why a [SemImageFile] text of another form is not read, else "" (known issue 423).
+
+    The scanning transmission microscope HF5000 writes the same first line, but its keys have other names ("File name", "Data size",
+    "Accelerating voltage" without a unit). Neither the units of its values nor the meaning of its PixelSize were compared with a
+    second source, so it is not read as if it were a scanning electron microscope."""
+    values = entry_map(entries)
+    if values.get("ImageName") or values.get("FileName") or not values.get("File name"):
+        return ""
+    return (f"a [SemImageFile] text of another form (key 'File name' in the place of ImageName, instrument "
+            f"{values.get('InstrumentName') or values.get('InstructName') or 'not named'}), as the transmission microscope HF5000 writes it: not read")
+
+
 def entry_map(entries: list[dict]) -> dict[str, str]:
     """key -> raw value text (first occurrence)."""
     out: dict[str, str] = {}

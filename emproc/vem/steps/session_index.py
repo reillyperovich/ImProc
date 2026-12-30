@@ -23,10 +23,10 @@ Outputs (<work_dir>/session_index/)
 Method notes
     The index is searched with regular expressions, not parsed, so the step also works on an
     index a strict XML parser rejects.
-    Object identifiers look like <32 hex digits><class name> inside <GUID>, <ChildGUID> or
-    <ParentGUID> elements; DISTINCT identifiers are counted per class. The class name is
-    "Cxv" followed by letters, digits and "_" (up to 1.4.0 letters only, so CxvVolume_ROI, the class of
-    every ROI, was not counted). Use `session_read` for a catalogue with the number of voxels.
+    Object identifiers look like <hex digits><class name>. Every object of the file has its own in the
+    attribute GUID; DISTINCT ones are counted per class. Up to 1.4.2 the identifiers inside <GUID>, <ChildGUID>
+    and <ParentGUID> elements were counted: these are references, also to objects that were deleted (<DeleteSet>),
+    and many objects have none. Use `session_read` for a catalogue with the number of voxels.
     Geometry: a <title> followed, within 3000 characters and before the next <title>, by an
     <orientationBox> with all six directionNSpacing / directionNSize attributes (metres).
 How to run
@@ -58,11 +58,15 @@ def run(cfg) -> int:
     xml = idx["xml"]
     if caifz.damaged_index(session, idx):
         print(f"WARNING: {caifz.damaged_index(session, idx)}")
-    print(f"format version {idx['version']}; XML index {idx['xml_length'] / 2**20:.1f} MiB; "
-          f"file {idx['file_bytes'] / 2**30:.2f} GiB; objects with data records: {xml.count('<RecordOffset')}")
+    # The number of data records is declared in the newer container only (session-read counts them in every file). Up to 1.4.2 a
+    # number of XML elements was printed here as "objects with data records", 0 for some files that hold an image (known issue 421).
+    declared = re.findall(r'_dataRecordCount="(\d+)"', xml)
+    print(f"format version {idx['version']}; XML index {idx['xml_length'] / 2**20:.1f} MiB; file {idx['file_bytes'] / 2**30:.2f} GiB"
+          + (f"; data records: {sum(map(int, declared))}" if declared else ""))
 
-    # Count DISTINCT identifiers per class (up to 1.4.0 the pattern stopped at the "_" of CxvVolume_ROI: no ROI was counted).
-    guids = set(re.findall(r"<(?:GUID|ChildGUID|ParentGUID)>([0-9A-F]{32})(Cxv\w+)</", xml))
+    # The attribute GUID is the object's own identifier. The elements <GUID>, <ChildGUID> and <ParentGUID> refer to others, also to
+    # deleted ones: up to 1.4.2 these were counted (known issue 421). Not every identifier has 32 digits.
+    guids = set(re.findall(r"""\sGUID=["']([0-9A-Fa-f]+)(Cxv\w+)["']""", xml))
     classes = collections.Counter(c for _g, c in guids)
     # Sort by count, then name, so the table is identical on every run (set order is not stable).
     cls = pd.DataFrame(sorted(classes.items(), key=lambda kv: (-kv[1], kv[0])), columns=["object_class", "distinct_objects"])
@@ -89,6 +93,8 @@ def run(cfg) -> int:
     obj = obj.drop_duplicates()
     obj.assign(**cfg.session_columns).to_csv(out / f"session_index_objects{end}.csv", index=False)
     print(f"objects with geometry: {len(rows)} in {len(obj)} rows (unique titles {obj.title.nunique()})")
+    if caifz.nothing_to_read(classes):
+        print(f"WARNING: {caifz.nothing_to_read(classes)}")
     if len(rows) > len(obj):
         print(f"{len(rows) - len(obj)} object(s) share title and grid with another one: column objects")
     print("The voxel sizes are listed as stored; session-read, morpho and mesh compare them with the second value of the file.")

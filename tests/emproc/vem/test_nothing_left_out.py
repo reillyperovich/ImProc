@@ -99,12 +99,41 @@ class SessionIndex(Base):
                          multis=[("seg", lab, {1: "cell", 2: "n"})])
         code, text = self.step("session_index", s)
         self.assertEqual(code, 0)
+        self.assertIn(f"; data records: {len(caifz.load_session(s)[1])}\n", text)       # a number of XML elements up to 1.4.2 (421)
         classes = self.table("session_index/session_index_classes.csv").set_index("object_class").distinct_objects.to_dict()
         self.assertEqual(classes, {"CxvVolume_ROI": 4, "CxvLabeledMultiROI": 1})
         obj = self.table("session_index/session_index_objects.csv").set_index("title").objects.to_dict()
         self.assertEqual(obj, {"A & B": 1, "roi": 2, "t" * 230: 1, "seg": 1})
         self.assertIn("1 object(s) share title and grid with another one", text)
         self.assertNotIn("WARNING", text)
+
+    def test_objects_are_counted_and_not_references_to_them(self):
+        """Known issue 421: identifiers in <DeleteSet> are of deleted objects, and an object may have no such element at all."""
+        s = self.dir / "s.ORSSession"
+        node = synth.Node
+        deleted = node("DeleteSet", children=[node("GUID", text=synth.guid_of(f"gone {i}") + "CxvChannel") for i in range(3)])
+        short = node("CxvVectorField", {"GUID": "3902195354646693522CxvVectorField"}, children=[deleted])   # 19 digits, as in public files
+        synth.write_nodes(s, [short, synth._roi("roi", labels() == 1)])
+        self.assertEqual(self.step("session_index", str(s))[0], 0)
+        classes = self.table("session_index/session_index_classes.csv").set_index("object_class").distinct_objects.to_dict()
+        self.assertEqual(classes, {"CxvVectorField": 1, "CxvVolume_ROI": 1})
+
+    def test_a_file_without_an_object_that_can_be_read_is_named(self):
+        """Known issue 422: a file with a vector field alone gave empty tables, "ok" and not a word."""
+        node = synth.Node
+        field = node("CxvVectorField", {"GUID": synth.guid_of("field") + "CxvVectorField"}, children=[node("title", text="field")],
+                     records=[[b"\1\0\0\0" * 6]])
+        s = synth.write_nodes(self.dir / "s.ORSObject", [field])
+        want = "WARNING: the file holds no image, ROI or multi-ROI, the only objects that are read here; it holds CxvVectorField"
+        for name in ("session_index", "session_read"):
+            code, text = self.step(name, s)
+            self.assertEqual(code, 0)
+            self.assertIn(want, text)
+        checks = self.table("session_read/reader_validation_t.csv").set_index("check")
+        self.assertEqual(checks.loc["the file holds an image, a ROI or a multi-ROI", "kind"], "not applicable")
+        s = synth.write_nodes(self.dir / "both.ORSSession", [field, synth._roi("roi", labels() == 1)])     # beside a ROI: no warning
+        for name in ("session_index", "session_read"):
+            self.assertNotIn("the file holds no image", self.step(name, s)[1])
 
     def test_a_box_that_is_no_whole_number_of_voxels_is_named(self):
         """nx, ny and nz are rounded: up to 1.4.1 without a word (KNOWN_ISSUES 268)."""

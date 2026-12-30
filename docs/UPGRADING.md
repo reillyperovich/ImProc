@@ -34,6 +34,11 @@ The numbers of the entries never change.
 | 201 | vEmProc, steps that read a Dragonfly session | [Sessions of Dragonfly 2021 and 2022](#201-vemproc-sessions-of-dragonfly-2021-and-2022) | 1 → 0 for these sessions | | |
 | 202 | vEmProc `session-read` | [TIFFs of an earlier export are moved aside](#202-vemproc-session-read-tiffs-of-an-earlier-export-are-moved-aside) | 0 → 1 when one of them cannot be moved | what a run does not export again goes to `_superseded/` | |
 | 203 | vEmProc `session-read`, `morpho` | [Stored volumes of the labels are compared](#203-vemproc-stored-volumes-of-the-labels-are-compared) | 0 → 1 when they all differ by one factor | | new rows |
+| 204 | SEmProc `catalog`, `report` | [The model of the microscope is taken from its second entry](#204-semproc-the-model-of-the-microscope-is-taken-from-its-second-entry) | | `instrument` of some Zeiss pictures | run `catalog` and `report` again if the methods text says "instrument model not recorded" |
+| 205 | SEmProc `catalog`, `report` | [Dates of German and French microscopes are read](#205-semproc-dates-of-german-and-french-microscopes-are-read) | | `date` of some Zeiss pictures | run `catalog` and `report` again if the methods text says "date not read" |
+| 206 | SEmProc `catalog` | [No date where a Hitachi microscope writes the day first](#206-semproc-no-date-where-a-hitachi-microscope-writes-the-day-first) | | `date` of such pictures; reason `ambiguous:Date` in `missing_fields.csv` | none |
+| 207 | SEmProc `catalog`, `report` | [Beam deceleration of a Hitachi microscope is named](#207-semproc-beam-deceleration-of-a-hitachi-microscope-is-named) | | reasons in `missing_fields.csv` for `landing_energy_kv` | none |
+| 208 | SEmProc `catalog`, `report` | [Tilt compensation of a Hitachi microscope is named](#208-semproc-tilt-compensation-of-a-hitachi-microscope-is-named) | | `tilt_correction` of newer Hitachi models: `false` in the place of blank | none |
 | 250 | vEmProc, steps that read a Dragonfly session | [Objects of one grid with different voxel sizes are named](#250-vemproc-objects-of-one-grid-with-different-voxel-sizes-are-named) | | | a `WARNING`, and a row in the table of checks |
 | 251 | vEmProc `mrc`, `truez` | [8-bit volumes with a minimum below 0 are read as signed](#251-vemproc-8-bit-volumes-with-a-minimum-below-0-are-read-as-signed) | | | `voxel_mode`; the noise of such a volume in `truez` |
 | 252 | SEmProc `catalog`, `report` | [micrographs taken with tilt correction are named](#252-semproc-micrographs-taken-with-tilt-correction-are-named) | | | two more columns in `micrographs.csv`; a `WARNING`; the methods text |
@@ -70,6 +75,10 @@ The numbers of the entries never change.
 | 293 | SEmProc `catalog` | [A hole of zeros in a picture file is named](#293-semproc-a-hole-of-zeros-in-a-picture-file-is-named) | | a `WARNING` in `errors.csv` | none |
 | 294 | vEmProc `mrc` | [A voxel size that is the number of voxels is named](#294-vemproc-mrc-a-voxel-size-that-is-the-number-of-voxels-is-named) | | a new text in `voxel_size_note`, and a `WARNING` | none |
 | 295 | SEmProc `catalog`, `report` | [A Zeiss probe current below 1 pA is not given](#295-semproc-a-zeiss-probe-current-below-1-pa-is-not-given) | | `probe_current_a` of such pictures is empty; methods text | the same |
+| 296 | SEmProc `catalog` | [The drawn scale is looked for in the data bar alone](#296-semproc-the-drawn-scale-is-looked-for-in-the-data-bar-alone) | | the columns `drawn_scale_...` of some Zeiss pictures | none |
+| 297 | vEmProc `session-index` | [The class table counts the objects of the file](#297-vemproc-the-class-table-counts-the-objects-of-the-file) | | `distinct_objects` in `session_index_classes.csv`; rows can be added or go | run the step again |
+| 298 | vEmProc `session-index`, `session-read` | [A file with nothing that can be read is named](#298-vemproc-a-file-with-nothing-that-can-be-read-is-named) | | one more row in `reader_validation_<tag>.csv` for such a file | none |
+| 299 | SEmProc `catalog` | [The true reason for text files of another form](#299-semproc-the-true-reason-for-text-files-of-another-form) | | `note` in `files.csv`, messages in `errors.csv` for such files | none |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -188,6 +197,46 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 **What you see.** A row `volumes of its labels as the session stores them` in `reader_validation_<tag>.csv`, and one in `morphometrics_comparison.csv`. When all volumes differ by one factor, the row fails, exit code 1: the voxel size was another one when the labels were measured, or it is read wrongly. When single labels differ, a `WARNING` gives their number.
 
 **What to do.** After a failure, find out which voxel size is right before you use any length, area or volume of the session. If the scale of the image was corrected after the measurement, measure again in Dragonfly, or set `session_read.controls: report`.
+
+### 204. SEmProc: the model of the microscope is taken from its second entry
+
+**What changed.** SEmProc took the model of a Zeiss microscope from the entry `SV_SERIAL_NUMBER`, which holds model and serial number. On some microscopes it is blank, and the methods text said "instrument model not recorded", although the header names the model in the entry `DP_SEM`, too (known issue 424). Now that entry is used where the serial number gives no model.
+
+**What you see.** 12 of 575 public Zeiss pictures have a model now (`Supra 40`, `GeminiSEM 300`) and had none; in the others nothing changed. The column `serial` stays blank.
+
+**What to do.** If your methods text has the words "instrument model not recorded", run `--steps catalog,report` again.
+
+### 205. SEmProc: dates of German and French microscopes are read
+
+**What changed.** SmartSEM writes the month in the language of its user interface. Dates such as `24 Mai 2023`, `5 Mär 2024`, `7 Avr 2022` and `9 Juin 2022` were not read: the column `date` was blank, with the reason `format_unknown:ap_date`, and the period in the methods text left these pictures out (known issue 425). German and French month names are read now, and `oui` and `non` like `yes` and `no`.
+
+**What you see.** 18 of 575 public Zeiss pictures have a date now and had none; no other date changed. The month `Jui` alone, which can be June or July, is still not read, and a day that does not exist, such as `45 Mai 2020`, gives no date.
+
+**What to do.** If your methods text has the words "date not read", run `--steps catalog,report` again.
+
+### 206. SEmProc: no date where a Hitachi microscope writes the day first
+
+**What changed.** SEmProc reads the `Date` of a Hitachi text file as month/day/year, which is right for 12 of 16 public instruments and probable for three more. A tabletop microscope writes the date as its Windows is set, so the day can come first. `21/01/2015` was then left blank, but `06/01/2015` of the same microscope was read as 1 June without a word (known issue 426). Now, where a microscope (`SerialNumber`) has one date whose first number is above 12, its other dates that could be read in both orders are left blank as well, with a warning.
+
+**What you see.** `the first number of Date=06/01/2015 can be the day or the month: other text files of this microscope (SerialNumber) have the day first. No date is used`. None of the 745 public Hitachi text files changes. If all pictures of a run were taken on the first twelve days of a month, nothing in the files shows the order, and the month is still taken first.
+
+**What to do.** If your Hitachi microscope writes the day first, take the dates from the text files.
+
+### 207. SEmProc: beam deceleration of a Hitachi microscope is named
+
+**What changed.** The text files of most Hitachi models hold `DecelerationVoltage`. SEmProc did not look at it and gave "not recorded" as the reason for the blank `landing_energy_kv`. The methods text named the accelerating voltage alone, also for a picture taken with a slowed beam (known issue 427). Now such a picture gets a warning, and the methods text says for how many pictures the deceleration was on.
+
+**What you see.** `taken with beam deceleration (DecelerationVoltage=1500 Volt, AcceleratingVoltage=3000 Volt): the text file does not say with which energy the beam met the specimen, and the column accelerating_voltage_kv may not be it`. No energy is calculated, because no public file shows which of the two energies `AcceleratingVoltage` is. In all 745 public text files the deceleration is off or the entry blank; for those that say 0, the reason is `not_applicable:beam_deceleration_off` now.
+
+**What to do.** For pictures with this warning, give the landing energy that the microscope showed in your methods text by hand.
+
+### 208. SEmProc: tilt compensation of a Hitachi microscope is named
+
+**What changed.** The text files of newer Hitachi models hold `TiltCompensation`. SEmProc gave "not recorded" as the reason for the blank `tilt_correction` (known issue 428). By its name it compensates the scan in Y for the tilt of the specimen, as the tilt correction of a Zeiss microscope does (entry 252); the one pixel size of the file would then not hold in Y. No public file has a value other than 0, so neither the meaning of such a number nor its effect is known. A picture with one gets a warning now, and a sentence in the methods text.
+
+**What you see.** For example `TiltCompensation=45: by its name, the scan in Y was compensated for the tilt of the specimen, as Zeiss microscopes can do. What the number means is not known. Do not rely on the scale in Y before you have checked it`; `tilt_correction` stays blank, with the reason `ambiguous:TiltCompensation`. The public text files of the SU3800, SU8200, SU8600 and TM4000 all say 0: `tilt_correction` is `false` for them, and the methods text no longer adds "unless the microscope corrected the tilt".
+
+**What to do.** For a picture with this warning, compare a known length in Y with the picture before you measure in Y.
 
 ### 250. vEmProc: objects of one grid with different voxel sizes are named
 
@@ -503,6 +552,38 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** An empty `probe_current_a`, the reason `placeholder:ap_iprobe` in `missing_fields.csv`, and no probe current in the methods text.
 
 **What to do.** Remove a probe current below 1 pA from a methods text that you have used.
+
+### 296. SEmProc: the drawn scale is looked for in the data bar alone
+
+**What changed.** SmartSEM can leave rows of the picture below its data bar. SEmProc searched them for the drawn scale, too. A shape like a scale there made two, and with two none is measured; if the scale itself was not found, the shape would have been taken for it (known issue 420). Now the search ends with the last row of the bar.
+
+**What you see.** Of 666 public Zeiss pictures, 520 are compared with their drawn scale, 508 before. All 12 new ones agree with the pixel size; no other result changed.
+
+**What to do.** Nothing. After `--steps catalog` the columns `drawn_scale_px`, `drawn_scale_um` and `drawn_scale_check` are filled for more pictures.
+
+### 297. vEmProc: the class table counts the objects of the file
+
+**What changed.** The table counted identifiers in the elements `GUID`, `ChildGUID` and `ParentGUID` of the index. These are references: many are to objects that were deleted from the session, and many objects of the file have none. Identifiers that are not 32 digits long were not counted at all (known issue 421). Now each object is counted by its own identifier, the attribute `GUID`.
+
+**What you see.** Of 25 public sessions and object files, 16 had a wrong number of images, ROIs or multi-ROIs in this table. One listed 13 images where the file holds 1, another 2 where it holds 43, and several object files had an empty table. The new numbers equal the objects that an XML parser finds. Classes such as `CxvLookupTable` and `CxvArrayDouble` have higher numbers than before, because their objects are seldom referred to. The first line on the screen gave a number of XML elements as "objects with data records", 0 for some files that hold an image; it now gives the number of data records, where the file declares it.
+
+**What to do.** If you used numbers from `session_index_classes.csv`, run `--steps session-index` again. `session_index_objects.csv` and the tables of `session-read`, `morpho` and the other steps never used these counts and do not change.
+
+### 298. vEmProc: a file with nothing that can be read is named
+
+**What changed.** vEmProc reads three kinds of objects of a Dragonfly file: images (`CxvChannel`), ROIs (`CxvVolume_ROI`) and multi-ROIs (`CxvLabeledMultiROI`). A file with none of them, such as the exported vector field of an orientation analysis, gave empty tables, and the step ended with "ok" and no reason (known issue 422). Now both steps print a `WARNING` that names the classes in the file.
+
+**What you see.** For example: `WARNING: the file holds no image, ROI or multi-ROI, the only objects that are read here; it holds CxvVectorField: nothing was decoded`. The step still ends with "ok", because nothing in the file is damaged. Files with at least one of the three kinds give the same output as before.
+
+**What to do.** Nothing. If you expected an image or a segmentation, export that object from Dragonfly.
+
+### 299. SEmProc: the true reason for text files of another form
+
+**What changed.** The transmission microscope Hitachi HF5000 writes a text file beside each picture that begins with `[SemImageFile]`, like that of a Hitachi scanning electron microscope, but with other keys and units. SEmProc does not read this form. Up to 1.4.2 it said that the text file names no image, which is not so: it names it in the key `File name` (known issue 423). Now the message says that the form is another one and is not read, and names the instrument.
+
+**What you see.** `WARNING: 6 image(s) left out, because the text file with their name has a form that is not read`, and the reason for each file in `errors.csv`. The files are left out as before; the text files keep the kind `hitachi_sidecar_orphan`.
+
+**What to do.** Nothing. The text file holds the magnification and a `PixelSize`; its unit was not compared with a second source, so check it with the scale bar before you use it elsewhere.
 
 # From 1.4.2 to the version after it
 

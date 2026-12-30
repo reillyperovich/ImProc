@@ -35,7 +35,7 @@ files that a sidecar names. A SmartSEM picture with another ending or none is no
 | `zeiss_multiframe` | same, more than one page: listed and skipped with a warning |
 | `hitachi_sidecar` | `.txt` whose first non-empty line is `[SemImageFile]` and whose `ImageName` (or `FileName`) exists in the same folder |
 | `hitachi_image` | the image named by such a sidecar (`ImageName`, or `FileName` in the files of the S-3600N): TIFF, and JPEG and BMP since 1.5 |
-| `hitachi_sidecar_orphan` | sidecar whose image is absent (warning) |
+| `hitachi_sidecar_orphan` | sidecar whose image is absent, or a text of another form that is not read, such as that of the HF5000 (warning; the note says which) |
 | `text_unreadable` | `.txt` that cannot be opened, so it may be a sidecar that was not recognised (warning in `errors.csv`) |
 | `zeiss_tag_unreadable` | TIFF whose tag 34118 tifffile could not read and dropped (for example a value beyond the end of a truncated file); the tifffile message is in `note` (warning in `errors.csv`) |
 | `tiff_other`, `tiff_unreadable`, `other` | everything else (`tiff_unreadable`, and a TIFF, JPEG or BMP whose own sidecar names another image: warning in `errors.csv`) |
@@ -108,7 +108,7 @@ pixel_size_scaling, calibration_basis, source_format, drawn_scale_px, drawn_scal
 |---|---|---|
 | instrument / serial (+ `serial_raw` verbatim) | `sv_serial_number`: serial = `NN-NN` or ten digits at the end, instrument = the text before it (since 1.4.1); any other value is split at the LAST `-`; no `-` → instrument blank (format_unknown), serial = whole value | `InstructName` / `SerialNumber` |
 | software_version | `sv_version` | `SemVersion` |
-| date / time | `ap_date` (`DD Mon YYYY`) / `ap_time` | `Date` (MM/DD/YYYY, TODO confirm) / `Time` |
+| date / time | `ap_date` (`DD Mon YYYY`) / `ap_time` | `Date` (MM/DD/YYYY; blank where the same microscope writes the day first) / `Time` |
 | pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster: the pixel size of the stored image is then that value × 1024 / columns (e.g. 5.825 nm on a 512-column frame = 11.65 nm), and `pixel_size_scaling` reads `ap_pixel_size x 1024 / <columns>`. The columns are those of the raster that the header names (`dp_image_store`), not of the frame, so a cropped copy is noticed (since 1.4.1). Since 1.2.0; 1.1.0 used the value as stored, so the cross-check reported `mismatch` on any frame not 1024 wide (`KNOWN_ISSUES.md` 12). Since 1.5 the fourth unnamed value (`_unnamed_03`, metres for 1024 columns) replaces an `ap_image_pixel_size` that is the same with too few digits, and is the size of a header without names (`not_checked`) | `PixelSize` (nm), never scaled |
 | field_width_um / height | `ap_width` / `ap_height` | `FOV` (unit in the value) / not recorded |
 | magnification | `ap_mag` (`X`, `K X`) | `Magnification` |
@@ -149,7 +149,7 @@ Rules: a unit is converted only if it is in the tables of `emproc/sem/units.py` 
 arithmetic; micro may be `u`, U+00B5 or U+03BC). Anything else leaves the field blank and adds
 `unit_unknown:<key>`; an unreadable value adds `format_unknown:<key>`; absent or empty keys list
 the field name. `missing_fields.csv` gives every blank field of a micrograph that was read with its reason (`absent`, `empty`,
-`unit_unknown:…`, `format_unknown:…`, `out_of_range`, `placeholder:…`, `beam_off:…`, `raster_unknown:…`, `refused:…`, `not_recorded_by_vendor`, `not_applicable:…`); the
+`unit_unknown:…`, `format_unknown:…`, `ambiguous:…`, `out_of_range`, `placeholder:…`, `beam_off:…`, `raster_unknown:…`, `refused:…`, `not_recorded_by_vendor`, `not_applicable:…`); the
 `missing_fields` column leaves out the last two. The fields of a micrograph with the status `failed` are all blank, and `message` gives the reason. **The pixel size is never derived from the
 magnification.** Calibration cross-check: pixel size × columns (rows) against the stored field
 width (height); `calibration_check = mismatch` above the tolerance, `ok` at or below it, `not_checked` when the

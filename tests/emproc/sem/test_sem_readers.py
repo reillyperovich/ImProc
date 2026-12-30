@@ -253,6 +253,24 @@ class TestZeiss(unittest.TestCase):
             v, _m = self._norm(overrides={"SV_SERIAL_NUMBER": raw})
             self.assertEqual((v["instrument"], v["serial"], v["serial_raw"]), (*split, raw))
 
+    def test_dates_in_the_language_of_the_microscope(self):
+        """Known issue 425: the first five are the forms of public files of German and French microscopes."""
+        for raw, want in {"24 Mai 2023": "2023-05-24", "5 M\u00e4r 2024": "2024-03-05", "7 Avr 2022": "2022-04-07", "14 Mars 2022": "2022-03-14",
+                          "9 Juin 2022": "2022-06-09", "1 Okt 2020": "2020-10-01", "31 Dez 2020": "2020-12-31", "4 Juil 2021": "2021-07-04",
+                          "3 F\u00e9v 2021": "2021-02-03", "16 Apr 2024": "2024-04-16", "2 Sept 2024": "2024-09-02",
+                          "4 Jui 2021": None, "1 Xyz 2020": None, "1 2 2020": None, "45 Mai 2020": None, "30 Feb 2020": None, "29 Feb 2020": "2020-02-29"}.items():
+            v, missing = self._norm(overrides={"AP_DATE": raw})
+            self.assertEqual((v["date"], dict(missing).get("date")), (want, None if want else "format_unknown:ap_date"), raw)
+
+    def test_model_from_the_second_entry(self):
+        """Known issue 424: public files with a blank serial number name the model in DP_SEM; the methods text said it was not recorded."""
+        for serial, want in (("", (None, "empty")), ("TestModel0042", ("TestModel0042", None))):
+            v, missing = self._norm(overrides={"SV_SERIAL_NUMBER": serial}, extra=[("DP_SEM", "Sem", "Test Model 40")])
+            self.assertEqual((v["instrument"], v["serial"], dict(missing).get("serial")), ("Test Model 40", *want))
+            self.assertNotIn("instrument", dict(missing))
+        v, _m = self._norm(extra=[("DP_SEM", "Sem", "Test Model 40")])                  # the serial number still goes first
+        self.assertEqual(v["instrument"], "TestModel 000")
+
     def test_unit_unknown_and_no_pixel_size_from_magnification(self):
         v, missing = self._norm(overrides={"AP_WD": "5.1 furlong"},
                                 drop=("AP_IMAGE_PIXEL_SIZE", "AP_PIXEL_SIZE"))

@@ -387,6 +387,9 @@ def run(cfg) -> int:
         return stopped()                                 # records cannot be assigned to objects
     objs = caifz.caifz_objects(root, records)
     print("\n".join(caifz.voxel_size_lines([o for o in objs if o["cls"] in EXPORT_KINDS]) + caifz.large_grid_lines(objs)))
+    if caifz.nothing_to_read(o["cls"] for o in objs):    # since 1.5: the step ended ok with an empty table and no reason
+        print(f"WARNING: {caifz.nothing_to_read(o['cls'] for o in objs)}: nothing was decoded")
+        check("the file holds an image, a ROI or a multi-ROI", "not applicable", "none", "n/a", True, caifz.nothing_to_read(o["cls"] for o in objs))
     for note in caifz.unequal_sizes(objs):
         print(f"WARNING: {note}")
         check("objects of one grid have one voxel size", "not applicable", "different sizes", "n/a", True, note)
