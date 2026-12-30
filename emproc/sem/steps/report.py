@@ -355,9 +355,10 @@ def run(cfg) -> int:
     for m in micro:
         if m["status"] == "ok":
             groups.setdefault((int(m["source_index"]), m["folder"]), []).append(m)
+    links = {(int(f["source_index"]), Path(f["relpath"]).parent.as_posix()) for f in files if f["role"] == "same_file"}
     copies = {}                                        # {folder that holds nothing but copies: their number}: it gets a paragraph, too
     for f in files:
-        if f["role"] == "duplicate":
+        if f["role"] in ("duplicate", "same_file"):
             folder = (int(f["source_index"]), Path(f["relpath"]).parent.as_posix())
             copies[folder] = copies.get(folder, 0) + 1
     described = {(int(m["source_index"]), m["folder"]) for m in micro}
@@ -373,7 +374,7 @@ def run(cfg) -> int:
         if (si, folder) not in described:
             M += [f"## Source {si}, folder `{folder}`", "", (f"The {n} micrograph files here are byte-identical copies of files in other folders" if n != 1 else
                                                              "The micrograph file here is a byte-identical copy of a file in another folder")
-                  + " (role duplicate in catalog/files.csv): nothing was converted a second time.", ""]
+                  + (", or links to them" if (si, folder) in links else "") + " (role duplicate" + (" or same_file" if (si, folder) in links else "") + " in catalog/files.csv): nothing was converted a second time.", ""]
     (out_dir / "METHODS_sem.md").write_bytes(("\n".join(M) + "\n").encode("utf-8"))
 
     import numpy

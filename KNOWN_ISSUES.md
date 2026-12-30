@@ -865,6 +865,11 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **388.** SEmProc, since 1.4.1: `settings_sha256` in the manifest did not hold the default values, against PROVENANCE.md, so a default value that was written out changed it (UPGRADING, entry 265).
 - **389.** vEmProc `session-read`, in all earlier releases: a label with a name and without voxels was in no row of `session_objects_<tag>.csv`, and nothing said so (UPGRADING, entry 266).
 - **400.** vEmProc `inventory` and `versions`, in all earlier releases: one file was counted as several copies when the configured roots lie inside each other, or when a link leads to it. `copies` and `copies_outside_backup` could then say 3 for a session that exists once. Do not delete a copy because of these numbers alone (UPGRADING, entry 267).
+- **401.** SEmProc `catalog`, in all earlier releases: with sources that lie inside each other, a file was listed as a duplicate of itself, and a link to a file as its copy. The pictures were converted once and correctly (UPGRADING, entry 268).
+- **402.** vEmProc `versions`, in all earlier releases: two different session files with the same name and the same number of bytes were counted as two copies of one version (UPGRADING, entry 269).
+- **403.** SEmProc and vEmProc, in all earlier releases: two runs into one `work_dir` at the same time mixed their tables and pictures, and the second one could end with exit code 0. Do not start a second run before the first has ended (UPGRADING, entry 280).
+- **404.** vEmProc, in all earlier releases: after a session was saved again and some steps were run, the tables of the other steps stayed beside theirs and described the earlier state without a word; so could the steps of one run when the session was saved meanwhile (UPGRADING, entry 281).
+- **405.** SEmProc, in all earlier releases: after `catalog` was run alone with another setting, the OME-TIFFs and pictures of the run before kept the former pixel size and scale bar, and only the step `report` said so (UPGRADING, entry 282).
 
 ## Fixed for the version after 1.4.2
 

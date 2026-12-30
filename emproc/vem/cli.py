@@ -45,7 +45,7 @@ Exit code
     1  at least one step failed or verified nothing (NOT VERIFIED), or no step ran, or a run manifest
        (improc_manifest.json) could not be written (since 1.2.0)
     2  wrong command line or configuration, including a step named in --steps without its section, or a
-       value of IMPROC_IDENTICAL_BYTES other than 0 or 1
+       value of IMPROC_IDENTICAL_BYTES other than 0 or 1; or another run is writing the tables of one of the steps (since 1.5)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -60,7 +60,7 @@ from emproc import __version__
 from emproc.vem.config import STEP_KEYS, ConfigError, load_config
 from emproc.vem.caifz import UnsupportedSessionFormat
 from emproc.vem.steps import NOT_VERIFIED, UnfinishedInventory, STEP_ORDER, cli_name, load_step
-from emproc.outputs import begin, finish
+from emproc.outputs import InUse, begin, finish, hold, release
 from improc import provenance as _prov   # disclosed provenance manifest (docs/PROVENANCE.md)
 
 
@@ -179,12 +179,42 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {err}", file=sys.stderr)
         return 2
 
+    # A second run of the same step mixed its tables with this one (up to 1.4.2). Runs of other steps, or of sessions with other tags, do not meet.
+    try:
+        held = hold([(cfg.work_dir / name, mark_of(cfg, name)) for name, present in todo if present])
+    except InUse as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+    try:
+        return run_steps(args, cfg, steps, todo)
+    finally:
+        release(held)
+
+
+def mark_of(cfg, name: str) -> str:
+    """The name under which a step marks its tables as unfinished: with the tag of the session when they have it, too."""
+    return name + cfg.table_suffix if STEP_KEYS[name]["session"] else name
+
+
+def file_state(path) -> tuple | None:
+    """Size and time of the last change of a file; None when it cannot be seen."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
+def run_steps(args, cfg, steps: list[str], todo: list) -> int:
+    """Run the steps of a checked configuration, (name, in the configuration) each; returns the exit code."""
     # provenance: <work_dir>/<step>/improc_manifest.json per step that ran (work_dir holds step folders only)
     prov_roots = [cfg.work_dir / name for name, present in todo if present]
     _prov.start_run(args.config)
     _prov.note_settings(cfg.data, steps, args.session, args.tag)
     prov_before = _prov.snapshot_roots(prov_roots)
     results: list[tuple[str, str]] = []
+    reads_session = any(present and STEP_KEYS[name]["session"] for name, present in todo)
+    before = file_state(cfg.session_path) if reads_session else None
     for name, present in todo:
         shown = cli_name(name)
         if not present:
@@ -193,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         print(f"\n=== step {shown} ===")
         t0 = time.time()
-        mark = name + cfg.table_suffix if STEP_KEYS[name]["session"] else name
+        mark = mark_of(cfg, name)
         try:
             begin(cfg.work_dir / name, mark)     # stays when the step ends with an error or is stopped (since 1.5)
             code = load_step(name).run(cfg)
@@ -209,11 +239,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"--- step {shown}: {status}; elapsed {time.time() - t0:.1f} s; peak memory so far "
               + (f"{peak:.2f} GiB" if peak is not None else "NOT MEASURED"))
         results.append((shown, status))
+    changed = reads_session and file_state(cfg.session_path) != before
+    if changed:                                  # Dragonfly saved it meanwhile: the steps read different states (since 1.5)
+        print(f"\nFAILED: the session file {cfg.session_path} was changed while this run read it, so its tables can describe two states of the session: "
+              "run the steps again when nobody saves it")
+    elif reads_session and (older := cfg.tables_of_earlier_saves()):
+        print(f"\nWARNING: the session was saved again after the tables of {', '.join(cli_name(s) for s in older)} had been made. They describe the earlier "
+              f"state, and those of this run the present one: run --steps {','.join(cli_name(s) for s in older)} again before you compare them")
     print("\nsummary: " + ", ".join(f"{n} {r}" for n, r in results))
     manifests = _prov.write_run_manifests(prov_roots, prov_before, "vem", ",".join(cli_name(n) for n, _p in todo),
                                           status={cfg.work_dir / n: r for (n, _p), (_s, r) in zip(todo, results)})
     if manifests.failed:                         # since 1.2.0: a run without its manifest is not a complete run
         print(f"FAILED: {len(manifests.failed)} run manifest(s) not written (reason above); exit code 1")
+        return 1
+    if changed:
         return 1
     if not any(present for _n, present in todo):
         print("NOT VERIFIED: no step ran (the configuration has none of the step sections), so nothing was checked")

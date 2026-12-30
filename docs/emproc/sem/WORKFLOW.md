@@ -68,7 +68,8 @@ with a line in `reader_notes.csv`: the grey values are kept, the colours are not
 
 **Duplicates.** SHA-256 of every candidate file. Byte-identical files form one set (`kind file` in
 `duplicates.csv`); the first by (source index, path) is the representative and the only row in
-`micrographs.csv`, whose `duplicate_of` lists the other copies (`;`-separated paths). Different
+`micrographs.csv`, whose `duplicate_of` lists the other copies (`;`-separated paths). A link to a file is no copy: its role is `same_file`, and
+`duplicate_of` does not name it; a file that two sources hold is listed once (both since 1.5). Different
 files with identical pixels (pixel SHA-256) are listed as `kind pixels` sets but not merged.
 
 **Pixel SHA-256** = SHA-256 of `"<dtype>|<rows>x<cols>|"` followed by the C-order little-endian

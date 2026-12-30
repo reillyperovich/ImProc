@@ -344,6 +344,17 @@ class Config:
                                   "of its own with --tag. If both are the same session (moved and saved again), delete the row of "
                                   "the tag in that file")
 
+    def tables_of_earlier_saves(self) -> list[str]:
+        """The steps whose tables, under the tag of this session, were made from the same file before it was saved again (since 1.5). Their rows and
+        those of a step that ran now describe two states of the segmentation."""
+        me, by, found = session_identity(self.session_path), "command line" if self.table_suffix else "configuration", []
+        for step in [s for s, k in STEP_KEYS.items() if k["session"]] if me else ():
+            for r in self._tag_rows(step):
+                if (r["tag"].casefold(), r.get("given_by"), r.get("path_sha256")) == (self.session_tag.casefold(), by, me["path_sha256"]) and (
+                        r.get("bytes"), r.get("ends_sha256")) != (me["bytes"], me["ends_sha256"]):
+                    found.append(step)
+        return found
+
     def _note_tag(self, folder: Path) -> None:
         """Write in <folder>/session_tags.csv which session the tag stands for."""
         me = session_identity(self.session_path)

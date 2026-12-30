@@ -19,7 +19,8 @@ Inputs
     cfg.sources (read-only), cfg.exclude_globs, catalog.sidecar_encodings, catalog.calibration_tolerance
     (written to the column calibration_tolerance of every row), catalog.on_calibration_mismatch, databar.method
 Outputs (<work_dir>/catalog/)
-    files.csv           every file: kind, vendor, sha256 (candidates), id, role, note
+    files.csv           every file: kind, vendor, sha256 (candidates), id, role (representative, duplicate, or since 1.5
+                        same_file: a link to a file that is listed), note
     micrographs.csv     one row per unique micrograph (emproc.sem.fields.MICROGRAPH_COLUMNS)
     duplicates.csv      byte-identical sets (kind file) and pixel-identical sets of different files (kind pixels)
     twins.csv           Hitachi annotated / _raw candidate pairs with status and differing keys
@@ -44,7 +45,7 @@ import numpy as np
 from emproc.sem import databar, drawn_scale, fields, hitachi, pictures, zeiss
 from emproc.sem.steps._common import Errors, read_frame, write_tables
 from emproc.sem.tables import file_sha256, pixel_sha256
-from emproc.outputs import begin, finish, printable
+from emproc.outputs import begin, file_key, finish, printable
 
 TIFF_EXT = {".tif", ".tiff"}
 SIDECAR_EXT = {".txt"}
@@ -72,7 +73,7 @@ def _walk(cfg, errors: Errors) -> list[dict]:
     """Every file of every source (sorted), minus exclude_globs. A linked folder below a source is not entered (links can
     form a loop): it gets a warning."""
     is_junction = getattr(os.path, "isjunction", lambda _p: False)       # Python 3.12, whose os.walk leaves them out, too
-    out = []
+    out, listed, again = [], set(), 0
     for si, src in enumerate(cfg.sources):
         root = Path(os.path.abspath(src))
 
@@ -95,13 +96,21 @@ def _walk(cfg, errors: Errors) -> list[dict]:
                 if printable(p) != str(p):              # up to 1.4.1 one such name stopped the step, also of a file that is no image
                     errors.add(printable(p), NOT_UTF8, "error" if p.suffix.lower() in PICTURE_EXT | SIDECAR_EXT else "warning")
                     continue
+                if os.path.normcase(str(p)) in listed:   # sources that lie inside each other (since 1.5)
+                    again += 1
+                    continue
+                listed.add(os.path.normcase(str(p)))
+                key = str(p)
                 try:
-                    size = p.stat().st_size
+                    st = p.stat()
+                    size, key = st.st_size, file_key(str(p), st)
                 except OSError as err:
                     errors.add(p, f"cannot stat: {err}")
                     size = None
-                out.append({"source_index": si, "relpath": rel, "file": str(p), "size_bytes": size,
+                out.append({"key": key,"source_index": si, "relpath": rel, "file": str(p), "size_bytes": size,
                             "kind": "other", "vendor": "", "sha256": "", "id": "", "role": "", "note": ""})
+    if again:
+        print(f"catalog: the source folders lie inside each other: {again} file(s) that an earlier source holds are listed once, there")
     return out
 
 
@@ -440,15 +449,18 @@ def run(cfg) -> int:
     used_patterns: set = set()
     for set_no, (sha, group) in enumerate(groups.items(), start=1):
         rep = group[0]
-        rid = ids[sha]
+        rid, seen = ids[sha], {}
         for i, c in enumerate(group):
             c["rec"]["id"] = rid
-            c["rec"]["role"] = "representative" if i == 0 else "duplicate"
+            first = seen.setdefault(c["rec"]["key"], c["rec"]["file"])      # another path to one file is no copy (since 1.5)
+            c["rec"]["role"] = "representative" if i == 0 else "duplicate" if first == c["rec"]["file"] else "same_file"
+            if c["rec"]["role"] == "same_file":
+                c["rec"]["note"] = f"the same file as {first}: one of the two is a link, not a copy"
         row = {k: None for k in fields.MICROGRAPH_COLUMNS}
         r = rep["rec"]
         row.update(id=rid, vendor=rep["vendor"], file=r["file"], sha256=sha, source_index=r["source_index"],
                    relpath=r["relpath"], folder=str(Path(r["relpath"]).parent.as_posix()),
-                   duplicate_of=";".join(c["rec"]["file"] for c in group[1:]))
+                   duplicate_of=";".join(c["rec"]["file"] for c in group[1:] if c["rec"]["role"] == "duplicate"))
         notes: list[str] = []
         try:
             if rep["sidecar"]:                          # the later steps compare it with this one, as they do with the image
@@ -571,7 +583,7 @@ def run(cfg) -> int:
                    "CZ_SEM, a Hitachi image a text file with [SemImageFile] beside it (column kind of files.csv)")
         print(f"catalog: FAILED: {errors.rows[-1]['message']}")
     write_tables(errors, out_dir, [
-        ("files.csv", sorted(files, key=key), FILE_COLUMNS),
+        ("files.csv", [{k: f[k] for k in FILE_COLUMNS} for f in sorted(files, key=key)], FILE_COLUMNS),
         ("micrographs.csv", sorted(micro, key=key), fields.MICROGRAPH_COLUMNS),
         ("duplicates.csv", sorted(dup_rows, key=lambda d: (d["set_id"], d["file"])), DUP_COLUMNS),
         ("twins.csv", sorted(twin_rows, key=lambda d: (d["annotated_file"], d["raw_file"])), TWIN_COLUMNS),

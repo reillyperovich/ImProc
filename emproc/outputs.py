@@ -11,6 +11,7 @@ Functions
     begin(folder, name)      write the mark, before the first table
     finish(folder, name)     take it away, after the last table
     unfinished(folder, name) True while it is there
+    hold(places)             keep a second run out of the same outputs while this one works; release(held) ends it
     move_aside(path)         move a file of an earlier run to _superseded/ of its folder (from emproc.vem.steps, 1.4.1)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
@@ -18,7 +19,9 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import errno
 import os
+import time
 import uuid
 from pathlib import Path
 
@@ -52,6 +55,75 @@ def unfinished(folder, name: str) -> bool:
     return _mark(folder, name).is_file()
 
 
+class InUse(Exception):
+    """Another run is writing to the same outputs."""
+
+
+def _lock(fh) -> None:
+    """Lock an open file without waiting. The operating system takes the lock away when the process ends, however it ends, so a run that was killed
+    blocks nobody. BlockingIOError: another process holds it; any other OSError: this drive has no locks."""
+    if os.name == "nt":
+        import msvcrt
+        try:
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as err:
+            if err.errno in (errno.EACCES, errno.EDEADLK, getattr(errno, "EDEADLOCK", errno.EDEADLK)):
+                raise BlockingIOError(err.errno, "locked") from err
+            raise
+    else:
+        import fcntl
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def hold(places) -> list:
+    """Lock <folder>/_unfinished/<name>.lock for each (folder, name). Raises InUse, with nothing held, when another run has one of them. A place that
+    cannot be locked, because the drive has no locks or cannot be written, is named and passed over: the run is then not protected."""
+    held = []
+    for folder, name in places:
+        path = Path(folder) / NOTES_DIR / f"{name}.lock"
+        for attempt in range(20):
+            fh = None
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                fh = open(path, "a+b")
+                _lock(fh)
+                same = os.path.exists(path) and os.path.samestat(os.fstat(fh.fileno()), os.stat(path))
+            except BlockingIOError:
+                fh.close()
+                release(held)
+                raise InUse(f"another run is writing to {folder} at this moment: wait until it has ended, or give another work_dir. Two runs at once "
+                            "would mix their tables and pictures. Nothing was started") from None
+            except FileNotFoundError:                    # the run that ended just now took the folder away: once more
+                continue
+            except OSError as err:
+                if fh:
+                    fh.close()
+                if isinstance(err, PermissionError) and attempt < 19:        # Windows: the folder is being deleted at this moment
+                    time.sleep(0.01)
+                    continue
+                print(f"NOTE: {folder} cannot be locked ({err}): do not start a second run into the same work_dir before this one has ended")
+                break
+            if same:
+                held.append((path, fh))
+                break
+            fh.close()                                   # the run that held it has deleted it: once more
+    return held
+
+
+def release(held: list) -> None:
+    """End hold(): delete the lock files and the folders that then hold nothing."""
+    while held:
+        path, fh = held.pop()
+        if os.name == "nt":                              # an open file cannot be deleted there
+            fh.close()
+        with contextlib.suppress(OSError):
+            path.unlink()
+        fh.close()
+        with contextlib.suppress(OSError):               # not empty
+            path.parent.rmdir()
+            path.parent.parent.rmdir()
+
+
 def move_aside(path) -> str:
     """Move an output of an earlier run to _superseded/ of its folder, so that it does not stay beside a run that makes none. Nothing is
     deleted. Returns its new name, or '' when there was none; an OSError (the file is open in another program) goes on to the caller."""
@@ -70,3 +142,9 @@ def move_aside(path) -> str:
 def printable(path) -> str:
     """The path with the bytes of a name that is not UTF-8 written as \\udcNN, so that it can be printed and put into a table."""
     return str(path).encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def file_key(path: str, st) -> str:
+    """The same text for every path that leads to one file: roots that lie inside each other, a link to the file, a hard link. Such paths are no
+    copies: they hold the same bytes on the same drive, so a damaged file is damaged under all of them (since 1.5). A file system that numbers no files gives 0; then the resolved path decides."""
+    return f"{st.st_dev}:{st.st_ino}" if st.st_ino else os.path.normcase(os.path.realpath(path))
