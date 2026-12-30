@@ -254,10 +254,10 @@ that rests on an absolute comparison (known issue 391). The new setting `intensi
 
 **What changed.** Signals are compared per second of exposure when the exposures differ. The noise of the camera does not grow with the time, so an image without any light had more "counts per second" than its references when its
 exposure was shorter, and was "candidate" (known issue 393). A reference is now divided by the shorter of the two exposures; in a ratio the reference gets the longer one for the other channel. An image is above a
-reference only when it is above in counts and in counts per second.
+reference only when it is above in counts and in counts per second. Between the two bounds, above per second but by less than the factor between the exposures, it is "not assessable": a label weaker than that factor cannot be told from noise.
 
-**What you see.** Fewer "candidate" flags in the tiers `A-`, `B-`, `C-` and `D`. In made-up images without label and with half the exposure, 97 to 100 % were flagged before and 15 to 28 % now, as many as with equal exposures and four references. A weak label can be missed: three times
-the tissue at half the exposure was found in 40 to 50 %, with equal exposure in 97 % or more. Images with the exposure of their references are not concerned.
+**What you see.** Fewer "candidate" flags in the tiers `A-`, `B-`, `C-` and `D`. In made-up images without label and with half the exposure, 97 to 100 % were flagged before and 15 to 28 % now, as many as with equal exposures and four references; the others are "not assessable", and `reason` states the factor. A label is found when it is stronger than that factor, in this
+example twice the tissue at half the exposure and four times at a quarter; a weaker one is "not assessable", not "not above control". Images with the exposure of their references are not concerned.
 
 **What to do.** Run `intensity-flags` and the steps after it again. Record references with the exposure of the images.
 

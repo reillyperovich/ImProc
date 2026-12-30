@@ -492,7 +492,8 @@ Let E be the expected channel, x the in-mask background-subtracted value.
   `secondary_channels`, in which the same fluorophore also emits): R = mean_mask(x_E) / mean_mask(x_O). Criterion: R(item) > R of every
   reference (fold = R(item) / max R(reference) > 1) for EVERY evaluable other channel. Where the exposure times of both channels are
   recorded on both sides the ratio is formed from counts per second (identical to the raw ratio when exposures are equal; when they differ,
-  the reference gets the shorter of the two exposures for E and the longer for O, the largest ratio that it allows). Comparison
+  the reference gets the shorter of the two exposures for E and the longer for O, the largest ratio that it allows; a ratio at or below that of the
+  references with their own exposures is not met, and one between the two is not decided; c1 and c2 in counts per second likewise). Comparison
   level of a pair: "matched" (both channels strictly matched), "exposure-normalised", or "raw, settings differ". In tiers A, B, C pairs
   at the level "raw, settings differ" are not used. A pair is not evaluable when the item's denominator mean is not positive; a reference
   does not contribute to a pair when its ratio is not positive or its other channel is saturated. When the other channel of the item itself is
@@ -520,6 +521,8 @@ Let E be the expected channel, x the in-mask background-subtracted value.
 | not evaluable | met on exposure-normalised signal | candidate |
 | not evaluable | not met | not above control |
 | not evaluable | not permitted | not assessable |
+| not decided (exposures differ, see c3) | any | not assessable, with the factor in `reason` |
+| not evaluable | not decided (exposures differ) | not assessable, with the factor in `reason` |
 
 An image whose absolute criteria are met but whose ratio is inside the reference range is "not above control" under the primary
 definition; the column `absolute_criteria_met` and the alternative `alt_without_ratio` identify these images, and they are marked
@@ -640,7 +643,7 @@ Verification against lmproc, maximum absolute deviation per statistic:
    gain. For such images "settings matched" means same channel name, objective, bit depth and exposure time only. Exposure normalisation (counts per
    second) assumes a linear camera response and equal illumination power and gain; it is used only in tiers A-, B-, C- and yields at most "candidate".
    The camera noise does not grow with the exposure, so noise alone gives more counts per second in a shorter exposure. The signal of a reference is therefore divided
-   by the shorter of the two exposures: an item is above it only when it is above in counts and in counts per second. Weak labels taken with another exposure can be missed.
+   by the shorter of the two exposures: an item is above it only when it is above in counts and in counts per second. A label weaker than the factor between the exposures cannot be shown: such items are "not assessable".
 2. **Small reference sets.** Most groups have very few reference images. A control maximum of one or two images is not a statistical limit;
    an image without label exceeds the maximum of n references with probability 1/(n + 1) (`c1_probability_by_chance`).
 3. **Tier D and other unmatched comparisons.** Ratios formed under different laser power, gain or detection bands are dominated by the

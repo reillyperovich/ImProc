@@ -138,7 +138,8 @@ class TestShorterExposure(_Case):
 
     def test_a_shorter_exposure_without_light_is_not_flagged(self):
         f = self.study(.1)
-        self.assertLessEqual((f.flag != "not above control").sum(), 3)      # by chance, as with equal exposures; up to 1.4.2 all 20 were 'candidate'
+        self.assertLessEqual((f.flag == "candidate").sum(), 3)              # by chance, as with equal exposures; up to 1.4.2 all 20
+        self.assertGreaterEqual((f.flag == "not assessable").sum(), 12)     # brighter per second than the references, but not by more than the factor 2
         self.assertLessEqual((f.c1_mean_above_ctrl.astype(str) == "True").sum(), 6)
         self.assertLess(abs(f.c1_fold_over_ctrl_max.median() - 1), .05)     # up to 1.4.2: 2
 
@@ -149,6 +150,22 @@ class TestShorterExposure(_Case):
     def test_a_shorter_exposure_with_label_is_found(self):
         f = self.study(.1, rate=1000, n=5)
         self.assertEqual((self.seen(f, "flag"), self.seen(f, "c1_mean_above_ctrl"), self.seen(f, "c3_ratio_above_ctrl")), ({"candidate"}, {"True"}, {"True"}))
+
+    def test_a_label_weaker_than_the_factor_is_not_called_absent(self):
+        """References with tissue, an image with 0.5, 3 and 20 times that at a quarter of the exposure: only between the two bounds nothing is said."""
+        for n, (times, flag) in enumerate(((.5, "not above control"), (3, "not assessable"), (20, "candidate"))):
+            for channels in (2, 1):
+                with self.subTest(times=times, channels=channels):
+                    self.reset()
+                    rng = np.random.default_rng(80 + n)
+                    im = lambda t, rate: rng.poisson(np.stack([100 + DISC * rate * t, 100 + DISC * 60_000 * .2]))[:channels]
+                    for k in range(3):
+                        self.s.add(f"R{k}", im(.4, 10_000), exposure=[.4, .2][:channels])
+                    self.s.add("T", im(.1, 10_000 * times), "A- same date", ["R0", "R1", "R2"], exposure=[.1, .2][:channels])
+                    t = self.s.flags().loc["T"]
+                    self.assertEqual(t.flag, flag)
+                    self.assertEqual("by a factor of 4 " in t.reason, times == 3)
+                    self.assertEqual(str(t.c1_mean_above_ctrl), {.5: "False", 3: "nan", 20: "True"}[times])
 
     def test_a_longer_exposure_is_compared_as_before(self):
         self.assertEqual(self.seen(self.study(.4, n=5), "c1_mean_above_ctrl"), {"False"})

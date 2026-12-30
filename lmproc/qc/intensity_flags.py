@@ -65,6 +65,8 @@ RULES IMPLEMENTED (full text: INTENSITY_METHODS.md)
                                           normalised absolute met     -> 'candidate'
                                           absolute not met            -> 'not above control'
                      nothing evaluable                                -> 'not assessable'
+                     exposures differ, and the ratio (without a ratio: the absolute criteria) is above the references by less than
+                     the factor between the exposures                 -> 'not assessable' (after 1.4.2)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -248,17 +250,37 @@ def shorter(a: float, b: float) -> float:
     The counts above the background hold light, which grows with the exposure t, and a part that does not: the background is a low percentile, so
     the camera noise alone gives about 2.3 SD of it. S = L t + N, in which L and N of an image are not known apart. An image without label, exposed for a, can
     then show at most S(b) * max(1, a / b) counts, or S(b) / min(a, b) per second of a. An image above that is above its reference in counts AND in counts
-    per second. Up to 1.4.2 the counts were divided by b: with a < b the noise alone exceeded the references."""
+    per second. Up to 1.4.2 the counts were divided by b: with a < b the noise alone exceeded the references. An image between the two bounds is not decided,
+    see evaluate()."""
     return min(a, b)
 
 
 def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier: bool) -> dict:
+    """Criteria c1-c3 of `tgt` against the references `refs`, see _evaluate(). With different exposures there are two bounds: a criterion is met above the
+    higher one (shorter()), not met at or below the lower one (each reference per second of its own exposure), and between them it is not decided: None, and
+    ev['undecided'] has its name and the factor between the bounds. A label weaker than this factor cannot be told from the part of the counts that does not
+    grow with the exposure, and an image that holds one must not be called 'not above control'."""
+    ev = _evaluate(d, tgt, refs, mode, opt, matched_tier)
+    ev["undecided"] = {}
+    if ev["factor_abs"] > 1 or any(p["factor"] > 1 for p in ev["pairs"]):
+        low = _evaluate(d, tgt, refs, mode, opt, matched_tier, own=True)
+        for k in ("c1", "c2", "abs_ok", "c3"):
+            if ev[k] is False and low[k] is not False:
+                ev[k] = None
+                ev["undecided"][k] = max(p["factor"] for p in ev["pairs"]) if k == "c3" else ev["factor_abs"]
+    return ev
+
+
+def _evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier: bool, own: bool = False) -> dict:
     """Apply criteria c1-c3 to target observation `tgt` against reference observations `refs`.
-    mode: 'counts' (settings matched), 'cps' (exposure-normalised), None (no absolute criterion)."""
-    ev = dict(n_ref=len(refs), mode=mode, c1=None, c2=None, c3=None, abs_ok=None)
+    mode: 'counts' (settings matched), 'cps' (exposure-normalised), None (no absolute criterion).
+    own: with different exposures, divide each reference by its own (the lower bound of evaluate())."""
+    ev = dict(n_ref=len(refs), mode=mode, c1=None, c2=None, c3=None, abs_ok=None, factor_abs=1.0)
     # ---------------- absolute criteria ---------------------------------------------------------
     if mode in ("counts", "cps") and refs:
-        sc = (lambda o: 1.0) if mode == "counts" else (lambda o: 1.0 / (o["exp_E"] if o is tgt else shorter(tgt["exp_E"], o["exp_E"])))
+        sc = (lambda o: 1.0) if mode == "counts" else (lambda o: 1.0 / (o["exp_E"] if o is tgt or own else shorter(tgt["exp_E"], o["exp_E"])))
+        if mode == "cps":
+            ev["factor_abs"] = max(r["exp_E"] / shorter(tgt["exp_E"], r["exp_E"]) for r in refs)
         ref_means = [r["mean"] * sc(r) for r in refs]
         ub = upper_bound(ref_means, opt["bound"])
         if ub is None:                                    # mean + 3 SD not computable (n < 3 or values <= 0): control maximum
@@ -294,7 +316,7 @@ def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier:
     for k, to in tgt["others"].items():
         if to[rs] is None:                                # target denominator <= 0: pair not evaluable
             continue
-        folds, lvls, nused, used = [], [], 0, []
+        folds, lvls, nused, used, factor = [], [], 0, [], 1.0
         for r in refs:
             ro = r["others"].get(k)
             if ro is None or ro[rs] is None or ro[rs] <= 0 or ro["sat"] >= SAT_LIMIT:
@@ -303,7 +325,9 @@ def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier:
             known = all(x is not None and x > 0 for x in (tgt["exp_E"], to["exp"], r["exp_E"], ro["exp"]))
             if known:                                     # counts-per-second ratio on both sides
                 tr = to[rs] * to["exp"] / tgt["exp_E"]
-                rr = ro[rs] * max(to["exp"], ro["exp"]) / shorter(tgt["exp_E"], r["exp_E"])      # the largest ratio that this reference allows
+                f = max(to["exp"], ro["exp"]) / ro["exp"] * r["exp_E"] / shorter(tgt["exp_E"], r["exp_E"])
+                rr = ro[rs] * ro["exp"] / r["exp_E"] * (1 if own else f)                         # times f: the largest ratio that this reference allows
+                factor = max(factor, f)
                 lvl = "matched" if strict else "exposure-normalised"
             else:
                 tr, rr = to[rs], ro[rs]
@@ -321,7 +345,7 @@ def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier:
             # target ratio / exp(mean + 3 SD of ln reference ratio); with n < 3 the control maximum is kept
             fold = 1.0 / upper_bound([1.0 / f for f in folds], "logsd")
         lv = "raw, settings differ" if "raw, settings differ" in lvls else ("exposure-normalised" if "exposure-normalised" in lvls else "matched")
-        pairs.append(dict(other=k, other_channel=to["channel"], n_ref=nused, fold=fold, level=lv,
+        pairs.append(dict(other=k, other_channel=to["channel"], n_ref=nused, fold=fold, level=lv, factor=factor,
                           ref_items=[u[0] for u in used], ref_ratio_min=min(u[1] for u in used), ref_ratio_max=max(u[1] for u in used),
                           target_ratio=used[int(np.argmin(folds))][2], ratio_units="/".join(sorted(set(u[3] for u in used))),
                           above=None if fold is None else bool(fold > 1)))
@@ -360,7 +384,10 @@ def by_chance(n: int) -> float:
 
 
 def _decide(ev: dict, cap: str) -> tuple:
-    a, r, mode = ev["abs_ok"], ev["c3"], ev["mode"]
+    a, r, mode, open_ = ev["abs_ok"], ev["c3"], ev["mode"], ev.get("undecided", {})
+    if "c3" in open_ or (r is None and "abs_ok" in open_):       # the criterion that would settle the flag lies between its two bounds (known issue 393)
+        return "not assessable", (f"the exposure differs from that of a reference by a factor of {open_.get('c3') or open_['abs_ok']:.3g} (both channels of a ratio together), "
+                                  "and the image is above the references by less than this factor: only a stronger label could be shown")
     if a is None and r is None:
         return "not assessable", "no criterion evaluable"
     top_abs = (cap == "above control" and mode == "counts")
@@ -506,7 +533,7 @@ def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
     out["flag"], out["basis"] = decide(ev, cap, opt)
     out["notes"] += [f"other channel {d.acq_by[iid].loc[p['other_channel'], 'name']} saturated in {p['saturated'] * 100:.3g} % of the pixels: the ratio to it is an upper limit and is not used"
                      for p in ev["pairs"] if p.get("saturated")]
-    if out["flag"] == "not assessable":
+    if out["flag"] == "not assessable" and not ev["undecided"]:
         why_abs = ("tier D (settings differ)" if tier == "D" else "no reference with like-for-like geometry" if not like
                    else "exposure not known on both sides" if tier in RELAXED else "no absolute criterion")
         why_ratio = ("the expected channel is the only fluorescence channel of the image" if not other_rows else

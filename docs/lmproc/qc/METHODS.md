@@ -50,7 +50,9 @@ uninformative.
 * **Other exposure time (tiers A-, B-, C-, and every ratio of images with different exposures).** The comparison is in counts per second. The noise of the
   camera does not grow with the time, so a picture without any light has more "counts per second" the shorter its exposure is. Since the version after 1.4.2
   a reference is therefore divided by the shorter of the two exposures (for the other channel of a ratio: the longer), so that an image is above it only when
-  it is above in counts and in counts per second (known issue 393). With equal exposures nothing changes.
+  it is above in counts and in counts per second (known issue 393). An image that is above the references per second of their own exposures, but by less than the
+  factor between the exposures, is "not assessable": it may hold a label or not, and only a stronger one could be shown. `reason` states the factor. With equal
+  exposures nothing changes.
 * **Decision.** "above control" = c1 and c2 and c3 with matched settings. Where no other fluorescence channel can be compared,
   there is no c3: c1 and c2 decide alone, and the reason says "ratio not evaluable". "candidate" = c3 met but absolute evidence
   absent, not permitted by the tier, or met only on exposure-normalised signal. "not above control" = c3 evaluated and
