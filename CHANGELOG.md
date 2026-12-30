@@ -70,6 +70,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `catalog`: `converted_copy` in `missing_pixel_data.csv` was any converted file of the same name, so that a lost recording looked safe; it is one with the same content now, and a `WARNING` names the files without pixels that have no copy (known issue 474). Test in `tests/lmproc/test_catalog_rules.py`.
 - LmProc `analyse`: the excitation lines of a `.czi` were the best wavelengths of the dyes; they are those of the lasers or the lamp now (known issue 475; UPGRADING, entry 321). Test in `tests/lmproc/test_analysis.py`.
 - LmProc `analyse`, FLIM: the standard errors were too small, or missing, when the fitted background was near 0 (known issue 443; UPGRADING, entry 322). Test in `tests/lmproc/test_flim.py`.
+- LmProc `analyse`, FLIM: with `fit_window_ns` the phasor of the summed decay was taken from the window alone, which gives wrong apparent lifetimes; it is that of the whole decay now (known issue 444; UPGRADING, entry 323). Test in `tests/lmproc/test_flim.py`.
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).

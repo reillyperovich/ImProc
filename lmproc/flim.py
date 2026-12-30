@@ -1562,6 +1562,17 @@ def phasor_of_histogram(counts, t_center_s, frequency_hz, background=0.0) -> tup
     return float(m), float(g), float(s)
 
 
+def on_the_whole_decay(res, t_center_s) -> dict:
+    """A fit with its IRF in all bins of the decay, for irf_phasor. A phasor belongs to a whole period: in a part of it, even the phasor that is
+    calibrated with the IRF in the same part gives a wrong lifetime (known issue 444). Without fit_window_ns, `res` as it is."""
+    a, old = res["_arrays"], res["_model"]
+    if np.all(a["window"]):
+        return res
+    t = np.asarray(t_center_s, float) * 1e9
+    model = DecayModel(t, old.step, old.T, old.n, satellite=old.sat, background=old.bg, nodes=len(old.wq), irf_model=old.irf_model)
+    return dict(res, _arrays=dict(a, t_ns=t, irf=model.irf(res["_p"])))
+
+
 def irf_phasor(res, frequency_hz) -> dict:
     """
     Phasor of the FITTED IRF (Gaussian or EMG, incl. satellite), (i) passed
@@ -2660,13 +2671,12 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 skip_recs.append({"file": "", "kind": "flim_phasor", "channel": c + 1, "scale_bar_um": "", "n_photons": None, "skipped": why_no,
                                   "notes": f"{chname}: {why_no}"})
             elif fitres is not None:
-                irfp = irf_phasor(sel, freq_hz)
+                irfp = irf_phasor(on_the_whole_decay(sel, dec["t_center_s"]), freq_hz)
                 bg = sel.get("b_per_bin", 0.0) if fc["phasor"]["subtract_background_summed"] else 0.0
-                win = sel["_arrays"]["window"]
-                _, g0, s0 = phasor_of_histogram(np.asarray(dec["counts"])[win], np.asarray(dec["t_center_s"])[win], freq_hz, bg)
+                _, g0, s0 = phasor_of_histogram(dec["counts"], dec["t_center_s"], freq_hz, bg)
                 gc, sc_ = calibrate(g0, s0, irfp)
                 tph, tmod = apparent_lifetimes(gc, sc_, freq_hz)
-                prow = {"channel": c + 1, "detector": det.get("Name"), "what": "summed decay (fitted histogram)",
+                prow = {"channel": c + 1, "detector": det.get("Name"), "what": "summed decay (fitted histogram)" if np.all(sel["_arrays"]["window"]) else "summed decay (all bins, also those outside fit_window_ns)",
                         "G_raw": g0, "S_raw": s0, "G": float(gc), "S": float(sc_), "tau_phase_ns": float(tph),
                         "tau_modulation_ns": float(tmod), "background_subtracted_per_bin": bg,
                         "irf_phase_rad": irfp["phase_rad"], "irf_modulation": irfp["modulation"],

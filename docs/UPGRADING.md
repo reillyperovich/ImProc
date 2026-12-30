@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 322) and, for SEmProc and
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230 to 249 and 300 to 323) and, for SEmProc and
   vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and 250 to 291). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169, 210 and 211). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
@@ -549,6 +549,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 320 | LmProc `catalog`, `report` | [A converted copy is known by its content](#320-a-converted-copy-is-known-by-its-content) |  |  | `converted_copy` is empty where only the name was equal; a new `WARNING` |
 | 321 | LmProc `analyse` | [The excitation lines of a `.czi` are those of the light](#321-the-excitation-lines-of-a-czi-are-those-of-the-light) |  |  | other excitation lines and values for `.czi`, or none; a new column `vendor_excitation_nm` |
 | 322 | LmProc `analyse` (FLIM) | [Standard errors of decays without background](#322-standard-errors-of-decays-without-background) |  |  | larger `_se` and `_se_sys` where the fitted background is near 0; some models that were refused are valid |
+| 323 | LmProc `analyse` (FLIM) | [The phasor with a fit window](#323-the-phasor-with-a-fit-window) |  |  | with `fit_window_ns` only: other phasors and apparent lifetimes |
 
 ### 58. Python 3.12
 
@@ -1188,6 +1189,14 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** Larger errors for such decays, by a factor of two and more, and errors where there were none. A model that was refused only because it had no error is valid now, and can be the selected one.
 
 **What to do.** Run `--steps analyse --force` for images whose lifetimes you quote with an error.
+
+### 323. The phasor with a fit window
+
+**What changed.** With `flim.fit.fit_window_ns`, the phasor of the summed decay and the IRF for the phasors of the pixels are calculated from the whole decay, not from the window (known issue 444). Without this setting nothing changes.
+
+**What you see.** Other values in the phasor tables, and in the column `what` the words "all bins, also those outside fit_window_ns".
+
+**What to do.** Run `--steps analyse --force` if you use this setting.
 
 # From 1.4.1 to 1.4.2
 

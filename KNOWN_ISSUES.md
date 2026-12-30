@@ -1609,6 +1609,15 @@ Also in 1.4.0 and earlier.
 - Corrected: the step has the size of the counts. In decays with a background of some photons per bin the errors are the same as before to six digits.
 - **What to do:** where `b_per_bin` is below about 0.01 and the decay has more than a million photons, analyse again before you quote an error.
 
+#### 444. LmProc `analyse`, FLIM: with `fit_window_ns`, the phasor of the summed decay was wrong
+
+Also in 1.4.0 and earlier. It concerns only configurations that set `flim.fit.fit_window_ns`; the default is `null`.
+
+- The phasor of the summed decay was taken from the bins of the window alone. A phasor belongs to a whole laser period. For a window of 1.2 to 8 ns, a decay of 2.0 ns got 1.67 ns by its modulation, and one of 3.0 ns got 2.01 ns, without a message. `n_photons` in the same row counted all bins.
+- The IRF that calibrates the phasors of single pixels came from the window, too.
+- Corrected: both use all bins. The column `what` says so when there is a window. The window holds for the fit only, so a disturbance that you left out of the fit is still in the phasor.
+- **What to do:** analyse images again that were analysed with a window, before you use `tau_phase_ns`, `tau_modulation_ns` or the phasor plot.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

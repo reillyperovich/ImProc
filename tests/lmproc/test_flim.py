@@ -645,6 +645,18 @@ class TestStandardErrors(unittest.TestCase):
                         right = np.sqrt(np.diag(np.linalg.inv(J.T @ (J / mu[:, None]))))
                         np.testing.assert_allclose(np.sqrt(np.diag(F._fisher_cov(m, mu, p))), right, rtol=1e-5)
 
+    def test_a_fit_window_does_not_change_the_phasor_of_the_summed_decay(self):
+        """Known issue 444: only the bins of the window were taken, and a decay of 2 ns had 1.67 ns by its modulation."""
+        for tau in (1.0, 3.0):
+            y = simulate([tau * 1e-9], [1.0])
+            got = []
+            for window in (None, [0.0, 10.0], [1.2, 8.0]):
+                r = F.fit_decay(y, TC, STEP, T, 1, fc(fit_window_ns=window))
+                irf = F.irf_phasor(F.on_the_whole_decay(r, TC), FREQ)
+                _, g, s = F.phasor_of_histogram(y, TC, FREQ, r["b_per_bin"])
+                got.append(F.apparent_lifetimes(*F.calibrate(g, s, irf), FREQ))
+            np.testing.assert_allclose(got, tau, rtol=0.02)
+
     def test_the_error_of_a_fitted_lifetime_is_that_of_repeated_decays(self):
         m = F.DecayModel(TC * 1e9, STEP * 1e9, 12.5, 1)
         mu = m.mu(np.array([1e7 / 4, 4.0, 1.6, 0.08, 0.0]))
