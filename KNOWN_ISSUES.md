@@ -478,7 +478,8 @@ Also in all earlier releases, without a message.
 #### 332. LmProc `convert`: a strip at the right edge of a `.vsi` slide can be black where nothing was scanned
 
 - What happens: a slide scan holds no tile for the places that the microscope left out, and the file states a grey value for them. Bio-Formats writes this value into the gaps between tiles, but not into columns of tiles at the right edge of which none was
-  recorded: there it leaves 0. Seen in one public slide, in the last 6 columns of tiles, 3.6 % of the width; the file states 220, light grey, for its gaps. Also in 1.4.1. Rows of tiles at the lower edge were not examined.
+  recorded: there it leaves 0. Seen in one public slide, in the last 6 columns of tiles, 3.6 % of the width; the file states 220, light grey, for its gaps. Also in 1.4.1. By its source code the same holds for rows at the lower edge; that was not tried.
+  Bio-Formats 8.5.0 does the same with this slide, and 9.0.0 writes the grey value there, too. ImProc 1.4.2 is tested with 8.0.0 only.
 - What the user sees: a black strip in the OME-TIFF and in the PNG, the status `ok` and no message. Every pixel that was scanned is right, and so are the pixel size and the scale bar.
 - What to do: leave the strip out of the area that you measure. A mean, a percentile, a threshold or a background of the whole image counts it.
 
