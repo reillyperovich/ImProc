@@ -35,6 +35,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
 import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,8 +44,10 @@ sys.path.insert(0, REPO)
 sys.path.insert(0, HERE)
 from improc import provenance as pv  # noqa: E402
 from lmproc import cli  # noqa: E402
+from lmproc import czi_names  # noqa: E402
 from lmproc import jobs  # noqa: E402
 import test_core_failure_reporting as core  # noqa: E402
+from test_czi_names import write_czi  # noqa: E402
 
 SLOW, END, KILL, BAD, TRACE, IDLE = ("LMPROC_TEST_SLOW", "LMPROC_TEST_END", "LMPROC_TEST_KILL", "LMPROC_TEST_BAD",
                                      "LMPROC_TEST_TRACE", "LMPROC_TEST_IDLE")
@@ -170,7 +173,7 @@ def strip_times(rec):
 
 
 class JobsCase(unittest.TestCase):
-    FILES = (("a.vsi", 2), ("b.vsi", 1), ("c.vsi", 2), ("d.vsi", 1))
+    FILES = (("a.scn", 2), ("b.scn", 1), ("c.scn", 2), ("d.scn", 1))
 
     def setUp(self):
         d = tempfile.TemporaryDirectory()
@@ -238,8 +241,10 @@ class JobsCase(unittest.TestCase):
 
 
 def without_sizes(lines) -> list:
-    """The log without its two lines on the pixel size: the sources of these tests have no second reading (test_confirmed_pixel_sizes)."""
-    return [x for x in lines if not x.startswith(("convert: pixel size of the ", "WARNING convert: the pixel size of "))]
+    """The log without its two lines on the pixel size: the sources of these tests have no second reading (test_confirmed_pixel_sizes).
+    Also without the one on images with the same pixels, which the stand-in reader gives to every image (test_repeated_planes)."""
+    return [x for x in lines if not x.startswith(("convert: pixel size of the ", "WARNING convert: the pixel size of "))
+            and "hold exactly the same pixels" not in x]
 
 
 TAG = re.compile(r"^\[file (\d+)/(\d+)\] ")
@@ -251,7 +256,7 @@ def untagged(lines, root):
     out = []
     for x in lines:
         m = TAG.match(x)
-        if m and x.endswith(" series") and ".vsi: " in x:
+        if m and x.endswith(" series") and ".scn: " in x:
             continue
         if x.startswith("convert: ") and "worker processes" in x:
             continue
@@ -296,7 +301,7 @@ class TestSameResults(JobsCase):
         self.assertTrue(logs[-2].startswith("convert: ok 6, failed 0, already done 0"), logs)
 
     def test_three_jobs_give_what_one_job_gives_whatever_the_order_of_finishing(self):
-        os.environ[SLOW] = "a.vsi"                                    # the first file finishes last
+        os.environ[SLOW] = "a.scn"                                    # the first file finishes last
         f1, logs1, root1 = self.run_convert("one", 1)
         f3, logs3, root3 = self.run_convert("three", 3)
         self.assertEqual((f1["convert"], f3["convert"]), (0, 0))
@@ -308,13 +313,13 @@ class TestSameResults(JobsCase):
         self.assertEqual(len(self.records(root3)), 6)
         h1 = pd.read_csv(os.path.join(root1, "_pipeline", "source_hashes.csv"))
         h3 = pd.read_csv(os.path.join(root3, "_pipeline", "source_hashes.csv"))
-        self.assertEqual([os.path.basename(p) for p in h3.path], ["a.vsi", "b.vsi", "c.vsi", "d.vsi"])
+        self.assertEqual([os.path.basename(p) for p in h3.path], ["a.scn", "b.scn", "c.scn", "d.scn"])
         pd.testing.assert_frame_equal(h1, h3)
         self.assertEqual(untagged(logs1, root1), untagged(logs3, root3))
 
     def test_every_line_of_a_file_carries_its_mark_and_files_are_not_mixed(self):
-        os.environ[SLOW] = "a.vsi"
-        os.environ[BAD] = "c.vsi"
+        os.environ[SLOW] = "a.scn"
+        os.environ[BAD] = "c.scn"
         failed, logs, root = self.run_convert("three", 3)
         self.assertEqual(failed["convert"], 2)
         self.assertIn("4 source files in 3 worker processes", logs[0])
@@ -325,13 +330,13 @@ class TestSameResults(JobsCase):
         self.assertEqual(sorted(set(marks)), [1, 2, 3, 4])
         heads = [x for x in body if x.endswith(" series")]
         self.assertEqual([os.path.basename(x.split("] ", 1)[1].rsplit(":", 1)[0]) for x in heads],
-                         ["a.vsi", "b.vsi", "c.vsi", "d.vsi"])
+                         ["a.scn", "b.scn", "c.scn", "d.scn"])
         self.assertEqual(len([x for x in body if "] OK  " in x]), 4)
         self.assertTrue([x for x in body if x.startswith("[file 3/4] ERROR opening")], body)
         self.assertTrue([x for x in logs if x.startswith("convert: ok 4, failed 2, already done 0")], logs)
 
     def test_the_time_of_a_held_line_is_the_time_of_the_event(self):
-        os.environ[SLOW] = "a.vsi"
+        os.environ[SLOW] = "a.scn"
         times = []
         root = os.path.join(self.tmp, "t")
         wd = os.path.join(root, "_pipeline")
@@ -356,14 +361,14 @@ class TestSameResults(JobsCase):
 
 class TestWorkerThatFails(JobsCase):
     def check_lost_file(self, order):
-        os.environ[order] = "c.vsi"                                   # stops at the second series of c.vsi
+        os.environ[order] = "c.scn"                                   # stops at the second series of c.scn
         failed, logs, root = self.run_convert("three", 3)
         self.assertEqual(failed["convert"], 1)
         self.assertTrue([x for x in logs if x.startswith("convert: ok 5, failed 1, already done 0")], logs)
         said = [x for x in logs if "ERROR worker process" in x]
         self.assertEqual(len(said), 1, logs)
         self.assertTrue(said[0].startswith("[file 3/4] "), said)
-        self.assertIn("c.vsi", said[0])
+        self.assertIn("c.scn", said[0])
         self.assertIn("1 series of this file not finished", said[0])
         self.assertRegex(said[0], r"exit code -?\d+")
         done = self.outputs(root)
@@ -397,6 +402,27 @@ class TestWorkerThatFails(JobsCase):
     def test_worker_that_ends_its_process(self):
         self.check_lost_file(END)
 
+    def test_one_job_goes_on_when_a_jpeg_xr_file_ends_java(self):
+        """Known issue 257: the library for JPEG XR can crash with a damaged block, and up to 1.4.1 the whole run ended there."""
+        self.assertFalse(czi_names.holds_jpeg_xr(os.path.join(self.tmp, "src", "c.scn")))
+        c = os.path.join(self.tmp, "src", "c.scn")
+        write_czi(c, [(np.zeros((8, 8), np.uint8), {"X": 8 * k}) for k in range(3)])
+        self.assertFalse(czi_names.holds_jpeg_xr(c))
+        with open(c, "rb") as fh:
+            whole = fh.read()
+        at = whole.index(b"DV", whole.index(b"ZISRAWDIRECTORY") + 128)
+        with open(c, "wb") as fh:
+            fh.write(whole[:at + 18] + b"\4\0\0\0" + whole[at + 22:])
+        self.assertTrue(czi_names.holds_jpeg_xr(c))
+        os.environ[END] = "c.scn"
+        failed, logs, root = self.run_convert("one_apart", 1)
+        self.assertEqual(failed["convert"], 1)
+        self.assertTrue([x for x in logs if x.startswith("convert: the pixels of 1 .czi file(s) are stored as JPEG XR")], logs)
+        self.assertTrue([x for x in logs if x.startswith("convert: ok 5, failed 1, already done 0")], logs)
+        self.assertEqual(len([x for x in logs if x.startswith("ERROR worker process 1 stopped (exit code 3) while it converted ") and "c.scn" in x]), 1, logs)
+        self.assertFalse([x for x in logs if TAG.match(x)])                # one job: no mark
+        self.assertEqual(len([k for k in self.outputs(root) if k.endswith(".ome.tif")]), 5)
+
     def test_worker_that_is_killed(self):
         self.check_lost_file(KILL)
 
@@ -405,7 +431,7 @@ class TestWorkerThatFails(JobsCase):
         self.check_lost_file(TERM)
 
     def test_file_that_cannot_be_opened_fails_its_series_only(self):
-        os.environ[BAD] = "a.vsi"
+        os.environ[BAD] = "a.scn"
         f1, logs1, root1 = self.run_convert("one", 1)
         f3, logs3, root3 = self.run_convert("three", 3)
         self.assertEqual((f1["convert"], f3["convert"]), (2, 2))
@@ -424,7 +450,7 @@ class TestWorkerThatFails(JobsCase):
         self.assertEqual(len([x for x in logs if "could not start: RuntimeError: no Java here" in x]), 4, logs)
 
     def test_command_line_ends_with_exit_code_1(self):
-        os.environ[END] = "c.vsi"
+        os.environ[END] = "c.scn"
         root = os.path.join(self.tmp, "out")
         c = core.template_cfg(self.tmp)
         c["tiff"]["threads"] = 1
@@ -454,10 +480,10 @@ def raise_in_worker():
 
 
 class TestParentBeforeProjection(JobsCase):
-    FILES = (("parent.vsi", 1), ("other.vsi", 1), ("proj.vsi", 1))
+    FILES = (("parent.scn", 1), ("other.scn", 1), ("proj.scn", 1))
 
     def test_blockers(self):
-        a, b, c = (os.path.join(self.tmp, n) for n in ("a.vsi", "b.vsi", "c.vsi"))
+        a, b, c = (os.path.join(self.tmp, n) for n in ("a.scn", "b.scn", "c.scn"))
         files = [(a, [dict(raw_parent="")]), (b, [dict(raw_parent=float("nan"))]),
                  (c, [dict(raw_parent=a, _csmip_parents=json.dumps([dict(path=a, series=0)]))])]
         self.assertEqual(jobs.file_blockers(files), [[], [], [0]])
@@ -466,8 +492,8 @@ class TestParentBeforeProjection(JobsCase):
         self.assertEqual(jobs.file_blockers([(a, [dict(_csmip_parents="not json")])]), [[]])
 
     def test_projection_file_starts_after_its_parent_file_is_finished(self):
-        os.environ[UNTIL], os.environ[OTHER_FILE] = "parent.vsi", "other.vsi"
-        os.environ[SLOW] = "parent.vsi"                # time in which a projection that does not wait is opened, and seen
+        os.environ[UNTIL], os.environ[OTHER_FILE] = "parent.scn", "other.scn"
+        os.environ[SLOW] = "parent.scn"                # time in which a projection that does not wait is opened, and seen
         trace = os.path.join(self.tmp, "trace.txt")
         os.environ[TRACE] = trace
 
@@ -482,12 +508,12 @@ class TestParentBeforeProjection(JobsCase):
         self.assertEqual(failed["convert"], 0)
         with open(trace, encoding="utf8") as fh:
             seen = fh.read().split("\n")
-        self.assertLess(seen.index("close parent.vsi"), seen.index("open proj.vsi"), seen)
-        self.assertLess(seen.index("open other.vsi"), seen.index("close parent.vsi"), seen)   # others do not wait
+        self.assertLess(seen.index("close parent.scn"), seen.index("open proj.scn"), seen)
+        self.assertLess(seen.index("open other.scn"), seen.index("close parent.scn"), seen)   # others do not wait
 
     def test_a_worker_that_was_ended_while_it_waited_gets_no_file(self):
         """KNOWN_ISSUES 42: it was given its next file all the same, whose series were then counted as failed."""
-        os.environ[SLOW], os.environ[IDLE] = "parent.vsi", "other.vsi"
+        os.environ[SLOW], os.environ[IDLE] = "parent.scn", "other.scn"
 
         def rows(root):
             parent, other, proj = self.rows(root)

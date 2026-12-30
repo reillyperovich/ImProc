@@ -143,7 +143,7 @@ class Case(nl.Case):
     def rows(self, root):
         out = super().rows(root)
         for r in out:
-            r.update(ext=".vsi", series_class="raw", root="src", session="s", naming_status="CONFIRMED", construct_window="",
+            r.update(ext=".scn", series_class="raw", root="src", session="s", naming_status="CONFIRMED", construct_window="",
                      physical_size_x_um=0.5, physical_size_z_um=float("nan"), acq_local_date="2030-01-01",
                      date_source="metadata", date_status="ok", pixel_type="uint16")
         return out
@@ -160,7 +160,7 @@ class Case(nl.Case):
 class TestAtTheLimit(Case):
     """A series whose longest output path is as long as the catalogue lets through."""
 
-    FILES = (("a.vsi", 1),)
+    FILES = (("a.scn", 1),)
 
     def rows(self, root):
         """The output folder gets the length that makes the longest path exactly nm.MAX_OUTPUT_PATH characters."""
@@ -438,7 +438,7 @@ class TestConversionThatEndsWithAnError(Case):
         self.assertIn("No space left", self.table_reason(root))
         first = dict(self.record(root), failed_utc="2030-01-01T00:00:00+00:00")
         cv.write_json_atomic(cv.record_path(self.rows(root)[-1]), first)
-        os.environ[tj.BAD] = "b.vsi"
+        os.environ[tj.BAD] = "b.scn"
         self.run_convert("o", 1)
         said, now = self.table_reason(root), self.record(root)
         self.assertIn("could not be opened", said)
@@ -450,7 +450,7 @@ class TestConversionThatEndsWithAnError(Case):
         _, _, root = self.run_convert("o", 1)
         with open(self.rows(root)[-1]["out_tif"], "ab") as fh:
             fh.write(b"!")
-        os.environ[tj.FAIL] = "b.vsi"
+        os.environ[tj.FAIL] = "b.scn"
         for _ in range(2):                                                       # a second run does not pile them up
             self.run_convert("o", 1)
             said = self.table_reason(root)
@@ -458,7 +458,7 @@ class TestConversionThatEndsWithAnError(Case):
             self.assertLess(said.index("not the file"), said.index("a damaged plane"))
 
     def test_a_worker_process_that_stops_after_a_series_that_failed(self):
-        os.environ[tj.FAIL] = os.environ[tj.END] = "a.vsi"
+        os.environ[tj.FAIL] = os.environ[tj.END] = "a.scn"
         failed, logs, root = self.run_convert("o", 2)
         self.assertEqual(failed["convert"], 2, logs)
         why = [self.loaded(root, b)["reason"] for b in ("a_01", "a_02")]
@@ -472,7 +472,7 @@ class TestConversionThatEndsWithAnError(Case):
         for row in self.rows(root)[:2]:
             with open(row["out_tif"], "ab") as fh:
                 fh.write(b"!")
-        os.environ[tj.END] = "a.vsi"
+        os.environ[tj.END] = "a.scn"
         self.run_convert("o", 2)
         got = self.loaded(root, "a_02")["reason"]
         self.assertIn("is not the file that was verified", got)
@@ -486,7 +486,7 @@ class TestConversionThatEndsWithAnError(Case):
             fh.write(b"of 1.3.0")
         core.write_record(row, status="FAILED_VERIFICATION", output=old, reason="1 of 2 planes differ", source=row["path"],
                           source_series=0)
-        os.environ[tj.FAIL] = "b.vsi"
+        os.environ[tj.FAIL] = "b.scn"
         self.run_convert("o", 1)
         self.assertEqual(self.record(root)["status"], "FAILED_VERIFICATION")     # it names the file
         os.environ.pop(tj.FAIL)
@@ -496,13 +496,13 @@ class TestConversionThatEndsWithAnError(Case):
     def test_ctrl_c_records_nothing_as_failed(self):
         """Java ends before Python does, so every file that is left fails in that moment."""
         for n_jobs in (1, 2):
-            for order, file, done in (tj.STOP, "a.vsi", {"a_01"}), (tj.STOP_AT_OPEN, "b.vsi", {"a_01", "a_02"}):
+            for order, file, done in (tj.STOP, "a.scn", {"a_01"}), (tj.STOP_AT_OPEN, "b.scn", {"a_01", "a_02"}):
                 with self.subTest(jobs=n_jobs, order=order):
                     name = f"o{n_jobs}{order[-4:]}"
                     root = os.path.join(self.tmp, name)
                     os.environ[order] = file
                     if order == tj.STOP_AT_OPEN and n_jobs == 2:
-                        os.environ[tj.SLOW] = file                                       # a.vsi is finished by then
+                        os.environ[tj.SLOW] = file                                       # a.scn is finished by then
                     with self.assertRaises(KeyboardInterrupt):
                         self.run_convert(name, n_jobs)
                     for v in tj.ORDERS:
@@ -552,7 +552,7 @@ class TestConversionThatEndsWithAnError(Case):
     def test_a_source_file_that_cannot_be_opened(self):
         for n_jobs in (1, 2):
             with self.subTest(jobs=n_jobs):
-                os.environ[tj.BAD] = "b.vsi"
+                os.environ[tj.BAD] = "b.scn"
                 failed, logs, root = self.run_convert(f"o{n_jobs}", n_jobs)
                 self.assertEqual(failed["convert"], 1, logs)
                 self.check_failed(root, "the source file could not be opened", "this file cannot be opened")
@@ -562,14 +562,14 @@ class TestConversionThatEndsWithAnError(Case):
         _, _, root = self.run_convert("o", 1)
         row = self.rows(root)[-1]
         os.replace(row["out_tif"], row["out_tif"] + ".away")
-        os.environ[tj.BAD] = "b.vsi"
+        os.environ[tj.BAD] = "b.scn"
         self.run_convert("o", 1)
         self.assertEqual(self.loaded(root)["status"], report.STATUS_OUTPUT_MISSING)
         os.replace(row["out_tif"] + ".away", row["out_tif"])
         self.assertTrue(cv.already_done(row))
 
     def test_a_worker_process_that_stops(self):
-        os.environ[tj.END] = "a.vsi"                                             # at its second series
+        os.environ[tj.END] = "a.scn"                                             # at its second series
         failed, logs, root = self.run_convert("o", 2)
         self.assertEqual(failed["convert"], 1, logs)
         self.assertEqual(self.statuses(self.rows(root)),
@@ -579,7 +579,7 @@ class TestConversionThatEndsWithAnError(Case):
     def test_a_worker_process_that_cannot_start(self):
         conn, sent = mock.Mock(), []
         root = os.path.join(self.tmp, "o")
-        conn.recv.side_effect = [(0, "b.vsi", self.rows(root)[-1:]), None]
+        conn.recv.side_effect = [(0, "b.scn", self.rows(root)[-1:]), None]
         conn.send.side_effect = sent.append
         with mock.patch("lmproc.bf.start_jvm", side_effect=RuntimeError("no Java")):
             jobs._worker(conn, {}, core.VERSIONS, False, {}, None)

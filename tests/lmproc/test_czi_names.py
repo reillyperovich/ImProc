@@ -25,7 +25,7 @@ sys.path.insert(0, ROOT)
 from lmproc import complete                                             # noqa: E402
 from lmproc.catalog import why_not_opened                               # noqa: E402
 from lmproc.convert import czi_of_other_files                           # noqa: E402
-from lmproc.czi_names import ONE_COPY, WHAT_TO_DO, _look, entries, other_recording, parts_not_read, read_heads      # noqa: E402
+from lmproc.czi_names import ONE_COPY, WHAT_TO_DO, _look, entries, missing_parts, other_recording, parts_not_read, read_heads      # noqa: E402
 from lmproc.czi_tiles import numbered_otherwise                         # noqa: E402
 
 
@@ -312,6 +312,34 @@ class Names(unittest.TestCase):
         exp, other = (self.put(n, [(picture(1, (90, 90)), {})], info=info(n), recording=n.encode(), front=1) for n in ("Exp.czi", "Exp (1).czi"))
         os.truncate(other, os.path.getsize(other) - 9000)                                 # another recording: Exp.czi is whole
         self.assertEqual([found(exp)[0], found(other)[0]], ["complete", "incomplete"])
+
+    def test_a_part_with_a_higher_number_that_was_cut_short(self):
+        """Known issue 295: with neither "Exp (1).czi" nor "Exp (2).czi" in the folder, no file that states only its own tile was asked for its neighbours. The
+        part that was cut short was black in the image of all, with the status ok."""
+        names = ("Exp.czi", "Exp (3).czi", "Exp (4).czi"), ("Exp.czi", "Exp (01).czi", "Exp (02).czi"), ("Exp.czi", "Exp(-7).czi", "Exp(12).czi")
+        for group in names:
+            for info in "", "<Image><SizeM>1</SizeM></Image>":
+                for old in False, True:                           # a folder that did not change for a while: its names are kept
+                    files = [self.put(n, [(picture(i, (90, 90)), {"X": 80 * i, "M": i})], info=info, recording=bytes([i + 1]), front=1) for i, n in enumerate(group)]
+                    if old:
+                        os.utime(self.tmp, (next(self.clock),) * 2)
+                    self.assertEqual([complete.check(p)["outcome"] for p in files], ["complete"] * 3, group)
+                    os.truncate(files[-1], os.path.getsize(files[-1]) - 9000)
+                    self.dated(files[-1])
+                    for p in files:
+                        got = complete.check(p)
+                        self.assertEqual(got["outcome"], "incomplete", (group, info, p))
+                        self.assertEqual(f"{group[-1]}, another file of the same recording, is incomplete: " in got["reason"], p != files[-1])
+                    for p in files:
+                        os.remove(p)
+
+    def test_the_folder_is_listed_once(self):
+        """With thousands of files on a network drive, a list for each of them would take long."""
+        files = [self.put(f"img_{k}.czi", [(picture(k), {})]) for k in range(6)]
+        os.utime(self.tmp, (next(self.clock),) * 2)
+        with mock.patch("os.listdir", side_effect=os.listdir) as listed:
+            self.assertEqual({complete.check(p)["outcome"] for p in files}, {"complete"})
+        self.assertLessEqual(listed.call_count, 1)
 
     def test_a_part_between_those_that_are_there(self):
         """Known issue 240. The first file alone holds every tile number and every scene that the metadata state, and the files are read as one image."""
@@ -607,6 +635,44 @@ class Names(unittest.TestCase):
         self.copy(parts[0], "Exp (1).czi")                                                # and no exact copy
         self.assertEqual(part_not_read(parts[0], parts[:1]), "")
 
+    def test_a_missing_file_of_which_the_first_one_says_nothing(self):
+        """Known issue 358: a first file whose metadata state no number of time points looked whole, whatever the files beside it said."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        for t in (0, 1, 2, 3):
+            write_czi(os.path.join(d, f"Exp ({t}).czi" if t else "Exp.czi"), [(picture(t), {"T": t})], part=t, recording=b"\1\2")
+        write_czi(os.path.join(d, "Alone.czi"), [(picture(9), {})])
+        write_czi(os.path.join(d, "Alone (2).czi"), [(picture(8), {})], part=2, recording=b"\7")        # of another recording
+        first = os.path.join(d, "Exp.czi")
+        for p in (first, os.path.join(d, "Alone.czi")):
+            self.assertEqual(missing_parts(p), ("", ""))
+        os.remove(os.path.join(d, "Exp (2).czi"))
+        self.assertEqual(missing_parts(first)[0], "the recording was divided into several files, and 1 of them is not there: Exp (2).czi")
+        self.assertEqual(missing_parts(os.path.join(d, "Alone.czi")), ("", ""))
+
+    def test_a_later_file_with_two_spaces_before_its_number(self):
+        """Known issue 351: Bio-Formats reads "Exp.czi" without "Exp  (1).czi". The image was "ok" with one of three time points."""
+        parts = [self.put(n, [(picture(k), {"T": k})], part=k) for k, n in enumerate(("Exp.czi", "Exp  (1).czi", "Exp  (2).czi"))]
+        self.assertIn("reads this file without Exp  (1).czi, another part of it, because of its name", other_recording(parts[0], parts[:1]))
+        for p in parts[1:]:
+            self.assertIn("without Exp.czi, the first file", other_recording(p, [p]))
+            self.assertEqual(missing_parts(p), ("", ""))                                  # none "is not there"
+        self.assertEqual(part_not_read(parts[0], parts[:1]), "Exp  (1).czi")              # so an image of an earlier version is found, too
+        one = os.path.join(self.tmp, "Exp (1).czi")
+        os.rename(parts[1], one)                                                          # one of the names is right
+        for p in (parts[0], one):
+            why = other_recording(p, [parts[0], one])
+            self.assertIn("as one image without Exp  (2).czi, another part of it, because of its name", why)
+        os.rename(parts[2], os.path.join(self.tmp, "Exp (2).czi"))
+        now = [parts[0], one, os.path.join(self.tmp, "Exp (2).czi")]
+        self.assertEqual([other_recording(p, now) for p in now], [""] * 3)
+        a = self.put("Leaf.czi", [(picture(5), {})], recording=b"\5")                     # another recording, an exact copy and a damaged file are no parts
+        self.put("Leaf  (1).czi", [(picture(6), {})], recording=b"\6")
+        self.copy(a, "Leaf  (2).czi")
+        with open(os.path.join(self.tmp, "Leaf  (3).czi"), "wb") as fh:
+            fh.write(b"ZISRAWFILE")
+        self.assertEqual(other_recording(a, [a]), "")
+
     def test_a_damaged_file_that_is_not_read_with_this_one(self):
         """Without "Exp.czi", Bio-Formats reads "Exp (1).czi" and "Exp (2).czi" each alone: Windows gives such names when several files are renamed at once."""
         from lmproc import complete
@@ -617,18 +683,34 @@ class Names(unittest.TestCase):
         self.assertEqual([complete.check(p)["outcome"] for p in (whole, other)], ["complete", "incomplete"])
         shutil.copy(whole, os.path.join(self.tmp, "Exp (3).czi"))
         self.assertEqual(complete.check(whole)["outcome"], "complete")
-        # with more words after the brackets each is read alone, also beside the first name
+        # with more words after the brackets each is read alone, also beside the first name, but the file with this name is read with all of them
         for k, n in enumerate(("Leaf.czi", "Leaf (1) 63x.czi", "Leaf (2) 63x.czi")):
             self.put(n, [(picture(k), {})], info=f"<Document><CreationDate>{k}</CreationDate></Document>", recording=bytes([k + 1]))
         cut = os.path.join(self.tmp, "Leaf (2) 63x.czi")
         os.truncate(cut, os.path.getsize(cut) // 2)
         self.assertEqual([complete.check(os.path.join(self.tmp, n))["outcome"] for n in ("Leaf.czi", "Leaf (1) 63x.czi", "Leaf (2) 63x.czi")],
-                         ["complete", "complete", "incomplete"])
+                         ["incomplete", "complete", "incomplete"])
         for name in ("Slide (63x).czi", "Slide (63x)(1).czi"):                       # Bio-Formats would read the second one together with Slide.czi, which is not there
             self.put(name, [(picture(3), {})], info="<Document><CreationDate>3</CreationDate></Document>")
         cut = os.path.join(self.tmp, "Slide (63x).czi")
         os.truncate(cut, os.path.getsize(cut) // 2)
         self.assertEqual(complete.check(os.path.join(self.tmp, "Slide (63x)(1).czi"))["outcome"], "complete")
+
+    def test_the_ending_in_capitals(self):
+        """Known issue 292. On Linux Bio-Formats reads "Exp (1).CZI" alone: up to 1.4.1 its image, with a part of the recording, got the status ok."""
+        scene = "<Document><CreationDate>1</CreationDate></Document>"
+        for end in (".CZI", ".Czi"):
+            with self.subTest(end):
+                first = self.put("Exp" + end, [(picture(0), {})], info=scene)
+                later = self.put("Exp (1)" + end, [(picture(1), {"T": 1})], info=scene, part=1)
+                said = other_recording(later, [later])
+                self.assertIn("reads this file without exp.czi, the first file of the same recording. the image of exp.czi holds this part, too.", said.lower())
+                self.assertIn("the ending in small letters", said)
+                self.assertEqual(part_not_read(later, [later]).lower(), "exp.czi")
+                self.assertEqual(other_recording(first, [first, later]), "")
+                self.put("Exp (1)" + end, [(picture(1), {})], info=scene.replace("1<", "2<"), recording=b"\2")       # a recording of its own
+                self.assertEqual(other_recording(later, [later]), "")
+                os.remove(first), os.remove(later)
 
     def test_the_heads(self):
         p = self.put("a.czi", [(picture(1), {"C": 1, "T": (2, 2), "X": 5})], part=3, info="<Image><Dimensions><SizeX>9</SizeX></Dimensions><SizeX>20</SizeX>"
@@ -645,7 +727,7 @@ class Names(unittest.TestCase):
             bf.find_bioformats_jar()
         except Exception as e:
             self.skipTest(f"no Bio-Formats here: {e}")
-        names = {"Exp.czi": 1, "Exp (control).czi": 2, "Two.czi": 3, "Two (1).czi": 4, "Only (1).czi": 5}
+        names = {"Exp.czi": 1, "Exp (control).czi": 2, "Two.czi": 3, "Two (1).czi": 4, "Only (1).czi": 5, "Cap.CZI": 6, "Cap (1).CZI": 7}
         for n, seed in names.items():
             self.put(n, [(picture(seed), {})])
         code = ("import sys; sys.path.insert(0, sys.argv[1])\nfrom lmproc import bf\nimport numpy as np\nfor p in sys.argv[2:]:\n"
@@ -653,11 +735,14 @@ class Names(unittest.TestCase):
                 "    except bf.OtherRecording as e: print('REFUSED', e)\n")
         r = subprocess.run([sys.executable, "-c", code, ROOT, *(os.path.join(self.tmp, n) for n in names)], capture_output=True, text=True)
         said = [x for x in r.stdout.splitlines() if x.startswith(("READ", "REFUSED"))]
-        self.assertEqual(len(said), 5, r.stdout + r.stderr[-2000:])
+        self.assertEqual(len(said), 7, r.stdout + r.stderr[-2000:])
         self.assertEqual([said[0], said[4]], [f"READ {int(picture(k).sum())}" for k in (1, 5)])
         self.assertIn("reads Exp.czi instead of this file", said[1])
         self.assertIn("this file and Two (1).czi as one image", said[2])
         self.assertIn("this file and Two.czi as one image", said[3])
+        self.assertIn("this file and Cap (1).CZI as one image", said[5])
+        if not os.path.exists(os.path.join(self.tmp, "cap.czi")):                    # a disk that tells capitals apart (Linux)
+            self.assertEqual(said[6], f"READ {int(picture(7).sum())}")
 
 
 if __name__ == "__main__":

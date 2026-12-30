@@ -360,6 +360,16 @@ def enrich_metadata(meta, row, chans: list, enrich: dict, provenance: dict, corr
 # ---------------------------------------------------------------------------
 # projections (for PNG rendering)
 # ---------------------------------------------------------------------------
+READ_BYTES = 256 * 2 ** 20           # rows of a tiled plane that are read at once hold at most this many bytes (one row of tiles at least)
+PROJECTED_BYTES = 64 * 2 ** 20       # rows that Projector has as 32-bit numbers at once (one row of bins at least)
+
+
+def rows_at_once(tile: int, f: int, row_bytes: int) -> int:
+    """How many rows of a tiled plane are read at once: whole tiles, because tiles are written whole, and whole bins of the PNG where that is not too much. Up to
+    1.4.1 it was always both: 5,632 rows for tiles of 512 and bins of 11, which is 1.5 GB for a colour plane of 90,000 columns (known issue 330)."""
+    return min(math.lcm(tile, f), max(1, READ_BYTES // max(1, row_bytes * tile)) * tile)
+
+
 class Projector:
     """Per-channel running max over Z (t=0) and over Z,T, optionally binned.
 
@@ -379,18 +389,39 @@ class Projector:
         self.tmax = np.full(shape, np.nan, np.float32) if self.nt > 1 else None
 
     def add_band(self, band: np.ndarray, y0: int, c: int, t: int):
+        """Rows y0, y0 + 1, ... of a plane, whose bands come from the top to the bottom. Their number is free: rows that do not fill a bin wait
+        for the next band. The values are those of a band of any other height, bit for bit (known issue 330)."""
         f = self.f
-        a = band.astype(np.float32)
+        if y0 == 0:
+            self._waiting = band[:0, : self.nx * f]
         if f > 1:
-            # rows y0..y0+h map to binned rows y0/f..; caller passes bands of
-            # height multiple of f starting at multiples of f
-            h = (a.shape[0] // f) * f
-            w = self.nx * f
-            a = a[:h, :w]
-            a = a.reshape(h // f, f, self.nx, f, *a.shape[2:]).mean(axis=(1, 3))
-            y0 //= f
+            n = len(self._waiting)
+            if (y0 - n) % f:
+                raise ValueError(f"the band begins at row {y0} with {n} row(s) of the band before it: rows are missing between them")
+            band = band[:, : self.nx * f]
+            if n:                                 # the bin that begins in the band before
+                first = band[: f - n]
+                begun = np.concatenate((self._waiting, first))
+                if len(begun) < f:
+                    self._waiting = begun
+                    return
+                self._add(begun, (y0 - n) // f, c, t)
+                band, y0 = band[f - n:], y0 + f - n
+            whole = band.shape[0] // f * f
+            self._waiting = band[whole:].copy()
+            band = band[:whole]
         else:
-            a = a[:, : self.nx]
+            band = band[:, : self.nx]
+        # in parts of whole bins: as 32-bit numbers a band of 8 bits needs four times its size
+        step = f * max(1, PROJECTED_BYTES // max(1, 4 * f * int(np.prod(band.shape[1:]))))
+        for y in range(0, band.shape[0], step):
+            self._add(band[y: y + step], (y0 + y) // f, c, t)
+
+    def _add(self, rows: np.ndarray, y0: int, c: int, t: int):
+        """rows: a whole number of bins, with the columns of whole bins only; y0: the first binned row."""
+        f, a = self.f, rows.astype(np.float32)
+        if f > 1:
+            a = a.reshape(a.shape[0] // f, f, self.nx, f, *a.shape[2:]).mean(axis=(1, 3))
         y1 = min(y0 + a.shape[0], self.ny)
         a = a[: y1 - y0]
         if t == 0:
@@ -442,11 +473,11 @@ class BackgroundSave:
 # ---------------------------------------------------------------------------
 from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um, relative_difference,  # noqa: E402,F401
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
-                     lif_not_compared_and_in_doubt, lif_series_occurrence, nd2_not_compared_and_in_doubt, never_recorded, only_zeros, planes_of_zeros,
+                     lif_not_compared_and_in_doubt, lif_series_occurrence, nd2_not_compared_and_in_doubt, never_recorded, only_zeros, planes_of_zeros, repeated_planes,
                      second_decoder_check,
                      values_not_compared_and_in_doubt, verify_with_bioformats, verify_with_tifffile)
-from .verify import (NO_UNIT, ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
-                     SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
+from .verify import (NO_MICROSCOPE, NO_UNIT, NOT_SQUARE, ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
+                     PIXEL_SIZE_POLICIES, SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
 from .second_decode import READERS  # noqa: E402
 
 
@@ -887,9 +918,10 @@ def write_heap_failure_record(row: dict, reason: str, error: str, step: str, jvm
 
 
 def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versions: dict,
-                   source_check: dict | None = None) -> dict:
+                   source_check: dict | None = None, unchanged=None) -> dict:
     """Convert one catalogued series. Returns the report dict (also saved). source_check: what lmproc/complete.py
-    found for the source file; it is written into the record."""
+    found for the source file; it is written into the record. unchanged() is called after the last reading of the source and raises
+    when a source file is not the one of source_hashes any more (source_change.Unchanged); then no output takes its name."""
     t_start = time.time()
     set_step(STEP_METADATA)
     s = int(row["series"])
@@ -1005,9 +1037,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
                               validate=lambda x: bool(service.validateOMEXML(x.decode("utf-8"))))
 
     proj = Projector(info, int(rcfg["max_png_px"]))
-    # Row band height: whole plane if untiled; else a common multiple of the
-    # tile height (tiles are emitted whole) and the PNG binning factor.
-    band = math.lcm(tile, proj.f) if tiled else H
+    # Row band height: whole plane if untiled; else whole tiles (rows_at_once)
+    band = rows_at_once(tile, proj.f, W * spp * dtype.itemsize) if tiled else H
     level = int(tcfg.get("zlib_level", 6))
     import tifffile
     photometric = "rgb" if spp > 1 else "minisblack"
@@ -1100,6 +1131,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
                                       imaris_cache=getattr(src, "imaris_cache", None),
                                       bioformats=versions.get("bioformats"), source_facts=facts)
         ver["second_decoder"] = second
+        if unchanged is not None:
+            unchanged()                     # the last reading of the source is over
         # a pixel-size mismatch with on_pixel_size_mismatch: refuse leaves the result not verified (pixels verified)
         px_check["refused"] = px_check["outcome"] == "mismatch" and px_check["policy"] == "refuse"
         ver["pixel_size_check"] = px_check
@@ -1436,6 +1469,8 @@ def recorded_sources(row: dict) -> dict:
         return {}
 
 
+
+
 def source_state(row: dict, known, digest) -> tuple:
     """("same" | "changed" | "not compared", text): whether the source files of a converted series are still the files
     that were converted, by the SHA-256 in its record.
@@ -1486,6 +1521,7 @@ RESUME_NO_TIMES = ("version 1.4.0 or earlier gave its planes times (DeltaT) that
                    "(known issue 241)")
 RESUME_PIXEL_SIZE = "its pixel size is not the one that the file states"
 # reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
+RESUME_SETTING = "its pixel size was decided with another value of convert.on_pixel_size_mismatch"
 RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"
 
 
@@ -1536,6 +1572,20 @@ def pixel_size_wrong(row: dict, rec: dict | None = None) -> str:
     return f"{RESUME_PIXEL_SIZE}: {', '.join(wrong)}" + (f" ({check['vendor_source']})" if check["vendor_source"] else "") if wrong else told
 
 
+def size_setting_changed(rec: dict, now: str) -> str:
+    """How the pixel size of a converted image would be another one with the present convert.on_pixel_size_mismatch (`now`), or "". rec: its
+    conversion record. Only where Bio-Formats and the file disagree does the setting decide anything (known issue 274):
+    a difference   `ome` keeps the size of Bio-Formats, `vendor` writes the stated one, and `refuse` accepts neither;
+    no length      `ome` keeps the size of Bio-Formats; the other two write none."""
+    check = (rec.get("verification") or {}).get("pixel_size_check") or {}
+    then, planes = check.get("policy"), (rec.get("series_info") or {}).get("size_z") or 0
+    if then not in PIXEL_SIZE_POLICIES or then == now or rec.get("status") != "ok":
+        return ""
+    axes = [ax.upper() for ax, a in (check.get("axes") or {}).items()
+            if a.get("outcome") == "mismatch" or a.get("outcome") == "no_length" and "ome" in (then, now) and (ax != "z" or planes > 1)]
+    return f"{RESUME_SETTING}: {then} then, {now} now ({', '.join(axes)})" if axes else ""
+
+
 def record_wrong_pixel_size(row: dict, why: str) -> None:
     """Writes STATUS_WRONG_PIXEL_SIZE into the conversion record of an image that cannot be made again, because its source file is not there.
     A person or a program that reads the record alone must not find "ok" beside a wrong size. The record as it was is moved to _superseded/;
@@ -1550,8 +1600,10 @@ def record_wrong_pixel_size(row: dict, why: str) -> None:
         new[k] = STATUS_WRONG_PIXEL_SIZE if k == "status" else v
         if k == "status":
             new.update(status_before=v, status_reason=why)
-    move_aside(path)
-    write_json_atomic(path, new, [], indent=1, default=str)
+    with written_whole(path, []) as tmp:
+        with open(tmp, "w", encoding="utf8") as fh:
+            json.dump(new, fh, indent=1, default=str)
+        move_aside(path)                          # only now: on a full disk the record stays, and the next run names the size, too (known issue 281)
 
 
 def recorded_bar_size_check(row: dict) -> tuple | None:
@@ -1587,8 +1639,8 @@ def of_an_earlier_catalogue(row: dict) -> bool:
     return not (isinstance(v, str) and v.strip())
 
 
-def pixel_size_lines(rows: list) -> tuple:
-    """(lines, number of images with a wrong size): the lines of run.log on the pixel size of the converted series `rows`: how many were confirmed
+def pixel_size_lines(rows: list, setting: str | None = None) -> tuple:
+    """(lines, number of images with a wrong size; setting: convert.on_pixel_size_mismatch of this run): the lines of run.log on the pixel size of the converted series `rows`: how many were confirmed
     by a second reading of the file, and the names of those whose size is wrong, or rests on one reading alone. Nobody can see either in the
     picture."""
     found, wrong, own_line, unread = {}, [], set(), set()
@@ -1621,6 +1673,13 @@ def pixel_size_lines(rows: list) -> tuple:
     if SIZE_MISMATCH in found:
         lines.append(f"WARNING convert: {n[SIZE_MISMATCH]} image(s) keep the pixel size of Bio-Formats although the file states another one "
                      f"(convert.on_pixel_size_mismatch: ome): {names([x for x, _ in found[SIZE_MISMATCH]])}")
+    # `refuse` is the default, and an image can have been accepted with another setting for it alone (--match), so it stays; but it is said
+    other = [f"{r['out_folder']}/{r['out_base']} ({why.removeprefix(RESUME_SETTING + ': ')})" for r in rows if setting == "refuse"
+             for why in [size_setting_changed(recorded_conversion(r)[1], setting)] if why]
+    if other:
+        lines.append(f"WARNING convert: {len(other)} image(s) were accepted with another value of convert.on_pixel_size_mismatch, and the present one, refuse, "
+                     f"does not change them: {names(other)}. If they are to be refused, run convert "
+                     "with --force and --match for them")
     alone = [x for x in found.get(SIZE_NOT_COMPARED, []) + found.get(SIZE_CHECK_NOT_RECORDED, []) if x[0] not in own_line]
     if alone:
         lines.append(f"WARNING convert: the pixel size of {len(alone)} image(s) could not be confirmed by a second reading of the file with this version, "
@@ -1633,6 +1692,10 @@ def pixel_size_lines(rows: list) -> tuple:
     one = [name for of in found.values() for name, text in of if text.endswith(ONE_UM)]
     if one:
         lines.append(f"WARNING convert: {len(one)} image(s) have {ONE_UM}, before you use a scale bar: {names(one)}")
+    for what, advice in ((NO_MICROSCOPE, "The number in the file is damaged or wrong"), (NOT_SQUARE, "This is right for a scan along Z, for example. Otherwise the size of one axis is wrong")):
+        odd = [f"{name} {text[text.rindex(what) + len(what) + 1:]}" for of in found.values() for name, text in of if f"; {what}" in text]
+        if odd:                                    # both readings take what the file says, so they agree
+            lines.append(f"WARNING convert: {len(odd)} image(s) have {what}: {names(odd)}. {advice}: compare with the software of the microscope before you use a scale bar")
     bare = [name for of in found.values() for name, text in of if NO_UNIT in text]
     if bare:
         lines.append(f"WARNING convert: the file of {len(bare)} image(s) names no unit for its lengths, and micrometres are assumed. Nothing in the "
@@ -1642,6 +1705,37 @@ def pixel_size_lines(rows: list) -> tuple:
         lines.append(f"WARNING convert: the file of {len(rough)} image(s) states their pixel size with so few digits that it is not known to 1 %, and a "
                      f"scale bar can be wrong by as much: {names(rough)}. How much is in the column pixel_size_x_note of conversion_log.csv (step report)")
     return lines, len(wrong)
+
+
+def repeated_plane_lines(rows: list) -> list:
+    """The line of run.log that names the images of which some planes hold exactly the picture of an earlier one (verify.repeated_planes), or none.
+    Those with the status "ok" only; the records of earlier versions say it, too."""
+    again = [f"{r['out_folder']}/{r['out_base']}" for r in rows for status, record in [recorded_conversion(r)]
+             if status == "ok" and repeated_planes(record)]
+    return [f"WARNING convert: in {len(again)} image(s) some planes hold exactly the picture of an earlier plane: a channel that was recorded at fewer time "
+            "points or depths than the others was filled up with copies, the recording repeated a picture, or all pixels have one value: " + ", ".join(again[:20])
+            + (f", and {len(again) - 20} more" if len(again) > 20 else "") + ". A copy is no measurement: leave these planes out of curves over time or "
+            "depth. Which ones is in the column source_check_note of conversion_log.csv (step report)"] if again else []
+
+
+def same_image_lines(rows: list) -> list:
+    """The line of run.log that names the images of this run that hold the very same planes, or none (known issue 275). Those with the status "ok" only.
+
+    `catalog` finds copies of a file, also under another name. A program can write the same recording into a new file with another name of the
+    image, another time or another identifier; both are then converted, and a person who counts images counts one recording twice. The SHA-256
+    of every plane shows it. Left out, as in verify.repeated_planes, are images of one row, whose few pixels can be equal by chance, and images
+    whose planes are all equal, as an empty one is."""
+    of = {}
+    for r in rows:
+        status, rec = recorded_conversion(r)
+        info, planes = rec.get("series_info") or {}, rec.get("plane_sha256") or []
+        if status == "ok" and int(info.get("size_y") or 0) > 1 and planes and (len(set(planes)) > 1 or not only_zeros(rec)):
+            key = (tuple(planes), *(info.get(k) for k in ("pixel_type", "size_x", "size_y", "size_z", "size_c", "size_t", "rgb_channel_count")))
+            of.setdefault(key, []).append(f"{r['out_folder']}/{r['out_base']}")
+    again = [" = ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "") for names in of.values() if len(names) > 1]
+    return [f"WARNING convert: {len(again)} group(s) of images hold exactly the same pixels, although their files are no copies of each other (another name, time or "
+            "identifier of the image in the file, two files of one recording, or two images of one file): " + "; ".join(again[:10]) + (f"; and {len(again) - 10} more" if len(again) > 10 else "")
+            + ". Count each recording once. To convert one of two files only, name the other in 'exclude_files'"] if again else []
 
 
 def black_plane_lines(rows: list) -> list:

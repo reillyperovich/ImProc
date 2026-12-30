@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64 and 247). These changes
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and from 170). These changes
   are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
@@ -21,7 +21,7 @@ The numbers of the entries never change.
 Both environments change, LmProc reads vendor files with a newer Bio-Formats, and `convert` decodes the Zeiss and Olympus formats a
 second time (entry 63). **Make new environments, and in the LmProc
 environment run `python -m lmproc.tools.get_bioformats` once** (entries 58 and 59). No setting was added, removed or renamed, so a
-configuration file of 1.4.1 is accepted as it is. An archive of an earlier version is continued: what is done and unchanged is not
+configuration file of 1.4.2 is accepted as it is. An archive of an earlier version is continued: what is done and unchanged is not
 converted again.
 
 | # | Arm | Change | Exit code | Output names | Result |
@@ -33,15 +33,59 @@ converted again.
 | 62 | all | [Other versions of the packages](#62-other-versions-of-the-packages) | | | none in the images and tables; `versions` in the records names them |
 | 63 | LmProc `convert` | [Second decoders for Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif` and `.oir`](#63-second-decoders-for-zeiss-czi-and-lsm-and-olympus-oib-oif-and-oir) | 0 → 1 for a series with a wrong, missing or empty plane | the image of such a series is in `tif/_failed/` | a failed series where the image was wrong |
 | 64 | LmProc `convert`, `catalog`, `check_sources` | [Further files of a long Olympus `.oir`, and `.lsm` of 4 GiB or more: refused when cut short](#64-further-files-of-a-long-olympus-oir-and-lsm-of-4-gib-or-more-refused-when-cut-short) | 0 → 1 for such a file | no output of such a file | `REFUSED_INCOMPLETE_SOURCE` where the tables said `ok` |
+| 170 | LmProc `convert` | [A source file that changes while it is converted](#170-a-source-file-that-changes-while-it-is-converted) | 0 → 1 for such a file |  | such an image has no output, or keeps its earlier one |
+| 171 | LmProc `convert`, `render` | [No pictures beside a conversion that is not verified](#171-no-pictures-beside-a-conversion-that-is-not-verified) | 0 → 1 with `render` alone when an OME-TIFF is gone or has another size |  | such pictures are in `_superseded/` |
+| 172 | LmProc `verify` | [The first line says when Bio-Formats alone read the source](#172-the-first-line-says-when-bio-formats-alone-read-the-source) | unchanged |  | one more row in `<name>.verify.csv` for planes that the source does not hold |
+| 173 | LmProc `convert` | [A change of `convert.on_pixel_size_mismatch` reaches converted images](#173-a-change-of-converton_pixel_size_mismatch-reaches-converted-images) | unchanged |  | images whose size the setting decides are made again after a change to `ome` or `vendor` |
+| 174 | LmProc `convert`, `report` | [Planes that are copies of an earlier plane are named](#174-planes-that-are-copies-of-an-earlier-plane-are-named) | unchanged |  | text in the column `source_check_note` of `conversion_log.csv` |
+| 175 | LmProc `catalog` | [A `.vsi` whose pixel files may not be read is refused](#175-a-vsi-whose-pixel-files-may-not-be-read-is-refused) | 0 → 1 for a link to a folder that cannot be read |  | no image instead of the small preview picture |
+| 176 | LmProc `analyse` (FLIM) | [A lifetime at the end of its range is `poor`; no phasor without a pulse frequency](#176-a-lifetime-at-the-end-of-its-range-is-poor-no-phasor-without-a-pulse-frequency) | unchanged |  | `quality` in `<base>__flim_fits.csv` can change from `ok` to `poor` |
+| 177 | LmProc, all steps | [Impossible numbers of `render.scale_bar` are refused](#177-impossible-numbers-of-renderscale_bar-are-refused) | 2 for a configuration with such a value |  | unchanged for values that are in the range |
+| 178 | LmProc `render` | [A long label of `render.label_display_range` is not cut](#178-a-long-label-of-renderlabel_display_range-is-not-cut) | unchanged |  | pictures with such a label differ in the line at the top |
+| 179 | LmProc `render` | [A black picture of pixels that are not 0 is named](#179-a-black-picture-of-pixels-that-are-not-0-is-named) | unchanged |  | pictures unchanged; a new column in `display_ranges.csv` when there is such a channel |
+| 180 | LmProc `render`, `analyse`, `report` | [An image whose source file was replaced by an incomplete one is named](#180-an-image-whose-source-file-was-replaced-by-an-incomplete-one-is-named) | unchanged |  | unchanged |
+| 181 | LmProc QC | [Treatments, organisms and sessions that are numbers stay as they are written](#181-treatments-organisms-and-sessions-that-are-numbers-stay-as-they-are-written) | unchanged | names made of such a label keep its leading zeros | other groups when two labels differ only in leading zeros |
+| 182 | LmProc `catalog`, `render`, `analyse` | [Channels named AF488, AF594 and so on have a colour and are in the merges](#182-channels-named-af488-af594-and-so-on-have-a-colour-and-are-in-the-merges) | unchanged | new PNGs `merge_...` and one in colour for such channels | **merged pictures change under the same names**; `role` and `colour` in the tables; pixel values and sizes unchanged |
+| 183 | LmProc `catalog`, `convert` | [A later file of a divided .CZI recording is refused on Linux, too](#183-a-later-file-of-a-divided-czi-recording-is-refused-on-linux-too) | 0 → 1 for such files | no image of the later files any more | the image of the first file is unchanged |
+| 184 | LmProc `catalog`, `convert` | [A damaged file of a divided .czi recording is found with any numbers in the names](#184-a-damaged-file-of-a-divided-czi-recording-is-found-with-any-numbers-in-the-names) | 0 → 1 for such files | unchanged | no image of such a recording |
+| 185 | LmProc `convert` | [One worker process converts the files when a .czi holds JPEG XR pixels](#185-one-worker-process-converts-the-files-when-a-czi-holds-jpeg-xr-pixels) | a crash of Java → 1 | unchanged | unchanged |
+| 230 | LmProc QC `review-sheets` | [An image that is not the measured one is an error](#230-an-image-that-is-not-the-measured-one-is-an-error) | 0 → 1 for such an image |  | another `status` in `render_log.csv` |
+| 231 | LmProc `catalog`, `convert` | [A divided .czi with two spaces before the number is refused](#231-a-divided-czi-with-two-spaces-before-the-number-is-refused) | 0 → 1 for such a file |  | such a file has no output; an earlier one is named and stays |
+| 232 | LmProc `verify` | [The table names the blocks that an .ims does not hold](#232-the-table-names-the-blocks-that-an-ims-does-not-hold) | unchanged |  | one more row in `<name>.verify.csv` for such a file |
+| 233 | LmProc `catalog` | [Copies with the same pixel files and another pixel size are named](#233-copies-with-the-same-pixel-files-and-another-pixel-size-are-named) | unchanged |  | a new `WARNING`, and its text in `reason` |
+| 234 | LmProc `render` | [The display range of signed colour pictures](#234-the-display-range-of-signed-colour-pictures) | unchanged |  | such a picture is twice as bright |
+| 235 | LmProc `convert`, `render`, `report` | [Odd pixel sizes are named](#235-odd-pixel-sizes-are-named) | unchanged |  | a new `WARNING`, and its text in `pixel_size_x_note` and in the PNG text |
+| 236 | LmProc `convert` | [Colour snapshots of some widths are not refused any more](#236-colour-snapshots-of-some-widths-are-not-refused-any-more) | 1 → 0 for such a file |  | an image that was missing |
+| 237 | LmProc `analyse`, `qa_full_run` | [Files that are gone are named by the check after a run](#237-files-that-are-gone-are-named-by-the-check-after-a-run) | 0 → 1 for `qa_full_run` when a file is gone, or a source file was cut short |  | `files_beside` in `<base>__analysis.json`; new keys in `qa_summary.json` |
+| 238 | LmProc `catalog` | [File names that are not UTF-8 text](#238-file-names-that-are-not-utf-8-text) | stays 1, but the other images are converted |  | rows in `access_denied.csv` and `excluded_paths.csv` |
+| 241 | LmProc `analyse` | [A new PTU export is noticed](#241-a-new-ptu-export-is-noticed) | unchanged |  | new lifetimes for an image whose export changed; `ptu_export` in `<base>__flim_summary.json` |
+| 239 | `lmproc.qc flim-flags` | [The spread of the phasor follows the maps of LAS X](#239-the-spread-of-the-phasor-follows-the-maps-of-las-x) | unchanged |  | `ph_px_...` columns where LAS X made the maps again |
+| 240 | `lmproc.qc avg-build`, `avg-summary` | [No averaged document from pictures and numbers of two images](#240-no-averaged-document-from-pictures-and-numbers-of-two-images) | 0 → 1 when a step before was left out |  | no document is written then; the earlier one stays |
+| 242 | LmProc `convert` | [A divided `.czi` without a middle file is refused from its first file too](#242-a-divided-czi-without-a-middle-file-is-refused-from-its-first-file-too) | 0 → 1 when only the first file was converted; else unchanged |  | no image of the first file when a middle file is missing |
+| 243 | LmProc `convert` | [Stacks of a `.lif` with filled-up rows are compared](#243-stacks-of-a-lif-with-filled-up-rows-are-compared) | 0 → 1 when a file holds such a stack |  | no image of such a stack; before, one with wrong pixels |
+| 244 | LmProc `convert` | [A `.czi` or `.lsm` that lost bytes among its pixels is refused](#244-a-czi-or-lsm-that-lost-bytes-among-its-pixels-is-refused) | unchanged |  | none, from 1.4.2: the same as entry 210 |
+| 245 | LmProc `render` | [Merged pictures with other channels than before are named](#245-merged-pictures-with-other-channels-than-before-are-named) | unchanged |  | one more line in `run.log` |
+| 246 | LmProc `convert`, `verify` | [The planes of a cellSens `.vsi` are decoded a second time](#246-the-planes-of-a-cellsens-vsi-are-decoded-a-second-time) | 1 for a `.vsi` whose planes differ |  | `second_decoder` of a `.vsi`: `identical` in place of `not compared` |
 | 247 | `lmproc.qc flim-flags` | [The reason names reference groups that disagree](#247-the-reason-names-reference-groups-that-disagree) | | | another text under `status` in `flim_shift_vs_baseline.csv` |
+| 248 | LmProc `analyse` | [A setting that does nothing is named: `z_mode: per_z`](#248-a-setting-that-does-nothing-is-named-z_mode-per_z) | unchanged |  | one more line in `run.log` |
+| 249 | LmProc `convert`, `verify` | [A compressed tile with a lost part is named](#249-a-compressed-tile-with-a-lost-part-is-named) | unchanged |  | `not compared` in place of `identical` for such an image, with the reason |
+| 300 | LmProc `catalog` | [Files that are found twice are no duplicates of themselves](#300-files-that-are-found-twice-are-no-duplicates-of-themselves) | unchanged |  | fewer rows in `duplicates.csv` and `catalog_files.csv`; `same-file-through-a-link` in `duplicate_relation` |
+| 301 | LmProc | [A second run with the same `work_dir` is refused](#301-a-second-run-with-the-same-work_dir-is-refused) | 2 for the second run |  | none |
+| 302 | `lmproc.tools.check_sources` | [A link that is not followed is named](#302-a-link-that-is-not-followed-is-named) | 0 → 1 when a folder holds such a link |  | none |
+| 303 | LmProc `analyse` (FLIM), `lmproc.qc flim-flags` | [The per-pixel phasor without the dark pixels](#303-the-per-pixel-phasor-without-the-dark-pixels) | unchanged |  | other per-pixel phasors for images with dark pixels; the same fits and flags |
+| 304 | LmProc `analyse` (FLIM) | [The amplitude rows of the LAS X maps are weighted by photons](#304-the-amplitude-rows-of-the-las-x-maps-are-weighted-by-photons) | unchanged |  | other values in the rows `FlimAmplitude` of `<base>__flim_lasx_mapstats.csv` |
+| 305 | `lmproc.qc avg-build` | [The share of bright pixels is counted at 10, 100 and 1000](#305-the-share-of-bright-pixels-is-counted-at-10-100-and-1000) | unchanged |  | other values in three rows of the table of each averaged document |
+| 306 | `lmproc.qc consolidate`, `avg-summary` | [References without recorded laser lines are named](#306-references-without-recorded-laser-lines-are-named) | unchanged |  | other words in `reference_excitation_match`; `mixed` in place of `all` or `none` in `refs_same_excitation` |
+| 307 | LmProc `analyse` | [An emission profile says when it is not known whether its channels can be compared](#307-an-emission-profile-says-when-it-is-not-known-whether-its-channels-can-be-compared) | unchanged |  | `directly_comparable` False in place of True when the file does not state the excitation, or neither gain nor exposure time |
+| 308 | `lmproc.qc flim-flags` | [Images with a fit window get their pulse-resolved fit](#308-images-with-a-fit-window-get-their-pulse-resolved-fit) | unchanged |  | a fit and a flag in place of `fit failed`, only with `flim.fit.fit_window_ns` |
 
 ### 58. Python 3.12
 
 **What changed.** Both environments have Python 3.12.16, where they had 3.11.18, and the Python package needs 3.12 or newer. The
 packages that read `.czi`, `.oif` and `.oib` without Bio-Formats, which `convert` uses now (entry 63), do not run on 3.11.
 
-**What you see.** `pip install` with Python 3.11 ends with `requires a different Python` or takes ImProc 1.4.1. A clone of the
-new version still starts in an environment of 1.4.1, but it reads the files with Bio-Formats 8.0.0 and says so in a `WARNING`
+**What you see.** `pip install` with Python 3.11 ends with `requires a different Python` or takes ImProc 1.4.2 or an earlier version. A clone of the
+new version still starts in an environment of 1.4.2 or earlier, but it reads the files with Bio-Formats 8.0.0 and says so in a `WARNING`
 (entry 59).
 
 **What to do.** Make the environments again under a new name, and keep the old ones until you have compared a run:
@@ -67,7 +111,7 @@ more; no step of ImProc uses them.
 **What you see.**
 - Without the command, `lmproc` ends with exit code 2 and names the command. Nothing is run.
 - `versions` in `run_config.used.yaml` has the new key `bioformats_jar_sha256`.
-- With another Bio-Formats file than the tested one, which `LMPROC_BF_JAR` or an environment of 1.4.0 can give, each run of `lmproc`
+- With another Bio-Formats file than the tested one, which `LMPROC_BF_JAR` or an environment of 1.4.2 or earlier can give, each run of `lmproc`
   prints a line `WARNING` with the release that it uses, and so do `lmproc verify`, `python -m improc quickstart` and
   `lmproc.tools.crosscheck_lif`. The run goes on. When the file is of another release than 9.0.0, an `.ims` series is accepted only
   when a second decoder compared it (entry 60).
@@ -107,11 +151,11 @@ install `bftools` into an environment of its own.
   series of which **every** plane is zeros fails all the same. With the key set to `true` it is accepted when h5py finds the same zeros
   in the file.
 
-**What to do.** Nothing for an archive: 1.4.0 and earlier used Bio-Formats 8.0.0, which does not have the fault. **If you ran ImProc
-1.3.1 or earlier with a Bio-Formats from 8.1.0 to 9.0.0 of your own** (`LMPROC_BF_JAR`), or 1.4.0 or 1.4.1 with such a release and `second_decoder.enabled: false`, look at `bioformats` in the records
+**What to do.** Nothing for an archive: 1.4.2 and earlier used Bio-Formats 8.0.0, which does not have the fault. **If you ran ImProc
+1.3.1 or earlier with a Bio-Formats from 8.1.0 to 9.0.0 of your own** (`LMPROC_BF_JAR`), or 1.4.0 to 1.4.2 with such a release and `second_decoder.enabled: false`, look at `bioformats` in the records
 (`meta/<base>.conversion.json`) of your `.ims` files (the line `WARNING convert: N .ims file(s) are ok without the second decode ...` counts
 them), and convert those again: `--steps catalog,convert --match "[.]ims$" --force`, then
-`--steps render,analyse,report`. This helps for a file in LZ4 too, which 1.4.0 cannot convert again (entry 73), but for the two exceptions above. When a series fails for its planes of zeros, the reason says
+`--steps render,analyse,report`. This helps for a file in LZ4 too, which 1.4.2 and earlier cannot convert again (entry 73), but for the two exceptions above. When a series fails for its planes of zeros, the reason says
 why h5py could not compare it; a missing package is the usual one (`pip install h5py hdf5plugin`).
 
 ### 61. What Bio-Formats 9.0.0 reads differently
@@ -163,7 +207,7 @@ edge, where nothing was scanned** (known issue 332). If you see one in its PNG, 
 **What changed.** In the LmProc environment `tifffile` is 2026.12.12 (it was 2026.3.3) and `imagecodecs` 2026.11.11 (2026.3.6),
 because `czifile`, `oiffile` and `oirfile` need them. These three and `hdf5plugin` are new, and `bftools` is gone (entry 59). The other
 packages that the `.yml` file names have the same versions as before, and in the emproc environment only Python changed. An
-installation with pip takes the newest package that fits, for example phasorpy 0.13 where the environment has 0.7 (the limit of 1.4.0 and 1.4.1, known
+installation with pip takes the newest package that fits, for example phasorpy 0.13 where the environment has 0.7 (the limit of 1.4.0 to 1.4.2, known
 issue 113, is gone; that of zarr, 111, stays). The tests of LmProc
 pass with those too (on 2026-12-25).
 
@@ -196,7 +240,7 @@ and in the pip extra `bioformats`.
   for planes that were recorded at several places, for a `.czi` that Bio-Formats puts together with the other parts of its recording or
   with an exact copy (every other `.czi` that it confuses because of the names is refused, entry 71), and for an `.oif` whose planes are in the folder of another one. The `WARNING` is now also given for a series that fails, where it was left out.
 - `not compared` with the reason, also in a line `note:` or `WARNING` of `run.log`, for a file that the second reader cannot decode and
-  for the label and the preview of a slide; and in an environment without these packages, such as one of 1.4.1 (`czifile is not installed ...`). A line at the end of `convert` counts the files
+  for the label and the preview of a slide; and in an environment without these packages, such as one of 1.4.2 or earlier (`czifile is not installed ...`). A line at the end of `convert` counts the files
   that were not compared for this reason, or because an earlier version converted them, and gives the command that does it.
 - `convert` takes longer: the source is decoded twice.
 
@@ -218,6 +262,256 @@ public `.oir` files whose heads were read, all agree with their head but one, wh
 
 **What to do.** Copy the file again from the microscope computer, with all its further files, and run `convert`.
 
+### 170. A source file that changes while it is converted
+
+**What changed.** `convert` looks at each source file again after the last reading of every image. When the file is not the one of which the SHA-256 goes into the record (replaced, cut, still being copied, or gone), the image that is being read and the
+images after it are not converted. Up to 1.4.1 such an image could hold pixels of two states of the file, with the status `ok` (known issue 270). A file that has only another time, with the same content, is converted as before; it is read once more for that.
+
+**What you see.** `FAIL`, with `the source file ... changed while it was converted`, the status `FAILED_NOT_CONVERTED` and exit code 1. Images of the file that were finished before the change stay. So does an earlier output that was good, when it was made again with `--force`.
+
+**What to do.** Wait until nothing writes to the file, then run `catalog` and `convert` again.
+
+### 171. No pictures beside a conversion that is not verified
+
+**What changed.** `render` makes no picture of an image whose OME-TIFF is gone or has another number of bytes than the verified file; up to 1.4.1 it drew the image from the stored projection (known issue 271). When a conversion fails and the image has no verified output any more, `convert` itself moves the pictures, figures, tables
+and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this waited for the next `render` and `analyse`. An image whose earlier output stays in use, for example because its source file is cut now, keeps its pictures.
+
+**What you see.** `render ERROR ... OUTPUT_MISSING: the OME-TIFF ... is not there. Run --steps convert, then this step again`, and exit code 1. After a failed conversion, a line of `run.log` with the number of files moved. Nothing is deleted.
+
+**What to do.** Run `convert`, then the other steps. If you removed OME-TIFFs on purpose to save space, do not run `render` over that archive: it moves the pictures of these images to `png/_superseded/`.
+
+### 172. The first line says when Bio-Formats alone read the source
+
+**What changed.** The first line is `VERIFIED AGAINST BIO-FORMATS ALONE: ...` when no second reader compared the planes of the source. The table has a row `not compared: ...` with the number of planes that the source does not hold, holds only in part, or holds at another place than the output (known issue 273).
+
+**What you see.** The same exit codes and the same words in the JSON record. Only the first line and the added rows differ.
+
+**What to do.** Nothing, unless a script of yours looks for `VERIFIED:` with the colon: use the exit code, and `source_second_decoder.passed` of the JSON record (`true`, or `null` when nothing was compared).
+
+### 173. A change of `convert.on_pixel_size_mismatch` reaches converted images
+
+**What changed.** The record of an image holds the setting with which it was made. When the present setting is `ome` or `vendor` and would give this image another pixel size, `convert` makes it again (known issue 274). An image of which both readers give the same size is left as it is. `refuse` is the default, and an image can have been accepted on purpose with another setting and `--match`. So a change back to `refuse` changes nothing, but a `WARNING` names these images in every run.
+
+**What you see.** `NOT ACCEPTED AS DONE ...: its pixel size was decided with another value of convert.on_pixel_size_mismatch: ome then, vendor now (X, Y)`. The earlier files and their pictures go to `_superseded/`. With `refuse`: `WARNING convert: N image(s) were accepted with another value of convert.on_pixel_size_mismatch`.
+
+**What to do.** Run `render` and `analyse` after `convert`. To refuse an image that was accepted before, set `refuse` and run `convert` with `--force` and `--match` for it.
+
+### 174. Planes that are copies of an earlier plane are named
+
+**What changed.** `convert` and `report` compare the SHA-256 values of the planes of each image, which every conversion record holds. A plane with exactly the pixels of an earlier plane is named (known issue 236). Planes that hold nothing but zeros keep their own note, and images of one row are left out, because few pixels can be equal by chance. Images of earlier versions are named too; nothing is converted again.
+
+**What you see.** `WARNING convert: in N image(s) some planes hold exactly the picture of an earlier plane`, and in `source_check_note`: `4 of the 10 planes hold exactly the picture of an earlier plane (C 1 T 2 = C 1 T 1, ...)`.
+
+**What to do.** Leave these planes out of curves over time or depth: a copy is no measurement.
+
+### 175. A `.vsi` whose pixel files may not be read is refused
+
+**What changed.** `catalog` lists the folders behind a linked `_<name>_` or `<name>.oif.files`, too. A `.vsi` or `.oif` of which one such folder cannot be read is not opened (known issue 252).
+
+**What you see.** The folder in `access_denied.csv`, the file with the class `unreadable` in `catalog_files.csv`, a line `UNREADABLE ...` in `run.log`, and exit code 1.
+
+**What to do.** Give the user who runs ImProc the right to read the folder, and run `catalog` and `convert` again. For an image that an earlier version made of the preview picture, add `--force` and `--match`.
+
+### 176. A lifetime at the end of its range is `poor`; no phasor without a pulse frequency
+
+**What changed.** The quality flag has one more reason: `tau1_ns at the end of the allowed range`. The lifetimes themselves are the same. When the file gives a pulse frequency of 0 or none that is a number, no phasor is made; its row was filled with `inf` (known issue 276).
+
+**What you see.** `poor: ...` and `[POOR FIT]` in the title of the figure. For the phasor, a row in `analysis_skipped.csv` with the reason.
+
+**What to do.** Analyse FLIM images again (`--steps analyse --force`) when you use the column `quality` to choose fits. A range can be widened with `fit.tau_bounds_ns`.
+
+### 177. Impossible numbers of `render.scale_bar` are refused
+
+**What changed.** The check of the configuration, which runs before anything starts, also looks at the numbers of `render.scale_bar`: `target_fraction` and `max_fraction` must be from 0.01 to 1, `thickness_fraction`, `margin_fraction` and `label_height_fraction` from 0 to 1, `min_px`, `min_thickness_px` and `min_label_px` 1 or more, and the others 0 or more. `enabled` and `label` must have a value. Any other key of this section without a value has its default. A font without digits is not used for the label (known issue 278).
+
+**What you see.** One line for each such key, for example `'render.scale_bar.target_fraction' is 15; it must be from 0.01 to 1`, and nothing is run.
+
+**What to do.** Write the fraction (0.15 for 15 %), or leave the key out. A `target_fraction` above `max_fraction` is still allowed and gives the longest bar that is allowed.
+
+### 178. A long label of `render.label_display_range` is not cut
+
+**What changed.** A line that is wider than the picture has smaller letters, down to 8 pixels. When that is not enough, `...` stands for its middle. Up to now its end was missing at the right edge (known issue 205). A label that fits is drawn as before, and so are all pictures without this setting, which is off unless you turn it on.
+
+**What to do.** Nothing. For new pictures: `--steps render --force`. The PNG text `DisplayRange_label` always holds the whole line.
+
+### 179. A black picture of pixels that are not 0 is named
+
+**What changed.** When (nearly) every pixel of a projection has the same value and this value is not 0, the picture has no contrast and is black. The run now says so in a `WARNING` with the name, the channel and the value. The value is also in the column `all_black_value` of `display_ranges.csv` and in the text of the PNG (known issue 279).
+
+**What to do.** Look at the value. When it is the highest one that the camera or detector gives, the image is saturated and cannot be used for intensities. When it is low, the channel holds only the offset of the detector.
+
+### 180. An image whose source file was replaced by an incomplete one is named
+
+**What changed.** `render`, `analyse` and `report` write `WARNING: the source file of N image(s) is another file now, and an incomplete one` with the names, and use the image of the earlier conversion, as before (known issue 280). A source file that is there and cannot be read is named since 1.4.2 (entry 161). One that is not there at all is no reason for a line: an archive can be put away after its conversion.
+
+**What to do.** Copy the source file again, and run the same steps once more.
+
+### 181. Treatments, organisms and sessions that are numbers stay as they are written
+
+**What changed.** The columns `treatment`, `organism`, `session_folder`, `session` and `image_name` of every quality-control table are read as text (known issue 284). When all treatments of a study were numbers, `01` and `1` were one group.
+
+**What to do.** Only when your labels are numbers alone: run the steps again from `intensity-flags` on. Numbers in `averages.organism_names`, `summary.organism_short_names` and `summary.highlight_treatments` of the configuration still fit; write a label with a leading zero in quotes there (`'01'`).
+
+### 182. Channels named AF488, AF594 and so on have a colour and are in the merges
+
+**What changed.** `AF` before the number of an Alexa Fluor dye, also as `AF 488`, `AF-488` or within `AF488-T1`, is read as the dye: 405 blue, 488 green, 546, 555, 568 and 594 red, 633, 647 and 660 magenta. Such a channel was drawn in grey only (known issue 286).
+
+**Pictures that you have already used can change.** The next run with `render` draws `merge_noTL`, `merge_all` and the pairs of earlier images again, now with these channels, under the same file names. In a public file whose merge showed DAPI alone, it shows five more dyes. The earlier pictures go to `png/_superseded/`. One `WARNING render` names the images (entry 245).
+
+**What you see in the tables.** Such a channel has the role `FL` and a colour, instead of `UNKNOWN`, in `channel_table.csv` and `worked_up_images.csv`, and in `<base>__intensity_stats.csv` after `--steps analyse --force`. The conversion record keeps `UNKNOWN`. No pixel value, size or measured number changes.
+
+**What to do.** Compare the merged pictures that you have used with the new ones. No new conversion is needed. In the figures of `analyse`, the lines of such a channel in the profiles have its colour after `--steps analyse --force`.
+
+### 183. A later file of a divided .CZI recording is refused on Linux, too
+
+**What changed.** `Exp (1).CZI` beside `Exp.CZI` is not converted by itself when both are parts of one recording: it has the class `unreadable` in `catalog_files.csv`, with the reason, as such a file with another name has since 1.4.1 (entry 149). The image of `Exp.CZI` holds the whole recording. Files of different recordings, and files on Windows and macOS, are not concerned (known issue 292).
+
+**What to do.** Give the files the ending `.czi`; then all are read as one recording, without a message. An image of a later file that an earlier version made is named at the end of `convert`; delete it with its pictures.
+
+### 184. A damaged file of a divided .czi recording is found with any numbers in the names
+
+**What changed.** The files of a divided recording are found by any whole number in the last brackets of their names, as Bio-Formats finds them, and not only when there is one with the number 1 or 2. When one of them was cut short, `catalog` gives all files of the recording the class `unreadable`, with the name of the damaged one in the reason; when its end was never filled, the check says `ends in zeros` (entry 156, known issue 295).
+
+**What to do.** Copy the damaged file again and run all steps. Images that an earlier version made of such a recording are black in a part.
+
+### 185. One worker process converts the files when a .czi holds JPEG XR pixels
+
+**What changed.** The library that Bio-Formats uses for JPEG XR can crash with a damaged block, and the whole run ended there when it had one job (known issue 257). `convert` with one job now converts the files in one worker process when a `.czi` among them holds such pixels, and says so in `run.log`. When the library crashes, the series of this file are counted as failed, the other files are converted, and the exit code is 1. Files, names and pixels are the same as before.
+
+**What to do.** Nothing. The worker process has a Java virtual machine of its own, with the memory of `jvm_heap`. `catalog` still reads all files in one process.
+
+### 230. An image that is not the measured one is an error
+
+**What changed.** Round 1 compares the lowest, highest and mean value of each shown image with `per_image_channel_metrics.csv` (known issue 350).
+
+**What you see.** `not the image that intensity-metrics measured: min, max, mean ... now, ... in the table` in `render_log.csv`, and exit code 1.
+
+**What to do.** Run the steps again from `intensity-metrics` on, then `review-select` with the same seed and `review-sheets`.
+
+### 231. A divided .czi with two spaces before the number is refused
+
+**What changed.** `Exp.czi` is refused when a later file of its recording is beside it and Bio-Formats does not find it because of the spaces in its name, as `Exp  (1).czi` (known issue 351). Up to 1.4.2 its image was made without the planes of the later files.
+
+**What you see.** `Bio-Formats reads this file without Exp  (1).czi, another part of it, because of its name` in `run.log` and in `catalog_files.csv`, and exit code 1. For an image that is there already: a `WARNING` with its name.
+
+**What to do.** Give the files names with one space before the number and run `catalog` and `convert` again.
+
+### 232. The table names the blocks that an .ims does not hold
+
+**What changed.** The table has a row `not compared: ... block(s) of the ... are not in the source` when an `.ims` does not hold every block of the image (known issue 352). Entry 172 does the same for the other formats.
+
+**What you see.** The same exit code, the same first line and the same `WARNING`.
+
+**What to do.** Look at the image: these blocks are black.
+
+### 233. Copies with the same pixel files and another pixel size are named
+
+**What changed.** A `.vsi` or `.oif` that is a duplicate because its pixel files are those of another one is opened, and its pixel size is compared (known issue 353). Entry 168 did this for all other duplicates.
+
+**What you see.** `WARNING <file> series N is not converted: same pixels, but another pixel size than <other file> series N, which is converted: X 1.988 um here, 0.994 um there`. `catalog` takes a little longer when there are such copies.
+
+**What to do.** Find out which size is right. When it is that of the file that was not converted, add the other one to `exclude_files` and run `--steps catalog,convert`, then the other steps.
+
+### 234. The display range of signed colour pictures
+
+**What changed.** The display range of a colour image with signed samples ends at 32,767 (`int16`) or 127 (`int8`), not at 65,535 or 255 (known issue 335).
+
+**What you see.** `hi` in `display_ranges.csv` is 32767 or 127, and the picture is twice as bright. All other pictures are as before.
+
+**What to do.** Run `--steps render --force` when you have colour images with signed samples.
+
+### 235. Odd pixel sizes are named
+
+**What changed.** An image whose pixel is smaller than 1 nm, larger than 1 mm, or not square is named (known issue 354).
+
+**What you see.** `WARNING convert: 1 image(s) have pixels that are not square: ... (X 0.17 um, Y 0.77 um)` or `... have a size that no light microscope has`. Of 341 images of 142 public files that were converted, none is named for a size outside the limits, and none that has a pixel size in the output is named for pixels that are not square.
+
+**What to do.** Compare the size with the software of the microscope. A scan along Z has pixels that are not square, and is right.
+
+### 236. Colour snapshots of some widths are not refused any more
+
+**What changed.** The second decoder reads a colour snapshot of a `.lif` whose rows are followed by 3 bytes at the right places (known issue 355).
+
+**What you see.** A snapshot that had the status `FAILED_VERIFICATION` is converted.
+
+**What to do.** Run `convert` again, then the other steps.
+
+### 237. Files that are gone are named by the check after a run
+
+**What changed.** `<base>__analysis.json` lists the tables and side files beside the figures, and `qa_full_run` asks for every file that `convert`, `analyse` and `--combine` made, and for the source files (known issue 333).
+
+**What you see.** After an update, `WARNING: the analyses of N image(s) were made by a version before 1.5.0, which did not list the tables and side files beside the figures`. These analyses stay valid and are not made again. New lines name what is gone. `qa_summary.json` has the keys `saved_metadata_missing`, `projection_missing`, `combined_pdf_missing`, `source_file_incomplete_now`, `source_files_not_there` and `analysis_of_an_earlier_version_without_file_list`.
+
+**What to do.** Nothing for the `WARNING`: `python -m improc verify <output_root>` compares every file with the manifests, or run `--steps analyse --force` once to have the lists. When a file is gone, do what the line says.
+
+### 238. File names that are not UTF-8 text
+
+**What changed.** A file or folder whose name is not UTF-8 text no longer ends `catalog` (known issue 356).
+
+**What you see.** `denied: .../Gr\xf6sse.czi  [its name is not UTF-8 text, so no table can hold it: rename it, and run catalog again]`. The line on what could not be read says `folder(s) or file(s)` now.
+
+**What to do.** Rename the file or the folder, and run `catalog` again.
+
+### 241. A new PTU export is noticed
+
+**What changed.** An image is analysed again when its PTU export was put into its folder, or replaced, after the lifetimes were fitted (known issue 357).
+
+**What you see.** `the PTU export <name> was replaced after its lifetimes were fitted ...: analysed again` in `run.log`. The first run after the update sees no change for the images that an earlier version analysed.
+
+**What to do.** When an export was changed before the update, run `--steps analyse --force` with `--match` for its image.
+
+### 239. The spread of the phasor follows the maps of LAS X
+
+**What changed.** `flim-flags` reads the phasor maps of an acquisition again when its `.lif` is another file than the one the cached spread was read from (known issue 119).
+
+**What you see.** At the first run after the update: `the per-pixel spread of N acquisition(s) can be that of earlier phasor maps ...: they are read again`, once, because the cache of an earlier version does not say which file it was. When the `.lif` is not there, the cached values stay.
+
+**What to do.** Nothing. Run `analyse` first after work in LAS X, as before.
+
+### 240. No averaged document from pictures and numbers of two images
+
+**What changed.** `avg-build` and `avg-summary` refuse when a thumbnail or a measurement is of an earlier image than the one that is there (known issue 121).
+
+**What you see.** `refused: the document would hold pictures or numbers of an earlier image`, with the names of the images and of the step that was left out, and exit code 1.
+
+**What to do.** Run the steps that the message names, in its order, then this step again.
+
+### 242. A divided `.czi` without a middle file is refused from its first file too
+
+**What changed.** The first file of a divided `.czi` recording is refused when a later file is beside it and one between them is missing, also when its metadata do not state the number of planes (known issue 358).
+
+**What you see.** `the recording was divided into several files, and 1 of them is not there: <name>`, status `REFUSED_INCOMPLETE_SOURCE`, exit code 1.
+
+**What to do.** Copy the missing file beside the others and run `convert` again.
+
+### 243. Stacks of a `.lif` with filled-up rows are compared
+
+**What changed.** A colour or grey stack of a `.lif` whose rows are filled up to a multiple of 4 bytes is compared by the second decoder (known issue 359). Bio-Formats 9.0.0 reads it wrongly.
+
+**What you see.** `FAILED_VERIFICATION`, `planes decode differently in Bio-Formats and liffile`, exit code 1. An image of an earlier version stays until it is converted again; `python -m lmproc verify` ends with exit code 2 for it, because the two programs do not agree on its source.
+
+**What to do.** Do not use the earlier image. Export the stack from LAS X as TIFF.
+
+### 244. A `.czi` or `.lsm` that lost bytes among its pixels is refused
+
+This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
+
+### 245. Merged pictures with other channels than before are named
+
+**What changed.** `render` compares the channels and colours of each merged picture with those of the PNG of the earlier run (known issue 361).
+
+**What you see.** `WARNING render: merged pictures of N image(s) show other channels or colours than those of an earlier run with the same file names`, with the names, once.
+
+**What to do.** When you have already used one of these pictures, compare it with the new one. The earlier one is in `png/_superseded/`.
+
+### 246. The planes of a cellSens `.vsi` are decoded a second time
+
+**What changed.** `convert` and `verify` decode the tiles of a `.vsi` without Bio-Formats and compare every plane (known issue 362), as they do for the other microscope formats.
+
+**What you see.** `identical` in the column `second_decoder`. An image whose planes differ has the status `FAILED_VERIFICATION`. An image that cannot be compared is named at the end of `convert`, with the reason: for example a picture inside the `.vsi` when two of them have the same size, or tiles compressed as JPEG 2000 with loss, whose last digits two decoders round differently. The conversion of a large slide takes longer, because each tile is decoded twice.
+
+**What to do.** Nothing for new conversions. For images that an earlier version converted, run `lmproc verify` with the `.vsi` as `--source`; they do not have to be converted again.
+
 ### 247. The reason names reference groups that disagree
 
 **What changed.** One reason of `no matched baseline` was false and is corrected (known issue 363). No number and no flag changes.
@@ -227,11 +521,97 @@ public `.oir` files whose heads were read, all agree with their head but one, wh
 
 **What to do.** Nothing. A script that searches for `n < 3 usable acquisitions` finds fewer rows.
 
+### 248. A setting that does nothing is named: `z_mode: per_z`
+
+**What changed.** `analysis.flim.fit.z_mode: per_z` never gave a lifetime for each plane (known issue 364). It is still accepted, and `analyse` now says that it does nothing.
+
+**What to do.** Set it to `sum_all_z`. The results stay the same.
+
+### 249. A compressed tile with a lost part is named
+
+**What changed.** Zeros in the middle of the compressed data of a tile show that a part was lost (known issue 365). Such planes are now reported as damaged.
+
+**What you see.** The usual `WARNING` for damaged data at the end of `convert`, with the image and the planes. `second_decoder` is `not compared`.
+
+**What to do.** Compare the file with the one that the microscope saved, and copy it again. Do not measure in these planes.
+
+### 300. Files that are found twice are no duplicates of themselves
+
+**What changed.** A file in a source that lies in another source is listed once, and a link to a file is not called a copy (known issue 366).
+
+**What you see.** Fewer rows in `catalog_files.csv` and `duplicates.csv` when sources lie inside each other. The names of the images stay.
+
+**What to do.** When you made a list of files to delete from `duplicates.csv` of an earlier version, make it again.
+
+### 301. A second run with the same `work_dir` is refused
+
+**What changed.** While a run works, another one with the same `work_dir` does not start (known issue 367).
+
+**What you see.** `another run is writing to work_dir ...` and exit code 2. Nothing was run.
+
+**What to do.** Start one run after the other. To use several computers or jobs at once, give each run a `work_dir` and a `config_dir` of its own; `output_root` can be the same. For several files at a time in one run there is `--jobs`.
+
+### 302. A link that is not followed is named
+
+**What changed.** The command names each link to a folder that it does not follow, and each link that leads to nothing (known issue 368).
+
+**What you see.** `NOT CHECKED <link>: a link to <folder>, which is not followed: name that folder too`, and exit code 1.
+
+**What to do.** Give the folder behind the link as one more argument.
+
+### 303. The per-pixel phasor without the dark pixels
+
+**What changed.** Pixels without photons do not go into the median of the per-pixel phasor any more (known issue 369). One pixel without a number in the phasor maps of LAS X does not remove all of them any more (known issue 430).
+
+**What you see.** G and S of the row `per-pixel maps` in `<base>__flim_phasor.csv` agree with those of the summed decay for thin structures, too. The phasor plot, its maps and histograms change with them. In `lmproc.qc` the columns `ph_px_*` change.
+
+**What to do.** An analysis that is done stays as it is. To make it again, run `--steps analyse,report --force --match-base "<name of the image>"`, then `python -m lmproc.qc flim-flags`. An image without dark pixels gives the same values.
+
+### 304. The amplitude rows of the LAS X maps are weighted by photons
+
+**What changed.** The rows `FlimAmplitude` use the pixels with at least `lasx.min_photons_per_pixel` photons and weight them by their photons, like all other rows (known issue 431).
+
+**What you see.** Fewer pixels, the number of photons in `n_photons`, and mostly larger amplitudes.
+
+**What to do.** An analysis that is done stays as it is. Do not compare these rows between versions: make them again with `--steps analyse,report --force`.
+
+### 305. The share of bright pixels is counted at 10, 100 and 1000
+
+**What changed.** The rows `fraction of mask pixels above background + x` are counted at x (known issue 433).
+
+**What you see.** Other, mostly smaller, shares in these rows for the group and the references.
+
+**What to do.** Run `python -m lmproc.qc avg-build` again for documents whose three rows you use.
+
+### 306. References without recorded laser lines are named
+
+**What changed.** `reference_excitation_match` names the references whose laser lines are not recorded (known issue 434).
+
+**What you see.** `some references share the excitation lines; not recorded for ...` in place of `all references share the excitation lines`. `reference_excitation_match_fraction` is, as before, the share of the references with a record. The flags do not change.
+
+**What to do.** Enter the missing lines in table 03 when you know them, and run `consolidate` again. A program of your own that looks for the whole text needs the new ones.
+
+### 307. An emission profile says when it is not known whether its channels can be compared
+
+**What changed.** What the file does not state is not taken for equal any more (known issue 435).
+
+**What you see.** `not known whether directly comparable: the file does not state the excitation setting` in `comparability_note`, in the notes of the figure and in the figure. The values are the same.
+
+**What to do.** Nothing, or look up the settings in the software of the microscope.
+
+### 308. Images with a fit window get their pulse-resolved fit
+
+**What changed.** Rows of `<base>__flim_fit_ch<k>.csv` that hold no decay are left out (known issue 432).
+
+**What you see.** A fit in place of `fit failed`.
+
+**What to do.** Run `python -m lmproc.qc flim-flags` again when you use `fit_window_ns`. `analyse` need not run again.
+
 # From 1.4.1 to 1.4.2
 
 Less memory for `lmproc.qc intensity-metrics`, and messages where there were none or where they were wrong. No image that 1.4.1 converted rightly, no pixel size, scale bar, measured value
 or file name changes, no setting was added, removed or renamed, and the environment is the one of 1.4.1. Outputs of 1.4.1 are taken as done.
-Only in an archive of 1.2.0 or earlier, images can be made again one run earlier than with 1.4.1 (entry 167), and a long `.oir` that was held for a copy of an incomplete one is converted now (entry 169).
+Only in an archive of 1.2.0 or earlier, images can be made again one run earlier than with 1.4.1 (entry 167), and a long `.oir` that was held for a copy of an incomplete one is converted now (entry 169). A `.czi` or `.lsm` that lost bytes among its pixels is refused now (entry 210).
 
 | # | Arm | Change | Exit code | Output names | Result |
 |---|---|---|---|---|---|
@@ -245,6 +625,7 @@ Only in an archive of 1.2.0 or earlier, images can be made again one run earlier
 | 167 | LmProc `convert` | [An archive of 1.2.0 or earlier: all questions in the first run](#167-lmproc-convert-an-archive-of-120-or-earlier-all-questions-in-the-first-run) | 0 → 1 in the first run when such an image cannot be converted again | | images that 1.4.1 made again in the second run are made again in the first |
 | 168 | LmProc `catalog` | [Copies with another pixel size are named](#168-lmproc-catalog-copies-with-another-pixel-size-are-named) | | | a new `WARNING`, and its text in `duplicate_check` |
 | 169 | LmProc `catalog`, `convert` | [Long `.oir` recordings are compared with all their files](#169-long-oir-recordings-are-compared-with-all-their-files) | | one more image, with names of its own, for a recording that was held for a copy | the whole recording is converted |
+| 210 | LmProc `convert`, `check_sources` | [A `.czi` or `.lsm` that lost bytes among its pixels is refused](#210-a-czi-or-lsm-that-lost-bytes-among-its-pixels-is-refused) | 0 → 1 for such a file | | no image is made of it, and one that an earlier version made is set aside |
 
 ### 160. `lmproc.qc intensity-metrics`: one plane at a time in memory
 
@@ -267,7 +648,7 @@ Known issues 260 and 262. `run.log` has a `WARNING` for each of the first four n
 
 ### 162. LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written
 
-Known issue 261. When the table is write-protected or open in another program, such as Excel, the files are compared all the same, and a `WARNING` names the table. 
+Known issue 261. When the table is write-protected or open in another program, such as Excel, the files are compared all the same, and a `WARNING` names the table.
 This holds for a table that can be read. One that is closed for reading, too, still stops a run over a finished output folder, as in 1.4.1: with `content_hashes.csv` nothing is run (exit code 2), with
 `source_hashes.csv` `convert` and `render` end with a traceback and exit code 1. Give yourself the right to read it, or close the program that locks it, and run the same steps again.
 
@@ -320,7 +701,7 @@ Known issue 269. Two files with the same pixels count as copies, also when they 
 - What you see: `WARNING <file> series N is not converted: same pixels, but another pixel size than <other file> series M, which is converted: X 0.17 um here, 0.76 um there`. The same text stands in `duplicate_check` of
   `catalog_series.csv` and in `duplicates.csv`.
 - What to do: find out which size is right. When it is that of the file that was not converted, add the other file to `exclude_files` and run `--steps catalog,convert`, then the other steps. The images made of the file that is excluded now stay in the output folder: do not use them. For `.vsi` and `.oif` files with the relation
-  `same-pixels-different-header` in `duplicates.csv` the sizes are not compared: look at them yourself if one of the files was calibrated again.
+  `same-pixels-different-header` in `duplicates.csv` the sizes are not compared: look at them yourself if one of the files was calibrated again (after 1.4.2 they are compared: entry 233).
 
 ### 169. Long `.oir` recordings are compared with all their files
 
@@ -330,6 +711,14 @@ Known issue 265. An `.oir` that goes on in files `<name>_00001`, `<name>_00002` 
   `convert` asks for `catalog` when one of these files changed since `catalog`.
 - What to do: copy the incomplete recording again, or add it to `exclude_files`, then run all steps. Do not use the image of the incomplete one: it has black rows, black planes or fewer planes, and its status is `ok` (after 1.4.2, `convert` refuses one that has a file that was cut short, and names missing planes and rows in a `WARNING`: entries 63 and 64). The images made of a file before it came into
   `exclude_files` stay in the output folder.
+
+### 210. A `.czi` or `.lsm` that lost bytes among its pixels is refused
+
+Known issue 336. The check of the source file finds bytes that are missing in the last tile of a `.czi`, or among the pixels of an uncompressed `.lsm`.
+
+- What you see: `the source file is incomplete: attachment 1 of 3 does not stand at byte ..., where the file names it`, or `... 48 bytes should follow them: 16 bytes of the file are missing`. The status is `REFUSED_INCOMPLETE_SOURCE` and the exit code 1. An image that an earlier version made of the file is moved to `_superseded/` by the
+  next `convert`, without `--force`.
+- What to do: copy the file again from where it was first saved, and compare the two. A `.czi` that lost only its attachments is refused, too: with `convert.on_incomplete_source: convert` it is converted.
 
 # From 1.4.0 to 1.4.1
 
@@ -1194,7 +1583,7 @@ phasor plot that holds photons, and the rows `phasor_summed_decay`, `phasor_fitt
 - `--steps report` alone and `python -m lmproc.tools.qa_full_run` stop when the catalogue gives another place than `output_root` for the images, as `convert`, `render` and `analyse` do since 1.4.0.
 - An OME-TIFF that has another number of bytes than its record says gets the status `OUTPUT_CHANGED` in the tables of `report`, and counts as failed.
 - `qa_full_run` fails when an analysis was refused, when a PNG is empty or in no table of `render` (such as one of an earlier version that could not be replaced because it was open in another program), and when `render` failed for an image.
-- `analyse` makes the figures and tables of an image again when one of them is empty.
+- `analyse` makes the figures and tables of an image again when a file that `<base>__analysis.json` lists is empty. The other tables are not looked at ([known issue 333](../KNOWN_ISSUES.md)).
 - `python -m improc verify` ends with `OK for the files checked; n file(s) NOT CHECKED` when the folder holds files that no manifest lists. The exit code stays 0.
 - `python -m lmproc verify` lists the times of the planes that differ in the other formats as `not compared`, takes a file that holds the number of bits stated by the source as right, and refuses `--source` and `--ome-tiff` that are the same file (exit code 2).
 
@@ -1291,7 +1680,7 @@ A later file is also refused, with the class `unreadable`, when Bio-Formats read
 two spaces before it, or when the name of the first file has brackets of its own (`Exp (63x)(1).czi` beside `Exp (63x).czi`). Earlier versions made an image with a part of the recording of such a file, with the status `ok`; the same `WARNING` names it. When the reason says that the image of the first file holds this
 part, too, that image is whole.
 
-On Linux, when the names end with `.CZI` in capitals, each later file (`Exp (1).CZI` and so on) also gives an image of its own, with its part only, and no message says so; the image of the first file is whole. Rename such files to `.czi`.
+With 1.4.1 on Linux, when the names end with `.CZI` in capitals, each later file (`Exp (1).CZI` and so on) also gives an image of its own, with its part only, and no message says so; the image of the first file is whole. Rename such files to `.czi`. Later versions refuse them (entry 183).
 
 **What to do.** Copy all files of the recording into one folder and run all steps again; it does not matter whether you copy them before or after the first run of this version. Give the files of a recording that is refused because of its names other ones: the same name without brackets for all, and only the number behind it (`Exp 63x.czi`,
 `Exp 63x (1).czi`). Do not use the earlier images: a part of a scene is black or cut off in them, or time points are black or missing. Where the `WARNING` still names an earlier image and says that the image of the whole recording is there, delete the earlier one with its pictures. Keep one for which it says that there is no image now.

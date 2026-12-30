@@ -112,7 +112,7 @@ GET_BIOFORMATS = "python -m lmproc.tools.get_bioformats"
 # the first), relative to its prefix, tried in this order; the first that exists is used. Each is a fixed path or a wildcard
 # within one folder name; none is recursive ('**' is never used).
 # Jar: first the place where lmproc.tools.get_bioformats puts the tested release, on every system. Then those of an
-# environment made for ImProc 1.4.0 or earlier: every build of bioconda's `bftools` (noarch, 5.7.1 to 8.0.0) installs
+# environment made for ImProc 1.4.2 or earlier: every build of bioconda's `bftools` (noarch, 5.7.1 to 8.0.0) installs
 # bin/bioformats_package.jar, on Windows too; Library/bin/ and share/bftools*/ are kept from the search of 1.2.0 for a
 # jar placed there by hand. A jar found there is another release than the tested one, and the run says so.
 # JVM: conda-forge's `openjdk` installs the JDK under Library/lib/jvm (Windows) or lib/jvm (Linux, macOS), and its
@@ -402,8 +402,9 @@ def start_jvm(max_heap: str = "1g") -> None:
     thread of Python can hold, and the run never ended (KNOWN_ISSUES 74). See ends_after_ctrl_c.
     NO_NETWORK: the XML of an image file can name an address (<!DOCTYPE ... SYSTEM "http://...">), and the XML parser of
     Bio-Formats asks for it. ImProc makes no network connection: Java is told to go through a proxy at a port of this computer
-    where nothing listens, and to look up no name of a computer, so that no request leaves it (since 1.4.1). Not covered: on
-    Windows a file:// address with the name of another computer is a shared folder, which Windows itself opens."""
+    where nothing listens, and to look up no name of a computer, so that no request leaves it (since 1.4.1). This does not cover
+    file:// with the name of another computer, a shared folder that Windows itself opens. The parser of Bio-Formats 9.0.0 asks for no
+    address at all; that of 8.0.0 does (KNOWN_ISSUES 197)."""
     global _JVM_STARTED
     import jpype
     import jpype.imports  # noqa: F401  (enables `from loci... import ...`)

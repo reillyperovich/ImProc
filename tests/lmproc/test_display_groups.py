@@ -99,6 +99,7 @@ def write_series(root, base, bright, channels=CHANNELS, pixel_type="uint16", tma
     meta = {"channels": channels, "bin": 1, "size_t": 2 if tmax else 1, "size_z": 3,
             "physical_size_x_um": 0.25, "physical_size_y_um": 0.25, "physical_size_x_source": "bioformats"}
     np.savez(os.path.join(sess, "meta", base + ".proj.npz"), **d, meta=np.bytes_(json.dumps(meta)))
+    open(os.path.join(sess, "tif", base + ".ome.tif"), "wb").close()      # `render` asks whether it is there, and reads the projection only
     with open(os.path.join(sess, "meta", base + ".conversion.json"), "w", encoding="utf8") as fh:
         json.dump({"status": "ok", "series_info": {"pixel_type": pixel_type}}, fh)
     return dict(series=0, out_base=base, out_folder=FOLDER, path=f"{base}.lif", name=base, action="convert",
@@ -383,6 +384,25 @@ class CommandLine(Base):
                 skipped = list(csv.DictReader(fh))
         return code, skipped, cfg
 
+    def test_a_merge_with_other_channels_than_before_is_named(self):
+        """Known issue 361: a rule that knows more names (286) put more channels into a merge under the same file name, without a word."""
+        def chans(*known):
+            return [dict(index=i, name=n, role="FL" if n in known else "UNKNOWN", colour=c if n in known else None, rule="set for the test")
+                    for i, (n, c) in enumerate((("GFP", "green"), ("mCherry", "red"), ("odd", "blue")))]
+
+        def lines(*known):
+            code, _, cfg = self.run_render({"a": write_series(self.out, "a", 4000.0, channels=chans(*known))}, {})
+            self.assertEqual(code, 0)
+            with open(os.path.join(cfg["work_dir"], "run.log"), encoding="utf8") as fh:
+                return [x for x in fh if "show other channels or colours" in x]
+        self.assertEqual(lines("GFP", "mCherry"), [])
+        self.assertEqual(lines("GFP", "mCherry"), [])
+        said = lines("GFP", "mCherry", "odd")
+        self.assertEqual(len(said), 1)
+        self.assertIn("merged pictures of 1 image(s)", said[0])
+        self.assertIn("/a (merge_noTL: GFP (green), mCherry (red); now GFP (green), mCherry (red), odd (blue))", said[0])
+        self.assertEqual(len(lines("GFP", "mCherry", "odd")), 1)              # said once, not again
+
     def test_every_member_rendered_exit_code_0(self):
         code, skipped, cfg = self.run_render(self.series(), {"g": {"members": [S, C], "reference": S}})
         self.assertEqual(code, 0)
@@ -524,6 +544,20 @@ class Label(Base):
         rows = self.series()
         on, _ = self.render(rows[C], render_cfg(label_display_range=True))
         self.assertEqual(png(grey_png(on, "control", "GFP")["png"])[1]["DisplayRange_label"], "own display range")
+
+    def test_a_long_label_is_not_cut_at_the_edge(self):
+        """Known issue 205: the end of the line was missing in a small picture, and nothing in the picture showed it."""
+        text = "display range of 2030-01-05_Ab_control-plate-7_line-31_40x_zoom4_s0002"
+        for h, w in ((1024, 1024), (512, 512), (300, 300), (128, 128), (64, 64), (40, 600), (600, 40), (12, 12)):
+            with self.subTest(h=h, w=w):
+                a = np.full((h, w, 3), 90, np.uint8)
+                changed = np.argwhere((rd.burn_label(a, text, {}) != a).any(axis=2))
+                if w > 20:
+                    self.assertTrue(len(changed))
+                    self.assertLess(changed[:, 1].max(), w - 1)              # nothing touches the right edge
+        short, a = "own display range", np.full((512, 512, 3), 90, np.uint8)
+        wide = np.argwhere((rd.burn_label(a, short, {}) != a).any(axis=2))
+        self.assertGreater(np.ptp(wide[:, 0]), 14)                         # a text that fits keeps the size of its letters
 
 
 class ConfigurationCheck(unittest.TestCase):

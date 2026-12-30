@@ -134,6 +134,7 @@ def scale(img, lo, hi):
 
 
 RANGE_NATIVE = "native values (colour camera)"
+BITS_NOT_READ = "original_metadata.json could not be read, so the bits that the file states are not known"
 
 
 def colour_range(row: dict, img: np.ndarray) -> tuple:
@@ -142,7 +143,8 @@ def colour_range(row: dict, img: np.ndarray) -> tuple:
     8 bits per sample: 255, the values as they are. More: 2^bits - 1, so that nothing is cut at 255 (known issue 138). The bits are
     those that analyse takes for the saturation value (analysis.saturation_value). Where the file states none, a camera of 12 bits
     is stored like one of 16, and its picture would be almost black: then the fewest of 8, 10, 12, 14 and 16 bits that hold the
-    image. Floating-point samples: up to the highest one."""
+    image. When the metadata that `convert` saved cannot be read, the text says that the bits are not those of the file (known issue
+    282). Floating-point samples: up to the highest one."""
     from .analysis import STATES_BITS, bits_of_the_file, file_type, saturation_value
     from .convert import recorded_conversion
     rec = recorded_conversion(row)[1]
@@ -157,11 +159,12 @@ def colour_range(row: dict, img: np.ndarray) -> tuple:
     try:
         stated = bits_of_the_file(row, 1) if file_type(row) in STATES_BITS else None
     except (OSError, ValueError):
-        stated, unread = None, "; original_metadata.json could not be read, so the bits that the file states are not known"
+        stated, unread = None, f"; {BITS_NOT_READ}"
     facts = ((rec.get("verification") or {}).get("checks") or {}).get("pixel_facts") or {}
     hi = saturation_value(kind, (facts.get("significant_bits") or {}).get("read_back"), stated, top)[0]
     if hi == np.iinfo(kind).max and stated != np.iinfo(kind).bits:
         hi = next((2.0 ** b - 1 for b in (8, 10, 12, 14, 16) if top <= 2 ** b - 1), hi)
+        hi = min(hi, float(np.iinfo(kind).max))              # signed samples hold one bit less (known issue 335)
     return float(hi), (RANGE_NATIVE if hi == 255 else f"full range of {int(hi).bit_length()} bits (colour camera)") + unread
 
 
@@ -417,7 +420,9 @@ def label_text(how: str, reference: str | None, group: str | None) -> str:
 
 def burn_label(arr: np.ndarray, text: str, cfg_render: dict) -> np.ndarray:
     """Burn `text` into the top-left corner of the display copy, drawn like the scale-bar label (same font,
-    size rule and colours: render.scale_bar). Returns an RGB uint8 array."""
+    size rule and colours: render.scale_bar). Returns an RGB uint8 array.
+    A text that is wider than the picture gets smaller letters, down to 8 pixels; when that is not enough, '...' stands for
+    its middle, so that the picture shows that something is left out (known issue 205). The PNG text holds all of it."""
     from PIL import ImageDraw
     sb = sbar.settings(cfg_render)
     a = arr if arr.ndim == 3 else np.repeat(arr[..., None], 3, axis=2)
@@ -425,10 +430,21 @@ def burn_label(arr: np.ndarray, text: str, cfg_render: dict) -> np.ndarray:
     im = Image.fromarray(np.ascontiguousarray(a))
     dr = ImageDraw.Draw(im)
     size = max(int(sb["min_label_px"]), int(round(sb["label_height_fraction"] * h)))
-    f, _fname, _micro = sbar.label_font(sb, size)
-    o = max(1, int(round(size * 0.08)))
     m = max(int(sb["min_margin_px"]), int(round(sb["margin_fraction"] * w)))
-    bb = dr.textbbox((0, 0), text, font=f, stroke_width=o)
+    whole, kept = text, len(text)
+    while True:
+        f, _fname, _micro = sbar.label_font(sb, size)
+        o = max(1, int(round(size * 0.08)))
+        bb = dr.textbbox((0, 0), text, font=f, stroke_width=o)
+        if bb[2] - bb[0] <= w - 2 * m:
+            break
+        if size > 8:
+            size -= 1
+        elif kept > 1:                             # as many characters of the start as of the end
+            kept -= 1
+            text = whole[:(kept + 1) // 2].rstrip() + "..." + whole[len(whole) - kept // 2:].lstrip()
+        else:                                      # a picture of some ten pixels: no label
+            return np.asarray(im)
     dr.text((m - bb[0], m - bb[1]), text, font=f, fill=tuple(sb["bar_rgb"]), stroke_width=o,
             stroke_fill=tuple(sb["outline_rgb"]))
     return np.asarray(im)
@@ -455,24 +471,41 @@ def save_png(path, arr, text: dict):
     info = PngInfo()
     for k, v in text.items():
         info.add_itxt(k, v if isinstance(v, str) else json.dumps(v, default=str))
-    Image.fromarray(arr).save(nm.lp(path), pnginfo=info, compress_level=6)
-    _prov.embed_png(nm.lp(path), "lmproc", "render")      # iTXt chunk only; IDAT unchanged
+    with _prov.written_whole(path) as tmp:         # a run that is stopped leaves no part of a picture (known issue 277)
+        Image.fromarray(arr).save(tmp, format="PNG", pnginfo=info, compress_level=6)
+        _prov.embed_png(tmp, "lmproc", "render", name=nm.lp(path))         # iTXt chunk only; IDAT unchanged
+
+
+def png_text(path: str) -> dict:
+    """The texts in a PNG of any size (render.max_png_px); its pixels are not read."""
+    limit, Image.MAX_IMAGE_PIXELS = Image.MAX_IMAGE_PIXELS, None
+    try:
+        with Image.open(path) as im:
+            return dict(im.info)
+    finally:
+        Image.MAX_IMAGE_PIXELS = limit
 
 
 def made_of(path: str, say: bool = False) -> str:
     """The file name of the OME-TIFF from which `render` made a PNG, by the text in it; "" for any other file. say: OSError for a file that the
     system does not let us read; what it shows is then not known (a file that is no PNG is "" all the same)."""
-    limit, Image.MAX_IMAGE_PIXELS = Image.MAX_IMAGE_PIXELS, None              # its own PNGs, of any size (max_png_px); only the text is read
     try:
-        with Image.open(path) as im:
-            of = str(im.info.get("OME-TIFF") or "")
+        of = str(png_text(path).get("OME-TIFF") or "")
     except (OSError, SyntaxError, ValueError) as e:          # no PNG that can be read: not known to be of an image
-        if say and isinstance(e, OSError) and e.errno is not None and not isinstance(e, FileNotFoundError):       # Pillow's own errors have no number
+        if say and isinstance(e, OSError) and e.errno is not None and not isinstance(e, (FileNotFoundError, IsADirectoryError)):       # Pillow's own errors have no number
             raise
         return ""
-    finally:
-        Image.MAX_IMAGE_PIXELS = limit
     return of.replace("\\", "/").rsplit("/", 1)[-1]
+
+
+def channels_of(path: str, tif: str) -> list | None:
+    """["name (colour)", ...] of the channels in a PNG that `render` made of the OME-TIFF `tif`, by the text in it; None for any other file, or for none."""
+    if made_of(nm.lp(path)) != os.path.basename(tif):
+        return None
+    try:
+        return [f"{u.get('name')} ({u.get('colour')})" for u in json.loads(png_text(nm.lp(path))["Channels"])]
+    except (OSError, SyntaxError, ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 class EarlierPngs:
@@ -506,8 +539,9 @@ class EarlierPngs:
             try:
                 if of_this_series(f, p):
                     n += move_aside(p) is not None
-            except OSError:                       # on Windows, a file that another program holds open
-                held.append(f)
+            except OSError:                       # on Windows, a file that another program holds open, and also every folder
+                if not os.path.isdir(p):
+                    held.append(f)
         for f, p in self._aside[folder].items():
             with contextlib.suppress(OSError):    # it lies in _superseded/, where nobody takes it for a current one
                 if f not in self._names[folder] and of_this_series(f, nm.lp(p)):
@@ -542,7 +576,7 @@ def conversion_status(row: dict):
 
 def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None,
                   bars_missing: list | None = None, display: dict | None = None,
-                  made: list | None = None) -> tuple[list, list]:
+                  made: list | None = None, other_channels: list | None = None) -> tuple[list, list]:
     """Write all PNG variants for one converted series.
     Returns (png_rows, skipped_rows) for the manifest. When `bars` /
     `bars_missing` lists are given, one row per PNG is appended to them
@@ -551,7 +585,8 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
     group (rendered on its own percentiles, as before). A member that cannot
     be rendered on its group's range returns no PNG and one skipped row with
     variant GROUP_SKIP_VARIANT. `made`: a list that receives the path of every
-    PNG as soon as it is written, also when a later one fails."""
+    PNG as soon as it is written, also when a later one fails. `other_channels`: a list that receives (variant, before, now) of each merged picture
+    that shows other channels or colours than the PNG of an earlier run under the same name (channels_of)."""
     rc = cfg["render"]
     base = row["out_base"]
     # A conversion that failed verification is never rendered: its PNG would look like a good one. STEP 2
@@ -593,7 +628,8 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
     pngs, skipped = [], []
     common = {"Source": row["path"], "Series": str(row["series"]), "OME-TIFF": row["out_tif"],
               "Software": f"lmproc {versions.get('lmproc')} (git {versions.get('git_commit')})",
-              "PixelSize_um": f"{px * binf:.6g}" if px else "unknown",
+              "PixelSize_um": f"{px * binf:.6g}" if px else "unknown",             # X; Y apart since known issue 298
+              "PixelSize_y_um": f"{py * binf:.6g}" if py else "unknown",
               "PixelSize_source": f"{px_src} ({px_src_txt})",
               "PixelSize_check": f"{size_check}: {size_note}",
               "Construct": _text_or_empty(row.get("construct")),
@@ -642,6 +678,10 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
                                                    f" ({px_src_txt})"
                                                    f" x bin {binf}" + ("; X/Y anisotropic, X used"
                                                                         if rec.get("anisotropic") else ""))}
+            if other_channels is not None and variant in rc["merges"]:
+                was, now = channels_of(fn, row["out_tif"]), [f"{u.get('name')} ({u.get('colour')})" for u in used]
+                if was is not None and sorted(was) != sorted(now):
+                    other_channels.append((variant + sfx, was, now))
             save_png(fn, arr, {**common, "Variant": variant, "Projection": proj_txt,
                                "Channels": used, **sb_txt, **more})
             # after the write: scale_bars.csv and scale_bar_missing.csv have a row only for a PNG that is there
@@ -689,6 +729,9 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
                 n_not = P[c].size - int(np.isfinite(P[c]).sum())
                 if n_not:                        # said only when there are any (display_ranges.csv, text of the PNG)
                     rng[c]["not_finite_px"] = n_not
+                fin = P[c][np.isfinite(P[c])]
+                if how_ == RANGE_OWN and fin.size and 0 != fin.max() <= lo:        # (nearly) one value: no contrast (known issue 279)
+                    rng[c]["all_black_value"] = float(fin.max())
                 extra[c] = dict(display_group="" if display is None else display["group"], range_source=how_,
                                 range_reference=ref_, own_lo=own_lo, own_hi=own_hi, own_percentiles=list(pct))
         fl = [ch for ch in chans if ch["role"] == "FL" and ch["index"] in v]

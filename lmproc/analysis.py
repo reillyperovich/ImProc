@@ -225,15 +225,17 @@ def save_figure(fig, stem: str, title: str, description: str, versions: dict) ->
         else:
             md = {"Author": AUTHOR, "Title": title, "Description": description[:2000], "Software": sw,
                   "Source": ORCID_URL}
-        fig.savefig(p, metadata=md, dpi=FIGURE_DPI, bbox_inches="tight")
-        (_prov.embed_pdf if ext == ".pdf" else _prov.embed_png)(p, "lmproc", "analyse")   # metadata only
+        with _prov.written_whole(p) as tmp:        # a run that is stopped leaves no part of a figure (known issue 277)
+            fig.savefig(tmp, format=ext[1:], metadata=md, dpi=FIGURE_DPI, bbox_inches="tight")
+            (_prov.embed_pdf if ext == ".pdf" else _prov.embed_png)(tmp, "lmproc", "analyse", name=p)   # metadata only
         out.append(p)
     return out
 
 
 def write_csv(df, path: str):
     _aside(path)
-    df.to_csv(path, index=False)
+    with _prov.written_whole(path) as tmp:
+        df.to_csv(tmp, index=False)
     return path
 
 
@@ -380,6 +382,19 @@ class OmeStack:
         a = self.pages[self.map[(z, c, t)]].asarray()
         return a.astype(a.dtype.newbyteorder("="), copy=False)
 
+    def parts(self, z: int, c: int, t: int):
+        """The same plane in parts, for what needs each value and not its place: the tiles, [y, x, sample], of a colour picture that is stored in
+        tiles; else the plane in one piece. A colour photo of a whole slide does not fit into the memory (known issue 334)."""
+        page = self.pages[self.map[(z, c, t)]]
+        page = getattr(page, "aspage", lambda: page)()       # a frame has no positions of its own
+        if not (page.is_tiled and page.samplesperpixel > 1 and page.planarconfig == 1 and page.shape == (self.sy, self.sx, page.samplesperpixel)):
+            yield self.plane(z, c, t)
+            return
+        for data, (*_, y, x, _), _ in page.segments(maxworkers=1, buffersize=1 << 26):      # one after the other: with more, many are held at once
+            h, w = min(page.tilelength, self.sy - y), min(page.tilewidth, self.sx - x)
+            a = np.zeros((h, w, page.samplesperpixel), self.dtype) + page.nodata if data is None else data[0, :h, :w]
+            yield a.astype(self.dtype, copy=False)
+
     def close(self):
         self.tf.close()
 
@@ -387,6 +402,21 @@ class OmeStack:
 # ---------------------------------------------------------------------------
 # exact statistics from integer histograms
 # ---------------------------------------------------------------------------
+COUNT_AT_ONCE = 1 << 24        # values counted at a time: np.bincount copies what it is given to 8 bytes per value
+
+
+def count_values(a: np.ndarray, lowest: int = 0) -> np.ndarray:
+    """How often each whole number from `lowest` up to the highest one in the integer array `a` occurs: np.bincount(a - lowest), counted in parts.
+    In one piece, a colour photo of 1.2e9 pixels needed 8 bytes for each value on top of itself, and the system ended the run (KNOWN_ISSUES 272)."""
+    flat, counts = np.asarray(a).reshape(-1), np.zeros(0, np.int64)
+    for i in range(0, flat.size, COUNT_AT_ONCE):
+        c = np.bincount(flat[i:i + COUNT_AT_ONCE].astype(np.int64) - lowest)
+        if len(c) > len(counts):
+            counts = np.pad(counts, (0, len(c) - len(counts)))
+        counts[:len(c)] += c
+    return counts
+
+
 class Hist:
     """Exact value histogram of one channel. Integer data: one bin per integer
     value (offset for signed types). Float data: values are kept and binned
@@ -406,10 +436,9 @@ class Hist:
         a = np.asarray(a)
         self.n += finite(a).size if a.dtype.kind == "f" else a.size
         if self.is_int:
-            v = a.ravel().astype(np.int64) - self.offset if self.offset else a.ravel()
-            c = np.bincount(v, minlength=0)
+            c = count_values(a, self.offset)
             if self.counts is None:
-                self.counts = c.astype(np.int64)
+                self.counts = c
             else:
                 if len(c) > len(self.counts):
                     self.counts = np.pad(self.counts, (0, len(c) - len(self.counts)))
@@ -520,7 +549,7 @@ def otsu_threshold(img: np.ndarray, float_bins: int = 256) -> float:
         centres = centres.astype(np.float64)
     elif a.dtype.kind in "ui":
         lo = int(a.min())
-        counts = np.bincount((a.astype(np.int64) - lo))
+        counts = count_values(a, lo)
         centres = np.arange(len(counts), dtype=np.float64) + lo
     else:
         counts, edges = np.histogram(a, bins=float_bins)
@@ -614,6 +643,16 @@ def analysis_dir(row: dict, acfg: dict) -> str:
     if root:
         return os.path.join(root, str(row["out_folder"]), "analysis")
     return os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "analysis")
+
+
+def former_folders(row: dict, acfg: dict, indexed: list) -> list:
+    """The folders, other than the present one, in which an analysis of this series lies: the one beside its OME-TIFF, which is the default,
+    and those of its rows in analysis_index.csv (`indexed`). After a change of analysis.output_root the figures there stay as they are, and
+    no later run looks at them (known issue 283)."""
+    now, beside = analysis_dir(row, acfg), analysis_dir(row, {})
+    others = dict.fromkeys([beside, *(os.path.dirname(x["file"]) for x in indexed if isinstance(x.get("file"), str) and x["file"])])
+    here = {os.path.normcase(os.path.realpath(now))}
+    return [d for d in others if d and os.path.normcase(os.path.realpath(d)) not in here and os.path.isfile(os.path.join(d, f"{row['out_base']}__analysis.json"))]
 
 
 def meta_dir_of(row: dict) -> str:
@@ -875,6 +914,13 @@ def fitted_from_an_export(row: dict, acfg: dict) -> bool:
             and flim.settings(acfg.get("flim") or {})["fit"]["source"] != "lasx_stored_decay")
 
 
+def planes_apart_not_done(acfg: dict) -> bool:
+    """Whether the configuration asks for one decay per plane, which no step makes (known issue 364)."""
+    from . import flim
+    fit = flim.settings(acfg.get("flim") or {})["fit"]
+    return fit["z_mode"] == "per_z" and fit["source"] != "lasx_stored_decay"
+
+
 def _export_can_be_read(row: dict, acfg: dict) -> bool:
     """Whether the PTU export is there from which the decays in <base>__flim_fits.csv were fitted; True when it was none, False when
     that table cannot be opened. Without the export `analyse` fits the decay that LAS X stored, and makes no phasor of each pixel."""
@@ -1023,6 +1069,17 @@ def listed_outputs(record: dict):
         return None
 
 
+BESIDE = "files_beside"          # key of <base>__analysis.json (since 1.5.0): beside_the_outputs
+
+
+def beside_the_outputs(names, outputs) -> list:
+    """The files that `analyse` wrote for a series and that "outputs" does not list: the tables and the side files (.json) beside its figures. A
+    PDF of a listed PNG is not among them (missing_files asks for it)."""
+    listed = {os.path.basename(str(f).replace("\\", "/")) for f in outputs}
+    pdfs = {os.path.splitext(f)[0] + ".pdf" for f in listed if f.lower().endswith(".png")}
+    return sorted(set(names) - listed - pdfs)
+
+
 def bases_beside(row: dict) -> list:
     """The base names of the conversion records in the folder of this series (and its own): a file <base>__* belongs to
     the longest of them that fits, so that those of X__DECON are not taken for files of X."""
@@ -1148,7 +1205,8 @@ def bins_that_grow(row: dict, acfg: dict, record: dict) -> bool:
 
 
 def drawn_otherwise(row: dict, acfg: dict, record: dict) -> str:
-    """Why a figure of this record is wrong or shows another display range than the PNGs (known issue 185), in words; else ""."""
+    """Why a figure of this record is wrong, shows another display range than the PNGs (known issue 185), or lifetimes of another PTU export, in
+    words; else ""."""
     out = []
     if any("__t_profile." in f for f in listed_outputs(record) or []):
         entry = _f(row.get("lif_entry"))
@@ -1168,7 +1226,29 @@ def drawn_otherwise(row: dict, acfg: dict, record: dict) -> str:
         out.append("the histogram of its 32-bit whole numbers has bins that are not whole numbers wide")
     if panels := panels_of_another_range(row, acfg, record):
         out.append(panels)
+    if export := another_export(row, acfg, record):
+        out.append(export)
     return "; ".join(out)
+
+
+def another_export(row: dict, acfg: dict, record: dict) -> str:
+    """Whether a PTU export was put into its folder or replaced after the lifetimes of this record were fitted (known issue 357), in words; else "".
+    An export that is gone changes nothing (fitted_from_an_export), and an analysis of an earlier version does not say which one was there."""
+    from . import flim
+    for f in listed_outputs(record) or []:
+        if not f.endswith("__flim_summary.json"):
+            continue
+        summary = side_file(analysis_dir(row, acfg), f)
+        if flim.EXPORT_USED not in summary:
+            continue
+        was = summary[flim.EXPORT_USED]
+        try:
+            now = flim.export_there(str(row["path"]), str(summary["image_path"]), flim.settings(acfg.get("flim") or {}), was)
+        except (OSError, KeyError):                   # it cannot be read at this moment
+            continue
+        if now and now["sha256"] != (was or {}).get("sha256"):
+            return f"the PTU export {now['name']} was " + ("replaced" if was else "put into its folder") + " after its lifetimes were fitted"
+    return ""
 
 
 def scale_bar_of(folder: str, figure: str):
@@ -1196,12 +1276,13 @@ def analysis_record(row: dict, acfg: dict) -> dict:
 
 
 def missing_files(row: dict, acfg: dict, record: dict) -> list:
-    """The files that <base>__analysis.json lists and that are not in the analysis folder, or are empty (0 bytes, as a copy that was
-    stopped leaves them). A figure is listed as its PNG and is there only with its PDF, which the combined PDF is made of."""
+    """The files that <base>__analysis.json lists (outputs and, since 1.5.0, BESIDE) and that are not in the analysis folder, or are empty
+    (0 bytes, as a copy that was stopped leaves them). A figure is listed as its PNG and is there only with its PDF, which the combined PDF is made of."""
     folder = analysis_dir(row, acfg)
     listed = [f for f in listed_outputs(record) or [] if f]
     pdfs = [os.path.splitext(f)[0] + ".pdf" for f in listed if f.lower().endswith(".png")]
-    return [f for f in dict.fromkeys(listed + pdfs)
+    beside = [os.path.basename(str(f)) for f in record.get(BESIDE) or []]
+    return [f for f in dict.fromkeys(listed + pdfs + beside)
             if not os.path.exists(os.path.join(folder, f)) or not os.path.getsize(os.path.join(folder, f))]
 
 
@@ -1267,7 +1348,7 @@ def why_again(row: dict, acfg: dict) -> str:
             STATUS_OF_AN_EARLIER_READING: why_an_earlier_reading(record),
             STATUS_IN_FALSE_COLOURS: "version 1.4.0 or earlier drew its image panel, which has no scale bar, in false colours and not in "
                                      "grey (known issue 139)",
-            STATUS_DRAWN_OTHERWISE: f"{detail} (known issue 185 or 242, or a setting of render was changed)",
+            STATUS_DRAWN_OTHERWISE: f"{detail} (known issue 185, 242 or 357, or a setting of render was changed)",
             STATUS_FILES_MISSING: f"files that its record lists are gone: {detail}",
             STATUS_UNREADABLE: "its record cannot be read",
             "ok": "its OME-TIFF is not the file that was analysed"}.get(status, f"its last analysis has the status {status}")
@@ -1750,11 +1831,13 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
 
     note_absent_products(row, acfg, made=[r["file"] for r in idx])
     status = "partial" if errors else "ok"
+    made = product_files(row, acfg)               # all of this run: those of an earlier one were moved away at the start
     summ = dict(common_side, status=status, series=base, out_folder=row.get("out_folder"), **{SCALE_BARS_COUNTED: True},
-                n_outputs=len(idx), outputs=[r["file"] for r in idx], skipped=skipped, errors=errors,
+                n_outputs=len(idx), outputs=[r["file"] for r in idx],
+                **{BESIDE: beside_the_outputs(made, [r["file"] for r in idx])}, skipped=skipped, errors=errors,
                 index=idx, spectral_missing=missing)       # the rows of the tables in reports/ (recorded_rows)
     write_json(summ, os.path.join(out_dir, f"{base}__analysis.json"),      # the next run takes the series as done from here on
-               finished=[os.path.join(out_dir, f) for f in product_files(row, acfg)])
+               finished=[os.path.join(out_dir, f) for f in made])
     return {"index": idx, "skipped": skipped, "spectral_missing": missing, "status": status, "errors": errors}
 
 
@@ -1799,14 +1882,15 @@ def flim_images_of(lif_path: str, name: str, occurrence: int = 0) -> list:
 
 def flim_stems(base: str, images: list) -> list:
     """The start of the file names of each raw FLIM image of a series: <base>, and <base>__<name of the FLIM image> when there are
-    several. Up to 1.4.0 all had <base>, so that the last one replaced the figures and tables of the others (KNOWN_ISSUES 153)."""
+    several. Up to 1.4.0 all had <base>, so that the last one replaced the figures and tables of the others (KNOWN_ISSUES 153). Names that differ in
+    capitals only are one name on Windows and macOS, so they count as equal here (since the version after 1.4.2)."""
     from . import naming as nm
     if len(images) == 1:
         return [base]
     out = []
     for p in images:
         name = f"{base}__{nm.safe(str(p).rsplit('/', 1)[-1], 40) or 'FLIM'}"
-        out.append(next(x for x in (name, *(f"{name}_{k}" for k in range(2, len(images) + 2))) if x not in out))
+        out.append(next(x for x in (name, *(f"{name}_{k}" for k in range(2, len(images) + 2))) if x.lower() not in [y.lower() for y in out]))
     return out
 
 
@@ -2096,6 +2180,9 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
             a.margins(0.04)
         axs[0].legend(fontsize=6, loc="best")
         n_pix = st.sx * st.sy
+        n_not = sum(n_pix * (1 if axis == "z" else st.sz) - r["n_pixels"] for r in rows)       # NaN and infinite ones have no part in a mean
+        if n_not:
+            notes.append(f"{n_not} pixels of all planes and channels hold no finite number and are left out (column n_pixels of the table)")
         desc = (f"{base}: {'z' if axis == 'z' else 't'}-profile per channel, n = {n_pix} pixels per plane. "
                 + " ".join(notes))
         stem = os.path.join(out_dir, f"{base}__{axis}_profile")
@@ -2104,7 +2191,8 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
     csvp = write_csv(pd.DataFrame(rows), stem + ".csv")
     write_json(dict(common_side, figure=files, csv=csvp, kind=f"{axis}_profile", calibrated_axis=calib,
                     notes=notes, pixel_size_z_um=st.px_z, time_increment_s=st.time_increment_s,
-                    percentile_method="inverted_cdf (exact)", n_pixels_per_plane=n_pix), stem + ".json")
+                    percentile_method="inverted_cdf (exact)", n_pixels_per_plane=n_pix, **({"n_pixels_without_a_number": n_not} if n_not else {})),
+               stem + ".json")
     return [dict(series=base, file=files[1], kind=f"{axis}_profile", channel="all", scale_bar_um="",
                  notes="line plot (no image panel)" + ("; " + "; ".join(notes) if notes else ""))]
 
@@ -2113,9 +2201,9 @@ def _rgb_pass(st: OmeStack, c: int) -> dict:
     hs = [Hist(st.dtype) for _ in range(st.spp)]
     for t in range(st.st):
         for z in range(st.sz):
-            a = st.plane(z, c, t)
-            for s in range(st.spp):
-                hs[s].add(a[..., s])
+            for a in st.parts(z, c, t):
+                for s in range(st.spp):
+                    hs[s].add(a[..., s])
     return {"rgb_hists": hs}
 
 

@@ -503,7 +503,7 @@ def perpixel_spread(summary_json, phasor_rows):
     each, channel outside the map stack, IRF phasor not finite): never an absent value without a reason. A map that
     cannot be read raises (the caller records it as px_error, which fails the step)."""
     import liffile
-    from scipy.ndimage import median_filter
+    from lmproc.flim import median_filter
     res = {}
     chans = [int(c) for c in phasor_rows["channel"]]
     with liffile.LifFile(summary_json["lif_path"]) as lif:
@@ -529,11 +529,11 @@ def perpixel_spread(summary_json, phasor_rows):
             res[c + 1] = dict(px_note="per-pixel spread not computed: the fitted-IRF phasor (phase, modulation) "
                                       "of this channel is not finite")
             continue
-        g = median_filter(arr["Phasor Real"][c], size=(1, 3, 3), mode="nearest")        # each plane by itself
-        s = median_filter(arr["Phasor Imaginary"][c], size=(1, 3, 3), mode="nearest")
-        z = (g + 1j * s) * np.exp(-1j * row["irf_phase_rad"]) / row["irf_modulation"]
         w_all = arr["Phasor Intensity"][c]
-        m = w_all >= PIXEL_MIN_PHOTONS
+        g, s = (np.where(w_all > 0, arr[nm][c], np.nan) for nm in ("Phasor Real", "Phasor Imaginary"))      # no photons, no phasor (known issue 369)
+        g, s = np.stack([median_filter()(i, a, b, size=3)[1:] for i, a, b in zip(w_all, g, s)], axis=1)      # each plane by itself
+        z = (g + 1j * s) * np.exp(-1j * row["irf_phase_rad"]) / row["irf_modulation"]
+        m = (w_all >= PIXEL_MIN_PHOTONS) & np.isfinite(z)
         if m.sum() < 2:
             res[c + 1] = dict(px_n_pixels_recomputed=int(m.sum()), px_planes=len(w_all))
             continue
@@ -565,6 +565,12 @@ def fit_inputs(t, d, lines, **other) -> str:
     text = json.dumps([[f"{x:.9g}" for x in t], [f"{x:.9g}" for x in d], lines, constants], sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()
 
+def _decay_table(path):
+    """__flim_fit_ch<k>.csv without the rows that hold the fit of LAS X only: its curve can have more points than the decay that `analyse` fitted."""
+    t = pd.read_csv(path)
+    return t[t["counts"].notna()]
+
+
 def fits_of_other_decays(fit_cache, decays):
     """Acquisitions whose cached fit was not made from the present decay (__flim_fit_ch<k>.csv: `analyse` has written another one,
     known issue 109), laser lines and constants of the configuration (known issue 116), or that are new. The cache of 1.3.1 or
@@ -587,6 +593,25 @@ def spreads_to_read(px_cache, px_jobs, analysed_again):
             return True
         return (np.isfinite(was).all() or i in analysed_again) and not np.allclose(was, now, rtol=0, atol=1e-6, equal_nan=True)
     return sorted({i for i, _, rows in px_jobs if i not in failed for _, r in rows.iterrows() if other(i, r)})
+
+
+def of_another_source(px_cache, source_of: dict, lif_of: dict) -> set:
+    """Acquisitions whose per-pixel spread was read from another state of the .lif than that of the present analysis (known issue 119): LAS X can make the
+    phasor maps again while the decay, and so the IRF, stays the same. source_of: {item: SHA-256 of the .lif that was analysed}. The rows of an earlier
+    version do not say it: they are read again once, while the .lif (lif_of) is there."""
+    c = px_cache.reindex(columns=["item_id", "px_source_sha256"]).drop_duplicates("item_id")
+    was = {i: s if isinstance(s, str) else "" for i, s in zip(c["item_id"], c["px_source_sha256"])}
+    return {i for i, now in source_of.items() if now and i in was and was[i] != now and (was[i] or os.path.exists(lif_of[i]))}
+
+
+def analysed_source(path) -> str:
+    """The SHA-256 of the source files that <base>__analysis.json names; "" when it is not there or holds none."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return " ".join(sorted(v for v in json.load(fh)["inputs"]["source_sha256"].values() if v))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return ""
+
 
 LINE_COLUMNS = ["item_id", "flim_channel", "detector", "band", "intensity_channel_index", "is_expected_channel", "acq_date", "objective",
                 "treatment", "is_baseline_reference", "assessability", "excitation_config", "line_nm", "line_pct", "pulse", "line_assignment",
@@ -626,6 +651,17 @@ def write_empty_tables(out_dir, keep=False) -> list:
     return new
 
 
+def several_flim_images(folder, name, names) -> list:
+    """The file names of the FLIM images of one acquisition that `analyse` kept apart because it has several
+    (lmproc.analysis.flim_stems: <name>__<FLIM image>), when none has the name of the acquisition. names: the
+    acquisitions of the study, of which one can be called <name>__something itself."""
+    end = "__flim_summary.json"
+    if not os.path.isdir(folder) or os.path.exists(os.path.join(folder, name + end)):
+        return []
+    stems = sorted(f[:-len(end)] for f in os.listdir(folder) if f.endswith(end) and f.startswith(name + "__"))
+    return [x for x in stems if not any(x == n or x.startswith(n + "__") for n in names if n.startswith(name + "__"))]
+
+
 def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     ca, st, flim = load_phase1(qc_dir)
     log(f"[evidence] FLIM acquisitions in 04_control_assignment.csv: {len(flim)}")
@@ -638,9 +674,13 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     px_cache = read_cache(cache_px) if (os.path.exists(cache_px) and not recompute_px and cache_px not in changed) else None
 
     copies = copied_references(ca, flim)
-    rows, decays, px_jobs, analysed_again, phasors = [], {}, [], set(), set()
+    rows, decays, px_jobs, sources, analysed_again, phasors = [], {}, [], {}, set(), set()
     for _, it in flim.iterrows():
         base = os.path.join(it["analysis_dir"], it["image_name"])
+        several = several_flim_images(it["analysis_dir"], it["image_name"], set(flim["image_name"]))
+        if several:
+            log(f"[evidence] WARNING: {it['item_id']} has {len(several)} FLIM images ({', '.join(several)}). A row of table 04 stands for one: none of them "
+                "is read, and its rows have no lifetime. Take their values from the files of `analyse`")
         fits = _read_opt(base + "__flim_fits.csv")
         phas = _read_opt(base + "__flim_phasor.csv")
         sw = _read_opt(base + "__spectral_windows.csv")
@@ -651,6 +691,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
         expected = parse_expected(it["expected_channels"])
         phasors.update((it["item_id"], int(c)) for c in ([] if phas is None else phas["channel"]))
         if summ is not None and phas is not None:
+            sources[it["item_id"]] = base + "__analysis.json"
             px_jobs.append((it["item_id"], summ, phas[phas["what"].str.startswith("summed")]))
         for k in (1, 2, 3):
             det = f"HyD NDD {k}"
@@ -716,7 +757,8 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
                          own_satellite_delay_ns=_num(sel, "t1_ns") - _num(sel, "t0_ns"), own_irf_fwhm_ns=_num(sel, "irf_fwhm_ns"),
                          own_headline=sel["headline_lifetime"])
             else:
-                r.update(own_model="none (no selected reconvolution fit)", own_fit_quality="no fit")
+                r.update(own_model=f"none ({len(several)} FLIM images in one acquisition, none read)" if several else "none (no selected reconvolution fit)",
+                         own_fit_quality="no fit")
             if tail is not None:
                 r.update(tail_model=tail["model"], tail_chi2_red=float(tail["chi2_red"]), tail_tau_int_ns=float(tail["tau_int_ns"]),
                          tail_tau_amp_ns=float(tail["tau_amp_ns"]), tail_quality=tail["quality"], tail_window=tail["tail_window"])
@@ -770,7 +812,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
             # ---- stored decay for the pulse-resolved fit
             dpath = base + f"__flim_fit_ch{k}.csv"
             if os.path.exists(dpath):
-                dd = pd.read_csv(dpath)
+                dd = _decay_table(dpath)
                 decays[(it["item_id"], k)] = (dd["t_ns"].to_numpy(float), dd["counts"].to_numpy(float), fit_lines(ex))
                 r["decay_file"] = os.path.basename(dpath)
             rows.append(r)
@@ -816,9 +858,16 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
         if first_plane - there:
             log(f"[evidence] WARNING: the per-pixel spread of {len(first_plane - there)} acquisition(s) is from version 1.4.0 or earlier, which used "
                 f"only the first plane of a z-stack of one detector, and the .lif is not there to read it again (for example {min(first_plane - there)})")
-    if px_cache is not None and to_read:
-        log(f"[evidence] {len(to_read)} acquisition(s) are not in the cache of the per-pixel spread, or have, or can have, another IRF "
-            f"or number of planes there (for example {min(to_read)}): they are read again")
+    source_of = {i: analysed_source(sources[i]) for i, _, _ in px_jobs}
+    if px_cache is not None:
+        maps = of_another_source(px_cache, source_of, {i: str(summ.get("lif_path")) for i, summ, _ in px_jobs}) - to_read
+        if maps:
+            log(f"[evidence] the per-pixel spread of {len(maps)} acquisition(s) can be that of earlier phasor maps, because the .lif was changed since "
+                f"or the cache does not say which one it was (for example {min(maps)}): they are read again")
+        to_read_for_irf, to_read = to_read, to_read | maps
+    if px_cache is not None and to_read_for_irf:
+        log(f"[evidence] {len(to_read_for_irf)} acquisition(s) are not in the cache of the per-pixel spread, or have, or can have, another IRF "
+            f"or number of planes there (for example {min(to_read_for_irf)}): they are read again")
 
     # ---- pulse-resolved two-pulse fits (cached)
     if fit_cache is None:
@@ -848,6 +897,8 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
                 res.append(dict(item_id=item_id, flim_channel=0, px_error=f"{type(e).__name__}: {e}"))
             for ch, v in d.items():
                 v.update(item_id=item_id, flim_channel=ch, **irf[ch]); res.append(v)
+        for v in res:
+            v["px_source_sha256"] = source_of[v["item_id"]]
         kept = [] if px_cache is None else [px_cache[~px_cache["item_id"].isin(to_read)]]
         px_cache = pd.concat([*kept, pd.DataFrame(res, columns=None if res else ["item_id", "flim_channel"])], ignore_index=True)
         for c_ in ("px_irf_phase_rad", "px_irf_modulation"):      # also where no map could be used: shows the version
@@ -861,7 +912,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     # channel row of the acquisition, a clause of value_caveat, and exit code 1 of the step (see main)
     px_err = (px_cache.loc[px_cache["px_error"].notna(), ["item_id", "px_error"]].drop_duplicates("item_id")
               if "px_error" in px_cache.columns else None)
-    px_cache = px_cache[px_cache["flim_channel"] > 0].drop(columns=[c for c in ("px_error", "px_irf_phase_rad", "px_irf_modulation")
+    px_cache = px_cache[px_cache["flim_channel"] > 0].drop(columns=[c for c in ("px_error", "px_irf_phase_rad", "px_irf_modulation", "px_source_sha256")
                                                                     if c in px_cache.columns]).astype({"flim_channel": int})
     ev = ev.merge(px_cache.rename(columns={c: "ph_" + c for c in px_cache.columns if c.startswith("px_")}),
                   on=["item_id", "flim_channel"], how="left")
@@ -1962,7 +2013,7 @@ def step_qcplot(qc_dir, out_dir):
                 if not len(c) or not os.path.exists(dpath):
                     ax.text(0.5, 0.5, "no pulse-resolved fit", transform=ax.transAxes, ha="center"); continue
                 c = c.iloc[0]
-                dd = pd.read_csv(dpath); t = dd["t_ns"].to_numpy(float); d = dd["counts"].to_numpy(float)
+                dd = _decay_table(dpath); t = dd["t_ns"].to_numpy(float); d = dd["counts"].to_numpy(float)
                 s = st[(st["item_id"] == it["item_id"]) & (st["detector"] == er["detector"])]
                 lines = fit_lines(parse_excitation(s.iloc[0]["excitation"]) if len(s) == 1 else {})
                 # a folder of the step sensitivity can hold the fits with the longest lifetime that it tries

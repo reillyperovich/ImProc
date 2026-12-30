@@ -46,7 +46,7 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
   verified (the rest still ran, except after a `catalog` that could not finish); `2` command line or configuration refused, nothing started. Two cases end with `0` and a
   `WARNING`, because the file cannot tell whether it is whole: a file that ends in zeros (such as a `.lif` or `.lsm` whose copy was
   broken off; whole files can end so, too) and an `.nd2` that was never closed. Their last images can be black: look at the files that the
-  last lines of `convert` name (`convert.on_suspect_source: refuse` leaves them out, with exit code `1`). Damage in the middle of a file, and a
+  last lines of `convert` name (`convert.on_suspect_source: refuse` leaves them out, with exit code `1`). Most damage in the middle of a file, and a
   few kinds of files that were cut short, are not found
   ([section 3.2 of the LmProc workflow](https://github.com/reillyperovich/ImProc/blob/v1.5.0.dev0/docs/lmproc/WORKFLOW.md#32-convert-lmprocconvertpy-verifypy-bfpy-csmippy)). The other exceptions known today are listed in [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.5.0.dev0/KNOWN_ISSUES.md).
 - The tests generate their own synthetic inputs and run offline; no microscope data are needed.
@@ -83,8 +83,8 @@ small files that the tests make: no real recording was converted there, there is
 are not tested. On Apple silicon a `.czi` that is stored with JPEG XR is not converted (known issue 235). Only Python 3.12 is tested.
 
 Readers and vendor software: vendor files are decoded by Bio-Formats 9.0.0 with Java 17.0.18 (LmProc; Leica `.lif`,
-Nikon `.nd2`, Imaris `.ims`, Zeiss `.czi` and `.lsm`, and Olympus `.oib`, `.oif` and `.oir` files are decoded a second time, by
-`liffile`, `nd2`, `h5py`, `czifile`, `tifffile`, `oiffile` and, for `.oir`, by ImProc's own code); SEmProc reads Zeiss SmartSEM and Hitachi
+Nikon `.nd2`, Imaris `.ims`, Zeiss `.czi` and `.lsm`, and Olympus `.oib`, `.oif`, `.oir` and `.vsi` files are decoded a second time, by
+`liffile`, `nd2`, `h5py`, `czifile`, `tifffile`, `oiffile`, `imagecodecs` and, for `.oir`, by ImProc's own code); SEmProc reads Zeiss SmartSEM and Hitachi
 SU micrographs itself, and vEmProc reads Dragonfly sessions itself. The instrument models and software versions
 whose files were read are listed in
 [docs/INSTRUMENTS.md](https://github.com/reillyperovich/ImProc/blob/v1.5.0.dev0/docs/INSTRUMENTS.md) and in each arm's handover. Besides the runners above, the release candidates of 1.3.0 were

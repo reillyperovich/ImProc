@@ -151,8 +151,10 @@ TABLES = {
 # Columns that hold item ids (alone or ';'-separated). item_id is text (any text without ';'), so every QC table is
 # read with these columns as text: a numeric-looking id such as 001 then keeps its leading zeros and equals the same
 # id inside a ';'-separated list. Columns absent from a table are ignored by pandas.read_csv.
+# So are the names by which images are grouped or their files are found: when every treatment of a table is a number, pandas read 01 and 1
+# as one treatment (known issue 284).
 ID_DTYPES = {c: str for c in ("item_id", "keep_item", "parent_item", "control_items", "control_items_used",
-                              "inherited_from", "colliding_item_not_converted")}
+                              "inherited_from", "colliding_item_not_converted", "treatment", "organism", "session_folder", "session", "image_name")}
 
 NOT_RECORDED = "(not recorded)"          # the group of the images whose date, session, organism, family or treatment is not given
 

@@ -67,6 +67,55 @@ class Case(unittest.TestCase):
         return [x for x in self.logs if all(w in x for w in words)]
 
 
+class TestOneFileInTwoPlaces(Case):
+    """Known issue 366: a file in a source that lies in another source was listed as a duplicate of itself, and a link to a file as a second copy of it. Whoever
+    deletes a duplicate then deletes the only one."""
+
+    def files(self, sources, **cfg):
+        self.logs.clear()
+        self.denied, self.excluded = [], []
+        walked = cat.walk_sources(sources, cfg.pop("exclude", []), denied=self.denied, excluded=self.excluded)
+        f = cat.classify_files(walked, dict(self.cfg, **cfg), log=self.log)
+        return f, cat.duplicates_csv(f)
+
+    def test_a_source_in_another_source(self):
+        a, b = self.file(self.src, "s1", "a.lif"), self.file(self.src, "loose.lif")
+        inner = os.path.join(self.src, "s1")
+        for sources, session in (([self.src, inner], "s1"), ([inner, self.src], ""), ([self.src, inner + os.sep], "s1"), ([inner, self.src, self.src], "")):
+            f, dup = self.files(sources)
+            self.assertEqual((sorted(f.path), len(dup)), (sorted([a, b]), 0))
+            self.assertEqual(f.set_index("path").session[a], session)            # the first of the sources gives the name, as before
+        self.files([self.src, inner], exclude=[a])
+        self.files([self.src, inner], exclude=[inner])
+        self.assertEqual([d["path"] for d in self.excluded], [inner])
+        self.assertEqual(cat.inner_sources([self.src, inner]), [(inner, self.src)])
+        self.assertEqual(cat.inner_sources([inner, os.path.join(self.src, "s10")]), [])
+        self.catalog(sources=[self.src, inner])
+        self.assertEqual(len(self.said("each file is listed once", f"the source {inner} lies in the source {self.src}")), 1)
+
+    def test_links_and_real_copies(self):
+        a = self.file(self.src, "s1", "a.lif", data=b"one" * 50)
+        copy = self.file(self.src, "s1", "a real copy.lif", data=b"one" * 50)
+        soft, hard = os.path.join(self.src, "soft link.lif"), os.path.join(self.src, "s1", "a hard link.lif")
+        self.link(a, soft)
+        os.link(a, hard)
+        _, dup = self.files([self.src], duplicates=dict(self.cfg.get("duplicates") or {}, prefer=[a]))
+        d = dup.set_index("path")
+        self.assertEqual(dict(d.duplicate_relation), {soft: cat.SAME_FILE, hard: cat.SAME_FILE, copy: "same-content"})
+        self.assertEqual(set(d.file_class if "file_class" in d else ["duplicate"]), {"duplicate"})
+        self.assertIn("this is no second copy", d.reason[soft])
+        self.assertNotIn("link", d.reason[copy].replace(copy, "").replace(a, ""))
+
+    def test_a_copy_of_a_vsi_with_a_linked_folder(self):
+        a = self.file(self.src, "s1", "slide.vsi", data=b"v" * 90)
+        self.file(self.src, "s1", "_slide_", "stack1", "frame_t.ets")
+        b = self.file(self.src, "s2", "slide.vsi", data=b"v" * 90)
+        self.link(os.path.join(self.src, "s1", "_slide_"), os.path.join(self.src, "s2", "_slide_"))
+        _, dup = self.files([self.src])
+        self.assertEqual((list(dup.path), list(dup.canonical_copy)), ([b], [a]))
+        self.assertIn("1 of its 2 files are the same files, reached through a link: they are no second copy", dup.reason.iloc[0])
+
+
 class TestFolders(Case):
     def test_a_source_inside_output_root(self):
         self.file(self.src, "loose.lif")
@@ -108,6 +157,31 @@ class TestFolders(Case):
         self.file(self.tmp, "disk2", "stack1", "frame_t.ets")
         self.link(os.path.join(self.tmp, "disk2"), os.path.join(self.src, "s1", "_slide_"))
         self.assertEqual(self.catalog()[1]["denied"], [])
+
+    def test_a_folder_of_pixel_files_that_cannot_be_read(self):
+        """Known issue 252: behind a link nothing named it, and Bio-Formats gave the small preview picture of the .vsi, which was converted."""
+        real = os.scandir
+        for linked in (True, False):
+            with self.subTest(linked=linked):
+                name = "linked" if linked else "beside"
+                self.file(self.src, "s1", name + ".vsi")
+                folder = os.path.join(self.src, "s1", f"_{name}_")
+                self.file(*((self.tmp, "disk3") if linked else (folder,)), "stack1", "frame_t.ets")
+                if linked:
+                    self.link(os.path.join(self.tmp, "disk3"), folder)
+
+                def scandir(path=".", folder=folder):                  # permissions do not hold for root, who runs the tests in a container
+                    if os.fspath(path) == os.path.join(folder, "stack1"):
+                        raise PermissionError(13, "Permission denied", path)
+                    return real(path)
+                with mock.patch("os.scandir", scandir):
+                    given, res = self.catalog()
+                self.assertNotIn(name + ".vsi", given)                  # Bio-Formats does not see it
+                self.assertEqual([d["path"] for d in res["denied"]], [os.path.join(folder, "stack1")])
+                f = res["files"].set_index("name")
+                self.assertEqual((f.file_class[name + ".vsi"], res["n_unreadable"] >= 1), ("unreadable", True))
+                self.assertIn("a folder of its pixel files cannot be read", f.reason[name + ".vsi"])
+                self.assertEqual(len(self.said("UNREADABLE", name + ".vsi", "stack1")), 1)
 
     def test_an_excluded_path_that_is_not_there(self):
         self.file(self.src, "_temp", "a.lif")

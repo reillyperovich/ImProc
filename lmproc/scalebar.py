@@ -40,7 +40,7 @@ RULES (all parameters in config `render.scale_bar`)
                  on dark fluorescence and on bright transmitted light. Optional
                  text label 'N um' (with the micro sign) above the bar, white
                  with a dark stroke; font = `font_path` if given and it has
-                 the micro sign, else DejaVu Sans (shipped with matplotlib),
+                 the micro sign and the digits, else DejaVu Sans (shipped with matplotlib),
                  else Pillow's bundled font; if no font has the micro sign the
                  label reads 'um' (never a missing-glyph box). The font used is
                  recorded per PNG (scale_bars.csv label_font).
@@ -84,8 +84,8 @@ DEFAULTS = {
 
 
 def settings(cfg_render: dict) -> dict:
-    """Merge render.scale_bar from the config over the documented defaults."""
-    return {**DEFAULTS, **((cfg_render or {}).get("scale_bar") or {})}
+    """Merge render.scale_bar from the config over the documented defaults; a key without a value has its default."""
+    return {**DEFAULTS, **{k: v for k, v in ((cfg_render or {}).get("scale_bar") or {}).items() if v is not None}}
 
 
 def calibration(px_x, px_y, bin_factor: int, sb: dict) -> tuple:
@@ -184,12 +184,12 @@ def _font_candidates(sb: dict) -> list:
 
 def label_font(sb: dict, size: int):
     """(font, name, micro_ok). The first candidate that has the micro sign
-    wins; if none has it the label is written 'um' (recorded), never a box."""
+    and the digits wins; if none has it the label is written 'um' (recorded), never a box."""
     from PIL import ImageFont
     for path in _font_candidates(sb):
         if path and os.path.isfile(path):
             f = ImageFont.truetype(path, size)
-            if has_glyph(f, "\u00b5"):
+            if all(has_glyph(f, ch) for ch in "\u00b5m.0123456789"):        # a font of symbols: boxes in place of the number
                 return f, os.path.basename(path), True
     f = ImageFont.load_default(size=size)
     return f, "Pillow default", has_glyph(f, "\u00b5")

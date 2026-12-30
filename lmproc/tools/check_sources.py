@@ -22,7 +22,7 @@ Output   one line per file that is incomplete, could not be read, ends in a long
          that of a source file.
 Limits   those of lmproc/complete.py: it finds files that were cut short, not every damage. Only a checksum of the
          original shows that a copy is whole.
-Exit code 0 = no file is incomplete and all could be read; 1 = at least one is, or could not be read, or no vendor file
+Exit code 0 = no file is incomplete and all could be read; 1 = at least one is, or could not be read, or a link to a folder was not followed, or no vendor file
          was found (NOT CHECKED; a file that is named and is not of these formats is listed and does not count); 2 = wrong command line, a path that is not there, --out inside the code repository,
          in a folder with the files to check (since 1.4.1) or without the ending .csv, or a value of IMPROC_IDENTICAL_BYTES other than 1, 0 or empty. --identical-bytes is
          accepted, as on every command line of the toolkit, and changes nothing here.
@@ -42,15 +42,25 @@ ERROR = "ERROR"
 COLUMNS = ["path", "ext", "bytes", "outcome", "reason", "missing_bytes", "zero_bytes_at_end", "warning", "file"]
 
 
-def vendor_files(paths: list, unread: list) -> list:
-    """The vendor files named by `paths` or below them, sorted; a folder that cannot be listed goes to `unread`."""
-    from lmproc.catalog import VENDOR_EXT
+def vendor_files(paths: list, unread: list, links: list) -> list:
+    """The vendor files named by `paths` or below them, sorted; a folder that cannot be listed goes to `unread`. `links` gets (path, reason) of
+    each link that is not followed, or that leads to nothing, unless its target is looked at anyway (known issue 368)."""
+    from lmproc.catalog import TIF_EXT, VENDOR_EXT, is_companion, link_target
+    from lmproc.dedupe import is_under
     found = set()
     for p in paths:
         if os.path.isfile(p):
             found.add(os.path.abspath(p))
             continue
-        for d, _, names in os.walk(p, onerror=unread.append):
+        for d, below, names in os.walk(p, onerror=unread.append):
+            for n in below:
+                target = link_target(os.path.join(d, n))
+                if target and not is_companion(n, names) and not any(is_under(target, os.path.realpath(x)) for x in paths):
+                    links.append((os.path.join(d, n), f"a link to {target}, which is not followed: name that folder too"))
+            for n in names:
+                f = os.path.join(d, n)
+                if os.path.islink(f) and not os.path.exists(f) and not n.startswith(".") and os.path.splitext(n)[1].lower() not in VENDOR_EXT | TIF_EXT:
+                    links.append((f, f"a link to {os.readlink(f)}, which is not there (a drive that is not connected?)"))
             found.update(os.path.abspath(os.path.join(d, n)) for n in names
                          if os.path.splitext(n)[1].lower() in VENDOR_EXT)
     return sorted(found)
@@ -101,8 +111,8 @@ def main(argv=None) -> int:
         return 2
     from lmproc.catalog import VENDOR_EXT
     known = {*VENDOR_EXT, *complete.CHECKS}              # an .ets file that was named is checked by itself
-    unread, rows = [], []
-    for p in vendor_files(a.paths, unread):
+    unread, links, rows = [], [], []
+    for p in vendor_files(a.paths, unread, links):
         r = row(p)
         rows.append(r)
         if not a.counts and (r["outcome"] in (complete.INCOMPLETE, ERROR) or r.get("warning")):
@@ -113,6 +123,8 @@ def main(argv=None) -> int:
             print(f"NOT CHECKED {p}: {r['reason']}")
     for e in unread:
         print("ERROR a folder could not be listed" + ("" if a.counts else f": {e}"))
+    for p, why in links:
+        print("NOT CHECKED" + (": a link that is not followed or leads to nothing" if a.counts else f" {p}: {why}"))
     if a.out:
         from lmproc.convert import move_aside            # an earlier table is moved aside, never overwritten
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
@@ -133,7 +145,7 @@ def main(argv=None) -> int:
         print("check_sources: NOT CHECKED: no vendor file found")
     else:
         print(f"check_sources: {len(rows)} files, {bad} incomplete or not readable")
-    return 1 if bad or unread or none else 0
+    return 1 if bad or unread or links or none else 0
 
 
 if __name__ == "__main__":

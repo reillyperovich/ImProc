@@ -291,6 +291,34 @@ def _misfits(ets: list, by_stack: dict) -> dict:
             for f, (text, sure) in odd.items()}
 
 
+def pixel_files_of_series(src) -> list:
+    """The pixel files of an open lmproc.bf.Source, in the order of its series: series k has its pixels in the k-th one. Later series are pictures inside the .vsi."""
+    return [f for f in map(str, src.reader.getUsedFiles(False)) if _is_pixel_file(os.path.basename(f))]
+
+
+def further_axes(path: str, stack: int | None) -> dict:
+    """{number of an axis beside X and Y, from 0: what it is (1 Z, 2 time, 3 wavelength, 4 channel, 9 phase)} of the image with this stack number; of the only
+    image with pixels in a folder when the number is not known. {} when the .vsi does not say it."""
+    images = vsi_images(path)["images"]
+    if stack is None:
+        with_pixels = [e["stack"] for e in images if e["width"]]
+        stack = with_pixels[0] if len(with_pixels) == 1 else None
+    found = {}
+    try:
+        with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            tree = _Tree(data)
+            for number, image in tree.below(8, 2000, 2001) if images and stack is not None else ():
+                for axis, volume in tree.below(image, 2007) if number == stack else ():
+                    for part, properties in tree.below(volume, 2008):
+                        for tag, _, _, at, _ in tree.fields(properties):
+                            kind = tree.value(at, 4, "i") if tag == 2023 and part == 0 else None
+                            if kind:
+                                found[axis] = kind[0]
+    except (_Unknown, struct.error, IndexError, ValueError, OverflowError):
+        return {}
+    return found
+
+
 def missing_stacks(path: str, images: list | None = None) -> list:
     """The numbers of the images in the .vsi whose pixels lie in a stack folder that is not there, or that holds no .ets file. [] when
     none is missing, for every other kind of file, and when the list of images could not be read."""
@@ -373,7 +401,7 @@ def vsi_pixel_sizes(path: str, src, infos: list) -> list:
     if found["reason"]:
         return [_none(found["reason"], "not_checked") for _ in infos]
     images, pages = found["images"], found["pages"]
-    ets = [f for f in map(str, src.reader.getUsedFiles(False)) if _is_pixel_file(os.path.basename(f))]    # in the order of the series
+    ets = pixel_files_of_series(src)
     by_stack = {e["stack"]: e for e in images if e["width"]}
     misfits, out = _misfits(ets, by_stack), []
     for s, info in enumerate(infos):

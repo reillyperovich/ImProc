@@ -14,7 +14,7 @@ is authoritative.
 measured**: a Gaussian or an exponentially modified Gaussian (EMG) whose parameters are fitted to the sample decay
 itself, and no reference dye is used (section 6, item 1). Every own fit carries a **quality flag** (`quality` in
 `<base>__flim_fits.csv` and in the figure: `ok`, or `poor` with the reasons: too few photons, χ²_red outside
-`fit.chi2_red_range`, not converged); poor fits are reported, not hidden, and every lifetime should be read with its
+`fit.chi2_red_range`, not converged, a lifetime at the end of its allowed range); poor fits are reported, not hidden, and every lifetime should be read with its
 flag. The unit tests simulate decays with the same IRF families that the fit assumes (a Gaussian, with or without an
 exponential tail), so they test the fitting code, not the IRF model. Since 1.2.0 this statement is also
 written into every fit caption (JSON sidecar and analysis index), into the notes of the fits table and into
@@ -51,8 +51,8 @@ analysis results of LAS X are child images of that element.
   value is `f16 / factor` (factor 1e9 for time quantities, i.e. stored in ns, internal SI seconds). Each child is
   compared with the XML statistics (`Minimum`/`Maximum`, SI) of the same `UniqueIdentifier` (`unit_check`, relative
   tolerance `lasx.unit_check_rtol`); `Fast Flim` is checked against `FastFlimImage/Mean`. The result is written to
-  `<base>__flim_lasx_mapstats.csv` and the sidecars. For `FlimAmplitude` of a z-stack the comparison itself is wrong
-  and says `mismatch` ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 254).
+  `<base>__flim_lasx_mapstats.csv` and the sidecars. For a z-stack the smallest and largest value of all its planes
+  are compared (up to 1.4.2 the sum over the planes for `FlimAmplitude`, which gave `mismatch`; [KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 254).
 * **Pixel size.** Scale bars use the OME `PhysicalSizeX` of the converted series (argument `um_per_px`), else the
   acquisition's `RawData/VoxelSizeX`; the source is recorded. The maps of LAS X can have fewer pixels than the series
   (calculated with binning), each then f × f pixels of the image. Many state their own size in the file, others only
@@ -81,7 +81,7 @@ centred on its value ± 1 %. `Fast Flim` is the photon mean arrival time relativ
 Figures per channel: `lasx_meantau` (photon-weighted lifetime map and histogram), `lasx_components` (τᵢ maps with
 brightness = photons; amplitude maps), `lasx_tauhist`, `lasx_fitqc` (χ², IRF shift, IRF background, tail offset),
 `fastflim`. Per acquisition: `lasx_phasorplot`, `lasx_fitparams.csv`, `lasx_mapstats.csv`. Map statistics and
-histograms use pixels with at least `lasx.min_photons_per_pixel` photons (`lasx.hist_bins` bins); the maps themselves
+histograms use pixels with at least `lasx.min_photons_per_pixel` photons (`lasx.hist_bins` bins), weighted by their photons, also those of the amplitude maps (known issue 431); the maps themselves
 are not masked.
 
 When the LAS X images have a Z axis, each figure shows one map of all planes: photons (`Phasor Intensity`, `Intensity`,
@@ -96,8 +96,8 @@ X; `ptu` = require a PTU export: without a usable one no decay fit and no phasor
 channel is listed in `analysis_skipped.csv` with the reason (up to 1.3.1 the stored decay was fitted in its place);
 `lasx_stored_decay` = always the stored decay. Raw per-pixel source: the sum over the
 pixels (per z-plane) with at least `fit.mask_min_photons_per_pixel` photons (the unmasked total is also reported),
-streamed in row bands within `max_ram_gb`; `fit.z_mode` = `sum_all_z` sums the planes, `per_z` keeps one decay per
-plane. Stored-decay source: the whole-image decay per channel, which includes every pixel within the LAS X intensity
+streamed in row bands within `max_ram_gb`, and all planes of a stack are added. `fit.z_mode` = `per_z` does nothing else than
+`sum_all_z`, and `analyse` says so (known issue 364). Stored-decay source: the whole-image decay per channel, which includes every pixel within the LAS X intensity
 thresholds as stored; no lmproc mask can be applied. `fit.fit_window_ns` restricts the fit to a part of the TCSPC
 window (`null` = all bins).
 
@@ -226,7 +226,8 @@ reported lifetimes.
 photons per pixel) must equal the raw (uncalibrated) phasor of the stored whole-image decay within a distance of
 `phasor.frame_check_tol` (frame `raw`). lmproc then applies its own IRF calibration. If the check fails (frame
 `undetermined`), no per-pixel phasor is reported and the reason is recorded. Median filter: phasorpy `phasor_filter_median`, `phasor.median_size` ×
-`phasor.median_size`, `phasor.median_repeat` repetition(s); threshold ≥ `phasor.min_photons_per_pixel` photons after
+`phasor.median_size`, `phasor.median_repeat` repetition(s). A pixel without photons has no phasor and is left out of the median (up to 1.4.2 it counted as (0, 0),
+known issue 369); threshold ≥ `phasor.min_photons_per_pixel` photons after
 filtering (phasorpy `phasor_threshold`). Outputs: photon-weighted 2-D phasor histogram (`phasor.hist_bins` bins) with
 the universal semicircle, the summed-decay phasor (+) and the fitted τᵢ positions (o); τ_φ and τ_m maps with scale
 bars; their photon-weighted histograms; `<base>__flim_phasor.csv`.
@@ -331,7 +332,7 @@ that are not set keep these values. Sub-blocks are merged one level deep.
 | `fit.sub_bin_factor` | `0.5` | τᵢ below this × the bin width: unresolved (sub-bin) |
 | `fit.headline_default` | `tau_amp` | headline lifetime when no component is sub-bin |
 | `fit.mask_min_photons_per_pixel` | `20` | raw per-pixel source: photons per pixel and z-plane needed to enter the summed decay |
-| `fit.z_mode` | `sum_all_z` | raw per-pixel source: sum_all_z or per_z |
+| `fit.z_mode` | `sum_all_z` | raw per-pixel source: the planes are added. `per_z` is accepted and does the same |
 | `phasor.harmonic` | `1` | harmonic of the laser repetition frequency; 1 is the only value, another one is refused (up to 1.4.0 it was accepted and had no effect) |
 | `phasor.median_size` | `3` | median filter size (pixels, square) |
 | `phasor.median_repeat` | `1` | median filter repetitions |

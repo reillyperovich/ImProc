@@ -9,6 +9,8 @@ Purpose
     between (images added to a .lif, or a file replaced under its name), these do not belong together any more. Up to 1.4.0 nothing asked for it.
 
 What is asked
+    while `convert` reads a file    Is it the file of the SHA-256 in the record from the first byte to the last (Unchanged; since 1.5.0)? If not, the image that
+                                    is being read and those after it fail: their pixels can come from two states of the file.
     before `convert` opens a file   Does it still have the size and the time of change that `catalog` saw (stamp, column source_stamp of
                                     catalog_series.csv)? And has the image the name and the size that the catalogue gives (other_image)?
                                     If not, its images fail: `catalog` has to run first.
@@ -24,6 +26,7 @@ from __future__ import annotations
 import os
 
 REPLACED = "source_replaced"          # column that replaced_sources gives the rows; read by convert.names_another_series
+AT_REST = "Wait until nothing writes to it (a copy that still runs?), then run catalog and convert again"
 RUN_CATALOG = "Its names, channels and dates in the catalogue can be those of the earlier file: run catalog, then this step again"
 
 
@@ -47,6 +50,54 @@ def stamp(path: str) -> str:
         return text
     except OSError:
         return ""
+
+
+class SourceChanged(RuntimeError):
+    """A source file is not the same from its opening to the last reading of an image."""
+
+
+class Unchanged:
+    """Whether the files of a source are still those whose SHA-256 goes into the conversion records, while `convert` reads them (KNOWN_ISSUES 270).
+
+    Made BEFORE the source is opened, so that what the reader takes from the head of the file belongs to the same state. hashed(path, sha256)
+    is told each file and its SHA-256; check() raises SourceChanged. The size and the time of a file are looked at each time, which costs
+    nothing. Only when one of them is another, the file is read once more: with the same SHA-256 it is the same file, and some network drives give a new
+    time to a file that nobody wrote."""
+
+    def __init__(self, path: str, sha256_of):
+        self.path, self.sha256_of = path, sha256_of          # sha256_of(path) reads the file now
+        self.at_opening = stamp(path)
+        self.files = {}                                      # {path: [size and time, SHA-256]}
+
+    @staticmethod
+    def _state(path):
+        st = os.stat(path)
+        return st.st_size, st.st_mtime_ns
+
+    def about_to_hash(self, path: str) -> None:
+        """Before the SHA-256 of the file is asked for: a change during that reading shows afterwards."""
+        self.files[path] = [self._state(path), None]
+
+    def hashed(self, path: str, sha256: str) -> None:
+        self.files[path][1] = sha256
+
+    def opened(self) -> None:
+        """After the opening and all SHA-256: the reader and the SHA-256 have seen the same file."""
+        if stamp(self.path) != self.at_opening:
+            raise SourceChanged(f"the source file {self.path} changed while it was converted: its size or time is another one than when it was opened. {AT_REST}")
+
+    def check(self) -> None:
+        for path, (state, sha256) in self.files.items():
+            try:
+                now = self._state(path)
+                if now == state:
+                    continue
+                same = self.sha256_of(path) == sha256 and self._state(path) == now
+            except OSError as e:
+                raise SourceChanged(f"the source file {path} changed while it was converted: it cannot be read any more ({e.strerror or e}). {AT_REST}") from e
+            if not same:
+                raise SourceChanged(f"the source file {path} changed while it was converted ({state[0]} bytes before, {now[0]} now, another content). {AT_REST}")
+            self.files[path][0] = now
 
 
 def changed_since_catalog(path: str, then) -> str:
@@ -86,7 +137,8 @@ def other_image(info: dict, row: dict) -> str:
     return (f"image {row.get('series')} of the source file is {words(a, now)} now, and {words(b, then)} in the catalogue. {RUN_CATALOG}")
 
 
-def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None = None, read: dict | None = None, refused: list | None = None) -> dict:
+def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None = None, read: dict | None = None, refused: list | None = None,
+                     said=frozenset(), incomplete: list | None = None) -> dict:
     """{(out_folder, out_base): why} for the converted series of `rows` whose source file is not the file that was converted.
 
     The SHA-256 of a file comes from source_hashes.csv while its size and time are the same. Any other file is read once, and added there.
@@ -94,7 +146,10 @@ def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None =
     has just added are not in the last manifest, and would be taken for those of a run that was stopped.
     read, refused: the hashes that `convert` holds in this same run, {(path, bytes, time): SHA-256}, and the tables that took no row then (keep_hash_row):
     no file is read a second time, and no table named a second time.
-    A source file that is incomplete now (lmproc.complete) replaces nothing: `convert` keeps the image that was made of the whole file."""
+    said: the (out_folder, out_base) that `convert` has gone through in this run: it has named those whose source file cannot be read. The others are named here,
+    for example those that --match left out.
+    A source file that is incomplete now (lmproc.complete) replaces nothing: `convert` keeps the image that was made of the whole file. A WARNING
+    names these images (known issue 280), and `incomplete` takes their names, <out_folder>/<out_base>."""
     from . import complete
     from .convert import SOURCE_NOT_READ, file_sha256, recorded_sources, source_state
     from .dedupe import check_hash_table, hash_rows, keep_hash_row
@@ -123,7 +178,7 @@ def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None =
             if usable:
                 keep_hash_row(table, dict(path=path, bytes=st.st_size, mtime=st.st_mtime, sha256=have[key]), log, refused)
         return have[key]
-    found, cut = {}, {}
+    found, cut, kept = {}, {}, []
     for r in rows:
         state, why = source_state(r, lambda *key: have.get(key), digest)
         if state == "changed":
@@ -135,11 +190,17 @@ def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None =
                     cut[path] = False
             if not cut[path]:
                 found[str(r["out_folder"]), str(r["out_base"])] = why
-        elif why.startswith(SOURCE_NOT_READ):
+            else:
+                kept.append(f"{r['out_folder']}/{r['out_base']}")
+        elif why.startswith(SOURCE_NOT_READ) and (str(r["out_folder"]), str(r["out_base"])) not in said:
             not_read.setdefault(why, []).append(f"{r['out_folder']}/{r['out_base']}")
-    if read is None:                                          # else `convert` said it (lmproc/jobs.py)
-        for why, names in not_read.items():
-            log(not_compared_line(why, names))
+    for why, names in not_read.items():
+        log(not_compared_line(why, names))
+    if incomplete is not None:
+        incomplete += kept
+    if kept:
+        log(f"WARNING: the source file of {len(kept)} image(s) is another file now, and an incomplete one. The image of the earlier conversion is used: "
+            + ", ".join(kept[:20]) + (f", and {len(kept) - 20} more" if len(kept) > 20 else ""))
     return found
 
 

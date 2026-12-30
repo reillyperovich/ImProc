@@ -37,7 +37,7 @@ from . import complete
 from .czi_names import MOVED, parts_not_read
 from .czi_photos import cut_photo
 from .czi_tiles import PICTURES
-from .source_change import changed_since_catalog, not_compared_line, other_image
+from .source_change import SourceChanged, Unchanged, changed_since_catalog, not_compared_line, other_image
 
 # Called in every worker process before its Java virtual machine starts (a function of a module that the worker
 # can import, or None). The tests use it to replace the reader and the conversion; a run leaves it None.
@@ -183,8 +183,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     from . import convert as cv
     from .bf import Source
     from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_LATE_DATE, RESUME_NEW_PART, RESUME_NO_HASH,
-                          RESUME_NO_TIMES, RESUME_OTHER_NAMES, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE, RESUME_PROJECTION, RESUME_SOURCE_CHANGED,
-                          convert_series, file_sha256, pixel_size_wrong, recorded_output_sha256,
+                          RESUME_NO_TIMES, RESUME_OTHER_NAMES, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE, RESUME_PROJECTION, RESUME_SETTING, RESUME_SOURCE_CHANGED,
+                          convert_series, file_sha256, pixel_size_wrong, size_setting_changed, recorded_output_sha256,
                           recorded_second_decode, recorded_sources, resume_state,
                           second_decode_status, set_aside_pictures, source_state)
 
@@ -192,9 +192,11 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         emit("log", dt.datetime.now(), text)
 
     earlier_pictures = [0, 0]                     # images, files moved aside
+    asked = set()                                 # ids of the rows whose pictures were moved, or named because they could not be
 
     def move_pictures(r):
         """The pictures and tables of an earlier conversion of this series go to _superseded/; those that stay are named."""
+        asked.add(id(r))
         try:
             moved, held = set_aside_pictures(r, cfg)
         except Exception as e:                    # never the end of a conversion that is good
@@ -208,6 +210,11 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         return True
 
     def pictures_moved():
+        """At the end of the file. Beside a record that is not "ok" no picture stays under the name of the image: the OME-TIFF that it shows is in
+        _superseded/, too, and `render` and `analyse`, which moved it up to 1.4.1, may never be run after a failure (KNOWN_ISSUES 271)."""
+        for r in records:
+            if id(r) not in asked and cv.recorded_conversion(r)[0] not in (None, "ok"):
+                move_pictures(r)
         if earlier_pictures[0]:
             log(f"{path}: {earlier_pictures[1]} picture(s) and table(s) of the earlier conversion of {earlier_pictures[0]} image(s) are "
                 "moved to _superseded/, because these images were not accepted, or converted again. The steps render and analyse make "
@@ -273,7 +280,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         except OSError as e:
             where = f"could not be moved to _superseded/ ({e!r})"[:300]
         log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; converted again, the present file {where}")
-        if why.startswith((RESUME_PIXEL_SIZE, RESUME_IN_DOUBT, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_OTHER_NAMES, RESUME_NEW_PART)):
+        if why.startswith((RESUME_PIXEL_SIZE, RESUME_IN_DOUBT, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_OTHER_NAMES, RESUME_NEW_PART, RESUME_SETTING)):
             move_pictures(r)                      # they show the fault; now, because the new conversion can fail or be stopped
 
     def cut_as_recorded(r, state, text):
@@ -331,6 +338,10 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             part = new_part(r) if done and path.lower().endswith(".czi") else ""
             if part:
                 done, why = False, f"{RESUME_NEW_PART}: {part}"
+            setting = str((cfg.get("convert") or {}).get("on_pixel_size_mismatch", "refuse"))
+            other = size_setting_changed(cv.recorded_conversion(r)[1], setting) if done and setting != "refuse" else ""
+            if other:                             # `refuse` is the default: cli.py names the images that were accepted with another setting
+                done, why = False, other
         if done and force and not refuse_suspect:
             rows.append(r)
             continue
@@ -349,7 +360,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             if why.startswith((RESUME_CHANGED, RESUME_SOURCE_CHANGED, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE)):
                 not_accepted(r, why)
             elif why.startswith((RESUME_NO_HASH, RESUME_PROJECTION, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_OTHER_NAMES,
-                                  RESUME_LATE_DATE, RESUME_NEW_PART, RESUME_NO_TIMES)):
+                                  RESUME_LATE_DATE, RESUME_NEW_PART, RESUME_NO_TIMES, RESUME_SETTING)):
                 unproven.append((r, why))
                 if not why.startswith(RESUME_NO_HASH):        # its pictures show another projection, whatever the OME-TIFF is
                     before[id(r)] = ""
@@ -411,11 +422,15 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 raise
 
     try:
+        watched = Unchanged(path, file_sha256)
         src = open_source()
         used = src.used_files()
         sh = {}
         for f in used:
+            watched.about_to_hash(f)
             sh[f] = digest(f)
+            watched.hashed(f, sh[f])
+        watched.opened()
     except _Stop:
         close_source()
         raise
@@ -482,7 +497,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                         log(f"FAIL {r['out_folder']}/{r['out_base']}: {other}")
                         keep_error(r, other, versions, log)
                         break
-                    rep = convert_series(src, r, cfg, sh, versions, source_check=found)
+                    watched.check()                           # another image of the file met the change: nothing is read for this one
+                    rep = convert_series(src, r, cfg, sh, versions, source_check=found, unchanged=watched.check)
                     ok = rep["status"] == "ok"
                     if ok:
                         emit("ok")
@@ -511,6 +527,10 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                         log(f"note {r['out_folder']}/{r['out_base']}: {note}")
                 except _Stop:
                     raise
+                except SourceChanged as e:                    # also an earlier output that was good stays, with its record
+                    emit("fail", 1)
+                    log(f"FAIL {r['out_folder']}/{r['out_base']}: {e}")
+                    keep_error(r, str(e), versions, log, cv.current_step())
                 except Exception as e:
                     bf.stop_if_jvm_gone()
                     if not bf.out_of_java_heap(e):

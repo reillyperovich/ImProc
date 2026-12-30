@@ -953,6 +953,14 @@ class CziWithStandIn(Case):
         self.not_compared("Bio-Formats gives an empty plane for 1 of them", self.path("a.czi"), self.a,
                           edit=lambda a: a.__setitem__((0, 0, 2), 0))
 
+    def test_a_lost_part_of_compressed_data(self):
+        """Known issue 365: a decoder can give pixels for it, and both readers use the same decoder for JPEG and JPEG XR."""
+        for code, n in ((1, 512), (2, 512), (4, 4096), (6, 4096)):
+            blocks = self.blocks()
+            blocks[4] = vf.czi_block(b"\1" * 100 + b"\0" * n + b"\1", size=(24, 20), compression=code, Z=2, C=0, T=0)
+            rec = self.not_compared("1 of the 12 planes cannot be decoded by czifile", self.write(blocks), self.a, warning="look at the image")
+            self.assertIn(f"{n:,} or more zeros in a row from byte 100", rec["reason"])
+
     def test_files_that_bio_formats_puts_together(self):
         a = self.a[:1, :1, :1]
         four = self.tiles(a[0, 0, 0])
@@ -1220,7 +1228,7 @@ class Engine(Case):
 
     def test_every_format_is_named_where_the_others_are(self):
         self.assertEqual({e: V.SECOND_DECODERS[e] for e in sd.READERS},
-                         {".czi": "czifile", ".lsm": "tifffile", ".oib": "oiffile", ".oif": "oiffile", ".oir": "lmproc"})
+                         {".czi": "czifile", ".lsm": "tifffile", ".oib": "oiffile", ".oif": "oiffile", ".oir": "lmproc", ".vsi": "imagecodecs"})
         rec = V.second_decoder_check(self.path("a.lsm"), None, {}, [], [], enabled=False)
         self.assertEqual((rec["decoder"], rec["passed"], rec["reason"][:12]), ("tifffile", None, "switched off"))
 

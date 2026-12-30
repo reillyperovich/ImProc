@@ -30,7 +30,7 @@ Each item carries its treatment, the expected channel (the channel of the emissi
 see INPUT_SCHEMA.md) and the reference items it is compared with. Positive controls are evaluated like treated images
 and are never used as references. `consolidate` additionally records whether any reference actually used was
 acquired with the same set of excitation lines (`reference_excitation_match`); where none is, "not above control" is
-uninformative.
+uninformative. References without recorded lines are named there, and `reference_excitation_match_fraction` is the share of those with recorded lines.
 
 ## 3. Intensity flag (intensity-metrics, intensity-flags, intensity-report)
 
@@ -79,7 +79,7 @@ than about 1 GB is named with it before it is read. The need goes up with the nu
 * **Pulse-resolved re-fit.** The whole-image decay histograms stored by lmproc are re-fitted per detection band and
   per excitation pulse (80 MHz source, 12.5 ns period; acquisitions with two interleaved lines contain two pulses per
   period). Each pulse gives a model phasor (g, s) and an intensity-weighted mean lifetime. Values from fewer than
-  10,000 photons, from a component at a fit bound, or from a minor pulse (photon share below 10 %) are excluded or
+  10,000 photons, from a component at a fit bound that has more than 2 % of the photons, or from a minor pulse (photon share below 10 %) are excluded or
   compared only with the identical configuration. The fits are kept in `_cache_two_pulse_fits.csv`. Since 1.4.0 the column
   `p2_inputs_sha256` holds the SHA-256 of all that a fit depends on (the decay, the laser lines and their power, and of the settings under `flim`
   the repetition rate, the bin width, the longest lifetime, and the first value and the limits of the delay), and all decays are fitted again when one of them differs. A channel without a recorded excitation line (table 03 `excitation`

@@ -48,6 +48,8 @@ from collections import Counter
 
 import pandas as pd
 
+from improc.provenance import written_whole
+
 from . import naming as nm
 from .channels import classified_again
 from .complete import COMPLETE, INCOMPLETE, NOT_CHECKED, TO_LOOK_AT
@@ -57,8 +59,8 @@ from .convert import (LIF_CHECK, SIZES_COMPARED_SINCE, SECOND_DECODE_NOT_RECORDE
 from .lif_channels import NONE as NO_CONFOCAL_SETTING
 from .render import GROUP_SKIP_VARIANT
 from .source_change import mark
-from .tables import read_sessions, table_or_warning, with_names
-from .verify import SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED, SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, planes_of_zeros
+from .tables import read_sessions, save_table, table_or_warning, with_names
+from .verify import SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED, SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, planes_of_zeros, repeated_planes
 
 
 # Statuses of the tables for a series without a record, or whose record says "ok" or cannot be used; no record holds them.
@@ -293,8 +295,8 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
             second_decoder="" if d["status"] in _WHY else second_decode_status(d),
             second_decoder_reason=_second_decoder_note(d),
             source_check=chk.get("outcome", ""),
-            source_check_note=". ".join(filter(None, (chk.get("warning") or (chk.get("reason", "") if chk.get("outcome") == INCOMPLETE else ""),
-                                                      planes_of_zeros(d) if d["status"] == "ok" else ""))).replace(".. ", ". "),
+            source_check_note=". ".join(filter(None, (chk.get("warning") or (chk.get("reason", "") if chk.get("outcome") in (INCOMPLETE, NOT_CHECKED) else ""),
+                                                      *([planes_of_zeros(d), repeated_planes(d)] if d["status"] == "ok" else [])))).replace(".. ", ". "),
             original_metadata_annotations=v.get("checks", {}).get("original_metadata_annotations"),
             seconds=d.get("seconds", {}).get("total"),
             **_pixel_size_check_columns(v.get("pixel_size_check")), status_reason=d.get("reason", ""),
@@ -348,24 +350,22 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
     # a catalogue in which every series is held or skipped gives tables without a row, with their columns
     log_df = pd.DataFrame(log_rows) if log_rows else pd.DataFrame(columns=LOG_COLUMNS)
     wu_df = (pd.DataFrame(wu) if wu else pd.DataFrame(columns=WORKED_UP_COLUMNS)).sort_values(["out_folder", "image"])
-    log_df.to_csv(os.path.join(rd, "conversion_log.csv"), index=False)
+    save_table(log_df, os.path.join(rd, "conversion_log.csv"))
     # processed images = verified conversions only; the other rows keep the same columns in a second table
-    wu_df[wu_df.status == "ok"].to_csv(os.path.join(rd, "worked_up_images.csv"), index=False)
-    wu_df[wu_df.status != "ok"].to_csv(os.path.join(rd, "worked_up_images_not_ok.csv"), index=False)
-    pd.DataFrame(ch_rows).to_csv(os.path.join(rd, "channel_table.csv"), index=False)
-    pd.DataFrame(corr).to_csv(os.path.join(rd, "metadata_corrections.csv"), index=False)
-    pd.DataFrame(csn, columns=["out_folder", "image", "status", "names", "parent", "parent_series", "parent_out_base",
-                               "reason", "min_equal_fraction", "equal_fraction_diag"]).to_csv(
-        os.path.join(rd, "csmip_channel_names.csv"), index=False)
+    save_table(wu_df[wu_df.status == "ok"], os.path.join(rd, "worked_up_images.csv"))
+    save_table(wu_df[wu_df.status != "ok"], os.path.join(rd, "worked_up_images_not_ok.csv"))
+    save_table(pd.DataFrame(ch_rows), os.path.join(rd, "channel_table.csv"))
+    save_table(pd.DataFrame(corr), os.path.join(rd, "metadata_corrections.csv"))
+    save_table(pd.DataFrame(csn, columns=["out_folder", "image", "status", "names", "parent", "parent_series", "parent_out_base",
+                                          "reason", "min_equal_fraction", "equal_fraction_diag"]), os.path.join(rd, "csmip_channel_names.csv"))
 
     # file-level lists
     keep = ["path", "bytes", "payload_bytes", "reason", "converted_copy"]
-    files[files.file_class.isin(["header_only", "unreadable"])][["file_class"] + keep].to_csv(
-        os.path.join(rd, "missing_pixel_data.csv"), index=False)
-    derived_table(files, series).to_csv(os.path.join(rd, "derived_not_reprocessed.csv"), index=False)
-    duplicates_table(files).to_csv(os.path.join(rd, "duplicates.csv"), index=False)
+    save_table(files[files.file_class.isin(["header_only", "unreadable"])][["file_class"] + keep], os.path.join(rd, "missing_pixel_data.csv"))
+    save_table(derived_table(files, series), os.path.join(rd, "derived_not_reprocessed.csv"))
+    save_table(duplicates_table(files), os.path.join(rd, "duplicates.csv"))
     fdi = folder_date_issues(series)
-    fdi.to_csv(os.path.join(rd, "folder_date_issues.csv"), index=False)
+    save_table(fdi, os.path.join(rd, "folder_date_issues.csv"))
 
     # sessions table with explicit TODO status for rows the owner has not confirmed
     sess_path = os.path.join(cfg["config_dir"], "sessions.csv")
@@ -373,7 +373,7 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
     if not sess.empty:
         sess["status"] = ["CONFIRMED" if o.strip() else "TODO: organism not confirmed by owner"
                           for o in sess.organism_confirmed]
-    sess.to_csv(os.path.join(rd, "sessions_status.csv"), index=False)
+    save_table(sess, os.path.join(rd, "sessions_status.csv"))
     n_todo = int((sess.status != "CONFIRMED").sum()) if not sess.empty else 0
 
     # PNG manifest pieces written by render step; catalogue lists
@@ -397,7 +397,7 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         tables[name] = table
         if table is not None and os.path.exists(src):
             if len(table.columns):
-                table.to_csv(os.path.join(rd, name), index=False)
+                save_table(table, os.path.join(rd, name))
             else:
                 open(os.path.join(rd, name), "w").close()
 
@@ -447,9 +447,9 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         "versions": versions, "versions_of_conversions": _conversion_versions(reps),
         "config": {k: cfg.get(k) for k in ("timezone", "tiff", "render", "constructs")},
     }
-    with open(os.path.join(rd, "summary.json"), "w", encoding="utf8") as fh:
+    with written_whole(os.path.join(rd, "summary.json"), []) as tmp, open(tmp, "w", encoding="utf8") as fh:
         json.dump(summary, fh, indent=1, default=str)
-    with open(os.path.join(rd, "METHODS_batch_conversion.md"), "w", encoding="utf8") as fh:
+    with written_whole(os.path.join(rd, "METHODS_batch_conversion.md"), []) as tmp, open(tmp, "w", encoding="utf8") as fh:
         fh.write(methods_text(summary, cfg))
     log(f"reports -> {rd}")
     return summary

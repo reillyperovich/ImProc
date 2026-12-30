@@ -90,6 +90,32 @@ class CutCopies(Case):
         self.assertRegex(got["a.vsi"].reason, "^the source file is incomplete: .*it was cut short.*; only its overview picture can be read$")
         self.assertEqual(len(self.said("INCOMPLETE " + path, "Copy the file again")), 1)
 
+    def test_a_copy_that_states_another_pixel_size_is_named(self):
+        """Known issue 353: only the header of the copy differs, so it was not opened, and nothing said that its size is another one."""
+        a, b, c, d = [self.vsi(n, WHOLE + x) for n, x in (("a", b""), ("bbbb", b"1"), ("much_longer", b"2"), ("still_much_longer", b"3"))]
+        sizes = {a: (0.5, 0.5, None), b: (0.5, 0.25, None), c: (0.5, 0.5 * (1 + 1e-9), None), d: None}
+
+        def probe(row, cfg):
+            if sizes[row.path] is None:
+                raise OSError("no such reader")
+            return [dict({"series": k, "series_class": ""}, **dict(zip(("physical_size_x_um", "physical_size_y_um", "physical_size_z_um"), sizes[row.path])))
+                    for k in range(2)], {}
+        series = pd.DataFrame([dict(x, path=a) for x in probe(pd.Series({"path": a}), {})[0]])
+        files = cat.classify_files(cat.walk_sources([self.src], []), self.cfg, log=self.log)
+        self.logs.clear()
+        with mock.patch.object(cat, "probe_file", side_effect=probe) as opened:
+            cat.say_other_sizes_of_copies(files, series, self.cfg, log=self.log)
+            cat.say_other_sizes_of_copies(files, series[:0], self.cfg, log=self.log)        # the other file gave no image
+        self.assertEqual(sorted(x.args[0].path for x in opened.call_args_list), [b, c, d])
+        text = f"same pixels, but another pixel size than {a} series 1, which is converted: Y 0.25 um here, 0.5 um there"
+        self.assertEqual(len(self.logs), 2, self.logs)
+        self.assertTrue(self.logs[1].startswith(f"WARNING {b} series 1 is not converted: {text}. The scale bar is that of the converted file"), self.logs)
+        reason = dict(zip(files.path, files.reason))
+        self.assertIn(text, reason[b])
+        self.assertNotIn("another pixel size", reason[c])
+        self.assertIn("whether it states the same pixel size is not known: it cannot be opened (OSError('no such reader'))", reason[d])
+        self.assertIn(text, " ".join(cat.duplicates_csv(files).reason))
+
     def test_images_that_are_compared_one_by_one(self):
         paths = [self.vsi("a", CUT), self.vsi("much_longer", WHOLE)]
         series = pd.DataFrame([dict(path=p, series=0, name="s", ext=".vsi", file_class="raw", action="convert", acquisition_date="2030-01-01T10:00:00",

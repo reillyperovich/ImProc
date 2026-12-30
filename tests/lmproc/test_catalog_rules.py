@@ -499,6 +499,13 @@ class TestParentImages(unittest.TestCase):
         days = {"p/raw/day1/Image_01.vsi": 6, "p/raw/day2/Image_01.vsi": 7}
         got, said = self.found([f"p/{x}.vsi" for x in ("raw/day1/Image_01_decon_Maximum_Z", "raw/day2/Image_01_decon_Maximum_Z", "decon/day1/Image_01_decon", "decon/day2/Image_01_decon")], days)
         self.assertEqual([g[:2] for g in got[:2]], [*days.items()], said)
+        # known issue 299: a folder filled from two others. Which of two deconvolved images was projected is not known, and the raw image beside it can be of the other sample
+        flat = {"p/a.vsi": 5, "p/x/a.vsi": 6, "p/y/a.vsi": 7}
+        got, said = self.found(["p/a_decon_Maximum_Z.vsi", "p/x/a_decon.vsi", "p/y/a_decon.vsi"], flat)
+        self.assertEqual([g[1] for g in got], [5, 6, 7])
+        self.assertIn("WARNING: 1 projection(s) of a deconvolved image got the date of the raw image of their name", said)
+        self.assertIn("R/p/a_decon_Maximum_Z.vsi of R/p/a.vsi (there is R/p/x/a_decon.vsi, R/p/y/a_decon.vsi)", said)
+        self.assertEqual(self.found(["p/a_decon_Maximum_Z.vsi", "p/x/a_decon.vsi", "p/y/a_decon.vsi"], dict.fromkeys(flat, 5))[1], "")      # all of one day
         got, said = self.found(["p/decon/a_decon_Maximum_Z.vsi", "p/decon/a_decon.vsi"], {"p/raw/a.vsi": (5, dict(size_x=32))})                # neither is found: both are named
         self.assertEqual([g[1] for g in got], [28, 28])
         self.assertIn("WARNING: 2 deconvolved or projected image(s) are filed under the day on which they were made themselves", said)
@@ -735,6 +742,23 @@ class TestDedupeAndExclude(unittest.TestCase):
         self.assertEqual(got, ["S/_temp2", "S/keep"])
         self.assertEqual(len(exc), 1)
         self.assertEqual([d["path"] for d in den], [os.path.join(tmp, "missing_root")])
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "other systems have no such names")
+    def test_a_name_that_is_not_utf8(self):
+        """Known issue 356: one such name ended the whole step with a UnicodeEncodeError when a table was written."""
+        with tempfile.TemporaryDirectory() as tmp:
+            top = os.fsencode(tmp)
+            os.mkdir(top + b"/Bl\xe4tter")
+            for name in (b"/good.lif", b"/Gr\xf6sse.czi", b"/Gr\xf6sse.txt", b"/Bl\xe4tter/a.lsm", "/Größe.lif".encode()):
+                with open(top + name, "wb") as fh:
+                    fh.write(b"x" * 100)
+            df = cat.walk_sources([tmp], denied=(den := []), excluded=(exc := []))
+            self.assertEqual(sorted(df.name), ["Größe.lif", "good.lif"])
+            self.assertEqual(sorted(d["path"] for d in den), [os.path.join(tmp, "Bl\\xe4tter"), os.path.join(tmp, "Gr\\xf6sse.czi")])
+            self.assertEqual({d["error"] for d in den}, {cat.NOT_TEXT})
+            self.assertEqual([(d["path"], d["rule"]) for d in exc], [(os.path.join(tmp, "Gr\\xf6sse.txt"), "a name that is not UTF-8 text")])
+            for t in (df, pd.DataFrame(den), pd.DataFrame(exc)):
+                t.to_csv(os.path.join(tmp, "t.csv"), index=False)                      # each can be written
 
     def _vsi(self, folder, stem, payload):
         os.makedirs(os.path.join(folder, f"_{stem}_", "stack1"), exist_ok=True)

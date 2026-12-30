@@ -28,13 +28,17 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import contextlib
 import hashlib
+import importlib.util
 import io
+import itertools
 import json
 import os
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
+from xml.etree import ElementTree
 
 import numpy as np
 import pandas as pd
@@ -125,6 +129,119 @@ class SecondDecodeLif(unittest.TestCase):
         rec = V.second_decode_lif("x.lif", info, [(0, 0, 0)], [sha(rgb)], "u-1", 0,
                                   lif=StandInLif([StandInImage(rgb, "YXS", uuid="u-1")]))
         self.assertEqual(rec["status"], "identical", rec)
+
+    @unittest.skipUnless(importlib.util.find_spec("liffile"), "liffile is not installed")
+    def test_colour_pictures_of_every_width_with_liffile_itself(self):
+        """Known issue 355: with 3 bytes between the rows (a width of 23, 27 ...) liffile takes them for a pixel, and a right image was refused."""
+        import lif_files
+        from test_published_promises import colour_snapshot
+        r, named = np.random.default_rng(8), {}
+        for x in range(16, 32):
+            named[f"photo {x}"] = r.integers(0, 256, (9, x, 3), np.uint8)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "photos.lif")
+            lif_files.write_lif(path, [colour_snapshot(n, a) for n, a in named.items()])
+            for name, a in named.items():
+                info = dict(info_of(size_c=3, rgb=3, pixel_type="uint8"), name=name, size_x=a.shape[1], size_y=9)
+                with self.subTest(name):
+                    rec = V.second_decode_lif(path, info, [(0, 0, 0)], [sha(a)])
+                    self.assertEqual((rec["status"], rec["planes"]), ("identical", 1), rec)
+                    wrong = a.copy()
+                    wrong[4, 3, 1] ^= 1
+                    self.assertEqual(V.second_decode_lif(path, info, [(0, 0, 0)], [sha(wrong)])["status"], "MISMATCH")
+
+    @unittest.skipUnless(importlib.util.find_spec("liffile"), "liffile is not installed")
+    def test_colour_stacks_with_bytes_between_their_rows(self):
+        """Known issue 359: Bio-Formats 9.0.0 reads such a stack wrongly when another image follows in the file, and nothing compared it."""
+        import lif_files
+        r = np.random.default_rng(9)
+        with tempfile.TemporaryDirectory() as tmp:
+            for x, over in itertools.product(range(20, 24), ([(3, 3)], [(4, 3)], [(3, 2), (4, 3)], [(4, 2), (3, 3)])):       # (DimID, size), the fastest first
+                row, step = -(-3 * x // 4) * 4, 0
+                a = r.integers(0, 256, (*(n for _, n in reversed(over)), 9, x, 3), np.uint8)
+                stored = np.full((*a.shape[:-2], row), 77, np.uint8)
+                stored[..., :3 * x] = a[..., ::-1].reshape(*a.shape[:-2], 3 * x)
+                dims, step = [(1, x, 3), (2, 9, row)], 9 * row
+                for d, n in over:
+                    dims, step = [*dims, (d, n, step)], step * n
+                xml = ('<Data><Image TextDescription=""><ImageDescription><Channels>' + "".join(
+                    f'<ChannelDescription DataType="0" ChannelTag="{t}" Resolution="8" NameOfMeasuredQuantity="" Min="0" Max="255" Unit="" LUTName="{n}" '
+                    f'IsLUTInverted="0" BytesInc="{b}" BitInc="0"/>' for b, (t, n) in enumerate(((3, "Blue"), (2, "Green"), (1, "Red")))) + "</Channels><Dimensions>" + "".join(
+                    f'<DimensionDescription DimID="{d}" NumberOfElements="{n}" Origin="0" Length="1e-5" Unit="{"s" if d == 4 else "m"}" BitInc="0" BytesInc="{b}"/>'
+                    for d, n, b in dims) + "</Dimensions></ImageDescription></Image></Data>")
+                path = os.path.join(tmp, "stack.lif")
+                lif_files.write_lif(path, [("stack", xml, stored.tobytes()), ("next", xml, stored.tobytes())])
+                sizes = {d: n for d, n in over}
+                info = dict(info_of(size_c=3, rgb=3, pixel_type="uint8", size_z=sizes.get(3, 1), size_t=sizes.get(4, 1)), name="stack", size_x=x, size_y=9)
+                zct = [(z, 0, t) for t in range(sizes.get(4, 1)) for z in range(sizes.get(3, 1))]
+                order = [d for d, _ in reversed(over)]
+                right = [sha(a[tuple({3: z, 4: t}[d] for d in order)]) for z, _, t in zct]
+                with self.subTest(width=x, over=over):
+                    rec = V.second_decode_lif(path, info, zct, right)
+                    self.assertEqual((rec["status"], rec["planes"]), ("identical", len(zct)), rec)
+                    rec = V.second_decode_lif(path, info, zct, [*right[:-1], right[0]])
+                    self.assertEqual((rec["status"], rec["n_mismatched"]), ("MISMATCH", 1), rec)
+
+    @unittest.skipUnless(importlib.util.find_spec("liffile"), "liffile is not installed")
+    def test_grey_images_with_bytes_between_their_rows(self):
+        """Known issue 359: the same for grey images of one or more channels; and a right plane is not refused, because liffile moves its rows (355)."""
+        import lif_files
+        r = np.random.default_rng(10)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "grey.lif")
+            for bits, x, nc, nz in itertools.product((8, 12, 16), range(20, 24), (1, 2), (1, 3)):
+                wide = 1 if bits == 8 else 2
+                a, row = r.integers(0, 2 ** bits, (nz, nc, 9, x), f"<u{wide}"), -(-x * wide // 4) * 4
+                stored = np.full((nz, nc, 9, row), 77, np.uint8)
+                stored[..., :x * wide] = a.view(np.uint8).reshape(nz, nc, 9, x * wide)
+                xml = ('<Data><Image TextDescription=""><ImageDescription><Channels>' + "".join(
+                    f'<ChannelDescription DataType="0" ChannelTag="0" Resolution="{bits}" NameOfMeasuredQuantity="" Min="0" Max="255" Unit="" LUTName="Gray" '
+                    f'IsLUTInverted="0" BytesInc="{c * 9 * row}" BitInc="0"/>' for c in range(nc)) + "</Channels><Dimensions>" + "".join(
+                    f'<DimensionDescription DimID="{d}" NumberOfElements="{n}" Origin="0" Length="1e-5" Unit="m" BitInc="0" BytesInc="{b}"/>'
+                    for d, n, b in ((1, x, wide), (2, 9, row), (3, nz, 9 * row * nc)) if n > 1) + "</Dimensions></ImageDescription></Image></Data>")
+                lif_files.write_lif(path, [("grey", xml, stored.tobytes())])
+                info = dict(info_of(size_c=nc, pixel_type="uint8" if bits == 8 else "uint16", size_z=nz), name="grey", size_x=x, size_y=9)
+                zct = [(z, c, 0) for z in range(nz) for c in range(nc)]
+                right = [sha(a[z, c]) for z, c, _ in zct]
+                with self.subTest(bits=bits, width=x, channels=nc, planes=nz):
+                    rec = V.second_decode_lif(path, info, zct, right)
+                    self.assertEqual((rec["status"], rec["planes"]), ("identical", len(zct)), rec)
+                    self.assertEqual("the places of the rows in its XML" in rec["decoder"], row != x * wide)
+                    self.assertEqual(V.second_decode_lif(path, info, zct, [*right[:-1], "0"])["status"], "MISMATCH")
+
+    def test_a_colour_picture_with_bytes_between_its_rows(self):
+        """Known issue 297: LAS X fills the rows of a snapshot up to a multiple of 4 bytes, and liffile refuses its sizes ("stride=... % dim.bytes_inc=...")."""
+        rgb = np.random.default_rng(6).integers(0, 255, size=(6, 7, 3), dtype=np.uint8)
+        rows = np.full((6, 24), 99, np.uint8)
+        rows[:, :21] = rgb[:, :, ::-1].reshape(6, 21)                       # blue, green, red in the file
+
+        def image(rows=rows, tags=(3, 2, 1), bits=8, planes=1, cut=0):
+            data = rows.tobytes()[:rows.size - cut]
+            xml = "<Element><Data><Image><ImageDescription><Channels>" + "".join(
+                f'<ChannelDescription DataType="0" ChannelTag="{t}" Resolution="{bits}" BytesInc="{k}"/>' for k, t in enumerate(tags)) + "</Channels><Dimensions>" + "".join(
+                f'<DimensionDescription DimID="{d}" NumberOfElements="{n}" BytesInc="{s}"/>' for d, n, s in ((1, 7, 3), (2, 6, 24), (3, planes, 144))) + (
+                "</Dimensions></ImageDescription></Image></Data></Element>")
+
+            class Refused(StandInImage):
+                dims = property(lambda self: (_ for _ in ()).throw(ValueError("stride=21 % dim.bytes_inc=24 != 0")), lambda self, value: None)
+            its = Refused(rgb, "YXS", uuid="u-1")
+            its.xml_element = ElementTree.fromstring(xml)
+            its.memory_block = types.SimpleNamespace(size=len(data), read=lambda: data)
+            return its
+
+        def compared(its):
+            return V.second_decode_lif("x.lif", info_of(size_c=3, rgb=3, pixel_type="uint8"), [(0, 0, 0)], [sha(rgb)], "u-1", 0, lif=StandInLif([its]))
+        for its in image(), image(cut=3), image(np.pad(rgb.reshape(6, 21), ((0, 0), (0, 3))), tags=(1, 2, 3)):
+            rec = compared(its)
+            self.assertEqual((rec["status"], rec["planes"]), ("identical", 1), rec)
+            self.assertIn("the places of the rows in its XML", rec["decoder"])
+        other = rows.copy()
+        other[5, 20] ^= 1
+        self.assertEqual(compared(image(other))["status"], "MISMATCH")
+        for its in image(bits=16), image(planes=2), image(cut=4), image(tags=(1, 1, 2)), image(tags=(0, 0, 0)):          # all else stays with liffile
+            rec = compared(its)
+            self.assertEqual(rec["status"], "not compared")
+            self.assertIn("liffile cannot decode this image: ValueError: stride=21", rec["reason"])
 
     def test_other_sizes_fail_for_the_same_uniqueid_and_are_not_compared_for_a_name_match(self):
         wrong = self.data[:2]                                    # two Z planes instead of three
@@ -312,9 +429,9 @@ class SecondDecodeLif(unittest.TestCase):
         self.assertEqual(src.asked, 5)                           # the names are read once per source
 
     def test_other_formats_and_a_switched_off_decode_are_recorded_as_not_compared(self):
-        rec = V.second_decoder_check("a.vsi", ".vsi", self.info, self.zct, self.bf)
+        rec = V.second_decoder_check("a.scn", ".scn", self.info, self.zct, self.bf)
         self.assertEqual((rec["status"], rec["passed"], rec["decoder"]), ("not compared", None, None))
-        self.assertIn(".vsi", rec["reason"])
+        self.assertIn(".scn", rec["reason"])
         rec = V.second_decoder_check("a.lif", ".lif", self.info, self.zct, self.bf, enabled=False)
         self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
         self.assertIn("second_decoder.enabled: false", rec["reason"])
@@ -621,7 +738,7 @@ class SecondDecodeNd2(unittest.TestCase):
         self.assertEqual(V.SECOND_DECODERS[".nd2"], "nd2")
         rec = V.second_decoder_check("x.nd2", ".nd2", self.info, self.zct, self.bf, enabled=False)
         self.assertEqual((rec["status"], rec["passed"], rec["decoder"]), ("not compared", None, "nd2"))
-        rec = V.second_decoder_check("a.vsi", ".vsi", self.info, self.zct, self.bf)
+        rec = V.second_decoder_check("a.scn", ".scn", self.info, self.zct, self.bf)
         self.assertIn(".nd2: nd2", rec["reason"])
 
 

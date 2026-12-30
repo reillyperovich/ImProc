@@ -280,7 +280,8 @@ class HashCache:
     `seed(csv)` adds rows of an integrity manifest (columns path, size,
     mtime_ns, sha256; e.g. <work_dir>/pre_run_raw_manifest.csv) so files
     hashed there are not read again; a row is only used while the file's
-    size and mtime_ns are unchanged.
+    size and mtime_ns are unchanged. A hash that cannot be written into the table (keep_hash_row) is used all the same:
+    up to 1.4.1 its file counted as one that cannot be read, and two equal files were converted twice (KNOWN_ISSUES 261).
     """
 
     def __init__(self, csv_path: str | None, seed_csv: str | None = None, log=print):
@@ -357,6 +358,27 @@ def is_incomplete(path: str) -> bool:
         return complete.check(path)["outcome"] == complete.INCOMPLETE
     except OSError:
         return False
+
+
+def same_file(a: str, b: str) -> bool:
+    """Whether two paths lead to one file, by a link of any kind: device and number of the file, or, on a drive that gives no numbers, the resolved path."""
+    try:
+        x, y = os.stat(a), os.stat(b)
+    except OSError:
+        return False
+    if x.st_ino and y.st_ino:
+        return (x.st_dev, x.st_ino) == (y.st_dev, y.st_ino)
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def linked_files(a: str, b: str) -> tuple:
+    """(how many files of the container a are files of the container b, how many a has): when all are, a is no second copy of the data, and deleting
+    b would delete a too (known issue 366)."""
+    its, other = pixel_files(a), {}
+    for f in pixel_files(b):
+        other.setdefault(os.path.basename(f), []).append(f)
+    others = [f for fs in other.values() for f in fs]
+    return sum(any(same_file(f, g) for g in (other.get(os.path.basename(f)) or others)) for f in its), len(its)
 
 
 def canonical_order(paths_prio: list, dcfg: dict, incomplete=None) -> list:

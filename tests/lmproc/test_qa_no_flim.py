@@ -16,6 +16,7 @@ decay to fit ends with its tables instead of a traceback.
 Run:  python -m unittest discover -s tests/lmproc -p test_qa_no_flim.py -v      (repository root, env lmproc)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import hashlib
 import json
 import os
 import subprocess
@@ -27,6 +28,8 @@ import pandas as pd
 import yaml
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_complete as tc  # noqa: E402
 
 
 def write_some(path):
@@ -215,7 +218,7 @@ class TestSameNameInTwoFolders(TwoFolders):
             bars = pd.read_csv(os.path.join(wd, "scale_bars.csv")).assign(out_folder=["s1", "s2"], base=self.base)
             bars.to_csv(os.path.join(wd, "scale_bars.csv"), index=False)
 
-            def render(row, cfg, versions, bars=None, bars_missing=None, display=None, made=None):
+            def render(row, cfg, versions, bars=None, bars_missing=None, display=None, made=None, other_channels=None):
                 bars.append(dict(out_folder=row["out_folder"], base=row["out_base"], png="new.png", bar_um=5.0))
                 return [], [dict(base=row["out_base"], variant="merge_x", reason="no x")]
             args = argparse.Namespace(force=False, match="y[.]lif$", match_base=None, limit=0, jobs=None)
@@ -252,6 +255,80 @@ class TestWhatIsNotThere(TwoFolders):
                 s, st = self.qa(cfg, rep, code=1)
                 self.assertEqual((s["analysis_ok"], st.analysis["s1"], st.analysis["s2"]), (1, "ANALYSIS_FILES_MISSING", "ok"))
                 self.assertIn(self.base + name, st.reason["s1"])
+
+    def test_a_file_beside_a_figure(self):
+        """Known issue 333: the table and the side file of a figure were in no list, so the series was "ok" without them. An analysis of an
+        earlier version has no such list: it stays "ok", and one line says what was not checked."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, rep = self.make(tmp)
+            d = self.listed(tmp)
+            s = self.qa(cfg, rep)[0]
+            self.assertEqual(s["analysis_of_an_earlier_version_without_file_list"], ["s1/img_01", "s2/img_01"])
+            self.assertIn("the analyses of 2 image(s) were made by a version before 1.5.0", self.said)
+            record, beside = os.path.join(d, self.base + "__analysis.json"), [self.base + "__ch00_intensity" + e for e in (".csv", ".json")]
+            with open(record, encoding="utf8") as fh:
+                rec = dict(json.load(fh), files_beside=beside)
+            with open(record, "w", encoding="utf8") as fh:
+                json.dump(rec, fh)
+            for f in beside:
+                write_some(os.path.join(d, f))
+            self.assertEqual(self.qa(cfg, rep)[0]["analysis_of_an_earlier_version_without_file_list"], ["s2/img_01"])
+            for f, lose in zip(beside, (os.remove, lambda p: open(p, "wb").close())):              # gone; empty
+                lose(os.path.join(d, f))
+                s, st = self.qa(cfg, rep, code=1)
+                self.assertEqual((s["analysis_ok"], st.analysis["s1"]), (1, "ANALYSIS_FILES_MISSING"))
+                self.assertIn(f, st.reason["s1"])
+                write_some(os.path.join(d, f))
+
+    def test_a_file_of_convert_a_combined_pdf_and_a_source_file(self):
+        """Known issue 333: nothing was said of any of them. A source file that was moved away is no fault of the outputs: a line, and exit code 0."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, rep = self.make(tmp)
+            wd, out, src = os.path.dirname(rep), os.path.join(tmp, "out"), os.path.join(tmp, "a.czi")
+            whole = tc.czi(2)
+            with open(src, "wb") as fh:
+                fh.write(whole)
+            cat = os.path.join(wd, "catalog_series.csv")
+            t = pd.read_csv(cat)
+            t.loc[t.out_folder == "s1", "path"] = src
+            t.to_csv(cat, index=False)
+
+            def sha(path):
+                with open(path, "rb") as fh:
+                    return hashlib.sha256(fh.read()).hexdigest()
+            meta = os.path.join(out, "s1", "meta", self.base)
+            with open(meta + ".conversion.json", "w", encoding="utf8") as fh:
+                json.dump({"status": "ok", "source": src, "source_used_files_sha256": {src: sha(src)},
+                           "output_sha256": sha(os.path.join(out, "s1", "tif", self.base + ".ome.tif"))}, fh)
+            os.makedirs(os.path.join(out, "s1", "analysis_ALL"))
+            pdf = os.path.join(out, "s1", "analysis_ALL", self.base + "__analysis_ALL.pdf")
+            pd.DataFrame([dict(item=self.base, out_folder="s1", status="ok", combined_pdf=pdf),
+                          dict(item=self.base, out_folder="s2", status="not-verified", combined_pdf="")]
+                         ).to_csv(os.path.join(rep, "qa_combined_pdfs.csv"), index=False)
+            files = {meta + ".original_metadata.json": (1, "saved_metadata_missing", "no <base>.original_metadata.json"),
+                     meta + ".proj.npz": (0, "projection_missing", "compute the projection"),
+                     pdf: (1, "combined_pdf_missing", "combined PDF(s) that --combine made are not there")}
+            for f in files:
+                write_some(f)
+            s = self.qa(cfg, rep)[0]
+            self.assertEqual([s[k] for _, k, _ in files.values()] + [s["source_files_not_there"]], [[]] * 4)
+            for f, (code, key, words) in files.items():
+                for lose in (os.remove, lambda p: open(p, "wb").close()):
+                    with self.subTest(key):
+                        lose(f)
+                        s = self.qa(cfg, rep, code=code)[0]
+                        self.assertEqual(len(s[key]), 1)
+                        self.assertIn(words, self.said)
+                        write_some(f)
+            os.remove(src)
+            s = self.qa(cfg, rep)[0]
+            self.assertEqual(s["source_files_not_there"], [src])
+            self.assertIn("note: 1 source file(s) are not where they were converted from", self.said)
+            with open(src, "wb") as fh:
+                fh.write(whole[:-40])
+            s = self.qa(cfg, rep, code=1)[0]
+            self.assertEqual((s["source_file_incomplete_now"], s["conversion_ok"]), (["s1/img_01"], 2))
+            self.assertIn("the file is incomplete now", self.said)
 
     def test_a_picture_that_is_gone_and_a_size_that_nothing_confirmed(self):
         """The tool counted the PNGs on the disk and never asked which should be there, and it said nothing of a scale bar whose size was

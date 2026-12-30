@@ -530,6 +530,19 @@ def bits_of_the_source(src, series: int, ome_tiff: str, want: dict) -> list:
                  outcome=f"pass; Bio-Formats writes {usual} into an OME-TIFF")]
 
 
+def rows_of_planes_not_held(second: dict) -> list:
+    """The rows of the table for planes that the second reader did not find in the source as they stand in the output. The planes that it found are
+    equal then ("pass"), and without these rows the table said nothing of the others (known issue 273)."""
+    kinds = (("planes_not_recorded", "are not in the source, so there is nothing to compare them with"),
+             ("planes_incomplete", "are only partly in the source; what is missing has nothing to be compared with"),
+             ("planes_displaced", "hold the recorded pixels at another place than the source states"))
+    blocks = "blocks_not_recorded", f"block(s) of the {second.get('chunks_in_planes') or 0:,} are not in the source: every reader gives zeros for them"     # .ims
+    said = [(key, f"{second[key]:,} plane(s) {text}") for key, text in kinds if second.get(key)]
+    said += [(blocks[0], f"{second['chunks_not_stored']:,} {blocks[1]}")] if second.get("chunks_not_stored") else []
+    return [dict(reader=second["decoder"] or "second decoder", fact=key.replace("_", " ") + " (source)", source_value="", file_value="",
+                 outcome=f"not compared: {text}") for key, text in said]
+
+
 def second_reading(source: str, src, info: dict, zct: list, hashes: list) -> dict:
     """The record of the second decoder of `convert` (lmproc.verify.second_decoder_check) on the planes of the source. Up to 1.4.0 only an .ims
     had it here, and only with an untested release of Bio-Formats: an OME-TIFF with the mixed stacks of KNOWN_ISSUES 176 was `verified`."""
@@ -657,6 +670,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
                     outcome=f"not compared: {found['warning']}")] * bool(found["warning"])
             + [dict(reader=second["decoder"] or "second decoder", fact="planes of the source, by a second reader", source_value="", file_value="",
                     outcome="pass" if second["passed"] else f"not compared: {second['reason']}")]
+            + rows_of_planes_not_held(second)
             + size_rows + rows_of_sizes_not_given(src, info, size_check, ver)
             + [dict(reader="source", fact=f"{field} (s) of {plane}", source_value=_fmt(right), file_value=_fmt(there), outcome=outcome)
                for field, plane, right, there, outcome in times]
@@ -801,7 +815,8 @@ def main(argv=None) -> int:
         second = rec["source_second_decoder"]
         if second.get("warning"):                          # blocks or planes of an .ims that the file does not hold
             print(f"lmproc verify: WARNING: {second['warning']}", file=sys.stderr)
-        print(("VERIFIED" if rec["exit_code"] == EXIT_VERIFIED else "NOT VERIFIED") +
+        # the first line is often the only one that is read or kept, so it says itself that no second reader saw these planes
+        print(("NOT VERIFIED" if rec["exit_code"] != EXIT_VERIFIED else "VERIFIED" if second["passed"] else "VERIFIED AGAINST BIO-FORMATS ALONE") +
               f": {rec['checked_file']} against {rec['source']} series {rec['source_series']}; "
               f"{len(rec['rows'])} checks, {len(failed)} failed; record {paths[0]}")
         for r in failed[:20]:

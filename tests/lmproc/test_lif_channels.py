@@ -268,6 +268,40 @@ class TestSaturation(unittest.TestCase):
                         self.assertEqual(an.of_an_earlier_reading(row, {}, of), again)
                         self.assertFalse(an.of_an_earlier_reading(dict(row, path="a.czi"), {}, of))
 
+    def test_an_export_that_came_or_was_replaced_after_the_analysis(self):
+        """Known issue 357: the lifetimes of the stored decay, or of the earlier export, stayed without a word."""
+        from lmproc import flim
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        os.makedirs(os.path.join(folder, "analysis"))
+        acfg = dict(flim=dict(fit=dict(source="auto"), ptu=dict(search_dirs=[folder])))
+        row = dict(path=os.path.join(folder, "a.lif"), out_tif=os.path.join(folder, "tif", "a.ome.tif"), out_base="a", channels="[]", series=0)
+        ptu = os.path.join(folder, flim.settings(acfg["flim"])["ptu"]["name_pattern"].format(image_path_safe="one", lif_stem="a"))
+
+        def analysed():
+            """As `analyse` writes it."""
+            self.put(os.path.join(folder, "analysis", "a__flim_summary.json"), json.dumps(dict(image_path="one", ptu_export=flim.export_there(
+                row["path"], "one", flim.settings(acfg["flim"])))).encode())
+
+        def why(**cfg):
+            return an.another_export(row, dict(flim=dict(acfg["flim"], **cfg)), dict(outputs=["analysis/a__flim_summary.json"]))
+        analysed()
+        self.assertEqual(why(), "")                                          # none then, none now
+        self.put(ptu, b"first")
+        self.assertIn("was put into its folder after its lifetimes were fitted", why())
+        self.assertIn("put into its folder", an.drawn_otherwise(row, acfg, dict(outputs=["a__flim_summary.json"])))
+        self.assertEqual(why(fit=dict(source="lasx_stored_decay")), "")      # no export is used
+        analysed()
+        self.assertEqual(why(), "")
+        os.utime(ptu, ns=(1, 1))
+        self.assertEqual(why(), "")                                          # another time, the same file
+        self.put(ptu, b"other")
+        self.assertIn("was replaced after its lifetimes were fitted", why())
+        os.remove(ptu)
+        self.assertEqual(why(), "")                                          # what was made of it stays
+        self.put(os.path.join(folder, "analysis", "a__flim_summary.json"), b'{"image_path": "one"}')
+        self.put(ptu, b"other")
+        self.assertEqual(why(), "")                                          # an earlier version: not known
+
     def test_lifetimes_from_a_ptu_export_stay_when_it_cannot_be_read(self):
         """Fitted again without it, the image had the lifetimes of another decay and no phasor of each pixel, without a message."""
         from lmproc import flim
@@ -456,7 +490,8 @@ class WithBioFormats(unittest.TestCase):
                                lambda *x, at=None: logs.append(" ".join(map(str, x))))
         self.assertFalse([k for k, v in failed.items() if v and k in steps], logs)
         # the pixel size of an image that is not found in the .lif by its name is not compared either: not looked at here
-        return [x for x in logs if not x.startswith("WARNING convert: the pixel size of ")]
+        # nor is it that the made-up images hold the same pixels (test_repeated_planes.py)
+        return [x for x in logs if not x.startswith("WARNING convert: the pixel size of ") and "hold exactly the same pixels" not in x]
 
     def files(self, end):
         """name of the image -> path of its file <base><end>."""

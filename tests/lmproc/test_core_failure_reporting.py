@@ -544,6 +544,16 @@ class TestCrosscheckLif(unittest.TestCase):
         self.run_tool(["good.lif"])                                      # it judges a decoder: it says which one
         self.assertIn("crosscheck_lif: WARNING: this run reads the files with Bio-Formats 8.0.0 (x.jar)", self.said.getvalue())
 
+    def test_without_java_it_says_so_and_ends_with_2(self):
+        """Known issue 263: a traceback and exit code 1, which stands for images that are not identical."""
+        from lmproc.tools import crosscheck_lif as cc
+        out, said = os.path.join(self.tmp, "x.csv"), io.StringIO()
+        with mock.patch.object(cc, "start_jvm", side_effect=FileNotFoundError("no Java here")), mock.patch.dict(sys.modules, {"liffile": self.fake_liffile}), \
+                contextlib.redirect_stderr(said):
+            self.assertEqual(cc.main(["--catalog", self.catalog(["good.lif"]), "--out", out]), 2)
+        self.assertEqual(said.getvalue(), "crosscheck_lif: no Java here\n")
+        self.assertFalse(os.path.exists(out))
+
     def test_every_other_status_is_1_and_every_file_is_checked(self):
         code, df, text = self.run_tool(["bad.lif", "good.lif", "mismatch.lif", "nomatch.lif"])
         self.assertEqual(code, 1)
@@ -867,7 +877,8 @@ class TestSecondDecodeCounted(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.tmp = d.name
-        self.row = two_channel_row(self.tmp)                             # a .vsi: no second decoder
+        self.row = two_channel_row(self.tmp)
+        self.row.update(path="source.scn")                               # no second decoder reads it
         self.rep = fake_convert(self.row)
         self.record_path = os.path.join(self.tmp, self.row["out_folder"], "meta", "img.conversion.json")
 
@@ -923,7 +934,7 @@ class TestSecondDecodeCounted(unittest.TestCase):
         """Known issue 184: up to 1.4.0 the log gave only the number of the images that rest on Bio-Formats alone."""
         def said(logs):
             return [x for x in logs if x.startswith("WARNING convert:") and "decoded by Bio-Formats alone" in x]
-        self.assertEqual(said(self.run_convert_step(force=True)[1]), [])          # a .vsi: there is no second decoder for it
+        self.assertEqual(said(self.run_convert_step(force=True)[1]), [])          # a .scn: there is no second decoder for it
         self.row.update(path="source.nd2", ext=".nd2")
         with mock.patch("lmproc.verify._open_nd2", side_effect=OSError("not an nd2 file")):
             runs = [self.run_convert_step(force=True), self.run_convert_step()]   # converted now, and already done
