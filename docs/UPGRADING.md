@@ -151,6 +151,7 @@ converted. What differs:
 | `.oir` | The time of each plane of one time series: 20, 40 and 60 s, where it was 10, 20 and 30 s (known issue 105). | 9.0.0: the frames of the file were recorded 20 s apart |
 | `.vsi` | The time of each plane of the main image, in all six files; it was missing (known issue 106; the small overview image has none). | 9.0.0 |
 | `.ims` | Five files can be read that could not (entry 60). | 9.0.0 |
+| `.vsi` | One public slide, not among the 126 files: the last columns of tiles, of which none was recorded, have the grey value that the file states for its gaps. They were black (known issue 332). | 9.0.0 |
 | `.vsi` | Other names in the original metadata: the time stamps are `Timestamp Value #N` and `Timestamp Units #N`. They stood among `Value #N` and `Units #N`, whose numbers have moved, so the same name can hold another setting. | 9.0.0 |
 | `.nd2`, `.oir` | More entries in the original metadata, and for `.oir` other names of numbered ones (`#01`, where it was `#1`). | |
 
@@ -170,7 +171,8 @@ catalog,convert --force --match "<regex>"`), then run `analyse` again. That corr
 Bio-Formats takes from the settings instead of the recorded one (known issue 93, which stays open; 104 says where the recorded times
 are). A program of yours that reads numbered entries from
 `meta/<base>.original_metadata.json` of a `.vsi` or an `.oir` needs a look too. Images that failed before because of known issues 25
-and 26 are converted by the next run, without `--force`.
+and 26 are converted by the next run, without `--force`. **A `.vsi` slide that an earlier version converted counts as done and keeps a black strip at its right
+edge, where nothing was scanned** (known issue 332). If you see one in its PNG, convert it again with `--force --match "<regex>"`, then run the other steps.
 
 ### 62. Other versions of the packages
 

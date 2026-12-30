@@ -1016,6 +1016,12 @@ given.
 - Corrected: the lowest, highest and mean value of the shown projection are compared with the table. An image that differs is still drawn, and has the status `not the image that intensity-metrics measured`, with exit code 1.
 - Up to 1.4.2: look for `False` in the column `raw_max_matches_metrics`, and run the steps again from `intensity-metrics` on after every new conversion.
 
+#### 332. LmProc `convert`: a strip at the right edge of a `.vsi` slide could be black where nothing was scanned
+
+- A slide scan holds no tile for the places that the microscope left out, and the file states a grey value for them. Bio-Formats 8.0.0, which 1.4.2 and earlier use, writes this value into the gaps between tiles, but not into the last columns of tiles when none of them was recorded: there it leaves 0. Seen in one public slide, over 3.6 % of the width. Every pixel that was scanned is right, and so are the pixel size and the scale bar.
+- Corrected by Bio-Formats 9.0.0, which gives the grey value there too. An image that an earlier version converted counts as done and keeps its strip: see [docs/UPGRADING.md](docs/UPGRADING.md), entry 61.
+- Up to 1.4.2: leave the strip out of the area that you measure.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
