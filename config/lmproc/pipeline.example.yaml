@@ -70,6 +70,7 @@ deconvolved_suffixes: ['_5ADVMLE', '_deconvo', '_deconv', '_decon', '_CI', '_ADV
 # the memory of the computer.
 jvm_heap: '1g'
 
+# How the OME-TIFF files are written.
 tiff:
   compression: 'zlib'   # lossless (Deflate), the only value. Never JPEG.
   zlib_level: 6         # 1 (fast) .. 9 (small); lossless at every level
@@ -203,8 +204,8 @@ naming:
 # specific level wins). Annotates reports, channel tables, PNG text and the OME provenance comment;
 # it NEVER changes pixels or channel colours. Empty `windows` = no annotation.
 constructs:
-  undated_label: 'TODO: no acquisition date - construct not assigned'
-  outside_label: 'TODO: date outside every construct window'
+  undated_label: 'TODO: no acquisition date - construct not assigned'   # written for an image without a date
+  outside_label: 'TODO: date outside every construct window'            # written for a date in none of the `windows`
   # Labels starting with one of these prefixes are PRIMARY labels: two different primary labels at
   # one level -> 'AMBIGUOUS: ...'; channel_table.csv column carries_fusion is filled for them.
   primary_label_prefixes: []
@@ -237,8 +238,9 @@ constructs:
 # grey single-channel PNGs only, unless inherited under the proof of lmproc/csmip.py.
 cs_projection:
   enabled: true
-  suffix_regex: '(?i)_Maximum_Z$'
-  inherit_channel_names: true
+  suffix_regex: '(?i)_Maximum_Z$'    # a .vsi whose name without its extension matches is such a projection
+  inherit_channel_names: true        # take the names of the channels from the parent; false: the channels stay without a name
+  # That proof: at least this part of the pixels of each channel is equal to those of the maximum over Z that is made from the parent.
   inherit_min_equal_fraction: 0.999
 
 # --- LAS X analysis products inside .lif projects: LISTED, NOT CONVERTED -------------------------
@@ -247,7 +249,7 @@ cs_projection:
 # derived_not_reprocessed.csv with the parent acquisition.
 lasx_derived:
   enabled: true
-  child_of_image: true
+  child_of_image: true             # an image below another image is such a product; false: only name_patterns counts
   name_patterns: ['(?i)\s+separated(\s+\d+)?$']   # 'X separated', 'X separated 2'
   convert: false
 
@@ -275,7 +277,7 @@ duplicates:
   # series read at the same time; the planes held at one moment are kept within a quarter of jvm_heap
   decode_threads: 8
   lif_include_lifext: true     # .lifext belongs to the content of its .lif
-  backup_patterns: ['(?i)backup']
+  backup_patterns: ['(?i)backup']   # regular expressions; a path in which one is found is a backup
   prefer: []                   # path prefixes that always win
   # [{name: <text>, regex: <regex on the path with '/' separators>}]; first match = rank
   # EXAMPLE: [{name: 'dated session folder', regex: '(?i)/\d{1,2}_\d{1,2}_20\d{2}[^/]*/'}]

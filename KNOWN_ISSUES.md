@@ -839,6 +839,10 @@ given.
 - **95, 96 and 97** are faults of Bio-Formats that stay open; `convert` finds what 95 and 96 name, with the second decoders of the Zeiss
   and Olympus formats (entry 63). `catalog` refuses the `.czi` files of 110 and 174 as 1.4.1 does; the check knows how Bio-Formats 9.0.0 finds the corner
   of a scene behind a smaller copy, which is another rule than that of 8.0.0.
+- **390.** `improc.provenance.embed_tiff`, in all earlier releases, an OME-TIFF that is cut short: the record was written at the end of the file, where the
+  missing pixels belong. The file could then be read without an error, with wrong pixels. Such a file is now left as it is, with a `WARNING`. No step of
+  ImProc is concerned: LmProc and SEmProc write the record together with the image, and the exports of vEmProc have no OME-XML and are skipped. Only a
+  script that calls this function on a damaged OME-TIFF of another program is.
 
 ## Closed in this release
 

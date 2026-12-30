@@ -242,7 +242,7 @@ conda activate lmproc
 python -m pip install --no-deps -r pip.txt
 ```
 
-(Tried on 2026-12-27 as a dry run of micromamba and pip for `win-64`: exactly the 122 conda packages of lmproc and the 117 of
+(Tried on 2026-12-30 as a dry run of micromamba and pip for `win-64`: exactly the 128 conda packages of lmproc and the 117 of
 emproc were chosen, and every pip package was found.)
 
 ## Known limits of a plain pip install
