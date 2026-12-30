@@ -491,6 +491,33 @@ class DamagedIndex(Case):
             self.assertEqual(int((table.check == "the index is whole text").sum()), n)
 
 
+class VolumeReplacedAfterInventory(unittest.TestCase):
+    def test_size_and_date_are_those_of_the_file_that_was_read(self):
+        """Known issue 487: the step mrc alone gave GiB and date of the inventory beside the grid of the new file."""
+        from emproc.vem.config import Config
+        from emproc.vem.steps import load_step
+        base = Path(tempfile.mkdtemp(prefix="vemproc_test_"))
+        volume = Path(synth.write_mrc_with_sidecar(base / "data")["mrc"])
+        cfg = Config({"work_dir": str(base / "work"), "inventory": {"roots": [str(base / "data")]}, "mrc": {}})
+
+        def step(name):
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                self.assertEqual(load_step(name).run(cfg), 0)
+            return said.getvalue()
+        step("inventory")
+        self.assertNotIn("another size than when", step("mrc"))
+        raw = bytearray(volume.read_bytes())
+        nx, ny, nz = np.frombuffer(bytes(raw[:12]), "<i4")
+        raw[8:12] = raw[36:40] = np.int32(nz // 2).tobytes()                    # half of the slices, and an older date
+        volume.write_bytes(raw[:1024 + int(nx) * int(ny) * int(nz // 2)])
+        os.utime(volume, (1_000_000_000, 1_000_000_000))
+        text = step("mrc")
+        self.assertIn("WARNING: 1 file(s) have another size than when the step inventory ran", text)
+        self.assertIn(volume.name, text.split("WARNING: 1 file(s) have another size")[1])
+        row = pd.read_csv(base / "work" / "mrc" / "mrc_headers.csv").iloc[0]
+        self.assertTrue(row.modified.startswith("2001-09-"), row.modified)
+
+
 class NoMrcFile(Case):
     def test_nothing_read_is_not_verified(self):
         (self.data / "notes.txt").write_text("x", encoding="utf-8")

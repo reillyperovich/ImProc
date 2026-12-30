@@ -19,7 +19,8 @@ Evidence, strongest first
        final object is still identical to the buffer's outline.) Both conditions are required:
        an object that is itself only partly filled has an undo buffer that is NOT a
        pre-interpolation state.
-    2. DIRECT -- sparse whole-slice labels. Multi-ROIs that occupy only a few isolated slices (the same rule)
+    2. DIRECT -- sparse whole-slice labels. Multi-ROIs that occupy only a few isolated slices (the same rule; since 1.5 also
+       one slice alone, and slices of which no two touch, for example every second one)
        of the full grid (for example the training slices of a deep-learning model), and
        single-slice multi-ROIs (for example the label frames of the Segmentation Wizard), which
        are placed in the volume by their own z origin. They are listed as annotated slices; HOW
@@ -260,6 +261,7 @@ def run(cfg) -> int:
 
     # sparse whole-slice labels (training slices): multi-ROIs occupying isolated slices
     thin = []                                                 # 2 or 3 slices: neither rule applies
+    filled = []                                               # most slices of the range are labelled, but not all: no choice of slices either
     pieces = []                                               # thick pieces with gaps between them: a shape, not a choice of slices
     for o in [o for o in objs if o["cls"] == caifz.CLASS_MULTIROI and not caifz.is_undo_buffer(o)]:
         nx, ny, nz = o["geom"]["n"]
@@ -272,7 +274,10 @@ def run(cfg) -> int:
             continue
         occ = occupied_slices(b, e, nx * ny, nz)
         zs = np.nonzero(occ)[0]
-        if occupancy(zs) >= sparse:
+        single = len(zs) == 1 or not (np.diff(zs) == 1).any()  # no two labelled slices touch, however near they are (known issue 485)
+        if occupancy(zs) >= sparse and not single:
+            if len(zs) < zs[-1] - zs[0] + 1:
+                filled.append(o["title"])
             continue
         if not isolated(zs):
             pieces.append(o["title"])
@@ -332,6 +337,9 @@ def run(cfg) -> int:
     if pieces:
         print(f"{len(pieces)} multi-ROI(s) fill less than {sparse:g} of their slices, but in thick pieces and not in single slices, so they are not taken for "
               f"annotated slices and are in no table: {', '.join(map(repr, pieces[:10]))}" + (f" and {len(pieces) - 10} more" if len(pieces) > 10 else ""))
+    if filled:
+        print(f"{len(filled)} multi-ROI(s) with gaps along z fill {sparse:g} or more of their slices, and some of these touch, so they are not taken for annotated "
+              f"slices and are in no table: {', '.join(map(repr, filled[:10]))}" + (f" and {len(filled) - 10} more" if len(filled) > 10 else ""))
     if thick_undo:
         print(f"the state before the last edit of {len(thick_undo)} ROI(s) has gaps along z, but thick pieces and not single slices, so it is not taken for "
               f"what was drawn: {', '.join(map(repr, thick_undo[:10]))}" + (f" and {len(thick_undo) - 10} more" if len(thick_undo) > 10 else "")
@@ -381,6 +389,7 @@ def run(cfg) -> int:
              value="; ".join(f"{t}: {w}" for t, w in not_placed)),
         dict(measure="multi-ROIs of two or three slices, not judged (no rows)", value="; ".join(str(t) for t in thin)),
         dict(measure="multi-ROIs with gaps along z but in thick pieces, not judged (no rows)", value="; ".join(str(t) for t in pieces)),
+        dict(measure="multi-ROIs with gaps along z that fill most slices, not judged (no rows)", value="; ".join(str(t) for t in filled)),
         dict(measure="ROIs whose undo buffer has gaps along z but thick pieces, not used as evidence", value="; ".join(str(t) for t in thick_undo)),
         dict(measure="object_roi_prefixes that match no named ROI", value="; ".join(repr(p) for p in unmatched)),
         *(dict(measure=k, value=v) for k, v in cfg.session_columns.items()),

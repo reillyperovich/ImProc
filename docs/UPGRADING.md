@@ -89,6 +89,10 @@ The numbers of the entries never change.
 | 326 | vEmProc `export-compare` | [The names of the labels are compared](#326-vemproc-the-names-of-the-labels-are-compared) | 0 → 1 when Dragonfly and the session give a label different names | | the result `different`, with both names in `diagnosis` |
 | 327 | vEmProc, steps that read a Dragonfly session | [An image or region without data is named in newer sessions, too](#327-vemproc-an-image-or-region-without-data-is-named-in-newer-sessions-too) | 0 → 1 for `session-read` when an image has no data | | a row for each such object |
 | 328 | vEmProc `mrc` | [A stack of volumes is named](#328-vemproc-a-stack-of-volumes-is-named) |  | | a text in `voxel_size_note`, and a `WARNING` |
+| 329 | vEmProc `export-compare` and the Dragonfly macro | [A repeated export does not keep files with a former voxel size](#329-vemproc-a-repeated-export-does-not-keep-files-with-a-former-voxel-size) | `export-compare` can end with 1 for an export folder that was used twice | | `diagnosis` of `reader_vs_export_*.csv`; the manifest of a second run keeps its counts; run the macro again into a new folder if you used one twice |
+| 330 | vEmProc `traced` | [One annotated slice, and every second one, are listed](#330-vemproc-one-annotated-slice-and-every-second-one-are-listed) |  | | more rows in `traced_slices.csv` and `traced_slices_summary.csv` |
+| 331 | vEmProc `truez` | [Windows paths are taken apart on every system](#331-vemproc-windows-paths-are-taken-apart-on-every-system) |  | | on Linux and macOS `source_dir`, `src1` and `src2` |
+| 332 | vEmProc `mrc` | [Size and date are those of the file that was read](#332-vemproc-size-and-date-are-those-of-the-file-that-was-read) |  | | `GiB` and `modified` of `mrc_headers.csv` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -674,6 +678,38 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** `the header calls the file a stack of volumes (space group 401): 32 sections are 4 volumes of 8 slices, not one volume`. None of the public files that were looked at is such a stack; averages of small parts of tomograms can be.
 
 **What to do.** Take the number of slices per volume from the message when you compute a depth.
+
+### 329. vEmProc: a repeated export does not keep files with a former voxel size
+
+**What changed.** The macro left every TIFF that was already in the folder. When the voxel size was corrected in Dragonfly and the macro run again, the TIFFs kept the former size, the manifest got the new one, and `export-compare`, which looked at the manifest only, called them `identical` (known issue 484). A second run also emptied the voxel counts of the first one, so a mismatch that had been found was no longer told, and a second run that was stopped lost the rows of the objects it had not reached. The macro now leaves a file only when the manifest of the run before has the same object with the same grid, voxel size, number of voxels and label names. `export-compare` compares the size inside the TIFF, too.
+
+**What you see.** In the console of Dragonfly, `written again, because the manifest does not say that the file holds the object as it is now`. In `export-compare`, for a folder of an earlier version, `DIFFERENT: the TIFF says [10.0, 10.0, 20.0] nm and the manifest [5.0, 5.0, 6.0] nm for a voxel`.
+
+**What to do.** If you ran the macro twice into one folder and changed the voxel size in between, do not measure in these TIFFs: export again into a new folder with the new macro (`python -m improc templates dragonfly-macro --out <folder>`).
+
+### 330. vEmProc: one annotated slice, and every second one, are listed
+
+**What changed.** The step lists label images that hold only a few single slices, such as the slices that were painted to train a model. An image with labels on exactly one slice, or on every second slice, was in no table and in no message (known issue 485): one slice fills all of its own range. Both are listed now. A label image with gaps whose slices partly touch is still not taken for annotated slices, and is named now.
+
+**What you see.** More rows with the evidence `direct: sparse whole-slice labels`; `1 multi-ROI(s) with gaps along z fill 0.5 or more of their slices, and some of these touch`; a new row in the validation table.
+
+**What to do.** Run `traced` again when you count annotated slices.
+
+### 331. vEmProc: Windows paths are taken apart on every system
+
+**What changed.** The sidecar of a true-Z volume holds paths of the microscope PC. On Linux and macOS a path with `\` was not taken apart: `source_dir` was empty, and `src1` and `src2` of `noise_vs_blend.csv` held the whole path with the names of its folders (known issue 486). `PROVENANCE.md` did not name `truez/` among the outputs with folder names. And the step accepts a slice spacing of the MRC header that is smaller by one step in the number of slices, because some programs write it; in a volume of 20 slices this can hide a wrong size of 5 %. It is accepted as before, with a `WARNING` when it is more than 1 %.
+
+**What you see.** File names only in `src1` and `src2`; `WARNING: the spacing of the MRC header is 5.0% smaller than that of the sidecar`.
+
+**What to do.** If you shared a `noise_vs_blend.csv` that was made on Linux or macOS, check it for folder names.
+
+### 332. vEmProc: size and date are those of the file that was read
+
+**What changed.** `mrc` took `GiB` and `modified` from the table of the step `inventory`. When a volume was replaced after that and `mrc` was run alone, the former size and date stood beside the grid of the new file, without a message (known issue 487). They are read from the file now.
+
+**What you see.** `WARNING: 1 file(s) have another size than when the step inventory ran, so files can have been added as well`.
+
+**What to do.** Run `inventory` again after files were replaced or added.
 
 # From 1.4.2 to the version after it
 

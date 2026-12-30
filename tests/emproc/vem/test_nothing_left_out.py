@@ -640,6 +640,20 @@ class ExportCompare(Base):
         self.assertEqual(code, 1, text)
         self.assertEqual(self.results().result.to_dict(), {"img": "identical", "a": "different", "b": "identical"})
 
+    def test_the_voxel_size_inside_the_tiff_is_compared(self):
+        """Known issue 484: only the manifest was compared, which a second run of the macro rewrites while it left the file with the former size."""
+        s = self.session(channels=[("img", image_of(labels() == 1))])
+        self.assertEqual(self.step("session_read", s, export_titles=["img"])[0], 0)
+        exp = synth.as_dragonfly(next((self.work / "session_read").glob("export_*")))
+        self.assertEqual(self.step("export_compare", s, export_dir=str(exp))[0], 0)
+        path = next(exp.glob("*.tif"))
+        with tifffile.TiffFile(path) as tif:
+            array, told = tif.asarray(), json.loads(tif.pages.first.description)
+        tifffile.imwrite(path, array, photometric="minisblack", metadata=None, description=json.dumps({**told, "spacing_x": 2 * told["spacing_x"]}))
+        code, text = self.step("export_compare", s, export_dir=str(exp))
+        self.assertEqual((code, self.results().result.tolist()), (1, ["different"]), text)
+        self.assertIn("the TIFF says [10.0, 5.0, 6.0] nm and the manifest [5.0, 5.0, 6.0] nm", text)
+
     def test_the_names_of_the_labels_are_compared(self):
         """Known issue 469: exchanged names were "identical". The export is Dragonfly's own word for them; the place of the names in the file is assumed."""
         s = self.session(multis=[("seg", labels(), {1: "cell", 2: "nucleus"})])
@@ -707,6 +721,23 @@ class TracedTruezInventory(Base):
                 self.assertIn("obj 1", (self.work / "traced" / "traced_slices_summary.csv").read_text())
                 self.assertIn("WARNING: ROI 'obj 2' holds no voxel", text)
 
+    def test_one_annotated_slice_and_every_second_one_are_listed(self):
+        """Known issue 485: both were in no table and in no message."""
+        def on(slices):
+            lab = np.zeros((36, 20, 24), np.uint8)
+            lab[list(slices), 5:15, 5:15] = 1
+            return lab
+        most = [z for z in range(30) if z % 5]                                 # four of five: touching slices, so no choice of slices
+        s = self.session(channels=[("img", image_of(on(range(36)) == 1))],
+                         multis=[(t, on(z), {1: "a"}) for t, z in (("one", [10]), ("second", range(4, 14, 2)), ("far", [5, 25]), ("most", most), ("all", range(36)))])
+        code, text = self.step("traced", s, **{**TRACED, "object_roi_prefixes": []})
+        self.assertEqual(code, 0, text)
+        t = self.table("traced/traced_slices.csv")
+        self.assertEqual({o: g.slice.tolist() for o, g in t.groupby("object")}, {"one": [10], "second": [4, 6, 8, 10, 12], "far": [5, 25]})
+        self.assertIn("1 multi-ROI(s) with gaps along z fill 0.5 or more of their slices, and some of these touch", text)
+        val = self.table("traced/traced_slices_detector_validation.csv").set_index("measure").value
+        self.assertEqual(val["multi-ROIs with gaps along z that fill most slices, not judged (no rows)"], "most")
+
     def test_a_slice_beside_an_erased_one_is_not_called_traced(self):
         whole = synth.trace_and_interpolate({z: synth.disc(14, 9 + 10 * (i % 2 == 0), 9) for i, z in enumerate((2, 7, 12, 17))}, 20)
         gap, alone = whole.copy(), np.zeros_like(whole)
@@ -768,6 +799,29 @@ class TracedTruezInventory(Base):
         again, _text, signed = self.truez(mk)
         self.assertEqual((code, again), (0, 0))
         self.assertTrue(signed["noise_vs_blend"].equals(plain["noise_vs_blend"]))
+
+    def test_truez_takes_windows_paths_apart_on_every_system(self):
+        """Known issue 486: on Linux and macOS source_dir was empty, and src1 and src2 held the whole path with its folders."""
+        mk = synth.write_mrc_with_sidecar(self.dir / "data")
+        xml = Path(mk["xml"])
+        xml.write_text(xml.read_text(encoding="utf-8").replace("slices/slice_", "D:\\folder of a person\\slices\\slice_"), encoding="utf-8")
+        code, _text, t = self.truez(mk)
+        self.assertEqual((code, t["z_interpolation_summary"].source_dir[0]), (0, "D:\\folder of a person\\slices"))
+        self.assertRegex(t["noise_vs_blend"].src1[0], r"^slice_00001_z=0\.0000um\.tif$")
+        self.assertNotIn("person", t["noise_vs_blend"].to_string())
+
+    def test_truez_names_a_spacing_that_is_one_step_short(self):
+        """Known issue 486: (nz - 1) / nz is accepted, which in a short stack can hide a wrong size of several per cent."""
+        mk = synth.write_mrc_with_sidecar(self.dir / "data")
+        raw = bytearray(Path(mk["mrc"]).read_bytes())
+        nz = mk["volume"].shape[0]
+        cell = struct.unpack_from("<f", raw, 48)[0]
+        for factor, code_wanted, said in ((1, 0, False), ((nz - 1) / nz, 0, True), (0.9, 1, False)):
+            with self.subTest(factor):
+                struct.pack_into("<f", raw, 48, cell * factor)
+                Path(mk["mrc"]).write_bytes(raw)
+                code, text, _t = self.truez(mk)
+                self.assertEqual((code, "a wrong size can look the same" in text), (code_wanted, said), text)
 
     def test_truez_one_slice_falling_z_and_empty_slices(self):
         mk = synth.write_mrc_with_sidecar(self.dir / "data")

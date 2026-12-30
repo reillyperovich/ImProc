@@ -49,6 +49,7 @@ Runtime: scales with the number of MRC files (the header and the last slice are 
     every voxel of every compared volume is read twice (once per reader).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import datetime as dt
 import os
 
 import pandas as pd
@@ -112,8 +113,17 @@ def run(cfg) -> int:
     inv = inventory_table(cfg, "mrc")
     rows = []
     not_mrc = []
+    changed = []
     for _, r in inv[inv.ext.isin(MRC_EXTENSIONS)].iterrows():
         path = os.path.join(r.root, r.reldir, r["name"])
+        size, modified = r.bytes, r.modified
+        try:                                                    # of the file that is read now, not of the one that the inventory saw (known issue 487)
+            st = os.stat(path)
+            size, modified = st.st_size, dt.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")
+        except OSError:
+            pass                                                # said below: it cannot be read
+        if size != r.bytes:
+            changed.append(path)
         try:
             hd = reader.read_mrc_header(path)
             if hd["complete"] and hd["mode_supported"]:
@@ -129,7 +139,7 @@ def run(cfg) -> int:
         if r.ext != ".mrc" and not hd.get("has_map_stamp") and not imod(path):
             not_mrc.append(path)
             continue
-        rows.append(dict(path=path, GiB=round(r.bytes / 2**30, 2), modified=r.modified, **hd))
+        rows.append(dict(path=path, GiB=round(size / 2**30, 2), modified=modified, **hd))
     pd.DataFrame({"path": not_mrc}).to_csv(out / "mrc_skipped_not_mrc.csv", index=False)
     df = pd.DataFrame(rows, columns=HEADER_COLUMNS + (["error"] if any("error" in x for x in rows) else []))
     df.to_csv(out / "mrc_headers.csv", index=False)
@@ -161,6 +171,9 @@ def run(cfg) -> int:
     for _, r in df[df.zero_slices_at_end.fillna(0) > 0].iterrows():
         print(f"WARNING: {r.path}: the last {int(r.zero_slices_at_end)} of {int(r.nz)} slices hold only zeros: the size of the file is "
               "right, but its copy may have been stopped. Compare it with the original")
+    if changed:
+        print(f"WARNING: {len(changed)} file(s) have another size than when the step inventory ran, so files can have been added as well, and those are not in this "
+              f"table. Run inventory again: {', '.join(os.path.basename(p) for p in changed[:10])}" + (f" and {len(changed) - 10} more" if len(changed) > 10 else ""))
     failed = 0
     for _, r in df[errors].iterrows():
         print(f"  {r.path}: {r.error}")

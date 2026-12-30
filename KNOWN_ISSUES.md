@@ -895,6 +895,10 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **469.** vEmProc `export-compare`, up to 1.4.2: the names of the labels in the export were not compared with those that the reader finds, and the documents said that everything is compared (UPGRADING, entry 326).
 - **470.** vEmProc, up to 1.4.2: an image or a region without a data record in a session of the newer form (CAIFZ) was left out of every table without a message (UPGRADING, entry 327).
 - **471.** vEmProc `mrc`, up to 1.4.2: a file that is a stack of volumes by its header (space group 401 to 630) was listed as one volume without a note (UPGRADING, entry 328).
+- **484.** vEmProc, the macro for Dragonfly and `export-compare`, up to 1.4.2: a second run into the same folder left TIFFs with a voxel size that had been corrected since, which `export-compare` called identical, and lost the voxel counts and mismatches of the first run (UPGRADING, entry 329).
+- **485.** vEmProc `traced`, up to 1.4.2: a label image with labels on exactly one slice, or on every second slice, was in no table and in no message (UPGRADING, entry 330).
+- **486.** vEmProc `truez`, up to 1.4.2: on Linux and macOS `src1` and `src2` held whole Windows paths and `source_dir` nothing; and in a volume of fewer than 100 slices a slice spacing too small by one part in the number of slices passed without a word (UPGRADING, entry 331).
+- **487.** vEmProc `mrc`, up to 1.4.2: run alone after a volume was replaced, it gave size and date of the former file beside the grid of the new one (UPGRADING, entry 332).
 
 ## Fixed for the version after 1.4.2
 
