@@ -363,8 +363,6 @@ class TestRenderedPng(InAFolder):
             meta = os.path.join(self.d, FOLDER, "meta", r["out_base"])
             proj.save(meta + ".proj.npz", dict(channels=chans, bin=proj.f, size_t=times, size_z=1, physical_size_x_um=um, physical_size_y_um=um,
                                                physical_size_x_source="bioformats"))
-            os.makedirs(os.path.dirname(r["out_tif"]), exist_ok=True)
-            open(r["out_tif"], "wb").close()                      # `render` asks whether it is there, and reads the projection only
             with open(meta + ".conversion.json", "w", encoding="utf8") as fh:
                 json.dump({"status": "ok", "series_info": {"pixel_type": "uint8" if colour else "uint16"}}, fh)
             bars, missing = [], []

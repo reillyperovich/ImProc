@@ -147,12 +147,6 @@ class TestConfigDirCreated(unittest.TestCase):
             self.assertEqual(seen, {"config_dir_exists": True})
 
 
-def ome_tiff_there(row):
-    """An empty OME-TIFF: `render` asks whether it is there, and reads the projection only."""
-    os.makedirs(os.path.dirname(row["out_tif"]), exist_ok=True)
-    open(row["out_tif"], "ab").close()
-
-
 class TestRenderRefusesFailedConversion(unittest.TestCase):
     """3. No PNG from a conversion that failed verification (its projection sidecar exists all the same)."""
 
@@ -160,9 +154,6 @@ class TestRenderRefusesFailedConversion(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             row = series_row(tmp)
             self.assertIsNone(rd.conversion_status(row))                       # no record
-            write_record(row, "ok")
-            self.assertEqual(rd.conversion_status(row), "OUTPUT_MISSING")
-            ome_tiff_there(row)
             for status, want in (("ok", "ok"), ("FAILED_VERIFICATION", "FAILED_VERIFICATION"), (None, "UNREADABLE")):
                 write_record(row, status)
                 self.assertEqual(rd.conversion_status(row), want)
@@ -190,7 +181,6 @@ class TestRenderRefusesFailedConversion(unittest.TestCase):
     def test_verified_conversion_is_rendered(self):
         with tempfile.TemporaryDirectory() as tmp:
             row = series_row(tmp)
-            ome_tiff_there(row)
             write_record(row, "ok")
             meta = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
             chans = [dict(index=0, name="GFP SD", role="FL", colour="green")]

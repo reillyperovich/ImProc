@@ -1053,6 +1053,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
 
     if "render" in steps:
         from .convert import projection_unproven, recorded_conversion
+        from .report import STATUS_OUTPUT_CHANGED, STATUS_OUTPUT_MISSING, conversion_status
         from .verify import SIZE_CHECK_NOT_RECORDED
         from .render import (GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, averaged_otherwise, member_id, members_on_another_range,
                              plan_display_groups, render_series)
@@ -1075,6 +1076,11 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 done.add((str(r["out_folder"]), str(r["out_base"])))
                 made, converted, failed_, n_skipped, n_bars, n_nobars = [], True, None, len(alls), len(bars), len(nobars)
                 try:
+                    gone = conversion_status(r)[0]            # the words of conversion_log.csv
+                    if gone in (STATUS_OUTPUT_MISSING, STATUS_OUTPUT_CHANGED):          # its projection is there and would be drawn (KNOWN_ISSUES 271)
+                        raise RuntimeError(f"{gone}: the OME-TIFF {r['out_tif']} "
+                                           + ("is not there" if gone == STATUS_OUTPUT_MISSING else "has another size than the file that was verified")
+                                           + ". Run --steps convert, then this step again")
                     # render_series makes no PNG for a conversion that failed verification (one row, variant "all"),
                     # nor for a member of a display group that cannot be rendered on its group's range
                     p, s_ = render_series(r, cfg, versions, bars=bars, bars_missing=nobars,
@@ -1088,8 +1094,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                     if made and averaged_otherwise(rec, cfg["render"].get("max_png_px")):
                         other_size.append(f"{r['out_folder']}/{r['out_base']}")
                 except FileNotFoundError as e:
-                    from .render import conversion_status
-                    cst = conversion_status(r)
+                    cst = recorded_conversion(r)[0]
                     if cst is None:                   # no conversion record: the series was not converted
                         log(f"render: no PNG of {r['out_base']} (not converted: it has no conversion record)")
                         converted = False
