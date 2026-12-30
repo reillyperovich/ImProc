@@ -150,7 +150,10 @@ def scan_text(rows: list[dict]) -> str:
     if kinds[""]:
         parts.append(f"averaging not known (mode {cat_values(kinds[''], 'noise_reduction_mode')})"
                      + (f" for {len(kinds[''])}" if len(kinds[""]) < len(zeiss) else ""))
-    times = num_range(zeiss, "pixel_time_us", "µs")          # an upper limit: a fly-back is in the line time, and an integration can be unfinished
+    times = num_range(zeiss, "pixel_time_us", "µs")          # an upper limit: the fly-back and waiting for the mains are in the line time, and an integration can be unfinished
+    busy = [r for r in zeiss if "busy" in (r.get("noise_reduction_mode") or "").lower()]
+    if busy:
+        parts.append(f"{len(busy)} saved before the integration was complete (mode {cat_values(busy, 'noise_reduction_mode')})")
     return ("" if times == "not recorded" else f"; time per pixel at most {times} (calculated from the stored line or cycle time)") + "; " + "; ".join(parts) + text
 
 

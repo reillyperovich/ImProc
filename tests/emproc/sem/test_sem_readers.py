@@ -120,7 +120,8 @@ class TestZeiss(unittest.TestCase):
                 ("Pixel Avg.", "26.49 ms", "20.4 Secs", 3, 13, (1024, 768), "none", 25.87),
                 ("Frame Avg", "0.87 ms", "1.1  Mins", 8, 50, (2048, 1536), "frame 50", 21.24),
                 ("Line Avg", None, "56.3 Secs", 11, 11, (1024, 768), "line 11", 71.6),                   # older headers have no line time
-                ("Frame Int. Busy", None, "49.0 Secs", 63, 222, (1024, 768), "frame 222", 62.3),
+                ("Frame Int. Busy", None, "49.0 Secs", 63, 222, (1024, 768), None, None),                  # saved before all frames were taken
+                ("Frame Int. Done", None, "49.0 Secs", 63, 222, (1024, 768), "frame 222", 62.3),
                 ("Frame Int. Done", "82.75 ms", "33.1 Secs", 1, 1, (1024, 768), "frame 1", None),        # the two times contradict each other
                 ("Line Avg", "13.82 ms", "10.6 Secs", 30, 30, None, "line 30", None),
                 ("Linienmittel", "13.82 ms", "10.6 Secs", 30, 30, (1024, 768), None, None),              # an unknown word: nothing is guessed
@@ -186,6 +187,8 @@ class TestZeiss(unittest.TestCase):
         pixel = dict(row, averaging_applied="none", noise_reduction_mode="Pixel Avg.")
         text = scan_text([row, frame, pixel])
         self.assertIn("line averaging of 7 (mode Line Int. Done) for 1; frame averaging of 27 (mode Frame Avg) for 1; no line or frame averaging (mode Pixel Avg.) for 1", text)
+        busy = dict(row, noise_reduction_mode="Line Int. Busy")
+        self.assertTrue(scan_text([row, busy]).endswith("; 1 saved before the integration was complete (mode Line Int. Busy)"))
         old = {k: v for k, v in row.items() if k not in ("averaging_applied", "pixel_time_us")}          # a catalogue of an earlier version
         self.assertEqual(scan_text([old]), "; averaging not known (mode Line Int. Done)")
         hitachi = dict(vendor="hitachi", dwell_time_ns="")

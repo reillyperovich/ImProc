@@ -31,7 +31,7 @@ Purpose
         noise_reduction_mode took effect; averaging_applied names it (since 1.5). In 312 public headers the frame time is that
         of the lines alone in the line and pixel modes, whatever the frame count is, and N times as long in the frame modes.
       * Zeiss dp_dwell_time (dwell_time_ns) is 100 ns or 50 ns in every public header, at scan speeds from 1 to 12, so it is not the time
-        that the beam spends on a pixel. pixel_time_us is an upper limit of it (since 1.5; a fly-back is contained): line time / columns of the raster (all passes of a line together),
+        that the beam spends on a pixel. pixel_time_us is an upper limit of it (since 1.5; the line time contains the fly-back and, with dp_mains_sync, waiting for the mains, up to 53 % more in public pictures): line time / columns of the raster (all passes of a line together),
         times the frames in a frame mode, confirmed by the frame time; empty where the two are more than 10 % apart.
       * Zeiss ap_iprobe "200.0 nA" is no measured probe current (since 1.5): every picture of 10 of 25 instruments, 110 of 312 public headers, holds exactly this number, at 1 to
         20 kV and with every aperture, and instruments of one model have 240 pA with the same voltage and aperture when it is computed. The largest probe
@@ -233,6 +233,8 @@ def scan_facts(values_by_key: dict[str, str], line_count, frame_count, raster) -
     mode = (values_by_key.get("dp_noise_reduction") or "").strip().lower()
     kind = next((k for k in ("line", "frame", "pixel") if mode.startswith(k)), None)
     count = {"line": line_count, "frame": frame_count}.get(kind)
+    if mode.startswith("frame int") and "busy" in mode:     # saved before the frames were complete: ap_frame_int_count (1, 13, 155) is 0 once they are
+        return None, None
     applied = "none" if kind == "pixel" else f"{kind} {count}" if kind and count else None
     if not raster or applied is None:
         return applied, None

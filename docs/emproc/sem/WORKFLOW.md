@@ -134,8 +134,11 @@ documentation of Zeiss; the largest probe current is from its data sheets:
 
 - `ap_line_average_count` and `ap_frame_average_count` are both always filled in, but only the one of the mode in `dp_noise_reduction` took effect.
   The header calls `ap_frame_time` the cycle time, the time of one complete cycle with the selected noise reduction and speed.
-  In the line modes and in pixel averaging the frame time is rows × line time whatever the frame count is (1 to 100); in the frame modes it is N times that (4 pictures with N above 1).
-- `dp_dwell_time` is 50 or 100 ns at every scan speed from 1 to 12. What it means is not known. The line time gives an upper limit of the time per pixel (it contains any fly-back): 0.45, 0.9,
+  In the line modes and in pixel averaging the frame time is rows × line time whatever the frame count is (1 to 100); in the frame modes it is N times that (4 pictures with N above 1). `Frame Int. Busy` means that the picture was saved before
+  all frames were taken; how many were is not known, so `averaging_applied` and `pixel_time_us` are blank then. The methods text names every picture saved with `Busy`.
+- `dp_dwell_time` is 50 or 100 ns at every scan speed from 1 to 12. In these headers one pass takes about 100 ns × 2^(speed − 1) for each pixel, whichever
+  of the two is stored. The line time gives an upper limit of the time per pixel (it contains the fly-back, 52 µs or more for each line, and waiting for the mains
+  where `dp_mains_sync` is on, which made it up to 53 % longer): 0.45, 0.9,
   1.65, 3.3, 6.5, 12.9 and 25.7 µs for one pass at the speeds 3 to 9.
 - `ap_iprobe` is exactly `200.0 nA` in 110 of the 312 headers, in every picture of 10 of the 25 instruments, at 1 to 20 kV and with apertures of 20 to 120 µm. Instruments of one model (Supra 40) have `240 pA` and
   `200.0 nA` for the same voltage and aperture, without and with its high-current mode. The data sheets of SUPRA and ULTRA name 20 or 100 nA as the largest
