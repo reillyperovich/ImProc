@@ -47,6 +47,7 @@ converted again.
 | 182 | LmProc `catalog`, `render`, `analyse` | [Channels named AF488, AF594 and so on have a colour and are in the merges](#182-channels-named-af488-af594-and-so-on-have-a-colour-and-are-in-the-merges) | unchanged | new PNGs `merge_...` and one in colour for such channels | pixel values, sizes and tables unchanged |
 | 183 | LmProc `catalog`, `convert` | [A later file of a divided .CZI recording is refused on Linux, too](#183-a-later-file-of-a-divided-czi-recording-is-refused-on-linux-too) | 0 → 1 for such files | no image of the later files any more | the image of the first file is unchanged |
 | 184 | LmProc `catalog`, `convert` | [A damaged file of a divided .czi recording is found with any numbers in the names](#184-a-damaged-file-of-a-divided-czi-recording-is-found-with-any-numbers-in-the-names) | 0 → 1 for such files | unchanged | no image of such a recording |
+| 185 | LmProc `convert` | [One worker process converts the files when a .czi holds JPEG XR pixels](#185-one-worker-process-converts-the-files-when-a-czi-holds-jpeg-xr-pixels) | a crash of Java → 1 | unchanged | unchanged |
 
 ### 58. Python 3.12
 
@@ -336,6 +337,12 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What changed.** The files of a divided recording are found by any whole number in the last brackets of their names, as Bio-Formats finds them, and not only when there is one with the number 1 or 2. When one of them was cut short, `catalog` gives all files of the recording the class `unreadable`, with the name of the damaged one in the reason; when its end was never filled, the check says `ends in zeros` (entry 156, known issue 295).
 
 **What to do.** Copy the damaged file again and run all steps. Images that an earlier version made of such a recording are black in a part.
+
+### 185. One worker process converts the files when a .czi holds JPEG XR pixels
+
+**What changed.** The library that Bio-Formats uses for JPEG XR can crash with a damaged block, and the whole run ended there when it had one job (known issue 257). `convert` with one job now converts the files in one worker process when a `.czi` among them holds such pixels, and says so in `run.log`. When the library crashes, the series of this file are counted as failed, the other files are converted, and the exit code is 1. Files, names and pixels are the same as before.
+
+**What to do.** Nothing. The worker process has a Java virtual machine of its own, with the memory of `jvm_heap`. `catalog` still reads all files in one process.
 
 # From 1.4.0 to 1.4.1
 

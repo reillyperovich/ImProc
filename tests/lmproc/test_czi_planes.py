@@ -221,8 +221,8 @@ class Planes(unittest.TestCase):
                 self.assertEqual((code, status, ["_superseded" in n for n in images]), (1, "REFUSED_INCOMPLETE_SOURCE", [True]), log)
 
     def test_a_file_that_was_cut_short_and_what_convert_says(self):
-        """The images of a second acquisition can all be gone: that is no other fault of the file. But time points in another place are one. And `convert` asks the first file only,
-        which does not look for others when it holds all that it states and has neither a number 1 nor 2 beside it: blocks that are gone from such a file are named here."""
+        """The images of a second acquisition can all be gone: that is no other fault of the file. But time points in another place are one. Blocks that are
+        gone from a later file of a divided recording are named here, too, whatever its number is (known issue 295: up to 1.4.1 the check of the first file did not look for it)."""
         def cut(path, block):
             with open(path, "rb") as fh:
                 data = fh.read()
@@ -268,8 +268,9 @@ class Planes(unittest.TestCase):
         for f, k in zip(files, (0, 3, 4)):
             write_czi(f, [(tile(10 * k + m + 1), {"M": 3 * k + m, "X": 20 * (3 * k + m)}, 0) for m in range(3)], info="<Image><SizeM>3</SizeM></Image>", part=k, front=1)
         cut(files[2], 1)
-        self.assertEqual([complete.check(f)["outcome"] for f in files], ["complete", "incomplete", "incomplete"])
-        with self.assertRaisesRegex(bf.OtherRecording, "the file is damaged"), without_the_earlier_rules():
+        self.assertEqual([complete.check(f)["outcome"] for f in files], ["incomplete"] * 3)
+        with mock.patch("lmproc.czi_names._names_with_later_files", return_value=frozenset()), without_the_earlier_rules(), \
+                self.assertRaisesRegex(bf.OtherRecording, "the file is damaged"):                 # if that check does not see it, the places of the blocks do
             bf.Source(files[0])
 
     def test_the_path_of_the_file_is_looked_up_once(self):

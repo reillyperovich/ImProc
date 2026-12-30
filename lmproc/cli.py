@@ -870,6 +870,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                               second_decode_counts, second_reader_missing)
         from .dedupe import check_hash_table, hash_rows as read_hash_rows, keep_hash_row
         from .second_decode import how_to_install
+        from .czi_names import holds_jpeg_xr
         from .jobs import convert_file, run_jobs
         from .source_change import stamp
         from .verify import h5py_installed
@@ -921,7 +922,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
         if n_jobs < convert_jobs(a, cfg):
             log(f"convert: note: {convert_jobs(a, cfg)} jobs were asked for; a source file is converted by one process, and "
                 f"there {'is' if len(files) == 1 else 'are'} {len(files)}")
-        if n_jobs <= 1:
+        apart = [path for path, _ in files if holds_jpeg_xr(path)] if n_jobs <= 1 else []
+        if apart:
+            log(f"convert: the pixels of {len(apart)} .czi file(s) are stored as JPEG XR. A damaged one can end Java, so the files are converted in a worker process "
+                f"with a Java virtual machine of its own (heap {cfg.get('jvm_heap', '1g')}), and the run goes on without it (known issue 257)")
+            run_jobs(files, 1, a.force, cfg_convert, versions, hcache, apply, init=_jobs.worker_init)
+        elif n_jobs <= 1:
             for i, (path, records) in enumerate(files):
                 convert_file(path, records, a.force, cfg_convert, versions, hcache, lambda *e, _i=i: apply(_i, e))
         else:

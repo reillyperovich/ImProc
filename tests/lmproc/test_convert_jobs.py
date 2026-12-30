@@ -35,6 +35,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
 import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,8 +44,10 @@ sys.path.insert(0, REPO)
 sys.path.insert(0, HERE)
 from improc import provenance as pv  # noqa: E402
 from lmproc import cli  # noqa: E402
+from lmproc import czi_names  # noqa: E402
 from lmproc import jobs  # noqa: E402
 import test_core_failure_reporting as core  # noqa: E402
+from test_czi_names import write_czi  # noqa: E402
 
 SLOW, END, KILL, BAD, TRACE, IDLE = ("LMPROC_TEST_SLOW", "LMPROC_TEST_END", "LMPROC_TEST_KILL", "LMPROC_TEST_BAD",
                                      "LMPROC_TEST_TRACE", "LMPROC_TEST_IDLE")
@@ -398,6 +401,27 @@ class TestWorkerThatFails(JobsCase):
 
     def test_worker_that_ends_its_process(self):
         self.check_lost_file(END)
+
+    def test_one_job_goes_on_when_a_jpeg_xr_file_ends_java(self):
+        """Known issue 257: the library for JPEG XR can crash with a damaged block, and up to 1.4.1 the whole run ended there."""
+        self.assertFalse(czi_names.holds_jpeg_xr(os.path.join(self.tmp, "src", "c.vsi")))
+        c = os.path.join(self.tmp, "src", "c.vsi")
+        write_czi(c, [(np.zeros((8, 8), np.uint8), {"X": 8 * k}) for k in range(3)])
+        self.assertFalse(czi_names.holds_jpeg_xr(c))
+        with open(c, "rb") as fh:
+            whole = fh.read()
+        at = whole.index(b"DV", whole.index(b"ZISRAWDIRECTORY") + 128)
+        with open(c, "wb") as fh:
+            fh.write(whole[:at + 18] + b"\4\0\0\0" + whole[at + 22:])
+        self.assertTrue(czi_names.holds_jpeg_xr(c))
+        os.environ[END] = "c.vsi"
+        failed, logs, root = self.run_convert("one_apart", 1)
+        self.assertEqual(failed["convert"], 1)
+        self.assertTrue([x for x in logs if x.startswith("convert: the pixels of 1 .czi file(s) are stored as JPEG XR")], logs)
+        self.assertTrue([x for x in logs if x.startswith("convert: ok 5, failed 1, already done 0")], logs)
+        self.assertEqual(len([x for x in logs if x.startswith("ERROR worker process 1 stopped (exit code 3) while it converted ") and "c.vsi" in x]), 1, logs)
+        self.assertFalse([x for x in logs if TAG.match(x)])                # one job: no mark
+        self.assertEqual(len([k for k in self.outputs(root) if k.endswith(".ome.tif")]), 5)
 
     def test_worker_that_is_killed(self):
         self.check_lost_file(KILL)

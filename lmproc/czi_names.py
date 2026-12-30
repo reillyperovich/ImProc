@@ -51,6 +51,7 @@ import time
 
 TIMES = "AcquisitionDateAndTime", "CreationDate"     # what tells one recording from another, the better one first
 PLACE = b"X", b"Y", b"M"                             # the axes that say where a tile is; M is its number
+JPEG_XR = 4                                          # how the pixels of a block are stored: its number in the list of the blocks
 AXES = {b"B": "acquisition", b"V": "view", b"H": "phase", b"I": "illumination", b"R": "rotation"}
 NUMBER = re.compile(r"\([+-]?\d+\)[^()]*$")             # the whole number in the last brackets of a name
 WHAT_TO_DO = "Give the files names without brackets, or move each into a folder of its own"
@@ -85,6 +86,18 @@ def entries(f, directory: int):
             start, n, _, stored_size = struct.unpack("<iifi", b[4:])
             axes[b[:4].rstrip(b"\0")], stored[b[:4].rstrip(b"\0")] = (start, n), stored_size
         yield entry, axes, stored
+
+
+def holds_jpeg_xr(path: str) -> bool:
+    """Whether a .czi stores its pixels as JPEG XR, by the first blocks in its list: a damaged block of this kind can end Java, and Python with it (known issue 257)."""
+    if not is_czi(path):
+        return False
+    try:
+        with open(path, "rb") as f:
+            directory = struct.unpack_from("<q", f.read(112), 32 + 48 + 4)[0]
+            return any(struct.unpack_from("<i", entry, 18)[0] == JPEG_XR for entry, *_ in itertools.islice(entries(f, directory), 100))
+    except (OSError, ValueError, struct.error):
+        return False
 
 
 def read_heads(file, blocks=True) -> dict:

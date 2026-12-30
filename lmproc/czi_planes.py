@@ -35,7 +35,7 @@ import os
 import struct
 from collections import namedtuple
 
-from .czi_names import entries, is_czi
+from .czi_names import JPEG_XR, entries, is_czi
 
 # How a release of Bio-Formats finds the full size of a smaller copy, whose corner it takes for a mosaic: it goes back from image to image while this is
 # true for the widths of the image before and of this one (ZeissCZIReader.openBytes in 8.0.0, getBaseResolution in 9.0.0, which also asks for a ratio
@@ -44,7 +44,7 @@ GOES_BACK = {"8.0.0": lambda before, here: before > here,
              "9.0.0": lambda before, here: before > here and 2 * before >= 3 * here}
 DECODED = {0, 1, 2, 4, 5, 6, 104, 504}       # the ways to store pixels that ZeissCZIReader decodes; of any other it shows the first stored bytes as the image
 FEW = 10                                     # planes of a mosaic that begin less than this part of a tile apart are read, with a warning (lmproc.czi_names)
-JPEG_XR, CAMERA, COLOUR = 4, 104, {3, 4, 8, 9}                              # two of these ways; the types of pixels that are blue, green, red
+CAMERA, COLOUR = 104, {3, 4, 8, 9}                                           # two of these ways; the types of pixels that are blue, green, red
 GIVEN = namedtuple("GIVEN", "file place image plane level x y w h")         # one block, and where Bio-Formats puts it
 
 
