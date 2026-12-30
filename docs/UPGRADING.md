@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185 and 230) and, for SEmProc and
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 230, 231 and 247) and, for SEmProc and
   vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and from 250 on). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
@@ -422,6 +422,7 @@ converted again.
 | 185 | LmProc `convert` | [One worker process converts the files when a .czi holds JPEG XR pixels](#185-one-worker-process-converts-the-files-when-a-czi-holds-jpeg-xr-pixels) | a crash of Java → 1 | unchanged | unchanged |
 | 230 | LmProc QC `review-sheets` | [An image that is not the measured one is an error](#230-an-image-that-is-not-the-measured-one-is-an-error) | 0 → 1 for such an image |  | another `status` in `render_log.csv` |
 | 231 | LmProc `catalog`, `convert` | [A divided .czi with two spaces before the number is refused](#231-a-divided-czi-with-two-spaces-before-the-number-is-refused) | 0 → 1 for such a file |  | such a file has no output; an earlier one is named and stays |
+| 247 | `lmproc.qc flim-flags` | [The reason names reference groups that disagree](#247-the-reason-names-reference-groups-that-disagree) | | | another text under `status` in `flim_shift_vs_baseline.csv` |
 
 ### 58. Python 3.12
 
@@ -735,6 +736,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `Bio-Formats reads this file without Exp  (1).czi, another part of it, because of its name` in `run.log` and in `catalog_files.csv`, and exit code 1. For an image that is there already: a `WARNING` with its name.
 
 **What to do.** Give the files names with one space before the number and run `catalog` and `convert` again.
+### 247. The reason names reference groups that disagree
+
+**What changed.** One reason of `no matched baseline` was false and is corrected (known issue 363). No number and no flag changes.
+
+**What you see.** "the reference groups with other excitation configurations disagree with each other, or could not be tested" where it said
+"n < 3 usable acquisitions" of groups that have three or more.
+
+**What to do.** Nothing. A script that searches for `n < 3 usable acquisitions` finds fewer rows.
 
 # From 1.4.1 to 1.4.2
 

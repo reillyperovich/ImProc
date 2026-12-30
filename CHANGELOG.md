@@ -114,7 +114,7 @@ to 64, and from 170.
 - **Tests that hold the measurements still**: `tests/lmproc/test_fixed_numbers.py` and `tests/emproc/test_fixed_numbers.py` analyse made
   recordings with every step and compare 4,095 numbers of the result tables with stored ones. The numbers are those of 1.4.1, too.
   How they are renewed when a measurement is changed on purpose: `tests/fixed_numbers.py`.
-- 35 tests of sentences in the public documents that had no test of their own (`test_published_promises_*.py` in `tests/`).
+- 68 tests of sentences in the public documents that had no test of their own (`test_published_promises_*.py` in `tests/`).
 - `tools/run_tests.py` runs a suite of tests with several test files at a time and fails if one of the tests did not run. The `tests`
   workflow uses it.
 
@@ -182,6 +182,7 @@ to 64, and from 170.
 - **LmProc `analyse`: Z and time profiles say how many pixels without a number were left out** (known issue 285). Tests: `tests/lmproc/test_negative_values.py`.
 - **LmProc `convert` needs less memory for very large planes** (known issue 330): 0.5 GB in place of 3.1 GB to read and average a colour plane of 36,000 x 17,000 pixels, with the same pixels and projections. Tests: `tests/lmproc/test_large_planes.py`.
 - **LmProc `convert`: `Exp.czi` was converted without the later files of its recording when their names have two spaces before the number**, as `Exp  (1).czi`. It is refused now, with the reason (known issue 351, UPGRADING entry 231).
+- `lmproc.qc flim-flags`: the reason why an image has no baseline names groups of references that disagree (known issue 363; UPGRADING, entry 247).
 - `improc.provenance.embed_tiff` leaves an OME-TIFF that is cut short as it is (known issue 390). It wrote the record where the missing pixels
   belong, so that the file could be read again, with wrong pixels.
 - The template of LmProc explains every key by a comment, as its document says; five had none of their own.
