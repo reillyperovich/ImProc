@@ -978,6 +978,12 @@ given.
 - Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 183.
 - With 1.4.1: rename such files to `.czi`, and use the image of the first file only.
 
+#### 293. LmProc `report`: the methods text did not say for how many images the source file was not checked
+
+- For some formats, and for images of a divided `.czi` that 1.4.0 made, nothing shows whether the source file held all its planes. `conversion_log.csv` has `not checked` in the column `source_check` for them, without the reason. `METHODS_batch_conversion.md` counted only the images of files with a finding.
+- Corrected: a paragraph `NOT CHECKED` gives their number, and `source_check_note` the reason.
+- With 1.4.1: count the rows of `conversion_log.csv` with `not checked` or nothing in `source_check`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

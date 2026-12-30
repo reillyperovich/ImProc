@@ -295,7 +295,7 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
             second_decoder="" if d["status"] in _WHY else second_decode_status(d),
             second_decoder_reason=_second_decoder_note(d),
             source_check=chk.get("outcome", ""),
-            source_check_note=". ".join(filter(None, (chk.get("warning") or (chk.get("reason", "") if chk.get("outcome") == INCOMPLETE else ""),
+            source_check_note=". ".join(filter(None, (chk.get("warning") or (chk.get("reason", "") if chk.get("outcome") in (INCOMPLETE, NOT_CHECKED) else ""),
                                                       *([planes_of_zeros(d), repeated_planes(d)] if d["status"] == "ok" else [])))).replace(".. ", ". "),
             original_metadata_annotations=v.get("checks", {}).get("original_metadata_annotations"),
             seconds=d.get("seconds", {}).get("total"),
@@ -670,6 +670,10 @@ reason ({_n(s, 'pngs_without_scale_bar')} PNGs).""")
                    f"zeros ({n_look[0]}), were not closed by the program that recorded them ({n_look[1]}) or are incomplete "
                    f"or cannot be read as they are ({n_look[2]}). Planes can be missing or wrong in them: compare these files with the originals, or the "
                    "images with the software of the microscope (columns source_check and source_check_note of conversion_log.csv).\n" if any(n_look) else "")
+    n_unknown = sum(int(src.get(k) or 0) for k in ("not_checked", "not_recorded"))
+    source_line += (f"\nNOT CHECKED: for {n_unknown} of the {s['series_converted_ok']} verified OME-TIFFs it is not known whether the source file held all its planes, "
+                    "because its format gives nothing to check that by, or because an earlier version made the image without a full check (rows with \"not checked\" or nothing in the column "
+                    "source_check of conversion_log.csv; the reason, where one is known, is in source_check_note).\n" if n_unknown else "")
     n_moved = int(s.get("from_mosaics_with_moved_channels_of_series_converted_ok") or 0)
     source_line += (f"\nTODO: {n_moved} of the {s['series_converted_ok']} verified OME-TIFFs come from `.czi` files with a mosaic whose tiles do not begin at the same "
                     "place in all channels, Z positions or time points. Bio-Formats draws them from one corner, so that these planes lie some pixels beside "
