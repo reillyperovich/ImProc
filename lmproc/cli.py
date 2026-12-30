@@ -1031,6 +1031,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
                                    "times too long (known issues 93 and 104). So is exposure_s in the tables of analyse"),
                           ((".nd2",), 314, "the exposure times in {} .nd2 image(s) of an earlier version are not those that the file records for the channels (known "
                                    "issue 451). So is exposure_s in the tables of analyse"),
+                          ((".lif",), 395, "the time between two time points (TimeIncrement) in {} .lif image(s) of an earlier version is not the time that passed "
+                                   "(known issue 567). The pictures and the tables of analyse are right, and so are the times of the planes"),
                           ((".oif", ".oib"), 92, "the time between two time points (TimeIncrement) in {} .oif or .oib image(s) of an earlier version is not "
                                    "the time that passed, or there is one although the image has one time point (known issue 152). Other programs show it as "
                                    "the frame interval. The pictures and the tables of analyse are right, and so are the times of the planes, except in an image of "
@@ -1120,7 +1122,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .report import STATUS_OUTPUT_CHANGED, STATUS_OUTPUT_MISSING, conversion_status
         from .verify import SIZE_CHECK_NOT_RECORDED
         from .render import (BITS_NOT_READ, GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, averaged_otherwise, member_id, members_on_another_range,
-                             plan_display_groups, render_series)
+                             members_of_another_folder, plan_display_groups, render_series)
         set_aside_changed(["display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv"], wd, log,
                           ROWS_AWAY.format("render"))
         allp, alls, bars, nobars, pngs = [], [], [], [], []
@@ -1240,6 +1242,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
         if n_gskip:
             log(f"render: {n_gskip} member(s) of display groups NOT rendered: no stated range for them "
                 f"(png_skipped.csv, variant '{GROUP_SKIP_VARIANT}')")
+        for old, new in members_of_another_folder(groups, conv_rows).items():
+            log(f"WARNING render: {old} of a display group is not in the catalogue. An image of this name is in another folder now: "
+                f"{', '.join(new[:5])}{f' and {len(new) - 5} more' if len(new) > 5 else ''}. Its pictures are not those of the group, but on a range of their own, so do "
+                "not compare them with the others. If it is this image, write its new name into render.display_groups and run `--steps render,analyse`")
         for g, m in apart.items():
             log(f"WARNING render: display group {g}: the PNGs of {len(m)} member(s) that this run did not make are on another display "
                 f"range than those that it made: {'; '.join(m[:20])}{f'; and {len(m) - 20} more' if len(m) > 20 else ''}. Do not "

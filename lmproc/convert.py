@@ -994,6 +994,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     if getattr(src, "pixel_size_corrections", None):         # an .ims or .nd2 (lmproc/pixel_size_corrections.py)
         filled.update(src.pixel_size_corrections.get(s, {}))
     filled.update((getattr(src, "times_corrected", None) or {}).get(s, {}))          # an .oif, .oib, .oir, .lsm, .czi or .nd2 (lmproc/plane_times.py)
+    filled.update((getattr(src, "light_corrected", None) or {}).get(s, {}))          # an .oir, .lsm, .oib or .oif (lmproc/light_sources.py)
     # check of the pixel size against the vendor metadata (lmproc/verify.py, check_pixel_size): the Bio-Formats value
     # against the value the catalogue read from the vendor metadata. On a mismatch, convert.on_pixel_size_mismatch
     # decides: refuse (default; the result is not verified), ome (the Bio-Formats value stays) or vendor (the vendor
@@ -1336,7 +1337,7 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
     source series, so a series is never counted as done because another series once wrote a file under the same
     output name), its status is "ok", and the output has the size and the SHA-256 that the record holds
     ("output_bytes", "output_sha256"). The whole output is read for the digest on every re-run. The projection that
-    `render` draws from must have the SHA-256 of the record too (projection_changed), when there is one.
+    `render` draws from must be there and have the SHA-256 of the record too (projection_changed).
 
     A record without "output_sha256" (written by 1.2.0 or earlier) cannot show that the file is unchanged, so the
     series is not done and is converted again, with one exception when output_root is given: the manifest of the
@@ -2124,7 +2125,7 @@ def lif_other_names_shown(row: dict) -> bool:
 
 
 def another_interval_in(tif: str, info: dict) -> bool:
-    """Whether the OME-TIFF of an .oif or .oib gives another time between its time points than the times of its planes (KNOWN_ISSUES 152). No source
+    """Whether the OME-TIFF of an .oif, .oib or .lif gives another time between its time points than the times of its planes (KNOWN_ISSUES 152). No source
     file is needed. info: the conversion record or, without its series_info, the catalogue row, for the number of time points."""
     import tifffile
     from .plane_times import another_interval
@@ -2138,13 +2139,13 @@ def another_interval_in(tif: str, info: dict) -> bool:
 def other_times_in_file(row: dict) -> bool:
     """True for a converted series that has other times than its source file states, or times that the file does not prove, because an earlier version
     wrote those of Bio-Formats: a time series of an .oir without the pauses between two scans (KNOWN_ISSUES 105), or a .czi with wrong exposure times
-    (KNOWN_ISSUES 93, 104), or an .nd2 with an exposure time at another channel (KNOWN_ISSUES 451). False when the source file is not there: nothing can be compared then. Or an .oif or .oib with another time between
-    its time points than the times of its own planes give (KNOWN_ISSUES 152); no source file is needed for that."""
+    (KNOWN_ISSUES 93, 104), or an .nd2 with an exposure time at another channel (KNOWN_ISSUES 451). False when the source file is not there: nothing can be compared then. Or an .oif, .oib or .lif with another time between
+    its time points than the times of its own planes give (KNOWN_ISSUES 152, 567); no source file is needed for that."""
     import struct
     import tifffile
     from .plane_times import czi_exposures, nd2_exposures, nd2_right, oir_times, same, times_in
     status, rec = recorded_conversion(row)
-    if str(row["path"]).lower().endswith((".oif", ".oib")):
+    if str(row["path"]).lower().endswith((".oif", ".oib", ".lif")):
         return status == "ok" and another_interval_in(row["out_tif"], rec if rec.get("series_info") else row)
     czi, nikon = (str(row["path"]).lower().endswith(e) for e in (".czi", ".nd2"))
     files = [row["path"]] if czi or nikon else list(recorded_sources(row)) or [row["path"]]

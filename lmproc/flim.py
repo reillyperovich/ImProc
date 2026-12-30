@@ -535,6 +535,8 @@ def lasx_fit_table(fd) -> list[dict]:
     computed HERE from the LAS X parameters (labelled source='computed from
     LAS X parameters'): tau_amp, tau_int, and the relative difference of
     LAS X FlimMeanDecayTime from tau_amp (verifies the weighting convention).
+    They are left out for a fit that LAS X never made, whose parameters are
+    starting values (known issue 564).
     """
     rows = []
     if fd is None:
@@ -549,7 +551,7 @@ def lasx_fit_table(fd) -> list[dict]:
                 "lower_intensity_threshold": _fl(L, "LowerIntensityThreshold"),
                 "upper_intensity_threshold": _fl(L, "UpperIntensityThreshold"),
                 "image_fit_threshold": _fl(L, "ImageFitThreshold"), "period_s": _fl(L, "Period")}
-        taus, amps = {}, {}
+        taus, amps, valid = {}, {}, []
         mean_dt = None
         for p in (fm.findall("Parameters") if fm is not None else []):
             ident = _tx(p, "Identifier")
@@ -558,13 +560,15 @@ def lasx_fit_table(fd) -> list[dict]:
             unit = "s" if ident in TIME_KINDS else ("photons" if "Intensity" in (ident or "") else "1")
             rows.append({**base, "parameter": ident, "component": comp, "type": _tx(p, "Type"),
                          "value": val, "sd": sd, "valid": _tx(p, "Valid"), "unit": unit, "source": "LAS X (XML)"})
+            valid.append(str(_tx(p, "Valid")).lower() != "false")
             if ident == "FlimDecayTime" and val is not None:
                 taus[comp] = val
             if ident == "FlimAmplitude" and val is not None:
                 amps[comp] = val
             if ident == "FlimMeanDecayTime":
                 mean_dt = val
-        comps = sorted(set(taus) & set(amps))
+        # a fit that was never made leaves its starting values in the same places (4 ns, for example): no parameter is valid, and there is no chi-square
+        comps = sorted(set(taus) & set(amps)) if base["lasx_chi2"] or any(valid) else []
         if comps:
             a = np.array([amps[c] for c in comps]); t = np.array([taus[c] for c in comps])
             if a.sum() > 0:
@@ -1715,12 +1719,14 @@ class PtuHistogramSource(HistogramSource):
     """
     PicoQuant PTU exported from LAS X FLIM/FCS ('Export Raw Data'), decoded
     with ptufile (optional dependency; not in the pinned environment).
-    Decodes one channel at a time, frames integrated
-    (frame=-1); a PTU with a Z/T axis is treated as Z. Tested on one public
+    Decodes one channel at a time. The frames of a scan that was repeated are
+    added (frame=-1) before a pixel is compared with the mask. A PTU has no Z
+    axis: only an export of as many frames as the acquisition has Z planes
+    (`planes`) is taken for a stack (known issue 563). Tested on one public
     export of LAS X (a single plane), else on made-up data only.
     """
 
-    def __init__(self, path):
+    def __init__(self, path, planes=1):
         try:
             import ptufile
         except ImportError as exc:
@@ -1729,12 +1735,15 @@ class PtuHistogramSource(HistogramSource):
         self.ptu = ptufile.PtuFile(path)
         shp = dict(zip(self.ptu.dims, self.ptu.shape))
         # the bins of one laser period, which bands() asks for: the last photons of a file can lie in one bin more (529 for 528 in an export of LAS X; known issue 458)
-        self.sizes = {"Z": shp.get("T", 1), "C": shp.get("C", 1), "Y": shp["Y"], "X": shp["X"], "H": int(self.ptu.number_bins_in_period)}
+        frames = shp.get("T", 1)
+        self.sizes = {"Z": planes if frames == planes else 1, "C": shp.get("C", 1), "Y": shp["Y"], "X": shp["X"], "H": int(self.ptu.number_bins_in_period)}
         self.frequency_hz = float(self.ptu.frequency)
         self.period_s = 1.0 / self.frequency_hz
         self.step_s = float(self.ptu.tcspc_resolution)
         self.t_center_s = (np.arange(self.sizes["H"]) + 0.5) * self.step_s
         self.description = f"PTU export {os.path.basename(path)} (ptufile {ptufile.__version__})"
+        if frames > 1:
+            self.description += f"; its {frames} frames " + (f"are the {planes} Z planes of the acquisition" if frames == planes else "added")
 
     def bands(self, max_ram_gb):
         for c in range(self.sizes["C"]):
@@ -1752,7 +1761,7 @@ def accumulate_raw(src: HistogramSource, fc_all: dict) -> dict:
     """
     Stream a HistogramSource band by band and accumulate, per channel:
       decay_masked[c]   sum of histograms of pixels with photons >=
-                        fit.mask_min_photons_per_pixel (per z-plane pixel),
+                        fit.mask_min_photons_per_pixel (per pixel of a Z plane),
       decay_all[c]      unmasked sum,
       I[c], IG[c], IS[c] (Y,X) photon sum and photon-weighted raw-phasor sums
                         over z (phasor of each pixel's z-summed decay =
@@ -2330,7 +2339,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
             pth = find_ptu_export(lif_path, image_path, fc)
             if pth:
                 try:
-                    raw_src = PtuHistogramSource(pth)
+                    raw_src = PtuHistogramSource(pth, max(map(n_planes, [flim] + kids)))
                     raw_acc = accumulate_raw(raw_src, fc)
                 except Exception as exc:
                     raw_note = f"PTU export {pth} could not be used ({type(exc).__name__}: {exc})"

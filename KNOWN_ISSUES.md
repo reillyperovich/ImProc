@@ -1772,6 +1772,83 @@ Also in 1.4.1 and earlier.
 
 Up to 1.4.2: run `--steps analyse --force` after such a change.
 
+#### 560. LmProc: the edges of the detection band of an `.oir` stood as its excitation and emission wavelengths
+
+Also in 1.4.1 and earlier.
+
+For an `.oir`, Bio-Formats (8.0.0 and 9.0.0) can give the first edge of the detection band as `ExcitationWavelength` and the last one as `EmissionWavelength`: 430 and 470 nm for a channel excited at 405 nm. LmProc wrote them into the OME-TIFF, listed 430 nm as `excitation_line` in `<base>__spectral_windows.csv` and drew it in the figure. No microscope had this line. Now the excitation is the laser that the file names for the channel, and the emission wavelength is left out, because a band is no single wavelength. The record names both changes under `enriched`, and `metadata_corrections.csv` lists them. The table of `analyse` takes the lasers from the `.oir` itself, so it is right for an OME-TIFF of an earlier version, too.
+
+**Up to 1.4.2:** take the wavelengths of the lasers from `<Laser>` in the OME-XML or from the software of the microscope, not from these columns.
+
+#### 561. LmProc `convert`: lasers with the wavelength of another laser in the OME-XML of `.lsm` and `.oib`
+
+Also in 1.4.1 and earlier.
+
+- `.lsm`: Bio-Formats (8.0.0 and 9.0.0) gives the wavelengths of the light that was used to the lasers of the microscope in turn. A laser named `Diode 405-30` had 633 nm, and `HeNe633` 405 nm. Now a laser has the wavelength that its name states, and none when the name states no single line (`Argon/2`).
+- `.oib` and `.oif`: a channel could refer to a laser of another wavelength (excited at 635 nm, laser of 488 nm). The wavelength of the channel is right; the reference is left out now.
+
+The tables and figures of LmProc did not use these values. **Up to 1.4.2:** do not take a laser of these formats from `<Laser>` in the OME-XML.
+
+#### 566. LmProc `convert`: every tile of a `.lif` tile scan has the date and the times of the first tile
+
+Also in 1.4.1 and earlier. Bio-Formats (8.0.0 and 9.0.0) gives the tiles of a tile scan as images, all with the date and time of the first one, and `DeltaT` counted from it. In a public scan, tiles recorded 4 s and 8 s later had the same time. No image, no name and no pixel is wrong.
+
+Now each tile has its own date and times, from the time stamps that LAS X wrote for the frames. Where they are missing or do not fit those of the first tile, `metadata_corrections.csv` says that the values are those of the first tile. The tiles of a scan stay in the folder of one date, also when it was recorded over midnight. **Up to 1.4.2:** take the time of a tile from LAS X.
+
+#### 567. LmProc `convert`: the time between two time points of a `.lif` time series was the one that was set
+
+Also in 1.4.1 and earlier; the fault of known issue 152 in another format. `TimeIncrement` in the OME-TIFF was 5 s for a public time series whose time points are 5.19 s apart. The times of the planes (`DeltaT`) were right, and the tables of `analyse` use those.
+
+Now it is the mean time between the time points, or left out when they are not at equal intervals. `convert` names the images of an earlier version that have the wrong one. **Up to 1.4.2:** take the interval from `DeltaT`.
+
+#### 563. LmProc `analyse`: the frames of a PTU export were taken for Z planes, so the mask left out most pixels
+
+Also in 1.4.1 and earlier. **Lifetimes can be wrong.** Only for a FLIM image whose photons were read from a PTU export of LAS X with more than one frame (a scan that was repeated). The mask (`mask_min_photons_per_pixel`, 20) was applied to each frame and not to the pixel. In a made-up image of 300 and 100 photons in a pixel, recorded in 10 frames, the dim half was left out: a lifetime of 4.0 ns alone in place of 4.0 and 1.0 ns. With fewer photons in a frame no pixel was left.
+
+Now the frames are added first. An export with as many frames as the acquisition has Z planes is still taken for a stack. The column `decay_source` of the table of the fits says which was done. **Up to 1.4.2:** set `mask_min_photons_per_pixel` to 0, or to 20 divided by the number of frames.
+
+#### 564. LmProc `analyse`: lifetimes of a LAS X fit that was never made
+
+Also in 1.4.1 and earlier. LAS X keeps the start values of a fit that nobody made in the file. The table `lasx_fitparams` had mean lifetimes that LmProc derived from them, like those of a real fit. The rows of LAS X itself said `Valid = 0`.
+
+Now no value is derived when LAS X marks no parameter as valid and its chi-square is 0. **Up to 1.4.2:** do not use the derived rows of a channel whose parameters all have `valid` 0.
+
+#### 562. LmProc `analyse`: places of a mosaic that no tile covers were counted as measured, and nothing said so
+
+Also in 1.4.1 and earlier. Bio-Formats fills the places between the tiles of a mosaic with one value. Means, percentiles, histograms and the background of `analyse` count them.
+
+The numbers stay, but now a WARNING, `analysis_skipped.csv` and a column in `intensity_stats` give the number of these pixels. It is known only where the second decoder of `convert` compared the image. **Up to 1.4.2:** look at the image; `pixels_in_no_block` in the conversion record has the number.
+
+#### 565. LmProc `analyse`: one detection band for a whole wavelength scan of a `.lif`
+
+Also in 1.4.1 and earlier. In a wavelength scan the detection band moves at each step, and the settings in the file hold one of them only. The table and the figure of the spectral windows gave this one for the image.
+
+Now the band is missing, with the reason. **Up to 1.4.2:** do not use the band of a wavelength scan.
+
+#### 569. LmProc `analyse`: wrong excitation lines of an earlier version stayed in the tables of `.czi` and `.oir`
+
+In the versions after 1.4.1 that correct known issues 475 and 560 and are not released. After an update the tables of an earlier run were kept, and nothing said that their excitation line can be the best wavelength of the dye or the edge of a band.
+
+Now such a table is made again.
+
+#### 571. LmProc `convert`: the objective of a `.vsi` was the name of a mirror
+
+Also in 1.4.1 and earlier. cellSens writes the objective and the filters and mirrors of the light path under one name, and Bio-Formats (8.0.0 and 9.0.0) can take the last one: `<Objective Model="D405/488/561/640">` for an `UPLSAPO S`. The magnification, the numerical aperture and the pixel size are right.
+
+Now it is the first name, as in the table of `analyse`, and `metadata_corrections.csv` has a row. **Up to 1.4.2:** take the objective from `<name>__spectral_windows.json`.
+
+#### 573. LmProc `catalog`: a good copy of a `.czi` was left out as the duplicate of one that could not be read
+
+Also in 1.4.1 and earlier. **An image can be missing.** Whether a `.czi` can be read depends on its name and on the files beside it too. When the copy that was chosen could not be read (`... (high resolution).czi` beside a file without the brackets), another copy with the same bytes and a good name was left out as its duplicate. `catalog` named the unreadable file, but not that a good copy was there.
+
+Now the next copy is opened in its place, as known issue 209 did for copies with another header. **Up to 1.4.2:** look in `catalog_files.csv` for a duplicate whose `canonical_copy` is `unreadable`, and take the unreadable file out of the source folder.
+
+#### 570. LmProc `render`: a display group was lost when the folder of its images got another name
+
+Also in 1.4.1 and earlier. The folder of an image changes with its date (UPGRADING, entry 100) or with a name in `sessions.csv`. `render.display_groups` still names the earlier folder. The images were then drawn each on its own range, so a control can look as bright as the sample. The exit code was 1, but the message did not say why.
+
+Now a WARNING names the earlier and the present name of each image, and says that the pictures are not those of the group. **Up to 1.4.2:** when `render` says that members of display groups were not rendered, compare the names in the configuration with the column `out_folder` of `catalog_series.csv`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
