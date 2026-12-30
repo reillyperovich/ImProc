@@ -46,6 +46,7 @@ The numbers of the entries never change.
 | 259 | SEmProc `catalog` | [The scale in a Zeiss picture can contradict the pixel size](#259-semproc-the-scale-in-a-zeiss-picture-can-contradict-the-pixel-size) | 0 → 1 for a picture whose scale contradicts its header | | no scale bar for such a picture; `drawn_scale_*` columns filled for Zeiss pictures |
 | 260 | vEmProc `mrc` | [Two more voxel sizes that may be no sizes are named](#260-vemproc-mrc-two-more-voxel-sizes-that-may-be-no-sizes-are-named) | | | two new texts in `voxel_size_note`, and a `WARNING` |
 | 261 | vEmProc, steps that read a session | [An index that is no text is named](#261-vemproc-an-index-that-is-no-text-is-named) | | | a `WARNING`, and a row in `reader_validation_<tag>.csv` |
+| 262 | vEmProc `session-read` | [The label of every run is compared with a second record](#262-vemproc-session-read-the-label-of-every-run-is-compared-with-a-second-record) | 0 → 1 when the two differ | | one more hard check in `reader_validation_<tag>.csv` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -270,6 +271,15 @@ None of 22 public files gets it.
 
 **What to do.** Compare the SHA-256 of the file with that of the original. Do this with every copy: the file format has no checksum, so most damage of single
 bytes cannot be seen by any reader ([SESSION_FORMAT.md](emproc/vem/SESSION_FORMAT.md), section 2).
+
+### 262. vEmProc `session-read`: the label of every run is compared with a second record
+**What changed.** Dragonfly keeps the runs of each label of a label image a second time, as lists. `session-read` compares them with the runs that it decodes. Before, the
+file confirmed the number of labelled voxels only, so a run with a wrong label number passed.
+
+**What you see.** The hard check "labels of the runs against the list of runs of each label" in `reader_validation_<tag>.csv`, or the same row as "not applicable" with the
+label images that have no such lists. When the two differ, the step ends with exit code 1. In 53 label images of 11 public files all 27,357,489 runs agree.
+
+**What to do.** After a failure, compare the SHA-256 of the file with that of the original, and open and save the session in Dragonfly again if they are equal.
 
 # From 1.4.2 to the version after it
 

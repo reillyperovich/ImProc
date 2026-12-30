@@ -184,8 +184,14 @@ Records in order: `UserInfo`; `TreeData` x 7; `Labels`; `BeginInt`; `EndInt`; `L
   voxels. VERIFIED on doi 10.5281/zenodo.13490759 (Dragonfly 2022.2, `ORSZ`; the names are those of a pore-network plugin): all 9,297 labels of two label images have exactly the
   stored volume. The measure `surface_area` of the same labels is 0.57 to 0.71 times the area that marching cubes give (320 labels): it is
   another estimate, and the two must not be compared.
-- UNKNOWN / not decoded: `LabelIntervalsStart`, `LabelIntervals` (per-label lists; not needed to rebuild the label
-  image), the other scalar slots.
+- **The runs of each label are stored a second time**, as linked lists. `LabelIntervalsStart[k]` (uint32) is the place in `LabelIntervals`
+  (uint32) at which the list of label k begins, 0 for a label without runs. A place is always odd; it holds the node number of a run, and the entry
+  after it the place of the next run of the same label, 0 at the end. Unused places hold node 0. The label image is not rebuilt from these lists, so
+  they test the label number of every run, which `TotalLabelSize` cannot. Hard check since 1.5: as many runs as in the tree, the same begins, and the same label for
+  each. VERIFIED on 53 label images in 11 public files, written by Dragonfly 2021.3 to 2024 (`CAIFZ`, `ORSZ`, `ORSD`; doi 10.5281/zenodo.8027406, 13382997,
+  13490759, 14051920, 16927937, 19472886 and 21475584): all 27,357,489 runs have the same label in both. One of the images has voxels beyond 2^31; there
+  the begins of the runs are not compared, only their number and labels.
+- UNKNOWN / not decoded: the other scalar slots.
 
 ## 8. Other objects (not decoded)
 
