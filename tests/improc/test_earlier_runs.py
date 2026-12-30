@@ -1208,12 +1208,12 @@ class WhatNoManifestCanTell(Case):
         code, said = self.verify()
         self.assertEqual(code, 0, said)
         self.assertIn("Checked here: inventory, mrc, session_read. ", said)
-        self.assertIn("asked for morpho, too, which has no manifest here", said)
+        self.assertIn("asked for morpho, too, which is not here", said)
         shutil.rmtree(self.out / "session_read")
         code, said = self.verify()
         self.assertEqual(code, 0, said)
         self.assertIn("Checked here: inventory, mrc. ", said)
-        self.assertIn("asked for morpho, session_read, too, which have no manifest here", said)
+        self.assertIn("asked for morpho, session_read, too, which are not here", said)
         self.assertNotIn("NOTE", self.verify(self.out / "mrc")[1])                            # one step folder alone
 
     def test_other_commands_have_no_such_note(self):

@@ -6,7 +6,7 @@ tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What 
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
 - From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 210, 220, 230 to 249 and 300 to 312) and, for SEmProc and
-  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 203 and 250 to 291). These changes are not released yet.
+  vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 209, 250 to 299 and 320 to 339). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
@@ -39,6 +39,7 @@ The numbers of the entries never change.
 | 206 | SEmProc `catalog` | [No date where a Hitachi microscope writes the day first](#206-semproc-no-date-where-a-hitachi-microscope-writes-the-day-first) | | `date` of such pictures; reason `ambiguous:Date` in `missing_fields.csv` | none |
 | 207 | SEmProc `catalog`, `report` | [Beam deceleration of a Hitachi microscope is named](#207-semproc-beam-deceleration-of-a-hitachi-microscope-is-named) | | reasons in `missing_fields.csv` for `landing_energy_kv` | none |
 | 208 | SEmProc `catalog`, `report` | [Tilt compensation of a Hitachi microscope is named](#208-semproc-tilt-compensation-of-a-hitachi-microscope-is-named) | | `tilt_correction` of newer Hitachi models: `false` in the place of blank | none |
+| 209 | vEmProc and SEmProc, `python -m improc verify` | [`improc verify` names steps that did not end well](#209-vemproc-improc-verify-names-steps-that-did-not-end-well) | 0 → 1 for `python -m improc verify` when a step did not end well | | a line for each such step |
 | 250 | vEmProc, steps that read a Dragonfly session | [Objects of one grid with different voxel sizes are named](#250-vemproc-objects-of-one-grid-with-different-voxel-sizes-are-named) | | | a `WARNING`, and a row in the table of checks |
 | 251 | vEmProc `mrc`, `truez` | [8-bit volumes with a minimum below 0 are read as signed](#251-vemproc-8-bit-volumes-with-a-minimum-below-0-are-read-as-signed) | | | `voxel_mode`; the noise of such a volume in `truez` |
 | 252 | SEmProc `catalog`, `report` | [micrographs taken with tilt correction are named](#252-semproc-micrographs-taken-with-tilt-correction-are-named) | | | two more columns in `micrographs.csv`; a `WARNING`; the methods text |
@@ -79,6 +80,11 @@ The numbers of the entries never change.
 | 297 | vEmProc `session-index` | [The class table counts the objects of the file](#297-vemproc-the-class-table-counts-the-objects-of-the-file) | | `distinct_objects` in `session_index_classes.csv`; rows can be added or go | run the step again |
 | 298 | vEmProc `session-index`, `session-read` | [A file with nothing that can be read is named](#298-vemproc-a-file-with-nothing-that-can-be-read-is-named) | | one more row in `reader_validation_<tag>.csv` for such a file | none |
 | 299 | SEmProc `catalog` | [The true reason for text files of another form](#299-semproc-the-true-reason-for-text-files-of-another-form) | | `note` in `files.csv`, messages in `errors.csv` for such files | none |
+| 320 | SEmProc `render`, `analyse`, `report` | [Micrographs that were not converted are named](#320-semproc-micrographs-that-were-not-converted-are-named) | 0 → 1 when the catalogue holds a micrograph that `convert` has not seen | | rows in `errors.csv` and `summary.md` |
+| 321 | SEmProc `catalog` | [Text files of equal copies that say different things are named](#321-semproc-text-files-of-equal-copies-that-say-different-things-are-named) |  | | a `WARNING`, and a row in `errors.csv` and `summary.md` |
+| 322 | SEmProc `render`, `analyse`, `report` | [A report that would describe another run is an error](#322-semproc-a-report-that-would-describe-another-run-is-an-error) | 0 → 1 for `report` in these cases | | `convert/conversion.csv` has the column `sidecar_sha256`; rows in `errors.csv` and `summary.md` |
+| 323 | SEmProc `catalog`, `convert`, `report` | [Pictures that were stored as JPEG are named in the results](#323-semproc-pictures-that-were-stored-as-jpeg-are-named-in-the-results) |  | | `source_format` can be `TIFF with JPEG`; a sentence in the methods text and a row in `summary.md` |
+| 324 | SEmProc `catalog` | [A TIFF marked as turned or mirrored is named](#324-semproc-a-tiff-marked-as-turned-or-mirrored-is-named) |  | | a `WARNING`, and a row in `errors.csv` and `summary.md` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -237,6 +243,14 @@ SEmProc: `summary.md` names a step whose last run did not finish.
 **What you see.** For example `TiltCompensation=45: by its name, the scan in Y was compensated for the tilt of the specimen, as Zeiss microscopes can do. What the number means is not known. Do not rely on the scale in Y before you have checked it`; `tilt_correction` stays blank, with the reason `ambiguous:TiltCompensation`. The public text files of the SU3800, SU8200, SU8600 and TM4000 all say 0: `tilt_correction` is `false` for them, and the methods text no longer adds "unless the microscope corrected the tilt".
 
 **What to do.** For a picture with this warning, compare a known length in Y with the picture before you measure in Y.
+
+### 209. vEmProc: `improc verify` names steps that did not end well
+
+**What changed.** `python -m improc verify` compares files with their manifest. The files of a step that failed match, because the manifest lists what the step left, so the last line was `OK` and the exit code 0 (known issue 429). The command now reads `step_status` (entry 192) and the mark of a step that did not finish.
+
+**What you see.** One line per step, for example `STEP     FAILED       mrc`, and at the end `the files match their manifests, but NOT EVERY STEP ENDED WELL`; exit code 1. A SEmProc run with one micrograph that cannot be read counts, too: its step ended as `FAILED`. Folders of earlier versions and of LmProc have no `step_status` and give the same result as before.
+
+**What to do.** Run the step again after you have removed the cause. A script that takes exit code 1 of `verify` for damaged files should look at the last line: `DIFFERENCES FOUND` stands there only when files differ or are missing.
 
 ### 250. vEmProc: objects of one grid with different voxel sizes are named
 
@@ -584,6 +598,46 @@ headers only; in 273 public headers without one the two values are equal, and no
 **What you see.** `WARNING: 6 image(s) left out, because the text file with their name has a form that is not read`, and the reason for each file in `errors.csv`. The files are left out as before; the text files keep the kind `hitachi_sidecar_orphan`.
 
 **What to do.** Nothing. The text file holds the magnification and a `PixelSize`; its unit was not compared with a second source, so check it with the scale bar before you use it elsewhere.
+
+### 320. SEmProc: micrographs that were not converted are named
+
+**What changed.** `render` and `analyse` work on what `convert` made. A micrograph that was added after `convert` had run, or that a stopped `convert` had not reached, was missing from every result when these steps were run without `convert`: the screen said `1 of 1`, `summary.md` said `Errors and warnings: none`, and the exit code was 0 (known issue 463). It is an error now.
+
+**What you see.** `render: ERROR: 1 micrograph(s) of the catalogue are not converted, so this step left them out`, and `1 of 2 rendered`. `report` names in the same way the micrographs that a step has not seen that was run earlier; a step that was never run is not looked at.
+
+**What to do.** Run `convert` and the steps after it, or all steps. To see whether an earlier output folder lacks something, compare the number of rows with status `ok` in `catalog/micrographs.csv` with the first lines of `report/summary.md`, or run `--steps report`.
+
+### 321. SEmProc: text files of equal copies that say different things are named
+
+**What changed.** Two byte-identical Hitachi pictures count as one micrograph, and the text file of the first is used. When the text files gave different sizes, SEmProc refused the pixel size; when they named another sample, voltage or date, the second was dropped without a message (known issue 465).
+
+**What you see.** `WARNING: 1 image(s) with equal copies whose text files say different things`, and in `errors.csv` each key with both values and both files. `ImageName` and `Directory`, which differ in every renamed or moved copy, are not compared. The first text file is used as before.
+
+**What to do.** One picture cannot show two samples: look which text file belongs to it, and take the other one out of the source folder.
+
+### 322. SEmProc: a report that would describe another run is an error
+
+**What changed.** `METHODS_sem.md` is made from the present catalogue. After a change of `databar.method`, `--steps catalog,report` wrote that the rows of the information bar "were excluded" from pictures and measured values that still held them. After a correction of a Hitachi text file, `--steps catalog,render,analyse,report` left the former sample name and voltage in the OME-TIFF without a message (known issue 464). `report` compares both now.
+
+**What you see.** `another data bar: catalog/micrographs.csv has 200 rows without it, and the picture shows 256 rows`, or `its text file was changed after the conversion`; exit code 1 of `report`, and a `WARNING` of `render` and `analyse` for the second case. For a `conversion.csv` of 1.4.2 or earlier the text files cannot be compared, and nothing is said.
+
+**What to do.** Run all steps after a change of the settings or of a text file.
+
+### 323. SEmProc: pictures that were stored as JPEG are named in the results
+
+**What changed.** A JPEG does not hold the grey values of the detector: noise measured from it is too low (a made-up picture with noise 12 gave 11.9 from the TIFF and 0.7 from a JPEG of quality 30). Only `reader_notes.csv`, the column `source_format` and the OME-TIFF said that a picture was a JPEG, and the methods text said "converted losslessly" (known issue 466). For a TIFF that holds its picture as JPEG, as some converters write it, nothing said so.
+
+**What you see.** In the methods text, for example `2 of the micrographs were stored as JPEG before they were converted, so the grey values are not exactly those of the detector`; in `summary.md` the row `stored as JPEG, with loss`; `TIFF with JPEG` in `source_format`. The conversion itself is the same.
+
+**What to do.** Do not compare noise or sharpness between JPEG and TIFF pictures. Save as TIFF at the microscope where you can.
+
+### 324. SEmProc: a TIFF marked as turned or mirrored is named
+
+**What changed.** Image programs can mark a TIFF as turned or mirrored (tag `Orientation`) and leave the pixels as they are. A viewer then shows the picture turned; SEmProc converted the stored pixels and dropped the mark without a message (known issue 468). It converts them as before and says so now. None of the public SEM TIFFs that were looked at has such a mark. A JPEG with such a mark is refused (since 1.5).
+
+**What you see.** `WARNING: 1 TIFF(s) marked as turned or mirrored: a viewer shows them in another position than the converted files`.
+
+**What to do.** Use the file as the microscope wrote it. Where that is lost, find out which position is right before you say anything about left and right.
 
 # From 1.4.2 to the version after it
 
@@ -1115,7 +1169,7 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 ### 220. What a check of a folder cannot see is said
 
 **What changed.** `python -m improc verify <folder>` names the step folders of vEmProc that it found a manifest in, and the steps that the same
-runs were asked for and that have none. A step folder that is gone takes its manifest with it, so `verify` cannot call it missing. It also names links to
+runs were asked for and that are not there. A step folder that is gone takes its manifest with it, so `verify` cannot call it missing. It also names links to
 folders, which it does not follow. `tools/compare_bioformats.py` ends with exit code 2, as its documentation says, when a file or folder is not there, and when neither
 folder holds a result; before, it ended with 1 and with 0 (known issue 472).
 

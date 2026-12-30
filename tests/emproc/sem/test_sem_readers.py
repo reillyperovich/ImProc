@@ -123,6 +123,9 @@ class TestZeiss(unittest.TestCase):
                 ("Frame Int. Busy", None, "49.0 Secs", 63, 222, (1024, 768), None, None),                  # saved before all frames were taken
                 ("Frame Int. Done", None, "49.0 Secs", 63, 222, (1024, 768), "frame 222", 62.3),
                 ("Frame Int. Done", "82.75 ms", "33.1 Secs", 1, 1, (1024, 768), "frame 1", None),        # the two times contradict each other
+                ("Frame Int. Done", "82.75 ms", "33.1 Sek.", 1, 1, (1024, 768), "frame 1", None),        # the same on a German microscope
+                ("Line Avg", "13.82 ms", "10.6 Sek.", 30, 30, (1024, 768), "line 30", 13.5),
+                ("Line Avg", "13.82 ms", "10.6 sekuntia", 30, 30, (1024, 768), "line 30", None),         # a unit that is not known: no check, no value
                 ("Line Avg", "13.82 ms", "10.6 Secs", 30, 30, None, "line 30", None),
                 ("Linienmittel", "13.82 ms", "10.6 Secs", 30, 30, (1024, 768), None, None),              # an unknown word: nothing is guessed
                 (None, None, None, None, None, (1024, 768), None, None)):

@@ -38,7 +38,7 @@ from emproc.outputs import unfinished
 from emproc.sem import __version__
 from emproc.sem.config import REPO_ROOT
 from emproc.sem.fields import split_basis, tilt_correction_text
-from emproc.sem.steps._common import need_table, optional_table, same_size
+from emproc.sem.steps._common import need_table, optional_table, other_text_file, same_size
 from emproc.sem.tables import num, write_csv
 
 VENDOR_NAME = {"zeiss": "Zeiss SmartSEM", "hitachi": "Hitachi"}
@@ -205,6 +205,7 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     unitless = [{"tilt": abs(num(r.get("stage_tilt_stored")) or 0.0)} for r in rows if r.get("pixel_size_x_nm")]
     unitless = [t for t in unitless if t["tilt"] >= 1.0]
     gas = [r for r in rows if in_gas(r)]
+    n_jpeg = sum("JPEG" in (r.get("source_format") or "") for r in rows)
     n_converted = sum(r["id"] in done["convert"] for r in rows)
     without_bar = " and ".join(what for step, what in (("render", "the rendered valid region"),
                                                        ("analyse", "the image-quality measures"))
@@ -257,6 +258,8 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
          (f"A burned-in information bar was detected in {n_bar} micrograph{'s' if n_bar != 1 else ''}"
           + (f"; its rows were excluded from {without_bar} but kept in the converted files" if without_bar else "") + ". "
           if n_bar else "")
+         + (f"{n_jpeg} of the micrographs {'were' if n_jpeg != 1 else 'was'} stored as JPEG before {'they were' if n_jpeg != 1 else 'it was'} converted, so the grey values "
+            "are not exactly those of the detector, and noise and sharpness measured from them are those of the compressed picture. " if n_jpeg else "")
          + "Files were catalogued"
          + (f" and {'' if n_converted == len(rows) else f'{n_converted} of them '}converted losslessly to OME-TIFF (pixel "
             f"SHA-256 verified on read-back) ({n_converted} of {len(rows)} converted)" if n_converted else "")
@@ -282,6 +285,42 @@ def git_commit() -> str | None:
     except OSError:
         return None
     return None
+
+
+def other_run(micro: list[dict], conv, disp, qual) -> list[dict]:
+    """Micrographs of which the present catalogue says something else than what an earlier step used, as rows of an error table (since 1.5, known
+    issue 464): the rows without the data bar, and the text file. The methods text is made from the catalogue and would describe what was not done."""
+    out = []
+    tables = [{r["id"]: r for r in rows or [] if r["status"] == "ok"} for rows in (conv, disp, qual)]
+    for m in micro:
+        c, d, q = (t.get(m["id"]) for t in tables)
+        now, said = m.get("valid_rows"), []
+        for row, column, what in ((d, "valid_rows", "the picture shows"), (q, "rows_analysed", "the measured values are of")):
+            if row and now and row.get(column) and int(num(row[column])) != int(num(now)):
+                said.append(f"{what} {row[column]} rows")
+        if said:
+            out.append({"severity": "error", "id": m["id"], "file": m["file"], "message": f"another data bar: catalog/micrographs.csv has {now} rows without it, and "
+                        f"{' and '.join(said)} (databar.method or the source was changed in between). Run all steps again"})
+        if c and other_text_file(c, m):
+            out.append({"severity": "error", "id": m["id"], "file": m["file"], "message": "its text file was changed after the conversion: the OME-TIFF holds the former "
+                        "metadata, and this report the present ones. Run all steps again"})
+    return out
+
+
+def left_out(micro: list[dict], conv, disp, qual) -> list[dict]:
+    """Micrographs that a step which ran before this one has not seen, as rows of an error table (since 1.5, known issue 463): the catalogue names
+    them, and the table of the step does not. None for a step that never ran."""
+    out, sources = [], {m["id"]: m for m in micro if m["status"] == "ok"}
+    expected = set(sources)
+    for step, rows, what in (("convert", conv, "an OME-TIFF"), ("render", disp, "a picture"), ("analyse", qual, "measured values")):
+        if rows is None:
+            continue
+        named = {r["id"] for r in rows}
+        out += [{"severity": "error", "id": i, "file": sources[i]["file"], "message": f"has not got {what}: the step {step} has not seen this micrograph. "
+                 f"Run {step} and the steps after it"} for i in sorted(expected - named)]
+        if step == "convert":                         # the later steps go through what was converted
+            expected = {r["id"] for r in rows if r["status"] == "ok"} & expected
+    return out
 
 
 def different_sizes(micro: list[dict], conv: list[dict] | None, bars: list[dict] | None) -> list[dict]:
@@ -319,6 +358,8 @@ def run(cfg) -> int:
     qual = optional_table(cfg, "analyse", "image_quality.csv")
     conv_by = {c["id"]: c for c in conv or []}
     stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"))
+    missed = left_out(micro, conv, disp, qual)
+    stale += missed + other_run(micro, conv, disp, qual)
     cut = [s for s in ("convert", "render", "analyse") if unfinished(cfg.work_dir / s, s)]     # since 1.5; without catalog there is no report
     said = {s for s, why in getattr(cfg, "failed_steps", []) if why}              # of this run: named below with the error
     tables["report"] = stale + [{"severity": "warning", "id": "", "file": s, "message": f"the last run of the step {s} did not finish: its tables and "
@@ -348,6 +389,7 @@ def run(cfg) -> int:
          f"| pixel-identical sets of different files | {len({d['set_id'] for d in dups if d['kind'] == 'pixels'})} |",
          f"| Hitachi annotated/_raw pairs (paired / keys differ) | {count(twins, lambda r: r['status'] == 'paired')} / "
          f"{count(twins, lambda r: r['status'] == 'keys_differ')} |",
+         f"| stored as JPEG, with loss | {count(micro, lambda r: 'JPEG' in (r.get('source_format') or ''))} |",
          f"| data bars detected | {count(micro, lambda r: r['databar_present'] == 'true')} |",
          f"| no vendor pixel size | {count(micro, lambda r: r['status'] == 'ok' and not r['pixel_size_x_nm'] and not refused(r))} |",
          "| pixel size used, but NOT confirmed by a second reading of the file | "
@@ -367,6 +409,7 @@ def run(cfg) -> int:
                              ("analyse", qual, "analysed")):
         L.append(f"- {step}: " + ("not run" if rows is None else
                                   f"{count(rows, lambda r: r['status'] == 'ok')} of {len(rows)} {what}")
+                 + (f"; {n} more not seen by this step (below)" if (n := sum(f"the step {step} has" in r["message"] for r in missed)) else "")
                  + (" (the last run did not finish, so this can be of an earlier one)" if step in cut else ""))
     L += ["", "## Conversion log", ""]
     if conv is None:

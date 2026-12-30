@@ -18,6 +18,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -426,15 +427,130 @@ class EarlierOutputs(Case):
                     self.assertEqual(ids, good, folder)
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-                    self.assertEqual(improc_cli.main(["verify", str(self.work)]), 0, out.getvalue())
+                    # since known issue 429 a run with a failed file is no plain OK; the files match in both cases
+                    self.assertEqual(improc_cli.main(["verify", str(self.work)]), code, out.getvalue())
+                self.assertIn(" 0 data file(s) changed, 0 missing;", out.getvalue())
+                self.assertEqual(out.getvalue().rstrip().endswith(": OK"), case == "replaced", out.getvalue())
         aside = [p.name for p in (self.work / "convert" / "tif" / "_superseded").iterdir()]
         self.assertEqual(len(aside), 2)
         self.assertTrue(any(old["a.tif"] in n for n in aside))
         # a copy that is lost, too, is found missing: nothing shows then that the file still exists
         lost, = [p for p in (self.work / "convert" / "tif" / "_superseded").iterdir() if old["a.tif"] in p.name]
         lost.unlink()
+        out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             self.assertEqual(improc_cli.main(["verify", str(self.work)]), 1)
+        self.assertIn(" 1 missing;", out.getvalue())
+
+
+class VerifyNamesFailedSteps(Case):
+    """Known issue 429. SEmProc has one manifest for all steps, so the last run may not name the step that failed before it."""
+
+    def verify(self):
+        from improc import cli as improc_cli
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = improc_cli.main(["verify", str(self.work)])
+        lines = out.getvalue().splitlines()
+        return code, [line.split()[1:3] for line in lines if line.startswith("  STEP ")], lines[-1]
+
+    def test_until_the_step_ran_again_to_its_end(self):
+        from emproc.sem.steps import render
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps()[0], 0)
+        self.assertEqual(self.verify()[:2], (0, []))
+        with mock.patch.object(render, "run", side_effect=OSError("no drive")):
+            self.assertEqual(self.steps("catalog,render,report")[0], 1)
+        self.assertEqual(self.verify()[:2], (1, [["FAILED", "render"]]))
+        self.assertEqual(self.steps("report")[0], 0)                   # a later run of another step: its own manifest says ok
+        code, steps, last = self.verify()
+        self.assertEqual((code, steps), (1, [["FAILED", "render"]]))
+        self.assertNotRegex(last, r"\bOK\b")
+        self.assertEqual(self.steps("render")[0], 0)
+        code, steps, last = self.verify()
+        self.assertEqual((code, steps), (0, []), last)
+
+
+class MicrographsWithoutConversion(Case):
+    """Known issue 463. A micrograph that convert has not seen was missing from every result: "1 of 1", no warning, exit code 0."""
+
+    def test_each_step_and_the_report_name_it(self):
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps()[0], 0)
+        synth.write_zeiss(self.src / "b.tif", frame=synth.content(seed=9))
+        code, text = self.steps("catalog,render,analyse,report")
+        self.assertEqual(code, 1, text)
+        self.assertIn("render: 1 of 2 rendered", text)
+        self.assertIn("analyse: 1 of 2 analysed", text)
+        for step in ("render", "analyse"):
+            self.assertIn(f"{step}: ERROR: 1 micrograph(s) of the catalogue are not converted", text)
+            row, = [r for r in read_csv(self.work / step / "errors.csv") if r["severity"] == "error"]
+            self.assertTrue(row["file"].endswith("b.tif"))
+        summary = (self.work / "report" / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("- convert: 1 of 1 converted and verified; 1 more not seen by this step (below)", summary)
+        self.assertRegex(summary, r"report \[error\] \S+ \S*b\.tif: has not got an OME-TIFF: the step convert has not seen this micrograph")
+        self.assertEqual(self.steps()[0], 0)                            # all steps: nothing is left
+        self.assertNotIn("not seen", (self.work / "report" / "summary.md").read_text(encoding="utf-8"))
+
+    def test_the_report_names_steps_that_were_not_run_again(self):
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps("catalog,convert,render,report")[0], 0)      # analyse never ran: nothing to say about it
+        synth.write_zeiss(self.src / "b.tif", frame=synth.content(seed=9))
+        code, text = self.steps("catalog,convert,report")
+        self.assertEqual(code, 1, text)
+        self.assertIn("the step render has not seen this micrograph", text)
+        self.assertNotIn("the step analyse", text)
+
+class CopiesWithOtherTextFiles(Case):
+    """Known issue 465. One picture lies in two folders, and the text files name two samples: the first was used, the second named nowhere."""
+
+    def test_the_keys_and_both_files_are_named(self):
+        for folder, sample, volt in (("A", "wild type", "5000 Volt"), ("B", "mutant", "15000 Volt")):
+            synth.write_hitachi(self.src / folder, "im", overrides={"SampleName": sample, "AcceleratingVoltage": volt})
+        code, text = self.steps("catalog")
+        self.assertEqual(code, 0, text)                                 # the size is not in doubt
+        self.assertIn("WARNING: 1 image(s) with equal copies whose text files say different things", text)
+        row, = [r for r in read_csv(self.work / "catalog" / "errors.csv") if "copies of this image" in r["message"]]
+        for part in ("differ in 2 key(s)", "SampleName: wild type (", "mutant (", "AcceleratingVoltage: 5000 Volt ("):
+            self.assertIn(part, row["message"])
+        self.assertEqual(read_csv(self.work / "catalog" / "micrographs.csv")[0]["sample_id"], "wild type")
+
+    def test_a_renamed_copy_is_no_contradiction(self):
+        for name in ("im", "copy of im"):
+            synth.write_hitachi(self.src, name, overrides={"AcceleratingVoltage": "5000 Volt" if name == "im" else "5000.0 Volt"})
+        self.assertNotIn("say different things", self.steps("catalog")[1])
+        self.assertEqual(len(read_csv(self.work / "catalog" / "micrographs.csv")), 1)
+
+
+class ReportOfAnotherRun(Case):
+    """Known issue 464. The methods text is made from the present catalogue, and the pictures and OME-TIFFs can be of an earlier one."""
+
+    def test_the_data_bar_was_left_in_the_picture(self):
+        synth.write_zeiss(self.src / "a.tif", frame=synth.add_smartsem_zone(synth.content(seed=4), 200, 40))
+        self.assertEqual(self.steps(databar={"method": "none"})[0], 0)
+        code, text = self.steps("catalog,report", databar={"method": "auto"})
+        self.assertEqual(code, 1, text)
+        self.assertRegex(text, r"another data bar: catalog/micrographs.csv has 200 rows without it, and the picture shows \d+ rows and the measured values are of \d+ rows")
+        code, text = self.steps(databar={"method": "auto"})
+        self.assertEqual((code, "another data bar" in text), (0, False), text)
+
+    def test_the_text_file_was_corrected_after_the_conversion(self):
+        made = synth.write_hitachi(self.src, "im", overrides={"SampleName": "wrong"})
+        self.assertEqual(self.steps()[0], 0)
+        synth.write_sidecar(made["sidecar"], synth.sidecar_text("im.tif", {"SampleName": "right"}))
+        code, text = self.steps("catalog,render,analyse,report")
+        self.assertEqual(code, 1, text)
+        for step in ("render", "analyse"):
+            self.assertIn(f"{step}: WARNING: the text file of 1 micrograph(s) was changed after the conversion", text)
+        self.assertIn("the OME-TIFF holds the former metadata, and this report the present ones", (self.work / "report" / "summary.md").read_text(encoding="utf-8"))
+        code, text = self.steps()
+        self.assertEqual((code, "after the conversion" in text), (0, False), text)
+        table = self.work / "convert" / "conversion.csv"                # a table of an earlier version: nothing is known, nothing is said
+        rows = read_csv(table)
+        columns = [c for c in rows[0] if c != "sidecar_sha256"]
+        _common.write_csv(table, [{c: r[c] for c in columns} for r in rows], columns)
+        synth.write_sidecar(made["sidecar"], synth.sidecar_text("im.tif", {"SampleName": "right again"}))
+        self.assertEqual(self.steps("catalog,report")[0], 0)
 
 
 if __name__ == "__main__":

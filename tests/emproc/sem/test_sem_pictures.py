@@ -16,6 +16,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import io
 import os
 import unittest
 from pathlib import Path
@@ -100,6 +101,36 @@ class Pictures(PictureCase):
         self.assertTrue(any("stored as JPEG, with loss" in n for n in notes), notes)
         with tifffile.TiffFile(self.work / "convert" / "tif" / f"{row['id']}.ome.tif") as tif:
             self.assertIn("the source is a JPEG, stored with loss", tif.ome_metadata)
+
+    def test_jpeg_is_named_in_the_results_also_inside_a_tiff(self):
+        """Known issue 466: only reader_notes.csv said that a JPEG holds other values than the detector gave, and nothing for a TIFF with JPEG inside."""
+        with io.BytesIO() as buffer:
+            Image.fromarray(FRAME).save(buffer, "JPEG", quality=60)
+            with Image.open(buffer) as im:
+                stored = np.asarray(im)
+        self.put("j.jpg", FRAME, quality=60)
+        self.put("plain.tif", FRAME[::-1])
+        path = self.put("t.tif", FRAME)
+        Image.fromarray(FRAME[:, ::-1]).save(path, compression="jpeg", quality=60)
+        code, text = self.steps("all")
+        self.assertEqual(code, 0, text)
+        self.assertEqual({n: r["source_format"] for n, r in self.rows().items()}, {"j.jpg": "JPEG", "plain.tif": "TIFF", "t.tif": "TIFF with JPEG"})
+        np.testing.assert_array_equal(self.converted("j.jpg"), stored)
+        notes = [n["note"] for n in read_csv(self.work / "catalog" / "reader_notes.csv")]
+        self.assertEqual(sum("stored as JPEG, with loss" in n for n in notes), 2, notes)
+        self.assertIn("2 of the micrographs were stored as JPEG before they were converted", (self.work / "report" / "METHODS_sem.md").read_text(encoding="utf-8"))
+        self.assertIn("| stored as JPEG, with loss | 2 |", (self.work / "report" / "summary.md").read_text(encoding="utf-8"))
+
+    def test_a_tiff_marked_as_mirrored_is_named(self):
+        """Known issue 468: the mark (tag Orientation) was dropped without a word; the stored pixels are converted as before."""
+        for value, said in ((1, 0), (2, 1), (6, 1)):
+            with self.subTest(value):
+                self.put("m.tif", FRAME, extratags=[(274, "H", 1, value, True)])
+                code, text = self.steps()
+                self.assertEqual(code, 0, text)
+                self.assertEqual(sum("marked as turned or mirrored" in m for m in self.errors()), said, self.errors())
+                self.assertEqual(text.count("TIFF(s) marked as turned or mirrored"), said, text)
+                np.testing.assert_array_equal(self.converted("m.tif"), FRAME)
 
     def test_one_coloured_pixel_refuses_the_image(self):
         rgb = np.stack([FRAME] * 3, axis=-1)

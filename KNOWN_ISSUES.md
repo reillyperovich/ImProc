@@ -957,6 +957,12 @@ What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 - **426.** SEmProc `catalog`, up to 1.4.2: for a Hitachi microscope that writes the day before the month, dates of the first twelve days of a month were read with day and month exchanged, also where its other dates showed the order (UPGRADING, entry 206).
 - **427.** SEmProc `catalog` and `report`, up to 1.4.2: beam deceleration of a Hitachi microscope (`DecelerationVoltage`) was not looked at: the methods text gave the accelerating voltage alone, and the reason for the blank landing energy was "not recorded" (UPGRADING, entry 207).
 - **428.** SEmProc `catalog` and `report`, up to 1.4.2: the tilt compensation of newer Hitachi microscopes (`TiltCompensation`) was not looked at, and the reason for the blank `tilt_correction` was "not recorded"; whether the scale in Y holds with it is not known (UPGRADING, entry 208).
+- **429.** `python -m improc verify`, for folders of vEmProc and SEmProc: a folder with a step that had failed ended with `OK` and exit code 0, because the files that such a step leaves match its manifest (UPGRADING, entry 209).
+- **463.** SEmProc `render`, `analyse` and `report`, up to 1.4.2: a micrograph that `convert` had not seen (added later, or `convert` was stopped) was missing from all results without a message, exit code 0 (UPGRADING, entry 320).
+- **464.** SEmProc, up to 1.4.2: after a change of `databar.method` or of a Hitachi text file, `report` without the steps before it described the present catalogue, and not what the pictures, measured values and OME-TIFFs hold, without a message (UPGRADING, entry 322).
+- **465.** SEmProc `catalog`, up to 1.4.2: of byte-identical Hitachi pictures whose text files name another sample, voltage or date, the first was used and the others were not mentioned (UPGRADING, entry 321).
+- **466.** SEmProc, up to 1.4.2: a TIFF whose picture is stored as JPEG, with loss, is converted without a note; the methods text says nothing of it (UPGRADING, entry 323).
+- **468.** SEmProc, up to 1.4.2: a TIFF that is marked as turned or mirrored (tag `Orientation`) is converted without the mark and without a message, so it can look mirrored against what a viewer shows (UPGRADING, entry 324).
 
 ## Fixed for the version after 1.4.2
 
