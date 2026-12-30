@@ -86,7 +86,7 @@ flim:
     tau_bounds_ns: [0.01, 50.0]
     background: true                 # constant background b (photons/bin), fitted, >= 0
     bin_nodes: 4                     # Gauss-Legendre nodes per TCSPC bin (bin integral)
-    fit_window_ns: null              # [start, end] in ns of the TCSPC window, or null = all bins (not for the tail fit)
+    fit_window_ns: null              # [start, end] in ns of the TCSPC window, or null = all bins; for the fit only, begin before the peak
     estimator: poisson_mle           # Poisson maximum likelihood (the only estimator implemented)
     n_starts: 6                      # log-spaced tau seed grid size (tau_mean/10 .. x10)
     max_starts: 10                   # cap on seed combinations (evenly thinned, deterministic)

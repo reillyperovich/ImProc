@@ -52,6 +52,9 @@ channel plotted at its detection-band centre.
         Laser lines are not recorded by cellSens -> listed as missing
         (OME ExcitationWavelength is used if present). Exposure per channel =
         OME Plane ExposureTime.
+    Zeiss .czi: the light sources of each channel in the file (lasers, or the
+        colours of the lamp), not ExcitationWavelength, which is the best
+        wavelength of the dye (known issue 475). None stated -> missing.
     Other formats: OME ExcitationWavelength (line) and EmissionWavelength
         (a single value, no band edges -> band listed as missing).
     Every absent value -> <work_dir>/reports/spectral_missing.csv.
@@ -78,6 +81,7 @@ import numpy as np
 
 from . import analysis as an
 from . import naming as nm
+from .czi_names import light_of_channels
 
 
 # ---------------------------------------------------------------------------
@@ -154,7 +158,10 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
         out, missing, lasers_all = [], [], {}
         if main is None:
             older = xe.find("./Data/Image/Attachment[@Name='HardwareSettingList']") is not None        # LAS AF (KNOWN_ISSUES 103)
-            missing.append(dict(channel="", field="hardware_setting", reason="no HardwareSetting attachment" + (
+            no_setting = "no HardwareSetting attachment"
+            if xe.find("./Data/Image/Attachment[@Name='HardwareSetting']") is not None:          # a camera: its filter cubes and exposure times are there
+                no_setting = "the HardwareSetting attachment has no settings of a confocal scanner; those of a camera or another kind are not read for this table"
+            missing.append(dict(channel="", field="hardware_setting", reason=no_setting + (
                 "; the HardwareSettingList of older files is not read for this table" if older else "")))
         if len(props) != len(chans):
             missing.append(dict(channel="", field="channel_alignment",
@@ -208,7 +215,7 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
                 rec.update(band_begin_nm=None, band_end_nm=None, band_source="transmitted light (no emission band)",
                            band_confidence="not_applicable")
             elif band is None:
-                why = "no HardwareSetting attachment" if main is None else bsrc or (f"no MultiBand for detector channel {det.get('Channel')}" if det is not None
+                why = no_setting if main is None else bsrc or (f"no MultiBand for detector channel {det.get('Channel')}" if det is not None
                                else f"detector '{p['DetectorName']}' not in DetectorList" if p.get("DetectorName") else "the file names no detector beside this channel")
                 rec.update(band_begin_nm=None, band_end_nm=None, band_source="", band_confidence="missing")
                 missing.append(dict(channel=k, field="detection_band", reason=why))
@@ -219,7 +226,8 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
                                     reason=f"the file does not show in which sequence it was scanned: {order['reason']}"))
             elif not lz and defn is not None and ch.get("role") != "TL":
                 missing.append(dict(channel=k, field="excitation",
-                                    reason=f"no laser line with IntensityDev > {thr} % in sequence {s}"))
+                                    reason=f"no laser line in AotfList with IntensityDev > {thr} % in sequence {s}; "
+                                           "a laser that the file names elsewhere (LaserArray, for example a pulsed or infrared one) is not read for this table"))
             out.append(rec)
         meta["lasers_by_sequence"] = {str(k): v for k, v in lasers_all.items()}
     return dict(channels=out, lasers=[dict(l, sequence=s) for s, v in lasers_all.items() for l in v],
@@ -320,15 +328,26 @@ def cellsens_windows(row: dict, st, chans: list, acfg: dict) -> dict:
 NOT_FROM_FILE = "; the bands that a file of this format can state are not read for this table"
 
 
-def ome_windows(st, chans: list) -> dict:
+def czi_light(path: str, n: int) -> tuple:
+    """(czi_names.light_of_channels of a .czi with n channels, why there is none)."""
+    try:
+        light = light_of_channels(path)
+    except (OSError, ValueError) as e:
+        return [], f"the source file cannot be read ({e})"
+    return (light, "") if len(light) == n else ([], f"the source file names {len(light)} channel(s) and the image has {n}")
+
+
+def ome_windows(st, chans: list, light=None, no_light: str = "") -> dict:
+    """light: for a .czi, the light of each channel (czi_light); None for the other formats, whose OME ExcitationWavelength is taken."""
     out, missing, lasers = [], [], []
     for k, ch in enumerate(chans):
         oc = st.channels[k] if k < len(st.channels) else {}
+        nm_, stated = ([oc["excitation_nm"]] if oc.get("excitation_nm") else [], "OME ExcitationWavelength") if light is None else light[k] if k < len(light) else ([], "")
         rec = dict(channel=k, name=ch.get("name"), role=ch.get("role"), colour=ch.get("colour"),
                    dye=ch.get("dye", "") or (oc.get("fluor") or ""), detector="", detector_type="",
                    scan_type="", detector_mode="", gain=None, channel_type="", gating="", sequence=k,
                    exposure_s=st.planes.get((0, k, 0), {}).get("exposure_s"),
-                   excitation=json.dumps([dict(nm=oc["excitation_nm"], pct=None)]) if oc.get("excitation_nm") else "[]",
+                   excitation=json.dumps([dict(nm=x, pct=None) for x in nm_]), vendor_excitation_nm=oc.get("excitation_nm"),
                    vendor_emission_nm=oc.get("emission_nm"), band_begin_nm=None, band_end_nm=None,
                    band_source="", band_confidence="missing")
         if ch.get("role") == "TL":
@@ -338,10 +357,11 @@ def ome_windows(st, chans: list) -> dict:
                                 reason=("only a single OME EmissionWavelength "
                                         f"({oc['emission_nm']:g} nm), no band edges" if oc.get("emission_nm")
                                         else "no OME EmissionWavelength") + NOT_FROM_FILE))
-            if oc.get("excitation_nm"):
-                lasers.append(dict(wavelength_nm=oc["excitation_nm"], intensity_percent=None, sequence=k,
-                                   laser="OME ExcitationWavelength"))
-            else:
+            lasers += [dict(wavelength_nm=x, intensity_percent=None, sequence=k, laser=stated) for x in nm_]
+            if not nm_ and oc.get("excitation_nm"):              # known issue 475
+                missing.append(dict(channel=k, field="excitation", reason=f"{no_light or 'the source file does not state the light'}; its ExcitationWavelength "
+                                    f"({oc['excitation_nm']:g} nm) can be the best wavelength of the dye and is not shown as the light"))
+            elif not nm_:
                 missing.append(dict(channel=k, field="excitation", reason="no OME ExcitationWavelength"))
         out.append(rec)
     return dict(channels=out, lasers=lasers, meta=dict(source="OME-XML only"), missing=missing)
@@ -353,6 +373,8 @@ def detection_windows(row: dict, st, chans: list, acfg: dict, lif_occurrence: in
         return lif_windows(row["path"], str(row.get("name")), lif_occurrence, chans, acfg)
     if ext == ".vsi":
         return cellsens_windows(row, st, chans, acfg)
+    if ext == ".czi":
+        return ome_windows(st, chans, *czi_light(row["path"], len(chans)))
     return ome_windows(st, chans)
 
 

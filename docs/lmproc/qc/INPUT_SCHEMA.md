@@ -36,6 +36,10 @@ Conventions
   The words of the configuration are compared by `validate` and by the steps that use them: `reference_class` by `intensity-flags`,
   `intensity-report`, `flim-flags` and `review-select`, `ch_family` by `intensity-flags`, `treatment` by `flim-flags`. `consolidate` and the
   `avg-` steps do not compare them: after a change in table 04 run `validate --config <file>` first.
+* After a change in table 03 or 04, run `intensity-flags` (and `flim-flags`, where there are lifetimes) and the steps after it again. These two steps keep the cells that decide their flags in
+  `inputs_of_flags.csv`, beside the flags. When one of them has changed since, `consolidate`, `review-select`, `review-sheets` and the `avg-` steps name it and stop with exit code 1. A
+  name, a date, a treatment or an organism that decides no intensity flag can be corrected without that: `consolidate` takes it from table 04.
+* A score of the visual review whose `item_id` is not in table 04 is an error of `validate`, and `consolidate` stops on it, because the score would be lost. A spreadsheet can save `001` as `1`.
 * An image that cannot be used, for example because it is out of focus, gets `not assessable: <reason>` in `assessability`. Since 1.4.1
   it has no intensity flag and no evidence class, and it sets no threshold as a reference; the same holds for its copies and derived images. The
   reason is in `reason` of the image and in `references_excluded` of the images that were to be compared with it.

@@ -483,6 +483,51 @@ class TestAveragedDocuments(unittest.TestCase):
         step("intensity-metrics", "--force")
         self.assertEqual(self.one(qc, "mixed")[0], 0)
 
+    def test_a_reference_that_table_04_excludes_is_not_in_the_lifetime_baseline(self):
+        """KNOWN_ISSUES 479: flim-flags left it out, the document counted it: another n, mean and median than in flim_baseline_groups.csv."""
+        qc = self.copy()
+        self.lifetimes(qc)
+        p = os.path.join(qc, "flim", "flim_pulse_resolved_per_line.csv")
+        t = pd.read_csv(p, comment="#")
+        first = t[t.item_id == "M1"].iloc[0].to_dict()
+        rows = [dict(first, item_id=i, is_baseline_reference=True, usable=True, minor_pulse=False, tau_int_ns=tau, assessability=a)
+                for i, tau, a in (("R1", 1.0, "assessable"), ("R2", 1.2, "assessable"), ("R3", 9.0, "not assessable: wrong tissue"))]
+        pd.concat([t[~t.is_baseline_reference.astype(bool)].assign(assessability="assessable"), pd.DataFrame(rows)]).to_csv(p, index=False)
+        rc, said, text = self.one(qc, "one without exposure")
+        self.assertEqual(rc, 0, said)
+        d = pd.read_csv(glob.glob(os.path.join(self.out, "*one-without-exposure*.csv"))[0])
+        d = d[d.quantity.str.startswith("FLIM intensity-weighted mean lifetime") & (d.statistic == "baseline mean")]
+        self.assertEqual((d.value.round(6).tolist(), d.n_images.tolist()), ([1.1], [2]))
+        self.assertIn("baseline: 2 band-pulse values, 2 acquisitions", text)
+
+    def test_the_document_of_a_name_that_was_corrected_is_named(self):
+        """KNOWN_ISSUES 480: after a correction of a treatment the document of the wrong name stayed beside the new one without a word."""
+        old = os.path.join(self.out, "2000-01-01__SpinSR-SD__construct-A__analysis_AVG.pdf")
+        for there in (True, False):
+            if there:
+                Path(old).write_bytes(b"of the name before the correction")
+            rc, out, err = run("avg-build", "--qc", self.copy(), "--root", self.root, "--config", self.cfg)
+            self.assertEqual(rc, 0, out + err)
+            said = [x.split("beside each: ")[1] for x in out.splitlines() if "documents that are of no group of these tables" in x]
+            self.assertEqual(said, [os.path.relpath(old, self.root)] if there else [])
+            if there:
+                os.remove(old)
+
+    def test_two_channels_in_one_step_of_the_emission_profile_stay_apart(self):
+        """KNOWN_ISSUES 482: 515 and 525 nm were one point of 520 nm, with the mean of both and twice the number of images."""
+        def table(items, bands):
+            return pd.DataFrame([dict(item_id=i, name=n, band_centre_nm=c, normalised_mean=v) for i in items for n, c, v in bands])
+        refs, own = B.emission_points(table("ab", [("G", 524, 1.0), ("R", 605, 0.5)]), table("cde", [("G1", 515, 1.0), ("G2", 525, 0.1), ("R", 604.9, 0.5)]))
+        self.assertEqual(own.groupby("point", sort=False).normalised_mean.agg(["mean", "count"]).round(3).T.to_dict("list"),
+                         {"band centre 515 nm, channel G1": [1.0, 3], "band centre 525 nm, channel G2": [0.1, 3], "band centre 600 nm": [0.5, 3]})
+        self.assertEqual(sorted(set(refs.point)), ["band centre 524 nm, channel G", "band centre 600 nm"])
+        self.assertEqual(own.groupby("point").bc.nunique().tolist(), [1, 1, 1])
+        self.assertEqual(own.drop_duplicates("point").bc.tolist(), [516.0, 524.0, 600.0])
+        refs, own = B.emission_points(pd.DataFrame(), table("ab", [("G", 524, 1.0)]).assign(band_centre_nm=[524, 526]))        # one channel each: one point, as before
+        self.assertEqual((len(refs), own.point.tolist()), (0, ["band centre 520 nm", "band centre 530 nm"]))
+        same = B.emission_points(table("ab", [("L488", 520, 1.0), ("L561", 520, 0.2)]))[0]                                     # one band, two laser lines
+        self.assertEqual(same.groupby("point").normalised_mean.agg(["mean", "count"]).values.tolist(), [[1.0, 2.0], [0.2, 2.0]])
+
     def test_a_document_of_an_earlier_version_without_a_date_is_named(self):
         qc = self.copy()
         for name in ("treatment_flags.csv", "04_control_assignment.csv"):
@@ -490,6 +535,7 @@ class TestAveragedDocuments(unittest.TestCase):
             t.loc[t.item_id == "E1", "acq_date"] = np.nan
             t.to_csv(os.path.join(qc, name), index=False)
         old = os.path.join(self.out, "nan__SpinSR-SD__longer-exposure__analysis_AVG.pdf")
+        self.addCleanup(lambda: [os.remove(p) for p in glob.glob(os.path.join(self.out, "date-not-recorded__*"))])      # of no group of the other tests
         for there in (True, False):
             if there:
                 Path(old).write_bytes(b"a document of 1.4.0")

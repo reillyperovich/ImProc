@@ -660,6 +660,40 @@ class TestBoundsAndCriteria(unittest.TestCase):
             self.assertAlmostEqual(r["bic"], k * np.log(n) + 2 * r["nll"], places=6)
 
 
+class TestStandardErrors(unittest.TestCase):
+    def test_the_errors_are_right_when_the_background_is_near_zero(self):
+        """Known issue 443: the step for a background of 0 was 1e-12 photons, which is lost in the rounding of the counts. The error of a lifetime came out too small, or as no number."""
+        for irf in ("gaussian", "emg"):
+            for photons, taus, shares in ((1e6, [3.0], [1.0]), (1e8, [4.0], [1.0]), (1e7, [1.0, 4.0], [0.4, 0.6])):
+                for b in (0.0, 1e-9, 5.0):
+                    with self.subTest(irf=irf, photons=photons, taus=taus, background=b):
+                        m = F.DecayModel(TC * 1e9, STEP * 1e9, 12.5, len(taus), irf_model=irf)
+                        p = np.array([photons * f / x for f, x in zip(shares, taus)] + taus + [1.6, 0.08] + [0.15] * (irf == "emg") + [b])
+                        mu, one = m.mu(p), np.eye(p.size)
+                        steps = [1.0 if n == "b_per_bin" else 1e-5 * v for n, v in zip(m.names(), p)]        # the counts are linear in the background: any step is right
+                        J = np.array([(m.mu(p + one[j] * h) - m.mu(p - one[j] * h)) / (2 * h) for j, h in enumerate(steps)]).T
+                        right = np.sqrt(np.diag(np.linalg.inv(J.T @ (J / mu[:, None]))))
+                        np.testing.assert_allclose(np.sqrt(np.diag(F._fisher_cov(m, mu, p))), right, rtol=1e-5)
+
+    def test_a_fit_window_does_not_change_the_phasor_of_the_summed_decay(self):
+        """Known issue 444: only the bins of the window were taken, and a decay of 2 ns had 1.67 ns by its modulation."""
+        for tau in (1.0, 3.0):
+            y = simulate([tau * 1e-9], [1.0])
+            got = []
+            for window in (None, [0.0, 10.0], [1.2, 8.0]):
+                r = F.fit_decay(y, TC, STEP, T, 1, fc(fit_window_ns=window))
+                irf = F.irf_phasor(F.on_the_whole_decay(r, TC), FREQ)
+                _, g, s = F.phasor_of_histogram(y, TC, FREQ, r["b_per_bin"])
+                got.append(F.apparent_lifetimes(*F.calibrate(g, s, irf), FREQ))
+            np.testing.assert_allclose(got, tau, rtol=0.02)
+
+    def test_the_error_of_a_fitted_lifetime_is_that_of_repeated_decays(self):
+        m = F.DecayModel(TC * 1e9, STEP * 1e9, 12.5, 1)
+        mu = m.mu(np.array([1e7 / 4, 4.0, 1.6, 0.08, 0.0]))
+        fits = [F.fit_decay(np.random.default_rng(k).poisson(mu).astype(float), TC, STEP, T, 1, fc()) for k in range(5)]
+        errors, spread = [r["tau1_ns_se"] for r in fits], np.std([r["tau1_ns"] for r in fits], ddof=1)
+        self.assertLess(max(errors) / min(errors), 1.02)                       # 0.0022 to 0.0045 before
+        self.assertTrue(0.3 < np.mean(errors) / spread < 4, (np.mean(errors), spread))
 
 
 class TestStoredDecays(unittest.TestCase):

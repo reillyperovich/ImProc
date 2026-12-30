@@ -51,6 +51,8 @@ def stand_in_jar(version="1.2.3") -> bytes:
         z.writestr("filler", os.urandom(3000))
     return out.getvalue()
 
+REPO_OF_LMPROC = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(gb.__file__))))
+
 
 class GetCase(unittest.TestCase):
 
@@ -201,6 +203,14 @@ class Install(GetCase):
             self.assertEqual(self.call("--check")[0], 0)
             text = self.call()[1]
         self.assertIn(f"LMPROC_BF_JAR is set to {jar} and wins", text)
+
+    def test_a_folder_inside_the_code_is_refused(self):
+        """Known issue 449: README.md says that the lmproc tools refuse an output folder inside the repository."""
+        folder = os.path.join(REPO_OF_LMPROC, "a new folder")
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            code, _ = self.call("--to", folder)
+        self.assertEqual((code, self.asked, os.path.exists(folder)), (2, [], False))
+        self.assertIn("inside the code repository", said.getvalue())
 
     def test_a_folder_that_cannot_be_written_to(self):
         with open(os.path.join(self.prefix, "share"), "wb"):                                  # a file where the folder goes

@@ -67,7 +67,8 @@ uninformative. References without recorded lines are named there, and `reference
   consolidate, review-select, review-sheets, avg-thumbnails, avg-build and avg-summary refuse intensity tables whose
   `qa_checks.json` lists a failed hard check. Since 1.4.1 they refuse them also when intensity-metrics recorded a failed
   comparison in `verification_summary.json`, and when `intensity_flags.csv` or `per_image_channel_metrics.csv` is not
-  the table that intensity-report checked (`checked_tables` in `qa_checks.json`). The per-item cache is reused
+  the table that intensity-report checked (`checked_tables` in `qa_checks.json`). They refuse flags that were made before a cell of table 03 or 04 changed that decides them
+  (`inputs_of_flags.csv` beside the flags; INPUT_SCHEMA.md). The per-item cache is reused
   only while the OME-TIFF and the lmproc statistics file are unchanged (path, size, modification time) and, since 1.4.0, while the name,
   the emission class and the exposure time of every fluorescence channel in table 03 are those that it was made with.
 
@@ -100,7 +101,9 @@ than about 1 GB is named with it before it is read. The need goes up with the nu
   A leave-one-out test of the references gives the empirical rate at which unlabelled tissue is called shifted in one comparison. An image with several combinations of detector
   and excitation is flagged when one of them is outside, so its rate is higher: about 10 % for two and 18 % for four (known issue 397, which also names the effect of references of one other day).
 * **Fluorophore consistency.** A shifted value is tested for a shift toward the published lifetime of the expected
-  fluorophore (`lmproc/qc/references/reference_lifetimes.csv`, rules `flim.reference_rules`). Where no published value
+  fluorophore (`lmproc/qc/references/reference_lifetimes.csv`, rules `flim.reference_rules`). For a published value of the dye itself (mode `direct`) three points are tested: the value
+  and the two ends of its range. A lifetime between two of them can therefore be called "not toward fluorophore" when the range is wide and the
+  references scatter little (known issue 478): compare such an image with the range yourself. For a substitute the whole range is tested. Where no published value
   exists the test is not run, or is run against a substitute that is labelled low-confidence. `flim-flags all` does not run this
   comparison: when the lifetime, the baseline, the treatment, the rule or the published value is another one than at the last
   `flim-flags reference`, the flag is "pending" until that step is run again.
@@ -120,7 +123,7 @@ the control scale (white = twice the pooled reference 99.9th percentile) and a m
 merge of the fluorescence channels. An image so narrow or flat that nothing could be seen (a line scan) is stretched in
 that direction, and its scale bar says "(X)": it holds along X only. The bar stands in the lower right corner of the square
 panel, so beside or below an image that is not square, and on the image when it is
-square or nearly so. No item number, treatment, flag or date is printed; references are mixed in. The expected
+square or nearly so. No item number, treatment, flag or date is printed; references are mixed in, as far as there are any left in round 2. The expected
 channel is the one that the intensity flag rests on: of several expected channels, the one that gave the flag. A reference is
 shown in the channel in which the intensity flags compared it, on the control scale of that comparison, so that its row
 looks like that of a treated image; a reference that no image was compared with shows its green channel (else red, else the
@@ -132,6 +135,8 @@ autofluorescence-like; N none; U unassessable; a one-line note with every score.
 Selection rules and seeds: module header of `lmproc/qc/review_select.py`. Give the scorer the folder of the sheets only. The
 UNBLINDED key alone joins the codes and the items, and the scorer must not open it before the scores are saved. Round 2
 repeats as many images of a score as there are when round 1 has fewer than `review.round2_n_repeats_per_score`, and says so.
+Only treated images are repeated. Round 2 takes references that round 1 did not have: with 30 references or fewer (`review.round1_n_references`) there is none left,
+and a `WARNING` says that every image of round 2 is a treated one.
 The number of scorers and who they are must be reported with the results.
 
 ## 6. Consolidation and evidence classes (consolidate)

@@ -432,6 +432,12 @@ class TestLaserLines(unittest.TestCase):
 
     def test_no_reason_that_is_not_true_when_the_setting_is_not_read(self):
         name, xml, pixels = lif.sequential()
+        w = self.windows((name, xml.replace("ATLConfocalSettingDefinition", "ATLCameraSettingDefinition"), pixels))      # a camera: up to 1.4.2 "no HardwareSetting attachment"
+        self.assertEqual({m["reason"] for m in w["missing"] if m["field"] in ("hardware_setting", "detection_band")},
+                         {"the HardwareSetting attachment has no settings of a confocal scanner; those of a camera or another kind are not read for this table"})
+        w = self.windows((name, re.sub(r'IntensityDev="[^"]*"', 'IntensityDev="0"', xml), pixels))
+        why = [m["reason"] for m in w["missing"] if m["field"] == "excitation"]
+        self.assertTrue(why and all("in AotfList" in x and "LaserArray" in x for x in why), w["missing"])
         w = self.windows((name, xml.replace('Name="HardwareSetting"', 'Name="HardwareSettingList"'), pixels))
         self.assertEqual([m["reason"] for m in w["missing"] if m["field"] == "hardware_setting"],
                          ["no HardwareSetting attachment; the HardwareSettingList of older files is not read for this table"])

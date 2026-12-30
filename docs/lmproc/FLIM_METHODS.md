@@ -33,7 +33,12 @@ analysis results of LAS X are child images of that element.
   permitted, and lmproc does not attempt it. Per-pixel raw analysis needs a PicoQuant PTU export from LAS X FLIM/FCS
   (*Export Raw Data*). `flim.ptu.search_dirs` points lmproc at such exports (file name pattern `ptu.name_pattern`,
   reader: the optional package `ptufile`). An export that is there and cannot be read,
-  for example because `ptufile` is not installed, gets a `WARNING` (known issue 458). The PTU path has been tested on synthetic data only.
+  for example because `ptufile` is not installed, gets a `WARNING` (known issue 458). The PTU path was run from start to end with one
+  public pair of a `.lif` and its export (`ptufile` 2026.11.18, 528 bins); all other tests use made-up data. Photons in a bin
+  after the end of the laser period are left out: 5 of 14,910,768 in that pair. **The stored decay and the export are not the
+  same set of photons**: in that pair LAS X stored 9,602,617 photons, 36 % fewer than the export holds, and the fits with one
+  lifetime gave 4.60 and 4.85 ns (both with the quality `poor`). The cause was not looked for. Do not mix the two
+  sources in one comparison; `decay_source` in the tables says which one was used.
 * **What LAS X stores and lmproc reads (read-only):**
   * per channel, the whole-image TCSPC decay histogram (`FlimData/LifetimeDecays/RawDataFrequency`, integer photons
     per bin; bin centres `RawDataStartTime + k·RawDataTimeStep`; `Period`), the LAS X fit model and its parameters with
@@ -106,7 +111,10 @@ pixels (per z-plane) with at least `fit.mask_min_photons_per_pixel` photons (the
 streamed in row bands within `max_ram_gb`, and all planes of a stack are added. `fit.z_mode` = `per_z` does nothing else than
 `sum_all_z`, and `analyse` says so (known issue 364). Stored-decay source: the whole-image decay per channel, which includes every pixel within the LAS X intensity
 thresholds as stored; no lmproc mask can be applied. `fit.fit_window_ns` restricts the fit to a part of the TCSPC
-window (`null` = all bins); it does not restrict the tail fit, which has a window of its own.
+window (`null` = all bins). It holds for this fit only: the tail fit has a window of its own, and the phasor always uses all bins.
+The window has to begin before the peak of the decay. Without the rising edge the fit cannot find the start of the decay, and
+the lifetime can be wrong by far (made-up decay of 3.0 ns with its peak at 2.1 ns: 4.1 ns with a window of 2.5 to 10 ns and 0.24 ns
+with 3 to 10 ns, with a χ²_red of 777 and 3,943, so the quality is **poor**).
 
 **Model.** Expected photons in bin k (centre t_k, width Δ, times in ns):
 
@@ -225,16 +233,15 @@ while carrying few photons, so τ_amp follows it while τ_int does not). Otherwi
 
 g + is = Σ_k (y_k − b) e^{iωt_k} / Σ_k (y_k − b), ω = 2πf, harmonic `phasor.harmonic` (1), computed by phasorpy
 `phasor_from_signal(axis=H, sample_phase=ωt_k)` at the bin-centre phases (no assumption that the bins span exactly one
-period). With `fit.fit_window_ns`, k runs over the bins of that window only. b is the fitted background of the
+period), also when `fit.fit_window_ns` restricts the fit (known issue 444). b is the fitted background of the
 selected fit when `phasor.subtract_background_summed` is true (summed decay
 only; per-pixel phasors are not background-subtracted).
 
 **Calibration without a reference dye** (`phasor.calibration`). For an IRF-convolved periodic decay the phasor is the
 product of the IRF phasor and the decay phasor. lmproc divides by the phasor of the IRF of the *selected* fit
-(Gaussian or EMG, including the satellite term) passed through the identical binning and the window of the fit (phase φ_IRF,
+(Gaussian or EMG, including the satellite term) passed through the identical binning (phase φ_IRF,
 modulation m_IRF): rotate by −φ_IRF and scale by 1/m_IRF (phasorpy `phasor_transform`). The product holds for a whole
-period only: with a `fit.fit_window_ns` that leaves out a part of the decay, the apparent lifetimes of the summed
-decay can be wrong (made-up decay of 2.0 ns, window 1.2 to 8 ns: τ_m = 1.67 ns). The analytic values are
+period only, so the IRF is taken in all bins too. The analytic values are
 reported alongside, without the satellite term: φ = ωt₀ and m = exp(−ω²σ²/2) for the Gaussian IRF; for the EMG IRF,
 φ = ωt₀ + arctan(ωτ_IRF) and m = exp(−ω²σ²/2)/√(1 + ω²τ_IRF²). Apparent lifetimes: τ_φ = S/(ωG), τ_m = √(1/(G² + S²) − 1)/ω (phasorpy
 `phasor_to_apparent_lifetime`). They are labelled *apparent / phasor-derived*; the fitted values of section 3 are the

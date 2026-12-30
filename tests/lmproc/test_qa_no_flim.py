@@ -415,6 +415,12 @@ class TestNoOwnFit(TwoFolders):
             self.assertEqual(fs["FLIM s1"], "requires a PTU export; channel type is not FLIM")
             self.assertIn("LAS X stored no whole-image decay histogram", fs["FLIM s2"])
 
+    def test_a_decay_without_a_valid_model_was_there(self):
+        """Known issue 445: the table said that LAS X stored no histogram, although it was fitted."""
+        why = "no model is valid: the lowest AIC, 1-exp, refused because a lifetime is at its bound"
+        self.assertEqual(__import__("lmproc.tools.qa_full_run", fromlist=["x"]).not_fitted_reason({"channels": {"0": {"fit_selection": why, "fit": {}}, "1": {"skipped": "not FLIM"}}}),
+                         why + "; not FLIM")
+
 
 class TestOtherRows(TwoFolders):
     def test_a_catalogue_with_series_that_are_not_converted(self):

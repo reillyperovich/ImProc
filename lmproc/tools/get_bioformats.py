@@ -222,6 +222,14 @@ def main(argv=None) -> int:
         if a.to:
             ap.error("--to is not used with --check")
         return check()
+    if a.to:                                             # as every other output folder (known issue 449)
+        from ..qc.config import ConfigError
+        from ..qc.guards import refuse_inside_repository
+        try:
+            refuse_inside_repository({"--to": a.to})
+        except ConfigError as err:
+            print(f"get_bioformats: {err}", file=sys.stderr)
+            return 2
     target = os.path.join(os.path.abspath(a.to), JAR_NAME) if a.to else bioformats_jar_target()
     if is_tested(target):
         say(f"OK: {target} is there already, the tested file (Bio-Formats {BIOFORMATS['version']})")

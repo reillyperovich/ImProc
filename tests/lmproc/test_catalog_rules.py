@@ -105,6 +105,47 @@ class TestUndated(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="lmproc_undated_")
         self.cfg = base_cfg(self.tmp)
 
+    def test_an_image_that_is_filed_under_the_name_of_another_folder_is_in_the_table_of_dates(self):
+        """Known issue 473: day 4 of a time series gets the name of the experiment of that day, and folder_date_issues.csv had no row for it."""
+        own, other = "2030_11_04_growth", "2030_11_08_drug"
+        rows = [series_row(series=k, acquisition_date=f"2030-11-{d:02d}T20:00:00", path=os.path.join("R", x, n + ".vsi"), rel=os.path.join(x, n + ".vsi"), session=x, stem=n)
+                for k, (x, n, d) in enumerate([(own, "day0", 4), (own, "day4", 8), (own, "day5", 9), (other, "a", 8)])]
+        s = cat.assign_dates_and_names(pd.DataFrame(rows), self.cfg, all_sessions=[own, other])
+        self.assertEqual(list(s.name_session), [own, other, own, other])                 # the rule itself is as before
+        from lmproc.report import folder_date_issues
+        for table in (s, s.astype(str)):                                                 # as catalog has it, and as report reads it
+            f = folder_date_issues(table)
+            f = f[f.status == "FILED_UNDER_OTHER_FOLDER"]
+            self.assertEqual(f[["session_folder", "date_in_name", "acquisition_dates", "n_series", "path", "filed_under"]].values.tolist(),
+                             [[own, "2030-11-04", "2030-11-08", 1, rows[1]["path"], other]])
+        s = cat.assign_dates_and_names(pd.DataFrame([rows[0], rows[2], rows[3]]), self.cfg, all_sessions=[own, other])
+        self.assertNotIn("FILED_UNDER_OTHER_FOLDER", set(folder_date_issues(s).status))
+
+    def test_a_copy_of_a_lost_file_is_known_by_its_content(self):
+        """Known issue 474: any converted file of the same name was called the copy of a file without pixels."""
+        def write(rel, data):
+            path = os.path.join(self.tmp, rel.replace("/", os.sep))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as fh:
+                fh.write(data)
+            return path
+        a, b = bytes(range(256)) * 400, bytes(reversed(range(256))) * 400
+        made = [write("s1/Image_01.vsi", a), write("s2/Image_01.vsi", b), write("s3/scan.oir", a)]
+        cases = [("lost/Image_01.vsi", b, "header_only", made[1]),                      # the same bytes: a copy of the second one
+                 ("other/image_01.vsi", b[:-1] + b"x", "header_only", ""),              # the same name and size, another recording
+                 ("cut/scan.oir", a[:70000], "unreadable", made[2]),                    # a copy that broke off
+                 ("short/scan.oir", a[:5000], "unreadable", ""), ("empty/scan.oir", b"", "unreadable", ""),
+                 ("gone/scan.oir", b[:70000], "unreadable", ""),
+                 ("s3/sub/scan.oir", b[:70000], "unreadable", "")]
+        paths = made + [write(rel, data) for rel, data, *_ in cases]
+        files = pd.DataFrame(dict(path=paths, name=[os.path.basename(p) for p in paths], file_class=["raw"] * 3 + [c for _, _, c, _ in cases],
+                                  session=[os.path.basename(os.path.dirname(p)) for p in paths], rel_in_session=[os.path.basename(p) for p in paths], canonical_copy=""))
+        self.assertEqual(cat.converted_copies(files, set(made)), [""] * 3 + [want for *_, want in cases])
+        self.assertEqual(cat.converted_copies(files, set()), [""] * len(files))
+        two = pd.concat([files.iloc[[0]], files.iloc[[5]].assign(session="S1", rel_in_session="image_01.vsi"),     # the same place in another source
+                         files.iloc[[4]].assign(file_class="duplicate", canonical_copy=made[2])])
+        self.assertEqual(cat.converted_copies(two, set(made)), ["", made[0], made[2]])
+
     def test_folder_name_none(self):
         self.assertEqual(nm.folder_name(None, "Ab", "x y"), "NODATE_Ab_x_y")
 

@@ -481,16 +481,7 @@ def correct_nd2(src) -> dict:
 
 def czi_exposures(path: str) -> list:
     """See the head of this module."""
-    from .czi_names import metadata_xml
-    with open(path, "rb") as f:
-        head = f.read(112)
-        if not head.startswith(b"ZISRAWFILE") or len(head) < 112:
-            raise ValueError("not a whole .czi file")
-        xml = metadata_xml(f, struct.unpack_from("<q", head, 92)[0], os.path.getsize(path))
-    try:
-        channels = ET.fromstring(xml.strip("\0 \r\n")).findall("Metadata/Information/Image/Dimensions/Channels/Channel")
-    except ET.ParseError as e:
-        raise ValueError(f"the metadata are no XML: {e}") from e
-    times = [c.findtext("ExposureTime") for c in channels]
+    from .czi_names import channel_elements
+    times = [c.findtext("ExposureTime") for c in channel_elements(path)]
     times = [float(t) / 1e9 if t and t.strip() else None for t in times]
     return [t if t and 0 < t < float("inf") else None for t in times]

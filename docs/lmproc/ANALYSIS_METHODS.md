@@ -94,7 +94,7 @@ bins. Up to 1.4.0 the bins of such images grew in width with the grey value (the
 are named in `run.log` and made again with `--force`. Floating-point data use `intensity.float_bins` (256) bins for the histogram and the Otsu threshold.
 
 **Saturation.** Saturation value = 2^b − 1, with b the OME `SignificantBits` when it is present and smaller than the
-storage bit depth, otherwise the maximum of the storage type. Floating-point data have no saturation value. Saturated
+storage bit depth, otherwise the maximum of the storage type. Floating-point data have no saturation value, and the columns of saturated voxels are empty. Saturated
 fraction = fraction of voxels at or above the saturation value. For `.lif`, `.czi`, `.vsi` and `.nd2` files, b is the number of bits that the
 file states (`Resolution`, `ComponentBitCount`, `Camera Actual Bit Depth` and `uiBpcSignificant`), because Bio-Formats gives 16 for
 12-bit and 14-bit values of the first three, and of a TIFF file with the ending `.nd2` (known issue 100; since 1.4.0). When Bio-Formats gives 16 bits and the image holds a higher value than the
@@ -180,6 +180,11 @@ by `convert`, see [WORKFLOW.md](WORKFLOW.md), section 3.2); it is then marked `b
 otherwise it is listed as missing. cellSens does not record laser lines; they are listed as missing (an OME
 `ExcitationWavelength` is used if present). Exposure per channel = OME `Plane ExposureTime`; that of a `.czi` is the
 time that the file records for the channel (since 1.4.1), and empty when Bio-Formats gives none for it. That of an `.nd2` is the time that the file records for the channel, too (known issue 451).
+
+**Zeiss `.czi`.** ZEN writes the best wavelength of the dye into `ExcitationWavelength` (353 nm for DAPI, whatever the light was). Since 1.5
+the lines are those of the light that the file states for each channel: the lasers in `LightSourceSettings`, or `IlluminationWavelength` of a lamp with
+several colours; the column `laser` says which. When the file states neither, no line is drawn, and `spectral_missing.csv` gives the reason. The
+value of `ExcitationWavelength` is in the column `vendor_excitation_nm` (known issue 475). Bands are listed as missing, as for the other formats.
 
 **Other formats.** OME `ExcitationWavelength` (line) and `EmissionWavelength` (a single value without band edges, so
 the band is listed as missing).
@@ -274,7 +279,8 @@ non-descanned detectors); laser lines with an AOTF intensity above 0 %. LAS X st
 setting, so the bands of acquisitions with more than one sequential setting are flagged `master_setting_only`. For
 Evident cellSens files, the emission band-pass was inferred from the light-path element names (`B<centre>/<width>`) of the channel's group and
 accepted only if exactly one band-pass of the group contained the channel's recorded emission wavelength; laser
-wavelengths are not recorded by cellSens and are listed as missing.
+wavelengths are not recorded by cellSens and are listed as missing. For Zeiss `.czi` files, the excitation is the wavelength of the light source that the
+file states for the channel, not the best wavelength of the dye.
 
 **Coarse emission profile.** For acquisitions with at least two fluorescence channels of known band, a common mask
 was obtained by Otsu thresholding (256 bins) of the sum over channels of (MIP − background); the mean ± SD of
