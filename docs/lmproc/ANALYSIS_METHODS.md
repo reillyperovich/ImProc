@@ -44,7 +44,7 @@ Per converted series `<base>`, in `<session folder>/analysis/`:
 | File | Content |
 |---|---|
 | `<base>__chNN_intensity.{pdf,png,csv,json}` | MIP panel (linear greyscale, calibrated scale bar) and histogram of the raw counts of all voxels, one per channel |
-| `<base>__intensity_stats.csv` | one row per channel and population (`all_voxels`, `mip`): n, minimum, maximum, mean, median, SD, percentiles, saturation value and fraction, background, Otsu threshold and mask statistics. Colour-camera (RGB) images: one row per colour sample, `all_voxels` only, without background and Otsu columns |
+| `<base>__intensity_stats.csv` | one row per channel and population (`all_voxels`, `mip`): n, minimum, maximum, mean, median, SD, percentiles, saturation value and fraction, background, Otsu threshold and mask statistics. Colour-camera (RGB) images: one row per colour sample, `all_voxels` only, without background and Otsu columns. Since 1.5 a mosaic with places that no tile covers has the column `pixels_in_no_tile_per_plane`, a `WARNING` and a row in `analysis_skipped.csv`: the statistics count these places, so do not compare the means with those of other images (known issue 562) |
 | `<base>__z_profile.*` | z-stacks only: mean and 99th percentile of each plane against z (µm) |
 | `<base>__t_profile.*` | time series only: mean of each time point against time (s); bleaching ratio last/first, raw and background-subtracted. Not for a `.lif` whose wavelengths, or a `.czi` whose phases (axis H), are stored as time points (since 1.4.1; listed in `analysis_skipped.csv`) |
 | `<base>__rgb_histogram.*` | colour-camera (RGB) images: R, G and B histograms only |
@@ -162,6 +162,8 @@ occurrence and how many images of that name the file holds. For each channel:
 | detection band | `MultiBand[@Channel = Detector@Channel]` in `Spectro` (internal detectors) or `Spectro_RLD` (non-descanned 4Tune detectors): `LeftWorld` to `RightWorld`, nm |
 | excitation | `AotfList/Aotf/LaserLineSetting` with `IntensityDev` > `spectral.laser_min_intensity_percent` (0 %), per sequence |
 
+A wavelength scan has no detection band (since 1.5; known issue 565): the window is another one at each step, and the setting holds one of them.
+
 LAS X stores the band settings only in the master setting. In an acquisition with more than one sequential setting, the
 master band is therefore used for every sequence, also the first, and flagged `band_confidence = master_setting_only`.
 Most files of LAS X 3 and older, and a few images of LAS X 4, have no `DetectorName` and no `SequentialSettingIndex` beside a channel: s is then the sequence of the k-th active detector
@@ -185,6 +187,9 @@ time that the file records for the channel (since 1.4.1), and empty when Bio-For
 the lines are those of the light that the file states for each channel: the lasers in `LightSourceSettings`, or `IlluminationWavelength` of a lamp with
 several colours; the column `laser` says which. When the file states neither, no line is drawn, and `spectral_missing.csv` gives the reason. The
 value of `ExcitationWavelength` is in the column `vendor_excitation_nm` (known issue 475). Bands are listed as missing, as for the other formats.
+
+**Olympus `.oir`.** Since 1.5 the line is the laser that the file names for the channel, when it was on (known issue 560); up to 1.4.2 it was
+the lower edge of the detection band.
 
 **Other formats.** OME `ExcitationWavelength` (line) and `EmissionWavelength` (a single value without band edges, so
 the band is listed as missing).
