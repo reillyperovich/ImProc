@@ -77,6 +77,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `convert`: a line of the log said that the pictures of an output that is moved to `_superseded/` stay in place; they are moved, too (known issue 448). Test in `tests/lmproc/test_source_state.py`.
 - LmProc `get_bioformats`: `--to` refuses a folder inside the repository, as README.md says (known issue 449; UPGRADING, entry 346). Test in `tests/lmproc/test_get_bioformats.py`.
 - LmProc: an image whose `.proj.npz` was deleted is converted again; before, `render` failed for it each time (known issue 530; UPGRADING, entry 347). Test in `tests/lmproc/test_pictures_of_failed_images.py`.
+- LmProc: a lifetime about as long as the laser period, with few photons, is no longer fitted to a noise step far from the pulse (known issue 531; UPGRADING, entry 348). Test in `tests/lmproc/test_flim.py`.
 
 ### Added
 - vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).

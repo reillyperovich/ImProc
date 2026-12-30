@@ -1053,6 +1053,24 @@ def _seed_t0_sigma(y, t_ns, step_ns, lasx_irf, fc) -> tuple:
     return float(t_ns[k]), float(fc["sigma_seed_ns"]), "steepest rise of the decay; sigma from config"
 
 
+def _second_t0_seed(y, t_ns, step_ns, t0s, fc):
+    """
+    The place where the mean of the next half nanosecond lies most above the mean of the half nanosecond before it, if that is
+    another place than the seed `t0s`, else None. In a decay of about one pulse period or longer with few photons, the largest
+    difference of two neighbouring bins is often noise, far from the pulse; a fit that starts there can end there.
+    """
+    w = max(3, int(round(0.5 / step_ns)))
+    if y.size < 4 * w:
+        return None
+    c = np.concatenate([[0.0], np.cumsum(np.concatenate([y[-w:], y, y[:w]]))])   # the decay repeats with the laser pulses
+    k = np.arange(y.size) + w
+    if fc.get("fit_window_ns"):                                                   # a part of the period does not repeat
+        k = k[w:-w]
+    rise = (c[k + w] - c[k]) - (c[k] - c[k - w])
+    s = float(t_ns[int(k[np.argmax(rise)]) - w])
+    return s if abs(s - t0s) > max(4 * step_ns, 3 * float(fc["sigma_seed_ns"])) else None
+
+
 def _add_se(res, names, p, se, cov, model, n_exp):
     """Parameters, derived quantities and both SEs into `res`:
     '<x>_se' statistical (inverse Fisher / delta method);
@@ -1102,6 +1120,7 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
     qlo, qhi = fc["tau_irf_bounds_ns"]
     names = model.names()
     t0s, sgs, seed_src = _seed_t0_sigma(yy, tt, step, lasx_irf, fc)
+    t0_2 = _second_t0_seed(yy, tt, step, t0s, fc) if seed_src.startswith("steepest") else None
     kpk = int(np.argmax(yy))
     pre = yy[tt < t0s - 5 * max(sgs, step)]
     b0 = float(np.median(pre)) if pre.size >= 3 else float(max(np.percentile(yy, 2), 0.5))
@@ -1164,8 +1183,9 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
     from scipy.optimize import minimize
     bnds = list(zip(nl_lo, nl_hi))
     best = None
-    for taus in tau_sets:
-        v0 = list(np.log(taus)) + [t0s, math.log(sgs)]
+    # the second t0 counts only where its curve is clearly the better one: every other result stays the same to the last digit
+    for taus, t0_start, gain in [(c, t0s, 0.0) for c in tau_sets] + ([] if t0_2 is None else [(c, t0_2, 0.01) for c in tau_sets]):
+        v0 = list(np.log(taus)) + [t0_start, math.log(sgs)]
         if emg:
             v0.append(math.log(fc["tau_irf_seed_ns"]))
         if satellite is not None:
@@ -1174,7 +1194,7 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
         # L-BFGS-B on the smooth profile NLL (finite-difference gradient)
         o = minimize(lambda v: prof(v)[0], v0, method="L-BFGS-B", bounds=bnds,
                      options={"maxiter": int(fc["max_iter"]), "ftol": 1e-13, "gtol": 1e-7, "eps": 1e-7})
-        if np.isfinite(o.x).all() and np.isfinite(o.fun) and (best is None or o.fun < best[1]):
+        if np.isfinite(o.x).all() and np.isfinite(o.fun) and (best is None or o.fun < best[1] - gain):
             best = (np.clip(o.x, nl_lo, nl_hi), o.fun)
     if best is None:
         raise ValueError("the fit gave no finite value from any start")

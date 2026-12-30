@@ -1692,6 +1692,12 @@ When `meta/<base>.proj.npz` was deleted, `render` ended with an error for this i
 
 Up to 1.4.2: run `convert` for this image with `--match-base` and `--force`, then `render`.
 
+#### 531. LmProc: the fit of a lifetime as long as the laser period could end at noise
+
+The search for the time of the laser pulse started at the largest difference of two neighbouring bins. In a decay whose lifetime is about as long as the laser period, with some 15,000 photons, that is often noise far from the pulse, and the fit could end there: 11 of 96 made-up decays of 12 and 20 ns at 80 MHz gave a wrong lifetime (0.01 to 3 ns, or 50 ns). Almost all of them are called `poor` in the column `quality`. The fit now also starts where the mean of half a nanosecond rises most, and takes that result only when its curve fits clearly better: 0 of the same 96 are wrong.
+
+Up to 1.4.2: do not use a fit called `poor`; add up more pixels or set the laser to a lower rate for such lifetimes.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
