@@ -17,6 +17,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SEmProc: the pixel size of a SmartSEM header that writes it with too few digits, or without names, is read from the fourth unnamed value (known issues 315 and 316); the scale bar of upright pictures is not thicker than long, and wide, low pictures get a larger label (known issue 317; UPGRADING, entry 197).
 - SEmProc `catalog`: the information bar of a float picture with grey values between 0 and 1 is found (known issue 253).
 - SEmProc: a warning for a TIFF whose name has no TIFF ending (known issue 318); the methods text names a tilted stage (known issue 319).
+- vEmProc `mrc`: `.rec`, `.st`, `.ali` and `.preali` files of IMOD are read, and the second pixel size of FEI1 and FEI2 extended headers is compared (known issues 320 and 321); `session-read`: a layout control that only chance decides is no failure (known issue 322; UPGRADING, entry 198).
 
 ### Added
 - vEmProc and SEmProc: `step_status` in `improc_manifest.json` says how each step ended, and a step that did not finish leaves a mark in `_unfinished/` (known issue 309; UPGRADING, entry 192).

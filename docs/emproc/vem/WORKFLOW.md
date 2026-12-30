@@ -69,7 +69,8 @@ are printed (measured values).
   not UTF-8 text.
 - **`mrc`**: reads the fixed header of every MRC volume listed by `inventory`: dimensions, mode, voxel size, and whether
   the file is complete. Files named `.mrc` are always read. Files named `.map` or `.mrcs` are read when their header
-  carries the `MAP ` stamp of MRC2014 (since 1.1.0; earlier versions left them out); one without the stamp is another format
+  carries the `MAP ` stamp of MRC2014 (since 1.1.0; earlier versions left them out), and since 1.5 also `.rec`, `.st`, `.ali` and `.preali` files with this stamp or that of the
+  program IMOD; one without a stamp is another format
   that shares the extension, is listed in `mrc_skipped_not_mrc.csv` and is not a failure. Volumes written by the acquisition software hold unsigned 8-bit data under mode 0, have a blank
   map stamp, and carry placeholder minimum, maximum and mean values; statistics must be computed from the voxels.
   Since 1.2.0 the byte order comes from the machine stamp; where the stamp is blank or not recognised the

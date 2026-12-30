@@ -30,8 +30,8 @@ Format notes (MRC2014; MRC as written by the Fibics Atlas acquisition software)
       Both are refused by open_mrc() with a message naming the mode (mode_supported = False).
     * The MAP stamp at bytes 208-211 may be blank; it is reported, not required.
     * The voxel size is stored as cell size in Angstrom divided by the grid sampling. The header holds it once, so it is
-      not confirmed (extended headers of some microscopes hold another value, which is not read); voxel_size_note names
-      what can be seen to be wrong with it.
+      not confirmed; voxel_size_note names what can be seen to be wrong with it. An extended header of the type FEI1 or FEI2
+      holds the pixel size of the first image once more: it is compared, never used in place of the other (since 1.5).
     * dmin / dmax / dmean in such files can be placeholders, so they are not returned;
       compute statistics from the voxels instead.
 
@@ -61,6 +61,9 @@ OTHER_MRC2014_MODES = {3: (4, "complex signed 16-bit"), 4: (8, "complex 32-bit f
                        12: (2, "16-bit float"), 101: (None, "4-bit, two voxels per byte")}
 MODES_READ_TEXT = ", ".join(f"{m} ({d})" for m, (_c, d) in VOXEL_MODES.items())
 
+IMOD_STAMP = 1146047817             # bytes 152-155 of a header that IMOD wrote
+SECOND_SIZE_TOLERANCE = 0.01        # relative; two readings of one pixel size differ by rounding only
+TILT_SERIES = (".st", ".ali", ".preali")
 SIGNED_BYTES = "8-bit, signed (IMOD flag)"
 
 _ORDER_NAME = {"<": "little", ">": "big"}
@@ -95,7 +98,7 @@ def _fields(h: bytes, order: str) -> dict:
     angles = struct.unpack(order + "3f", h[52:64])              # cell angles in degrees
     ispg, nsymbt = struct.unpack(order + "2i", h[88:96])        # space group (0: image stack), extended-header bytes
     stamp, flags = struct.unpack(order + "2i", h[152:160])      # IMOD: its stamp, and flag 1 when bytes are signed
-    signed = mode == 0 and stamp == 1146047817 and bool(flags & 1)
+    signed = mode == 0 and stamp == IMOD_STAMP and bool(flags & 1)
     mrc2014 = h[208:211] == b"MAP"                              # without the stamp the space group is not filled in reliably
     return dict(nx=nx, ny=ny, nz=nz, mode=mode, signed_bytes=signed, m=(mx, my, mz), cell=(cx, cy, cz), axes=axes, nsymbt=nsymbt,
                 angles=angles, ispg=ispg, mrc2014=mrc2014)
@@ -132,6 +135,31 @@ def voxel_size_note(f: dict) -> str:
         run = [f"voxel_{'xyz'[a - 1]}_nm" for a in f["axes"]]
         notes.append(f"axes stored in another order: columns (nx) have {run[0]}, rows (ny) {run[1]}, sections (nz) {run[2]}")
     return "; ".join(notes)
+
+
+def second_pixel_size(h: bytes, ext: bytes, order: str) -> tuple[float, float] | None:
+    """(x, y) in nm from the record of the first image in an extended header of the type FEI1 or FEI2, or None. The record holds the pixel size in
+    metres, as two 64-bit numbers from byte 156 on. It confirms or contradicts the size of the header; it never replaces it, because it can be the
+    wrong one itself (a volume that was binned or cropped later can keep the records of the first images)."""
+    if h[104:108] not in (b"FEI1", b"FEI2") or len(ext) < 172:
+        return None
+    x, y = (v * 1e9 for v in struct.unpack(order + "2d", ext[156:172]))
+    return (x, y) if all(math.isfinite(v) and v > 0 for v in (x, y)) else None
+
+
+def second_size_note(size: tuple, second: tuple[float, float] | None) -> str:
+    """'' or the words for a second pixel size that is not the one of the header (compared where the header has one)."""
+    if second is None or all(not s > 0 or abs(s / t - 1) <= SECOND_SIZE_TOLERANCE for s, t in zip(size, second)):
+        return ""
+    return (f"the extended header of the microscope holds another pixel size (X {second[0]:.5g} nm, Y {second[1]:.5g} nm): the two contradict each "
+            "other, and the file does not say which one holds")
+
+
+def has_imod_stamp(path: str | os.PathLike) -> bool:
+    """True when the file carries the stamp of the program IMOD, in either byte order."""
+    with open(path, "rb") as fh:
+        fh.seek(152)
+        return fh.read(4) in (struct.pack("<i", IMOD_STAMP), struct.pack(">i", IMOD_STAMP))
 
 
 def _implausible(f: dict, file_bytes: int) -> str:
@@ -198,7 +226,7 @@ def read_mrc_header(path: str | os.PathLike) -> dict:
     Raises ValueError for a file shorter than the header or one whose byte order cannot be found.
     """
     with open(path, "rb") as fh:
-        h = fh.read(1024)
+        h, ext = fh.read(1024), fh.read(172)
     if len(h) < 1024:
         raise ValueError(f"file is shorter than the 1024-byte MRC header: {len(h)} bytes")
     actual = os.path.getsize(path)
@@ -209,6 +237,10 @@ def read_mrc_header(path: str | os.PathLike) -> dict:
     # A cell or sampling of zero, below zero or not a number is no size (0.0 or a negative one was listed up to 1.4.0).
     vox_nm = tuple(round(c / m / 10.0, 5) if m > 0 and c > 0 and math.isfinite(c) else float("nan")
                    for c, m in zip(f["cell"], f["m"]))
+    second = second_pixel_size(h, ext if f["nsymbt"] >= 172 else b"", order)
+    notes = [voxel_size_note(f), second_size_note(vox_nm[:2], second)]
+    if os.path.splitext(path)[1].lower() in TILT_SERIES and f["nz"] > 1 and "image stack" not in notes[0]:
+        notes.append("a tilt series by its ending: Z counts the images, its value is no distance")
     return dict(nx=f["nx"], ny=f["ny"], nz=f["nz"], mode=f["mode"],
                 voxel_x_nm=vox_nm[0], voxel_y_nm=vox_nm[1], voxel_z_nm=vox_nm[2],
                 ext_header_bytes=f["nsymbt"], has_map_stamp=(h[208:212] == b"MAP "),
@@ -217,7 +249,8 @@ def read_mrc_header(path: str | os.PathLike) -> dict:
                 byte_order=_ORDER_NAME[order], byte_order_source=source, machine_stamp=h[212:216].hex(" "),
                 mode_supported=f["mode"] in VOXEL_MODES,
                 voxel_mode=SIGNED_BYTES if f["signed_bytes"] else mode_description(f["mode"]),
-                voxel_size_note=voxel_size_note(f))
+                voxel_size_note="; ".join(n for n in notes if n),
+                second_pixel_size_nm=round(second[0], 5) if second else None)
 
 
 def voxel_dtype(hd: dict) -> np.dtype:

@@ -31,6 +31,9 @@ Checks (written to reader_validation_<tag>.csv; kind = "hard", "control" or "not
                multi-ROI: fraction of image variance explained by the labels (eta squared).
              Controls are reported with a heuristic verdict (assumed layout at least 3x stronger
              than the swapped one, or correlation at least 0.2 higher). They need nx != ny.
+             A control fails when the swapped layout fits better. It decides nothing, and is written as not
+             applicable, when the assumed one fits better but not clearly (since 1.4.1), and when the swapped one is
+             better by no more than chance: image nearly as high as wide, region without contrast, plain noise (since 1.5).
              What a failed control does is set by session_read.controls:
                enforce (default since 1.2.0)  the step returns 1 after the tables are written;
                report                          the control is written and counted, and the return
@@ -91,6 +94,12 @@ from improc import provenance as _prov   # embedding outcome of exported TIFFs (
 ARRAY_ITEM_BYTES = {"CxvArrayDouble": 8, "CxvArrayUnsignedLong": 4, "CxvArrayFloat": 4, "CxvArrayBool": 1}
 OBJECT_COLUMNS = ["cls", "title", "guid", "nx", "ny", "nz", "spacing_x_nm", "spacing_y_nm", "spacing_z_nm",
                   "representable", "label", "name", "runs", "voxels", "z_first", "z_last"]
+# When a layout control decides nothing (see `control` in run). A wrong order is far beyond these limits: a neighbour correlation of 0.5 to 1
+# against about 0, a region of several tenths of the standard deviation against about 0.
+CHANCE_SD = 4.0                # standard errors (1 / sqrt(pixels)) that the correlation of plain noise stays within
+ALIKE_CORRELATION = 0.02       # correlations of both orders that are so near say nothing
+CHANCE_CONTRAST = 0.05         # inside minus outside, as a share of the standard deviation of the image; its square for the explained variance
+ALIKE = 0.10                   # relative, for the two controls with labels
 CHECK_COLUMNS = ["check", "kind", "value", "expected", "passed", "note"]
 EXPORT_KINDS = {caifz.CLASS_CHANNEL: "channel", caifz.CLASS_ROI: "roi", caifz.CLASS_MULTIROI: "multiroi"}
 
@@ -241,15 +250,18 @@ def run(cfg) -> int:
         checks.append(dict(check=name, kind=kind, value=value, expected=expected, passed=bool(passed), note=note))
         print(f"  [{'ok ' if passed else 'FAIL'}] ({kind}) {name}: {value} (expected {expected}) {note}")
 
-    def control(name, assumed, swapped, text, expected, passed, note=""):
+    def control(name, assumed, swapped, text, expected, passed, note="", chance=0.0, alike=0.0):
         """A layout control: it fails when the swapped order fits better than the assumed one. An assumed order that fits
         better, but by less than expected, decides nothing and is no failure (since 1.4.1): a region in the middle of the
-        volume lies partly on itself after x and y are exchanged, so its swapped value is not near zero."""
-        if passed or abs(swapped) > abs(assumed):
+        volume lies partly on itself after x and y are exchanged, so its swapped value is not near zero. Nor does a swapped order decide
+        that fits better by no more than `alike` (an image nearly as high as wide) or that is itself within `chance`, what noise alone
+        gives (since 1.5): which of the two is larger is then a matter of luck."""
+        if passed or abs(swapped) > max(chance, abs(assumed) + alike):
             check(name, "control", text.format(assumed, swapped), expected, passed, note)
         else:
             check(name, "not applicable", text.format(assumed, swapped), "n/a", True,
-                  f"{note + ': ' if note else ''}not decisive ({expected} was asked for), and the swapped order does not fit better")
+                  f"{note + ': ' if note else ''}not decisive ({expected} was asked for), and the swapped order does not fit better"
+                  + ("" if abs(swapped) <= abs(assumed) else f" by more than chance (up to {max(chance, abs(assumed) + alike):.3g})"))
 
     def write_tables() -> int:
         pd.DataFrame(rows, columns=OBJECT_COLUMNS).assign(**cfg.session_columns).to_csv(out_dir / f"session_objects_{tag}.csv", index=False)
@@ -337,7 +349,7 @@ def run(cfg) -> int:
             alt = img.reshape(nz, nx, ny)[nz // 2]     # control: x and y swapped
             c_slow = ncorr(alt[1:], alt[:-1])
             control(f"channel '{o['title']}' y-neighbour correlation vs swapped layout", cy, c_slow, "{:.3f} vs {:.3f}",
-                    "assumed >= swapped + 0.2", cy >= c_slow + 0.2, note)
+                    "assumed >= swapped + 0.2", cy >= c_slow + 0.2, note, chance=CHANCE_SD / np.sqrt(s.size), alike=ALIKE_CORRELATION)
         if nz > 1 and (nx, ny, nz) not in images:
             images[(nx, ny, nz)] = img
 
@@ -388,7 +400,7 @@ def run(cfg) -> int:
         if img is None or nx == ny or caifz.is_undo_buffer(o):
             continue
         b, e = caifz.read_caifz_roi_runs(session, records, o)
-        diffs = []
+        diffs, spread = [], 0.0
         for shape, back in (((nz, ny, nx), None), ((nz, nx, ny), (0, 2, 1))):
             m = caifz.runs_to_volume(b, e, 1, shape).astype(bool)
             m = m if back is None else m.transpose(back)
@@ -396,6 +408,7 @@ def run(cfg) -> int:
             sub, ms = img[zs], m[zs]
             if not ms.any() or ms.all():               # nothing inside or outside: no difference, and no failure (since 1.4.1)
                 break
+            spread = float(sub[len(sub) // 2].std())
             diffs.append(float(sub[ms].mean()) - float(sub[~ms].mean()))
         if len(diffs) < 2:
             check(f"ROI '{o['title']}' grey level inside minus outside, assumed vs swapped", "not applicable", "undefined", "n/a",
@@ -404,7 +417,8 @@ def run(cfg) -> int:
         n_controls -= 1
         tried += 1
         control(f"ROI '{o['title']}' grey level inside minus outside, assumed vs swapped", *diffs, "{:+.2f} vs {:+.2f}",
-                "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0, f"{vox} voxels")
+                "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0, f"{vox} voxels",
+                chance=CHANCE_CONTRAST * spread, alike=ALIKE * abs(diffs[0]))
     square = "an image with as many columns as rows cannot tell x and y apart"
     if wanted > 0 and not tried:
         check("ROIs: grey level inside minus outside, assumed vs swapped", "not applicable", "not made", "n/a", True,
@@ -420,7 +434,7 @@ def run(cfg) -> int:
         eta = [eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, ny, nx))),
                eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, nx, ny)).transpose(0, 2, 1))]
         control(f"multi-ROI '{o['title']}' image variance explained by labels, assumed vs swapped", *eta, "{:.4f} vs {:.4f}",
-                "assumed >= 3 x swapped", eta[0] >= 3 * eta[1])
+                "assumed >= 3 x swapped", eta[0] >= 3 * eta[1], chance=CHANCE_CONTRAST ** 2, alike=ALIKE * eta[0])
     else:
         check("multi-ROIs: image variance explained by labels, assumed vs swapped", "not applicable", "not made", "n/a", True,
               f"no multi-ROI that labels every voxel of an image channel with nx != ny ({square})")
