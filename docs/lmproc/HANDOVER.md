@@ -20,8 +20,8 @@ Read this first. Last updated 2026-12-26.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 1,959 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,697 for the core package and 262 for `lmproc.qc`.
+5. Tests: 1,964 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,700 for the core package and 264 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -31,7 +31,7 @@ Read this first. Last updated 2026-12-26.
    | `test_analysis` | 23 | resume and `--force`, `--match`/`--match-base`, z-stacks, time series, RGB, uncalibrated images, figure metadata, exact percentiles, saturation, Otsu, LIF and cellSens bands, emission profile, FLIM hook records |
    | `test_csmip` | 14 | channel-name inheritance of cellSens projections |
    | `test_cli_config` | 10 | placeholder, missing-key and repository-path refusals, relative `config_dir`, block-file location, template = code defaults, organism names |
-   | `test_lmproc` | 12 | channel roles (LIF dye first, cellSens names), dates and naming, merge and display range, and the Bio-Formats round trip with a forced verification failure (both skipped without Java) |
+   | `test_lmproc` | 13 | channel roles (LIF dye first, cellSens names), dates and naming, merge and display range, and the Bio-Formats round trip with a forced verification failure (both skipped without Java) |
    | `test_flim_lasers` | 11 | excitation lines read from LAS X settings (one per wavelength), satellite note for two, one or no recorded lines |
    | `test_cli_strict` | 10 | unknown configuration keys and step names refused (exit code 2), exit code 1 when a series failed |
    | `test_combine` | 7 | combined PDF, and what its cover says (skipped without pypdf) |
@@ -54,7 +54,7 @@ Read this first. Last updated 2026-12-26.
    | `test_flim_interpretation` | 3 | the FLIM documents and report text say what the fitted lifetimes are |
    | `test_convert_jobs` | 19 | `convert` with worker processes (`--jobs`): the same outputs, tables and log order as one job, one writer, a worker that fails, ends or is killed fails only its file and the next run converts the rest, a projection waits for its parent file |
    | `test_convert_heap_retry` | 18 | the Java heap of `convert`: the warning before the series of a file, one more attempt after the file is opened again, the message and the record of a series that fails again |
-   | `test_complete` | 42 | the check for incomplete source files, on small files built by the test, cut at every length or with more bytes behind them, and the command `check_sources` |
+   | `test_complete` | 43 | the check for incomplete source files, on small files built by the test, cut at every length or with more bytes behind them, and the command `check_sources` |
    | `test_source_state` | 54 | `convert` with an incomplete, a replaced or a missing source file; the place of a file that failed a check |
    | `test_planes_of_zeros` | 6 | images of which some planes hold nothing but zeros: named at the end of `convert` and in `source_check_note`, from the records of earlier versions too |
    | `test_czi_names` | 31 | `.czi` files that Bio-Formats exchanges or joins because of their names: refused, unless they are parts of one recording or a file with an exact copy that changes nothing; a part whose number a copy has taken; the images of an earlier version that `convert` names |
@@ -72,6 +72,7 @@ Read this first. Last updated 2026-12-26.
    | `test_collect_versions` | 22 | the commit and the check for local changes that a run records: slow or failing git, no index lock, line endings |
    | `test_quickstart` | 1 | the LmProc arm of `python -m improc quickstart` |
    | `qc/test_earlier_sizes` | 6 | since 1.4.1: no scale bar on QC sheets from a size that an earlier version compared with nothing |
+   | `qc/test_flag_criteria` | 2 | for 1.5.0: each of the three criteria of `intensity-flags` met alone, on numbers that can be counted by hand |
    | `qc/test_published_promises_qc` | 5 | since 1.4.1: sentences of the QC documents that had no test of their own |
    | `qc/test_review_and_averages` | 20 | since 1.4.1: blinded sheets and averaged documents of studies with other labels and several expected channels |
    | `qc/test_tables_and_counts` | 25 | since 1.4.1: words, item ids, copies and empty cells in the input tables, and the counts made from them |
@@ -104,7 +105,7 @@ Read this first. Last updated 2026-12-26.
    | `test_published_promises_runs` | 14 | for 1.5.0: every setting of the FLIM analysis shows in an output, two source folders, names, a source that changes while it is read, percentiles, burned-in labels, repeated runs, `METHODS.md` of the report |
    | `qc/test_published_promises_studies` | 9 | for 1.5.0: sentences of the QC documents about two treatments, measurements that failed, item names, repeated runs, the prediction region, the choice of the baseline and copies that had no test of their own |
    | `qc/test_small_reference_groups` | 5 | for 1.5.0: groups of references that are too small for the pooling test are not pooled (known issue 338) |
-   | `test_fixed_numbers` | 4 | for 1.5.0: the 2,826 numbers that all steps, the lifetime fits and the intensity steps of `lmproc.qc` give for made recordings, compared with stored ones (`tests/fixed_numbers.py`) |
+   | `test_fixed_numbers` | 5 | for 1.5.0: the 3,719 numbers that all steps, the lifetime fits, the maps that LAS X stored and the intensity steps of `lmproc.qc` give for made recordings, compared with stored ones (`tests/fixed_numbers.py`) |
    | `test_errors_that_were_swallowed` | 10 | since 1.4.2: source files, records, tables of hashes, manifests and earlier PNGs that cannot be read or written are named |
    | `qc/test_intensity_metrics_planes` | 6 | since 1.4.2: `intensity-metrics` plane by plane gives the numbers of the whole stack |
    | `test_cut_copies` | 5 | since 1.4.1: a whole file beside a copy of it that was cut short: the whole one is converted, and a cut `.vsi` alone is named |
@@ -119,7 +120,7 @@ Read this first. Last updated 2026-12-26.
    `tests/tools` holds 81: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 14 of the comparison of two Bio-Formats releases and of two lock files, 9 of sentences about the installation, 6 of the
    README, 4 of `tools/run_tests.py`, 3 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
-6. Whole repository at 1.5.0.dev0, each arm in its own pinned environment: `tests/lmproc` 1,959, `tests/emproc` 483
+6. Whole repository at 1.5.0.dev0, each arm in its own pinned environment: `tests/lmproc` 1,964, `tests/emproc` 496
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 226 (1 skipped), `tests/tools` 81; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 

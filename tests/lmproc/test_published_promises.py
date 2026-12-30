@@ -144,16 +144,17 @@ class TestStoredLifetimeMaps(unittest.TestCase):
     say 7.5 ns, so that no value of the one can pass for a value of the other."""
     HALF = np.repeat([[LASX_TAU, 4.0]], 24, 1).reshape(1, 48) * np.ones((32, 1))             # ns; left 7.5, right 4.0
 
-    def run_flim(self, photons=None, factor=1e9, highest=LASX_TAU, mean=(LASX_TAU + 4.0) / 2, times=None, more=(), phasor=False):
+    def run_flim(self, photons=None, factor=1e9, highest=LASX_TAU, mean=(LASX_TAU + 4.0) / 2, times=None, more=(), phasor=False, counts=None):
         """factor: what the file states for its 16-bit times; highest, mean: the statistics in its XML, in ns; times: the maps, in ns;
-        more: names of further maps with the values of `times`; phasor: the two maps of the phasor, with that of the stored decay in each pixel."""
+        more: names of further maps with the values of `times`; phasor: the two maps of the phasor, with that of the stored decay in each pixel,
+        or the values of the two; counts: the stored decay, in place of the made one of 2.4 ns."""
         times = self.HALF if times is None else times
         import liffile
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         rng = np.random.default_rng(0)
         t = 1.6e-9 + rng.normal(0, 8e-11, 300_000) + rng.exponential(TAU * 1e-9, 300_000)
-        counts = np.histogram(t % (1 / FREQ), BINS, (0, BINS * STEP))[0]
+        counts = np.histogram(t % (1 / FREQ), BINS, (0, BINS * STEP))[0] if counts is None else counts
         decay = (f"<LifetimeDecays><NumberChannels>1</NumberChannels><LifetimeDecays><Channel>0</Channel><StackPlaneIndex>-1"
                  f"</StackPlaneIndex><RawDataStartTime>{STEP / 2}</RawDataStartTime><RawDataTimeStep>{STEP}</RawDataTimeStep><Period>"
                  f"{1 / FREQ}</Period><RawDataFrequency>{' '.join(map(str, counts))}</RawDataFrequency></LifetimeDecays></LifetimeDecays>")
@@ -177,7 +178,8 @@ class TestStoredLifetimeMaps(unittest.TestCase):
         if phasor:
             turn = np.exp(2j * np.pi * FREQ * (np.arange(BINS) + 0.5) * STEP)
             point = (counts * turn).sum() / counts.sum()
-            maps += [Map("Phasor Real", np.full(times.shape, point.real), None, "u3"), Map("Phasor Imaginary", np.full(times.shape, point.imag), None, "u4")]
+            real, imaginary = (np.full(times.shape, v) for v in (point.real, point.imag)) if phasor is True else phasor
+            maps += [Map("Phasor Real", real, None, "u3"), Map("Phasor Imaginary", imaginary, None, "u4")]
         children = {id(m.xml_element) for m in maps}
         source = os.path.join(d.name, "a.lif")
         open(source, "wb").close()

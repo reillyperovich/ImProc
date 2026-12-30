@@ -66,7 +66,7 @@ def main(argv=None):
     bfconvert = shutil.which("bfconvert")
     if not bfconvert:                                    # before part 1, whose times would be lost
         raise SystemExit("refused: no bfconvert on the PATH. Part 2 needs the command-line tools of Bio-Formats (conda package "
-                         "bftools), which the environment of ImProc has up to 1.4.0")
+                         "bftools), which the environment of ImProc has up to 1.4.2")
     sys.path.insert(0, str(repo))
     import tifffile
     from lmproc import channels as ch

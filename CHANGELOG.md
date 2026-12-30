@@ -56,9 +56,11 @@ to 64.
   2026.10.15 (the second decoders of `.czi`, `.oib` and `.oif`), and `oirfile` 2026.12.16, which only a test uses: it compares
   ImProc's own reader of `.oir` with it.
 - **Tests that hold the measurements still**: `tests/lmproc/test_fixed_numbers.py` and `tests/emproc/test_fixed_numbers.py` analyse made
-  recordings with every step and compare 4,095 numbers of the result tables with stored ones. The numbers are those of 1.4.1, too.
+  recordings with every step and compare 4,988 numbers of the result tables with stored ones. The numbers are those of 1.4.1, too.
   How they are renewed when a measurement is changed on purpose: `tests/fixed_numbers.py`.
 - 68 tests of sentences in the public documents that had no test of their own (`test_published_promises_*.py` in `tests/`).
+- `tests/emproc/test_known_answers.py`: 13 tests of SEmProc and vEmProc whose answers can be found by hand (noise, sharpness, distances between
+  slices, traced slices); `tests/lmproc/qc/test_flag_criteria.py`: the same for the three criteria of the intensity flags.
 - `tools/run_tests.py` runs a suite of tests with several test files at a time and fails if one of the tests did not run. The `tests`
   workflow uses it.
 
@@ -103,7 +105,7 @@ to 64.
 
 ## 1.4.2 - unreleased
 
-No pixel size, scale bar, measured value or file name differs from 1.4.1. Images are made again only in an archive of 1.2.0 or earlier (known issue 267), and one can be added for a long `.oir` (known issue 265).
+No pixel size, scale bar, measured value or file name differs from 1.4.1. Images are made again only in an archive of 1.2.0 or earlier (known issue 267), and one can be added for a long `.oir` (known issue 265). A `.czi` or `.lsm` that lost bytes among its pixels is refused (known issue 336).
 
 ### Added
 - Zenodo DOI of version 1.4.1, [10.5281/zenodo.25694278](https://doi.org/10.5281/zenodo.25694278), listed under `identifiers` in
@@ -123,6 +125,7 @@ No pixel size, scale bar, measured value or file name differs from 1.4.1. Images
   need them run, and the same job runs in the pull request of a release, without an upload.
 
 ### Fixed
+- LmProc `convert`: a `.czi` or `.lsm` that had lost some bytes in the middle of its pixels could be converted with shifted pixels and the status `ok`. It is refused as incomplete (known issue 336; UPGRADING, entry 210).
 - LmProc `catalog`: a long `.oir` could be taken for the copy of an incomplete one, because the files in which it goes on (`<name>_00001`) were not compared (known issue 265; UPGRADING, entry 169).
 - LmProc `convert`: the first run over an archive of 1.2.0 or earlier took images as done that the next run made again, because their times, projections, names or pixels can be wrong (known issue 267; UPGRADING, entry 167).
 - LmProc `catalog`: copies are found although `content_hashes.csv` cannot be written (known issue 261; UPGRADING, entry 162). One that cannot be read at all still stops a run over a finished output folder.

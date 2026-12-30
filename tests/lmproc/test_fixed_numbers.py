@@ -14,6 +14,8 @@ a package, so they are the same with every version of every package)
                      background, Otsu mask, histograms, depth and time profiles, display range, scale bar and pictures against the stored numbers.
     TestLifetimes    a .lif with two stored decays (one of 2.0 ns; one of 0.6 and 2.8 ns): fits and phasors against the stored numbers, and
                      the fitted lifetimes against those the decays were made with.
+    TestStoredMaps   a stand-in for a .lif with the maps that LAS X stores for each pixel (photons, two lifetimes, an amplitude, the phasor), four pixels
+                     of ten without light: statistics, histograms and the phasor of the pixels against the stored numbers.
     TestQualitySteps the intensity steps of lmproc.qc on six made images: metrics, thresholds and flags against the stored numbers.
 How to run (repository root, environment-lmproc.yml)
     python -m unittest discover -s tests/lmproc -p test_fixed_numbers.py -v
@@ -39,6 +41,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 for folder in (os.path.join(HERE, "qc"), HERE, REPO):
     sys.path.insert(0, folder)
 import test_czi_names as czi  # noqa: E402
+import test_published_promises as stand_in  # noqa: E402
 import test_published_promises_analysis as decays  # noqa: E402
 import test_published_promises_metadata as whole  # noqa: E402
 
@@ -49,7 +52,7 @@ STORED = os.path.join(HERE, "fixed_numbers.csv")
 # A fit ends where the search ends, and the last steps of a search depend on the mathematical library of the system: one part in a thousand,
 # far below the uncertainty of a lifetime; the numbers around it (likelihood, residuals) likewise.
 # The threshold of the mask of lmproc.qc is found in numbers of 32 bits (seven figures).
-TOLERANCE = [("flim", "", 1e-3, 1e-6), ("qc per_image_mask", "mask_log", 1e-5, 0.0), ("qc per_image_mask", "mask_thr", 1e-5, 0.0),
+TOLERANCE = [("flim", "", 1e-3, 1e-6), ("stored maps phasor", "", 1e-3, 1e-6), ("qc per_image_mask", "mask_log", 1e-5, 0.0), ("qc per_image_mask", "mask_thr", 1e-5, 0.0),
              ("qc per_image_mask", "mask_eta", 1e-5, 0.0)]
 KEPT = ("channel", "n_exp", "irf_model", "model", "selected", "selected_bic")
 STEPS_OF_SEARCH = ("n_iter",)              # how long a search takes is no measurement
@@ -116,8 +119,8 @@ def analyse_recordings(run):
             out.update(fixed.cells(name, rows, keys))
     for table in ("display_ranges.csv", "scale_bars.csv"):
         out.update(fixed.cells(table[:-4], fixed.read_rows(os.path.join(run.wd, table)), ["base", "variant", *(["channel"] if "display" in table else [])]))
-    for base in ("stack", "colour"):       # the upper half, where the scale bar and its text are not
-        rows = [{"variant": v, **{c: float(p[:p.shape[0] // 2, :, k].astype(np.int64).sum()) for k, c in enumerate(("red", "green", "blue"))},
+    for base in ("stack", "colour"):       # the upper third, where the scale bar and its text are not: two builds of FreeType draw letters differently
+        rows = [{"variant": v, **{c: float(p[:p.shape[0] // 3, :, k].astype(np.int64).sum()) for k, c in enumerate(("red", "green", "blue"))},
                  "height": p.shape[0], "width": p.shape[1]} for v, p in sorted(run.pictures(base).items())]
         out.update(fixed.cells(f"pictures of {base}", rows, ["variant"]))
     return out
@@ -140,6 +143,32 @@ def analyse_lifetimes():
                 keys = [k for k in ("channel", "fit", "kind", "n_exp", "irf_model", "what") if k in rows[0]]
                 out.update(fixed.cells(name, rows, keys, STEPS_OF_SEARCH))
         return out, fixed.read_rows(stem + "fits.csv")
+    finally:
+        case.doCleanups()
+
+
+def analyse_stored_maps():
+    """The lifetime track of `analyse` on maps that LAS X stored: the numbers of its tables that rest on them."""
+    case = stand_in.TestStoredLifetimeMaps("run_flim")
+    try:
+        shape = case.HALF.shape
+        photons = 60 + scatter(shape, 71, 400)
+        photons[scatter(shape, 75, 10) < 4] = 0                  # four pixels of ten without light; the other maps hold a number there nevertheless
+        real, imaginary = ((middle + scatter(shape, seed, 65) - 32) / 1024 for middle, seed in ((-15, 73), (722, 74)))       # around the phasor of the decay; exact in 16 bits
+        stem = case.run_flim(photons.astype(float), times=(2048 + scatter(shape, 72, 1024)) / 1024, more=("FlimDecayTime 1 ch1", "FlimAmplitude 1 ch1"), phasor=(real, imaginary),
+                             counts=noisy_decay(200000, [(1.0, 2.0)], 11))
+        out = {}
+        for path in sorted(glob.glob(stem + "*.csv")):
+            name, rows = "stored maps " + os.path.basename(path)[8:-4], fixed.read_rows(path)
+            if name.endswith(("fits", "fit_ch1")):               # these rest on the decay: analyse_lifetimes
+                continue
+            if name.endswith("phasor_ch1"):                      # the plot, one row for each bin: the middle of all
+                bins = [[float(r[k]) for k in ("G_bin_left", "S_bin_left", "photon_weighted_count")] for r in rows if r["series"] == "phasor2d"]
+                n = sum(b[2] for b in bins)
+                rows = [{"photons": n, "G": sum(b[0] * b[2] for b in bins) / n, "S": sum(b[1] * b[2] for b in bins) / n}]
+            keys = [k for k in ("map", "channel", "what", "bin_left") if k in rows[0]]
+            out.update(fixed.cells(name, rows, keys))
+        return out
     finally:
         case.doCleanups()
 
@@ -171,7 +200,7 @@ def analyse_quality():
 def measure():
     """Every number, for the renewal."""
     whole.WithBioFormats.setUpClass()
-    return {**analyse_recordings(whole.Folders()), **analyse_lifetimes()[0], **analyse_quality()}
+    return {**analyse_recordings(whole.Folders()), **analyse_lifetimes()[0], **analyse_stored_maps(), **analyse_quality()}
 
 
 @functools.cache
@@ -223,7 +252,7 @@ class TestRecordings(whole.WithBioFormats, Case):
                 self.assertEqual([float(found[(*at, k)]) for k in ("n_pixels", "min", "max")], [v.size, v.min(), v.max()])
                 self.assertAlmostEqual(float(found[(*at, "mean")]), v.mean(), 9)
                 self.assertAlmostEqual(float(found[(*at, "sd")]), v.std(), 9)
-        self.same_as_stored(found, lambda table: not table.startswith(("flim", "qc ")))
+        self.same_as_stored(found, lambda table: not table.startswith(("flim", "stored maps", "qc ")))
 
 
 class TestLifetimes(Case):
@@ -234,6 +263,11 @@ class TestLifetimes(Case):
         self.assertAlmostEqual(float(best["2"]["tau1_ns"]), 0.6, delta=0.03)
         self.assertAlmostEqual(float(best["2"]["tau2_ns"]), 2.8, delta=0.1)
         self.same_as_stored(found, lambda table: table.startswith("flim"))
+
+
+class TestStoredMaps(Case):
+    def test_every_number(self):
+        self.same_as_stored(analyse_stored_maps(), lambda table: table.startswith("stored maps"))
 
 
 class TestQualitySteps(Case):

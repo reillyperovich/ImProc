@@ -713,69 +713,69 @@ scale_bars,stack | ch01_mCherry_grey__Tmax,target_fraction,0.15
 scale_bars,stack | ch01_mCherry_grey__Tmax,pixel_size_x_check,confirmed
 pictures of stack,,rows,12
 pictures of stack,ch00_EGFP_green__Tmax,red,0.0
-pictures of stack,ch00_EGFP_green__Tmax,green,112238.0
+pictures of stack,ch00_EGFP_green__Tmax,green,47193.0
 pictures of stack,ch00_EGFP_green__Tmax,blue,0.0
 pictures of stack,ch00_EGFP_green__Tmax,height,48
 pictures of stack,ch00_EGFP_green__Tmax,width,64
 pictures of stack,ch00_EGFP_green__t0,red,0.0
-pictures of stack,ch00_EGFP_green__t0,green,118989.0
+pictures of stack,ch00_EGFP_green__t0,green,52369.0
 pictures of stack,ch00_EGFP_green__t0,blue,0.0
 pictures of stack,ch00_EGFP_green__t0,height,48
 pictures of stack,ch00_EGFP_green__t0,width,64
-pictures of stack,ch00_EGFP_grey__Tmax,red,112238.0
-pictures of stack,ch00_EGFP_grey__Tmax,green,112238.0
-pictures of stack,ch00_EGFP_grey__Tmax,blue,112238.0
+pictures of stack,ch00_EGFP_grey__Tmax,red,47193.0
+pictures of stack,ch00_EGFP_grey__Tmax,green,47193.0
+pictures of stack,ch00_EGFP_grey__Tmax,blue,47193.0
 pictures of stack,ch00_EGFP_grey__Tmax,height,48
 pictures of stack,ch00_EGFP_grey__Tmax,width,64
-pictures of stack,ch00_EGFP_grey__t0,red,118989.0
-pictures of stack,ch00_EGFP_grey__t0,green,118989.0
-pictures of stack,ch00_EGFP_grey__t0,blue,118989.0
+pictures of stack,ch00_EGFP_grey__t0,red,52369.0
+pictures of stack,ch00_EGFP_grey__t0,green,52369.0
+pictures of stack,ch00_EGFP_grey__t0,blue,52369.0
 pictures of stack,ch00_EGFP_grey__t0,height,48
 pictures of stack,ch00_EGFP_grey__t0,width,64
-pictures of stack,ch01_mCherry_grey__Tmax,red,110175.0
-pictures of stack,ch01_mCherry_grey__Tmax,green,110175.0
-pictures of stack,ch01_mCherry_grey__Tmax,blue,110175.0
+pictures of stack,ch01_mCherry_grey__Tmax,red,45212.0
+pictures of stack,ch01_mCherry_grey__Tmax,green,45212.0
+pictures of stack,ch01_mCherry_grey__Tmax,blue,45212.0
 pictures of stack,ch01_mCherry_grey__Tmax,height,48
 pictures of stack,ch01_mCherry_grey__Tmax,width,64
-pictures of stack,ch01_mCherry_grey__t0,red,113718.0
-pictures of stack,ch01_mCherry_grey__t0,green,113718.0
-pictures of stack,ch01_mCherry_grey__t0,blue,113718.0
+pictures of stack,ch01_mCherry_grey__t0,red,47930.0
+pictures of stack,ch01_mCherry_grey__t0,green,47930.0
+pictures of stack,ch01_mCherry_grey__t0,blue,47930.0
 pictures of stack,ch01_mCherry_grey__t0,height,48
 pictures of stack,ch01_mCherry_grey__t0,width,64
-pictures of stack,ch01_mCherry_red__Tmax,red,110175.0
+pictures of stack,ch01_mCherry_red__Tmax,red,45212.0
 pictures of stack,ch01_mCherry_red__Tmax,green,0.0
 pictures of stack,ch01_mCherry_red__Tmax,blue,0.0
 pictures of stack,ch01_mCherry_red__Tmax,height,48
 pictures of stack,ch01_mCherry_red__Tmax,width,64
-pictures of stack,ch01_mCherry_red__t0,red,113718.0
+pictures of stack,ch01_mCherry_red__t0,red,47930.0
 pictures of stack,ch01_mCherry_red__t0,green,0.0
 pictures of stack,ch01_mCherry_red__t0,blue,0.0
 pictures of stack,ch01_mCherry_red__t0,height,48
 pictures of stack,ch01_mCherry_red__t0,width,64
-pictures of stack,green_red__Tmax,red,110175.0
-pictures of stack,green_red__Tmax,green,112238.0
+pictures of stack,green_red__Tmax,red,45212.0
+pictures of stack,green_red__Tmax,green,47193.0
 pictures of stack,green_red__Tmax,blue,0.0
 pictures of stack,green_red__Tmax,height,48
 pictures of stack,green_red__Tmax,width,64
-pictures of stack,green_red__t0,red,113718.0
-pictures of stack,green_red__t0,green,118989.0
+pictures of stack,green_red__t0,red,47930.0
+pictures of stack,green_red__t0,green,52369.0
 pictures of stack,green_red__t0,blue,0.0
 pictures of stack,green_red__t0,height,48
 pictures of stack,green_red__t0,width,64
-pictures of stack,merge_noTL__Tmax,red,110175.0
-pictures of stack,merge_noTL__Tmax,green,112238.0
+pictures of stack,merge_noTL__Tmax,red,45212.0
+pictures of stack,merge_noTL__Tmax,green,47193.0
 pictures of stack,merge_noTL__Tmax,blue,0.0
 pictures of stack,merge_noTL__Tmax,height,48
 pictures of stack,merge_noTL__Tmax,width,64
-pictures of stack,merge_noTL__t0,red,113718.0
-pictures of stack,merge_noTL__t0,green,118989.0
+pictures of stack,merge_noTL__t0,red,47930.0
+pictures of stack,merge_noTL__t0,green,52369.0
 pictures of stack,merge_noTL__t0,blue,0.0
 pictures of stack,merge_noTL__t0,height,48
 pictures of stack,merge_noTL__t0,width,64
 pictures of colour,,rows,1
-pictures of colour,rgb,red,129166.0
-pictures of colour,rgb,green,125703.0
-pictures of colour,rgb,blue,128463.0
+pictures of colour,rgb,red,83838.0
+pictures of colour,rgb,green,79868.0
+pictures of colour,rgb,blue,84255.0
 pictures of colour,rgb,height,40
 pictures of colour,rgb,width,64
 flim_fit_ch1,,rows,16
@@ -1406,6 +1406,899 @@ flim_phasor,2 | summed decay (fitted histogram),irf_modulation,0.999103560394236
 flim_phasor,2 | summed decay (fitted histogram),irf_analytic_phase_rad,0.8040965617458268
 flim_phasor,2 | summed decay (fitted histogram),irf_analytic_modulation,0.9992025266123032
 flim_phasor,2 | summed decay (fitted histogram),n_photons,401446.0
+stored maps fastflim_ch1,,rows,100
+stored maps fastflim_ch1,2.00390625,bin_right,2.01384765625
+stored maps fastflim_ch1,2.00390625,photon_weighted_count,2499.0
+stored maps fastflim_ch1,2.01384765625,bin_right,2.0237890625
+stored maps fastflim_ch1,2.01384765625,photon_weighted_count,2386.0
+stored maps fastflim_ch1,2.0237890625,bin_right,2.03373046875
+stored maps fastflim_ch1,2.0237890625,photon_weighted_count,2245.0
+stored maps fastflim_ch1,2.03373046875,bin_right,2.043671875
+stored maps fastflim_ch1,2.03373046875,photon_weighted_count,2085.0
+stored maps fastflim_ch1,2.043671875,bin_right,2.05361328125
+stored maps fastflim_ch1,2.043671875,photon_weighted_count,2275.0
+stored maps fastflim_ch1,2.05361328125,bin_right,2.0635546875
+stored maps fastflim_ch1,2.05361328125,photon_weighted_count,1772.0
+stored maps fastflim_ch1,2.0635546875,bin_right,2.07349609375
+stored maps fastflim_ch1,2.0635546875,photon_weighted_count,1940.0
+stored maps fastflim_ch1,2.07349609375,bin_right,2.0834375
+stored maps fastflim_ch1,2.07349609375,photon_weighted_count,1538.0
+stored maps fastflim_ch1,2.0834375,bin_right,2.09337890625
+stored maps fastflim_ch1,2.0834375,photon_weighted_count,2337.0
+stored maps fastflim_ch1,2.09337890625,bin_right,2.1033203125
+stored maps fastflim_ch1,2.09337890625,photon_weighted_count,2053.0
+stored maps fastflim_ch1,2.1033203125,bin_right,2.11326171875
+stored maps fastflim_ch1,2.1033203125,photon_weighted_count,791.0
+stored maps fastflim_ch1,2.11326171875,bin_right,2.123203125
+stored maps fastflim_ch1,2.11326171875,photon_weighted_count,2472.0
+stored maps fastflim_ch1,2.123203125,bin_right,2.13314453125
+stored maps fastflim_ch1,2.123203125,photon_weighted_count,2165.0
+stored maps fastflim_ch1,2.13314453125,bin_right,2.1430859375
+stored maps fastflim_ch1,2.13314453125,photon_weighted_count,2694.0
+stored maps fastflim_ch1,2.1430859375,bin_right,2.15302734375
+stored maps fastflim_ch1,2.1430859375,photon_weighted_count,3067.0
+stored maps fastflim_ch1,2.15302734375,bin_right,2.16296875
+stored maps fastflim_ch1,2.15302734375,photon_weighted_count,1653.0
+stored maps fastflim_ch1,2.16296875,bin_right,2.17291015625
+stored maps fastflim_ch1,2.16296875,photon_weighted_count,1747.0
+stored maps fastflim_ch1,2.17291015625,bin_right,2.1828515625
+stored maps fastflim_ch1,2.17291015625,photon_weighted_count,3117.0
+stored maps fastflim_ch1,2.1828515625,bin_right,2.19279296875
+stored maps fastflim_ch1,2.1828515625,photon_weighted_count,903.0
+stored maps fastflim_ch1,2.19279296875,bin_right,2.202734375
+stored maps fastflim_ch1,2.19279296875,photon_weighted_count,2360.0
+stored maps fastflim_ch1,2.202734375,bin_right,2.21267578125
+stored maps fastflim_ch1,2.202734375,photon_weighted_count,3748.0
+stored maps fastflim_ch1,2.21267578125,bin_right,2.2226171875
+stored maps fastflim_ch1,2.21267578125,photon_weighted_count,1593.0
+stored maps fastflim_ch1,2.2226171875,bin_right,2.23255859375
+stored maps fastflim_ch1,2.2226171875,photon_weighted_count,1757.0
+stored maps fastflim_ch1,2.23255859375,bin_right,2.2425
+stored maps fastflim_ch1,2.23255859375,photon_weighted_count,637.0
+stored maps fastflim_ch1,2.2425,bin_right,2.25244140625
+stored maps fastflim_ch1,2.2425,photon_weighted_count,2119.0
+stored maps fastflim_ch1,2.25244140625,bin_right,2.2623828125
+stored maps fastflim_ch1,2.25244140625,photon_weighted_count,2476.0
+stored maps fastflim_ch1,2.2623828125,bin_right,2.27232421875
+stored maps fastflim_ch1,2.2623828125,photon_weighted_count,1002.0
+stored maps fastflim_ch1,2.27232421875,bin_right,2.282265625
+stored maps fastflim_ch1,2.27232421875,photon_weighted_count,2395.0
+stored maps fastflim_ch1,2.282265625,bin_right,2.29220703125
+stored maps fastflim_ch1,2.282265625,photon_weighted_count,953.0
+stored maps fastflim_ch1,2.29220703125,bin_right,2.3021484375
+stored maps fastflim_ch1,2.29220703125,photon_weighted_count,1105.0
+stored maps fastflim_ch1,2.3021484375,bin_right,2.31208984375
+stored maps fastflim_ch1,2.3021484375,photon_weighted_count,2207.0
+stored maps fastflim_ch1,2.31208984375,bin_right,2.32203125
+stored maps fastflim_ch1,2.31208984375,photon_weighted_count,3853.0
+stored maps fastflim_ch1,2.32203125,bin_right,2.33197265625
+stored maps fastflim_ch1,2.32203125,photon_weighted_count,1897.0
+stored maps fastflim_ch1,2.33197265625,bin_right,2.3419140625
+stored maps fastflim_ch1,2.33197265625,photon_weighted_count,2384.0
+stored maps fastflim_ch1,2.3419140625,bin_right,2.35185546875
+stored maps fastflim_ch1,2.3419140625,photon_weighted_count,2676.0
+stored maps fastflim_ch1,2.35185546875,bin_right,2.361796875
+stored maps fastflim_ch1,2.35185546875,photon_weighted_count,2109.0
+stored maps fastflim_ch1,2.361796875,bin_right,2.37173828125
+stored maps fastflim_ch1,2.361796875,photon_weighted_count,2341.0
+stored maps fastflim_ch1,2.37173828125,bin_right,2.3816796875
+stored maps fastflim_ch1,2.37173828125,photon_weighted_count,3986.0
+stored maps fastflim_ch1,2.3816796875,bin_right,2.39162109375
+stored maps fastflim_ch1,2.3816796875,photon_weighted_count,2692.0
+stored maps fastflim_ch1,2.39162109375,bin_right,2.4015625
+stored maps fastflim_ch1,2.39162109375,photon_weighted_count,3018.0
+stored maps fastflim_ch1,2.4015625,bin_right,2.41150390625
+stored maps fastflim_ch1,2.4015625,photon_weighted_count,1694.0
+stored maps fastflim_ch1,2.41150390625,bin_right,2.4214453125
+stored maps fastflim_ch1,2.41150390625,photon_weighted_count,2113.0
+stored maps fastflim_ch1,2.4214453125,bin_right,2.43138671875
+stored maps fastflim_ch1,2.4214453125,photon_weighted_count,1108.0
+stored maps fastflim_ch1,2.43138671875,bin_right,2.441328125
+stored maps fastflim_ch1,2.43138671875,photon_weighted_count,1404.0
+stored maps fastflim_ch1,2.441328125,bin_right,2.45126953125
+stored maps fastflim_ch1,2.441328125,photon_weighted_count,2476.0
+stored maps fastflim_ch1,2.45126953125,bin_right,2.4612109374999998
+stored maps fastflim_ch1,2.45126953125,photon_weighted_count,1377.0
+stored maps fastflim_ch1,2.4612109374999998,bin_right,2.47115234375
+stored maps fastflim_ch1,2.4612109374999998,photon_weighted_count,2918.0
+stored maps fastflim_ch1,2.47115234375,bin_right,2.48109375
+stored maps fastflim_ch1,2.47115234375,photon_weighted_count,2323.0
+stored maps fastflim_ch1,2.48109375,bin_right,2.49103515625
+stored maps fastflim_ch1,2.48109375,photon_weighted_count,1716.0
+stored maps fastflim_ch1,2.49103515625,bin_right,2.5009765625
+stored maps fastflim_ch1,2.49103515625,photon_weighted_count,2933.0
+stored maps fastflim_ch1,2.5009765625,bin_right,2.51091796875
+stored maps fastflim_ch1,2.5009765625,photon_weighted_count,3149.0
+stored maps fastflim_ch1,2.51091796875,bin_right,2.520859375
+stored maps fastflim_ch1,2.51091796875,photon_weighted_count,1901.0
+stored maps fastflim_ch1,2.520859375,bin_right,2.53080078125
+stored maps fastflim_ch1,2.520859375,photon_weighted_count,2111.0
+stored maps fastflim_ch1,2.53080078125,bin_right,2.5407421875000002
+stored maps fastflim_ch1,2.53080078125,photon_weighted_count,2096.0
+stored maps fastflim_ch1,2.5407421875000002,bin_right,2.55068359375
+stored maps fastflim_ch1,2.5407421875000002,photon_weighted_count,1931.0
+stored maps fastflim_ch1,2.55068359375,bin_right,2.560625
+stored maps fastflim_ch1,2.55068359375,photon_weighted_count,1877.0
+stored maps fastflim_ch1,2.560625,bin_right,2.57056640625
+stored maps fastflim_ch1,2.560625,photon_weighted_count,4195.0
+stored maps fastflim_ch1,2.57056640625,bin_right,2.5805078125
+stored maps fastflim_ch1,2.57056640625,photon_weighted_count,2193.0
+stored maps fastflim_ch1,2.5805078125,bin_right,2.59044921875
+stored maps fastflim_ch1,2.5805078125,photon_weighted_count,2004.0
+stored maps fastflim_ch1,2.59044921875,bin_right,2.600390625
+stored maps fastflim_ch1,2.59044921875,photon_weighted_count,1012.0
+stored maps fastflim_ch1,2.600390625,bin_right,2.61033203125
+stored maps fastflim_ch1,2.600390625,photon_weighted_count,3500.0
+stored maps fastflim_ch1,2.61033203125,bin_right,2.6202734375
+stored maps fastflim_ch1,2.61033203125,photon_weighted_count,2189.0
+stored maps fastflim_ch1,2.6202734375,bin_right,2.63021484375
+stored maps fastflim_ch1,2.6202734375,photon_weighted_count,2415.0
+stored maps fastflim_ch1,2.63021484375,bin_right,2.64015625
+stored maps fastflim_ch1,2.63021484375,photon_weighted_count,2466.0
+stored maps fastflim_ch1,2.64015625,bin_right,2.65009765625
+stored maps fastflim_ch1,2.64015625,photon_weighted_count,3557.0
+stored maps fastflim_ch1,2.65009765625,bin_right,2.6600390625
+stored maps fastflim_ch1,2.65009765625,photon_weighted_count,3045.0
+stored maps fastflim_ch1,2.6600390625,bin_right,2.66998046875
+stored maps fastflim_ch1,2.6600390625,photon_weighted_count,3594.0
+stored maps fastflim_ch1,2.66998046875,bin_right,2.679921875
+stored maps fastflim_ch1,2.66998046875,photon_weighted_count,3725.0
+stored maps fastflim_ch1,2.679921875,bin_right,2.68986328125
+stored maps fastflim_ch1,2.679921875,photon_weighted_count,2098.0
+stored maps fastflim_ch1,2.68986328125,bin_right,2.6998046875
+stored maps fastflim_ch1,2.68986328125,photon_weighted_count,4218.0
+stored maps fastflim_ch1,2.6998046875,bin_right,2.7097460937499998
+stored maps fastflim_ch1,2.6998046875,photon_weighted_count,1631.0
+stored maps fastflim_ch1,2.7097460937499998,bin_right,2.7196875
+stored maps fastflim_ch1,2.7097460937499998,photon_weighted_count,3945.0
+stored maps fastflim_ch1,2.7196875,bin_right,2.72962890625
+stored maps fastflim_ch1,2.7196875,photon_weighted_count,1585.0
+stored maps fastflim_ch1,2.72962890625,bin_right,2.7395703124999997
+stored maps fastflim_ch1,2.72962890625,photon_weighted_count,1389.0
+stored maps fastflim_ch1,2.7395703124999997,bin_right,2.74951171875
+stored maps fastflim_ch1,2.7395703124999997,photon_weighted_count,5116.0
+stored maps fastflim_ch1,2.74951171875,bin_right,2.759453125
+stored maps fastflim_ch1,2.74951171875,photon_weighted_count,3357.0
+stored maps fastflim_ch1,2.759453125,bin_right,2.76939453125
+stored maps fastflim_ch1,2.759453125,photon_weighted_count,3601.0
+stored maps fastflim_ch1,2.76939453125,bin_right,2.7793359375
+stored maps fastflim_ch1,2.76939453125,photon_weighted_count,3658.0
+stored maps fastflim_ch1,2.7793359375,bin_right,2.7892773437500002
+stored maps fastflim_ch1,2.7793359375,photon_weighted_count,846.0
+stored maps fastflim_ch1,2.7892773437500002,bin_right,2.79921875
+stored maps fastflim_ch1,2.7892773437500002,photon_weighted_count,2841.0
+stored maps fastflim_ch1,2.79921875,bin_right,2.80916015625
+stored maps fastflim_ch1,2.79921875,photon_weighted_count,2103.0
+stored maps fastflim_ch1,2.80916015625,bin_right,2.8191015625
+stored maps fastflim_ch1,2.80916015625,photon_weighted_count,2626.0
+stored maps fastflim_ch1,2.8191015625,bin_right,2.82904296875
+stored maps fastflim_ch1,2.8191015625,photon_weighted_count,5019.0
+stored maps fastflim_ch1,2.82904296875,bin_right,2.838984375
+stored maps fastflim_ch1,2.82904296875,photon_weighted_count,518.0
+stored maps fastflim_ch1,2.838984375,bin_right,2.84892578125
+stored maps fastflim_ch1,2.838984375,photon_weighted_count,3172.0
+stored maps fastflim_ch1,2.84892578125,bin_right,2.8588671875
+stored maps fastflim_ch1,2.84892578125,photon_weighted_count,2419.0
+stored maps fastflim_ch1,2.8588671875,bin_right,2.86880859375
+stored maps fastflim_ch1,2.8588671875,photon_weighted_count,2900.0
+stored maps fastflim_ch1,2.86880859375,bin_right,2.87875
+stored maps fastflim_ch1,2.86880859375,photon_weighted_count,1405.0
+stored maps fastflim_ch1,2.87875,bin_right,2.88869140625
+stored maps fastflim_ch1,2.87875,photon_weighted_count,2833.0
+stored maps fastflim_ch1,2.88869140625,bin_right,2.8986328125
+stored maps fastflim_ch1,2.88869140625,photon_weighted_count,2242.0
+stored maps fastflim_ch1,2.8986328125,bin_right,2.90857421875
+stored maps fastflim_ch1,2.8986328125,photon_weighted_count,2982.0
+stored maps fastflim_ch1,2.90857421875,bin_right,2.918515625
+stored maps fastflim_ch1,2.90857421875,photon_weighted_count,3414.0
+stored maps fastflim_ch1,2.918515625,bin_right,2.92845703125
+stored maps fastflim_ch1,2.918515625,photon_weighted_count,1350.0
+stored maps fastflim_ch1,2.92845703125,bin_right,2.9383984375
+stored maps fastflim_ch1,2.92845703125,photon_weighted_count,2462.0
+stored maps fastflim_ch1,2.9383984375,bin_right,2.94833984375
+stored maps fastflim_ch1,2.9383984375,photon_weighted_count,2564.0
+stored maps fastflim_ch1,2.94833984375,bin_right,2.9582812499999998
+stored maps fastflim_ch1,2.94833984375,photon_weighted_count,2992.0
+stored maps fastflim_ch1,2.9582812499999998,bin_right,2.96822265625
+stored maps fastflim_ch1,2.9582812499999998,photon_weighted_count,2075.0
+stored maps fastflim_ch1,2.96822265625,bin_right,2.9781640625
+stored maps fastflim_ch1,2.96822265625,photon_weighted_count,2458.0
+stored maps fastflim_ch1,2.9781640625,bin_right,2.9881054687499997
+stored maps fastflim_ch1,2.9781640625,photon_weighted_count,950.0
+stored maps fastflim_ch1,2.9881054687499997,bin_right,2.998046875
+stored maps fastflim_ch1,2.9881054687499997,photon_weighted_count,2756.0
+stored maps lasx_mapstats,,rows,4
+stored maps lasx_mapstats,FlimMeanDecayTime | 1,n_pixels,917
+stored maps lasx_mapstats,FlimMeanDecayTime | 1,n_photons,237594.0
+stored maps lasx_mapstats,FlimMeanDecayTime | 1,photon_weighted_mean,2.525720510882009
+stored maps lasx_mapstats,FlimMeanDecayTime | 1,photon_weighted_median,2.552734375
+stored maps lasx_mapstats,FlimMeanDecayTime | 1,photon_weighted_p5,2.0546875
+stored maps lasx_mapstats,FlimMeanDecayTime | 1,photon_weighted_p95,2.9453125
+stored maps lasx_mapstats,FlimMeanDecayTime | 1,min,2.00390625
+stored maps lasx_mapstats,FlimMeanDecayTime | 1,max,2.998046875
+stored maps lasx_mapstats,FlimMeanDecayTime | 1,n_pixels_not_fitted_by_lasx,0
+stored maps lasx_mapstats,FlimDecayTime 1 | 1,n_pixels,917
+stored maps lasx_mapstats,FlimDecayTime 1 | 1,n_photons,237594.0
+stored maps lasx_mapstats,FlimDecayTime 1 | 1,photon_weighted_mean,2.525720510882009
+stored maps lasx_mapstats,FlimDecayTime 1 | 1,photon_weighted_median,2.552734375
+stored maps lasx_mapstats,FlimDecayTime 1 | 1,photon_weighted_p5,2.0546875
+stored maps lasx_mapstats,FlimDecayTime 1 | 1,photon_weighted_p95,2.9453125
+stored maps lasx_mapstats,FlimDecayTime 1 | 1,min,2.00390625
+stored maps lasx_mapstats,FlimDecayTime 1 | 1,max,2.998046875
+stored maps lasx_mapstats,FlimDecayTime 1 | 1,n_pixels_not_fitted_by_lasx,0
+stored maps lasx_mapstats,FlimAmplitude 1 | 1,n_pixels,1536
+stored maps lasx_mapstats,FlimAmplitude 1 | 1,n_photons,1536.0
+stored maps lasx_mapstats,FlimAmplitude 1 | 1,photon_weighted_mean,2.5133934020996098e-09
+stored maps lasx_mapstats,FlimAmplitude 1 | 1,photon_weighted_median,2.51171875e-09
+stored maps lasx_mapstats,FlimAmplitude 1 | 1,photon_weighted_p5,2.05625e-09
+stored maps lasx_mapstats,FlimAmplitude 1 | 1,photon_weighted_p95,2.953125e-09
+stored maps lasx_mapstats,FlimAmplitude 1 | 1,min,2e-09
+stored maps lasx_mapstats,FlimAmplitude 1 | 1,max,3e-09
+stored maps lasx_mapstats,FlimAmplitude 1 | 1,n_pixels_not_fitted_by_lasx,0
+stored maps lasx_mapstats,Fast Flim | 1,n_pixels,917
+stored maps lasx_mapstats,Fast Flim | 1,n_photons,237594.0
+stored maps lasx_mapstats,Fast Flim | 1,photon_weighted_mean,2.525720510882009
+stored maps lasx_mapstats,Fast Flim | 1,photon_weighted_median,2.552734375
+stored maps lasx_mapstats,Fast Flim | 1,photon_weighted_p5,2.0546875
+stored maps lasx_mapstats,Fast Flim | 1,photon_weighted_p95,2.9453125
+stored maps lasx_mapstats,Fast Flim | 1,min,2.00390625
+stored maps lasx_mapstats,Fast Flim | 1,max,2.998046875
+stored maps lasx_mapstats,Fast Flim | 1,n_pixels_not_fitted_by_lasx,0
+stored maps lasx_meantau_ch1,,rows,100
+stored maps lasx_meantau_ch1,2.00390625,bin_right,2.01384765625
+stored maps lasx_meantau_ch1,2.00390625,photon_weighted_count,2499.0
+stored maps lasx_meantau_ch1,2.01384765625,bin_right,2.0237890625
+stored maps lasx_meantau_ch1,2.01384765625,photon_weighted_count,2386.0
+stored maps lasx_meantau_ch1,2.0237890625,bin_right,2.03373046875
+stored maps lasx_meantau_ch1,2.0237890625,photon_weighted_count,2245.0
+stored maps lasx_meantau_ch1,2.03373046875,bin_right,2.043671875
+stored maps lasx_meantau_ch1,2.03373046875,photon_weighted_count,2085.0
+stored maps lasx_meantau_ch1,2.043671875,bin_right,2.05361328125
+stored maps lasx_meantau_ch1,2.043671875,photon_weighted_count,2275.0
+stored maps lasx_meantau_ch1,2.05361328125,bin_right,2.0635546875
+stored maps lasx_meantau_ch1,2.05361328125,photon_weighted_count,1772.0
+stored maps lasx_meantau_ch1,2.0635546875,bin_right,2.07349609375
+stored maps lasx_meantau_ch1,2.0635546875,photon_weighted_count,1940.0
+stored maps lasx_meantau_ch1,2.07349609375,bin_right,2.0834375
+stored maps lasx_meantau_ch1,2.07349609375,photon_weighted_count,1538.0
+stored maps lasx_meantau_ch1,2.0834375,bin_right,2.09337890625
+stored maps lasx_meantau_ch1,2.0834375,photon_weighted_count,2337.0
+stored maps lasx_meantau_ch1,2.09337890625,bin_right,2.1033203125
+stored maps lasx_meantau_ch1,2.09337890625,photon_weighted_count,2053.0
+stored maps lasx_meantau_ch1,2.1033203125,bin_right,2.11326171875
+stored maps lasx_meantau_ch1,2.1033203125,photon_weighted_count,791.0
+stored maps lasx_meantau_ch1,2.11326171875,bin_right,2.123203125
+stored maps lasx_meantau_ch1,2.11326171875,photon_weighted_count,2472.0
+stored maps lasx_meantau_ch1,2.123203125,bin_right,2.13314453125
+stored maps lasx_meantau_ch1,2.123203125,photon_weighted_count,2165.0
+stored maps lasx_meantau_ch1,2.13314453125,bin_right,2.1430859375
+stored maps lasx_meantau_ch1,2.13314453125,photon_weighted_count,2694.0
+stored maps lasx_meantau_ch1,2.1430859375,bin_right,2.15302734375
+stored maps lasx_meantau_ch1,2.1430859375,photon_weighted_count,3067.0
+stored maps lasx_meantau_ch1,2.15302734375,bin_right,2.16296875
+stored maps lasx_meantau_ch1,2.15302734375,photon_weighted_count,1653.0
+stored maps lasx_meantau_ch1,2.16296875,bin_right,2.17291015625
+stored maps lasx_meantau_ch1,2.16296875,photon_weighted_count,1747.0
+stored maps lasx_meantau_ch1,2.17291015625,bin_right,2.1828515625
+stored maps lasx_meantau_ch1,2.17291015625,photon_weighted_count,3117.0
+stored maps lasx_meantau_ch1,2.1828515625,bin_right,2.19279296875
+stored maps lasx_meantau_ch1,2.1828515625,photon_weighted_count,903.0
+stored maps lasx_meantau_ch1,2.19279296875,bin_right,2.202734375
+stored maps lasx_meantau_ch1,2.19279296875,photon_weighted_count,2360.0
+stored maps lasx_meantau_ch1,2.202734375,bin_right,2.21267578125
+stored maps lasx_meantau_ch1,2.202734375,photon_weighted_count,3748.0
+stored maps lasx_meantau_ch1,2.21267578125,bin_right,2.2226171875
+stored maps lasx_meantau_ch1,2.21267578125,photon_weighted_count,1593.0
+stored maps lasx_meantau_ch1,2.2226171875,bin_right,2.23255859375
+stored maps lasx_meantau_ch1,2.2226171875,photon_weighted_count,1757.0
+stored maps lasx_meantau_ch1,2.23255859375,bin_right,2.2425
+stored maps lasx_meantau_ch1,2.23255859375,photon_weighted_count,637.0
+stored maps lasx_meantau_ch1,2.2425,bin_right,2.25244140625
+stored maps lasx_meantau_ch1,2.2425,photon_weighted_count,2119.0
+stored maps lasx_meantau_ch1,2.25244140625,bin_right,2.2623828125
+stored maps lasx_meantau_ch1,2.25244140625,photon_weighted_count,2476.0
+stored maps lasx_meantau_ch1,2.2623828125,bin_right,2.27232421875
+stored maps lasx_meantau_ch1,2.2623828125,photon_weighted_count,1002.0
+stored maps lasx_meantau_ch1,2.27232421875,bin_right,2.282265625
+stored maps lasx_meantau_ch1,2.27232421875,photon_weighted_count,2395.0
+stored maps lasx_meantau_ch1,2.282265625,bin_right,2.29220703125
+stored maps lasx_meantau_ch1,2.282265625,photon_weighted_count,953.0
+stored maps lasx_meantau_ch1,2.29220703125,bin_right,2.3021484375
+stored maps lasx_meantau_ch1,2.29220703125,photon_weighted_count,1105.0
+stored maps lasx_meantau_ch1,2.3021484375,bin_right,2.31208984375
+stored maps lasx_meantau_ch1,2.3021484375,photon_weighted_count,2207.0
+stored maps lasx_meantau_ch1,2.31208984375,bin_right,2.32203125
+stored maps lasx_meantau_ch1,2.31208984375,photon_weighted_count,3853.0
+stored maps lasx_meantau_ch1,2.32203125,bin_right,2.33197265625
+stored maps lasx_meantau_ch1,2.32203125,photon_weighted_count,1897.0
+stored maps lasx_meantau_ch1,2.33197265625,bin_right,2.3419140625
+stored maps lasx_meantau_ch1,2.33197265625,photon_weighted_count,2384.0
+stored maps lasx_meantau_ch1,2.3419140625,bin_right,2.35185546875
+stored maps lasx_meantau_ch1,2.3419140625,photon_weighted_count,2676.0
+stored maps lasx_meantau_ch1,2.35185546875,bin_right,2.361796875
+stored maps lasx_meantau_ch1,2.35185546875,photon_weighted_count,2109.0
+stored maps lasx_meantau_ch1,2.361796875,bin_right,2.37173828125
+stored maps lasx_meantau_ch1,2.361796875,photon_weighted_count,2341.0
+stored maps lasx_meantau_ch1,2.37173828125,bin_right,2.3816796875
+stored maps lasx_meantau_ch1,2.37173828125,photon_weighted_count,3986.0
+stored maps lasx_meantau_ch1,2.3816796875,bin_right,2.39162109375
+stored maps lasx_meantau_ch1,2.3816796875,photon_weighted_count,2692.0
+stored maps lasx_meantau_ch1,2.39162109375,bin_right,2.4015625
+stored maps lasx_meantau_ch1,2.39162109375,photon_weighted_count,3018.0
+stored maps lasx_meantau_ch1,2.4015625,bin_right,2.41150390625
+stored maps lasx_meantau_ch1,2.4015625,photon_weighted_count,1694.0
+stored maps lasx_meantau_ch1,2.41150390625,bin_right,2.4214453125
+stored maps lasx_meantau_ch1,2.41150390625,photon_weighted_count,2113.0
+stored maps lasx_meantau_ch1,2.4214453125,bin_right,2.43138671875
+stored maps lasx_meantau_ch1,2.4214453125,photon_weighted_count,1108.0
+stored maps lasx_meantau_ch1,2.43138671875,bin_right,2.441328125
+stored maps lasx_meantau_ch1,2.43138671875,photon_weighted_count,1404.0
+stored maps lasx_meantau_ch1,2.441328125,bin_right,2.45126953125
+stored maps lasx_meantau_ch1,2.441328125,photon_weighted_count,2476.0
+stored maps lasx_meantau_ch1,2.45126953125,bin_right,2.4612109374999998
+stored maps lasx_meantau_ch1,2.45126953125,photon_weighted_count,1377.0
+stored maps lasx_meantau_ch1,2.4612109374999998,bin_right,2.47115234375
+stored maps lasx_meantau_ch1,2.4612109374999998,photon_weighted_count,2918.0
+stored maps lasx_meantau_ch1,2.47115234375,bin_right,2.48109375
+stored maps lasx_meantau_ch1,2.47115234375,photon_weighted_count,2323.0
+stored maps lasx_meantau_ch1,2.48109375,bin_right,2.49103515625
+stored maps lasx_meantau_ch1,2.48109375,photon_weighted_count,1716.0
+stored maps lasx_meantau_ch1,2.49103515625,bin_right,2.5009765625
+stored maps lasx_meantau_ch1,2.49103515625,photon_weighted_count,2933.0
+stored maps lasx_meantau_ch1,2.5009765625,bin_right,2.51091796875
+stored maps lasx_meantau_ch1,2.5009765625,photon_weighted_count,3149.0
+stored maps lasx_meantau_ch1,2.51091796875,bin_right,2.520859375
+stored maps lasx_meantau_ch1,2.51091796875,photon_weighted_count,1901.0
+stored maps lasx_meantau_ch1,2.520859375,bin_right,2.53080078125
+stored maps lasx_meantau_ch1,2.520859375,photon_weighted_count,2111.0
+stored maps lasx_meantau_ch1,2.53080078125,bin_right,2.5407421875000002
+stored maps lasx_meantau_ch1,2.53080078125,photon_weighted_count,2096.0
+stored maps lasx_meantau_ch1,2.5407421875000002,bin_right,2.55068359375
+stored maps lasx_meantau_ch1,2.5407421875000002,photon_weighted_count,1931.0
+stored maps lasx_meantau_ch1,2.55068359375,bin_right,2.560625
+stored maps lasx_meantau_ch1,2.55068359375,photon_weighted_count,1877.0
+stored maps lasx_meantau_ch1,2.560625,bin_right,2.57056640625
+stored maps lasx_meantau_ch1,2.560625,photon_weighted_count,4195.0
+stored maps lasx_meantau_ch1,2.57056640625,bin_right,2.5805078125
+stored maps lasx_meantau_ch1,2.57056640625,photon_weighted_count,2193.0
+stored maps lasx_meantau_ch1,2.5805078125,bin_right,2.59044921875
+stored maps lasx_meantau_ch1,2.5805078125,photon_weighted_count,2004.0
+stored maps lasx_meantau_ch1,2.59044921875,bin_right,2.600390625
+stored maps lasx_meantau_ch1,2.59044921875,photon_weighted_count,1012.0
+stored maps lasx_meantau_ch1,2.600390625,bin_right,2.61033203125
+stored maps lasx_meantau_ch1,2.600390625,photon_weighted_count,3500.0
+stored maps lasx_meantau_ch1,2.61033203125,bin_right,2.6202734375
+stored maps lasx_meantau_ch1,2.61033203125,photon_weighted_count,2189.0
+stored maps lasx_meantau_ch1,2.6202734375,bin_right,2.63021484375
+stored maps lasx_meantau_ch1,2.6202734375,photon_weighted_count,2415.0
+stored maps lasx_meantau_ch1,2.63021484375,bin_right,2.64015625
+stored maps lasx_meantau_ch1,2.63021484375,photon_weighted_count,2466.0
+stored maps lasx_meantau_ch1,2.64015625,bin_right,2.65009765625
+stored maps lasx_meantau_ch1,2.64015625,photon_weighted_count,3557.0
+stored maps lasx_meantau_ch1,2.65009765625,bin_right,2.6600390625
+stored maps lasx_meantau_ch1,2.65009765625,photon_weighted_count,3045.0
+stored maps lasx_meantau_ch1,2.6600390625,bin_right,2.66998046875
+stored maps lasx_meantau_ch1,2.6600390625,photon_weighted_count,3594.0
+stored maps lasx_meantau_ch1,2.66998046875,bin_right,2.679921875
+stored maps lasx_meantau_ch1,2.66998046875,photon_weighted_count,3725.0
+stored maps lasx_meantau_ch1,2.679921875,bin_right,2.68986328125
+stored maps lasx_meantau_ch1,2.679921875,photon_weighted_count,2098.0
+stored maps lasx_meantau_ch1,2.68986328125,bin_right,2.6998046875
+stored maps lasx_meantau_ch1,2.68986328125,photon_weighted_count,4218.0
+stored maps lasx_meantau_ch1,2.6998046875,bin_right,2.7097460937499998
+stored maps lasx_meantau_ch1,2.6998046875,photon_weighted_count,1631.0
+stored maps lasx_meantau_ch1,2.7097460937499998,bin_right,2.7196875
+stored maps lasx_meantau_ch1,2.7097460937499998,photon_weighted_count,3945.0
+stored maps lasx_meantau_ch1,2.7196875,bin_right,2.72962890625
+stored maps lasx_meantau_ch1,2.7196875,photon_weighted_count,1585.0
+stored maps lasx_meantau_ch1,2.72962890625,bin_right,2.7395703124999997
+stored maps lasx_meantau_ch1,2.72962890625,photon_weighted_count,1389.0
+stored maps lasx_meantau_ch1,2.7395703124999997,bin_right,2.74951171875
+stored maps lasx_meantau_ch1,2.7395703124999997,photon_weighted_count,5116.0
+stored maps lasx_meantau_ch1,2.74951171875,bin_right,2.759453125
+stored maps lasx_meantau_ch1,2.74951171875,photon_weighted_count,3357.0
+stored maps lasx_meantau_ch1,2.759453125,bin_right,2.76939453125
+stored maps lasx_meantau_ch1,2.759453125,photon_weighted_count,3601.0
+stored maps lasx_meantau_ch1,2.76939453125,bin_right,2.7793359375
+stored maps lasx_meantau_ch1,2.76939453125,photon_weighted_count,3658.0
+stored maps lasx_meantau_ch1,2.7793359375,bin_right,2.7892773437500002
+stored maps lasx_meantau_ch1,2.7793359375,photon_weighted_count,846.0
+stored maps lasx_meantau_ch1,2.7892773437500002,bin_right,2.79921875
+stored maps lasx_meantau_ch1,2.7892773437500002,photon_weighted_count,2841.0
+stored maps lasx_meantau_ch1,2.79921875,bin_right,2.80916015625
+stored maps lasx_meantau_ch1,2.79921875,photon_weighted_count,2103.0
+stored maps lasx_meantau_ch1,2.80916015625,bin_right,2.8191015625
+stored maps lasx_meantau_ch1,2.80916015625,photon_weighted_count,2626.0
+stored maps lasx_meantau_ch1,2.8191015625,bin_right,2.82904296875
+stored maps lasx_meantau_ch1,2.8191015625,photon_weighted_count,5019.0
+stored maps lasx_meantau_ch1,2.82904296875,bin_right,2.838984375
+stored maps lasx_meantau_ch1,2.82904296875,photon_weighted_count,518.0
+stored maps lasx_meantau_ch1,2.838984375,bin_right,2.84892578125
+stored maps lasx_meantau_ch1,2.838984375,photon_weighted_count,3172.0
+stored maps lasx_meantau_ch1,2.84892578125,bin_right,2.8588671875
+stored maps lasx_meantau_ch1,2.84892578125,photon_weighted_count,2419.0
+stored maps lasx_meantau_ch1,2.8588671875,bin_right,2.86880859375
+stored maps lasx_meantau_ch1,2.8588671875,photon_weighted_count,2900.0
+stored maps lasx_meantau_ch1,2.86880859375,bin_right,2.87875
+stored maps lasx_meantau_ch1,2.86880859375,photon_weighted_count,1405.0
+stored maps lasx_meantau_ch1,2.87875,bin_right,2.88869140625
+stored maps lasx_meantau_ch1,2.87875,photon_weighted_count,2833.0
+stored maps lasx_meantau_ch1,2.88869140625,bin_right,2.8986328125
+stored maps lasx_meantau_ch1,2.88869140625,photon_weighted_count,2242.0
+stored maps lasx_meantau_ch1,2.8986328125,bin_right,2.90857421875
+stored maps lasx_meantau_ch1,2.8986328125,photon_weighted_count,2982.0
+stored maps lasx_meantau_ch1,2.90857421875,bin_right,2.918515625
+stored maps lasx_meantau_ch1,2.90857421875,photon_weighted_count,3414.0
+stored maps lasx_meantau_ch1,2.918515625,bin_right,2.92845703125
+stored maps lasx_meantau_ch1,2.918515625,photon_weighted_count,1350.0
+stored maps lasx_meantau_ch1,2.92845703125,bin_right,2.9383984375
+stored maps lasx_meantau_ch1,2.92845703125,photon_weighted_count,2462.0
+stored maps lasx_meantau_ch1,2.9383984375,bin_right,2.94833984375
+stored maps lasx_meantau_ch1,2.9383984375,photon_weighted_count,2564.0
+stored maps lasx_meantau_ch1,2.94833984375,bin_right,2.9582812499999998
+stored maps lasx_meantau_ch1,2.94833984375,photon_weighted_count,2992.0
+stored maps lasx_meantau_ch1,2.9582812499999998,bin_right,2.96822265625
+stored maps lasx_meantau_ch1,2.9582812499999998,photon_weighted_count,2075.0
+stored maps lasx_meantau_ch1,2.96822265625,bin_right,2.9781640625
+stored maps lasx_meantau_ch1,2.96822265625,photon_weighted_count,2458.0
+stored maps lasx_meantau_ch1,2.9781640625,bin_right,2.9881054687499997
+stored maps lasx_meantau_ch1,2.9781640625,photon_weighted_count,950.0
+stored maps lasx_meantau_ch1,2.9881054687499997,bin_right,2.998046875
+stored maps lasx_meantau_ch1,2.9881054687499997,photon_weighted_count,2756.0
+stored maps lasx_tauhist_ch1,,rows,200
+stored maps lasx_tauhist_ch1,2.0078125,bin_right,2.01767255859375
+stored maps lasx_tauhist_ch1,2.0078125,photon_weighted_count,2276.0
+stored maps lasx_tauhist_ch1,2.01767255859375,bin_right,2.0275326171875
+stored maps lasx_tauhist_ch1,2.01767255859375,photon_weighted_count,3350.0
+stored maps lasx_tauhist_ch1,2.0275326171875,bin_right,2.03739267578125
+stored maps lasx_tauhist_ch1,2.0275326171875,photon_weighted_count,528.0
+stored maps lasx_tauhist_ch1,2.03739267578125,bin_right,2.047252734375
+stored maps lasx_tauhist_ch1,2.03739267578125,photon_weighted_count,2085.0
+stored maps lasx_tauhist_ch1,2.047252734375,bin_right,2.05711279296875
+stored maps lasx_tauhist_ch1,2.047252734375,photon_weighted_count,2878.0
+stored maps lasx_tauhist_ch1,2.05711279296875,bin_right,2.0669728515625
+stored maps lasx_tauhist_ch1,2.05711279296875,photon_weighted_count,1575.0
+stored maps lasx_tauhist_ch1,2.0669728515625,bin_right,2.07683291015625
+stored maps lasx_tauhist_ch1,2.0669728515625,photon_weighted_count,2632.0
+stored maps lasx_tauhist_ch1,2.07683291015625,bin_right,2.08669296875
+stored maps lasx_tauhist_ch1,2.07683291015625,photon_weighted_count,2045.0
+stored maps lasx_tauhist_ch1,2.08669296875,bin_right,2.09655302734375
+stored maps lasx_tauhist_ch1,2.08669296875,photon_weighted_count,970.0
+stored maps lasx_tauhist_ch1,2.09655302734375,bin_right,2.1064130859375
+stored maps lasx_tauhist_ch1,2.09655302734375,photon_weighted_count,1987.0
+stored maps lasx_tauhist_ch1,2.1064130859375,bin_right,2.11627314453125
+stored maps lasx_tauhist_ch1,2.1064130859375,photon_weighted_count,1095.0
+stored maps lasx_tauhist_ch1,2.11627314453125,bin_right,2.126133203125
+stored maps lasx_tauhist_ch1,2.11627314453125,photon_weighted_count,2354.0
+stored maps lasx_tauhist_ch1,2.126133203125,bin_right,2.13599326171875
+stored maps lasx_tauhist_ch1,2.126133203125,photon_weighted_count,2356.0
+stored maps lasx_tauhist_ch1,2.13599326171875,bin_right,2.1458533203125
+stored maps lasx_tauhist_ch1,2.13599326171875,photon_weighted_count,2365.0
+stored maps lasx_tauhist_ch1,2.1458533203125,bin_right,2.15571337890625
+stored maps lasx_tauhist_ch1,2.1458533203125,photon_weighted_count,3401.0
+stored maps lasx_tauhist_ch1,2.15571337890625,bin_right,2.1655734375
+stored maps lasx_tauhist_ch1,2.15571337890625,photon_weighted_count,1522.0
+stored maps lasx_tauhist_ch1,2.1655734375,bin_right,2.17543349609375
+stored maps lasx_tauhist_ch1,2.1655734375,photon_weighted_count,1694.0
+stored maps lasx_tauhist_ch1,2.17543349609375,bin_right,2.1852935546875
+stored maps lasx_tauhist_ch1,2.17543349609375,photon_weighted_count,3253.0
+stored maps lasx_tauhist_ch1,2.1852935546875,bin_right,2.19515361328125
+stored maps lasx_tauhist_ch1,2.1852935546875,photon_weighted_count,707.0
+stored maps lasx_tauhist_ch1,2.19515361328125,bin_right,2.205013671875
+stored maps lasx_tauhist_ch1,2.19515361328125,photon_weighted_count,3516.0
+stored maps lasx_tauhist_ch1,2.205013671875,bin_right,2.21487373046875
+stored maps lasx_tauhist_ch1,2.205013671875,photon_weighted_count,3536.0
+stored maps lasx_tauhist_ch1,2.21487373046875,bin_right,2.2247337890625
+stored maps lasx_tauhist_ch1,2.21487373046875,photon_weighted_count,1130.0
+stored maps lasx_tauhist_ch1,2.2247337890625,bin_right,2.23459384765625
+stored maps lasx_tauhist_ch1,2.2247337890625,photon_weighted_count,966.0
+stored maps lasx_tauhist_ch1,2.23459384765625,bin_right,2.24445390625
+stored maps lasx_tauhist_ch1,2.23459384765625,photon_weighted_count,1109.0
+stored maps lasx_tauhist_ch1,2.24445390625,bin_right,2.25431396484375
+stored maps lasx_tauhist_ch1,2.24445390625,photon_weighted_count,2904.0
+stored maps lasx_tauhist_ch1,2.25431396484375,bin_right,2.2641740234375
+stored maps lasx_tauhist_ch1,2.25431396484375,photon_weighted_count,1219.0
+stored maps lasx_tauhist_ch1,2.2641740234375,bin_right,2.27403408203125
+stored maps lasx_tauhist_ch1,2.2641740234375,photon_weighted_count,1302.0
+stored maps lasx_tauhist_ch1,2.27403408203125,bin_right,2.283894140625
+stored maps lasx_tauhist_ch1,2.27403408203125,photon_weighted_count,2095.0
+stored maps lasx_tauhist_ch1,2.283894140625,bin_right,2.29375419921875
+stored maps lasx_tauhist_ch1,2.283894140625,photon_weighted_count,953.0
+stored maps lasx_tauhist_ch1,2.29375419921875,bin_right,2.3036142578125
+stored maps lasx_tauhist_ch1,2.29375419921875,photon_weighted_count,1105.0
+stored maps lasx_tauhist_ch1,2.3036142578125,bin_right,2.31347431640625
+stored maps lasx_tauhist_ch1,2.3036142578125,photon_weighted_count,3677.0
+stored maps lasx_tauhist_ch1,2.31347431640625,bin_right,2.323334375
+stored maps lasx_tauhist_ch1,2.31347431640625,photon_weighted_count,2383.0
+stored maps lasx_tauhist_ch1,2.323334375,bin_right,2.33319443359375
+stored maps lasx_tauhist_ch1,2.323334375,photon_weighted_count,2177.0
+stored maps lasx_tauhist_ch1,2.33319443359375,bin_right,2.3430544921875
+stored maps lasx_tauhist_ch1,2.33319443359375,photon_weighted_count,2104.0
+stored maps lasx_tauhist_ch1,2.3430544921875,bin_right,2.35291455078125
+stored maps lasx_tauhist_ch1,2.3430544921875,photon_weighted_count,2676.0
+stored maps lasx_tauhist_ch1,2.35291455078125,bin_right,2.362774609375
+stored maps lasx_tauhist_ch1,2.35291455078125,photon_weighted_count,2109.0
+stored maps lasx_tauhist_ch1,2.362774609375,bin_right,2.37263466796875
+stored maps lasx_tauhist_ch1,2.362774609375,photon_weighted_count,2341.0
+stored maps lasx_tauhist_ch1,2.37263466796875,bin_right,2.3824947265625
+stored maps lasx_tauhist_ch1,2.37263466796875,photon_weighted_count,3986.0
+stored maps lasx_tauhist_ch1,2.3824947265625,bin_right,2.39235478515625
+stored maps lasx_tauhist_ch1,2.3824947265625,photon_weighted_count,2692.0
+stored maps lasx_tauhist_ch1,2.39235478515625,bin_right,2.40221484375
+stored maps lasx_tauhist_ch1,2.39235478515625,photon_weighted_count,3018.0
+stored maps lasx_tauhist_ch1,2.40221484375,bin_right,2.41207490234375
+stored maps lasx_tauhist_ch1,2.40221484375,photon_weighted_count,1694.0
+stored maps lasx_tauhist_ch1,2.41207490234375,bin_right,2.4219349609375
+stored maps lasx_tauhist_ch1,2.41207490234375,photon_weighted_count,2113.0
+stored maps lasx_tauhist_ch1,2.4219349609375,bin_right,2.43179501953125
+stored maps lasx_tauhist_ch1,2.4219349609375,photon_weighted_count,1108.0
+stored maps lasx_tauhist_ch1,2.43179501953125,bin_right,2.441655078125
+stored maps lasx_tauhist_ch1,2.43179501953125,photon_weighted_count,1908.0
+stored maps lasx_tauhist_ch1,2.441655078125,bin_right,2.4515151367187498
+stored maps lasx_tauhist_ch1,2.441655078125,photon_weighted_count,1972.0
+stored maps lasx_tauhist_ch1,2.4515151367187498,bin_right,2.4613751953125
+stored maps lasx_tauhist_ch1,2.4515151367187498,photon_weighted_count,1377.0
+stored maps lasx_tauhist_ch1,2.4613751953125,bin_right,2.47123525390625
+stored maps lasx_tauhist_ch1,2.4613751953125,photon_weighted_count,2918.0
+stored maps lasx_tauhist_ch1,2.47123525390625,bin_right,2.4810953125
+stored maps lasx_tauhist_ch1,2.47123525390625,photon_weighted_count,2323.0
+stored maps lasx_tauhist_ch1,2.4810953125,bin_right,2.49095537109375
+stored maps lasx_tauhist_ch1,2.4810953125,photon_weighted_count,1716.0
+stored maps lasx_tauhist_ch1,2.49095537109375,bin_right,2.5008154296875
+stored maps lasx_tauhist_ch1,2.49095537109375,photon_weighted_count,2933.0
+stored maps lasx_tauhist_ch1,2.5008154296875,bin_right,2.51067548828125
+stored maps lasx_tauhist_ch1,2.5008154296875,photon_weighted_count,3149.0
+stored maps lasx_tauhist_ch1,2.51067548828125,bin_right,2.520535546875
+stored maps lasx_tauhist_ch1,2.51067548828125,photon_weighted_count,1901.0
+stored maps lasx_tauhist_ch1,2.520535546875,bin_right,2.53039560546875
+stored maps lasx_tauhist_ch1,2.520535546875,photon_weighted_count,2111.0
+stored maps lasx_tauhist_ch1,2.53039560546875,bin_right,2.5402556640625003
+stored maps lasx_tauhist_ch1,2.53039560546875,photon_weighted_count,2096.0
+stored maps lasx_tauhist_ch1,2.5402556640625003,bin_right,2.55011572265625
+stored maps lasx_tauhist_ch1,2.5402556640625003,photon_weighted_count,1931.0
+stored maps lasx_tauhist_ch1,2.55011572265625,bin_right,2.55997578125
+stored maps lasx_tauhist_ch1,2.55011572265625,photon_weighted_count,1647.0
+stored maps lasx_tauhist_ch1,2.55997578125,bin_right,2.56983583984375
+stored maps lasx_tauhist_ch1,2.55997578125,photon_weighted_count,3996.0
+stored maps lasx_tauhist_ch1,2.56983583984375,bin_right,2.5796958984375
+stored maps lasx_tauhist_ch1,2.56983583984375,photon_weighted_count,2296.0
+stored maps lasx_tauhist_ch1,2.5796958984375,bin_right,2.58955595703125
+stored maps lasx_tauhist_ch1,2.5796958984375,photon_weighted_count,2213.0
+stored maps lasx_tauhist_ch1,2.58955595703125,bin_right,2.599416015625
+stored maps lasx_tauhist_ch1,2.58955595703125,photon_weighted_count,1129.0
+stored maps lasx_tauhist_ch1,2.599416015625,bin_right,2.6092760742187497
+stored maps lasx_tauhist_ch1,2.599416015625,photon_weighted_count,2730.0
+stored maps lasx_tauhist_ch1,2.6092760742187497,bin_right,2.6191361328125
+stored maps lasx_tauhist_ch1,2.6092760742187497,photon_weighted_count,2959.0
+stored maps lasx_tauhist_ch1,2.6191361328125,bin_right,2.62899619140625
+stored maps lasx_tauhist_ch1,2.6191361328125,photon_weighted_count,2415.0
+stored maps lasx_tauhist_ch1,2.62899619140625,bin_right,2.63885625
+stored maps lasx_tauhist_ch1,2.62899619140625,photon_weighted_count,2466.0
+stored maps lasx_tauhist_ch1,2.63885625,bin_right,2.64871630859375
+stored maps lasx_tauhist_ch1,2.63885625,photon_weighted_count,3557.0
+stored maps lasx_tauhist_ch1,2.64871630859375,bin_right,2.6585763671875
+stored maps lasx_tauhist_ch1,2.64871630859375,photon_weighted_count,3045.0
+stored maps lasx_tauhist_ch1,2.6585763671875,bin_right,2.66843642578125
+stored maps lasx_tauhist_ch1,2.6585763671875,photon_weighted_count,3594.0
+stored maps lasx_tauhist_ch1,2.66843642578125,bin_right,2.678296484375
+stored maps lasx_tauhist_ch1,2.66843642578125,photon_weighted_count,2248.0
+stored maps lasx_tauhist_ch1,2.678296484375,bin_right,2.68815654296875
+stored maps lasx_tauhist_ch1,2.678296484375,photon_weighted_count,3070.0
+stored maps lasx_tauhist_ch1,2.68815654296875,bin_right,2.6980166015625002
+stored maps lasx_tauhist_ch1,2.68815654296875,photon_weighted_count,3447.0
+stored maps lasx_tauhist_ch1,2.6980166015625002,bin_right,2.7078766601562503
+stored maps lasx_tauhist_ch1,2.6980166015625002,photon_weighted_count,2563.0
+stored maps lasx_tauhist_ch1,2.7078766601562503,bin_right,2.71773671875
+stored maps lasx_tauhist_ch1,2.7078766601562503,photon_weighted_count,2799.0
+stored maps lasx_tauhist_ch1,2.71773671875,bin_right,2.72759677734375
+stored maps lasx_tauhist_ch1,2.71773671875,photon_weighted_count,3075.0
+stored maps lasx_tauhist_ch1,2.72759677734375,bin_right,2.7374568359375
+stored maps lasx_tauhist_ch1,2.72759677734375,photon_weighted_count,309.0
+stored maps lasx_tauhist_ch1,2.7374568359375,bin_right,2.74731689453125
+stored maps lasx_tauhist_ch1,2.7374568359375,photon_weighted_count,5655.0
+stored maps lasx_tauhist_ch1,2.74731689453125,bin_right,2.757176953125
+stored maps lasx_tauhist_ch1,2.74731689453125,photon_weighted_count,2768.0
+stored maps lasx_tauhist_ch1,2.757176953125,bin_right,2.76703701171875
+stored maps lasx_tauhist_ch1,2.757176953125,photon_weighted_count,4358.0
+stored maps lasx_tauhist_ch1,2.76703701171875,bin_right,2.7768970703124998
+stored maps lasx_tauhist_ch1,2.76703701171875,photon_weighted_count,2968.0
+stored maps lasx_tauhist_ch1,2.7768970703124998,bin_right,2.78675712890625
+stored maps lasx_tauhist_ch1,2.7768970703124998,photon_weighted_count,1909.0
+stored maps lasx_tauhist_ch1,2.78675712890625,bin_right,2.7966171875
+stored maps lasx_tauhist_ch1,2.78675712890625,photon_weighted_count,1544.0
+stored maps lasx_tauhist_ch1,2.7966171875,bin_right,2.80647724609375
+stored maps lasx_tauhist_ch1,2.7966171875,photon_weighted_count,2658.0
+stored maps lasx_tauhist_ch1,2.80647724609375,bin_right,2.8163373046875
+stored maps lasx_tauhist_ch1,2.80647724609375,photon_weighted_count,2225.0
+stored maps lasx_tauhist_ch1,2.8163373046875,bin_right,2.82619736328125
+stored maps lasx_tauhist_ch1,2.8163373046875,photon_weighted_count,4387.0
+stored maps lasx_tauhist_ch1,2.82619736328125,bin_right,2.836057421875
+stored maps lasx_tauhist_ch1,2.82619736328125,photon_weighted_count,2293.0
+stored maps lasx_tauhist_ch1,2.836057421875,bin_right,2.84591748046875
+stored maps lasx_tauhist_ch1,2.836057421875,photon_weighted_count,2110.0
+stored maps lasx_tauhist_ch1,2.84591748046875,bin_right,2.8557775390625
+stored maps lasx_tauhist_ch1,2.84591748046875,photon_weighted_count,3057.0
+stored maps lasx_tauhist_ch1,2.8557775390625,bin_right,2.8656375976562503
+stored maps lasx_tauhist_ch1,2.8557775390625,photon_weighted_count,3082.0
+stored maps lasx_tauhist_ch1,2.8656375976562503,bin_right,2.87549765625
+stored maps lasx_tauhist_ch1,2.8656375976562503,photon_weighted_count,1647.0
+stored maps lasx_tauhist_ch1,2.87549765625,bin_right,2.88535771484375
+stored maps lasx_tauhist_ch1,2.87549765625,photon_weighted_count,1930.0
+stored maps lasx_tauhist_ch1,2.88535771484375,bin_right,2.8952177734375
+stored maps lasx_tauhist_ch1,2.88535771484375,photon_weighted_count,3145.0
+stored maps lasx_tauhist_ch1,2.8952177734375,bin_right,2.90507783203125
+stored maps lasx_tauhist_ch1,2.8952177734375,photon_weighted_count,1663.0
+stored maps lasx_tauhist_ch1,2.90507783203125,bin_right,2.914937890625
+stored maps lasx_tauhist_ch1,2.90507783203125,photon_weighted_count,4298.0
+stored maps lasx_tauhist_ch1,2.914937890625,bin_right,2.92479794921875
+stored maps lasx_tauhist_ch1,2.914937890625,photon_weighted_count,1107.0
+stored maps lasx_tauhist_ch1,2.92479794921875,bin_right,2.9346580078124997
+stored maps lasx_tauhist_ch1,2.92479794921875,photon_weighted_count,2451.0
+stored maps lasx_tauhist_ch1,2.9346580078124997,bin_right,2.94451806640625
+stored maps lasx_tauhist_ch1,2.9346580078124997,photon_weighted_count,2085.0
+stored maps lasx_tauhist_ch1,2.94451806640625,bin_right,2.954378125
+stored maps lasx_tauhist_ch1,2.94451806640625,photon_weighted_count,2927.0
+stored maps lasx_tauhist_ch1,2.954378125,bin_right,2.96423818359375
+stored maps lasx_tauhist_ch1,2.954378125,photon_weighted_count,2326.0
+stored maps lasx_tauhist_ch1,2.96423818359375,bin_right,2.9740982421875
+stored maps lasx_tauhist_ch1,2.96423818359375,photon_weighted_count,2457.0
+stored maps lasx_tauhist_ch1,2.9740982421875,bin_right,2.98395830078125
+stored maps lasx_tauhist_ch1,2.9740982421875,photon_weighted_count,1394.0
+stored maps lasx_tauhist_ch1,2.98395830078125,bin_right,2.993818359375
+stored maps lasx_tauhist_ch1,2.98395830078125,photon_weighted_count,1741.0
+stored maps lasx_tauhist_ch1,2.0078125 #2,bin_right,2.01767255859375
+stored maps lasx_tauhist_ch1,2.0078125 #2,photon_weighted_count,2276.0
+stored maps lasx_tauhist_ch1,2.01767255859375 #2,bin_right,2.0275326171875
+stored maps lasx_tauhist_ch1,2.01767255859375 #2,photon_weighted_count,3350.0
+stored maps lasx_tauhist_ch1,2.0275326171875 #2,bin_right,2.03739267578125
+stored maps lasx_tauhist_ch1,2.0275326171875 #2,photon_weighted_count,528.0
+stored maps lasx_tauhist_ch1,2.03739267578125 #2,bin_right,2.047252734375
+stored maps lasx_tauhist_ch1,2.03739267578125 #2,photon_weighted_count,2085.0
+stored maps lasx_tauhist_ch1,2.047252734375 #2,bin_right,2.05711279296875
+stored maps lasx_tauhist_ch1,2.047252734375 #2,photon_weighted_count,2878.0
+stored maps lasx_tauhist_ch1,2.05711279296875 #2,bin_right,2.0669728515625
+stored maps lasx_tauhist_ch1,2.05711279296875 #2,photon_weighted_count,1575.0
+stored maps lasx_tauhist_ch1,2.0669728515625 #2,bin_right,2.07683291015625
+stored maps lasx_tauhist_ch1,2.0669728515625 #2,photon_weighted_count,2632.0
+stored maps lasx_tauhist_ch1,2.07683291015625 #2,bin_right,2.08669296875
+stored maps lasx_tauhist_ch1,2.07683291015625 #2,photon_weighted_count,2045.0
+stored maps lasx_tauhist_ch1,2.08669296875 #2,bin_right,2.09655302734375
+stored maps lasx_tauhist_ch1,2.08669296875 #2,photon_weighted_count,970.0
+stored maps lasx_tauhist_ch1,2.09655302734375 #2,bin_right,2.1064130859375
+stored maps lasx_tauhist_ch1,2.09655302734375 #2,photon_weighted_count,1987.0
+stored maps lasx_tauhist_ch1,2.1064130859375 #2,bin_right,2.11627314453125
+stored maps lasx_tauhist_ch1,2.1064130859375 #2,photon_weighted_count,1095.0
+stored maps lasx_tauhist_ch1,2.11627314453125 #2,bin_right,2.126133203125
+stored maps lasx_tauhist_ch1,2.11627314453125 #2,photon_weighted_count,2354.0
+stored maps lasx_tauhist_ch1,2.126133203125 #2,bin_right,2.13599326171875
+stored maps lasx_tauhist_ch1,2.126133203125 #2,photon_weighted_count,2356.0
+stored maps lasx_tauhist_ch1,2.13599326171875 #2,bin_right,2.1458533203125
+stored maps lasx_tauhist_ch1,2.13599326171875 #2,photon_weighted_count,2365.0
+stored maps lasx_tauhist_ch1,2.1458533203125 #2,bin_right,2.15571337890625
+stored maps lasx_tauhist_ch1,2.1458533203125 #2,photon_weighted_count,3401.0
+stored maps lasx_tauhist_ch1,2.15571337890625 #2,bin_right,2.1655734375
+stored maps lasx_tauhist_ch1,2.15571337890625 #2,photon_weighted_count,1522.0
+stored maps lasx_tauhist_ch1,2.1655734375 #2,bin_right,2.17543349609375
+stored maps lasx_tauhist_ch1,2.1655734375 #2,photon_weighted_count,1694.0
+stored maps lasx_tauhist_ch1,2.17543349609375 #2,bin_right,2.1852935546875
+stored maps lasx_tauhist_ch1,2.17543349609375 #2,photon_weighted_count,3253.0
+stored maps lasx_tauhist_ch1,2.1852935546875 #2,bin_right,2.19515361328125
+stored maps lasx_tauhist_ch1,2.1852935546875 #2,photon_weighted_count,707.0
+stored maps lasx_tauhist_ch1,2.19515361328125 #2,bin_right,2.205013671875
+stored maps lasx_tauhist_ch1,2.19515361328125 #2,photon_weighted_count,3516.0
+stored maps lasx_tauhist_ch1,2.205013671875 #2,bin_right,2.21487373046875
+stored maps lasx_tauhist_ch1,2.205013671875 #2,photon_weighted_count,3536.0
+stored maps lasx_tauhist_ch1,2.21487373046875 #2,bin_right,2.2247337890625
+stored maps lasx_tauhist_ch1,2.21487373046875 #2,photon_weighted_count,1130.0
+stored maps lasx_tauhist_ch1,2.2247337890625 #2,bin_right,2.23459384765625
+stored maps lasx_tauhist_ch1,2.2247337890625 #2,photon_weighted_count,966.0
+stored maps lasx_tauhist_ch1,2.23459384765625 #2,bin_right,2.24445390625
+stored maps lasx_tauhist_ch1,2.23459384765625 #2,photon_weighted_count,1109.0
+stored maps lasx_tauhist_ch1,2.24445390625 #2,bin_right,2.25431396484375
+stored maps lasx_tauhist_ch1,2.24445390625 #2,photon_weighted_count,2904.0
+stored maps lasx_tauhist_ch1,2.25431396484375 #2,bin_right,2.2641740234375
+stored maps lasx_tauhist_ch1,2.25431396484375 #2,photon_weighted_count,1219.0
+stored maps lasx_tauhist_ch1,2.2641740234375 #2,bin_right,2.27403408203125
+stored maps lasx_tauhist_ch1,2.2641740234375 #2,photon_weighted_count,1302.0
+stored maps lasx_tauhist_ch1,2.27403408203125 #2,bin_right,2.283894140625
+stored maps lasx_tauhist_ch1,2.27403408203125 #2,photon_weighted_count,2095.0
+stored maps lasx_tauhist_ch1,2.283894140625 #2,bin_right,2.29375419921875
+stored maps lasx_tauhist_ch1,2.283894140625 #2,photon_weighted_count,953.0
+stored maps lasx_tauhist_ch1,2.29375419921875 #2,bin_right,2.3036142578125
+stored maps lasx_tauhist_ch1,2.29375419921875 #2,photon_weighted_count,1105.0
+stored maps lasx_tauhist_ch1,2.3036142578125 #2,bin_right,2.31347431640625
+stored maps lasx_tauhist_ch1,2.3036142578125 #2,photon_weighted_count,3677.0
+stored maps lasx_tauhist_ch1,2.31347431640625 #2,bin_right,2.323334375
+stored maps lasx_tauhist_ch1,2.31347431640625 #2,photon_weighted_count,2383.0
+stored maps lasx_tauhist_ch1,2.323334375 #2,bin_right,2.33319443359375
+stored maps lasx_tauhist_ch1,2.323334375 #2,photon_weighted_count,2177.0
+stored maps lasx_tauhist_ch1,2.33319443359375 #2,bin_right,2.3430544921875
+stored maps lasx_tauhist_ch1,2.33319443359375 #2,photon_weighted_count,2104.0
+stored maps lasx_tauhist_ch1,2.3430544921875 #2,bin_right,2.35291455078125
+stored maps lasx_tauhist_ch1,2.3430544921875 #2,photon_weighted_count,2676.0
+stored maps lasx_tauhist_ch1,2.35291455078125 #2,bin_right,2.362774609375
+stored maps lasx_tauhist_ch1,2.35291455078125 #2,photon_weighted_count,2109.0
+stored maps lasx_tauhist_ch1,2.362774609375 #2,bin_right,2.37263466796875
+stored maps lasx_tauhist_ch1,2.362774609375 #2,photon_weighted_count,2341.0
+stored maps lasx_tauhist_ch1,2.37263466796875 #2,bin_right,2.3824947265625
+stored maps lasx_tauhist_ch1,2.37263466796875 #2,photon_weighted_count,3986.0
+stored maps lasx_tauhist_ch1,2.3824947265625 #2,bin_right,2.39235478515625
+stored maps lasx_tauhist_ch1,2.3824947265625 #2,photon_weighted_count,2692.0
+stored maps lasx_tauhist_ch1,2.39235478515625 #2,bin_right,2.40221484375
+stored maps lasx_tauhist_ch1,2.39235478515625 #2,photon_weighted_count,3018.0
+stored maps lasx_tauhist_ch1,2.40221484375 #2,bin_right,2.41207490234375
+stored maps lasx_tauhist_ch1,2.40221484375 #2,photon_weighted_count,1694.0
+stored maps lasx_tauhist_ch1,2.41207490234375 #2,bin_right,2.4219349609375
+stored maps lasx_tauhist_ch1,2.41207490234375 #2,photon_weighted_count,2113.0
+stored maps lasx_tauhist_ch1,2.4219349609375 #2,bin_right,2.43179501953125
+stored maps lasx_tauhist_ch1,2.4219349609375 #2,photon_weighted_count,1108.0
+stored maps lasx_tauhist_ch1,2.43179501953125 #2,bin_right,2.441655078125
+stored maps lasx_tauhist_ch1,2.43179501953125 #2,photon_weighted_count,1908.0
+stored maps lasx_tauhist_ch1,2.441655078125 #2,bin_right,2.4515151367187498
+stored maps lasx_tauhist_ch1,2.441655078125 #2,photon_weighted_count,1972.0
+stored maps lasx_tauhist_ch1,2.4515151367187498 #2,bin_right,2.4613751953125
+stored maps lasx_tauhist_ch1,2.4515151367187498 #2,photon_weighted_count,1377.0
+stored maps lasx_tauhist_ch1,2.4613751953125 #2,bin_right,2.47123525390625
+stored maps lasx_tauhist_ch1,2.4613751953125 #2,photon_weighted_count,2918.0
+stored maps lasx_tauhist_ch1,2.47123525390625 #2,bin_right,2.4810953125
+stored maps lasx_tauhist_ch1,2.47123525390625 #2,photon_weighted_count,2323.0
+stored maps lasx_tauhist_ch1,2.4810953125 #2,bin_right,2.49095537109375
+stored maps lasx_tauhist_ch1,2.4810953125 #2,photon_weighted_count,1716.0
+stored maps lasx_tauhist_ch1,2.49095537109375 #2,bin_right,2.5008154296875
+stored maps lasx_tauhist_ch1,2.49095537109375 #2,photon_weighted_count,2933.0
+stored maps lasx_tauhist_ch1,2.5008154296875 #2,bin_right,2.51067548828125
+stored maps lasx_tauhist_ch1,2.5008154296875 #2,photon_weighted_count,3149.0
+stored maps lasx_tauhist_ch1,2.51067548828125 #2,bin_right,2.520535546875
+stored maps lasx_tauhist_ch1,2.51067548828125 #2,photon_weighted_count,1901.0
+stored maps lasx_tauhist_ch1,2.520535546875 #2,bin_right,2.53039560546875
+stored maps lasx_tauhist_ch1,2.520535546875 #2,photon_weighted_count,2111.0
+stored maps lasx_tauhist_ch1,2.53039560546875 #2,bin_right,2.5402556640625003
+stored maps lasx_tauhist_ch1,2.53039560546875 #2,photon_weighted_count,2096.0
+stored maps lasx_tauhist_ch1,2.5402556640625003 #2,bin_right,2.55011572265625
+stored maps lasx_tauhist_ch1,2.5402556640625003 #2,photon_weighted_count,1931.0
+stored maps lasx_tauhist_ch1,2.55011572265625 #2,bin_right,2.55997578125
+stored maps lasx_tauhist_ch1,2.55011572265625 #2,photon_weighted_count,1647.0
+stored maps lasx_tauhist_ch1,2.55997578125 #2,bin_right,2.56983583984375
+stored maps lasx_tauhist_ch1,2.55997578125 #2,photon_weighted_count,3996.0
+stored maps lasx_tauhist_ch1,2.56983583984375 #2,bin_right,2.5796958984375
+stored maps lasx_tauhist_ch1,2.56983583984375 #2,photon_weighted_count,2296.0
+stored maps lasx_tauhist_ch1,2.5796958984375 #2,bin_right,2.58955595703125
+stored maps lasx_tauhist_ch1,2.5796958984375 #2,photon_weighted_count,2213.0
+stored maps lasx_tauhist_ch1,2.58955595703125 #2,bin_right,2.599416015625
+stored maps lasx_tauhist_ch1,2.58955595703125 #2,photon_weighted_count,1129.0
+stored maps lasx_tauhist_ch1,2.599416015625 #2,bin_right,2.6092760742187497
+stored maps lasx_tauhist_ch1,2.599416015625 #2,photon_weighted_count,2730.0
+stored maps lasx_tauhist_ch1,2.6092760742187497 #2,bin_right,2.6191361328125
+stored maps lasx_tauhist_ch1,2.6092760742187497 #2,photon_weighted_count,2959.0
+stored maps lasx_tauhist_ch1,2.6191361328125 #2,bin_right,2.62899619140625
+stored maps lasx_tauhist_ch1,2.6191361328125 #2,photon_weighted_count,2415.0
+stored maps lasx_tauhist_ch1,2.62899619140625 #2,bin_right,2.63885625
+stored maps lasx_tauhist_ch1,2.62899619140625 #2,photon_weighted_count,2466.0
+stored maps lasx_tauhist_ch1,2.63885625 #2,bin_right,2.64871630859375
+stored maps lasx_tauhist_ch1,2.63885625 #2,photon_weighted_count,3557.0
+stored maps lasx_tauhist_ch1,2.64871630859375 #2,bin_right,2.6585763671875
+stored maps lasx_tauhist_ch1,2.64871630859375 #2,photon_weighted_count,3045.0
+stored maps lasx_tauhist_ch1,2.6585763671875 #2,bin_right,2.66843642578125
+stored maps lasx_tauhist_ch1,2.6585763671875 #2,photon_weighted_count,3594.0
+stored maps lasx_tauhist_ch1,2.66843642578125 #2,bin_right,2.678296484375
+stored maps lasx_tauhist_ch1,2.66843642578125 #2,photon_weighted_count,2248.0
+stored maps lasx_tauhist_ch1,2.678296484375 #2,bin_right,2.68815654296875
+stored maps lasx_tauhist_ch1,2.678296484375 #2,photon_weighted_count,3070.0
+stored maps lasx_tauhist_ch1,2.68815654296875 #2,bin_right,2.6980166015625002
+stored maps lasx_tauhist_ch1,2.68815654296875 #2,photon_weighted_count,3447.0
+stored maps lasx_tauhist_ch1,2.6980166015625002 #2,bin_right,2.7078766601562503
+stored maps lasx_tauhist_ch1,2.6980166015625002 #2,photon_weighted_count,2563.0
+stored maps lasx_tauhist_ch1,2.7078766601562503 #2,bin_right,2.71773671875
+stored maps lasx_tauhist_ch1,2.7078766601562503 #2,photon_weighted_count,2799.0
+stored maps lasx_tauhist_ch1,2.71773671875 #2,bin_right,2.72759677734375
+stored maps lasx_tauhist_ch1,2.71773671875 #2,photon_weighted_count,3075.0
+stored maps lasx_tauhist_ch1,2.72759677734375 #2,bin_right,2.7374568359375
+stored maps lasx_tauhist_ch1,2.72759677734375 #2,photon_weighted_count,309.0
+stored maps lasx_tauhist_ch1,2.7374568359375 #2,bin_right,2.74731689453125
+stored maps lasx_tauhist_ch1,2.7374568359375 #2,photon_weighted_count,5655.0
+stored maps lasx_tauhist_ch1,2.74731689453125 #2,bin_right,2.757176953125
+stored maps lasx_tauhist_ch1,2.74731689453125 #2,photon_weighted_count,2768.0
+stored maps lasx_tauhist_ch1,2.757176953125 #2,bin_right,2.76703701171875
+stored maps lasx_tauhist_ch1,2.757176953125 #2,photon_weighted_count,4358.0
+stored maps lasx_tauhist_ch1,2.76703701171875 #2,bin_right,2.7768970703124998
+stored maps lasx_tauhist_ch1,2.76703701171875 #2,photon_weighted_count,2968.0
+stored maps lasx_tauhist_ch1,2.7768970703124998 #2,bin_right,2.78675712890625
+stored maps lasx_tauhist_ch1,2.7768970703124998 #2,photon_weighted_count,1909.0
+stored maps lasx_tauhist_ch1,2.78675712890625 #2,bin_right,2.7966171875
+stored maps lasx_tauhist_ch1,2.78675712890625 #2,photon_weighted_count,1544.0
+stored maps lasx_tauhist_ch1,2.7966171875 #2,bin_right,2.80647724609375
+stored maps lasx_tauhist_ch1,2.7966171875 #2,photon_weighted_count,2658.0
+stored maps lasx_tauhist_ch1,2.80647724609375 #2,bin_right,2.8163373046875
+stored maps lasx_tauhist_ch1,2.80647724609375 #2,photon_weighted_count,2225.0
+stored maps lasx_tauhist_ch1,2.8163373046875 #2,bin_right,2.82619736328125
+stored maps lasx_tauhist_ch1,2.8163373046875 #2,photon_weighted_count,4387.0
+stored maps lasx_tauhist_ch1,2.82619736328125 #2,bin_right,2.836057421875
+stored maps lasx_tauhist_ch1,2.82619736328125 #2,photon_weighted_count,2293.0
+stored maps lasx_tauhist_ch1,2.836057421875 #2,bin_right,2.84591748046875
+stored maps lasx_tauhist_ch1,2.836057421875 #2,photon_weighted_count,2110.0
+stored maps lasx_tauhist_ch1,2.84591748046875 #2,bin_right,2.8557775390625
+stored maps lasx_tauhist_ch1,2.84591748046875 #2,photon_weighted_count,3057.0
+stored maps lasx_tauhist_ch1,2.8557775390625 #2,bin_right,2.8656375976562503
+stored maps lasx_tauhist_ch1,2.8557775390625 #2,photon_weighted_count,3082.0
+stored maps lasx_tauhist_ch1,2.8656375976562503 #2,bin_right,2.87549765625
+stored maps lasx_tauhist_ch1,2.8656375976562503 #2,photon_weighted_count,1647.0
+stored maps lasx_tauhist_ch1,2.87549765625 #2,bin_right,2.88535771484375
+stored maps lasx_tauhist_ch1,2.87549765625 #2,photon_weighted_count,1930.0
+stored maps lasx_tauhist_ch1,2.88535771484375 #2,bin_right,2.8952177734375
+stored maps lasx_tauhist_ch1,2.88535771484375 #2,photon_weighted_count,3145.0
+stored maps lasx_tauhist_ch1,2.8952177734375 #2,bin_right,2.90507783203125
+stored maps lasx_tauhist_ch1,2.8952177734375 #2,photon_weighted_count,1663.0
+stored maps lasx_tauhist_ch1,2.90507783203125 #2,bin_right,2.914937890625
+stored maps lasx_tauhist_ch1,2.90507783203125 #2,photon_weighted_count,4298.0
+stored maps lasx_tauhist_ch1,2.914937890625 #2,bin_right,2.92479794921875
+stored maps lasx_tauhist_ch1,2.914937890625 #2,photon_weighted_count,1107.0
+stored maps lasx_tauhist_ch1,2.92479794921875 #2,bin_right,2.9346580078124997
+stored maps lasx_tauhist_ch1,2.92479794921875 #2,photon_weighted_count,2451.0
+stored maps lasx_tauhist_ch1,2.9346580078124997 #2,bin_right,2.94451806640625
+stored maps lasx_tauhist_ch1,2.9346580078124997 #2,photon_weighted_count,2085.0
+stored maps lasx_tauhist_ch1,2.94451806640625 #2,bin_right,2.954378125
+stored maps lasx_tauhist_ch1,2.94451806640625 #2,photon_weighted_count,2927.0
+stored maps lasx_tauhist_ch1,2.954378125 #2,bin_right,2.96423818359375
+stored maps lasx_tauhist_ch1,2.954378125 #2,photon_weighted_count,2326.0
+stored maps lasx_tauhist_ch1,2.96423818359375 #2,bin_right,2.9740982421875
+stored maps lasx_tauhist_ch1,2.96423818359375 #2,photon_weighted_count,2457.0
+stored maps lasx_tauhist_ch1,2.9740982421875 #2,bin_right,2.98395830078125
+stored maps lasx_tauhist_ch1,2.9740982421875 #2,photon_weighted_count,1394.0
+stored maps lasx_tauhist_ch1,2.98395830078125 #2,bin_right,2.993818359375
+stored maps lasx_tauhist_ch1,2.98395830078125 #2,photon_weighted_count,1741.0
+stored maps phasor,,rows,2
+stored maps phasor,1 | summed decay (fitted histogram),G_raw,-0.014694217405217399
+stored maps phasor,1 | summed decay (fitted histogram),S_raw,0.7051497080890243
+stored maps phasor,1 | summed decay (fitted histogram),G,0.4984176812442427
+stored maps phasor,1 | summed decay (fitted histogram),S,0.49992542361895503
+stored maps phasor,1 | summed decay (fitted histogram),tau_phase_ns,1.9954549502447434
+stored maps phasor,1 | summed decay (fitted histogram),tau_modulation_ns,1.9960303070340815
+stored maps phasor,1 | summed decay (fitted histogram),background_subtracted_per_bin,4.062059268720516
+stored maps phasor,1 | summed decay (fitted histogram),irf_phase_rad,0.8047233408283675
+stored maps phasor,1 | summed decay (fitted histogram),irf_modulation,0.9991030479456462
+stored maps phasor,1 | summed decay (fitted histogram),irf_analytic_phase_rad,0.8047233416144174
+stored maps phasor,1 | summed decay (fitted histogram),irf_analytic_modulation,0.9992020141534387
+stored maps phasor,1 | summed decay (fitted histogram),n_photons,200329.0
+stored maps phasor,1 | summed decay (fitted histogram),lasx_frame_lasx_weighted_G,-0.014921972329898904
+stored maps phasor,1 | summed decay (fitted histogram),lasx_frame_lasx_weighted_S,0.7053977723356335
+stored maps phasor,1 | summed decay (fitted histogram),lasx_frame_decay_raw_G,-0.014673635256474497
+stored maps phasor,1 | summed decay (fitted histogram),lasx_frame_decay_raw_S,0.7033198990810012
+stored maps phasor,1 | summed decay (fitted histogram),lasx_frame_dG,-0.0002483370734244067
+stored maps phasor,1 | summed decay (fitted histogram),lasx_frame_dS,0.0020778732546322676
+stored maps phasor,1 | summed decay (fitted histogram),lasx_frame_distance,0.002092660642424636
+stored maps phasor,1 | summed decay (fitted histogram),lasx_frame_photons_maps,237594.0
+stored maps phasor,1 | summed decay (fitted histogram),lasx_frame_photons_decay,200329.0
+stored maps phasor,1 | summed decay (fitted histogram),lasx_frame_tolerance,0.01
+stored maps phasor,1 | summed decay (fitted histogram),n_pixels,
+stored maps phasor,1 | summed decay (fitted histogram),threshold_photons_per_pixel,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),G_raw,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),S_raw,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),G,0.4982603457146393
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),S,0.5000898130065821
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),tau_phase_ns,1.997003538657872
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),tau_modulation_ns,1.992709611395022
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),background_subtracted_per_bin,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),irf_phase_rad,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),irf_modulation,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),irf_analytic_phase_rad,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),irf_analytic_modulation,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),n_photons,237594.0
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),lasx_frame_lasx_weighted_G,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),lasx_frame_lasx_weighted_S,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),lasx_frame_decay_raw_G,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),lasx_frame_decay_raw_S,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),lasx_frame_dG,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),lasx_frame_dS,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),lasx_frame_distance,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),lasx_frame_photons_maps,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),lasx_frame_photons_decay,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),lasx_frame_tolerance,
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),n_pixels,917
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),threshold_photons_per_pixel,20
+stored maps phasor_ch1,,rows,1
+stored maps phasor_ch1,,photons,237594.0
+stored maps phasor_ch1,,G,0.496164037970235
+stored maps phasor_ch1,,S,0.498614352700931
 qc per_image_channel_metrics,,rows,24
 qc per_image_channel_metrics,IT-01 | 0 | all_voxels,name,GFP
 qc per_image_channel_metrics,IT-01 | 0 | all_voxels,role,FL
