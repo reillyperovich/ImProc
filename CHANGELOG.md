@@ -79,6 +79,8 @@ to 64, and from 170.
 - The citation request in `README.md` "How to cite", `NOTICE` and `CITATION.cff` speaks of a coming preprint in place of a manuscript, and
   the invitation to consider co-authorship also covers work whose figures were made with ImProc only. Both stay requests, not
   licence conditions.
+- **LmProc: channels named `AF488`, `AF594` and so on have the colour of the dye and are in the merges** (known issue 286; UPGRADING, entry 182). Tests: `tests/lmproc/test_channel_names.py`.
+- **LmProc: the commit in the outputs has always 12 characters** (known issue 287). Tests: `tests/lmproc/test_collect_versions.py`.
 
 ### Fixed
 - LmProc `analyse`, FLIM: the phasor of every pixel works with phasorpy 0.8 and later too (known issue 113), so the pip extra `flim` no

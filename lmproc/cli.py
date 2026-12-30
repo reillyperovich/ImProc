@@ -116,8 +116,8 @@ def git_commit_state(repo_dir: str, tree_lmproc: str | None = None) -> dict:
     tree_lmproc: git_tree_sha() of <repo_dir>/lmproc when the caller has computed it.
     """
     state = {"git_commit": None, "git_check": "not checked: no commit was read", "log": None}
-    try:
-        r = _git(repo_dir, "rev-parse", "--short", "HEAD")
+    try:                                          # 12 characters: the length that git takes by itself depends on the clone (known issue 287)
+        r = _git(repo_dir, "rev-parse", "--short=12", "HEAD")
         commit = r.stdout.strip() if r.returncode == 0 else ""
     except Exception as e:                        # no git, no answer in time
         state["git_check"] = f"not checked: no commit was read ({type(e).__name__})"

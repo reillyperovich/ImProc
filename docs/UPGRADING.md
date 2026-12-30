@@ -44,6 +44,7 @@ converted again.
 | 179 | LmProc `render` | [A black picture of pixels that are not 0 is named](#179-a-black-picture-of-pixels-that-are-not-0-is-named) | unchanged |  | pictures unchanged; a new column in `display_ranges.csv` when there is such a channel |
 | 180 | LmProc `convert`, `render`, `analyse`, `report` | [An image that could not be compared with its source is named](#180-an-image-that-could-not-be-compared-with-its-source-is-named) | unchanged |  | unchanged |
 | 181 | LmProc QC | [Treatments, organisms and sessions that are numbers stay as they are written](#181-treatments-organisms-and-sessions-that-are-numbers-stay-as-they-are-written) | unchanged | names made of such a label keep its leading zeros | other groups when two labels differ only in leading zeros |
+| 182 | LmProc `catalog`, `render`, `analyse` | [Channels named AF488, AF594 and so on have a colour and are in the merges](#182-channels-named-af488-af594-and-so-on-have-a-colour-and-are-in-the-merges) | unchanged | new PNGs `merge_...` and one in colour for such channels | pixel values, sizes and tables unchanged |
 
 ### 58. Python 3.12
 
@@ -315,6 +316,12 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What changed.** The columns `treatment`, `organism`, `session_folder`, `session` and `image_name` of every quality-control table are read as text (known issue 284). When all treatments of a study were numbers, `01` and `1` were one group.
 
 **What to do.** Only when your labels are numbers alone: run the steps again from `intensity-flags` on. Numbers in `averages.organism_names`, `summary.organism_short_names` and `summary.highlight_treatments` of the configuration still fit; write a label with a leading zero in quotes there (`'01'`).
+
+### 182. Channels named AF488, AF594 and so on have a colour and are in the merges
+
+**What changed.** `AF` before the number of an Alexa Fluor dye, also as `AF 488`, `AF-488` or within `AF488-T1`, is read as the dye: 405 blue, 488 green, 546, 555, 568 and 594 red, 633, 647 and 660 magenta. Such a channel was drawn in grey only (known issue 286).
+
+**What to do.** Nothing for new images. For earlier ones, `--steps render` draws the missing pictures; no new conversion is needed. In the figures of `analyse`, the lines of such a channel in the profiles have its colour after `--steps analyse --force`.
 
 # From 1.4.0 to 1.4.1
 

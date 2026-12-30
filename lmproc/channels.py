@@ -51,6 +51,7 @@ import re
 
 # Ordered (pattern, role, colour). Patterns are matched case-insensitively
 # against the full vendor channel name, e.g. 'GFP SD', 'mCh SD', 'DIC SD'.
+_AF = r"(?<![a-z])af[ _-]?"         # 'AF488', 'AF 488': the names that ZEN gives to the Alexa Fluor dyes (known issue 286)
 NAME_RULES = [
     (r"\b(dic|bf|bright ?field|trans(mitted)?|tl|phase|ph\d?|pmt ?trans|trans ?pmt)\b", "TL", "grey"),
     # 'BF_Mono' (cellSens BX53 monochrome brightfield): '_' is a word character,
@@ -58,10 +59,10 @@ NAME_RULES = [
     (r"(^|[^a-z0-9])bf(_?mono)?([^a-z0-9]|$)", "TL", "grey"),
     (r"(cfp|ecfp|mturq|cerulean)", "FL", "cyan"),
     (r"(yfp|eyfp|venus|citrine)", "FL", "green"),
-    (r"(gfp|egfp|stay ?gold|msg\b|mneon|fitc|alexa ?(fluor ?)?488|a488|sgfp)", "FL", "green"),
-    (r"(mch|mcherry|rfp|tritc|mscarlet|ms3|tdtomato|dsred|cy3|alexa ?(fluor ?)?5(46|55|68|94)|a5(68|94)|texas|txred)", "FL", "red"),
-    (r"(cy5|chl|chloroph|far.?red|alexa ?(fluor ?)?6(33|47|60)|a647|drAQ5|cy5\.5)", "FL", "magenta"),
-    (r"(dapi|hoechst|bfp|ebfp|uv|calcofluor|alexa ?(fluor ?)?405|\ba405\b)", "FL", "blue"),
+    (r"(gfp|egfp|stay ?gold|msg\b|mneon|fitc|alexa ?(fluor ?)?488|a488|sgfp|" + _AF + r"488)", "FL", "green"),
+    (r"(mch|mcherry|rfp|tritc|mscarlet|ms3|tdtomato|dsred|cy3|alexa ?(fluor ?)?5(46|55|68|94)|a5(68|94)|texas|txred|" + _AF + r"5(46|55|68|94))", "FL", "red"),
+    (r"(cy5|chl|chloroph|far.?red|alexa ?(fluor ?)?6(33|47|60)|a647|drAQ5|cy5\.5|" + _AF + r"6(33|47|60))", "FL", "magenta"),
+    (r"(dapi|hoechst|bfp|ebfp|uv|calcofluor|alexa ?(fluor ?)?405|\ba405\b|" + _AF + r"405)", "FL", "blue"),
 ]
 
 LUT_COLOURS = {
@@ -92,13 +93,17 @@ def classify_name(name: str | None):
 
 
 def classified_again(chans: list) -> list:
-    """The channels of a conversion record: one that 1.4.0 or earlier took for transmitted light by its name gets the role that
-    classify_name() gives now. So its PNGs come out right without a new conversion."""
+    """The channels of a conversion record: one that 1.4.0 or earlier took for transmitted light by its name, or that no rule knew
+    then, gets the role that classify_name() gives now. So its PNGs come out right without a new conversion."""
     out = []
     for c in chans:
         if c.get("role") == "TL" and str(c.get("rule")).startswith("name~"):
             role, colour, rule = classify_name(c.get("name"))
             if role != "TL":
+                c = dict(c, role=role, colour=colour, rule=rule)
+        elif c.get("role") == "UNKNOWN" and str(c.get("rule")).startswith("no-rule-matched"):
+            role, colour, rule = classify_name(c.get("name"))
+            if role == "FL":
                 c = dict(c, role=role, colour=colour, rule=rule)
         out.append(c)
     return out

@@ -936,6 +936,18 @@ given.
 - Corrected: the text, the notes of `analysis_index.csv` and `n_pixels_without_a_number` in the JSON file say how many pixels were left out.
 - With 1.4.1: take the number from the column `n_pixels` of the table.
 
+#### 286. LmProc: channels with the names that ZEN gives to the Alexa Fluor dyes (`AF488`, `AF594`) were drawn in grey only
+
+- The rules of `lmproc/channels.py` knew `Alexa 488` and `A488`, but not `AF488`, `AF546`, `AF555`, `AF568`, `AF594`, `AF633`, `AF647`, `AF660` and `AF405`. Such a channel had the role `UNKNOWN`: it had a grey picture, was in no merge, and `report` listed it for a person to decide.
+- Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 182.
+- With 1.4.1: make the merge from the OME-TIFF.
+
+#### 287. LmProc: the same file converted at the same commit from two clones could differ in one character of its metadata
+
+- The commit that is written into the OME-XML and the tables had the length that git chooses, 7 or 8 characters, which depends on the number of objects in the clone. The SHA-256 of two such files differ, although the pixels and everything else are equal. An installed package holds no commit and is not concerned.
+- Corrected: always 12 characters.
+- With 1.4.1: compare the column `plane_sha256` of the records, or the pixels, and not the whole files.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0
