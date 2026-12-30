@@ -598,7 +598,31 @@ Also in all earlier releases, without a message.
 - What happens: `quality` asks for at least `min_photons` photons, counted with the background, and for a reduced chi-square near 1. A flat background, fitted well, has both. In made-up decays without any signal and 1,000 counts of background per bin, the best fit was `ok` in 18 of 20, and 4 of these were selected as the result.
   The 14 others have `valid` False; the 4 have not. Seen with 1.4.1; earlier releases were not tried.
 - What the user sees: in the table of the fits `quality` "ok" and a lifetime, often at the end of the allowed range (0.01 or 50 ns).
-- What to do: use a fit only when `quality` is "ok" and `valid` is True, and look at the decay as well, because these two are not enough: a lifetime needs a peak that stands out of the background. Do not use lifetimes that sit at a bound.
+- What to do: use a fit only when `quality` is "ok", `valid` is True, the lifetime does not sit at a bound, and `headline_lifetime_ns_se_sys` is below a fifth of `headline_lifetime_ns`. An empty error counts as not usable. In a second trial with made-up decays, 50 of 136 fits of background alone passed the first three conditions; none of them passed the fourth (the smallest error was 66 % of the lifetime), and all of 1,575 good fits did (one lifetime, 10,000 or more photons of signal).
+  Look at the decay as well: a lifetime needs a peak that stands out of the background. The error of the lifetime is the better guide; see 398.
+
+#### 397. `lmproc.qc flim-flags`: the 5 % holds for one comparison, and for references of the same day
+
+- What happens: a phasor counts as shifted when it lies outside the 95 % region of its references, so 5 % of the unlabelled values do by chance. An image that is compared in more than one combination of detector and excitation is flagged when one of them is outside: 10 % with two, 14 % with three, 18 % with four (independent comparisons, five references).
+  And when all references come from one other day, the difference between the days is not in their spread. In made-up data in which days differ as much as the images of one day, 8 % of the unlabelled values were outside with three references, 16 % with five and 26 % with ten:
+  more references of the same other day make it worse. Also in all earlier releases that have this step.
+- What the user sees: `flim_flag` and `shift_beyond_baseline_dispersion` in `flim_flags.csv`; the number of combinations is in `n_combinations_tested`, the day in `baseline_date_relation` ("other date(s) only"). Exit code 0.
+- What to do: with more than one combination, take `phasor_p` as evidence only below 0.05 divided by `n_combinations_tested`. Record at least three references on the day of the images, better five; where that is not possible, some on each of several days instead of many on one. The phasors, lifetimes and p values are right as they stand.
+
+#### 398. LmProc: a decay with little signal over its background can have a wrong lifetime of quality `ok`
+
+- What happens: `min_photons` counts the photons of the background, too, so a weak signal on a strong background passes, as a decay without any signal does (396). In made-up decays of one lifetime of 3 ns, fitted with one lifetime, 2,000 photons on 20,000 of background were `ok` in 18 of 30, 4 of these wrong by more than 20 %;
+  on 200,000 of background in 27 of 30, 24 of these wrong by more than 20 %. `valid` was True for 6 of these 24. Without any signal 58 of 60 were `ok`, and 10 of these valid. With 30,000 photons of signal or more, on up to 200,000 of background, every lifetime that was `ok` was within 20 %.
+  Seen with 1.4.1; earlier releases were not tried.
+- What the user sees: `quality` "ok" beside a wrong lifetime in the table of the fits. Its error is large: `headline_lifetime_ns_se_sys` was 100 % of the lifetime or more in 45 of the 58 decays without signal, and empty in the others.
+- What to do: divide `headline_lifetime_ns_se_sys` by `headline_lifetime_ns`, and do not use a lifetime whose error is above 20 % of it, or empty. In these decays that removed all 58 without signal and 27 of the 31 wrong ones, and 9 of 347 right ones, all of weak signals. This is a better guide than `valid`. The lifetimes and their errors are calculated rightly.
+
+#### 399. `lmproc.qc avg-build`: the "95 %" interval of a mean is too narrow for few images
+
+- What happens: the interval comes from drawing the images again at random (bootstrap). With few images that shows too little of the spread. In made-up groups (log-normal, standard deviation of the logarithm 0.5) the interval held the true mean in 72 % of the groups of 3 images, 79 % with 5, 88 % with 10 and 92 % with 20, instead of 95 %.
+  The interval of the ratio of two medians held it in 92 % or more. Also in all earlier releases that have this step.
+- What the user sees: the rows "group mean 95% bootstrap CI low" and "... high", and those of the references, in the table of each averaged document (`n_images` stands beside them).
+- What to do: do not quote this interval for fewer than 20 images. Show the single values with their median and range, which are in the same table, or calculate a t interval of the logarithms. The means and medians are right.
 
 #### 339. LmProc `catalog`: a Leica `.lif` with certain letters in its settings cannot be opened
 
