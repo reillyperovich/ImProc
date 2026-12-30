@@ -1078,6 +1078,12 @@ given.
 - An analysis of an earlier version has no such list. It stays valid, and one `WARNING` says for which images this was not checked.
 - Up to 1.4.2: `python -m improc verify <output_root>` names each file that is gone or changed.
 
+#### 356. LmProc `catalog`: one file name that is not UTF-8 text ended the whole step
+
+- On Linux, an archive that was packed on an old Windows system can give file names whose letters with accents are no UTF-8 text. One such name, also that of a file that is no image, ended `catalog` with a `UnicodeEncodeError` that named no file, and no image was converted.
+- Corrected: an image file or a folder with such a name is left out and named, with `\xf6` in place of the letter, in `run.log` and `access_denied.csv` (exit code 1). Any other file with such a name is listed in `excluded_paths.csv`. All other images are converted.
+- Up to 1.4.2: rename the file (`convmv` does it for a whole folder), or name its folder in `exclude_paths`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

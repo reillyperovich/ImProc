@@ -237,6 +237,15 @@ def is_companion(folder: str, files: list) -> bool:
         folder.lower().endswith(OIF_COMPANION) and folder[:-len(".files")].lower() in names
 
 
+def shown_name(path: str) -> str:
+    """`path` as text that can be written. A name that is not UTF-8 (on Linux, from an archive that was packed on an old Windows system) gets \\xf6 for each byte
+    that is no text; every other name is returned as it is."""
+    return path.encode("utf8", "surrogateescape").decode("utf8", "backslashreplace")
+
+
+NOT_TEXT = "its name is not UTF-8 text, so no table can hold it: rename it, and run catalog again"
+
+
 # ---------------------------------------------------------------------------
 def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_match: str = "components",
                  denied: list | None = None, excluded: list | None = None,
@@ -250,6 +259,7 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
     are reported, never silently treated as absent. So is a link to a folder,
     which os.walk does not follow (since 1.4.1); one whose target the scan
     reaches or excludes anyway goes to `excluded`. A link to nothing goes to `denied` too.
+    So do a folder and an image file whose name is not UTF-8 text (known issue 356); any other file with such a name goes to `excluded`.
     """
     rows = []
     denied = [] if denied is None else denied
@@ -272,6 +282,8 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
                 why, target = excl(os.path.join(dp, d)), link_target(os.path.join(dp, d))
                 if why:
                     excluded.append(dict(path=os.path.join(dp, d), rule=why))
+                elif shown_name(d) != d:
+                    denied.append(dict(path=os.path.join(dp, d), error=NOT_TEXT, winerror=None, errno=None))
                 elif target and is_companion(d, fn):  # read with its .vsi or .oif, through the link; what of it cannot be listed goes to `denied`
                     for _ in os.walk(os.path.join(dp, d), onerror=onerr):
                         pass
@@ -289,6 +301,12 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
                 if xfiles and dd.norm_parts(p) in xfiles:
                     excluded.append(dict(path=p, rule=f"exclude_files:{xfiles[dd.norm_parts(p)]}"))
                     continue
+                if shown_name(f) != f:
+                    if os.path.splitext(f)[1].lower() in VENDOR_EXT | TIF_EXT | {".ets", ".lifext"} or oif_companion_of(p):
+                        denied.append(dict(path=p, error=NOT_TEXT, winerror=None, errno=None))
+                    else:
+                        excluded.append(dict(path=p, rule="a name that is not UTF-8 text"))
+                    continue
                 try:
                     size = os.path.getsize(p)
                 except OSError:
@@ -304,6 +322,8 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
                 rows.append(dict(root=root, root_priority=prio, path=p, rel=rel,
                                  name=f, ext=os.path.splitext(f)[1].lower(), bytes=size,
                                  session=sess, session_container=cont, rel_in_session=ris))
+    for d in (*denied, *excluded):
+        d["path"] = shown_name(d["path"])
     cols = ["root", "root_priority", "path", "rel", "name", "ext", "bytes", "session",
             "session_container", "rel_in_session"]
     return pd.DataFrame(rows, columns=cols)
@@ -1625,7 +1645,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
             if gone:
                 log(f"WARNING: {key} names what is not there, so it excludes nothing (misspelt?): " + ", ".join(gone))
     if denied:
-        log(f"WARNING: {len(denied)} folder(s) could not be read (listed in access_denied.csv):")
+        log(f"WARNING: {len(denied)} folder(s) or file(s) could not be read (listed in access_denied.csv):")
         for d in denied:
             log(f"   denied: {d['path']}  [{d['error']}]")
     hashes = os.path.join(wd, "content_hashes.csv")

@@ -741,7 +741,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         n_unr, n_den = int(res.get("n_unreadable", 0)), len(res.get("denied") or [])
         if n_unr or n_den:
             log(f"catalog FAILED: {n_unr} vendor file(s) could not be read (catalog_files.csv, file_class "
-                f"unreadable) and {n_den} source folder(s) could not be read (access_denied.csv)")
+                f"unreadable) and {n_den} source folder(s) or file(s) could not be read (access_denied.csv)")
         failed["catalog"] = n_unr + n_den + int(res.get("n_left_out", 0))
         if not n_series:
             log("catalog FAILED: no image series was found in the sources, so there is nothing to convert. "
