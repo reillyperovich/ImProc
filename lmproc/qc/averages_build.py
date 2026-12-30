@@ -129,12 +129,14 @@ def instruments(g):
 def emission_points(*tables):
     """The channels of the emission page with the point at which each is drawn (`bc`, nm) and its name (`point`). Centres are rounded to 10 nm, so
     that a band of 524 nm and one of 525 nm in two images are one point. Where an image has two channels in one such step (two laser lines with
-    one band, bands that overlap), every channel of that step has a point of its own, by its name and band: up to 1.4.2 they were averaged, and
-    counted as if they were images (known issue 482)."""
+    one band, bands that overlap), every channel of that step has a point of its own, by its name and band, and by its number where name and band
+    are the same: up to 1.4.2 they were averaged, and counted as if they were images (known issue 482)."""
     t = [d.dropna(subset=["band_centre_nm"]).assign(bc=lambda q: q.band_centre_nm.round(-1)) if len(d) else d for d in tables]
+    t = [d.astype({"name": str}) if len(d) else d for d in t]
     a = pd.concat([d for d in t if len(d)])
-    twice = set(a[a.duplicated(["item_id", "bc"], keep=False)].bc)
-    own = lambda q: f"band centre {q.band_centre_nm:g} nm, channel {q['name']}"
+    more = lambda *c: {tuple(r) for d in t if len(d) for r in d.loc[d.duplicated(["item_id", *c], keep=False), list(c)].values}     # in one image
+    twice, alike = {bc for bc, in more("bc")}, more("name", "band_centre_nm")
+    own = lambda q: f"band centre {q.band_centre_nm:g} nm, channel {q['name']}" + (f" (number {q.channel})" if (q["name"], q.band_centre_nm) in alike else "")
     names = sorted({(q.bc, q.band_centre_nm, own(q)) for _, q in a[a.bc.isin(twice)].iterrows()})
     at = {}
     for bc in twice:                                                  # side by side around the step, 8 nm for all of them

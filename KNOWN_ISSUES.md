@@ -1273,7 +1273,7 @@ given.
 #### 333. LmProc `qa_full_run`, `analyse`: files that are gone or empty were not noticed
 
 - `qa_full_run` ended with exit code 0 and no word when one of these files was gone, or was empty: a table or a `.json` beside a figure (`<base>__ch00_intensity.csv`, `__t_profile.csv`, `__spectral_windows.csv`), `<base>.original_metadata.json`, `<base>.proj.npz`, the combined PDF, a source file; or when a source file had been cut short since. `analyse` did not make the missing table again, because `<base>__analysis.json` lists the figures only.
-- Corrected: `<base>__analysis.json` lists these files, too (`files_beside`). `analyse` makes them again, and `qa_full_run` gives the image the status `ANALYSIS_FILES_MISSING`. The other files have a line each and exit code 1. A source file that is not there any more, and a `.proj.npz`, which is computed again, have a line that begins with `note` and do not change the exit code. Shown by taking 40 files, one by one, out of a run on three public files.
+- Corrected: `<base>__analysis.json` lists these files, too (`files_beside`). `analyse` makes them again, and `qa_full_run` gives the image the status `ANALYSIS_FILES_MISSING`. The other files have a line each and exit code 1. A source file that is not there any more, and a `.proj.npz`, which `convert` makes again (known issue 530), have a line that begins with `note` and do not change the exit code. Shown by taking 40 files, one by one, out of a run on three public files.
 - An analysis of an earlier version has no such list. It stays valid, and one `WARNING` says for which images this was not checked.
 - Up to 1.4.2: `python -m improc verify <output_root>` names each file that is gone or changed.
 
@@ -1694,7 +1694,7 @@ Also in 1.4.0 and earlier.
 Also in 1.4.0 and earlier.
 
 - The centres of the detection bands are rounded to 10 nm, so that the bands of different images can be compared. Two channels of one image in one such step, for example at 515 and 525 nm, or one band with two laser lines, were averaged and counted as two images: 1.00 and 0.10 gave 0.55 with n = 6 for three images.
-- Corrected: the channels of such a step are points of their own, with their name and their centre. Other steps are as before.
+- Corrected: the channels of such a step are points of their own, with their name and their centre, and with their number where both are the same. Other steps are as before.
 - **What to do:** run `avg-build` again where two channels of an image have band centres within 10 nm, and do not use the profile of the earlier document.
 
 #### 483. `lmproc.qc`: sentences, counts and messages that did not hold
@@ -1710,6 +1710,12 @@ Also in 1.4.0 and earlier. No flag of an image that could be compared changes.
 - `validate --steps` did not ask for all columns that `intensity-report`, `review-select`, `avg-build` and `avg-summary` read.
 - The second line of the lifetime tables named version 1.1.0 in every version.
 - **What to do:** run `consolidate` and the `avg-` steps again before you quote a number of images from the summary.
+
+#### 530. LmProc: an image whose stored projection was gone could not be drawn again
+
+When `meta/<base>.proj.npz` was deleted, `render` ended with an error for this image and moved its good PNGs to `png/_superseded/`. `convert` took the image as done and did not make the file again, and `qa_full_run` said that `render` computes it. Now `convert` makes the image again when the file is not there, `render` says that `convert` has to be run, and `qa_full_run` says the same. `analyse` computes the projection from the OME-TIFF, as before.
+
+Up to 1.4.2: run `convert` for this image with `--match-base` and `--force`, then `render`.
 
 ## Closed in this release
 

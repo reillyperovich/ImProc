@@ -52,6 +52,19 @@ class PicturesOfFailedImages(tc.Changed):
                 self.assertEqual(self.run_steps("render")[0]["render"], 0)
                 self.assertTrue(self.pngs("a_01"))
 
+    def test_a_projection_that_is_gone_is_made_again_by_convert(self):
+        """Known issue 530: `convert` took the image as done, `render` ended in an error each time, and its good pictures were moved away."""
+        self.assertEqual(self.run_steps("render")[0]["render"], 0)
+        before, proj = self.pngs("a_01"), cv.series_records(os.path.join(os.path.dirname(os.path.dirname(self.a["out_tif"])), "meta"), "a_01")[2]
+        os.remove(proj)
+        failed, logs = self.run_steps("render")
+        self.assertEqual(failed["render"], 1, logs)
+        self.assertTrue(any("a_01.proj.npz is not in meta/ any more: run convert" in x for x in logs), logs)
+        self.assertEqual(self.convert_again()[0]["convert"], 0)
+        self.assertTrue(os.path.exists(proj))
+        self.assertEqual(self.run_steps("render")[0]["render"], 0)
+        self.assertEqual(self.pngs("a_01"), before)
+
     def fail(self, order):
         """a.vsi is replaced by another file, whose conversion fails."""
         with open(self.a["path"], "wb") as fh:

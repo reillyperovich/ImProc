@@ -126,8 +126,10 @@ DECIDE = {
 
 def deciding_cells(qc: str, step: str) -> dict:
     """{(table, item, channel or "", column): text} of the cells of tables 03 and 04 from which `step` makes its flags. Only filled cells, so
-    that an empty column that is added or removed is no change; numbers are written in one way (0, 0.0 and " 0" are the same channel). For
-    flim-flags only the FLIM images."""
+    that an empty column that is added or removed is no change; numbers are written in one way (0, 0.0 and " 0" are the same channel), decimal
+    ones with 6 digits, and true and false in small letters: a spreadsheet writes FALSE for False and fewer digits. For flim-flags only the FLIM
+    images, and the images that they were made from (`parent_item`), which tell whether two references are one acquisition. The order of
+    control_items counts: of two copies whose original is not in the list, the first stands for it."""
     import pandas as pd
     from lmproc.qc.schema import ID_DTYPES
     ids = ("parent_item", "control_items")          # text: 001 is not 1
@@ -137,15 +139,23 @@ def deciding_cells(qc: str, step: str) -> dict:
         if column not in ids:
             for k, p in enumerate(parts):
                 try:
-                    parts[k] = f"{float(p):.12g}"
+                    x = float(p)
+                    parts[k] = f"{x:.12g}" if x.is_integer() else f"{x:.6g}"
                 except ValueError:
-                    pass
+                    parts[k] = p.lower() if p.lower() in ("true", "false") else p
         return ";".join(parts)
-    out, flim = {}, None
+    out, flim, parents = {}, None, set()
     for table, columns in DECIDE[step].items():
         t = pd.read_csv(os.path.join(qc, table), low_memory=False, dtype={**{c: str for c in columns}, **ID_DTYPES, "channel": str})
         if step == "flim-flags":
-            flim = set(t.loc[t["flim"] == "y", "item_id"]) if flim is None else flim
+            if flim is None:                        # table 04 comes first
+                flim = set(t.loc[t["flim"] == "y", "item_id"])
+                above, todo = dict(zip(t["item_id"], t["parent_item"])) if "parent_item" in t else {}, set(flim)
+                while todo:                         # also over several steps: a copy of a crop of an image
+                    todo = {above.get(i) for i in todo} & set(above) - flim - parents
+                    parents |= todo
+                out.update({(table, i, "", "item_id"): "listed" for i in parents})
+                out.update({(table, i, "", "parent_item"): plain(above[i], "parent_item") for i in parents if above[i] == above[i]})
             t = t[t["item_id"].isin(flim)]
         channel = [plain(c, "channel") for c in t["channel"]] if "channel" in t else [""] * len(t)
         out.update({(table, i, c, "item_id"): "listed" for i, c in zip(t["item_id"], channel)})

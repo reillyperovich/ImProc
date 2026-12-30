@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 220, 230 to 249 and 300 to 319, 340 to 346 and 460 to 465) and, for SEmProc and
+- From 1.4.2: read [From 1.4.2 to the version after it](#from-142-to-the-version-after-it) (entries 58 to 64, and for LmProc 170 to 185, 220, 230 to 249 and 300 to 319, 340 to 347 and 460 to 465) and, for SEmProc and
   vEmProc, [electron microscopy](#from-142-to-the-next-version-electron-microscopy) (entries 190 to 209, 250 to 299 and 320 to 339). These changes are not released yet.
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169, 210 and 211). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167), and the image of a damaged `.czi` or `.lsm` is set aside (entry 210).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
@@ -803,6 +803,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 463 | `lmproc.qc avg-build` | [Documents of an earlier name, and channels with nearly the same band](#463-documents-of-an-earlier-name-and-channels-with-nearly-the-same-band) |  |  | a new `NOTE`; more points in some emission profiles |
 | 464 | `lmproc.qc review-select` | [The second review round says how many references it has](#464-the-second-review-round-says-how-many-references-it-has) |  |  | a new line and a new `WARNING`; the same images |
 | 465 | `lmproc.qc` | [Counts and sentences of the quality control](#465-counts-and-sentences-of-the-quality-control) | `flim-flags`: 1 → 0 when one reference has no date |  | other counts and sentences |
+| 347 | LmProc `convert` | [An image without its stored projection is converted again](#347-an-image-without-its-stored-projection-is-converted-again) |  |  | none, if no file in `meta/` was deleted |
 
 ### 58. Python 3.12
 
@@ -1528,6 +1529,12 @@ of its own from each link, and from a file once more for each source that holds 
 **What you see.** An image marked `not converted` is `not evaluable` in `item_role` and in no count of treated images or references. `not recorded` in `refs_same_excitation`. `not used in the autofluorescence baseline: <reason>` in `flag_reason` of references. The report of `avg-summary` can have one page more.
 
 **What to do.** Run `consolidate` and the `avg-` steps again before you quote a number of images. A script that looks for `member of the autofluorescence baseline` finds only the members now.
+
+### 347. An image without its stored projection is converted again
+
+**What changed.** `convert` takes an image as done only when `meta/<base>.proj.npz` is there, too (known issue 530).
+
+**What to do.** Nothing. If you deleted these files to save space, the next `convert` reads the source files of these images again.
 
 # From 1.4.1 to 1.4.2
 

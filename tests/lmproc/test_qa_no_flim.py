@@ -306,7 +306,7 @@ class TestWhatIsNotThere(TwoFolders):
                           dict(item=self.base, out_folder="s2", status="not-verified", combined_pdf="")]
                          ).to_csv(os.path.join(rep, "qa_combined_pdfs.csv"), index=False)
             files = {meta + ".original_metadata.json": (1, "saved_metadata_missing", "no <base>.original_metadata.json"),
-                     meta + ".proj.npz": (0, "projection_missing", "compute the projection"),
+                     meta + ".proj.npz": (0, "projection_missing", "so run convert, which makes it again"),
                      pdf: (1, "combined_pdf_missing", "combined PDF(s) that --combine made are not there")}
             for f in files:
                 write_some(f)
