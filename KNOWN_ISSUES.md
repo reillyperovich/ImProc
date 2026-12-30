@@ -821,8 +821,9 @@ given.
   in another release, or the zeros have another cause, the series is not accepted: planes of zeros of an `.ims` need a second reader that finds the same (entry 60).
   With `second_decoder.enabled: false` that holds for a series of which every plane is zeros; fewer give a `WARNING`. Any other program that reads `.ims`
   files with these releases of Bio-Formats can be concerned.
-- **166**, with liffile 2026.10.3 and later, which an installation with pip can have: LmProc finds every image of a repeated name, and each has its own names,
-  sizes and place. In an archive of 1.4.0 or earlier, the wrong names of 166 are found with this liffile too; 1.4.1 and 1.4.2 take them for right ones there. The
+- **331**, a part of **166**, with liffile 2026.10.3 and later, which an installation with pip can have: LmProc finds every image of a repeated name, and each has its own names,
+  sizes and place. In an archive of 1.4.0 or earlier, the wrong names of 166 are found with this liffile too, and `convert` makes the image again; 1.4.1 and 1.4.2 take them for right
+  ones there when the archive was made with `second_decoder.enabled: false`. With them, run all steps once with `--force --match '<name of the .lif>'`. The
   file of `environment-lmproc.yml` has an older liffile and is not concerned.
 - **104**, **105.** LmProc, Zeiss `.czi` and Olympus `.oir`: 1.4.1 corrected these times from what the file records (entry 110). Bio-Formats 9.0.0 now gives
   the unit of 104 and the times of 105 rightly by itself; the correction stays, because the number of 93 can still be another one than the recorded.
