@@ -48,10 +48,15 @@ def _lock(fh) -> None:
 
 def hold(work_dir: str) -> list:
     path = lp(os.path.join(work_dir, NOTES_DIR, "lmproc.lock"))
+    why = "it changed at each attempt"
     for attempt in range(20):
         fh = None
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
+        except (FileExistsError, FileNotFoundError) as err:  # another run deleted the folder between two steps of makedirs: once more
+            why = err
+            time.sleep(0.01)
+            continue
         except OSError:                                      # the run says so itself, when it makes work_dir
             return []
         try:
@@ -73,8 +78,9 @@ def hold(work_dir: str) -> list:
             if isinstance(err, PermissionError) and attempt < 19:        # Windows: it is being deleted at this moment
                 time.sleep(0.01)
                 continue
-            print(f"lmproc: NOTE: work_dir {work_dir} cannot be locked ({err}): do not start a second run with it before this one has ended", file=sys.stderr)
-            return []
+            why = err
+            break
+    print(f"lmproc: NOTE: work_dir {work_dir} cannot be locked ({why}): do not start a second run with it before this one has ended", file=sys.stderr)
     return []
 
 

@@ -93,6 +93,25 @@ class TwoRuns(unittest.TestCase):
         self.assertEqual(held, [])
         self.assertEqual(os.listdir(self.wd + "_2"), [])
 
+    def test_a_folder_that_another_run_deletes_at_this_moment(self):
+        """The other run deletes _unfinished between two steps of makedirs: FileExistsError. Tried again; and when nothing helps, it is said."""
+        real, n = os.makedirs, []
+
+        def makedirs(*a, **k):
+            n.append(1)
+            if len(n) < 3:
+                raise FileExistsError(17, "File exists")
+            return real(*a, **k)
+        with mock.patch.object(one_run.os, "makedirs", makedirs):
+            held = one_run.hold(self.wd)
+        self.assertEqual(len(held), 1)
+        one_run.release(held)
+        err = io.StringIO()
+        with mock.patch.object(one_run.os, "makedirs", side_effect=FileExistsError(17, "File exists")), mock.patch.object(one_run.time, "sleep"), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(one_run.hold(self.wd), [])
+        self.assertIn("do not start a second run with it", err.getvalue())
+
     def test_a_drive_without_locks_is_named_and_the_run_goes_on(self):
         for error, said in ((OSError(95, "Operation not supported"), True), (PermissionError(13, "denied"), True)):
             err = io.StringIO()
