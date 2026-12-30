@@ -116,8 +116,8 @@ def analyse_recordings(run):
             out.update(fixed.cells(name, rows, keys))
     for table in ("display_ranges.csv", "scale_bars.csv"):
         out.update(fixed.cells(table[:-4], fixed.read_rows(os.path.join(run.wd, table)), ["base", "variant", *(["channel"] if "display" in table else [])]))
-    for base in ("stack", "colour"):       # the upper half, where the scale bar and its text are not
-        rows = [{"variant": v, **{c: float(p[:p.shape[0] // 2, :, k].astype(np.int64).sum()) for k, c in enumerate(("red", "green", "blue"))},
+    for base in ("stack", "colour"):       # the upper third, where the scale bar and its text are not: two builds of FreeType draw letters differently
+        rows = [{"variant": v, **{c: float(p[:p.shape[0] // 3, :, k].astype(np.int64).sum()) for k, c in enumerate(("red", "green", "blue"))},
                  "height": p.shape[0], "width": p.shape[1]} for v, p in sorted(run.pictures(base).items())]
         out.update(fixed.cells(f"pictures of {base}", rows, ["variant"]))
     return out
