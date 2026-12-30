@@ -1891,6 +1891,16 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
                          n_series: int | None = None, imaris_cache: str | None = None,
                          bioformats: str | None = TESTED_BIOFORMATS,
                          source_facts: dict | None = None) -> dict:
+    """_second_decoder_check, and one rule for all formats: a series passes only when each of its planes was compared, or is counted among those that the
+    file does not hold ("planes_not_recorded"). No reader is known to leave one out without a word; this would say so."""
+    rec = _second_decoder_check(path, ext, info, zct, bf_hashes, uid, occurrence, enabled, n_series, imaris_cache, bioformats, source_facts)
+    seen = int(rec.get("planes") or 0) + int(rec.get("planes_not_recorded") or 0)
+    if rec["passed"] and not seen == len(zct) == len(bf_hashes):
+        rec.update(status="not compared", passed=None, reason=f"{rec['decoder']} compared or counted {seen:,} of the {max(len(zct), len(bf_hashes)):,} planes")
+    return rec
+
+
+def _second_decoder_check(path, ext, info, zct, bf_hashes, uid, occurrence, enabled, n_series, imaris_cache, bioformats, source_facts) -> dict:
     """The second decode of `convert` for one series: second_decode_lif() for a .lif source, second_decode_nd2()
     for a .nd2 source (since 1.2.0), second_decode_ims() for an .ims source (since after 1.3.1; "warning" says when the
     file does not hold every block of the image, because both readers then agree on zeros), and

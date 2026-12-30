@@ -536,8 +536,11 @@ def rows_of_planes_not_held(second: dict) -> list:
     kinds = (("planes_not_recorded", "are not in the source, so there is nothing to compare them with"),
              ("planes_incomplete", "are only partly in the source; what is missing has nothing to be compared with"),
              ("planes_displaced", "hold the recorded pixels at another place than the source states"))
+    blocks = "blocks_not_recorded", f"block(s) of the {second.get('chunks_in_planes') or 0:,} are not in the source: every reader gives zeros for them"     # .ims
+    said = [(key, f"{second[key]:,} plane(s) {text}") for key, text in kinds if second.get(key)]
+    said += [(blocks[0], f"{second['chunks_not_stored']:,} {blocks[1]}")] if second.get("chunks_not_stored") else []
     return [dict(reader=second["decoder"] or "second decoder", fact=key.replace("_", " ") + " (source)", source_value="", file_value="",
-                 outcome=f"not compared: {second[key]:,} plane(s) {text}") for key, text in kinds if second.get(key)]
+                 outcome=f"not compared: {text}") for key, text in said]
 
 
 def second_reading(source: str, src, info: dict, zct: list, hashes: list) -> dict:

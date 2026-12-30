@@ -121,6 +121,7 @@ to 64, and from 170.
 - **LmProc `analyse`: Z and time profiles say how many pixels without a number were left out** (known issue 285). Tests: `tests/lmproc/test_negative_values.py`.
 - **LmProc `convert` needs less memory for very large planes** (known issue 330): 0.5 GB in place of 3.1 GB to read and average a colour plane of 36,000 x 17,000 pixels, with the same pixels and projections. Tests: `tests/lmproc/test_large_planes.py`.
 - **LmProc `convert`: `Exp.czi` was converted without the later files of its recording when their names have two spaces before the number**, as `Exp  (1).czi`. It is refused now, with the reason (known issue 351, UPGRADING entry 231).
+- **LmProc `verify`: the table names the blocks of an `.ims` that the file does not hold** (known issue 352, UPGRADING entry 232). For every format, a series now passes the second decoder only when each of its planes was compared or is counted among those that the file does not hold; no case is known in which this was not so.
 
 ## 1.4.2 - unreleased
 

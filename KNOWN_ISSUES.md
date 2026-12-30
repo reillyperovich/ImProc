@@ -1031,6 +1031,12 @@ given.
 - An image that an earlier version made in this way is named by `convert` in the `WARNING` of known issue 162.
 - Up to 1.4.2: give the files names with one space before the number.
 
+#### 352. LmProc `verify`: the table did not name blocks that an Imaris `.ims` does not hold
+
+- An `.ims` can lack blocks of the image. Every reader gives zeros for them, so Bio-Formats and h5py agree. A `WARNING` and the JSON record said so, but the table `<name>.verify.csv` had one row `pass` for the planes of the source, as known issue 273 describes for the other formats.
+- Corrected: a row `not compared: ... block(s) of the ... are not in the source` stands in the table.
+- With 1.4.2: read the `WARNING`, or `source_second_decoder.warning` of `<name>.verify.json`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

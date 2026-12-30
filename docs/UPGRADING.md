@@ -51,6 +51,7 @@ converted again.
 | 185 | LmProc `convert` | [One worker process converts the files when a .czi holds JPEG XR pixels](#185-one-worker-process-converts-the-files-when-a-czi-holds-jpeg-xr-pixels) | a crash of Java → 1 | unchanged | unchanged |
 | 230 | LmProc QC `review-sheets` | [An image that is not the measured one is an error](#230-an-image-that-is-not-the-measured-one-is-an-error) | 0 → 1 for such an image |  | another `status` in `render_log.csv` |
 | 231 | LmProc `catalog`, `convert` | [A divided .czi with two spaces before the number is refused](#231-a-divided-czi-with-two-spaces-before-the-number-is-refused) | 0 → 1 for such a file |  | such a file has no output; an earlier one is named and stays |
+| 232 | LmProc `verify` | [The table names the blocks that an .ims does not hold](#232-the-table-names-the-blocks-that-an-ims-does-not-hold) | unchanged |  | one more row in `<name>.verify.csv` for such a file |
 
 ### 58. Python 3.12
 
@@ -364,6 +365,14 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.1 this wa
 **What you see.** `Bio-Formats reads this file without Exp  (1).czi, another part of it, because of its name` in `run.log` and in `catalog_files.csv`, and exit code 1. For an image that is there already: a `WARNING` with its name.
 
 **What to do.** Give the files names with one space before the number and run `catalog` and `convert` again.
+
+### 232. The table names the blocks that an .ims does not hold
+
+**What changed.** The table has a row `not compared: ... block(s) of the ... are not in the source` when an `.ims` does not hold every block of the image (known issue 352). Entry 172 does the same for the other formats.
+
+**What you see.** The same exit code, the same first line and the same `WARNING`.
+
+**What to do.** Look at the image: these blocks are black.
 
 # From 1.4.1 to 1.4.2
 
