@@ -2273,10 +2273,10 @@ stored maps phasor,1 | summed decay (fitted histogram),n_pixels,
 stored maps phasor,1 | summed decay (fitted histogram),threshold_photons_per_pixel,
 stored maps phasor,1 | per-pixel maps (photon-weighted mean),G_raw,
 stored maps phasor,1 | per-pixel maps (photon-weighted mean),S_raw,
-stored maps phasor,1 | per-pixel maps (photon-weighted mean),G,0.4982727265151813
-stored maps phasor,1 | per-pixel maps (photon-weighted mean),S,0.5009810613692496
-stored maps phasor,1 | per-pixel maps (photon-weighted mean),tau_phase_ns,1.9989994316836193
-stored maps phasor,1 | per-pixel maps (photon-weighted mean),tau_modulation_ns,1.9904242855361078
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),G,0.4977505356075653
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),S,0.5003072382390867
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),tau_phase_ns,1.997476059981224
+stored maps phasor,1 | per-pixel maps (photon-weighted mean),tau_modulation_ns,1.9961373321573563
 stored maps phasor,1 | per-pixel maps (photon-weighted mean),background_subtracted_per_bin,
 stored maps phasor,1 | per-pixel maps (photon-weighted mean),irf_phase_rad,
 stored maps phasor,1 | per-pixel maps (photon-weighted mean),irf_modulation,
@@ -2297,8 +2297,8 @@ stored maps phasor,1 | per-pixel maps (photon-weighted mean),n_pixels,917
 stored maps phasor,1 | per-pixel maps (photon-weighted mean),threshold_photons_per_pixel,20
 stored maps phasor_ch1,,rows,1
 stored maps phasor_ch1,,photons,237594.0
-stored maps phasor_ch1,,G,0.4961049363620294
-stored maps phasor_ch1,,S,0.4995779219882447
+stored maps phasor_ch1,,G,0.49560172269975256
+stored maps phasor_ch1,,S,0.49892250705247193
 qc per_image_channel_metrics,,rows,24
 qc per_image_channel_metrics,IT-01 | 0 | all_voxels,name,GFP
 qc per_image_channel_metrics,IT-01 | 0 | all_voxels,role,FL
