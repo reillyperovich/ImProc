@@ -787,6 +787,8 @@ given.
   that were `unreadable` for another reason (entry 60). What stays open is under 27 and 91 above.
 - **54** and **161, in part.** LmProc `convert`, `catalog`, `check_sources`, Olympus `.oir`: the further files of a long recording are checked too, where 1.4.1
   looks at the first one only; and an `.lsm` of 4 GiB or more is refused when its uncompressed pixels are longer than the file (entry 64).
+- **197**, the rest. LmProc on Windows: an address of the form `file://computer/folder` in the XML of an image is not opened any more. The XML parser of Bio-Formats 9.0.0 asks for nothing outside the XML; that of 8.0.0, which 1.4.2 and earlier use, does. Shown on Linux with a
+  file in the place of the shared folder (`tests/lmproc/test_published_promises.py`), not on Windows itself.
 - **90.** LmProc `convert`, Imaris `.ims`, in no release of ImProc: **Bio-Formats 8.1.0 to 9.0.0 returns zeros, without an error,
   for an image of more than one Z plane that is stored in HDF5 blocks of one plane.** Its Imaris reader keeps the last blocks of a
   stack in memory, and the code that takes a plane out of that memory does not know the shape in which the HDF5 library returns such blocks. Seen in one
