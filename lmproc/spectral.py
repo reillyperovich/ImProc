@@ -158,7 +158,10 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
         out, missing, lasers_all = [], [], {}
         if main is None:
             older = xe.find("./Data/Image/Attachment[@Name='HardwareSettingList']") is not None        # LAS AF (KNOWN_ISSUES 103)
-            missing.append(dict(channel="", field="hardware_setting", reason="no HardwareSetting attachment" + (
+            no_setting = "no HardwareSetting attachment"
+            if xe.find("./Data/Image/Attachment[@Name='HardwareSetting']") is not None:          # a camera: its filter cubes and exposure times are there
+                no_setting = "the HardwareSetting attachment has no settings of a confocal scanner; those of a camera or another kind are not read for this table"
+            missing.append(dict(channel="", field="hardware_setting", reason=no_setting + (
                 "; the HardwareSettingList of older files is not read for this table" if older else "")))
         if len(props) != len(chans):
             missing.append(dict(channel="", field="channel_alignment",
@@ -212,7 +215,7 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
                 rec.update(band_begin_nm=None, band_end_nm=None, band_source="transmitted light (no emission band)",
                            band_confidence="not_applicable")
             elif band is None:
-                why = "no HardwareSetting attachment" if main is None else bsrc or (f"no MultiBand for detector channel {det.get('Channel')}" if det is not None
+                why = no_setting if main is None else bsrc or (f"no MultiBand for detector channel {det.get('Channel')}" if det is not None
                                else f"detector '{p['DetectorName']}' not in DetectorList" if p.get("DetectorName") else "the file names no detector beside this channel")
                 rec.update(band_begin_nm=None, band_end_nm=None, band_source="", band_confidence="missing")
                 missing.append(dict(channel=k, field="detection_band", reason=why))
@@ -223,7 +226,8 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
                                     reason=f"the file does not show in which sequence it was scanned: {order['reason']}"))
             elif not lz and defn is not None and ch.get("role") != "TL":
                 missing.append(dict(channel=k, field="excitation",
-                                    reason=f"no laser line with IntensityDev > {thr} % in sequence {s}"))
+                                    reason=f"no laser line in AotfList with IntensityDev > {thr} % in sequence {s}; "
+                                           "a laser that the file names elsewhere (LaserArray, for example a pulsed or infrared one) is not read for this table"))
             out.append(rec)
         meta["lasers_by_sequence"] = {str(k): v for k, v in lasers_all.items()}
     return dict(channels=out, lasers=[dict(l, sequence=s) for s, v in lasers_all.items() for l in v],

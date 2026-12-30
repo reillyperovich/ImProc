@@ -205,7 +205,10 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
      Bio-Formats does not expose them; a recursive search would also return the entries of nested child images).
      `Trans PMT` gives TL; `ChannelType` `MeanArrivalTime` or `DigitalGatingMode` `Lifetime Contrast` gives FLIM_AUX;
      otherwise FL, coloured by the dye setting (`DyeName`) against the table, with the acquisition LUT only as a
-     fallback when no dye is set (a grey or absent LUT then gives UNKNOWN). Reason: LUTs chosen at the microscope can
+     fallback when no dye is set (a grey or absent LUT then gives UNKNOWN). The rule `no-dye` means that the
+     `ChannelDescription` names no dye. A file of LAS X 3 and older can name one in its settings: `convert` writes it into the OME-TIFF as the
+     name of the channel, and the picture still has the colour of the LUT, so a nuclear dye can be green. Compare the names in the OME-TIFF
+     with the colours before you describe such a picture. Reason: LUTs chosen at the microscope can
      differ between sessions, so colouring by LUT would make one colour mean different channels in different images.
      The k-th Bio-Formats series of a name belongs to the k-th LAS X image of that name in file order; names are
      compared without leading and trailing spaces of each path component (`naming.resolve_image`, the one resolver
