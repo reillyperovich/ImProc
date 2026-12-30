@@ -133,7 +133,7 @@ class MethodsText(unittest.TestCase):
         self.cfg["render"]["scale_bar"].update(target_fraction=0.29)
         text = self.text()
         self.assertIn("the value closest to 15% of the image width", text)
-        self.assertIn("for time series, 2 PNGs also over T and 1 of the first time point", text)
+        self.assertIn("count as such), 2 PNGs also over T and 1 of the first time point", text)
         self.cfg["render"]["scale_bar"].update(allowed_mantissas=[1, 2.5])
         self.assertIn("whose length (see scale_bars.csv, the value closest to 15%", self.text())
         both = {".vsi": 1, ".lif": 1}
