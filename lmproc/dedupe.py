@@ -360,6 +360,27 @@ def is_incomplete(path: str) -> bool:
         return False
 
 
+def same_file(a: str, b: str) -> bool:
+    """Whether two paths lead to one file, by a link of any kind: device and number of the file, or, on a drive that gives no numbers, the resolved path."""
+    try:
+        x, y = os.stat(a), os.stat(b)
+    except OSError:
+        return False
+    if x.st_ino and y.st_ino:
+        return (x.st_dev, x.st_ino) == (y.st_dev, y.st_ino)
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def linked_files(a: str, b: str) -> tuple:
+    """(how many files of the container a are files of the container b, how many a has): when all are, a is no second copy of the data, and deleting
+    b would delete a too (known issue 366)."""
+    its, other = pixel_files(a), {}
+    for f in pixel_files(b):
+        other.setdefault(os.path.basename(f), []).append(f)
+    others = [f for fs in other.values() for f in fs]
+    return sum(any(same_file(f, g) for g in (other.get(os.path.basename(f)) or others)) for f in its), len(its)
+
+
 def canonical_order(paths_prio: list, dcfg: dict, incomplete=None) -> list:
     """Sort [(path, root_priority)] so that element 0 is the canonical copy.
     Returns [(path, rule_text)] in that order; rule_text names the FIRST

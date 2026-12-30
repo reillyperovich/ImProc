@@ -53,7 +53,8 @@ FILE CLASSES
                    (d) every convertible series has identical DECODED pixels
                    in another container (decoded_series_duplicates), or every
                    LIF image is in another .lif (lif_series_duplicates).
-                   Column duplicate_relation names the rule; a container
+                   Column duplicate_relation names the rule ('same-file-through-a-
+                   link': no second copy); a container
                    whose copy differs in content but sits at the same session
                    path is KEPT and flagged 'same-session-path-different-
                    content' (or '...-incomplete-copy' when it lacks pixels).
@@ -246,6 +247,11 @@ def shown_name(path: str) -> str:
 NOT_TEXT = "its name is not UTF-8 text, so no table can hold it: rename it, and run catalog again"
 
 
+def inner_sources(roots: list) -> list:
+    """[(source, the source in which it lies)] of the configured sources; the same folder given twice counts too."""
+    return [(a, b) for i, a in enumerate(roots) for j, b in enumerate(roots) if i != j and dd.is_under(a, b) and (i > j or not dd.is_under(b, a))]
+
+
 # ---------------------------------------------------------------------------
 def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_match: str = "components",
                  denied: list | None = None, excluded: list | None = None,
@@ -272,6 +278,8 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
     def onerr(e: OSError):
         denied.append(dict(path=getattr(e, "filename", "") or "", error=f"{type(e).__name__}: {e.strerror or e}",
                            winerror=getattr(e, "winerror", None), errno=e.errno))
+    # sources that lie inside each other: a file is listed once, under the first of them (known issue 366)
+    seen = set() if inner_sources(roots) else None
     for prio, root in enumerate(roots):
         if not os.path.isdir(root):
             denied.append(dict(path=root, error="source root not found / not a directory", winerror=None, errno=None))
@@ -298,6 +306,11 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
             dn[:] = keep                      # prune excluded trees (output_root lies inside a source)
             for f in fn:
                 p = os.path.join(dp, f)
+                if seen is not None:
+                    n = len(seen)
+                    seen.add(dd.norm_parts(p))
+                    if len(seen) == n:
+                        continue
                 if xfiles and dd.norm_parts(p) in xfiles:
                     excluded.append(dict(path=p, rule=f"exclude_files:{xfiles[dd.norm_parts(p)]}"))
                     continue
@@ -324,6 +337,9 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
                                  session=sess, session_container=cont, rel_in_session=ris))
     for d in (*denied, *excluded):
         d["path"] = shown_name(d["path"])
+    for known in (denied, excluded) if seen is not None else ():
+        known[:] = {d["path"]: d for d in reversed(known)}.values()
+        known.reverse()
     cols = ["root", "root_priority", "path", "rel", "name", "ext", "bytes", "session",
             "session_container", "rel_in_session"]
     return pd.DataFrame(rows, columns=cols)
@@ -379,6 +395,17 @@ def container_class(stem: str, ext: str, cfg: dict) -> str:
 
 PIXEL_CLASSES = ("raw", "deconvolved", "cs_projection", "header_only")
 SAME_PIXELS = "same-pixels-different-header"      # duplicate_relation
+SAME_FILE = "same-file-through-a-link"            # duplicate_relation: no second copy
+
+
+def say_links(df: pd.DataFrame, j, canonical: str) -> None:
+    """Row j is a duplicate of `canonical`. When a link leads to the same file, it is no copy: whoever deletes the other one has nothing left (known issue 366)."""
+    n, of = dd.linked_files(df.at[j, "path"], canonical)
+    if n and n == of:
+        df.at[j, "duplicate_relation"] = SAME_FILE
+        df.at[j, "reason"] = f"the same file as {canonical}, reached through a link: this is no second copy"
+    elif n:
+        df.at[j, "reason"] += f"; {n} of its {of} files are the same files, reached through a link: they are no second copy"
 NOT_READ = "a microscope format that LmProc does not read"
 OIF_OFF = "olympus_oif.enabled is false"
 
@@ -452,6 +479,7 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
                               f"{r.payload_bytes} B; canonical rule: {r.rule})")
         df.at[j, "file_class"] = "duplicate"
         df.at[j, "duplicate_relation"] = "same-content"
+        say_links(df, j, r.canonical)
         df.at[j, "canonical_copy"], df.at[j, "content_sha256"] = r.canonical, r.content_sha256
         df.at[by_path[r.canonical], "content_sha256"] = r.content_sha256
     oir_that_go_on_otherwise(df, log)
@@ -471,6 +499,7 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
         df.at[j, "file_class"] = "duplicate"
         df.at[j, "duplicate_relation"] = SAME_PIXELS
         df.at[j, "canonical_copy"], df.at[j, "content_sha256"] = r.canonical, "pixels:" + r.pixel_sha256
+        say_links(df, j, r.canonical)
     # --- (b) same file position, different content ----------------------------
     # Key = (session, path below the session folder): the same file seen in two
     # roots or two backups. duplicates.same_rel_path:
@@ -1636,6 +1665,8 @@ def build_catalog(cfg: dict, log=print) -> dict:
                           denied=denied, excluded=excluded,
                           session_containers=cfg.get("session_containers") or [],
                           exclude_files=cfg.get("exclude_files") or [])
+    for inner, outer in inner_sources(cfg["sources"]):
+        log(f"catalog: the source {inner} lies in the source {outer}: each file is listed once, under the source that comes first")
     save_table(pd.DataFrame(denied, columns=["path", "error", "winerror", "errno"]), os.path.join(wd, "access_denied.csv"))
     save_table(excluded_table(excluded, cfg), os.path.join(wd, "excluded_paths.csv"))
     left_out = sources_inside_the_output(cfg, excluded, log)

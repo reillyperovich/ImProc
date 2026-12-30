@@ -1128,6 +1128,15 @@ Also in 1.4.0 and earlier.
 - Not found: a smaller lost part, or one that holds other bytes; and lossless JPEG, in which a flat area is many zeros. Tiles without compression can hold zeros as pixels: planes of zeros are named, as before.
 - Up to 1.4.2: run `lmproc verify` of the new version on the converted image, with its source.
 
+#### 366. LmProc `catalog`: a file was listed as a duplicate of itself
+
+Also in 1.4.0 and earlier.
+
+- When one folder of `sources` lies in another one, each file in it was found twice. `duplicates.csv` listed it as a duplicate, with its own path as the copy to keep. A link to a file (symbolic or hard) was listed as a copy with the same content.
+- Who deletes the files in `duplicates.csv` to save space can delete an only copy. **LmProc never deletes a source file.** The converted images were right, and each was made once.
+- Corrected: a file is listed once, under the source that comes first, and `run.log` names the source that lies in another one. A link has `same-file-through-a-link` in `duplicate_relation`, and the reason says that it is no second copy. A copy of a `.vsi` or `.oif` whose pixel files are links says how many.
+- Up to 1.4.2: before you delete anything named in `duplicates.csv`, compare `path` and `canonical_copy`, and look whether one of them is a link.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
