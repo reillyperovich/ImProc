@@ -59,6 +59,7 @@ MAPS = "maps"                                            # the maps that LAS X s
 EXPORT = "export"                                        # an export of the photons of every pixel
 PULSES = "second pulse"                                  # a decay with a second pulse of 3 % after 7 ns
 TWO = "two lifetimes"
+FAR = "a start that is far away"                            # the last search of a fit begins 20 % beside the place where the searches before it ended
 
 # {setting: (what the .lif holds, the settings beside it, another value, the file whose content must change, its column or None for all of it)}.
 # A file is named by what follows a__flim_; "is there" in the place of the column: the file is made with one of the two values only.
@@ -94,7 +95,7 @@ SHOWN = {
     "fit.bin_nodes": (TWO, {}, 1, "fits.csv", "nll"),
     "fit.fit_window_ns": (TWO, {}, [0.0, 10.0], "fits.csv", "n_bins"),
     "fit.max_iter": (TWO, {}, 0, "fits.csv", "n_iter"),
-    "fit.rel_tol": (TWO, {}, 0.0, "fits.csv", "n_iter"),
+    "fit.rel_tol": (FAR, {}, 1.0, "fits.csv", "n_iter"),      # from the usual start one step can be enough with any value: rounding decides (seen on macOS)
     "fit.criterion": (TWO, {}, "bic", "fits.csv", "selection_reason"),
     "fit.delta_criterion_min": (TWO, {"fit.models": [1, 2]}, 1e9, "fits.csv", "selected"),
     "fit.min_amplitude_z": (TWO, {"fit.models": [2]}, 1e6, "fits.csv", "valid"),
@@ -182,8 +183,8 @@ def fit_once(y, t, step, period, n, fc, *, _real=F.fit_decay, **more):
 
 
 def counts_of(what):
-    if what == TWO:
-        return ap.decay(200_000, [(0.4, 0.6), (0.6, 2.8)], background=20.0)
+    if what in (TWO, FAR):
+        return ap.decay(200_000 if what == TWO else 100_000, [(0.4, 0.6), (0.6, 2.8)], background=20.0)
     y = ap.decay(200_000, [(1, 1.5)], background=20.0)
     return y + (ap.decay(6_000, [(1, 1.5)], t0=8.6, background=0.0) if what == PULSES else 0)
 
@@ -229,6 +230,8 @@ class TestEverySetting(ap.FolderCase):
         stated = {"u1": {"identifier": "FlimMeanDecayTime", "component": "0", "min": [None], "max": [float(maps[1].a.max()) * 1.001e-9]}} if maps else {}
         from matplotlib.figure import Figure
         real_save, real_layout, real_figure = Figure.savefig, Figure.tight_layout, F._Writer.figure
+        real_search = F._lm_poisson
+        search = (lambda model, y, start, *a: real_search(model, y, start * 1.2, *a)) if what == FAR else real_search
         stem, ending = os.path.splitext(wanted)
         drawn = []
 
@@ -243,7 +246,7 @@ class TestEverySetting(ap.FolderCase):
                 open(name, "wb").close()
         with mock.patch.object(F, "_open_lif", opened), mock.patch.object(F, "_image_tree", tree), mock.patch.object(Figure, "savefig", save), \
                 mock.patch.object(F._Writer, "figure", figure), \
-                mock.patch.object(F, "fit_decay", fit_once), \
+                mock.patch.object(F, "fit_decay", fit_once), mock.patch.object(F, "_lm_poisson", search), \
                 mock.patch.object(Figure, "tight_layout", real_layout if wanted.endswith(".png") else lambda fig, *a, **k: None), \
                 mock.patch.object(F, "xml_image_stats", lambda fd: stated), mock.patch.object(pv, "embed_png"), mock.patch.object(pv, "embed_pdf"), \
                 mock.patch.object(F, "PtuHistogramSource", lambda p: F.ArrayHistogramSource(each, "CYXH", STEP * 1e-9, PERIOD * 1e-9, tp.FREQ)):
@@ -289,6 +292,7 @@ class TestEverySetting(ap.FolderCase):
 
     def test_settings_of_the_fit(self):
         self.compare(TWO)
+        self.compare(FAR)
 
     def test_settings_of_the_second_pulse(self):
         self.compare(PULSES)
