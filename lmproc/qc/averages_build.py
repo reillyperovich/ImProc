@@ -61,8 +61,9 @@ warnings.filterwarnings("ignore")
 # QC folder and the folder that holds the session folders: set by set_paths() (command line --qc, --root)
 ROOT = None; QC = None
 CREDIT = "Reilly Perovich, ORCID 0009-0002-2767-9060 (https://orcid.org/0009-0002-2767-9060)"
+NOT_ASSESSABLE = "not assessable"          # as in treatment_flags.csv: such an image says nothing, also not "no evidence"
 EV = ["intensity and visual evidence", "visual evidence only", "intensity flag only (not supported by eye)"]
-EVC = {EV[0]: "#0072B2", EV[1]: "#E69F00", EV[2]: "#CC79A7", "none": "#555555", "ref": "#9A9A9A"}   # CVD-safe, no red/green pair
+EVC = {EV[0]: "#0072B2", EV[1]: "#E69F00", EV[2]: "#CC79A7", "none": "#555555", NOT_ASSESSABLE: "#56B4E9", "ref": "#9A9A9A"}   # CVD-safe, no red/green pair
 # merge pseudo-colours: no red/green pair (red band is drawn magenta, far-red grey)
 MERGE = {"blue": (0.15, 0.35, 1), "cyan": (0, 0.9, 0.9), "green": (0, 1, 0), "yellow": (1, 0.9, 0), "red": (1, 0, 1), "farred": (0.55, 0.55, 0.55)}
 MERGE_NAME = {"blue": "blue", "cyan": "cyan", "green": "green", "yellow": "yellow", "red": "magenta", "farred": "grey"}
@@ -438,7 +439,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
     differ = "settings differ" if not tier_ok else "not every image was compared in absolute values"
     units_cps = (not is_ref) and ifl.signal_units.astype(str).str.startswith("counts per").any()
     unit_txt = "counts per second, exposure-normalised" if units_cps else "grey values"; unit_ax = "counts per second" if units_cps else "grey values"
-    ev = {i: (e if e in EV else "none") for i, e in zip(g.item_id, g.evidence_summary_posthoc)}
+    ev = {i: (e if e in EV else NOT_ASSESSABLE if e in (NOT_ASSESSABLE, "not evaluable") else "none") for i, e in zip(g.item_id, g.evidence_summary_posthoc)}
     # excitation lines of the group and of its references (multiphoton lines are tuned per experiment; intensities and
     # channel ratios are comparable only between images excited with the same lines)
     exl = D.tf.set_index("item_id").excitation_lines_nm.fillna("").astype(str) if "excitation_lines_nm" in D.tf.columns else pd.Series(dtype=str)
@@ -494,7 +495,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
                  f"Independent acquisitions averaged: n = {len(g)} (derived projections and deconvolved copies are excluded)",
                  f"Channel described: {ename or em or 'not defined'}" + (ref_txt if is_ref else f"    (expected emission class: {em})")]
         if not is_ref:
-            lines += [f"Evidence classes (defined after unblinding): " + "; ".join(f"{k.split(' (')[0]} = {sum(1 for v in ev.values() if v == k)}" for k in EV) + f"; no evidence = {sum(1 for v in ev.values() if v == 'none')}",
+            lines += [f"Evidence classes (defined after unblinding): " + "; ".join(f"{k.split(' (')[0]} = {sum(1 for v in ev.values() if v == k)}" for k in EV) + f"; no evidence = {sum(1 for v in ev.values() if v == 'none')}; not assessable = {sum(1 for v in ev.values() if v == NOT_ASSESSABLE)}",
                       "Control tier of the images in this group: " + ", ".join(f"{k_} ({v_} image{'s' if v_ != 1 else ''})" for k_, v_ in tiers.items()) + ".  Tier definitions: " + "; ".join(sorted(set(str(t_).strip() for t_ in g.control_tier.dropna()))),
                       f"Reference images used: n = {len(refs)}" + (f" ({', '.join(refs[:10])}{' ... full list in treatment_flags.csv, column control_items_used' if len(refs) > 10 else ''})" if refs else " (none: no reference with usable settings)"),
                       "Absolute intensity comparison with references: " + ("permitted (tiers A, B or C: matched settings)" if absolute_ok else f"NOT permitted for all images ({why_not}): {comparable}"),
@@ -558,7 +559,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
                     x = z["chs"][j]; l2 = np.percentile(x, 1); h2 = max(np.percentile(x, 99.9), l2 + 1); x = np.clip((x - l2) / (h2 - l2), 0, 1)
                     for q in range(3): rgb[..., q] += x * MERGE.get(kcl, (1, 1, 1))[q] / max(1.0, len(z["classes"]) / 2.0)   # more than two channels: scale down so the sum does not saturate to white
                 a2.imshow(np.clip(rgb, 0, 1)); bars((a1, a2) if c is not None else (a2,), i, z, Ww, Hh)
-                tag = "reference image" if kind == "reference" else (ev[i].split(" (")[0] if ev[i] in EV else "no evidence")
+                tag = "reference image" if kind == "reference" else (ev[i].split(" (")[0] if ev[i] in EV + [NOT_ASSESSABLE] else "no evidence")
                 if i in other: tag += f" ({ifl.expected_channel_name.get(i)})"
                 a1.set_title(f"{i}  {tag}", fontsize=6.5, loc="left", pad=2); a2.set_title("merge, each channel auto-scaled", fontsize=6, loc="left", pad=2)
             for a in axs: a.set_xticks([]); a.set_yticks([]); [s_.set_visible(False) for s_ in a.spines.values()]
@@ -628,7 +629,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
             above = 10, 100, 1000          # counted at x itself, not at the nearest point of the drawn curve (known issue 433)
             for name, c in ("group mean", curves(items, sig, above)), ("references mean", curves(refs, rsig, above)):
                 for q, share in zip(above, c.mean(0) if len(c) else ()): rec("fraction of mask pixels above background + x", f"x = {q}", name, float(share), len(c))
-        fig.text(0.07, 0.10, "Dot colours: blue = intensity + visual evidence, orange = visual only, pink = intensity only, dark grey = no evidence, light grey = reference images.", fontsize=7)
+        fig.text(0.07, 0.10, "Dot colours: blue = intensity + visual evidence, orange = visual only, pink = intensity only, dark grey = no evidence, light blue = not assessable, light grey = reference images.", fontsize=7)
         if ex_note: fig.text(0.07, 0.078, "\n".join(_tw.wrap(ex_note, 150)), fontsize=6.5, va="top", color="#333333", linespacing=1.25)
         save(pdf, fig); plt.close(fig)
         # ---------------- page 4: emission profile and Z profile ----------------
@@ -754,7 +755,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
                     + ("Each image may be compared in absolute values with references of its own kind; the ratios below pool single planes and stacks and are descriptive only." if absolute_ok and pooled_kinds else "Absolute comparison permitted." if absolute_ok else ("Settings differ for some or all images" if not tier_ok else "Not every image was compared in absolute values by the flags") + ": the ratio to the reference median is descriptive, not a calibrated fold change.") + ("  " + ex_note if ex_note else ""))
             hl = _tw.wrap(head, 118); fig.text(0.07, y, "\n".join(hl), fontsize=7.5, va="top", linespacing=1.25); y -= 0.0145 * len(hl) + 0.012
             # strip plot: expected-channel signal of every image, by evidence class, next to the references
-            cats = [("ref", "references", rvv)] + [(c_, c_.split(" (")[0].replace(" evidence", "").replace("intensity flag only", "intensity only"), np.array([sig[i][0] for i in items if ev[i] == c_])) for c_ in EV + ["none"]]
+            cats = [("ref", "references", rvv)] + [(c_, c_.split(" (")[0].replace(" evidence", "").replace("intensity flag only", "intensity only"), np.array([sig[i][0] for i in items if ev[i] == c_])) for c_ in EV + ["none"] + [NOT_ASSESSABLE] * (NOT_ASSESSABLE in ev.values())]
             cats = [(k_, ("no evidence" if k_ == "none" else n_), v_[np.isfinite(v_)]) for k_, n_, v_ in cats]
             if any(len(v_) for _, _, v_ in cats):
                 axs_ = fig.add_axes([0.10, y - 0.215, 0.62, 0.185])
@@ -767,11 +768,11 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
                 axs_.set_title("One dot per image; bar = median (n >= 2)" + ("" if absolute_ok else "; open grey = references " + ("acquired with other settings" if not tier_ok else "not comparable with every image")), loc="left")
                 y -= 0.27
             any_ev = False
-            for cls in EV + ["none"]:
+            for cls in EV + ["none", NOT_ASSESSABLE]:
                 ids_ = [i for i in items if ev[i] == cls]
-                if cls == "none" and not ids_: continue
+                if cls in ("none", NOT_ASSESSABLE) and not ids_: continue
                 v = np.array([sig[i][0] for i in ids_]); est, lo_, hi_, how = boot_ratio(v, rvv) if len(ids_) else (np.nan, np.nan, np.nan, "")
-                name = cls if cls != "none" else "No evidence (shown for contrast; not a flagged class)"
+                name = "Not assessable (their signal is shown, and says nothing about the treatment)" if cls == NOT_ASSESSABLE else cls if cls != "none" else "No evidence (shown for contrast; not a flagged class)"
                 need_ = 0.055 + (0.03 + 0.044 * min(len(ids_), 3) + (0.016 if len(ids_) > 3 else 0.0) if ids_ else 0.0)   # height of this class block
                 if y - need_ < 0.125:                 # would run into the footnote: continue on a new page
                     save(pdf, fig); plt.close(fig); page += 1; fig = newpage(title, page)
@@ -786,7 +787,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
                     if True:   # item lines for every class, including the contrast class, so the reason is visible
                         for i in ids_[:3]:
                             r = g[g.item_id == i].iloc[0]; fo = D.ifl.c1_fold_over_ctrl_max.get(i)
-                            fig.text(0.09, y, (f"{i}  intensity: {r.intensity_flag}; mean = {fo:.3g} x the maximum of its own matched references (n = {int(D.ifl.n_control.get(i)) if pd.notna(D.ifl.n_control.get(i)) else 0})" if pd.notna(fo) else f"{i}  intensity: {r.intensity_flag}") + f"; both absolute criteria met: {'yes' if str(r.absolute_criteria_met).lower() == 'true' else 'no'}", fontsize=6.5, va="top"); y -= 0.014
+                            fig.text(0.09, y, (f"{i}  intensity: {r.intensity_flag}; mean = {fo:.3g} x the maximum of its own matched references (n = {int(D.ifl.n_control.get(i)) if pd.notna(D.ifl.n_control.get(i)) else 0})" if pd.notna(fo) else f"{i}  intensity: {r.intensity_flag}") + f"; both absolute criteria met: {'yes' if str(r.absolute_criteria_met).lower() == 'true' else 'not computed' if r.intensity_flag == NOT_ASSESSABLE else 'no'}", fontsize=6.5, va="top"); y -= 0.014
                             fig.text(0.11, y, f"visual {r.visual_score}: {str(r.visual_note)[:130]}", fontsize=6.5, va="top", color="#444444"); y -= 0.013
                             if isinstance(r.flim_flag, str): fig.text(0.11, y, f"FLIM: {r.flim_flag[:150]}", fontsize=6.5, va="top", color="#444444"); y -= 0.013
                             y -= 0.004
@@ -804,7 +805,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
         CODE = {EV[0]: "I+V", EV[1]: "V", EV[2]: "I"}
         def table_head(fig):
             fig.text(0.07, 0.955, "Images in this group", fontsize=11, weight="bold")
-            leg_ = ("class: I+V = intensity and visual evidence, V = visual evidence only, I = intensity flag only, - = no evidence or reference image.  tier = control tier (defined on the cover page).  "
+            leg_ = ("class: I+V = intensity and visual evidence, V = visual evidence only, I = intensity flag only, - = no evidence, not assessable or reference image.  tier = control tier (defined on the cover page).  "
                     "n ref = matched reference images used for the intensity flag.  visual = blinded score (S clear structured signal, S? possible, A autofluorescence-like, N none, U unassessable).")
             fig.text(0.07, 0.937, "\n".join(_tw.wrap(leg_, 140)), fontsize=6.5, va="top", linespacing=1.25)
             fig.text(0.07, 0.905, f"{'item':8} {'class':5} {'tier':5} {'n ref':5} {'intensity flag':20} {'visual':6} image name", fontsize=6, family="monospace", va="top", weight="bold")

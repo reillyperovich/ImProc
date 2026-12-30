@@ -787,6 +787,11 @@ def duplicate_series_csv(series: pd.DataFrame) -> pd.DataFrame:
     return d[[c for c in cols if c in d]]
 
 
+def _same_place(a: str, b: str) -> bool:
+    """Whether two paths are one file or folder, also when one is written with a drive letter and the other with the name of the share."""
+    return dd.norm_parts(a) == dd.norm_parts(b) or dd.norm_parts(os.path.realpath(a)) == dd.norm_parts(os.path.realpath(b))
+
+
 def excluded_table(excluded: list, cfg: dict) -> pd.DataFrame:
     """excluded_paths.csv: pruned folder, rule, reason (config exclude_reasons:
     key = an exclude_paths entry or an exclude_dir_names name)."""
@@ -802,12 +807,12 @@ def excluded_table(excluded: list, cfg: dict) -> pd.DataFrame:
             why = reasons.get(name, "") or next(
                 (v for kk, v in reasons.items() if str(kk).casefold() == name.casefold()), "")
         elif rule.startswith("exclude_files:"):
-            why = next((v for kk, v in reasons.items() if dd.norm_parts(kk) == dd.norm_parts(p)), "")
+            why = next((v for kk, v in reasons.items() if _same_place(kk, p)), "")
         else:
             tgt = rule.split(":", 1)[1] if ":" in rule else ""
             for kk, v in reasons.items():
                 if os.sep in kk or "/" in kk:
-                    if dd.is_under(p, kk) and dd.norm_parts(kk) == dd.norm_parts(tgt):
+                    if dd.is_under(p, tgt) and _same_place(kk, tgt):
                         why = v
             if not why and out_root and dd.is_under(p, out_root):
                 why = "output_root of this run (always excluded)"
@@ -1769,26 +1774,33 @@ def build_catalog(cfg: dict, log=print) -> dict:
     wd = cfg["work_dir"]
     os.makedirs(wd, exist_ok=True)
     denied, excluded = [], []
+    whole = cfg.get("exclude_match", "components") == "components"     # with 'prefix' the text need not be a whole path
     left, outside = dd.as_in_sources(cfg.get("exclude_paths"), cfg["sources"])
+    left_files, outside_files = dd.as_in_sources(cfg.get("exclude_files"), cfg["sources"])
     walked = walk_sources(cfg["sources"], [cfg["output_root"]] + left,
                           exclude_dir_names=cfg.get("exclude_dir_names") or [],
                           exclude_match=cfg.get("exclude_match", "components"),
                           denied=denied, excluded=excluded,
                           session_containers=cfg.get("session_containers") or [],
-                          exclude_files=cfg.get("exclude_files") or [])
+                          exclude_files=left_files)
     for inner, outer in inner_sources(cfg["sources"]):
         log(f"catalog: the source {inner} lies in the source {outer}: each file is listed once, under the source that comes first")
     save_table(pd.DataFrame(denied, columns=["path", "error", "winerror", "errno"]), os.path.join(wd, "access_denied.csv"))
     save_table(excluded_table(excluded, cfg), os.path.join(wd, "excluded_paths.csv"))
     left_out = sources_inside_the_output(cfg, excluded, log)
-    if cfg.get("exclude_match", "components") == "components":          # with 'prefix' the text need not be a whole path
+    if whole:
         for key in ("exclude_paths", "exclude_files"):
             gone = [p for p in cfg.get(key) or [] if p and not os.path.lexists(p)]
             if gone:
                 log(f"WARNING: {key} names what is not there, so it excludes nothing (misspelt?): " + ", ".join(gone))
-        outside = [p for p in outside if os.path.lexists(p)]
-        if outside:
-            log("WARNING: exclude_paths names folders that lie in none of the sources, so they exclude nothing: " + ", ".join(outside))
+        for key, far, wrong, kind in (("exclude_paths", outside, os.path.isfile, "files (name them in exclude_files)"),
+                                      ("exclude_files", outside_files, os.path.isdir, "folders (name them in exclude_paths)")):
+            far = [p for p in far if os.path.lexists(p)]
+            if far:
+                log(f"WARNING: {key} names what lies in none of the sources, so it excludes nothing: " + ", ".join(far))
+            other = [p for p in cfg.get(key) or [] if p and p not in far and wrong(p)]
+            if other:
+                log(f"WARNING: {key} names {kind}, so it does not exclude them: " + ", ".join(other))
     if denied:
         log(f"WARNING: {len(denied)} folder(s) or file(s) could not be read (listed in access_denied.csv):")
         for d in denied:
@@ -1908,18 +1920,25 @@ def build_catalog(cfg: dict, log=print) -> dict:
 
 def say_lost_signs(series: pd.DataFrame, log=print) -> None:
     """A WARNING for the images whose folder or file name holds a sign or letter that says something and that no output name keeps
-    (naming.lost_signs): `-Auxin` and `+Auxin`, `10 µM` and `10 M` (known issue 581). The names stay as they are."""
+    (naming.lost_signs): `-Auxin` and `+Auxin`, `10 µM` and `10 M`, or that was cut (known issue 581). The names stay as they are. The
+    description of a session keeps no + and no -, so they are looked for in the names that were made."""
     if series.empty:
         return
     said = {}
     for r in series[series.action == "convert"].itertuples():
         parts = os.path.splitext(str(r.rel))[0].replace("\\", "/").split("/") + ([str(r.name)] if r.ext == ".lif" and isinstance(r.name, str) else [])
-        if lost := sorted({x for p in parts for x in nm.lost_signs(p)}):
-            said.setdefault(r.path, (lost, r.out_folder, r.out_base))
+        made, whole = f"{r.out_folder}/{r.out_base}", nm.safe(parts[-1].split("/")[-1], 1000)
+        lost = {x for p in parts for x in nm.lost_signs(p)} | {x for p in parts for x in "+-" if nm.marks(p, x) > nm.marks(made, x)}
+        if r.ext == ".lif":                         # Bio-Formats gives a letter beyond Latin-1 as two others: \u03b1 as \u00b1, \u03b2 as \u00b2
+            lost |= {x for x in parts[-1] if ord(x) > 159 and not x.isalpha()}
+        if len(whole) > 30 and whole[:30] in str(r.out_base) and whole not in str(r.out_base):
+            lost.add(f"its end '{whole[-15:]}'")
+        if lost:
+            said[(r.path, r.series)] = (sorted(lost), made, f" image '{r.name}'" if r.ext == ".lif" else "")
     if said:
-        log(f"  WARNING: {len(said)} source file(s) have signs or letters in their folder or file name that output names cannot hold, so the output name can say less than "
-            "the source or something else (-Auxin becomes Auxin): "
-            + "; ".join(f"{p} -> {f}/{b} (without {' '.join(x)})" for p, (x, f, b) in list(said.items())[:10]) + (f"; and {len(said) - 10} more" if len(said) > 10 else "")
+        log(f"  WARNING: {len(said)} image(s) have signs or letters in their folder, file or image name that output names cannot hold, or a name that is too long, so the "
+            "output name can say less than the source or something else (-Auxin becomes Auxin): "
+            + "; ".join(f"{p}{i} -> {m} (without {' '.join(x)})" for (p, _), (x, m, i) in list(said.items())[:10]) + (f"; and {len(said) - 10} more" if len(said) > 10 else "")
             + ". The tables name the source of every image; rename the folders or files if the difference matters")
 
 

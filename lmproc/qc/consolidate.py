@@ -165,9 +165,15 @@ def main(argv=None):
                      dtype=ID_DTYPES)
     dc = [c for c in FS.columns if "differ" in c.lower()][0]          # flag_differs_between_settings
     prov = set(FS.loc[FS[dc].map(b), "item_id"])                     # FLIM class depends on settings tuned on these data
-    V1 = pd.read_csv(os.path.join(QC, "visual_review", "visual_review_unblinded.csv"), low_memory=False, dtype=ID_DTYPES)[["item_id", "code", "visual_score", "visual_note"]].assign(visual_round=1)
-    V2 = pd.read_csv(os.path.join(QC, "visual_review", "visual_review_round2_unblinded.csv"), low_memory=False,
-                     dtype=ID_DTYPES)
+    if not os.path.exists(first := os.path.join(QC, "visual_review", "visual_review_unblinded.csv")):
+        print(f"refused: {first} is missing: score the blinded sheets of review-sheets first (docs/lmproc/qc/INPUT_SCHEMA.md)", file=sys.stderr); return 1
+    V1 = pd.read_csv(first, low_memory=False, dtype=ID_DTYPES).dropna(how="all")[["item_id", "code", "visual_score", "visual_note"]].assign(visual_round=1)
+    second = os.path.join(QC, "visual_review", "visual_review_round2_unblinded.csv")
+    if os.path.exists(second):
+        V2 = pd.read_csv(second, low_memory=False, dtype=ID_DTYPES).dropna(how="all")
+    else:                                                        # a small study can have no image left for it (review-select --round 2 says so)
+        print(f"note: no second round of scores ({second} is not there): the scores of the first round are used")
+        V2 = pd.DataFrame(columns=["item_id", "code", "visual_score", "visual_note", "why"], dtype=str)
     V2 = V2[~V2.why.str.startswith("blind repeat")][["item_id", "code", "visual_score", "visual_note"]].assign(visual_round=2)
     VV = pd.concat([V1, V2], ignore_index=True); assert VV.item_id.is_unique
     icol = ["item_id", "flag", "stability", "reason", "inherited_from", "own_flag", "tier", "flag_cap", "n_control", "control_items_used", "signal_units", "c1_mean_above_ctrl",

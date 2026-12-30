@@ -441,7 +441,9 @@ class TestTextsOfTheLifetimeTables(unittest.TestCase):
         ndd = [f"HyD NDD {k}" for k in (1, 2, 3)]
         usual = dict(zip(ndd, (1, 2, 3)))
         self.assertEqual(of(None), usual)                                                       # nothing says which one it is
-        self.assertEqual(of({"channels": {"0": {"detector": "HyD S 1"}}}, None), usual)         # a detector that this step does not read
+        self.assertEqual(of({"channels": {"0": {"detector": "HyD S 1"}}}, None), {d: k + 1 for d, k in usual.items()})      # none of the three is in the file
+        self.assertEqual(of({"channels": {"0": {"detector": "HyD NDD 4"}, "1": {"detector": ndd[0]}}}), {ndd[0]: 2, ndd[1]: 3, ndd[2]: 4})
+        self.assertEqual(of({"channels": {"0": {"detector": None}, "1": {}}}), usual)
         self.assertEqual(of({"channels": {str(k): {"detector": d} for k, d in enumerate(ndd)}}), usual)
         off = {ndd[0]: 3, ndd[1]: 1, ndd[2]: 2}
         self.assertEqual(of({"channels": {"0": {"detector": ndd[1]}, "1": {"detector": ndd[2]}}}), off)
@@ -460,6 +462,12 @@ class TestTextsOfTheLifetimeTables(unittest.TestCase):
         self.assertIn("1 FLIM image(s) have another pulse rate or bin width than the configuration", txt)
         self.assertIn("F-01 (0.19394 ns in the file, flim.tcspc_bin_ns is 0.09697)", txt)
         self.assertEqual(Path(out, "flim_evidence_per_channel.csv").read_bytes(), before)
+        p = os.path.join(d, "qc", schema.T04)                                   # an image that is marked does not stop the study
+        t4 = pd.read_csv(p)
+        t4.assign(assessability=t4.assessability.where(t4.item_id != "F-01", FOCUS)).to_csv(p, index=False)
+        rc, txt = run("flim-flags", "evidence", "--qc", os.path.join(d, "qc"), "--out-dir", out, "--config", os.path.join(d, "qc_test.yaml"))
+        self.assertEqual(rc, 0, txt)
+        self.assertIn("WARNING: F-01 has another pulse rate or bin width", txt)
         self.assertEqual(lifetime.other_time_axis({"frequency_hz": 19.505e6, "tcspc_resolution_s": None}), "19.505 MHz in the file, flim.rep_rate_mhz is 80")
 
     def test_two_lines_beside_1045_nm_are_not_one(self):
@@ -467,6 +475,26 @@ class TestTextsOfTheLifetimeTables(unittest.TestCase):
         read = lambda *nm: lifetime.parse_excitation(json.dumps([dict(nm=x, pct=5.0) for x in nm]))
         self.assertEqual([read(*x)["lines"] for x in ((1045, 920), (488,), (488, 561), (1045, 488, 561))], ["1045+920", "488", "unknown", "unknown"])
         self.assertEqual(read(488, 561)["several"], "488 nm and 561 nm")
+        self.assertNotEqual(read(488, 561)["config"], read(405, 640)["config"])                 # images of other lasers are no group
+        off = lifetime.parse_excitation(json.dumps([dict(nm=920, pct=5), dict(nm=1100, pct=0), dict(nm=1045, pct=0.0)]))
+        self.assertEqual((off["lines"], off["config"], "several" in off), ("920", "920@5.0%", False))   # a laser at 0 % was off
+
+    def test_a_reference_with_a_number_as_id_is_a_member(self):
+        """Its id was read back as 101 or 101.0, so the only member of a baseline was called 'not used'."""
+        out = self.archive()
+        qc = os.path.join(os.path.dirname(out), "qc")
+        t4 = pd.read_csv(os.path.join(qc, schema.T04))
+        ref = t4.item_id[t4.flim.eq("y") & t4.item_id.ne("F-01")].iloc[1]
+        for name in (schema.T03, schema.T04):
+            x = pd.read_csv(os.path.join(qc, name))
+            x.assign(item_id=x.item_id.replace(ref, "0101")).to_csv(os.path.join(qc, name), index=False)
+        self.again(out)
+        groups = os.path.join(out, "flim_baseline_groups.csv")
+        t = lifetime.read_csv(groups, dtype=str)
+        t.reindex([0]).assign(members="0101").to_csv(groups, index=False)       # as when no baseline has a second member
+        self.again(out, "flags")
+        f = pd.read_csv(os.path.join(out, "flim_flags.csv"), comment="#", dtype={"item_id": str}).set_index("item_id")
+        self.assertIn("member of the autofluorescence baseline", f.flag_reason["0101"])
 
     def test_a_reference_without_a_date_and_one_that_is_excluded_are_in_no_baseline(self):
         """KNOWN_ISSUES 483: they were called members, one missing date ended in a TypeError, and four references without a date were 'n < 3'."""

@@ -87,14 +87,23 @@ class TestSessionsTable(unittest.TestCase):
                          [["-"], ["-"], ["\u00b5"], ["\u03bc"], ["\u0394"], ["\u2212"], ["\u5bfe", "\u7167"], ["\u00b0"]])
         for same in ("+Auxin", "day-2 a", "M\u00fcller caf\u00e9", "a (1) [2] #3", "2021_11_18", "a\u2013b", ""):
             self.assertEqual(nm.lost_signs(same), set(), same)
-        rows = [dict(rel=f"{d}/Image1{e}", ext=e, path=f"R/{d}/Image1{e}", name=n, action=a, out_folder="F", out_base="B")
+        self.assertEqual([nm.marks(x, "-") for x in ("-Auxin", "WT_-Auxin", "WT (-)", "GFP- 2", "2020-11-04 pH-7", "a - b", "x--y")], [1, 1, 1, 1, 0, 0, 0])
+        rows = [dict(rel=f"{d}/Image1{e}", series=0, ext=e, path=f"R/{d}/Image1{e}", name=n, action=a, out_folder="F", out_base="B")
                 for d, e, n, a in (("+Auxin", ".lsm", "x", "convert"), ("-Auxin", ".lsm", "x", "convert"), ("a", ".lif", "\u0394 1", "convert"), ("-c", ".czi", "x", "skip:duplicate-series"))]
         said = []
         cat.say_lost_signs(pd.DataFrame(rows), said.append)
         self.assertEqual(len(said), 1)
-        self.assertIn("WARNING: 2 source file(s) have signs", said[0])
+        self.assertIn("WARNING: 3 image(s) have signs", said[0])
         self.assertIn("R/-Auxin/Image1.lsm -> F/B (without -)", said[0])
-        cat.say_lost_signs(pd.DataFrame(rows[:1]), said.append)
+        self.assertIn("R/+Auxin/Image1.lsm -> F/B (without +)", said[0])
+        kept = dict(rows[0], out_folder="2021_01_01_Ab_x", out_base="+Auxin__Image1")
+        long = dict(rows[0], rel="a/" + "b" * 60 + " mock.lsm", out_base="b" * 60)
+        lif = dict(rows[2], rel="a/x.lif", name="\u00b2-tub")                                       # how Bio-Formats spells a beta
+        for row, lost in ((long, "without its end 'bbbbbbbbbb_mock'"), (lif, "image '\u00b2-tub' -> F/B (without \u00b2)")):
+            more = []
+            cat.say_lost_signs(pd.DataFrame([row]), more.append)
+            self.assertIn(lost, more[0])
+        cat.say_lost_signs(pd.DataFrame([kept]), said.append)
         cat.say_lost_signs(pd.DataFrame(), said.append)
         self.assertEqual(len(said), 1)
 
@@ -106,6 +115,9 @@ class TestSessionsTable(unittest.TestCase):
         self.assertEqual([p.replace(os.sep, "/") for p in paths], ["//pc/share/raw/old", "Z:/raw/old", "Z:/raw/x", "//pc/other"])
         self.assertEqual(outside, ["//pc/other"])
         self.assertEqual(dd.as_in_sources(None, ["Z:/raw"]), ([], []))
+        link = lambda p: os.path.normpath(p).replace(os.sep, "/").replace("Z:/lab/link", "Z:/archive")
+        with mock.patch.object(dd.os.path, "realpath", link):             # a link inside one source, whose target is another source, which stays
+            self.assertEqual(dd.as_in_sources(["Z:/lab/link"], ["Z:/lab", "Z:/archive"]), (["Z:/lab/link"], []))
 
     def test_the_confirmed_row_is_used(self):
         for date, how in (("2021-11-18", {}), ("11/18/2021", {}), ("18.11.2021", {"sep": ";"}), ("11/18/2021", {"sep": "\t"}),
