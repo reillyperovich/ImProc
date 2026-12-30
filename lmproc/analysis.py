@@ -2047,7 +2047,7 @@ def _intensity_figure(row, st, c, chans, d, P, pbin, psrc, mip, cfg, acfg, versi
         fig.canvas.draw()                          # colour bar = image height
         pos = a0.get_position()
         acb.set_position([pos.x1 + 0.012, pos.y0, 0.018, pos.height])
-        cb.set_ticks([disp["lo"], disp["hi"]])
+        cb.set_ticks([disp["lo"], disp["hi"]], labels=[f"{disp[k]:.10g}" for k in ("lo", "hi")])          # 10324, and not 4 with "+1.032e4" above
         if disp["scale_bar_missing_reason"]:
             _no_bar_words(fig, a0, "no scale bar" + ("" if st.px_x else ": uncalibrated"))
         width = (hi_e - lo_e + 1) if w != "float" else (hi_e - lo_e)
@@ -2071,7 +2071,8 @@ def _intensity_figure(row, st, c, chans, d, P, pbin, psrc, mip, cfg, acfg, versi
             satf = nsat / h.n if h.n else 0
             a1.axvline(sat, color=ALARM, lw=0.9, ls="--",
                        label=f"saturation {sat:g}: {nsat} voxels ({satf * 100:.2g} %)")
-        a1.legend(loc="upper right", fontsize=6, handlelength=2.2)
+        # below the axis: inside the panel, the curve and the lines went through the numbers (known issue 441)
+        a1.legend(loc="upper center", bbox_to_anchor=(0.5, 0.0), borderaxespad=4.6, fontsize=6, handlelength=2.2, ncol=2)
         a1.set_title(f"Raw-count histogram\nn = {h.n:,} voxels".replace(",", " "), loc="left")
         a1.margins(x=0.02)
         desc = (f"{base} channel {c} ({ch.get('name')}; role {ch.get('role')}; dye '{dye}'). Left: {proj_txt}, "

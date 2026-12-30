@@ -136,6 +136,23 @@ class TestIntensity(unittest.TestCase):
                   SignificantBits=12, Channel={"Name": ["GFP", "mCh"]})
         return r, d
 
+    def test_the_histogram_does_not_go_through_its_legend(self):
+        """The legend stands below the axis and its title, and the colour bar gives its two values in full (known issue 441)."""
+        r, _ = self._zstack()
+        real, seen = an.save_figure, []
+
+        def measure(fig, stem, *a, **k):
+            if stem.endswith("_intensity"):
+                fig.canvas.draw()
+                _, bar, hist = fig.axes
+                box = hist.get_legend().get_window_extent()
+                seen.append(([t.get_text() for t in bar.get_yticklabels()], box.overlaps(hist.bbox), box.overlaps(hist.xaxis.label.get_window_extent())))
+            return real(fig, stem, *a, **k)
+        with mock.patch.object(an, "save_figure", side_effect=measure), \
+                mock.patch.object(an, "_display_panel", side_effect=lambda *a, _r=an._display_panel, **k: (_r(*a, **k)[0], {**_r(*a, **k)[1], "lo": 10324, "hi": 10325})):
+            an.analyse_series(r, self.cfg, VERSIONS, self.acfg)
+        self.assertEqual(seen, [(["10324", "10325"], False, False)] * 2)
+
     def test_zstack(self):
         r, d = self._zstack()
         res = an.analyse_series(r, self.cfg, VERSIONS, self.acfg)
@@ -669,6 +686,31 @@ class ColoursOfTheSpectralWindows(unittest.TestCase):
                 with mock.patch.object(an, "chan_colour", side_effect=an.chan_colour) as seen:
                     spx.windows_figure("a", dict(channels=rows, lasers=[], meta=dict(source="x"), missing=[]), tmp, acfg, VERSIONS, {})
                 self.assertEqual([c.args[0]["colour"] for c in seen.call_args_list][:3], [None, "red", "red"])
+
+    def test_no_text_of_the_figure_covers_another(self):
+        """The title covered the names of the lasers, and a line of two sequences had two names on one place (known issue 441)."""
+        rows = [dict(channel=k, name=f"c{k}", role="FL", colour="red", band_begin_nm=500 + 50 * k, band_end_nm=530 + 50 * k, band_confidence="exact") for k in range(3)]
+
+        def laser(nm, sequence=0, pct=5.0):
+            return dict(wavelength_nm=nm, sequence=sequence, intensity_percent=pct)
+        for lasers, n in (([], 1), ([laser(405), laser(488), laser(561.0), laser(638)], 5), ([laser(488, 0), laser(488.00000000000006, 1, 2.0), laser(561, 1)], 3),
+                          ([laser(485), laser(488), laser(490), laser(910)], 5), ([laser(910)], 2)):
+            texts = []
+
+            def measure(fig, *a, **k):
+                fig.canvas.draw()
+                ax = fig.axes[0]
+                texts.extend((t.get_text(), t.get_window_extent()) for t in [ax._left_title, *ax.texts] if " nm" in t.get_text() and "\u2013" not in t.get_text()
+                             or t is ax._left_title)
+                return ["a.pdf", "a.png"]
+            with self.subTest(lasers=lasers), tempfile.TemporaryDirectory() as tmp, mock.patch.object(an, "save_figure", side_effect=measure):
+                spx.windows_figure("a", dict(channels=rows, lasers=lasers, meta=dict(source="x", n_sequences=2), missing=[]), tmp, an.settings(base_cfg(tmp), REPO), VERSIONS, {})
+                self.assertEqual(len(texts), n, [t for t, _ in texts])
+                for i, (one, a) in enumerate(texts):
+                    for two, b in texts[:i]:
+                        self.assertFalse(a.overlaps(b), (one, two))
+                if n == 3:
+                    self.assertIn("488 nm (5 %) seq 0, (2 %) seq 1", [t for t, _ in texts])
 
 
 if __name__ == "__main__":

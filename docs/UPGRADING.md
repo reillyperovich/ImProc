@@ -538,6 +538,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 309 | LmProc `analyse` (FLIM) | [Fits whose amplitudes have no error, and better fits that are refused](#309-fits-whose-amplitudes-have-no-error-and-better-fits-that-are-refused) | unchanged |  | another selected model where the errors of the old one were empty; a new `WARNING` |
 | 310 | LmProc `catalog`, `convert`, `render`, `analyse` | [Images of a `.lif` with a letter such as ’ or β in their name have their own channels](#310-images-of-a-lif-with-a-letter-such-as--or-β-in-their-name-have-their-own-channels) | unchanged | PNGs of these images have the names and colours of the channels in place of `unnamed` or a dye of the setting | channel names, roles, colours, merges, spectral windows and lifetimes of these images; images that LAS X calculated are left out |
 | 311 | LmProc `convert`, `verify` | [TIFF files with the ending `.nd2` are compared by a second decoder](#311-tiff-files-with-the-ending-nd2-are-compared-by-a-second-decoder) | 1 when the second decoder finds other pixels |  | `identical` in place of `not compared` for such files |
+| 312 | LmProc | [Texts in two figures of `analyse` no longer cover each other](#312-texts-in-two-figures-of-analyse-no-longer-cover-each-other) |  |  | figures `intensity` and `spectral_windows` |
 
 ### 58. Python 3.12
 
@@ -1089,6 +1090,14 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** `second_decoder` is `identical` for such an image, and the `WARNING` about images that Bio-Formats alone has read does not name it any more. The pixel size is `confirmed`, or a `MISMATCH` is reported. The outputs are the same.
 
 **What to do.** Nothing for new images. Images of an earlier version stay as they are; `lmproc verify` compares one, and `--steps convert --force` with `--match` converts it again.
+
+### 312. Texts in two figures of `analyse` no longer cover each other
+
+**What changed.** In `<image>__spectral_windows` the title stands above the names of the excitation lines, and in `<image>__chNN_intensity` the legend stands below the histogram (known issue 441).
+
+**What you see.** New figures of these two kinds are a little higher. Pictures, values and tables are the same.
+
+**What to do.** Nothing. Figures of an earlier version stay until their image is analysed again; `--steps analyse --force` draws them new.
 
 # From 1.4.1 to 1.4.2
 
