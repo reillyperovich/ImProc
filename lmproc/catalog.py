@@ -395,6 +395,7 @@ def container_class(stem: str, ext: str, cfg: dict) -> str:
 
 PIXEL_CLASSES = ("raw", "deconvolved", "cs_projection", "header_only")
 SAME_PIXELS = "same-pixels-different-header"      # duplicate_relation
+SAME_CONTENT = "same-content"
 SAME_FILE = "same-file-through-a-link"            # duplicate_relation: no second copy
 
 
@@ -478,7 +479,7 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
         df.at[j, "reason"] = (f"same content as {r.canonical} ({df.at[j, 'file_class']}, "
                               f"{r.payload_bytes} B; canonical rule: {r.rule})")
         df.at[j, "file_class"] = "duplicate"
-        df.at[j, "duplicate_relation"] = "same-content"
+        df.at[j, "duplicate_relation"] = SAME_CONTENT
         say_links(df, j, r.canonical)
         df.at[j, "canonical_copy"], df.at[j, "content_sha256"] = r.canonical, r.content_sha256
         df.at[by_path[r.canonical], "content_sha256"] = r.content_sha256
@@ -665,22 +666,25 @@ def named_when_slow(path: str, log, seconds: float = 60):
 def containers_to_open(files: pd.DataFrame, cfg: dict, log=print):
     """(index, row) of every container of `files` to open. When one gives no image, and copies with the same pixel files and another header
     were left out for it (dedupe.find_pixel_duplicates), the first of these copies follows in its place: its images would be missing otherwise,
-    although the file is whole (known issue 209)."""
+    although the file is whole (known issue 209). Of a .czi, the first copy with the same content follows too: whether Bio-Formats can read one goes by
+    its name and the files beside it as well (known issue 573)."""
     todo = list(files[files.file_class.isin(PIXEL_CLASSES)].iterrows())
     for i, r in todo:                                      # the list grows
         yield i, r
-        copies = files[(files.canonical_copy == r.path) & (files.duplicate_relation == SAME_PIXELS)] \
+        same = {SAME_PIXELS: "pixel files", **({SAME_CONTENT: "content"} if r.ext == ".czi" else {})}
+        copies = files[(files.canonical_copy == r.path) & files.duplicate_relation.isin(list(same))] \
             if files.at[i, "file_class"] in ("unreadable", "header_only") else files.iloc[:0]
         if len(copies):
             order = dd.canonical_order(list(zip(copies.path, copies.root_priority)), cfg.get("duplicates") or {}, dd.is_incomplete)
             other, rules = order[0][0], dict(order)
             for j in copies.index:                         # the reason names the new canonical copy, and the rule that chose it
-                why = re.sub(r"canonical rule: .*?(?=; pixel files)", lambda _: f"canonical rule: {rules[files.at[j, 'path']]}", files.at[j, "reason"])
+                why = re.sub(r"canonical rule: .*?(?=; pixel files|\)$|\); )", lambda _: f"canonical rule: {rules[files.at[j, 'path']]}", files.at[j, "reason"])
                 files.at[j, "canonical_copy"], files.at[j, "reason"] = other, why.replace(r.path, other, 1)
             j = copies.index[copies.path == other][0]
             files.at[j, "file_class"] = container_class(os.path.splitext(files.at[j, "name"])[0], files.at[j, "ext"], cfg)
+            what = same[files.at[j, "duplicate_relation"]]
             files.at[j, "canonical_copy"], files.at[j, "duplicate_relation"] = "", ""
-            files.at[j, "reason"] = f"taken in place of {r.path}, which has the same pixel files and gives no image"
+            files.at[j, "reason"] = f"taken in place of {r.path}, which has the same {what} and gives no image"
             log(f"  {other}: {files.at[j, 'reason']}")
             todo.append((j, files.loc[j]))
 
@@ -2255,6 +2259,11 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     s["acq_utc"] = s.apply(acq, axis=1)
     s["acq_local_date"] = s.acq_utc.map(lambda t: nm.local_date(nm.parse_utc(t), tz))
     s["acq_local_date"] = s["acq_local_date"].astype(object)
+    # the tiles of a .lif tile scan stay together, also when it was recorded over midnight: each has its own time (known issue 566)
+    if "lif_uuid" in s:
+        for _, tiles in s[(s.path.astype(str).str.lower().str.endswith(".lif")) & s.lif_uuid.astype("string").str.len().gt(0)].groupby(["path", "lif_uuid", "name"]):
+            if len(tiles) > 1:
+                s.loc[tiles.index, "acq_local_date"] = tiles.acq_local_date.iloc[0]
     s["date_source"] = [("metadata" if d is not None else "") for d in s.acq_local_date]
     # 1a. vendor LOCAL timestamps (Olympus FluoView ImageCaputreDate, Zeiss
     #     .lsm Sample0Time): used as the local date directly, never shifted

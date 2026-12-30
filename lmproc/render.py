@@ -293,6 +293,16 @@ def _slot_name(slot) -> str:
     return f"{name} ({role})" if k == 0 else f"{name} ({role}) no. {k + 1}"
 
 
+def members_of_another_folder(groups: dict, rows: dict) -> dict:
+    """{member of a display group that is no image of the catalogue: the images of the catalogue with its name in other folders}. The folder of an image
+    changes with its date or with a name in sessions.csv, and render.display_groups still names the earlier one: the group is lost then (known issue 570)."""
+    members, names = {m for spec in (groups or {}).values() for m in spec["members"]}, {}
+    for m in set(rows) - members:
+        names.setdefault(m.rsplit("/", 1)[-1], []).append(m)
+    lost = members - set(rows)
+    return {m: sorted(names[m.rsplit("/", 1)[-1]]) for m in sorted(lost) if m.rsplit("/", 1)[-1] in names}
+
+
 def plan_display_groups(groups: dict, rows: dict, cfg_render: dict) -> dict:
     """Resolve render.display_groups against the converted series.
     `rows`: {member_id: catalogue row} of every series to convert (not only those selected for this run).

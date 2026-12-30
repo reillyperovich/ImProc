@@ -287,6 +287,17 @@ def _lasx_fit_table_amplitude_weighting():
     assert abs(d["rel. diff FlimMeanDecayTime vs tau_amp"]) < 1e-12
 
 
+def _the_start_values_of_a_fit_that_was_never_made_give_no_lifetime():
+    text = """<FlimData><LifetimeDecays><LifetimeDecays><Channel>0</Channel><FitFlim><FitModel><ChiSquare>{0}</ChiSquare>
+      <Parameters><Identifier>FlimDecayTime</Identifier><Valid>{1}</Valid><Value>4e-9</Value></Parameters>
+      <Parameters><Identifier>FlimAmplitude</Identifier><Valid>{1}</Valid><Value>100</Value></Parameters>
+      </FitModel></FitFlim></LifetimeDecays></LifetimeDecays></FlimData>"""
+    for chi2, valid, derived in ((0, "false", 0), (1.1, "false", 2), (0, "true", 2)):
+        rows = F.lasx_fit_table(ET.fromstring(text.format(chi2, valid)))
+        assert [r["type"] for r in rows].count("Derived") == derived, (chi2, valid)
+        assert len(rows) == 2 + derived
+
+
 def _lasx_phasor_frame_check_raw():
     y = simulate([2.0e-9], [1.0], seed=4)
     _, g, s = F.phasor_of_histogram(y, TC, FREQ)
@@ -418,6 +429,10 @@ class TestFlim(unittest.TestCase):
 
     def test_parse_child_name(self):
         _parse_child_name()
+
+    def test_the_start_values_of_a_fit_that_was_never_made_give_no_lifetime(self):
+        """Known issue 564: 4 ns stood in the table as computed from LAS X parameters."""
+        _the_start_values_of_a_fit_that_was_never_made_give_no_lifetime()
 
     def test_lasx_fit_table_amplitude_weighting(self):
         _lasx_fit_table_amplitude_weighting()
@@ -882,6 +897,21 @@ class TestStoredDecays(unittest.TestCase):
         with self.with_ptufile(mock.Mock(PtuFile=lambda path: ptu, __version__="1")):
             acc = F.accumulate_raw(F.PtuHistogramSource("x.ptu"), F.settings({}))
         np.testing.assert_array_equal(acc["decay_all"][0], photons.sum((0, 1, 2, 3)))
+
+    def test_the_frames_of_an_export_are_added_before_the_mask(self):
+        """The frames of a repeated scan were taken for Z planes, and each one was compared with the 20 photons of the mask (known issue 563)."""
+        photons = np.zeros((10, 4, 5, 1, 12), int)
+        photons[:, :, :3, :, 4] = 3                                                                  # 30 photons in 12 pixels, 3 in a frame
+        photons[:, :, 3:, :, 4] = 1                                                                  # 10 photons in the others
+        ptu = mock.Mock(dims=("T", "Y", "X", "C", "H"), shape=photons.shape, number_bins_in_period=12, frequency=FREQ, tcspc_resolution=STEP)
+        ptu.decode_image = lambda channel, frame, dtime: photons if frame is None else photons.sum(0, keepdims=True)
+        for planes, z, pixels, said in ((1, 1, 12, "10 frames added"), (4, 1, 12, "10 frames added"), (10, 10, 0, "10 frames are the 10 Z planes")):
+            with self.subTest(planes=planes), self.with_ptufile(mock.Mock(PtuFile=lambda path: ptu, __version__="1")):
+                src = F.PtuHistogramSource("x.ptu", planes)
+                acc = F.accumulate_raw(src, F.settings({}))
+                self.assertEqual((src.sizes["Z"], int(acc["n_pixels_masked"][0]), acc["decay_masked"][0].sum()), (z, pixels, 30.0 * pixels))
+                self.assertEqual(acc["decay_all"][0].sum(), 440)
+                self.assertIn(said, src.description)
 
     def test_without_a_valid_model_every_place_says_so(self):
         """The best of the refused models was called `selected` in the figure, with the quality `ok` (known issue 459)."""

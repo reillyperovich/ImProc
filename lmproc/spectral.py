@@ -82,6 +82,7 @@ import numpy as np
 from . import analysis as an
 from . import naming as nm
 from .czi_names import light_of_channels
+from .light_sources import oir_light
 
 
 # ---------------------------------------------------------------------------
@@ -141,6 +142,9 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
         im = images[hit[0]]
         xe = im.xml_element
         props = channel_props_of(xe)
+        # known issue 565: the settings hold one window, the last one
+        moves = (f"a wavelength scan of {im.sizes['\u03bb']} steps: the detection window is another one at each step, and the setting holds one of them only"
+                 if "\u03bb" in getattr(im, "dims", ()) else "")
         main, seqs = _hw(xe)
         multi = len(seqs) > 1
         # most files of LAS X 3 and older write no sequence beside a channel: then it is that of its detector (KNOWN_ISSUES 102)
@@ -202,6 +206,8 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
             if s is not None:
                 lasers_all[s] = lz
             dye = p.get("DyeName") or (det.get("DyeName") if det is not None else "") or ch.get("dye") or ""
+            if band is not None and moves:
+                band, bsrc = None, moves
             rec = dict(channel=k, name=ch.get("name"), role=ch.get("role"), colour=ch.get("colour"), dye=dye,
                        detector=p.get("DetectorName"), detector_type=None if det is None else det.get("Type"),
                        scan_type=None if det is None else det.get("ScanType"),
@@ -338,7 +344,7 @@ def czi_light(path: str, n: int) -> tuple:
 
 
 def ome_windows(st, chans: list, light=None, no_light: str = "") -> dict:
-    """light: for a .czi, the light of each channel (czi_light); None for the other formats, whose OME ExcitationWavelength is taken."""
+    """light: for a .czi or .oir, the light of each channel (czi_light, light_sources.oir_light); None for the other formats, whose OME ExcitationWavelength is taken."""
     out, missing, lasers = [], [], []
     for k, ch in enumerate(chans):
         oc = st.channels[k] if k < len(st.channels) else {}
@@ -375,6 +381,8 @@ def detection_windows(row: dict, st, chans: list, acfg: dict, lif_occurrence: in
         return cellsens_windows(row, st, chans, acfg)
     if ext == ".czi":
         return ome_windows(st, chans, *czi_light(row["path"], len(chans)))
+    if ext == ".oir":                                          # not those of the OME-TIFF: one of an earlier version has the edges of the bands (known issue 560)
+        return ome_windows(st, chans, *oir_light(row["path"], len(chans)))
     return ome_windows(st, chans)
 
 
