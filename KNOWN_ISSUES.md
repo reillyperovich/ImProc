@@ -605,19 +605,42 @@ Also in all earlier releases, without a message.
 - What the user sees: `mismatch` in the column `unit_check` of `<base>__flim_lasx_mapstats.csv` for these maps. The status is `ok`. The maps, the lifetimes and their units are right. An image with one plane is not concerned, nor are the maps of the mean lifetime.
 - What to do: nothing for the map itself. Do not take this `mismatch` for a fault of the file.
 
-#### 411. SEmProc `report`: the methods text can state acquisition values that do not describe the picture
+#### 295. LmProc: a missing or damaged part of a divided Zeiss `.czi` recording is not always found
 
-- What happens: `METHODS_sem.md` and the tables give some values as the microscope stored them, although they were not in use or were never measured. Zeiss: (a) the line and the frame averaging are both given, but only the one of the noise-reduction mode was used. (b) The dwell time of 50 or 100 ns is stored at every scan speed and is not the
-  time per pixel. (c) A probe current of exactly 200 nA is no measured value: 10 of 25 instruments in public files write it in every picture, and it is above the largest probe current in the data sheets of SUPRA and ULTRA. (d) 0 kV means that the picture was saved with the high voltage off, and `scan_rotation_deg` holds an angle also when the
-  rotation was off. Hitachi: the text does not say that the stage was tilted, because the sidecar file stores the tilt without a unit. Also in 1.4.1.
-- What the user sees: the values in `METHODS_sem.md`, with no message and exit code 0. Pixel sizes, scale bars and pictures are right.
-- What to do: in a text that is already written, take out the dwell time, a probe current of 200 nA and the averaging that does not belong to `noise_reduction_mode`. Look up `dp_scan_rot` (is the rotation on?) and `StagePositionT` (tilt) in `metadata_long.csv`.
+- What happens: ZEN divides a long recording into `Exp.czi`, `Exp (1).czi`, `Exp (2).czi` and so on, and Bio-Formats fills what it does not find with black. ImProc looks at each part, but not in these cases: (a) the numbers in the names begin above 2, or are written `(01)`, and a later file is cut short;
+  (b) there are two or more spaces before the bracket, so that Bio-Formats does not find the later files; (c) a file in the middle is missing, and the metadata of the first one do not say how many time points, positions or tiles there are; (d) on Linux, a later file ends with `.CZI` in capitals and is read as an image of its own. Shown with files made for the test. Also in all earlier releases.
+- What the user sees: an image with the status `ok` that is black where a part is missing, or that holds only the planes of one file. In (b) and (c) the later files are refused as incomplete in `run.log`; in (b) a note can say that planes are missing.
+- What to do: write the names as ZEN gives them, with one space and `.czi`, keep all files of a recording together, and compare the size of each copy with the original. When `run.log` refuses one file of a divided recording, do not use the images of its other files.
 
-#### 400. vEmProc `inventory` and `versions`: one file can be counted as several copies
+#### 365. LmProc `convert`, `verify`: a compressed tile that lost a part can be taken as good
 
-- What happens: when the configured roots lie inside each other, a file is counted once for each root that leads to it. A link to a file is counted as a copy, too. Also in all earlier releases.
-- What the user sees: `copies` and `copies_outside_backup` in `session_history.csv` say 3, for example, for a session that exists once; `copies_same_name_size` in `inventory.csv` and the lines `ALL ROOTS` are too high in the same way. No message, exit code 0.
-- What to do: **do not delete a file because of these numbers alone.** Check that no root lies inside another one, and compare the checksums of two files before you take one for the copy of the other. Planned: a file is counted once.
+- What happens: when a part of a tile that is stored with JPEG or JPEG XR was not copied, zeros can stand in its place, and a decoder can give pixels for them without an error. Bio-Formats and the second decoder use the same library, so both give the same wrong pixels. A public slide in which 600 bytes in the middle of one JPEG XR tile were set to zero passed. Also in all earlier releases.
+- What the user sees: the status `ok` and exit code 0. A part of one tile looks disturbed.
+- What to do: compare the checksum of a copied file with that of the original, and copy again when they differ.
+
+#### 270. LmProc `convert`: a source file that changes while it is converted can give an image with the status `ok`
+
+- What happens: when a source file is replaced, or a copy of it is still running, while `convert` reads it, the pixels of an image can come from two states of the file. Seen in made-up runs only. Also in all earlier releases.
+- What the user sees: the status `ok` and exit code 0. A later run finds that the source file changed and makes the image again.
+- What to do: do not start `convert` while files are being copied into the source folders.
+
+#### 367. LmProc: two runs with one `work_dir` at the same time mix their tables
+
+- What happens: both runs write `catalog_series.csv`, `conversion_log.csv` and the other tables, and the last one wins. A report can then hold the images of the other run only. The OME-TIFFs and pictures are right. Also in all earlier releases.
+- What the user sees: exit code 0 of both runs, and no message.
+- What to do: start one run after the other. When two were mixed, run each configuration again without `--force`; what is converted stays.
+
+#### 284. `lmproc.qc`: treatments that are numbers lose their leading zeros
+
+- What happens: when every treatment in `04_control_assignment.csv` is a number, the column is read as numbers. The treatments `01` and `1` are then counted, averaged and drawn as one, and `007` is written as `7`. The same holds for `organism` and `session_folder`. A column with one name that is not a number is not concerned. Also in all earlier releases.
+- What the user sees: a treatment that is missing or has another name in the tables and figures; no message.
+- What to do: use names with a letter, for example `t01` and `t1`.
+
+#### 369. LmProc `analyse`, FLIM: pixels without photons pull the per-pixel phasor to (0, 0)
+
+- What happens: the per-pixel phasor is smoothed with a 3 x 3 median, and pixels without photons go into it as (0, 0). Beside dark pixels the result is too small, so thin or small structures on a dark background are concerned. In made-up images with one lifetime of 2 ns (true G 0.50), lines 2 pixels wide gave 0.48, discs with a radius of 2 pixels 0.34 and lines 1 pixel wide 0.07. Also in all earlier releases.
+- What the user sees: the row `per-pixel maps` of `<base>__flim_phasor.csv`, the phasor plot with its maps, and the columns `ph_px_*` of `lmproc.qc flim-flags`; no message. The fits, the phasor of the summed decay and the flags are right.
+- What to do: use the row `summed decay` and the fits.
 
 #### 391. `lmproc.qc intensity-flags`: "above control" says little when there are few reference images
 
@@ -725,6 +748,25 @@ Also in all earlier releases, without a message.
 
 ### vEmProc (volume EM)
 
+#### 400. vEmProc `inventory` and `versions`: one file can be counted as several copies
+
+- What happens: when the configured roots lie inside each other, a file is counted once for each root that leads to it. A link to a file is counted as a copy, too. Also in all earlier releases.
+- What the user sees: `copies` and `copies_outside_backup` in `session_history.csv` say 3, for example, for a session that exists once; `copies_same_name_size` in `inventory.csv` and the lines `ALL ROOTS` are too high in the same way. No message, exit code 0.
+- What to do: **do not delete a file because of these numbers alone.** Check that no root lies inside another one, and compare the checksums of two files before you take one for the copy of the other. Planned: a file is counted once.
+
+#### 370. vEmProc: objects of one volume with different voxel sizes are not named
+
+- What happens: when the scale of an image was corrected in Dragonfly and that of the regions drawn on it was not, or the reverse, the session holds two voxel sizes for one volume. Each object agrees with itself, so every step calls its size confirmed. In a public session the regions have 12.2 nm in Y and the image has 10 nm, so volumes differ by 22 %.
+  Also in all earlier releases.
+- What the user sees: nothing. All lengths, areas and volumes follow the size of the object that was measured.
+- What to do: compare the voxel sizes of the image and of the regions with the same number of voxels in the table of `session-index`. Where they differ, find out which one is right, correct the other in Dragonfly, save the session and run the steps again.
+
+#### 371. vEmProc `mrc` and `truez`: 8-bit volumes with signed voxels are read as unsigned
+
+- What happens: voxels of an MRC volume of mode 0 are read as unsigned (-60 as 196) unless the program IMOD wrote the file, also when the header gives a minimum below 0. Seen in two public volumes. Also in all earlier releases.
+- What the user sees: `8-bit, read as unsigned` in `voxel_mode` of `mrc_headers.csv`, and no message. The table does not hold the minimum of the header; another program that shows the header (minimum, maximum, mean) does. The noise and grey values that `truez` measures in such a volume are wrong. The voxel size is right, and FIB-SEM programs write unsigned voxels.
+- What to do: do not use `truez` for such a volume, or write it as unsigned or 16-bit first.
+
 #### 187. vEmProc: what a step cannot find out by itself
 
 - `mrc`, 8-bit volumes: whether the voxels of mode 0 are signed is known only when the header has the stamp of the program IMOD and its flag. ImProc reads all others as unsigned, as FIB-SEM programs write them. Only `truez` and the cross-check use the voxels. When a program wrote signed values, as MRC2014 says, the negative ones are read as 128 to 255, and the cross-check with `mrcfile` cannot show it. The note in
@@ -742,6 +784,39 @@ Also in all earlier releases, without a message.
 - The Dragonfly export macro writes each TIFF directly under its final name. When Dragonfly is stopped while it writes, a part of a file stays, and a second run of the macro leaves it as it is (`skipped (file exists)`). Since 1.4.1 `export-compare` finds such a file (`different`). Then delete that file and export again.
 
 ### SEmProc (2D SEM)
+
+#### 411. SEmProc `report`: the methods text can state acquisition values that do not describe the picture
+
+- What happens: `METHODS_sem.md` and the tables give some values as the microscope stored them, although they were not in use or were never measured. Zeiss: (a) the line and the frame averaging are both given, but only the one of the noise-reduction mode was used. (b) The dwell time of 50 or 100 ns is stored at every scan speed and is not the
+  time per pixel. (c) A probe current of exactly 200 nA is no measured value: 10 of 25 instruments in public files write it in every picture, and it is above the largest probe current in the data sheets of SUPRA and ULTRA. (d) 0 kV means that the picture was saved with the high voltage off, and `scan_rotation_deg` holds an angle also when the
+  rotation was off. Hitachi: the text does not say that the stage was tilted, because the sidecar file stores the tilt without a unit. Also in 1.4.1.
+- What the user sees: the values in `METHODS_sem.md`, with no message and exit code 0. Pixel sizes, scale bars and pictures are right.
+- What to do: in a text that is already written, take out the dwell time, a probe current of 200 nA and the averaging that does not belong to `noise_reduction_mode`. Look up `dp_scan_rot` (is the rotation on?) and `StagePositionT` (tilt) in `metadata_long.csv`.
+
+#### 372. SEmProc: micrographs that were taken with the tilt correction of the microscope are not named (Zeiss)
+
+- What happens: with the tilt correction on, the microscope scans Y in smaller steps, so that a surface tilted by the angle of the correction is shown without foreshortening. The pixel size of the header then holds in X, and in Y only along such a surface.
+  SEmProc handles the picture like any other. Seen in 7 micrographs of one public record, with a correction of 36 degrees: lengths in Y across the beam are 0.81 times what the pixel size gives. Also in all earlier releases.
+- What the user sees: nothing; the status is `ok`. `METHODS_sem.md` says "unless the microscope corrected the tilt" without telling whether it did. The scale bar lies along X, where the size is right.
+- What to do: look up `dp_tilt_correction` (on or off) and `ap_tilt_angle` in `catalog/metadata_long.csv`. When it is on, lengths along a surface that is tilted by this angle are right; multiply lengths in Y across the beam by the cosine of the angle. Areas and shapes change with them.
+
+#### 380. SEmProc `catalog`: a Zeiss picture that was cut and enlarged after saving can keep its old pixel size
+
+- What happens: every value that SEmProc compares for a Zeiss picture stands in its header. When a program cut the picture, enlarged the part to the first number of pixels and kept the header, all values still agree. The pixel size and the scale bar are then wrong by the enlargement. Shown with made-up pictures. Also in all earlier releases.
+- What the user sees: the status `ok` and exit code 0.
+- What to do: give SEmProc the files that the microscope saved. When you are not sure, compare the drawn scale bar with the scale in the information bar of the picture.
+
+#### 405. SEmProc: after `catalog` alone, the pictures of the run before keep their former pixel size
+
+- What happens: when a setting or a source file changed and only `catalog` is run, the OME-TIFFs, pictures and scale bars of the run before stay under their names, with the former pixel size. Also in all earlier releases.
+- What the user sees: no message of `catalog`, and exit code 0. The step `report` names such files and ends with exit code 1.
+- What to do: run all steps after such a change, and use no picture before `report` has ended with exit code 0.
+
+#### 378. SEmProc `analyse`: clipped bright pixels are counted at 255 only
+
+- What happens: many microscopes clip white at 254 and use 255 for their lines and text: 49 of 445 public pictures. Such pixels are not counted as saturated, and the clipped areas are measured as noise. Of 19 pictures with more than 1 % of clipped pixels, up to 13 %, the table says that none is saturated. Also in all earlier releases.
+- What the user sees: `saturated_fraction` 0 in `image_quality.csv`, and a `noise_sigma` that is too low or too high: 25 % too low in a made-up picture of known noise.
+- What to do: look at the highest grey values in the histogram of the picture (`analyse/analysis/<id>__hist.csv`). When many pixels have 254, or another value just below 255, do not compare `noise_sigma` with that of other pictures.
 
 #### 12. A pixel size without a second value in the file is used as stored
 
