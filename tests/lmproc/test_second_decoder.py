@@ -684,10 +684,11 @@ class SecondDecodeNd2(unittest.TestCase):
 
     def test_earlier_conversions_with_another_data_type_are_known_from_their_record(self):
         """Known issue 196. The words are those of 1.2.0 to 1.4.0, and this version compares the values instead."""
-        def doubt(reason, status="not compared"):
-            return bool(V.values_not_compared_and_in_doubt({"verification": {"second_decoder": {"status": status, "reason": reason}}}))
+        def doubt(reason, status="not compared", decoder="h5py 3.12"):
+            return bool(V.values_not_compared_and_in_doubt({"verification": {"second_decoder": {"status": status, "reason": reason, "decoder": decoder}}}))
         said = "the two readers give other data types (Bio-Formats uint16, {}), so the planes are not paired"
-        self.assertEqual([doubt(said.format("h5py int16")), doubt(said.format("nd2 float32"))], [True] * 2)
+        self.assertEqual([doubt(said.format("h5py int16")), doubt(said.format("nd2 float32"), decoder="nd2 0.12.1")], [True] * 2)
+        self.assertFalse(doubt(said.format("tifffile int16"), decoder="tifffile 2026.12.12"))     # words of this version, too: else converted again at every run
         self.assertEqual([doubt(said.format("h5py int16"), "identical"), doubt("h5py is not installed"), bool(V.values_not_compared_and_in_doubt({}))], [False] * 3)
         with open(V.__file__, encoding="utf8") as fh:
             now = fh.read().split("def second_decode_nd2(")[1]
@@ -813,7 +814,7 @@ class ConvertRunsTheSecondDecoder(unittest.TestCase):
         from lmproc.bf import Source
         from lmproc.convert import convert_series
         with Source(self.src_path) as src, mock.patch.object(V, "_open_lif", self.lif(data)), \
-                mock.patch.object(V, "_open_nd2", self.nd2(data)):
+                mock.patch.object(V, "_open_nd2", self.nd2(data)), mock.patch.object(V, "is_tiff", return_value=False):       # it is one here
             info = src.series_info(0)
             row = series_row(os.path.join(self.tmp, "out", base), base=base)
             row.update(channels=json.dumps(ch.classify_generic(info)), enrich=json.dumps({}), path=self.src_path,

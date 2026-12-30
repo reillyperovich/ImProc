@@ -537,6 +537,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 308 | `lmproc.qc flim-flags` | [Images with a fit window get their pulse-resolved fit](#308-images-with-a-fit-window-get-their-pulse-resolved-fit) | unchanged |  | a fit and a flag in place of `fit failed`, only with `flim.fit.fit_window_ns` |
 | 309 | LmProc `analyse` (FLIM) | [Fits whose amplitudes have no error, and better fits that are refused](#309-fits-whose-amplitudes-have-no-error-and-better-fits-that-are-refused) | unchanged |  | another selected model where the errors of the old one were empty; a new `WARNING` |
 | 310 | LmProc `catalog`, `convert`, `render`, `analyse` | [Images of a `.lif` with a letter such as ’ or β in their name have their own channels](#310-images-of-a-lif-with-a-letter-such-as--or-β-in-their-name-have-their-own-channels) | unchanged | PNGs of these images have the names and colours of the channels in place of `unnamed` or a dye of the setting | channel names, roles, colours, merges, spectral windows and lifetimes of these images; images that LAS X calculated are left out |
+| 311 | LmProc `convert`, `verify` | [TIFF files with the ending `.nd2` are compared by a second decoder](#311-tiff-files-with-the-ending-nd2-are-compared-by-a-second-decoder) | 1 when the second decoder finds other pixels |  | `identical` in place of `not compared` for such files |
 
 ### 58. Python 3.12
 
@@ -1080,6 +1081,14 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 **What you see.** `convert` does not take such an image of an earlier version as done: `NOT ACCEPTED AS DONE` names known issue 439, the image is converted again, and its earlier pictures and tables go to `_superseded/`. Grey PNGs are replaced by coloured ones, with other file names. In files of older LAS AF versions a channel was named by the dye of its setting (`Leica/DAPI`); it is named by its number and colour now, as in every other image of these files. The pixels are the same. All other images are not concerned, but for the tiles of tile scans that 1.1.0 or earlier converted: they had no channel names either and are converted again, too.
 
 **What to do.** Run `catalog` and then all steps, with the `.lif` files in place. Look for the new names where you refer to these PNGs.
+
+### 311. TIFF files with the ending `.nd2` are compared by a second decoder
+
+**What changed.** A file with the ending `.nd2` that is a TIFF file is decoded a second time with tifffile (known issue 440).
+
+**What you see.** `second_decoder` is `identical` for such an image, and the `WARNING` about images that Bio-Formats alone has read does not name it any more. The outputs are the same.
+
+**What to do.** Nothing for new images. Images of an earlier version stay as they are; `lmproc verify` compares one, and `--steps convert --force` with `--match` converts it again.
 
 # From 1.4.1 to 1.4.2
 

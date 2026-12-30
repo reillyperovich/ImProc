@@ -1382,6 +1382,15 @@ Also in 1.4.0 and earlier.
 - Corrected: the names in the file are spelled as Bio-Formats spells them before they are compared. A name with a tab or a line break is still not found. The names of the files and the column `name` are still made from what Bio-Formats gives (`H2B  mCherry`), so the folders and the OME-TIFFs keep their names.
 - Up to 1.4.2: give the images names with Latin letters in LAS X, or look up the channels there.
 
+#### 440. LmProc: a TIFF file with the ending `.nd2` was not decoded a second time
+
+Also in 1.4.0 and earlier.
+
+- When ImageJ or Fiji saves an opened `.nd2` as TIFF, the file can keep the ending `.nd2`. Of 95 public files with this ending, 4 are such files. Bio-Formats reads them, and the package nd2 does not, so their pixels rested on Bio-Formats alone. The record and a `WARNING` said `not compared`.
+- Corrected: tifffile reads the planes again. All 4 files are `identical`.
+- Not covered: a file of more than 4 GB, for which ImageJ writes one directory for all planes, and a file with pictures of several sizes. They stay `not compared`.
+- The pixel size of such a file still has one reading only, and this is said.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
