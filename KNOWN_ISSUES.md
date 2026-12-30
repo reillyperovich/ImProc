@@ -1015,6 +1015,12 @@ given.
 - Corrected: a second key, `PixelSize_y_um`. `PixelSize_um` is as it was.
 - With 1.4.1: take the size in Y from the OME-TIFF or from `catalog_series.csv`.
 
+#### 299. LmProc `catalog`: a projection could get the day of another sample without a message
+
+- A cellSens projection of a deconvolved image gets the day of the raw image. When several deconvolved images of its name are there and none is certainly the one, the raw image of that name beside the projection was taken, without a word. In a folder that was filled from two others this can be another sample. Seen in 1 of 5,418 images of made-up archives.
+- Corrected: the same day is taken, and a WARNING names the projection, the raw image and the deconvolved images of another day.
+- With 1.4.1: look at the column `raw_parent` of `catalog_series.csv` for projections in folders that hold copies.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0

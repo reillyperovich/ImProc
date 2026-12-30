@@ -499,6 +499,13 @@ class TestParentImages(unittest.TestCase):
         days = {"p/raw/day1/Image_01.vsi": 6, "p/raw/day2/Image_01.vsi": 7}
         got, said = self.found([f"p/{x}.vsi" for x in ("raw/day1/Image_01_decon_Maximum_Z", "raw/day2/Image_01_decon_Maximum_Z", "decon/day1/Image_01_decon", "decon/day2/Image_01_decon")], days)
         self.assertEqual([g[:2] for g in got[:2]], [*days.items()], said)
+        # known issue 299: a folder filled from two others. Which of two deconvolved images was projected is not known, and the raw image beside it can be of the other sample
+        flat = {"p/a.vsi": 5, "p/x/a.vsi": 6, "p/y/a.vsi": 7}
+        got, said = self.found(["p/a_decon_Maximum_Z.vsi", "p/x/a_decon.vsi", "p/y/a_decon.vsi"], flat)
+        self.assertEqual([g[1] for g in got], [5, 6, 7])
+        self.assertIn("WARNING: 1 projection(s) of a deconvolved image got the date of the raw image of their name", said)
+        self.assertIn("R/p/a_decon_Maximum_Z.vsi of R/p/a.vsi (there is R/p/x/a_decon.vsi, R/p/y/a_decon.vsi)", said)
+        self.assertEqual(self.found(["p/a_decon_Maximum_Z.vsi", "p/x/a_decon.vsi", "p/y/a_decon.vsi"], dict.fromkeys(flat, 5))[1], "")      # all of one day
         got, said = self.found(["p/decon/a_decon_Maximum_Z.vsi", "p/decon/a_decon.vsi"], {"p/raw/a.vsi": (5, dict(size_x=32))})                # neither is found: both are named
         self.assertEqual([g[1] for g in got], [28, 28])
         self.assertIn("WARNING: 2 deconvolved or projected image(s) are filed under the day on which they were made themselves", said)

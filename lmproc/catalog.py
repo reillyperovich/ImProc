@@ -2108,12 +2108,16 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     # 2b. cellSens projections -> the projected image's date (raw, or the
     #     deconvolution whose own date came from its raw parent in step 2)
     decs = ParentImages(s[(s.file_class == "deconvolved") & usable], files)
+    day_of, instead = dict(zip(s.path, s.acq_local_date)), []     # instead: (path, raw image that gave its day, deconvolved files of its name with another day)
     for r in s[s.file_class == "cs_projection"].itertuples():
         target, is_dec = projection_rule(r.stem, cfg) or (r.stem, False)
         s.at[r.Index, "parent_is_decon"] = bool(is_dec)
         pick, where = (decs if is_dec else raws).find(r, target)
         if is_dec and (pick is None or not pick.raw_parent):           # deconvolution not catalogued, or its raw image was not found: that of the projection
             raw, there = raws.find(r, raw_parent_stem(target, sfx))
+            others = [p for p in decs.of_that_name(r, target) if day_of.get(p) not in (None, raw.acq_local_date)] if pick is None and raw is not None else []
+            if others and r.action == "convert":
+                instead.append((r.path, raw.path, others))
             pick, where = (raw, there) if raw is not None else (pick, where)
         if pick is not None:
             s.at[r.Index, "acq_local_date"] = pick.acq_local_date
@@ -2131,6 +2135,11 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
         log(f"  WARNING: {len(elsewhere)} deconvolved or projected image(s) have no image of their name beside them. They got the date "
             "of the one of that name in another folder: look whether it is theirs (catalog_series.csv, column raw_parent): "
             + "; ".join(f"{a} of {b}" for a, b in elsewhere[:10]) + (f"; and {len(elsewhere) - 10} more" if len(elsewhere) > 10 else ""))
+    if instead:
+        log(f"  WARNING: {len(instead)} projection(s) of a deconvolved image got the date of the raw image of their name, because none of the deconvolved images of the name is "
+            "certainly the one that they were made of, and one of these is of another day: look whether the date is theirs (catalog_series.csv, column raw_parent): "
+            + "; ".join(f"{a} of {b} (there is {', '.join(o[:3])}{', ...' if len(o) > 3 else ''})" for a, b, o in instead[:10])
+            + (f"; and {len(instead) - 10} more" if len(instead) > 10 else ""))
     alone = {p: there for p, there in alone.items() if there}
     if alone:
         log(f"  WARNING: {len(alone)} deconvolved or projected image(s) are filed under the day on which they were made themselves, and get the names of that day, because none of the images of "
