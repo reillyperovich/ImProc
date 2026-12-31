@@ -404,7 +404,8 @@ converted and are flagged "not assessable". No image and no pixel was sub-sample
 every channel was read; all percentiles come from one-bin-per-grey-value integer histograms (data are uint8 or uint16).
 {qa['n_items_metrics']} items have at least one classified fluorescence channel (`em_class` blue, cyan, green, yellow, red, farred in input
 table 03); {qa['n_items_converted'] - qa['n_items_metrics']} have none (RGB brightfield, transmitted light only, or unnamed channels). Transmitted-light, RGB and FLIM auxiliary
-channels get no metrics; their raw statistics were still recomputed for the verification.
+channels get no metrics; their raw statistics were still recomputed for the verification, except for a channel without a row in the lmproc
+statistics file (such as the FLIM image of mean arrival times).
 
 **Populations.** `all_voxels` = every pixel of every Z plane and time point; `mip` = maximum-intensity projection over Z and T (the
 projection lmproc uses). For a single plane both are identical. {len(multi)} items with fluorescence channels have more than one plane.
@@ -430,7 +431,8 @@ low-count photon-counting data. Limits: the mask is a signal mask, not an anatom
 selects the brighter part of the tissue; it depends on all channels, including the expected one. Whole-frame statistics
 (`bgsub_mean_image`, `bgsub_p99_image`, `bgsub_p99_9_image`) are reported beside the in-mask ones, and the sensitivity analysis repeats
 the flagging without any mask. Mask diagnostics: `mask_fraction`, `mask_eta` (Otsu separability), `mask_flag` ("mask fails: < 0.1 % of
-the frame", "mask covers > 95 % of the frame", "weak separation: Otsu eta < 0.5"). A mask below 0.1 % of the frame is treated as failed
+the frame", "mask fails: constant composite", "mask covers > 95 % of the frame", "weak separation: Otsu eta < 0.5").
+A mask below 0.1 % of the frame is treated as failed
 (image not assessable, never used as reference).
 
 **Per channel and population.** Raw n, min, max, mean, median, p99, p99.9; saturation value (that of the lmproc table: the highest value
@@ -450,7 +452,7 @@ percentiles 0.1 to 99.99). Maximum absolute deviation {vs['max_abs_dev_overall']
 
 **Provenance of output-name collisions** ({len(prov)} items). Each OME-TIFF listed here shares its sanitised output name with a second raw acquisition
 that was not converted. The conversion JSON `source`, the plane SHA-256 list of that JSON recomputed from the OME-TIFF, and
-the raw path stored in the OME-XML agree:
+the raw path stored in the OME-XML were compared; the table shows for each item whether they agree:
 
 {md_table(prov[['item_id', 'colliding_item_not_converted', 'conversion_json_source', 'tif_plane_sha256_equal_conversion_json', 'ome_xml_contains_source_path', 'source_is_item_raw', 'source_is_colliding_raw']])}
 
@@ -477,8 +479,9 @@ When no assigned reference has the required geometry (a stack item with only pla
 is evaluated; only the channel ratio is compared, on the 2-D MIP image of both sides (a plane is its own MIP), and the flag can be at
 most "candidate". Number of Z planes, zoom, pixel size and binning are not part of the settings signature (limits, section 10).
 
-**Channel matching.** The expected channel of the item is located in each reference by the signature of input table 03: `sig_strict` (tiers A, B, C),
-`sig_relaxed` (A-, B-, C-), emission class (D). Other channels are matched at the best available level (strict, relaxed, class).
+**Channel matching.** The expected channel of the item is located in each reference by input table 03: by an equal `sig_strict`, else by an equal
+`sig_relaxed`, else by the emission class. The order is the same in every tier, and other channels are matched in the same way. In tiers A, B
+and C an absolute criterion needs the expected channel matched by `sig_strict` in every reference; without that only the ratio is compared.
 
 ## 5. Step 2: criteria
 
@@ -492,8 +495,9 @@ Let E be the expected channel, x the in-mask background-subtracted value.
   `secondary_channels`, in which the same fluorophore also emits): R = mean_mask(x_E) / mean_mask(x_O). Criterion: R(item) > R of every
   reference (fold = R(item) / max R(reference) > 1) for EVERY evaluable other channel. Where the exposure times of both channels are
   recorded on both sides the ratio is formed from counts per second (identical to the raw ratio when exposures are equal). Comparison
-  level of a pair: "matched" (both channels strictly matched), "exposure-normalised", or "raw, settings differ". In tiers A, B, C pairs
-  at the level "raw, settings differ" are not used. A pair is not evaluable when the item's denominator mean is not positive; a reference
+  level of a pair: "matched" (both channels strictly matched), "exposure-normalised", or "raw, settings differ". Where the
+  absolute criteria are permitted in tiers A, B, C, pairs at the level "raw, settings differ" are not used.
+  A pair is not evaluable when the item's denominator mean is not positive; a reference
   does not contribute to a pair when its ratio is not positive or its other channel is saturated.
 
 **What each tier permits.**
@@ -501,6 +505,7 @@ Let E be the expected channel, x the in-mask background-subtracted value.
 | tier | absolute criteria | ratio | highest flag |
 |---|---|---|---|
 | A, B, C (settings matched) with like-for-like geometry | yes, in counts above background | yes | above control |
+| A, B, C where the `sig_strict` of the expected channel differs in a reference | no | yes | candidate |
 | A-, B-, C- (same channel and objective, settings differ) | only on camera systems with recorded exposure on both sides: counts per second above background, labelled "exposure-normalised" | yes | candidate |
 | D (settings differ) | no | yes | candidate |
 | any tier without a like-for-like reference geometry | no | yes (MIP image) | candidate |
@@ -632,8 +637,9 @@ Verification against lmproc, maximum absolute deviation per statistic:
 
 1. **Settings that a file does not record.** Some formats, for example the `.vsi` files of cellSens, do not record laser power and camera
    gain. For such images "settings matched" means same channel name, objective, bit depth and exposure time only. Exposure normalisation (counts per
-   second) assumes a linear camera response and equal illumination power and gain; it is used only in tiers A-, B-, C- and yields at most "candidate".
-2. **Small reference sets.** Most groups have very few reference images. A control maximum of one or two images is not a statistical limit;
+   second) assumes a linear camera response and equal illumination power and gain; for the absolute criteria it is used only in
+   tiers A-, B-, C- and yields at most "candidate" (the channel ratios use it in every tier, section 5).
+2. **Small reference sets.** A group can have very few reference images (section 9). A control maximum of one or two images is not a statistical limit;
    the leave-one-out table quantifies how often a reference image itself exceeds the others.
 3. **Tier D and other unmatched comparisons.** Ratios formed under different laser power, gain or detection bands are dominated by the
    settings. With heterogeneous reference sets the reference ratio range is wide and the "every other channel" rule rarely passes

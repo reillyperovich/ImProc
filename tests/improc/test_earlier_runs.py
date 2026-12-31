@@ -658,7 +658,16 @@ class TestNotes(Case):
         self.assertEqual(self.notes(), [])
 
     def test_a_run_that_notes_more_while_another_one_starts(self):
-        """The other one read its notes and deleted them unread, with what had been added in between."""
+        """The other one read its notes and deleted them unread, with what had been added in between. The start of a run is known to
+        the second. When both began in the same one, the last manifest lists both files; when not, the manifest of the other
+        run lists "b". So the clock is set here: by chance the second ended between them, and this test failed."""
+        for other, listed in (("2026-01-02T03:04:05+00:00", ["a", "b"]), ("2026-01-02T03:04:06+00:00", ["a"])):
+            with self.subTest(other), mock.patch.object(pv, "_utc_now", side_effect=["2026-01-02T03:04:05+00:00"] + [other] * 99):
+                self.one_starts_while_another_notes(listed)
+
+    def one_starts_while_another_notes(self, listed: list):
+        shutil.rmtree(self.out, ignore_errors=True)
+        self.out.mkdir()
         self.run_of({"a": b"a"}, stop=True, notes=True)
         setting, run, real = os.environ[pv.ENV_RUN_NOTES], pv.current_run(), pv._put_manifest
 
@@ -673,7 +682,8 @@ class TestNotes(Case):
             self.run_of()
         self.assertEqual(len(self.notes()), 1)
         self.run_of()
-        self.assertEqual(([e["path"] for e in self.doc(self.out)["files"]], self.notes(), self.verify()[0]), (["a", "b"], [], 0))
+        self.assertEqual(([e["path"] for e in self.doc(self.out)["files"]], self.notes(), self.verify()[0]), (listed, [], 0))
+        self.assertIn(" 2 files; 0 data file(s) changed, 0 missing", self.verify()[1])        # both are in a manifest that is checked
         self.assertNotIn("NOT CHECKED", self.verify()[1])
 
     def test_an_output_folder_inside_another(self):

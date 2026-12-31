@@ -29,7 +29,9 @@ RUN_CATALOG = "Its names, channels and dates in the catalogue can be those of th
 
 def stamp(path: str) -> str:
     """"<bytes>@<time of change in ns>" of a source file; for a .vsi or .oif also "+<files>:<bytes>@<latest time>" of its folder of pixel
-    files. "" when it cannot be read."""
+    files, and for an .oir of the files in which it goes on (since 1.4.2; "+0:0@0" when there are none, so that a stamp of 1.4.1, which
+    did not look at them, can be told from it). "" when it cannot be read."""
+    from .complete import oir_parts
     def one(p):
         st = os.stat(p)
         return st.st_size, st.st_mtime_ns
@@ -38,8 +40,9 @@ def stamp(path: str) -> str:
         text, stem = f"{size}@{time}", os.path.splitext(path)[0]
         folder = {".vsi": os.path.join(os.path.dirname(path), f"_{os.path.basename(stem)}_"), ".oif": path + ".files"}.get(
             os.path.splitext(path)[1].lower(), "")
-        if folder and os.path.isdir(folder):
-            all_ = [one(os.path.join(d, f)) for d, _, names in os.walk(folder) for f in names]
+        further = path.lower().endswith(".oir")
+        if further or folder and os.path.isdir(folder):
+            all_ = [one(p) for p in oir_parts(path)] if further else [one(os.path.join(d, f)) for d, _, names in os.walk(folder) for f in names]
             text += f"+{len(all_)}:{sum(s for s, _ in all_)}@{max((t for _, t in all_), default=0)}"
         return text
     except OSError:
@@ -61,6 +64,8 @@ def changed_since_catalog(path: str, then) -> str:
         a, b = parts(then), parts(now)
     except ValueError:
         return ""
+    if path.lower().endswith(".oir") and len(a) == 1:      # a catalogue of 1.4.1: it says nothing of the further files
+        b = b[:1]
     if [x[:-1] for x in a] == [x[:-1] for x in b] and all(min(abs(abs(x[-1] - y[-1]) - h * 10 ** 9) for h in (0, 3600)) <= 2 * 10 ** 9
                                                          for x, y in zip(a, b)):
         return ""
@@ -81,21 +86,23 @@ def other_image(info: dict, row: dict) -> str:
     return (f"image {row.get('series')} of the source file is {words(a, now)} now, and {words(b, then)} in the catalogue. {RUN_CATALOG}")
 
 
-def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None = None) -> dict:
+def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None = None, read: dict | None = None, refused: list | None = None) -> dict:
     """{(out_folder, out_base): why} for the converted series of `rows` whose source file is not the file that was converted.
 
     The SHA-256 of a file comes from source_hashes.csv while its size and time are the same. Any other file is read once, and added there.
     usable: what check_hash_table said about that table when `convert` ran in this same run. It must not be asked again: the rows that `convert`
     has just added are not in the last manifest, and would be taken for those of a run that was stopped.
+    read, refused: the hashes that `convert` holds in this same run, {(path, bytes, time): SHA-256}, and the tables that took no row then (keep_hash_row):
+    no file is read a second time, and no table named a second time.
     A source file that is incomplete now (lmproc.complete) replaces nothing: `convert` keeps the image that was made of the whole file."""
     from . import complete
-    from .convert import file_sha256, recorded_sources, source_state
+    from .convert import SOURCE_NOT_READ, file_sha256, recorded_sources, source_state
     from .dedupe import check_hash_table, hash_rows, keep_hash_row
     table = os.path.join(work_dir, "source_hashes.csv")
     if usable is None:
         usable = check_hash_table(table, log)
-    have = hash_rows(table, ("mtime", float)) if usable else {}
-    to_read, refused = {}, []
+    have = {**(hash_rows(table, ("mtime", float), log) if usable else {}), **(read or {})}
+    to_read, refused, not_read = {}, [] if refused is None else refused, {}
     for r in rows:
         for path, (was, _) in recorded_sources(r).items():
             try:
@@ -128,7 +135,18 @@ def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None =
                     cut[path] = False
             if not cut[path]:
                 found[str(r["out_folder"]), str(r["out_base"])] = why
+        elif why.startswith(SOURCE_NOT_READ):
+            not_read.setdefault(why, []).append(f"{r['out_folder']}/{r['out_base']}")
+    if read is None:                                          # else `convert` said it (lmproc/jobs.py)
+        for why, names in not_read.items():
+            log(not_compared_line(why, names))
     return found
+
+
+def not_compared_line(why: str, names: list) -> str:
+    """The line on images that are taken as done although their source file is there and cannot be read."""
+    return (f"WARNING {why}. Whether it is still the file that was converted is not known: {len(names)} image(s) that an earlier run made of it are taken as "
+            "they are. When the file can be read again, run the same steps once more: " + ", ".join(names[:20]) + (f", and {len(names) - 20} more" if len(names) > 20 else ""))
 
 
 def mark(table, found: dict):

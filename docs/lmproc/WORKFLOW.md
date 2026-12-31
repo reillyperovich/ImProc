@@ -34,7 +34,7 @@ control: [qc/METHODS.md](qc/METHODS.md) and [qc/INPUT_SCHEMA.md](qc/INPUT_SCHEMA
 | A failed file cannot pass as good | A file that fails any check is put into `tif/_failed/` and gets `status: FAILED_VERIFICATION`; a file that an earlier conversion left under the good name is moved to `_superseded/`. `render`, `analyse` and the combined PDF skip a series whose conversion record is not `ok` and list it with that status (`png_skipped.csv`, `analysis_skipped.csv`, `qa_combined_pdfs.csv`) |
 | Two series never share an output file | Output names are made unique without regard to case before anything is converted; if they cannot be, `catalog` stops. A conversion record counts for a series only when it names that series' own source file and series number, in every step (`RECORD_OF_ANOTHER_SOURCE` otherwise, section 3.2, "Whose files these are") |
 | Re-running is safe | A series whose verified OME-TIFF exists with the recorded size and SHA-256, and whose source files were not replaced, is skipped; `analyse` skips a series whose analysis records `ok` for the same OME-TIFF and, since 1.4.0, the same `.lif`; `--force` redoes them. A file that would be replaced is moved to `_superseded/` first; tables of an earlier run are copied to `<work_dir>/_superseded/<UTC time>/` |
-| The same pixels are converted once | Duplicates are found by content (SHA-256 of every pixel-bearing file, of the pixel files alone, of LIF memory blocks or of decoded planes), not by name; one canonical copy is converted and the others are listed. Images inside `.lif` files are compared only when name, time and size agree; every other pair is kept, so a copy under another image name is converted too |
+| The same pixels are converted once | Duplicates are found by content (SHA-256 of every pixel-bearing file, of the pixel files alone, of LIF memory blocks or of decoded planes), not by name; one canonical copy is converted and the others are listed. Images inside `.lif` files are compared only when name, identifier, time and size agree, and decoded planes only when name, time and size agree; every other pair is kept, so a copy under another image name is converted too |
 | No date is invented | Acquisition dates come from the file metadata (UTC converted to the configured time zone; for `.lsm`, `.oif` and `.oib` the clock of the microscope's computer as it is); undated series inherit only from their parent acquisition or a single-date container, otherwise they are held (`hold:NODATE`) and listed |
 | Every PNG says how large it is | Every PNG carries a calibrated scale bar, or is listed in `scale_bar_missing.csv` with the reason; a calibration is never assumed |
 | Nothing is guessed silently | Unrecognised channels are `UNKNOWN` (grey, never merged); unreadable folders are listed in `access_denied.csv`; every series or figure not made is listed with its reason |
@@ -129,7 +129,7 @@ error.
 Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv`.
 
 1. **Walk and classify** every file. Classes: `raw` (vendor container with pixel data: `.vsi` with its `.ets` folder,
-   `.lif`, `.oif` with its `<name>.oif.files` folder, `.oib`, `.oir`, `.czi`, `.nd2`), `deconvolved` (stem ends with one
+   `.lif`, `.oif` with its `<name>.oif.files` folder, `.oib`, `.oir`, `.czi`, `.nd2`, `.lsm`, `.ims`), `deconvolved` (stem ends with one
    of `deconvolved_suffixes`), `cs_projection` (cellSens projection saved as its own `.vsi`, stem matching
    `cs_projection.suffix_regex`), `header_only` (`.vsi` whose `.ets` pixel folder is absent or holds only the
    thumbnail and is complete; `.oif` without its folder `.oif.files`), `duplicate`, `derived_tif` (`.tif`/`.tiff` exported or edited
@@ -163,7 +163,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    planes in another container (`decoded_series`). A LAS X image that has a possible copy in another
    `.lif` and whose memory block, or that of the copy, cannot be hashed is not compared: it is kept, and
    `duplicate_check` in `catalog_series.csv` and a row `duplicate-check-not-done (kept)` in `<work_dir>/duplicates.csv`
-   say why (since 1.4.0). So it is with tile 2 to N of a LAS X tile scan: only tile 1 is compared. Canonical copy: one that is
+   say why (since 1.4.0). Copies that state another pixel size stay copies; both sizes are in `duplicate_check` and in a `WARNING` (since 1.4.2, known issue 269). So it is with tile 2 to N of a LAS X tile scan: only tile 1 is compared. Canonical copy: one that is
    complete before one that was cut short (since 1.4.1, known issue 209), then a `duplicates.prefer` path, then `rank_patterns`, then a name not matching `deprioritize_name_patterns`, then a path
    without a `backup_patterns` component, then the shortest path, then source-root order. Hashes are cached in
    `<work_dir>/content_hashes.csv` (key: path, bytes, mtime_ns); `hash_seed_manifest` can pre-fill the cache.
@@ -204,7 +204,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
      Bio-Formats does not expose them; a recursive search would also return the entries of nested child images).
      `Trans PMT` gives TL; `ChannelType` `MeanArrivalTime` or `DigitalGatingMode` `Lifetime Contrast` gives FLIM_AUX;
      otherwise FL, coloured by the dye setting (`DyeName`) against the table, with the acquisition LUT only as a
-     fallback when no dye is set (a grey or absent LUT then gives UNKNOWN). Reason: LUTs chosen at the microscope can
+     fallback when no dye is set or the table does not know it (a grey or absent LUT then gives UNKNOWN). Reason: LUTs chosen at the microscope can
      differ between sessions, so colouring by LUT would make one colour mean different channels in different images.
      The k-th Bio-Formats series of a name belongs to the k-th LAS X image of that name in file order; names are
      compared without leading and trailing spaces of each path component (`naming.resolve_image`, the one resolver
@@ -255,12 +255,13 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    code, unlike the description, is not cleaned, so use letters only), and the cover page of the combined PDF
    names the organism only for a code of two letters. The description is the session
    folder's own name with date and organism tokens removed (the user's words); names shorter than four characters are
-   extended with the words shared by the file names. A folder whose name holds no word is `images`; when its name is a number
+   extended with the words with which all file names begin. A folder whose name holds no word is `images`; when its name is a number
    that is not a date, or its images are undated, the number is the description (since 1.4.0), so that such folders do not
    share an output folder. A file directly in a source folder (no session folder) is its
    own session, named after the file's stem (`name_session_rule` `own-file`); two such files share an output folder
    only if their stems give the same description. If an image's own session folder is dated with a different date,
-   the description comes from the one session folder whose name carries the acquisition date. Rows without
+   the description comes from the one session folder whose name carries the acquisition date
+   (`name_session_rule` `folder-named-for-date`; since 1.4.2 a `WARNING` names such images and both folders). Rows without
    `organism_confirmed` carry `status = TODO: organism not confirmed by owner` in `sessions.csv`,
    `sessions_status.csv`, `worked_up_images.csv` (`naming_status`) and `run.log`. Confirmed rows are kept on every
    re-run, also when their folder is absent from the current catalogue (`in_current_catalogue = False`).
@@ -341,7 +342,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    zlib (Deflate) compression at `tiff.zlib_level` (lossless at every level), `tiff.tile`-px tiles when the longer side
    exceeds `tiff.tile_above`, BigTIFF when the uncompressed series exceeds `tiff.bigtiff_above_gb` GB, the UTF-8 OME-XML
    in the first IFD's ImageDescription. Tiled planes are read in full-width row bands, so memory use stays bounded on
-   large overview scans; band-wise hashing gives the same digest as hashing the whole plane. Nothing is rescaled or
+   large overview scans (but see known issue 330 for the largest ones); band-wise hashing gives the same digest as hashing the whole plane. Nothing is rescaled or
    cast: dtype, bit depth and every value are preserved.
 3. **Verification.** The file is written to `tif/_staging/` under its final name (Bio-Formats treats a file as
    OME-TIFF only when the UUID FileName in its XML matches). Then (a) tifffile reads every IFD: count, dtype, Y/X size and
@@ -393,7 +394,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    `nd2_sha256`. For an Imaris `.ims` (since 1.4.0), h5py (Python, on the HDF5 library; see the end of this section) reads
    the planes of resolution level 0 from the HDF5 datasets that the Imaris 5.5 layout names
    (`DataSet/ResolutionLevel 0/TimePoint t/Channel c/Data`). A dataset can be larger than the image, because Imaris stores
-   whole chunks: the image sizes are taken from the attributes of `DataSetInfo/Image`, and only that part is compared.
+   whole chunks: the image sizes are taken from the attributes of each channel (`ImageSizeX`, `ImageSizeY`, `ImageSizeZ`), with which those of
+   `DataSetInfo/Image` must agree, and only that part is compared.
    When the attributes and the data sets agree on a size and Bio-Formats gives another one, or fewer time points or
    channels, the check fails (`MISMATCH`): Bio-Formats 8.0.0 can take the size of a second data set for the first (known
    issue 27), and the output is then a part of the image or has pixels that the file does not hold. When attributes and
@@ -438,7 +440,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    mostly in a file with an image pyramid (known issue 126; corrected). For an `.ims` or `.nd2` some sizes are put right in the same way
    (`lmproc/pixel_size_corrections.py`): a smaller level of an `.ims` gets 2, 4, 8 and so on times the size of the full image (known issue 156), a stack of Andor Fusion the step in Z that its settings state (known issue 155), and an
    `.nd2` that also holds a former calibration the valid size in X (known issue 147); an `.ims` that Imaris made from a Zeiss `.lsm` gets the size with all its digits, where Bio-Formats takes three decimals. A level that does not have the pixels of the full image halved is "not compared", or refused when its size is more than
-   5 % off. Since 1.4.1 an axis has the outcome `no_length`, and its number is taken out (`Pixels.PhysicalSize<X|Y|Z>(removed)`), when it is no length or
+   5 % off. Since 1.4.1 an axis has the outcome `no_length`, and its number is taken out (`Pixels.PhysicalSize<X|Y|Z>(removed)`; not with `convert.on_pixel_size_mismatch: ome`), when it is no length or
    the file states none (the rows of a line scan, a Leica snapshot, an `.nd2` that is not calibrated, the preview in a `.vsi`, an `.ims` of 1 µm in X, Y and Z), when the file states two sizes that differ, and when X or Y is 25.4 mm / 72 or / 96, the resolution of a screen
    (known issue 133). An axis passes (`ok`) when the relative difference
    |a − b| / max(|a|, |b|) is at most the tolerance of the format (`lmproc.verify.pixel_size_tolerance`, recorded
@@ -489,8 +491,8 @@ that a file does not hold, and every comparison with that reading passes. So `co
 itself, without Java and by reading a few small parts of it:
 
 * `.lif`: the chain of its blocks, and that every memory block with pixel data that the XML text names is there; `.lsm`:
-  every image file directory and the place of every strip; `.czi`: the subblock directory, the metadata and the last 32
-  subblocks; `.nd2`: the index (chunk map) that the last 40 bytes name, and without it the chain of all chunks (an
+  every image file directory and the place of every strip, and since 1.4.2 that the 48 bytes with which many files end begin
+  where the pixels end; `.czi`: the subblock directory, the metadata, the last 32 subblocks and, since 1.4.2, the attachments; `.nd2`: the index (chunk map) that the last 40 bytes name, and without it the chain of all chunks (an
   `.nd2` that is a TIFF file inside is checked like an `.lsm`, since 1.4.1); `.ims`
   (since 1.4.0): the end of all data that the head of an HDF5 file gives; `.oir` (since 1.4.1): the length of the file and
   the place of its index, which its head gives (of a recording in several files, `name_00001` and so on, only for the `.oir`); `.vsi`:
@@ -536,7 +538,7 @@ itself, without Java and by reading a few small parts of it:
 * The message on an `.oif` or a `.vsi` begins with the name of the `.tif` or `.ets` file that it is about, and says how many others of its files have the same outcome (since 1.4.1).
 * A structure that the check does not know is *not checked*, never refused. So are `.oib` and every other format.
 * A file whose data end with 4096 or more zero bytes *ends in zeros*. That is the unfilled end of a copy that stopped,
-  or just black pixels; nothing in the file tells the two apart. An `.nd2` that has no index although every chunk is
+  or just black pixels; nothing in the file tells the two apart. In an `.lsm` it can also be the small preview picture at the end of the file, whose empty colours are zeros: four whole public files (Zenodo 7151866) are named for this reason alone. An `.nd2` that has no index although every chunk is
   whole is *not closed*: the recording program did not finish it, and the file does not say how many images it should
   have. Both are converted and their series get the status `ok`, with exit code 0. **Look at the last planes of these
   series, or compare the file with the original.** (Of a `.czi` that ZEN divided into several files, the damage is in the file that the `WARNING` names, and its planes or tiles can lie anywhere in the image.) They are named by a `WARNING` line, by a line `convert: LOOK AT ...`
@@ -563,12 +565,12 @@ itself, without Java and by reading a few small parts of it:
   its record is moved to `_superseded/`. A file that you compared with the original and found whole is converted once with
   `convert` (`--match` selects it), and later runs with `refuse` leave its outputs as they are.
 
-The check finds a file that was cut short. It does not find damage in the middle of a file or, in a `.lif` or `.lsm`, an
+The check finds a file that was cut short. It does not find changed bytes in the middle of a file or, in a `.lif` or `.lsm`, an
 unfilled end (a warning only). Two more cases are not found: a `.lsm` with compressed pixel data (LZW or Deflate) that
 is cut inside its last block of pixel data (status `ok`, no warning; a block that begins with 16 zero bytes is refused),
 and an `.nd2` without index that is cut exactly between two chunks, or that has zeros after its last whole chunk which
 end before the next multiple of 4096 bytes (status `ok`, marked `not closed`). Only a checksum of the original file
-finds these.
+finds all of these.
 
 Re-run: a series is skipped ("already done") only when its record is the record of this series, has status `ok`, and
 the OME-TIFF still has the size and the SHA-256 that the record holds; every output is read once for this. An
@@ -581,8 +583,8 @@ the output folder then reports the OME-TIFF as MISSING, with exit code 1 and the
 because the manifest of the earlier run lists it; the cause is in the record and in `conversion_log.csv`. After a run
 that converts the series it finds no difference. An output whose record holds no SHA-256 (next paragraphs) is moved only
 when its source file can be opened; otherwise it stays with its record, the log says so, and the exit code is 1.
-A series whose conversion ends with an error (a line `ERROR` in `run.log`) gets the same status, `FAILED_NOT_CONVERTED`, with
-the step and the error in `reason`, and an OME-TIFF that had its name before the error is moved to `_superseded/` (since
+A series whose conversion ends with an error (a line `ERROR` in `run.log`) gets the same status, `FAILED_NOT_CONVERTED`
+(`FAILED_JAVA_HEAP` when the Java heap ran out twice, below), with the step and the error in `reason`, and an OME-TIFF that had its name before the error is moved to `_superseded/` (since
 1.4.0; before, such a series had no record and was `NOT_RUN` in the tables). The record of an earlier output that is good
 stays with this output, unless the error came in the last step, in which the files are moved and the record is written (a
 full disk, or a record that another program holds open): the earlier file and its record can then be in `_superseded/` too,
@@ -635,7 +637,7 @@ The last column is `True` only when each image in the earlier folder has a new o
 PNGs and analysis files follow the image (since 1.4.0). `render` moves the PNGs of a series that this run did not make again
 to `png/_superseded/`: those of a series that is not verified any more, of a channel or a variant that it no longer has,
 and those on another range than its display group's. When `render` stops at a series with an error (a full disk, for example), the PNGs
-that it had made of it go there too, and `png_skipped.csv` has a row with the reason (since 1.4.1). Since 1.4.1 `convert` itself moves the PNGs, the analysis files and the combined PDF of an image together with its earlier OME-TIFF, before it converts the image again. `analyse` moves `<base>__analysis.json` and then every file under the
+that it had made of it go there too, and `png_skipped.csv` has a row with the reason (since 1.4.1). Since 1.4.1 `convert` itself moves the PNGs, the analysis files and the combined PDF of an image, when the image has another OME-TIFF or none after the conversion, and before the new conversion when the earlier image is known to be wrong. `analyse` moves `<base>__analysis.json` and then every file under the
 name of the series that has a name of `analyse` to `analysis/_superseded/` before it analyses the series again or when the
 series is not verified any more; a series whose analysis ends with an error gets the status `FAILED` in
 `<base>__analysis.json`, and no combined PDF is made of it. A series that is analysed already for the same OME-TIFF, and
@@ -851,14 +853,14 @@ output name, the catalogue renames every series of that clash, so the old name i
 listed as not in the catalogue and the run ends with exit code 1 rather than drawing another series.
 
 Every row of `display_ranges.csv` states how its range was set: `range_source` (`own percentiles`, `reference`,
-`fixed`, or, for colour-camera images, `native values (colour camera)` or `full range of <n> bits (colour camera)`), `range_reference` (the reference member, empty
+`fixed`, or, for colour-camera images, `native values (colour camera)`, `full range of <n> bits (colour camera)` or `0 to the highest value (colour camera, floating-point values)`), `range_reference` (the reference member, empty
 otherwise), `display_group` (empty for a series in no group) and the image's own range `own_lo`, `own_hi`,
 `own_percentiles`, so that a reader sees what a member would have looked like on its own; `lo`, `hi` and `percentiles`
 are the values used (`percentiles` is empty for fixed values). The PNG of a group member carries the same in the text
 chunk `DisplayRange` (group, reference and, per channel, the range used and its own range), and its `Note` says that
 it is not auto-scaled. With `render.label_display_range: true` (default `false`) a short label is burned into the top
 left of every display copy, drawn like the scale-bar label: `own display range`, `display range of <reference>`,
-`fixed display range (<group>)`, or the `range_source` of a colour-camera image; its text is stored in `DisplayRange_label`.
+`fixed display range (<group>)`, `display range of <reference> and fixed values` for a merge that has both, or the `range_source` of a colour-camera image; its text is stored in `DisplayRange_label`.
 
 Writes `<folder>/png/<base>__<variant>[__t0|__Tmax].png` (text chunks: source, series, OME-TIFF path, projection,
 per-channel range, pixel size, scale bar, software version; for a group member `DisplayRange`) and, in
@@ -878,9 +880,11 @@ while these are of an earlier conversion (other planes, another pixel size, othe
 that file; status `not-verified`, `ANALYSIS_OF_ANOTHER_CONVERSION`), can be those of an OME-TIFF that was changed (1.3.1 or earlier made them, and `convert` has made the image again since, or
 `analyse` found the changed file; `ANALYSIS_OF_A_CHANGED_FILE`), are of a source file whose bits or laser lines 1.3.1 or earlier
 did not read, or of a `.lif` whose decays it fitted (`ANALYSIS_OF_AN_EARLIER_READING`), are of an analysis that was stopped (`NOT_ANALYSED`) or not all there
-(`ANALYSIS_FILES_MISSING`; all since 1.4.0). When the conversion or the analysis of the series failed, the combined PDF of an
+(`ANALYSIS_FILES_MISSING`; all since 1.4.0), have an image panel in false colours (`ANALYSIS_PANEL_IN_FALSE_COLOURS`) or are drawn otherwise than
+this version and the present settings of `render` draw them (`ANALYSIS_DRAWN_OTHERWISE`; both since 1.4.1). When the conversion or the analysis of the series failed, the combined PDF of an
 earlier run is moved to `analysis_ALL/_superseded/`; in the other cases it stays, and `run.log` names it. Every figure: vector
-PDF + 300-dpi PNG, a CSV of every plotted value and a JSON sidecar. Index tables in `<work_dir>/reports/`:
+PDF + 300-dpi PNG, a CSV of every plotted value and a JSON sidecar (the figures of the LAS X maps have no CSV of their own: the statistics
+of the maps are in `<base>__flim_lasx_mapstats.csv`). Index tables in `<work_dir>/reports/`:
 `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `qa_combined_pdfs.csv`. Resume rule and every
 definition: [ANALYSIS_METHODS.md](ANALYSIS_METHODS.md), [FLIM_METHODS.md](FLIM_METHODS.md).
 
@@ -890,13 +894,13 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 
 | File | Content |
 |---|---|
-| `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`, and `second_decoder_reason`), the check of the source file (`source_check`, `source_check_note`; for a record written before the check, what the last `convert` found for the file; also which planes hold nothing but zeros), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X, Y and, since 1.4.0, Z both values and their relative difference; `not recorded` for a record written before the check), since 1.4.1 `pixel_size_x_check` and `pixel_size_x_note` (whether a second reading confirmed the size that the scale bar uses, by what, or why not), and `status_reason`: why the series is not `ok`. Three statuses are of the table, not of a record: `WRONG_PIXEL_SIZE` (an earlier version wrote another size than the file states; since 1.4.1), `RECORD_OF_ANOTHER_SOURCE` (the output under the name is that of another source file or series) and `OUTPUT_MISSING` (the record says `ok` and the OME-TIFF is not there); a record that cannot be read gives `UNREADABLE` (all since 1.4.0) |
+| `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`, and `second_decoder_reason`), the check of the source file (`source_check`, `source_check_note`; for a record written before the check, what the last `convert` found for the file; also which planes hold nothing but zeros), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X, Y and, since 1.4.0, Z both values and their relative difference; `not recorded` for a record written before the check), since 1.4.1 `pixel_size_x_check` and `pixel_size_x_note` (whether a second reading confirmed the size that the scale bar uses, by what, or why not), and `status_reason`: why the series is not `ok`. Five statuses are of the table, not of a record: `NOT_RUN` (no record), `WRONG_PIXEL_SIZE` (an earlier version wrote another size than the file states; since 1.4.1), `RECORD_OF_ANOTHER_SOURCE` (the output under the name is that of another source file or series) `OUTPUT_MISSING` (the record says `ok` and the OME-TIFF is not there) and `OUTPUT_CHANGED` (it has another number of bytes than the record says; since 1.4.1); a record that cannot be read gives `UNREADABLE` (since 1.4.0, where no other version is given) |
 | `worked_up_images.csv` | final list of processed images (series whose conversion status is `ok` only): folder, image, source, format of the source file (column `instrument`; the microscope is not determined), dimensions, channels, pixel size, date, files, `naming_status` |
 | `worked_up_images_not_ok.csv` | the same columns for every other series to convert (`FAILED_VERIFICATION`, `FAILED_NOT_CONVERTED`, `NOT_RUN`, ...); these are not processed images. `NOT_RUN`: no record, because `convert` has not run for the series, was stopped before its end, or could not write the record of an error (`run.log` names it) |
 | `channel_table.csv` | every channel: vendor name, role, colour, rule, detector, dye, gating, and `carries_fusion` (filled only for series whose label begins with a `constructs.primary_label_prefixes` entry: `yes (<first word of the label>)` for the FL channel of the rule's `fp_channel` colour, `no fusion` for the other FL channels) |
 | `metadata_corrections.csv` | every OME field filled or corrected, per series |
 | `csmip_channel_names.csv` | channel-name decision for every cellSens projection |
-| `missing_pixel_data.csv` | `.vsi` and `.oif` headers without pixel data (class `header_only`), and the copy used; unreadable files are in `<work_dir>/catalog_files.csv` |
+| `missing_pixel_data.csv` | `.vsi` and `.oif` headers without pixel data (`header_only` in the column `file_class`), and the copy used; also the files that could not be read (`unreadable`), which the table of the same name in `<work_dir>` does not have |
 | `derived_not_reprocessed.csv` | exported or edited TIFFs and LAS X derived series, with the parent acquisition |
 | `duplicates.csv` | duplicate copies with the canonical copy, the content key and the rule |
 | `folder_date_issues.csv` | folder-name dates matching none of the folder's dated images (`FOLDER_DATE_MISMATCH`) and undated series (`NODATE`) |
@@ -921,15 +925,18 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   these counts. Exit code 0 when every series in the scope is
   converted and analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`; not ok are also a
   record of another source file or series, `RECORD_OF_ANOTHER_SOURCE`, an OME-TIFF that is gone, `OUTPUT_MISSING`,
+  or has another number of bytes than recorded, `OUTPUT_CHANGED`,
   figures of an earlier conversion, `ANALYSIS_OF_ANOTHER_CONVERSION`, figures that 1.3.1 or earlier can have made of a changed
   OME-TIFF, because `convert` has made the image again since or `analyse` found the changed file, `ANALYSIS_OF_A_CHANGED_FILE`, figures of a source file whose bits or laser lines 1.3.1 or earlier did not read,
   or of a `.lif` whose decays it fitted,
   `ANALYSIS_OF_AN_EARLIER_READING`, figures that are gone, `ANALYSIS_FILES_MISSING`, or
   have no row in `analysis_index.csv`, `ANALYSIS_NOT_IN_INDEX`, both with their names in the column `reason`, and a record
-  that cannot be read, `UNREADABLE`; all since 1.4.0), or when
+  that cannot be read, `UNREADABLE`; since 1.4.0, but `OUTPUT_CHANGED` and these since 1.4.1: `ANALYSIS_PANEL_IN_FALSE_COLOURS` and
+  `ANALYSIS_DRAWN_OTHERWISE` (section 3.4), and `ANALYSIS_REFUSED`, the last `analyse` refused the image and its figures are of an earlier one), or when
   the scope holds no series (nothing was checked), or when `catalog_series.csv`, `scale_bars.csv` or
   `reports/analysis_index.csv` is not there, or the catalogue holds no series (one line `qa_full_run: NOT VERIFIED: ...`
-  names the table and the steps that have to run; no table is written), or when a PNG that `render` listed is gone (since 1.4.1), or when the manifest cannot be written; 2 when `work_dir` is inside the repository, or for an invalid
+  names the table and the steps that have to run; no table is written), or when a PNG that `render` listed is gone (since 1.4.1) or empty, `render` could not make the PNGs of a series, a PNG in `png/` is in no table of `render`,
+  a combined PDF or an `original_metadata.json` is gone or empty, a source file is incomplete now, or the catalogue names another place than `output_root`, or when the manifest cannot be written; 2 when `work_dir` is inside the repository, or for an invalid
   `--match` or `--match-base` or a negative `--limit`.
 - **`check_sources`** (since 1.3.1): `python -m lmproc.tools.check_sources <folder> [...] [--out <table>.csv] [--counts]`.
   The check for incomplete source files that `convert` makes (section 3.2, "Incomplete source files"), for whole folders
@@ -950,7 +957,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   or a dimension such as M that one Bio-Formats series does not have) or what differs in a `MISMATCH` row; a `.lif`
   that cannot be opened gives one `ERROR` row per series, and the other files are still checked). Exit code 0 only when
   every series is identical; 1 otherwise, and when there is no `.lif` series to check (`NOT VERIFIED`); 2 for a wrong
-  command line or an `--out` inside the repository. Needs Java.
+  command line, an `--out` inside the repository, or when Java or the Bio-Formats jar is not there. Needs Java.
 - **`pixel_size_agreement`** (since after 1.1.0): `python -m lmproc.tools.pixel_size_agreement --catalog
   <work_dir>/catalog_series.csv [--catalog ...] --out <folder> [--tolerances 1e-12,1e-9,1e-6,1e-4,1e-3]
   [--print-values]`. The measurement behind the tolerance of the pixel-size check (section 3.2, step 3 (f)): for every
@@ -1075,11 +1082,14 @@ Nothing is written next to the sources and nothing into the repository.
 
 | Location | Files |
 |---|---|
-| `<work_dir>/` | `run.log`, `run_config.used.yaml`, `source_hashes.csv`, `source_checks.csv`, `content_hashes.csv`, the catalogue tables (section 3.1), `earlier_images.csv` (section 3.2, "Images under an earlier name"), `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `_superseded/<UTC time>/` |
+| `<work_dir>/` | `run.log`, `run_config.used.yaml`, `source_hashes.csv`, `source_checks.csv`, `content_hashes.csv`, the catalogue tables (section 3.1), `earlier_images.csv` (section 3.2, "Images under an earlier name"), `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `improc_manifest.json`, `_superseded/<UTC time>/` and `_superseded/<UTC time>_<random>__improc_manifest.json` |
 | `<work_dir>/reports/` | the tables of `report` (section 3.5), `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `qa_combined_pdfs.csv`, the `qa_full_run` tables (`crosscheck_lif` writes to the path given with `--out`) |
 | `<config_dir>/` | `sessions.csv`; for a table of 1.4.0 or earlier with Zeiss `.lsm` images also `lsm_names_up_to_1.4.0.csv` and, when something that a person wrote went out of a row, `sessions_up_to_1.4.0.csv` |
-| `<output_root>/<YYYY_MM_DD_Org_description>/` | `tif/<base>.ome.tif`, `meta/<base>.{conversion.json, original_metadata.json, proj.npz}`, `png/<base>__<variant>.png`, `analysis/<base>__<kind>.{pdf,png,csv,json}`, `analysis_ALL/<base>__analysis_ALL.pdf` |
+| `<output_root>/`, and `analysis.output_root` where it is set | `improc_manifest.json`, `_superseded/` (earlier manifests) |
+| `<output_root>/<YYYY_MM_DD_Org_description>/` | `tif/<base>.ome.tif`, `tif/_failed/<base>.ome.tif` (a file that failed a check), `tif/_staging/` (empty after a run), `meta/<base>.{conversion.json, original_metadata.json, proj.npz}`, `png/<base>__<variant>[__t0\|__Tmax].png`, `analysis/<base>__<kind>.{pdf,png,csv,json}`, `analysis/<base>__analysis.json` (the record of the analysis), `analysis_ALL/<base>__analysis_ALL.pdf`; in each of these folders `_superseded/` when something was replaced |
 | `--out` of `verify` | `<name>.verify.json`, `<name>.verify.csv`, `improc_manifest.json`, `_superseded/` (section 3.8) |
+| `--out` of `check_sources` | the table named there, and `_superseded/` beside it |
+| `--out` of `pixel_size_agreement` | `pixel_size_agreement.csv`, `pixel_size_agreement_summary.json`, `_superseded/` |
 | `<qc>/` (`lmproc.qc`) | step sub-folders and tables listed in [qc/METHODS.md](qc/METHODS.md); averaged documents in `<root>/<session folder>/analysis_AVG/` |
 
 Every step after `catalog` reads `<work_dir>/catalog_series.csv`, so `catalog` must have run once. Its column `catalog_version` is the version of
@@ -1101,7 +1111,8 @@ original metadata (*Image > Show Info*) are present. Fiji reads the file with Bi
   `not compared`.
 - `verify` compares a file with what Bio-Formats decodes from the source, but for the channel names of a confocal `.lif` and the
   pixel size, which a second reader takes from the source file (section 3.8, step 1; since 1.4.1 for every microscope format). Since 1.4.1 the planes of a `.lif`,
-  `.nd2` or `.ims` are first compared with those of the second decoder; what follows holds for the other formats. When the file was written by a converter
+  `.nd2` or `.ims` are first compared with those of the second decoder;
+  what follows holds for the other formats and for planes that it could not compare. When the file was written by a converter
   that decodes with Bio-Formats as well (for example `bfconvert`), an error of that decoder is in both and is not
   found; `verify` then shows that the file holds what the decoder gave, not that the decode is right.
 - The cellSens wavelength correction assumes that cellSens lists fluorescence channels in channel order; it is applied

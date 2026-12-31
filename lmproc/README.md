@@ -1,6 +1,6 @@
 # lmproc: light-microscopy arm
 
-Version 1.4.1. Lossless, verified conversion of light-microscopy vendor files to OME-TIFF, documented PNG renders
+Version 1.4.2. Lossless, verified conversion of light-microscopy vendor files to OME-TIFF, documented PNG renders
 with calibrated scale bars, per-micrograph intensity, spectral-metadata and FLIM analysis, run reports, and a
 second-level quality-control subpackage (`lmproc.qc`). Written for Evident cellSens `.vsi`/`.ets` files from the
 IXplore SpinSR and Leica LAS X `.lif` files from the Stellaris 8 DIVE. It also reads `.oif`/`.oib`, `.oir`, `.czi`, `.nd2`, `.lsm` and `.ims` through Bio-Formats;
@@ -72,7 +72,7 @@ Current state and roadmap: [docs/lmproc/HANDOVER.md](../docs/lmproc/HANDOVER.md)
 | Failures cannot pass as good | a file that fails a check is put into `tif/_failed/`; a source file that is shorter than its own tables say is not converted (`.lif`, `.lsm`, `.czi`, `.nd2`, `.vsi`, `.ims`, `.oir`, `.oif`; not every damage is found, see `docs/lmproc/WORKFLOW.md`, "Incomplete source files"); an output, a PNG or a figure that belongs to another source file or series than its name now stands for is never used |
 | Resumable | verified series and analysed series are skipped on a re-run unless `--force`; a converted series is skipped only while its OME-TIFF has the size and the SHA-256 that its `conversion.json` holds and its source files were not replaced, otherwise it is named in the log and converted again (a record of 1.2.0 or earlier, which holds no SHA-256, is accepted only against the run manifest of the run that converted it, see `docs/lmproc/WORKFLOW.md`, "Re-run"); files that would be replaced are moved to `_superseded/` |
 | Duplicates by content | identical copies are found by SHA-256 of their pixel-bearing files or decoded planes, not by name; one canonical copy is converted |
-| No invented dates | dates come from the file metadata (UTC converted to the configured time zone); an undated series is held (`hold:NODATE`) unless it can inherit from its parent acquisition or a single-date container |
+| No invented dates | dates come from the file metadata (UTC converted to the configured time zone; `.lsm`, `.oif` and `.oib` state local time, which is used as it is); an undated series is held (`hold:NODATE`) unless it can inherit from its parent acquisition or a single-date container |
 | Calibrated scale bar on every PNG that can have one | from the OME pixel size × the PNG binning factor; a PNG without a calibration, or too small for a bar and its label, has no bar and is listed with the reason |
 
 ## Install (once per machine)
@@ -83,7 +83,7 @@ conda activate lmproc
 python -m unittest discover -s tests/lmproc
 ```
 
-All commands are run from the repository root. The tests (1,684: 1,443 for the core package, 241 for `lmproc.qc`) use
+All commands are run from the repository root. The tests (1,707: 1,460 for the core package, 247 for `lmproc.qc`) use
 synthetic inputs that they generate themselves; no microscope data are needed. The Bio-Formats round-trip tests need
 Java and the Bio-Formats jar from the environment and are skipped without them. `lmproc/bf.py` finds both at
 fixed places in the conda environment whose Python runs (never in another environment); the environment variables

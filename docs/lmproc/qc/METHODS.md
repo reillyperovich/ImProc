@@ -71,13 +71,17 @@ uninformative.
   only while the OME-TIFF and the lmproc statistics file are unchanged (path, size, modification time) and, since 1.4.0, while the name,
   the emission class and the exposure time of every fluorescence channel in table 03 are those that it was made with.
 
+Memory (since 1.4.2): `intensity-metrics` reads one plane at a time. It counts the pixels of each grey value and finds the exact median from such counts, so no pixel is left out and every number is the one of 1.4.1. An image with a need of more
+than about 1 GB is named with it before it is read. The need goes up with the number of pixels of a plane and of channels, not with the number of planes, and `--workers` images (12 by default) are worked on at the same time.
+
 ## 4. Lifetime flag (flim-flags)
 
 * **Pulse-resolved re-fit.** The whole-image decay histograms stored by lmproc are re-fitted per detection band and
   per excitation pulse (80 MHz source, 12.5 ns period; acquisitions with two interleaved lines contain two pulses per
   period). Each pulse gives a model phasor (g, s) and an intensity-weighted mean lifetime. Values from fewer than
   10,000 photons, from a component at a fit bound, or from a minor pulse (photon share below 10 %) are excluded or
-  compared only with the identical configuration. The fits are kept in `_cache_two_pulse_fits.csv`. Since 1.4.0 the column
+  compared only with the identical configuration. A fit with a reduced chi-square outside 0.8 to 1.5 (`flim.chi2_ok`) is used all the same,
+  and `value_caveat` names it. The fits are kept in `_cache_two_pulse_fits.csv`. Since 1.4.0 the column
   `p2_inputs_sha256` holds the SHA-256 of all that a fit depends on (the decay, the laser lines and their power, and of the settings under `flim`
   the repetition rate, the bin width, the longest lifetime, and the first value and the limits of the delay), and all decays are fitted again when one of them differs. A channel without a recorded excitation line (table 03 `excitation`
   missing, empty, or not a JSON list of `{"nm": ...}`, or no row of table 03 for the detector) is not assessable: its
@@ -93,7 +97,8 @@ uninformative.
 * **Shift.** "Shifted beyond baseline dispersion" = the phasor lies outside the 95 % prediction region of the
   baseline (Mahalanobis distance with the small-n Hotelling correction). Where the phasors of the baseline are identical or lie on
   a line there is no such region, and the value is "not assessable". The lifetime z-score is reported beside it.
-  A leave-one-out test of the references gives the empirical rate at which unlabelled tissue is called shifted.
+  A leave-one-out test of the references gives the empirical rate at which unlabelled tissue is called shifted in one comparison. An image with several combinations of detector
+  and excitation is flagged when one of them is outside, so its rate is higher: about 10 % for two and 18 % for four (known issue 397, which also names the effect of references of one other day).
 * **Fluorophore consistency.** A shifted value is tested for a shift toward the published lifetime of the expected
   fluorophore (`lmproc/qc/references/reference_lifetimes.csv`, rules `flim.reference_rules`). Where no published value
   exists the test is not run, or is run against a substitute that is labelled low-confidence. `flim-flags all` does not run this
@@ -119,7 +124,7 @@ square or nearly so. No item number, treatment, flag or date is printed; referen
 channel is the one that the intensity flag rests on: of several expected channels, the one that gave the flag. A reference is
 shown in the channel in which the intensity flags compared it, on the control scale of that comparison, so that its row
 looks like that of a treated image; a reference that no image was compared with shows its green channel (else red, else the
-first fluorescence channel) and has no control scale. An image of tier D has no control scale either. review-select says how
+first fluorescence channel) and has no control scale. An image that is not compared in absolute values (tier D, or no reference of the same kind, plane or stack) has no control scale either. review-select says how
 many references and other images have none, and warns when the middle panel lets the scorer tell the two apart.
 (Until 1.4.0 no reference had a control scale, and a label that is not green could be shown in the green channel;
 consolidate names the images whose stored key says so.) Rubric: S clear structured signal; S? possible signal; A
@@ -133,8 +138,10 @@ The number of scorers and who they are must be reported with the results.
 
 `treatment_flags.csv` has one row per catalogue item. Evidence classes are descriptive and defined after unblinding:
 intensity and visual evidence (score S and an intensity flag "above control" / "candidate", or c1 and c2 met without
-c3); visual evidence only (S without those); intensity flag only (flag without S); not assessable; no evidence of
-signal above autofluorescence (everything else). An image that table 04 marks as not assessable (`assessability`), and its copies and derived
+c3); visual evidence only (S without those); intensity flag only (flag without S); not assessable (no intensity flag was
+possible, and the image has no score or the score U); no evidence of signal above autofluorescence (every other image, also one
+without a usable reference that has the score S?, A or N). A reference is called "reference image", and an image whose expected channel is not resolved
+"not evaluable". An image that table 04 marks as not assessable (`assessability`), and its copies and derived
 images, are "not assessable", whatever their score. The pre-specified intensity flag stays the primary column. Where the keys of the
 visual review lie in `<qc>/visual_review`, consolidate names the images that were scored on another channel than the one of their flag
 (column `visual_basis`), and says so when the middle
@@ -162,7 +169,7 @@ where one session folder holds several dates or organisms). Where two groups of 
 name has a short code, and the cover has the full name. The parts of a document are: cover, representative
 images with calibrated scale bars (table 01 and the OME-TIFF have to agree within 1 %; since 1.4.1 the OME-TIFF has to state a
 size, and an image that an earlier version converted needs a catalogue of 1.4.1 or later that confirms its size, else the image
-says "no scale bar" and the console and `avg_build_log.csv` name it with the reason; the same holds for the review sheets, whose
+says "no scale bar" and the console and `avg_build_log.csv` name it, with the reason or with the file that holds it (`averages/_thumbs/_log.csv`); the review sheets do the same, and their
 log is `render_log.csv`; where bar and label do not fit into a flat or narrow picture they stand below it, in black), signal in the expected channel against the references (absolute only where the flags
 compared every image of the group so: tier A, B or C, a reference of the same kind, plane or stack, and the same settings of the channel), emission and Z profiles, lifetimes (FLIM only), images with evidence by class, item table. Only independent
 acquisitions are averaged; references are exactly the images the intensity flags used, read in the channel and in the voxel
@@ -176,7 +183,7 @@ fluorescence are in no picture. Names of instruments come from table 04 (`instru
 share of poor lifetime fits is counted from the table of the fits. An image that was scored by eye on
 another channel than that of its flag (`visual_basis`, section 6) is named on the cover and in the summary. The centre of a group is the
 median with the range, and a bootstrap interval over images (4000 resamples, percentile 2.5 to 97.5) is given for means
-and ratios of medians (suppressed when the reference median is close to zero). Random numbers are seeded per group
+and ratios of medians (from 3 images on, for a ratio also 3 references; suppressed when the reference median is close to zero). For few images the interval of a mean is too narrow: it held the true mean in 72 % of made-up groups of 3 images, 79 % with 5 and 88 % with 10 (known issue 399). Random numbers are seeded per group
 (`averages.seed` plus a CRC-32 of the group name). `verify_against_flags()` stops the step if a plotted value differs
 from the value the flag was computed from, and each document is checked again before it is written (a document that differs is an ERROR group). This compares the signal of each image and the maximum of the references; the channel ratios are drawn from `per_image_channel_ratios.csv` as they stand there; a geometric layout check is recorded per page.
 
@@ -214,6 +221,6 @@ index page; since 1.2.0 an ERROR group makes avg-summary end with exit code 1 af
 | group seed | `averages.seed` + CRC-32 of the group name (required) | `averages_build.py` |
 | permutation Monte Carlo seed | `flim.rng_seed` (required) | `lifetime.py` |
 | bootstrap | 4000 resamples over images, percentile interval | `averages_build.py` |
-| thumbnail size | area-averaged, one factor for both axes, about 256 px | `averages_thumbnails.py` |
+| thumbnail size | area-averaged, one factor for both axes, shorter side about 256 px | `averages_thumbnails.py` |
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060

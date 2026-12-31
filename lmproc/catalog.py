@@ -431,6 +431,7 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
         df.at[j, "duplicate_relation"] = "same-content"
         df.at[j, "canonical_copy"], df.at[j, "content_sha256"] = r.canonical, r.content_sha256
         df.at[by_path[r.canonical], "content_sha256"] = r.content_sha256
+    oir_that_go_on_otherwise(df, log)
     # --- (a2) same PIXELS, different header (.vsi re-saved, .oif text edited) --
     pdup = dd.find_pixel_duplicates(df, set(PIXEL_CLASSES) - {"header_only"}, dc, cache_csv, log=log,
                                     unhashed=unhashed)
@@ -502,23 +503,51 @@ def duplicates_csv(files: pd.DataFrame) -> pd.DataFrame:
     return d[[c for c in keep if c in d]].sort_values(["duplicate_relation", "path"])
 
 
+def oir_that_go_on_otherwise(df: pd.DataFrame, log=print) -> None:
+    """Long .oir recordings with the same first file whose further files (<name>_00001 ...) are not the same: a copy that lacks some of them, mostly. They are
+    no copies of each other by content (find_content_duplicates; equal decoded planes, step a2, can still make one a duplicate); nothing in the first file says how many belong to it, so the user is told."""
+    oir = df[(df.ext == ".oir") & df.file_class.isin(PIXEL_CLASSES)]
+    for _, same_size in oir.groupby("bytes"):
+        if len(same_size) < 2 or not (same_size.payload_bytes > same_size.bytes).any():
+            continue
+        first = {}                                                           # SHA-256 of the .oir itself -> rows
+        for i, r in same_size.iterrows():
+            try:
+                first.setdefault(dd.file_sha256(r.path), []).append(i)
+            except OSError as e:
+                log(f"WARNING {r.path}: whether another .oir begins as this one could not be checked: {e!r}"[:400])
+        for rows in first.values():
+            if len(rows) < 2:
+                continue
+            with_parts = [f"{df.at[i, 'path']} ({len(complete.oir_parts(df.at[i, 'path']))} further file(s), {int(df.at[i, 'payload_bytes']):,} bytes in all)"
+                          for i in sorted(rows, key=lambda i: -df.at[i, "payload_bytes"])]
+            log(f"WARNING: {len(rows)} .oir recordings begin with the same file, but the files in which they go on (<name>_00001 and so on) are not the same, so none "
+                "counts as a copy of another: " + "; ".join(with_parts) + ". One that lacks a file, or has one that was cut short, gives an image with black rows, black planes or fewer planes, without an error: "
+                "copy it again, or leave it out (exclude_files)")
+            for i in rows:
+                text = "another .oir begins with the same file and goes on in other files: one of them can be incomplete"
+                df.at[i, "reason"] = "; ".join(filter(None, [df.at[i, "reason"], text]))
+
+
 def why_not_opened(path: str, error: Exception, log) -> str:
     """The reason for a file that Bio-Formats could not open: when the file itself shows that it is incomplete, or can be
     (lmproc/complete.py), that comes first, with a line in the log; then the message of Bio-Formats."""
     from .bf import OtherRecording
     from .jobs import check_source
     said = str(error) if isinstance(error, (OtherRecording, UnfilledFile)) else ""        # what is wrong and what to do: not cut
+    # who refused it: Bio-Formats opens the file of an OtherRecording, but would give another picture than the one asked for
+    who = ("it was not opened" if isinstance(error, UnfilledFile) else "ImProc refuses it" if said else "Bio-Formats cannot open it")
     found = check_source(path)
     if found["outcome"] == complete.INCOMPLETE:
         why = complete.why_not(found["reason"])
-        log(f"INCOMPLETE {path}: {found['reason']}. {'It was not opened' if isinstance(error, UnfilledFile) else 'Bio-Formats cannot open it'}"
+        log(f"INCOMPLETE {path}: {found['reason']}. {who[0].upper() + who[1:]}"
             + ("" if complete.ANOTHER_COPY in found["reason"] else ". Copy the file again from where it was first saved"))
     elif found["outcome"] in complete.TO_LOOK_AT:
         why = f"the source file may be incomplete: {found['warning']}"
-        log(f"WARNING {path}: Bio-Formats cannot open it, and {found['warning']}")
+        log(f"WARNING {path}: {who}, and {found['warning']}")
     else:
         return said or repr(error)[:300]
-    return f"{why}; {said}" if isinstance(error, UnfilledFile) else f"{why}; Bio-Formats: {said or repr(error)[:200]}"
+    return f"{why}; {said}" if said else f"{why}; Bio-Formats: {repr(error)[:200]}"
 
 
 @contextlib.contextmanager
@@ -1239,6 +1268,24 @@ def lif_block_sha256(path: str, image_path: str, k: int, chunk: int = 64 << 20) 
         return h.hexdigest()
 
 
+def say_other_pixel_sizes(s: pd.DataFrame, pairs: list, log=print) -> None:
+    """A copy with the same pixels and another pixel size (a file that was calibrated again, for example) is a duplicate all the same: one of the two is
+    converted, with its own size. Nothing here can tell which size is right, so both are named, in run.log and in the column duplicate_check (row of the
+    copy, also in duplicates.csv). Up to 1.4.1 nothing said so (KNOWN_ISSUES 269). pairs: (index of the skipped series, index of the one that is converted)."""
+    from .verify import relative_difference
+    for i, k in pairs:
+        other = []
+        for ax in "xyz":
+            a, b = (float(v) if pd.notna(v := s.at[j, f"physical_size_{ax}_um"]) else None for j in (i, k)) if f"physical_size_{ax}_um" in s else (None, None)
+            if (a is None) != (b is None) or a is not None and relative_difference(a, b) > 1e-6:       # 1e-6: the same number, stored with fewer digits
+                other.append(f"{ax.upper()} {'none' if a is None else f'{a:.6g} um'} here, {'none' if b is None else f'{b:.6g} um'} there")
+        if other:
+            text = f"same pixels, but another pixel size than {s.at[k, 'path']} series {int(s.at[k, 'series'])}, which is converted: {'; '.join(other)}"
+            s.at[i, "duplicate_check"] = text
+            log(f"WARNING {s.at[i, 'path']} series {int(s.at[i, 'series'])} is not converted: {text}. The scale bar is that of the converted file: make sure "
+                "that its size is the right one. If it is not, leave that file out (exclude_files) and run --steps catalog,convert, then the other steps")
+
+
 def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, log=print) -> pd.DataFrame:
     """
     LAS X project files grow: a later copy of a .lif can hold every image of
@@ -1253,7 +1300,8 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
     Equal keys with DIFFERENT pixel hashes are kept and flagged
     (duplicate_of 'DIFFERENT-PIXELS:...'), never dropped. A series that could not be compared, because its block or
     that of the canonical image cannot be hashed, is kept too, with the reason in column duplicate_check. So is
-    tile 2 to N of a tile scan: only tile 1 is compared (NOT_COMPARED).
+    tile 2 to N of a tile scan: only tile 1 is compared (NOT_COMPARED). A skipped series with another pixel size than the
+    canonical one is named (say_other_pixel_sizes).
     """
     s = series.copy()
     for c in ("duplicate_of", "series_pixel_sha256", "duplicate_check"):
@@ -1270,7 +1318,7 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
         lif.lif_uuid.fillna(""), lif["name"].fillna(""), lif.size_x, lif.size_y, lif.size_z, lif.size_c,
         lif.size_t, lif.pixel_type, lif.acquisition_date.fillna(""))]
     prio, cut = dict(zip(files.path, files.root_priority)), functools.lru_cache(None)(dd.is_incomplete)
-    n_hashed = 0
+    n_hashed, skipped = 0, []
     for key, g in lif.groupby("skey"):
         if g.path.nunique() < 2:
             continue
@@ -1307,6 +1355,7 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
                 s.at[i, "duplicate_of"] = f"{canon_path}::{g.at[i, 'name']}"
                 if s.at[i, "action"] == "convert":
                     s.at[i, "action"] = "skip:duplicate-series"
+                    skipped.append((i, canon[0]))
             else:
                 s.at[i, "duplicate_of"] = f"DIFFERENT-PIXELS: same key as {canon_path}::{g.at[i, 'name']} (kept)"
     log(f"  lif series dedupe: {n_hashed} series pixel blocks hashed; "
@@ -1319,6 +1368,7 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
     if n_open:
         log(f"  duplicate check NOT done for {n_open} series of .lif files whose pixels could not be hashed (kept; reason "
             "in catalog_series.csv, column duplicate_check, and in duplicates.csv)")
+    say_other_pixel_sizes(s, skipped, log)
     return s
 
 
@@ -1408,7 +1458,7 @@ def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: di
     nothing else running. The digests are those of a pass with one thread.
     """
     s = series.copy()
-    for c in ("duplicate_of", "series_pixel_sha256"):
+    for c in ("duplicate_of", "series_pixel_sha256", "duplicate_check"):
         if c not in s:
             s[c] = ""
     dc = cfg.get("duplicates") or {}
@@ -1460,7 +1510,7 @@ def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: di
                     f"beside other series and was read again alone")
     finally:
         _plane_gate = _NO_GATE
-    n_h = len(all_h)
+    n_h, skipped = len(all_h), []
     for g in groups:
         hashes = {i: all_h[i] for i in g.index if i in all_h}
         for i, hsh in hashes.items():
@@ -1476,11 +1526,13 @@ def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: di
             if hashes[i] == hashes[ci[0]]:
                 s.at[i, "duplicate_of"] = f"{canon_path}::s{int(g.at[ci[0], 'series'])}"
                 s.at[i, "action"] = "skip:duplicate-series"
+                skipped.append((i, ci[0]))
             else:
                 s.at[i, "duplicate_of"] = (f"DIFFERENT-PIXELS: same key as {canon_path}::s"
                                            f"{int(g.at[ci[0], 'series'])} (kept)")
     log(f"  decoded series dedupe: {n_h} series decoded and hashed; "
         f"{int((s.action == 'skip:duplicate-series').sum())} series now skip:duplicate-series in total")
+    say_other_pixel_sizes(s, skipped, log)
     return s
 
 
@@ -2157,6 +2209,15 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     named = s.action.isin(["convert", "hold:" + NODATE]).tolist()
     ns = [name_session(r, r.acq_local_date) if k else ("", "") for k, (_, r) in zip(named, s.iterrows())]
     s["name_session"], s["name_session_rule"] = [a for a, _ in ns], [b for _, b in ns]
+    # Rule b) is right for images that lie in the wrong folder, and wrong for the later days of a time course, for work after midnight and for dates
+    # with the month first: these images get the name of another experiment. The names do not tell the cases apart, so each one is named (known issue 473).
+    elsewhere = s[s["name_session_rule"].str.startswith("folder-named-for-date")]
+    for (own, other, day), g in elsewhere.groupby(["session", "name_session", elsewhere["acq_local_date"].astype(str)]):
+        files = list(dict.fromkeys(g["rel"].astype(str)))
+        log(f"WARNING: {len(g)} image(s) in the folder '{own}' were recorded on {day} and are filed under the name of another folder, '{other}', because it is the only one named for this day: "
+            + ", ".join(files[:5]) + (f" and {len(files) - 5} more file(s)" if len(files) > 5 else "") + f". When they belong to '{own}' (a later day of a time course, work after "
+            "midnight, a date with the month first), take the date out of the name of that folder and run all steps again. All of them have 'folder-named-for-date' in the column "
+            "name_session_rule of catalog_series.csv")
     prop, carried = [], None
     cols = ["session", "date", "organism_proposed", "organism_evidence", "description_proposed", "n_series"]
     conf_cols = ["organism_confirmed", "description_confirmed"]

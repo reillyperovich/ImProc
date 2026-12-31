@@ -655,6 +655,27 @@ class TestSourceChangedBetweenSteps(SourceCase):
         os.utime(p, ns=(t, t))
         self.assertIn("run catalog", sc.changed_since_catalog(p, seen))
         self.assertEqual(sc.stamp(p + ".gone"), "")
+
+    def test_the_further_files_of_a_long_oir_count_too(self):
+        """KNOWN_ISSUES 265: up to 1.4.1 a file `long_00001` that was changed, added or taken away between `catalog` and `convert` was not noticed."""
+        p, part = self.src("long.oir"), self.src("long_00001")
+        for x in (p, part):
+            with open(x, "wb") as fh:
+                fh.write(b"abc")
+        seen, old = sc.stamp(p), sc.stamp(p).split("+")[0]
+        self.assertTrue(seen.startswith(old + "+1:3@"), seen)
+        self.assertEqual(sc.changed_since_catalog(p, seen), "")
+        with open(part, "ab") as fh:
+            fh.write(b"d")
+        self.assertIn("run catalog", sc.changed_since_catalog(p, seen))
+        self.assertEqual(sc.changed_since_catalog(p, old), "")            # the catalogue of 1.4.1 says nothing of them
+        os.remove(part)
+        self.assertIn("run catalog", sc.changed_since_catalog(p, seen))
+        alone = sc.stamp(p)
+        self.assertTrue(alone.endswith("+0:0@0"), alone)
+        with open(part, "wb") as fh:                                      # one that came after `catalog`
+            fh.write(b"abc")
+        self.assertIn("run catalog", sc.changed_since_catalog(p, alone))
         self.assertEqual(sc.changed_since_catalog(p + ".gone", seen), "")
 
     def test_the_pixel_files_of_a_vsi_count(self):
@@ -934,7 +955,11 @@ class TestReportColumns(unittest.TestCase):
             with open(os.path.join(cfg["work_dir"], "reports", "METHODS_batch_conversion.md"), encoding="utf-8") as fh:
                 self.assertIn("TODO: 3 of the 5 verified OME-TIFFs come from source files that end in zeros (2), were not "
                               "closed by the program that recorded them (0) or are incomplete or cannot be read as they are (1).", fh.read())
-            self.assertNotIn("end in zeros", rp.methods_text({**s, "source_check_of_series_converted_ok": {"complete": 5}}, cfg))
+            whole = rp.methods_text({**s, "source_check_of_series_converted_ok": {"complete": 5}}, cfg)
+            self.assertNotIn("end in zeros", whole)
+            self.assertNotIn("was not checked for", whole)
+            self.assertIn("Note: whether the source file is complete was not checked for 3 of the 5 verified OME-TIFFs",            # since 1.4.2
+                          rp.methods_text({**s, "source_check_of_series_converted_ok": {"complete": 2, "not_checked": 2, "not_recorded": 1}}, cfg))
             t = pd.read_csv(os.path.join(cfg["work_dir"], "reports", "conversion_log.csv"), keep_default_na=False)
             self.assertEqual({r.image: (r.source_check, r.source_check_note) for r in t.itertuples()},
                              {"whole": ("complete", ""), "part": ("incomplete", "30 bytes missing"),

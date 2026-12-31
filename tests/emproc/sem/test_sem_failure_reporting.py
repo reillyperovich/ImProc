@@ -168,10 +168,10 @@ class TestCatalogueNotWritten(unittest.TestCase):
         return {k: v for k, v in H.census(work).items() if k.split("/")[0] in ("convert", "render", "analyse", "report")}
 
     def test_no_later_step_runs(self):
-        from emproc.sem.steps import catalog
+        from emproc.sem.steps import _common
 
         work, cfg, size = self.corrected()
-        before, whole = self.outputs(work), catalog.write_csv
+        before, whole = self.outputs(work), _common.write_csv
         for table in ("files.csv", "micrographs.csv", "metadata_long.csv"):
 
             def write(path, rows, columns):
@@ -179,11 +179,12 @@ class TestCatalogueNotWritten(unittest.TestCase):
                     raise PermissionError(13, "open in another program", str(path))
                 return whole(path, rows, columns)
 
-            with self.subTest(table=table), mock.patch.object(catalog, "write_csv", side_effect=write):
+            with self.subTest(table=table), mock.patch.object(_common, "write_csv", side_effect=write):
                 code, out, err = H.run_cli(["--config", str(cfg), "--steps", "all"])
                 self.assertEqual(code, 1, out + err)
                 self.assertIn("PermissionError", err)
                 self.assertIn("catalog did not finish", out)
+                self.assertIn("Do not run a later step alone before that", out)
                 self.assertIn("summary: catalog FAILED, convert NOT RUN, render NOT RUN, analyse NOT RUN, report NOT RUN", out)
                 self.assertEqual(self.outputs(work), before)
         code, out, err = H.run_cli(["--config", str(cfg), "--steps", "all"])               # the table is closed again
@@ -210,6 +211,76 @@ class TestCatalogueNotWritten(unittest.TestCase):
             code, out, err = H.run_cli(["--config", str(cfg), "--steps", "all"])
         self.assertEqual(code, 1, out + err)
         self.assertIn("summary: catalog ok, convert ok, render FAILED, analyse ok, report ok", out)
+        # up to 1.4.1 summary.md said "Errors and warnings: none" after such a run
+        said = (base / "work" / "report" / "summary.md").read_text(encoding="utf-8").split("## Errors and warnings")[1]
+        self.assertIn("- render [error]: the step ended with FAILED in this run and did not finish: OSError: x. Its tables can be", said)
+        self.assertNotIn("none", said)
+        self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "all"])[0], 0)
+        self.assertNotIn("FAILED", (base / "work" / "report" / "summary.md").read_text(encoding="utf-8"))
+
+
+class TestTablesOfAStep(unittest.TestCase):
+    """Since 1.4.2: errors.csv is written first, and names every file that must not be used."""
+
+    def finished(self, n=1):
+        base = Path(tempfile.mkdtemp(prefix="semproc_tables_"))
+        for i in range(n):
+            synth.write_hitachi(base / "source", f"m{i:02d}", seed=i + 1)
+        cfg = H.write_config(base / "pipeline.yaml", [base / "source"], base / "work")
+        code, out, err = H.run_cli(["--config", str(cfg), "--steps", "all"])
+        self.assertEqual(code, 0, out + err)
+        return base, cfg
+
+    def test_errors_csv_is_there_when_another_table_cannot_be_written(self):
+        from emproc.sem.steps import _common
+
+        base, cfg = self.finished()
+        whole = _common.write_csv
+        for table in ("display_ranges.csv", "errors.csv"):
+            wrote = []
+
+            def write(path, rows, columns):
+                if Path(path).name == table:
+                    raise PermissionError(13, "open in another program", str(path))
+                wrote.append(Path(path).name)
+                return whole(path, rows, columns)
+
+            with self.subTest(table=table), mock.patch.object(_common, "write_csv", side_effect=write):
+                code, out, err = H.run_cli(["--config", str(cfg), "--steps", "render"])
+                self.assertEqual(code, 1, out + err)
+                self.assertIn("PermissionError", err)
+                self.assertEqual(wrote, ["errors.csv"] if table == "display_ranges.csv" else ["display_ranges.csv", "scale_bars.csv"])
+
+    def test_every_earlier_file_is_named_in_errors_csv(self):
+        base, cfg = self.finished(12)
+        for p in list((base / "source").iterdir()):                       # all but the last micrograph are taken away
+            if not p.name.startswith("m11"):
+                p.unlink()
+        code, out, err = H.run_cli(["--config", str(cfg), "--steps", "all"])
+        said = [r["message"] for r in read_csv(base / "work" / "convert" / "errors.csv") if "of an earlier run" in r["message"]]
+        self.assertEqual(len(said), 1, out + err)
+        self.assertEqual(said[0].count(".ome.tif"), 11)
+        self.assertIn(" and 1 more", [x for x in out.splitlines() if x.startswith("convert: WARNING: 11 OME-TIFFs")][0])
+
+
+class TestMethodsText(unittest.TestCase):
+    """METHODS_sem.md since 1.4.2: a folder of copies has a paragraph, and a tilted stage is named."""
+
+    def test_folder_of_copies_and_tilt(self):
+        import shutil
+
+        for tilt, said in (("54.0 °", True), ("0.0 °", False)):
+            base = Path(tempfile.mkdtemp(prefix="semproc_methods_"))
+            synth.write_zeiss(base / "source" / "a" / "x.tif", tag=synth.czsem_bytes(overrides={"AP_STAGE_AT_T": tilt}))
+            (base / "source" / "b").mkdir()
+            shutil.copy(base / "source" / "a" / "x.tif", base / "source" / "b" / "y.tif")
+            cfg = H.write_config(base / "pipeline.yaml", [base / "source"], base / "work")
+            code, out, err = H.run_cli(["--config", str(cfg), "--steps", "all"])
+            self.assertEqual(code, 0, out + err)
+            text = (base / "work" / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
+            self.assertIn("## Source 0, folder `b`\n\nThe micrograph file here is a byte-identical copy of a file in another folder", text)
+            self.assertEqual(text.count("byte-identical"), 1)
+            self.assertEqual("The stage was tilted by 54 degrees for 1 micrograph;" in text, said)
 
 
 class TestUnreadableText(unittest.TestCase):
