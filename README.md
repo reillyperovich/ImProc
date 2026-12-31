@@ -369,7 +369,8 @@ If you use ImProc in published work, please cite the software, with the release 
 > (Version 1.4.2) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24947971
 
 This DOI covers all versions of ImProc and always resolves to the latest release. Each release also has its own DOI
-on Zenodo, listed on the record of the DOI above: version 1.4.1 is
+on Zenodo, listed on the record of the DOI above: version 1.4.2 is
+[10.5281/zenodo.25851510](https://doi.org/10.5281/zenodo.25851510), version 1.4.1 is
 [10.5281/zenodo.25694278](https://doi.org/10.5281/zenodo.25694278), version 1.4.0 is
 [10.5281/zenodo.25667065](https://doi.org/10.5281/zenodo.25667065), version 1.3.1 is
 [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), version 1.3.0 is
