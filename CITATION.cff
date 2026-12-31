@@ -25,6 +25,9 @@ identifiers:
     value: 10.5281/zenodo.24947971
     description: "All versions of ImProc (Zenodo concept DOI)"
   - type: doi
+    value: 10.5281/zenodo.25851510
+    description: "ImProc version 1.4.2"
+  - type: doi
     value: 10.5281/zenodo.25694278
     description: "ImProc version 1.4.1"
   - type: doi
