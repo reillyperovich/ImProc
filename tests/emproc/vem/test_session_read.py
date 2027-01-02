@@ -75,6 +75,22 @@ class PaddingAndOutlines(unittest.TestCase):
         image[:, 100:110] = 255                                              # a flat region over the whole width in the middle is no padding
         self.assertEqual(set(np.unique(session_read.Unpadded(image)[0][100:110, 20:])), {255})
 
+    def test_a_flat_layer_that_is_the_region_is_no_padding(self):
+        """Platinum or vacuum over the whole width at the top, and one region: the layer, or the sample below it. Right sessions ended NOT DECIDED."""
+        rng = np.random.default_rng(2)
+        nz, ny, nx = sh = (4, 150, 240)
+        _, y, x = np.mgrid[:nz, :ny, :nx]
+        for level, waves in ((0, 0), (255, 0), (0, 8)):
+            layer = y < 30 + waves * np.sin(x / 15)
+            image = np.where(layer, level, rng.normal(130, 25, sh)).clip(0, 255).round().astype(np.uint8)
+            for region in (layer, ~layer):
+                with self.subTest(level=level, waves=waves, sample=bool(region[0, -1, 0])):
+                    code, checks = self.session(image, region)
+                    row = checks[checks["check"].str.startswith("ROI 'membrane'")].iloc[0]
+                    self.assertEqual((code, row["kind"]), (0, "control"), checks.to_string())
+                    self.assertAlmostEqual(float(row["value"].split()[0]), image[region].mean() - image[~region].mean(), delta=0.02)
+                    self.assertNotIn("padding", row["note"])
+
     def test_an_image_that_shows_no_order_is_named(self):
         """Regions that fit their image say nothing of both being exchanged together."""
         rng = np.random.default_rng(2)

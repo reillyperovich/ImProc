@@ -85,7 +85,7 @@ class PlanesThatAreNotInTheFile(unittest.TestCase):
         """One tile of 20 that was missing took the whole channel out of the tables."""
         gone, text = self.gone(record((), n=1, planes=1, planes_incomplete=1, planes_incomplete_list=[0]))
         self.assertEqual(gone, [])
-        self.assertIn("they stay in the statistics, and these zeros count as measured", text)
+        self.assertIn("they stay in the statistics, and these places count as measured", text)
         gone, text = self.gone(record((0,), n=3, planes=2, planes_not_recorded=1, planes_not_recorded_list=[0], planes_incomplete=2, planes_incomplete_list=[1, 2]))
         self.assertEqual(gone, [0])                                          # what is not there at all is left out
         self.assertIn("1 of the 3 planes are not in the source file", text)

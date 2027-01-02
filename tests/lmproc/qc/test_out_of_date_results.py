@@ -401,7 +401,7 @@ class TestScores(Study):
             self.must(step)
         said = self.must("consolidate")
         self.assertIn("IT-04. Run review-select and review-sheets again for round 1, then the same for round 2", said)
-        self.assertIn("have all images of the new sheets scored, or, where the new review_key_UNBLINDED.csv has the same code for every item_id as the one before, only the images named here", said)
+        self.assertIn("have all images of the new sheets scored", said)
 
     def test_650_the_same_images_get_the_same_codes(self):
         """The WARNING said that each draw gives new codes, and asked for a whole new review also where one picture had changed."""

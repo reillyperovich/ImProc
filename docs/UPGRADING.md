@@ -2352,9 +2352,9 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What changed.** A corrected class in table 03 no longer drops a score (known issue 650). Scores of new images can stand beside the earlier ones (654). An image with a score in both rounds is refused with a sentence (655). The cover of a document says of an image that was replaced that it has no score (649).
 
-**What you see.** The `WARNING` says what to draw and to score again, first for round 1, then for round 2. A new draw can give other codes. When the new `review_key_UNBLINDED.csv` has the same code for every `item_id` as the one before, only the named images need a new score; otherwise all images of the new sheets do.
+**What you see.** The `WARNING` says what to draw and to score again, first for round 1, then for round 2. A new draw can give other codes, and a replaced image changes the grey levels of all pictures, so all images of the new sheets need a new score.
 
-**What to do.** Nothing. After new sheets for round 1, draw and score round 2 again as well.
+**What to do.** Nothing without this `WARNING`. After new sheets for round 1, draw and score round 2 again as well.
 
 ### 437. A third copy, and a copy of a copy
 

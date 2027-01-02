@@ -1870,7 +1870,7 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                     no_offset = ": the stated offset of the camera is not taken for it"
                 if bgc["method"] == "constant" and dc == "camera" and modality_not_noted(row):               # known issue 671
                     log(f"WARNING analyse {row['out_folder']}/{base} ch{c}: {bgc['value']} is taken off as the offset of a camera, but the catalogue does not say whether a camera "
-                        "or a laser scanning microscope made this .nd2, because an earlier version wrote it: run --steps catalog, then analyse with --force")
+                        "or a laser scanning microscope made this .nd2, because an earlier version wrote it: run all steps once, then --steps analyse,report --force (UPGRADING.md, entry 451)")
                 if bgc["method"] == "constant":
                     bg, bg_txt = float(bgc["value"]), f"constant {bgc['value']} ({dc})"
                 else:
@@ -2385,7 +2385,7 @@ def planes_not_recorded(record: dict) -> tuple:
     gone, text = sorted(set(absent or []) | set(part)), []
     if kept:
         text.append(f"{len(kept):,} of the {len(zct):,} planes, of channel {', '.join(map(str, sorted({zct[i][1] for i in kept})))} (counted from 0), are only partly in the source file, and the "
-                    "OME-TIFF has zeros for the rest. No plane of the channel is there as a whole, so they stay in the statistics, and these zeros count as measured")
+                    "OME-TIFF has zeros for the rest (white in a colour picture). No plane of the channel is there as a whole, so they stay in the statistics, and these places count as measured")
     if gone:
         text.append(f"{len(gone):,} of the {len(zct):,} planes are not in the source file" + (f", {len(part):,} of them in part" if part else "")
                     + f", and the OME-TIFF has zeros there. They are left out of the statistics, histograms, profiles and bleaching ratios ({PLANES_LEFT_OUT} in intensity_stats.csv)")

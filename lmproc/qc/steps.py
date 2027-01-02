@@ -64,6 +64,6 @@ def run_again(qc: str, first: str) -> str:
     return f"Run {'the step analyse of lmproc, then ' if first == 'image' else ''}{text} again{', in this order' if len(steps) > 1 else ''}"
 
 
-# The code of an image depends on all images of its draw: with another set of images, every code can be another one (known issue 650)
-SCORE_AGAIN = ("Run review-select and review-sheets again for round 1, then the same for round 2, which has to be drawn after round 1. A new draw can give other codes: have all images "
-               "of the new sheets scored, or, where the new review_key_UNBLINDED.csv has the same code for every item_id as the one before, only the images named here")
+# The code of an image depends on all images of its draw, and the scale of the controls is that of all pictures: another image changes the pictures of the others, too (known issue 650)
+SCORE_AGAIN = ("Run review-select and review-sheets again for round 1, then the same for round 2, which has to be drawn after round 1. A new draw can give other codes and "
+               "other grey levels in the pictures: have all images of the new sheets scored")

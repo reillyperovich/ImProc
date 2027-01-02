@@ -892,6 +892,16 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 - `PC` can be phase contrast or phycocyanin. The channel is `UNKNOWN`, grey, and a `WARNING` of `catalog` names it; `PC autofluorescence` and `RNA interference` keep the colour. 1.4.2 draws all of them in grey, too.
 - What to do: name the channel in the setting for dyes.
 
+#### 697. LmProc `analyse`: a bleaching ratio of a channel that keeps planes that are only partly in the file
+
+- When no plane of a channel is there as a whole, its planes stay in the statistics (673). If the last time point lacks more tiles than the first, its zeros lower the bleaching ratio. A `WARNING` says that the zeros count.
+- What to do: do not use the ratio of such a channel.
+
+#### 698. LmProc `lmproc.qc avg-summary`: a treatment `1.0` that a spreadsheet program saved as `1`
+
+- The names of treatments are compared as text, so the log of `avg-build` is refused.
+- What to do: run `avg-build` for the whole study again, or name treatments with a letter in them.
+
 ## Closed after 1.4.2 (electron microscopy)
 
 What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given.
@@ -2327,7 +2337,7 @@ Also in 1.4.2 and earlier.
 
 #### 650. LmProc `lmproc.qc consolidate`, trials of 1.5: scores were dropped after a corrected class
 
-- In archives without a SHA-256 in the conversion record (1.2.0 or earlier, or no record), one channel more or less in the measurements was taken for another image. The `WARNING` for images that were replaced did not say that a new draw can give the images other codes, so that all of them have to be scored unless the codes are the same.
+- In archives without a SHA-256 in the conversion record (1.2.0 or earlier, or no record), one channel more or less in the measurements was taken for another image. The `WARNING` for images that were replaced did not say that a new draw can give the images other codes and their pictures other grey levels, so that all of them have to be scored.
 - Corrected: UPGRADING, entry 436. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
 
 #### 651. LmProc `lmproc.qc avg-summary`, trials of 1.5: a new session made the documents of the others "changed"
@@ -2459,7 +2469,7 @@ Also in 1.4.2 and earlier.
 #### 675. vEmProc `session-read`: sessions that are right ended `NOT DECIDED`
 
 - Padding of an aligned stack decided the controls of regions: black raised the limit of chance above what a membrane gives (6 of 12 made-up stacks). Outlines that show the order did not count when no grey value decided. White failed right sessions, also in all earlier releases.
-- Corrected: the controls of regions see padding as the mean grey value of the slice, and outlines that fall into strips in the exchanged order are a control of their own. When only they decided, or only how regions fit the image, a `WARNING` says that the image was not tested. Not changed: the control of a label image, see 695. Test: `tests/emproc/vem/test_session_read.py`.
+- Corrected: the controls of regions see padding as the mean grey value of the slice (not when the flat layer is most of the region, or of what is around it, as platinum or vacuum above a sample), and outlines that fall into strips in the exchanged order are a control of their own. When only they decided, or only how regions fit the image, a `WARNING` says that the image was not tested. Not changed: the control of a label image, see 695. Test: `tests/emproc/vem/test_session_read.py`.
 
 #### 676. LmProc `catalog`: an empty source folder beside a full one was not named
 

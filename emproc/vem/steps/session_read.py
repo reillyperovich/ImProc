@@ -250,13 +250,32 @@ class Unpadded:
     def __init__(self, image):
         self.image, self.shape = image, image.shape
 
+    @staticmethod
+    def padding(plane):
+        rows, columns = (np.logical_and.accumulate(flat) | np.logical_and.accumulate(flat[::-1])[::-1] for flat in (np.ptp(plane, axis=1) == 0, np.ptp(plane, axis=0) == 0))
+        return rows[:, None] | columns[None, :]
+
     def __getitem__(self, z):
         plane = self.image[z].astype(np.float64)
-        rows, columns = (np.logical_and.accumulate(flat) | np.logical_and.accumulate(flat[::-1])[::-1] for flat in (np.ptp(plane, axis=1) == 0, np.ptp(plane, axis=0) == 0))
-        pad = rows[:, None] | columns[None, :]
+        pad = self.padding(plane)
         if pad.any() and not pad.all():
             plane[pad] = plane[~pad].mean()
         return plane
+
+
+def without_padding(image: np.ndarray, begin: np.ndarray, end: np.ndarray, most: int = 32) -> tuple:
+    """(image for the control of this region, whether its padding was replaced): Unpadded, but the image as it is when more than half of the region, or of what is
+    around it, would be padding. Then the flat layer is what the region shows: platinum or vacuum above a sample, for example. Looked at on at most `most` slices."""
+    nz, ny, nx = image.shape
+    box, (z0, y0, x0) = caifz.runs_in_box(begin, end, (nx, ny, nz))
+    slices = [z for z in range(len(box)) if box[z].any()]
+    n = np.zeros((2, 2), dtype=np.int64)                 # [outside, inside][not padding, padding]
+    for z in slices[::max(1, -(-len(slices) // most))]:
+        pad, inside = Unpadded.padding(image[z0 + z]), np.zeros((ny, nx), dtype=bool)
+        inside[y0:y0 + box.shape[1], x0:x0 + box.shape[2]] = box[z]
+        n += [[np.count_nonzero(~inside & ~pad), np.count_nonzero(~inside & pad)], [np.count_nonzero(inside & ~pad), np.count_nonzero(inside & pad)]]
+    replace = bool(n[:, 1].any()) and not (n[:, 1] > n[:, 0]).any()
+    return (Unpadded(image) if replace else image), replace
 
 
 def borders(plane: np.ndarray) -> np.ndarray:
@@ -710,12 +729,13 @@ def run(cfg) -> int:
             if None in both:
                 return None
             return both[0][0], both[1][0], max(CHANCE_CONTRAST * both[1][1], CHANCE_SD * chance_contrast(img, b, e)), ALIKE * abs(both[0][0])
-        found = measured_on(image := Unpadded(images[grid]))                # padding is no texture, and it is in no region and around each of them (known issue 675)
+        image, replaced = without_padding(images[grid], b, e)                # padding is no texture (known issue 675)
+        found = measured_on(image)
         if found is None:
             return False
         *diffs, chance, alike = found
         control(f"{what} grey level inside minus outside, assumed vs swapped", *diffs, "{:+.2f} vs {:+.2f}",
-                "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0, f"{note}, in image '{image_title[grid]}'",
+                "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0, f"{note}, in image '{image_title[grid]}'" + (", its padding set to the mean grey value" if replaced else ""),
                 chance=chance, alike=alike, levelled=lambda: measured_on(Levelled(image, b, e), SECOND_LOOK),
                 shape=lambda: shape_of_region(images[grid].shape, b, e))
         undecided = undecided or checks[-1]["kind"] != "control"
