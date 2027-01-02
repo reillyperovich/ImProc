@@ -222,6 +222,7 @@ def methods_paragraph(rows: list[dict], done: dict[str, set], same_pixels: dict[
                       version: str = __version__) -> str:
     """Generated methods text for the micrographs of one folder (see module header). done: ids with status ok of the steps
     convert, render and analyse (empty for a step that was not run); the text states only what was done."""
+    known = {s: v for s, v in (others or {}).items() if v != CHANGED}
     vendors = ", ".join(sorted({VENDOR_NAME.get(r["vendor"], r["vendor"]) for r in rows}))
     instruments = sorted({(r["instrument"] or "instrument model not recorded")
                           + (f" (serial {r['serial']})" if r["serial"] else "") for r in rows})
@@ -316,7 +317,8 @@ def methods_paragraph(rows: list[dict], done: dict[str, set], same_pixels: dict[
             f"SHA-256 verified on read-back) ({n_converted} of {len(rows)} converted)" if n_converted else "")
          + f" with SEmProc (emproc.sem {version}, ImProc, Reilly Perovich, "
            "https://orcid.org/0009-0002-2767-9060)."
-         + (" Made by another version of it: the files of " + ", ".join(f"{s} ({v})" for s, v in others.items()) + "." if others else "")]
+         + (" Made by another version of it: the files of " + ", ".join(f"{s} ({v})" for s, v in known.items()) + "." if known else "")
+         + (f" It is not known which version made the files of {', '.join(s for s in others if s not in known)}." if len(known) < len(others or {}) else "")]
     return " ".join(x.replace("  ", " ") for x in p if x)
 
 

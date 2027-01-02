@@ -82,6 +82,7 @@ LUT_COLOURS = {
 
 # 'pH' and the histone 'pH3', spelled so, and the phases of the cell cycle: no phase contrast
 NO_PHASE = r"\bpH\d?\b|\b(?i:(?:[smg]|g[0-2])[ _-]phase)\b"
+NO_LIGHT = NO_PHASE + r"|(?i:RNA[ _-]?interference|\bpc(?=[ _-]*(?:auto[ _-]?)?fluor|\W*phyco))"          # nor are these words for transmitted light: 'PC autofluorescence' is phycocyanin
 # Words that also stand in the names of fluorescence channels: beside a fluorophore they make the channel UNKNOWN
 CAN_BE_BOTH = r"\b(dic|bf|bright ?field|trans(mitted)?|tl|phase|ph\d?|pmt ?trans|trans ?pmt)\b"
 # Names that are transmitted light whatever else they hold. The other words of the first rule ('trans', 'TL', 'phase', 'PH') also stand
@@ -158,7 +159,7 @@ def with_file_colours(chans: list, colours: list) -> list:
     for c, rgb in zip(chans, [*colours, *[None] * len(chans)]):
         known = None if rgb is None else colour_name(*rgb)
         if c.get("role") == "UNKNOWN" and known and c.get("rule") in ("no-name", "no-rule-matched"):
-            if re.search(CAN_BE_TL, re.sub(NO_PHASE, " ", str(c.get("name") or "")), flags=re.I):       # 'PH-Halo': grey, and named in a WARNING of catalog
+            if re.search(CAN_BE_TL, re.sub(NO_LIGHT, " ", str(c.get("name") or "")), flags=re.I):       # 'PH-Halo': grey, and named in a WARNING of catalog
                 c = dict(c, rule=f"{c['rule']};{COLOURED_TL}")
             else:
                 c = dict(c, role="FL", colour=known, rule=f"{c['rule']};{FILE_COLOUR} #{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}")

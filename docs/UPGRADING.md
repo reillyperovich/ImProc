@@ -931,9 +931,9 @@ In made-up sessions, 0 of 360 right ones without decisive regions failed, and 12
 
 ### 372. An empty source folder, tables saved again, and padded stacks
 
-**What changed.** SEmProc: a source folder without a file is an error, and nothing is moved to `_superseded/` in such a run (known issue 677). A table that a spreadsheet program saved is read, and the report says that it was changed (known issue 682). vEmProc `session-read`: black padding does not count as texture, and the outlines of regions can decide the order of x and y (known issue 675).
+**What changed.** SEmProc: a source folder without a file or one that cannot be read, is an error, and nothing is moved to `_superseded/` in such a run (known issue 677). A table that a spreadsheet program saved as "CSV UTF-8" is read, and the report says so when a cell was changed; one with `;` between its columns is refused (known issue 682). vEmProc `session-read`: padding does not count in the controls of regions, and the outlines of regions can decide the order of x and y (known issue 675).
 
-**What you see.** `catalog: ERROR: ...: this source folder holds no file`. The row `outlines of the regions and labels` in `reader_validation_<tag>.csv`.
+**What you see.** `catalog: ERROR: ...: this source folder holds no file`. The row `outlines of the regions and labels` in `reader_validation_<tag>.csv`, with a `WARNING` that the image itself was not tested.
 
 **What to do.** Connect the disk and run all steps again. Look at tables in a copy.
 
@@ -2454,9 +2454,9 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 ### 450. Missing planes are left out for images of 1.4.2, too
 
-**What changed.** Planes that are not in the file, or only partly, are left out also for images that 1.4.2 converted, in colour pictures, and with the second decoder switched off, when it is known which ones they are (known issues 672 and 673).
+**What changed.** Planes that are not in the file, or only partly, are left out also for images that 1.4.2 converted, in colour pictures, and with the second decoder switched off, when it is known which ones they are (known issues 672 and 673). A channel of which no plane is there as a whole keeps its planes, and the zeros in them count.
 
-**What you see.** `run.log` says that the version before counted planes that are not in the file, and `analyse` makes the tables again. Otherwise a `WARNING` says that the zeros count as measured.
+**What you see.** `run.log` says that the version before counted planes that are not in the file, and `analyse` makes the tables again. Otherwise a `WARNING` says that the zeros count as measured, in every run.
 
 **What to do.** Do not use the earlier means and ratios of such images. Follow entry 443 when the `WARNING` comes.
 
@@ -2464,9 +2464,9 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What changed.** The offset of a camera is not taken off when the file states a scanning microscope, a pinhole or a point detector (known issue 671).
 
-**What you see.** `detector_class` is `unknown` in place of `camera` in the tables of time series. Raw ratios, means and pictures are unchanged.
+**What you see.** `detector_class` is `unknown` in place of `camera` in `intensity_stats.csv`; the background and the values above it follow the rule of that class. Raw ratios, means and pictures are unchanged.
 
-**What to do.** Run `--steps analyse,report --force` if you use background-subtracted ratios of `.czi` or `.nd2` images of a confocal microscope.
+**What to do.** Run all steps once, so that the catalogue is of this version, and then `--steps analyse,report --force`, if you use background-subtracted values of `.czi` or `.nd2` images of a confocal microscope.
 
 ### 452. Channel names and colours, second part
 

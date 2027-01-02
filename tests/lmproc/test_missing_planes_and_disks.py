@@ -69,12 +69,27 @@ class PlanesThatAreNotInTheFile(unittest.TestCase):
         self.assertIn("1 planes are only partly in the source file", text)
 
     def test_without_the_second_decoder(self):
-        said = f"{NEVER_RECORDED} 2 of its planes"
-        self.assertEqual(self.gone(record((0, 5), warning=said, status="not compared"))[0], [0, 5])
-        self.assertEqual(self.gone(record((0,), warning=said, status="not compared"))[0], [0])             # the other one is in another scene
+        said = "the file holds {} of the {} planes that its channels, Z positions and time points make: " + NEVER_RECORDED + " 2. The recording was stopped"
+        self.assertEqual(self.gone(record((0, 5), warning=said.format(4, 6), status="not compared"))[0], [0, 5])
+        # two scenes: the planes that are missing can all be in the other one, and these recorded black
+        for black in ((0, 5), (0,)):
+            gone, text = self.gone(record(black, warning=said.format(10, 12), status="not compared"))
+            self.assertEqual(gone, [])
+            self.assertIn("they count as measured", text)
+        self.assertEqual(self.gone(record((), warning=said.format(10, 12), status="not compared")), ([], ""))
         gone, text = self.gone(record((0, 5), status="not compared"))                                      # nothing says that they were not recorded
         self.assertEqual(gone, [])
         self.assertIn("they count as measured", text)
+
+    def test_a_channel_with_parts_of_planes_only(self):
+        """One tile of 20 that was missing took the whole channel out of the tables."""
+        gone, text = self.gone(record((), n=1, planes=1, planes_incomplete=1, planes_incomplete_list=[0]))
+        self.assertEqual(gone, [])
+        self.assertIn("they stay in the statistics, and these zeros count as measured", text)
+        gone, text = self.gone(record((0,), n=3, planes=2, planes_not_recorded=1, planes_not_recorded_list=[0], planes_incomplete=2, planes_incomplete_list=[1, 2]))
+        self.assertEqual(gone, [0])                                          # what is not there at all is left out
+        self.assertIn("1 of the 3 planes are not in the source file", text)
+        self.assertEqual(self.gone(record((), planes=6, planes_incomplete=1, planes_incomplete_list=[5]))[0], [5])
 
     def test_colour_pictures(self):
         """The planes of zeros of a colour picture stayed in every number."""
@@ -97,9 +112,12 @@ class NotACamera(unittest.TestCase):
                 ("a.czi", {}, [{}], True), ("a.czi", {}, [{}, {"detector_type": "PMT"}], False),
                 ("a.czi", {}, [{"acquisition_mode": "LaserScanningConfocalMicroscopy"}], False), ("a.czi", {}, [{"pinhole": True}], False),
                 ("a.czi", {}, [{"pinhole": True, "acquisition_mode": "SpinningDiskConfocal"}], True), ("a.vsi", {}, [{}], True),
-                ("a.nd2", {"modality": [["fluorescence", "camera"]]}, [{}], True), ("a.nd2", {"modality": [["laserScanConfocal"]]}, [{}], False), ("a.nd2", {}, [{}], False)):
+                ("a.nd2", {"modality": [["fluorescence", "camera"]]}, [{}], True), ("a.nd2", {"modality": [["laserScanConfocal"]]}, [{}], False), ("a.nd2", {"modality": []}, [{}], False),
+                ("a.nd2", {}, [{}], True)):                                  # a catalogue of 1.4.2: as before, and analyse_series says so
             with self.subTest(path=path, stated=stated, enrich=enrich):
-                self.assertEqual(an.detector_class(dict(path=path, enrich=json.dumps(enrich)), ch, stated) == "camera", camera)
+                row = dict(path=path, enrich=json.dumps(enrich))
+                self.assertEqual(an.detector_class(row, ch, stated) == "camera", camera)
+                self.assertEqual(an.modality_not_noted(row), path == "a.nd2" and not enrich)
 
 
 class Years(unittest.TestCase):
@@ -111,6 +129,7 @@ class Years(unittest.TestCase):
 
     def test_the_buddhist_calendar_in_other_files(self):
         self.assertEqual(nm.common_year(dt.datetime(2569, 2, 28)).year, 2026)
+        self.assertEqual(str(nm.parse_utc("2567-02-29T10:00:00")), "2024-02-29 10:00:00+00:00")
         self.assertEqual(nm.parse_local_date("2569-04-13 10:00:00"), dt.date(2026, 4, 13))
 
 
@@ -158,6 +177,18 @@ class DisksThatAreAway(unittest.TestCase):
         a = self.put("A", "a.czi")
         for source, sources, want in ((a, [os.path.join(self.tmp, "B")], True), (a, [self.tmp], False), (a, [], False), (a + "x", [os.path.join(self.tmp, "B")], False)):
             self.assertEqual(cv._of_another_configuration(source, sources), want)
+        # listed, and both reasons named: a folder that was taken out of `sources` looks the same
+        given = cv.outside_the_catalogue
+        def found(*a):
+            a[5].append("d/a")
+            return [], [], [], [], [], []
+        cv.outside_the_catalogue = found
+        try:
+            lines, _, rows = cv.outside_the_catalogue_lines(self.tmp, [], True, ["x"])
+        finally:
+            cv.outside_the_catalogue = given
+        self.assertIn("or their folder was taken out of 'sources' since", lines[0])
+        self.assertEqual([(r["earlier_image"], r["image_now_status"], r["earlier_folder_can_be_deleted"]) for r in rows], [("d/a", cv.OUTSIDE_SOURCES, False)])
 
 
 class PicturesOfAnEarlierVersion(unittest.TestCase):
@@ -169,6 +200,8 @@ class PicturesOfAnEarlierVersion(unittest.TestCase):
         self.assertEqual(drawn((0, "FL", "green"), (0, "FL", "grey"), (1, "UNKNOWN", "grey")), 0)
         self.assertEqual(drawn((0, "UNKNOWN", "grey"), (0, "FL", "red"), (1, "FL", "blue")), 3)
         self.assertEqual(rp._drawn_otherwise(None, now), 0)
+        now[0]["role"], now[0]["colour"] = "RGB", None                       # a colour picture: no TODO that stays for ever
+        self.assertEqual(drawn((0, "", "native"), (0, float("nan"), "native")), 0)
 
 
 if __name__ == "__main__":

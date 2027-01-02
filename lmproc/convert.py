@@ -1975,6 +1975,7 @@ def outside_the_catalogue(output_root: str, rows: list, no_record: list | None =
 
 
 NO_IMAGE_NOW = "no image of it in the catalogue"   # image_now_status of EARLIER_IMAGES
+OUTSIDE_SOURCES = "source file is in its place, outside the folders of sources"          # the same column: of another configuration, or taken out of sources
 EARLIER_IMAGES = "earlier_images.csv"             # in work_dir: the images of an earlier run that have another folder or name now
 
 
@@ -2120,9 +2121,10 @@ def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = 
                      "it is wrong (a wrong pixel size, for example), delete these images with their pictures and tables; when it is missing, they can be the only ones. "
                      f"{EARLIER_IMAGES} lists them all: {names(left)}")
     if elsewhere:
-        lines.append(f"convert: {len(elsewhere)} image(s) in the output folders are of source files that are in their place, outside the folders of 'sources': they belong to another "
-                     f"configuration with the same output_root, and this run does not look at them: {names(elsewhere)}")
-    return lines, len(wrong), earlier_images(output_root, rows, moved + [(name, "", NO_IMAGE_NOW) for name in left], converted)
+        lines.append(f"convert: {len(elsewhere)} image(s) in the output folders are of source files that are in their place, outside the folders of 'sources': another "
+                     "configuration with the same output_root made them, or their folder was taken out of 'sources' since. This run does not look at them. When the folder was taken out "
+                     f"because its images are wrong, delete them with their pictures and tables. {EARLIER_IMAGES} lists them: {names(elsewhere)}")
+    return lines, len(wrong), earlier_images(output_root, rows, moved + [(name, "", NO_IMAGE_NOW) for name in left] + [(name, "", OUTSIDE_SOURCES) for name in elsewhere], converted)
 
 
 # what a record says of the independent second decode (verify.second_decoder_check). A series whose second decode

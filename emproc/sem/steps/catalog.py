@@ -45,7 +45,7 @@ from pathlib import Path
 import numpy as np
 
 from emproc.sem import databar, drawn_scale, fields, hitachi, pictures, zeiss
-from emproc.sem.steps._common import NO_FILE, Errors, catalogue_settings, former_names, note_version, optional_table, read_frame, write_tables
+from emproc.sem.steps._common import NO_FILE, NOT_READABLE, Errors, catalogue_settings, former_names, note_version, optional_table, read_frame, write_tables
 from emproc.sem.tables import file_sha256, pixel_sha256
 from emproc.outputs import begin, file_key, finish, printable
 
@@ -92,7 +92,7 @@ def _walk(cfg, errors: Errors) -> list[dict]:
         root = Path(os.path.abspath(src))
 
         def onerror(err, _root=root):
-            errors.add(getattr(err, "filename", _root), f"folder not readable: {err}")
+            errors.add(getattr(err, "filename", _root), f"{NOT_READABLE}: {err}")
 
         n_errors, any_file = len(errors.rows), False
         for dirpath, dirnames, filenames in os.walk(root, onerror=onerror):

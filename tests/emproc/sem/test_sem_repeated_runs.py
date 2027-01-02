@@ -13,6 +13,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from unittest import mock
@@ -140,6 +141,14 @@ class CatalogueOfOtherSettings(Case):
         code, text = self.steps(**sources)
         before = outputs()
         self.assertEqual((code, len(before) >= 8), (0, True), (text, before))
+        scandir = os.scandir
+        def closed(path="."):                                                # a share that does not answer, or a folder without permission
+            if os.path.normcase(os.fspath(path)) == os.path.normcase(str(disk)):
+                raise PermissionError(13, "Permission denied", str(disk))
+            return scandir(path)
+        with mock.patch("os.scandir", closed):
+            code, text = self.steps(**sources)
+        self.assertEqual((code, outputs()), (1, before), text)
         for p in list(disk.iterdir()):
             p.rename(self.base / p.name)
         code, text = self.steps(**sources)
@@ -460,6 +469,20 @@ class FifthReading(Case):
         self.assertIn("2 micrographs were recorded", text)
         self.assertNotIn("Not described:", text)
         self.assertIn("2 further picture files of this folder have no metadata of a microscope and no text file, so they are not described", text)
+
+    def test_a_table_that_was_saved_again_is_of_no_known_version(self):
+        """Known issue 682: the methods text said that another version had made it; and one with ; ended with KeyError('id')."""
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps()[0], 0)
+        table = self.work / "convert" / "conversion.csv"
+        made = table.read_text(encoding="utf-8")
+        table.write_text(made.replace("true", "TRUE"), encoding="utf-8")
+        self.steps("report")
+        self.assertNotIn("another version", self.text("report/METHODS_sem.md"))
+        self.assertIn("It is not known which version made the files of convert.", self.text("report/METHODS_sem.md"))
+        table.write_text(made.replace(",", ";"), encoding="utf-8-sig")
+        code, text = self.steps("report")
+        self.assertEqual((code, "has ; between its columns" in text), (1, True), text)
 
     def test_the_version_of_the_catalogue_is_compared_and_named(self):
         synth.write_zeiss(self.src / "a.tif")

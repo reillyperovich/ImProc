@@ -161,17 +161,20 @@ NO_FILE = ("this source folder holds no file. Is it the place of a disk that is 
            "that earlier runs made stay where they are")
 
 
+NOT_READABLE = "folder not readable"
+
+
 def set_aside_earlier(cfg, errors, folder: Path, pattern: str, written: set, what: str, table: str) -> None:
     """Move the files of `folder` that this run did not write to _superseded/ (nothing is deleted): they are of an earlier run, whose source
     file was changed, moved or refused since, and their pixel size may be a wrong one. Up to 1.4.1 they stayed under their names with a
-    WARNING (known issue 206). One that is open in another program stays, and is an error. When a source folder held no file, the disk of these files can be
+    WARNING (known issue 206). One that is open in another program stays, and is an error. When a source folder held no file, or a folder could not be read, the disk of these files can be
     away for a day, and nothing is moved (known issue 677)."""
     moved, held = [], []
-    if any(r.get("message") == NO_FILE for r in optional_table(cfg, "catalog", "errors.csv") or []):
+    if any(str(r.get("message")).startswith((NO_FILE, NOT_READABLE)) for r in optional_table(cfg, "catalog", "errors.csv") or []):
         left = sum(p.name not in written for p in folder.glob(pattern))
         if left:
             text = (f"{left} {what} in {folder.parent.name}/{folder.name} are of an earlier run and have no row with status ok in {table}. They stay, because a source folder holds no "
-                    "file now (catalog/errors.csv)")
+                    "file now, or a folder could not be read (catalog/errors.csv)")
             errors.add(folder, text, "warning")
             print(f"{folder.parent.name}: WARNING: {text}")
         return
@@ -189,7 +192,7 @@ def set_aside_earlier(cfg, errors, folder: Path, pattern: str, written: set, wha
                                          f"{where}/_superseded/. Their pixel size was not checked", "warning"),
                                  (held, f"{len(held)} {what} in {where} are of an earlier run and could not be moved away: do not use them", "")):
         if some:
-            text += f". They have no row with status ok in {table}: "
+            text += f". They have no row with status ok in {table}. When their source files are on a disk that is not connected, connect it and run again: "
             if severity:
                 errors.add(folder, text + names_text(some, len(some)), severity)
             print(f"{folder.parent.name}: WARNING: {text}{names_text(some)}")

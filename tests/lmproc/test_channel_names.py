@@ -68,8 +68,11 @@ class Names(unittest.TestCase):
     def test_words_of_transmitted_light_in_other_languages(self):
         """Known issue 679: with a colour in the file they were drawn as fluorescence."""
         names = ["Nomarski", "Hoffman", "champ clair", "jasne pole", "明視野", "位相差", "Interferenzkontrast", "PH-Halo"]
-        got = ch.with_file_colours(ch.classify_generic({"is_rgb": False, "ome_channel_names": names}), [(0, 255, 0)] * len(names))
-        self.assertEqual([(c["role"], ch.COLOURED_TL in c["rule"]) for c in got], [("UNKNOWN", True)] * len(names))
+        def read(names):
+            return ch.with_file_colours(ch.classify_generic({"is_rgb": False, "ome_channel_names": names}), [(0, 255, 0)] * len(names))
+        self.assertEqual([(c["role"], ch.COLOURED_TL in c["rule"]) for c in read(names)], [("UNKNOWN", True)] * len(names))
+        names = ["RNA interference", "PC autofluorescence", "PC (phycocyanin)", "APC"]
+        self.assertEqual([(c["role"], c["colour"]) for c in read(names)], [("FL", "green")] * len(names))
 
     def test_an_earlier_conversion_gets_the_colours_of_now(self):
         """Known issue 602: one archive could hold both."""

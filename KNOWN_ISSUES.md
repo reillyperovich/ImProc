@@ -882,6 +882,16 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 - What happens: the first `verify` after the deletion says what is missing. When the steps then run once more without making the table again, the new manifest takes the changed table as it is, and `verify` says `OK`. Also in all earlier releases.
 - What to do: run `improc verify` before you delete a `_superseded` folder, and make what it names again with `--force`.
 
+#### 695. vEmProc `session-read`: padding still counts in the control of a label image
+
+- The variance that the labels explain is measured with the padding of an aligned stack, when the label image labels it, too. The controls of regions leave it out (675). Also in all earlier releases.
+- What to do: look at the rows of the regions and of the image in `reader_validation_<tag>.csv`.
+
+#### 696. LmProc: a channel `PC` with a colour in the file is grey
+
+- `PC` can be phase contrast or phycocyanin. The channel is `UNKNOWN`, grey, and a `WARNING` of `catalog` names it; `PC autofluorescence` and `RNA interference` keep the colour. 1.4.2 draws all of them in grey, too.
+- What to do: name the channel in the setting for dyes.
+
 ## Closed after 1.4.2 (electron microscopy)
 
 What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given.
@@ -2407,18 +2417,18 @@ Also in 1.4.2 and earlier.
 
 #### 671. LmProc `analyse`: 100 grey levels were taken off as the offset of a camera in scanned images
 
-- A `.czi` or `.nd2` from a laser scanning microscope has no camera, but without a dye setting its channels counted as those of one. The background-subtracted bleaching ratio was then wrong; raw values, statistics and figures of intensities were right. Concerns `method: constant` of the class `camera`, which is the default. Also in all earlier releases.
-- Corrected: what the file states of the detector, the pinhole and the kind of microscope decides. A `.nd2` whose kind is not known is not taken for a picture of a camera. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
+- A `.czi` or `.nd2` from a laser scanning microscope has no camera, but without a dye setting its channels counted as those of one. The background-subtracted background and the values above it (bleaching ratio, mean above background) were then wrong; raw values were right. Concerns `method: constant` of the class `camera`, which is not the default. Also in all earlier releases.
+- Corrected: what the file states of the detector, the pinhole and the kind of microscope decides. A `.nd2` that does not say it is not taken for a picture of a camera. A catalogue of 1.4.2 does not hold what the `.nd2` says: the image then counts as that of a camera, as before, and with `method: constant` a `WARNING` asks for a new `catalog`. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
 
 #### 672. LmProc `analyse`: planes that are not in the file still counted for images of 1.4.2, without the second decoder, and in colour pictures
 
 - Known issue 613 was corrected for images that this version converts with the second decoder. The record of 1.4.2 has the number of such planes only, and with `second_decoder.enabled: false` nothing looked for them. In colour pictures the zeros stayed in every number. Also in all earlier releases.
-- Corrected: when as many planes hold nothing but zeros as the record or the `.czi` says are missing, these are the ones, and `analyse` makes the tables again. In every other case a `WARNING` says that the zeros count as measured. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
+- Corrected: when as many planes hold nothing but zeros as the record says are missing, or as a `.czi` with one image says, these are the ones, and `analyse` makes the tables again. In every other case (a `.czi` with several scenes, for example) a `WARNING` says that the zeros count as measured, also for images that are analysed already. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
 
 #### 673. LmProc `analyse`: planes that are only partly in the file counted as whole
 
 - A recording that was stopped inside a plane has zeros below the last row. They lowered the mean of that plane and the bleaching ratio. Also in all earlier releases.
-- Corrected: such a plane is left out as a missing one is, and the `WARNING` gives the number. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
+- Corrected: such a plane is left out as a missing one is, and the `WARNING` gives the number. When no plane of a channel is there as a whole (a mosaic with a missing tile, for example), its planes stay in the statistics, and the `WARNING` says that the zeros count. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
 
 #### 674. LmProc `convert`: the image of a disk that is away gave way to one of the same name from another disk without a word
 
@@ -2427,8 +2437,8 @@ Also in 1.4.2 and earlier.
 
 #### 675. vEmProc `session-read`: sessions that are right ended `NOT DECIDED`
 
-- Black padding of an aligned stack raised the limit of chance above what a membrane gives (6 of 12 made-up stacks). Outlines that show the order did not count when no grey value decided. Only in trials of this version; 1.4.2 ends such sessions with `ok`.
-- Corrected: padding does not count as texture, and outlines that fall into strips in the exchanged order are a control of their own. Test: `tests/emproc/vem/test_session_read.py`.
+- Padding of an aligned stack decided the controls of regions: black raised the limit of chance above what a membrane gives (6 of 12 made-up stacks). Outlines that show the order did not count when no grey value decided. White failed right sessions, also in all earlier releases.
+- Corrected: the controls of regions see padding as the mean grey value of the slice, and outlines that fall into strips in the exchanged order are a control of their own. When only they decided, a `WARNING` says that the image was not tested. Not changed: the control of a label image, see 695. Test: `tests/emproc/vem/test_session_read.py`.
 
 #### 676. LmProc `catalog`: an empty source folder beside a full one was not named
 
@@ -2438,12 +2448,12 @@ Also in 1.4.2 and earlier.
 #### 677. SEmProc: with an empty source folder the outputs of its disk were moved aside
 
 - Since the correction of known issue 206, outputs without a source go to `_superseded/`. An empty mount point moved the whole archive of a disk, with exit code 0. Only in trials of this version.
-- Corrected: an empty source folder is an error, and no step moves anything in such a run; what stays is named. Test: `tests/emproc/sem/test_sem_repeated_runs.py`.
+- Corrected: an empty source folder, or a folder that cannot be read, is an error, and no step moves anything in such a run; what stays is named. A source folder that still holds some file (`.DS_Store`, or a second disk below it) does not show that a disk is away: the files are moved, and the `WARNING` says to connect the disk. Test: `tests/emproc/sem/test_sem_repeated_runs.py`.
 
 #### 678. LmProc `report`: the methods text named colours that the pictures do not have
 
 - When `render` was left out after the change to this version, the tables and the methods text had the channel colours of now, and the pictures were still the grey ones of 1.4.2.
-- Corrected: a TODO in the methods text gives the number of such PNGs. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
+- Corrected: a TODO in the methods text gives the number of such PNGs. Colour pictures are left out of it. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
 
 #### 679. LmProc: transmitted light with a name in another language was drawn as fluorescence
 
@@ -2458,12 +2468,12 @@ Also in 1.4.2 and earlier.
 #### 681. LmProc `catalog`: a year of the Buddhist calendar was taken as it stands
 
 - A computer with the region Thailand can write 2569 for 2026. Seen with made-up files only. Also in all earlier releases.
-- Corrected: a year from 2401 to 2699 is that of the Buddhist calendar. For an `.nd2` the date comes from its day number, and the text is only compared with it, also with a year of two digits. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
+- Corrected: a year from 2401 to 2699 is that of the Buddhist calendar, also on 29 February. For an `.nd2` the date comes from its day number, and the text is only compared with it, also with a year of two digits. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
 
 #### 682. SEmProc: a table saved as "CSV UTF-8" by a spreadsheet program ended a step with `KeyError('id')`
 
 - Also in all earlier releases.
-- Corrected: the mark in front of the first column name is skipped. The report says that the table was changed after it was written. Test: `tests/emproc/sem/test_sem_repeated_runs.py`.
+- Corrected: the mark in front of the first column name is skipped. The report says so when a cell was changed. A table with `;` between its columns, which such programs write in some regions, is refused with a message that says so. Test: `tests/emproc/sem/test_sem_repeated_runs.py`.
 
 ## Closed in this release
 

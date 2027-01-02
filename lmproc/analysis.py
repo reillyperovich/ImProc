@@ -616,11 +616,19 @@ SCANNING_MODES = ("LaserScanningConfocalMicroscopy", "MultiPhotonMicroscopy", "S
 SCANNING_FLAGS = ("laserScanConfocal", "pmt", "gaasp", "multiphoton", "nonDescannedDetector", "transmitDetector", "virtualFilter")
 
 
+def modality_not_noted(row: dict) -> bool:
+    """Whether the catalogue row of a .nd2 was written by a version that did not note how the image was recorded (1.4.2 or earlier)."""
+    return file_type(row) == ".nd2" and "modality" not in (_json_cell(row.get("enrich"), {}) or {})
+
+
 def not_a_camera(row: dict, stated: list) -> bool:
     """Whether the file states of any channel that it was scanned point by point, or that its detector is no camera: then no offset of a camera is in the
     values of the image (known issue 671). stated: the channels in the OME-TIFF (OmeStack.channels). A .nd2 says it in its own metadata only, which `catalog`
-    notes (nd2_facts: "modality"); one without that note is not taken for a picture of a camera."""
+    notes (nd2_facts: "modality"); one that says nothing is not taken for a picture of a camera. A catalogue of 1.4.2 or earlier has no note: such an image
+    counts as before, as that of a camera (modality_not_noted)."""
     if file_type(row) == ".nd2":
+        if modality_not_noted(row):
+            return False
         flags = _json_cell(row.get("enrich"), {}).get("modality") or []
         return not flags or any(set(f) & set(SCANNING_FLAGS) for f in flags)
     return any(c.get("detector_type") in POINT_DETECTORS or c.get("acquisition_mode") in SCANNING_MODES or c.get("pinhole") and not c.get("acquisition_mode") for c in stated)
@@ -1860,6 +1868,9 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                 if deconvolved and bgc["method"] == "constant" and float(bgc["value"]):          # the offset of the camera is not in them any more (known issue 614); the 0 of photon counting stays
                     bgc = {"method": "percentile", "percentile": icfg["background"]["unknown"].get("percentile", 1.0)}
                     no_offset = ": the stated offset of the camera is not taken for it"
+                if bgc["method"] == "constant" and dc == "camera" and modality_not_noted(row):               # known issue 671
+                    log(f"WARNING analyse {row['out_folder']}/{base} ch{c}: {bgc['value']} is taken off as the offset of a camera, but the catalogue does not say whether a camera "
+                        "or a laser scanning microscope made this .nd2, because an earlier version wrote it: run --steps catalog, then analyse with --force")
                 if bgc["method"] == "constant":
                     bg, bg_txt = float(bgc["value"]), f"constant {bgc['value']} ({dc})"
                 else:
@@ -2345,7 +2356,8 @@ def planes_not_recorded(record: dict) -> tuple:
     """({(Z, C, T)} of the planes that the source file does not hold, or holds in part only, what to say of them). Bio-Formats gives zeros for what is missing, and up
     to 1.4.2 the statistics counted them as measured (known issues 613, 672 and 673). `convert` notes which planes they are (second_decode, verify.second_decode_ims). Where the
     record has their number only (1.4.2 or earlier), or the second decoder was off and `catalog` counted the planes of a .czi, they are the planes of zeros, when there are
-    just as many. Where neither shows which planes they are, nothing is left out, and the text says so. record: <base>.conversion.json."""
+    just as many; the number of a .czi is that of all images of the file, so it shows them only when the file has one image. Where neither shows which planes they are, nothing is
+    left out, and the text says so. A channel of which no plane is there as a whole keeps the planes that are there in part. record: <base>.conversion.json."""
     from .czi_names import NEVER_RECORDED
     from .verify import planes_of_zeros, zero_planes
     facts, zct = (record.get("verification") or {}).get("second_decoder") or {}, record.get("plane_zct") or []
@@ -2354,15 +2366,26 @@ def planes_not_recorded(record: dict) -> tuple:
         return v if isinstance(v, list) and all(isinstance(i, int) and 0 <= i < len(zct) for i in v) else None
     n, absent, part = int(facts.get("planes_not_recorded") or 0), listed("planes_not_recorded_list"), listed("planes_incomplete_list") or []
     if not facts.get("planes") and not n:                 # not compared: what the source file says of itself
-        said = re.search(f"{re.escape(NEVER_RECORDED)} ([0-9,]+)", str((record.get("source_check") or {}).get("warning")))
-        n = min(int(said[1].replace(",", "")), len(zero_planes(record))) if said else 0         # the number is that of all scenes of the file
+        said = re.search(f"of the ([0-9,]+) planes that its channels, Z positions and time points make: {re.escape(NEVER_RECORDED)} ([0-9,]+)", str((record.get("source_check") or {}).get("warning")))
+        of_all, lacking = (int(x.replace(",", "")) for x in said.groups()) if said else (0, 0)
+        if of_all == len(zct):                            # the file has this image only
+            n = lacking
+        elif lacking and zero_planes(record):
+            return frozenset(), (f"{lacking:,} planes of the images of this .czi are not in it, and {len(zero_planes(record)):,} of the {len(zct):,} planes of this image hold only zeros. "
+                                 "The source was not compared with a second decoder, so which of them are missing is not known, and they count as measured")
     if n and absent is None:
         zeros = zero_planes(record)
         absent = zeros if len(zeros) == n else None
     if n and absent is None:
         return frozenset(), (f"{n:,} planes are not in the source file. Bio-Formats fills them with zeros, and the statistics, histograms and profiles count them as measured, because its "
                              "conversion did not note which ones they are (an earlier version, or second_decoder.enabled: false). Convert it again (--steps catalog,convert,render --force), then analyse")
+    whole = {zct[i][1] for i in range(len(zct)) if i not in {*(absent or []), *part}}                  # the channels with a plane that is there as a whole
+    kept = [i for i in part if zct[i][1] not in whole]
+    part = [i for i in part if zct[i][1] in whole]
     gone, text = sorted(set(absent or []) | set(part)), []
+    if kept:
+        text.append(f"{len(kept):,} of the {len(zct):,} planes, of channel {', '.join(map(str, sorted({zct[i][1] for i in kept})))} (counted from 0), are only partly in the source file, and the "
+                    "OME-TIFF has zeros for the rest. No plane of the channel is there as a whole, so they stay in the statistics, and these zeros count as measured")
     if gone:
         text.append(f"{len(gone):,} of the {len(zct):,} planes are not in the source file" + (f", {len(part):,} of them in part" if part else "")
                     + f", and the OME-TIFF has zeros there. They are left out of the statistics, histograms, profiles and bleaching ratios ({PLANES_LEFT_OUT} in intensity_stats.csv)")

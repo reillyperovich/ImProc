@@ -115,7 +115,7 @@ def common_year(d: dt.datetime) -> dt.datetime:
     """A year of the Buddhist calendar, which a computer with the region Thailand can write (2569), as that of the common one (2026)."""
     try:
         return d.replace(year=d.year - 543) if 2400 < d.year < 2700 else d
-    except ValueError:                       # 29 February: the leap years of the two calendars are the same days, so this is no date
+    except ValueError:                       # no such day in the common year
         return d
 
 
@@ -124,6 +124,8 @@ def parse_utc(ts: str | None) -> dt.datetime | None:
     if not isinstance(ts, str) or not ts.strip() or ts.strip().lower() in ("nan", "none"):
         return None
     s = ts.strip().replace("Z", "+00:00")
+    if re.match(r"2[4-6]\d\d-02-29", s):       # 29 February of a year of the Buddhist calendar, which is no leap year of the common one
+        s = f"{int(s[:4]) - 543}{s[4:]}"
     try:
         d = dt.datetime.fromisoformat(s)
     except ValueError:

@@ -43,8 +43,9 @@ def run_step(session_path, work_dir, tag="t", **section):
     cfg = Config({"work_dir": str(work_dir), "session": {"path": str(session_path), "tag": tag},
                   "session_read": {"label_controls": 2, **section}})
     cfg.check_step("session_read")
-    with contextlib.redirect_stdout(io.StringIO()):
+    with contextlib.redirect_stdout(io.StringIO()) as said:
         code = session_read.run(cfg)
+    run_step.said = said.getvalue() if said else ""                          # None where a test reads what is printed itself
     out = Path(work_dir) / "session_read"
     return code, pd.read_csv(out / f"reader_validation_{tag}.csv"), pd.read_csv(out / f"session_objects_{tag}.csv")
 
@@ -86,6 +87,21 @@ class PaddingAndOutlines(unittest.TestCase):
         self.assertEqual(code, 0, checks.to_string())
         self.assertEqual(kinds.pop("outlines of the regions and labels, borders assumed vs swapped"), "control")
         self.assertEqual(set(kinds.values()), {"not applicable"})
+        self.assertIn("tested on the outlines of the regions only, not on the image", run_step.said)
+
+    def test_white_padding_decides_nothing(self):
+        """Fibres along the long side: white padding failed the right session in an upright image, and passed exchanged regions in a wide one."""
+        rng = np.random.default_rng(1)
+        for upright in (True, False):
+            nz, ny, nx = sh = (4, 200, 100) if upright else (4, 100, 200)
+            _, y, x = np.mgrid[:nz, :ny, :nx]
+            fibres = np.any([np.abs((x if upright else y) - at + 3 * np.sin((y if upright else x) / 15)) < 5 for at in (30, 50, 68, 85)], axis=0)
+            image = np.clip(125 + 30 * fibres + 8 * rng.normal(size=sh), 1, 254).round().astype(np.uint8)
+            p, q = ny * 12 // 100, nx * 12 // 100
+            image[:, :p], image[:, :, :q], fibres[:, :p], fibres[:, :, :q] = 255, 255, False, False
+            exchanged = np.ascontiguousarray(fibres.transpose(0, 2, 1)).reshape(sh)
+            with self.subTest(upright=upright):
+                self.assertEqual((self.session(image, fibres)[0], self.session(image, exchanged)[0]), (0, 1))
 
 
 class GoodSessionTests(unittest.TestCase):

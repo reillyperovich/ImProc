@@ -461,7 +461,7 @@ def run(cfg) -> int:
         checks.append(dict(check=name, kind=kind, value=value, expected=expected, passed=bool(passed), note=note))
         print(f"  [{'ok ' if passed else 'FAIL'}] ({kind}) {name}: {value} (expected {expected}) {note}")
 
-    def control(name, assumed, swapped, text, expected, passed, note="", chance=0.0, alike=0.0, levelled=None, shape=None, unpadded=None):
+    def control(name, assumed, swapped, text, expected, passed, note="", chance=0.0, alike=0.0, levelled=None, shape=None):
         """A layout control: it fails when the swapped order fits better than the assumed one. An assumed order that fits
         better, but by less than expected, decides nothing and is no failure (since 1.4.1): a region in the middle of the
         volume lies partly on itself after x and y are exchanged, so its swapped value is not near zero. Nor does a swapped order decide
@@ -475,8 +475,6 @@ def run(cfg) -> int:
             return abs(swapped) > max(chance, abs(assumed) + alike)
 
         met, passed = bool(passed), bool(passed) and abs(assumed) > chance          # not a value that noise alone gives beside a smaller one (known issue 661)
-        if met and not passed and unpadded is not None and (found := unpadded()):       # known issue 675
-            passed = abs(found[0]) >= 3 * abs(found[1]) and abs(found[0]) > found[2]
         better, by_lines = swapped_is_better(assumed, swapped, chance, alike), False
         if not passed and abs(swapped) > abs(assumed) and levelled is not None:
             flat = levelled()
@@ -712,13 +710,13 @@ def run(cfg) -> int:
             if None in both:
                 return None
             return both[0][0], both[1][0], max(CHANCE_CONTRAST * both[1][1], CHANCE_SD * chance_contrast(img, b, e)), ALIKE * abs(both[0][0])
-        found = measured_on(images[grid])
+        found = measured_on(image := Unpadded(images[grid]))                # padding is no texture, and it is in no region and around each of them (known issue 675)
         if found is None:
             return False
         *diffs, chance, alike = found
         control(f"{what} grey level inside minus outside, assumed vs swapped", *diffs, "{:+.2f} vs {:+.2f}",
                 "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0, f"{note}, in image '{image_title[grid]}'",
-                chance=chance, alike=alike, levelled=lambda: measured_on(Levelled(images[grid], b, e), SECOND_LOOK), unpadded=lambda: measured_on(Unpadded(images[grid])),
+                chance=chance, alike=alike, levelled=lambda: measured_on(Levelled(image, b, e), SECOND_LOOK),
                 shape=lambda: shape_of_region(images[grid].shape, b, e))
         undecided = undecided or checks[-1]["kind"] != "control"
         return True
@@ -775,7 +773,8 @@ def run(cfg) -> int:
               f"no multi-ROI that labels every voxel of an image channel of two or more slices with nx != ny ({square})")
     if by_shape and not any(c["kind"] == "control" and "vs swapped" in c["check"] for c in checks):        # known issue 675
         check("outlines of the regions and labels, borders assumed vs swapped", "control", "less than half", f"assumed < swapped / {STRIPS:g}", True,
-              "no grey values were decisive; read in the exchanged order the outlines fall into strips")
+              "no grey values were decisive; read in the exchanged order the outlines fall into strips. That the image is read in the right order was not tested")
+        print("WARNING: no grey values were decisive on this session: that x and y are read in the right order was tested on the outlines of the regions only, not on the image")
     undecided_order = bool(channels or rois or multis) and not any(c["kind"] == "control" and "vs swapped" in c["check"] for c in checks)    # not the control of the stored volumes
     if undecided_order:
         print("WARNING: no layout control could be made on this session, or none was decisive (rows 'not applicable' of the validation table say why): "

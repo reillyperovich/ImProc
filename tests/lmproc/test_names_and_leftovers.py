@@ -650,6 +650,16 @@ class TestEarlierFigures(unittest.TestCase):
             self.assertEqual(pdfs.status, "ok", logs)
             self.assertTrue([x for x in self.step(row)[1] if "already analysed 1;" in x])
 
+    def test_zeros_that_count_are_named_in_every_run(self):
+        """Known issue 672: the WARNING came only when the tables were made again."""
+        row = self.image(2)
+        self.step(row)
+        for text, n in (("2 planes are not in the source file, and the statistics count them as measured", 1), ("They are left out of the statistics", 0), ("", 0)):
+            with mock.patch.object(an, "planes_not_recorded", return_value=(frozenset(), text)):
+                logs = self.step(row)[1]
+            self.assertTrue([x for x in logs if "already analysed 1;" in x], logs)
+            self.assertEqual(len([x for x in logs if "1 series that are analysed already have planes of zeros" in x and "x" in x]), n, logs)
+
     def test_the_catalogue_of_another_place(self):
         """A copy of an archive without a new `catalog`: its steps worked in the original, whose files they changed."""
         row = self.image(2)

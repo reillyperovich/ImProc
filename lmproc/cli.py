@@ -1430,7 +1430,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     n_ok = n_skip = n_fail = n_aside = n_away = n_fields = n_blind = n_blind_proj = 0
     early = []                                    # rows that keep the tables of an earlier version
     otherwise = {}                                # series that keep figures made with other settings -> these settings
-    drawn, bins = [], []                          # (name, why, why not again) of figures that stay although an.drawn_otherwise; names: an.bins_that_grow
+    drawn, bins, zeros = [], [], []                          # (name, why, why not again) of figures that stay although an.drawn_otherwise; names: an.bins_that_grow; an.planes_not_recorded
     aside, there = {}, {}                         # folder -> what lies in its _superseded/, and in it itself, read once
     former = {}                                   # folder in which an earlier analysis lies (an.former_folders) -> names of the series
     t0 = time.time()
@@ -1493,6 +1493,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 why = an.drawn_otherwise(r, acfg, rec)                  # and not made again, for the same reason
                 drawn += [(f"{r['out_folder']}/{base}", why, an.KEPT_WHY.get(an.file_type(r), ("its files cannot be read",))[0])] if why else []
                 bins += [f"{r['out_folder']}/{base}"] if an.bins_that_grow(r, acfg, rec) else []
+                zeros += [f"{r['out_folder']}/{base}"] if "as measured" in an.planes_not_recorded(conv)[1] else []
                 for t, new in zip((idx, skipped, missing), rows_):
                     t += [dict(x, out_folder=key[0]) for x in new]
                 done.add(key)
@@ -1587,6 +1588,10 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         save_table(pd.concat([old, new], ignore_index=True) if len(old.columns) else new, fp)
     if n_aside:
         log(f"analyse: {n_aside} earlier file(s) of series whose conversion is not verified moved to _superseded/")
+    if zeros:                                     # known issue 672: of those that are analysed now, analyse_series says it
+        log(f"WARNING analyse: {len(zeros)} series that are analysed already have planes of zeros, or parts of planes, that can be missing in the source file. They count as measured "
+            "in the statistics, histograms and profiles, because it is not known which were recorded, or because no plane of a channel is whole. Where the second decoder was not used, converting with "
+            "it shows which they are (--steps catalog,convert,render --force, then analyse): " + ", ".join(zeros[:20]) + (f", and {len(zeros) - 20} more" if len(zeros) > 20 else ""))
     if an.planes_apart_not_done(acfg):
         log("WARNING analyse: analysis.flim.fit.z_mode: per_z does nothing. The planes of a PTU export are added before the fit, as with sum_all_z, and there is "
             "no lifetime for a single plane")

@@ -105,7 +105,7 @@ better (since 1.5: by more than chance gives); since 1.4.1 one that is not clear
 image with more columns than rows, or fewer: on a square image x and y cannot be told apart by them. Since 1.4.1 a control that
 could not be made is a row `not applicable` with the reason, and a file without a decisive control gets a `WARNING`.
 Since 1.5 the controls of regions and label images look at the image a second time, without the median of each row and column, so that an edge, shading or scan lines do not decide. They also compare the
-outlines of the regions, because a region that is read in the wrong order falls into thin strips. Not decided are images nearly as wide as high, layers across an image 2 or 3 times as wide as high, and very small regions without a grey value of their own (known issue 545). When none of them was decisive, a `WARNING` says so, also when the control of the image was.
+outlines of the regions, because a region that is read in the wrong order falls into thin strips. When only they decide, they are the row `outlines of the regions and labels`, and a `WARNING` says that the image was not tested. Not decided are images nearly as wide as high, layers across an image 2 or 3 times as wide as high, and very small regions without a grey value of their own (known issue 545). When none of them was decisive, a `WARNING` says so, also when the control of the image was.
 
 - ASSUMED: objects have a single time point; time series are **not handled**.
 - The box also holds the direction of each axis (`direction0..2` as unit vectors) and the element `VoxelIndexToRCSMatrix` the

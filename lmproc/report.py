@@ -603,6 +603,8 @@ def _drawn_otherwise(table, channels: list) -> int:
     other = set()
     for r in table.to_dict("records"):
         c = now.get((str(r["out_folder"]), str(r["base"]), str(r["channel"]).split(".")[0]))
+        if str(r["colour"]) == "native" or str(r["role"]) in ("", "nan", "None"):           # a colour picture: it has no role of a channel
+            continue
         if c and (str(r["role"]) != str(c["role"]) or str(r["colour"]) not in ("grey", "nan", "", "None", str(c["colour"]))):
             other.add(r["png"])
     return len(other)
