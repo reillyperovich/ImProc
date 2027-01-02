@@ -127,6 +127,9 @@ def fake_source(infos):
 
         def series_metadata(self, s):
             return {}
+
+        def channel_colours(self, s):
+            return []
     return Source
 
 

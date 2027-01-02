@@ -1755,6 +1755,15 @@ def repeated_plane_lines(rows: list) -> list:
             "depth. Which ones is in the column source_check_note of conversion_log.csv (step report)"] if again else []
 
 
+def one_second_lines(rows: list) -> list:
+    """The line of run.log that names the .ims series whose time points are exactly 1 s apart (known issue 457), or none."""
+    from .plane_times import IMS_FILLED, IMS_ONE_SECOND
+    named = [f"{r['out_folder']}/{r['out_base']}" for r in rows for status, record in [recorded_conversion(r)]
+             if status == "ok" and IMS_ONE_SECOND in str((record.get("enriched") or {}).get(IMS_FILLED))]
+    return [f"WARNING convert: the time points of {len(named)} .ims series are {IMS_ONE_SECOND}: " + ", ".join(named[:20])
+            + (f", and {len(named) - 20} more" if len(named) > 20 else "") + ". Compare the time axis with your notes before you use a rate"] if named else []
+
+
 def same_image_lines(rows: list) -> list:
     """The line of run.log that names the images of this run that hold the very same planes, or none (known issue 275). Those with the status "ok" only.
 

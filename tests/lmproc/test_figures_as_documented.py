@@ -358,7 +358,7 @@ class AChannelWithAnotherRoleNow(Panels):
 
     def test_the_panel_of_1_4_0_is_made_again_once(self):
         row, acfg = self.rows["sample"], an.settings(self.cfg, REPO)
-        with mock.patch("lmproc.channels.classified_again", lambda chans: chans):                    # as 1.4.0 did
+        with mock.patch("lmproc.channels.classified_again", lambda chans, now=None: chans):          # as 1.4.0 did
             before = self.shown("sample", self.cfg)
         self.assertEqual(before["percentiles"], self.cfg["render"]["tl_percentiles"])
         self.assertEqual(an.analysis_status(row, acfg)[0], an.STATUS_DRAWN_OTHERWISE)

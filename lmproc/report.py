@@ -311,7 +311,7 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
             **dict(zip(SIZE_X_COLUMNS, recorded_bar_size_check(r) or ("", "")))))
         chans = json.loads(r["channels"])
         if isinstance(d.get("channels"), list) and len(d["channels"]) == len(chans):
-            chans = classified_again(d["channels"])      # as written at conversion (CSMIP names: lmproc/csmip.py), with the role of this version
+            chans = classified_again(d["channels"], r["channels"])      # as written at conversion (CSMIP names: lmproc/csmip.py), with the role of this version
         if r.get("file_class") == "cs_projection":
             nr = d.get("channel_name_inheritance") or {}
             csn.append(dict(out_folder=r["out_folder"], image=r["out_base"], status=nr.get("status", "not-recorded"),
@@ -787,7 +787,7 @@ as they were written in sessions.csv.
 maximum-intensity projections over Z ({over_t}) with
 a linear display range per channel{' ' + ranges if ranges else ''}; channel colours were assigned by the
 name or the dye of the channel (for example GFP, green; mCherry, red; Cy5, magenta;
-DAPI, blue) or, for a `.lif` channel without a known dye, by the display colour that is
+DAPI, blue) or, for a channel without a known name or dye, by the display colour that is
 stored in the file; a channel with neither is grey (the column rule of channel_table.csv says which for each channel). {recorded} PNGs were used only for viewing and figure layout; all measurements are
 made on the OME-TIFFs.{flim_text}
 {bar_text}

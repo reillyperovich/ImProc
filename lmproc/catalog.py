@@ -104,6 +104,12 @@ DATES OF ZEISS .lsm FILES (since 1.4.1)
     It is used as the local date directly (date_source
     'metadata(Zeiss Sample0Time, local)'), and acq_utc stays empty.
 
+DATES OF NIKON .nd2 FILES (since 1.5)
+    Bio-Formats gives none. NIS-Elements stores the beginning of the recording
+    as a Julian day in UTC (lmproc.nd2_facts), which is taken as the time of any other format is (date_source
+    'metadata(NIS-Elements, UTC)'). When the text date of the file is another
+    time, date_source says so.
+
 SERIES CLASSES (column series_class; a .lif file holds many series)
     lasx_derived   LAS X analysis products stored inside a .lif (LISTED, NOT
                    CONVERTED; config `lasx_derived`). Rule, from the
@@ -187,6 +193,7 @@ from .czi_photos import cut_photo, photos_not_given
 from .czi_tiles import PICTURES
 from .lsm_names import IMAGES_FILE, VERSION_COLUMN, Image, carry_the_names, last_catalogue, read_images, true_times
 from .lsm_pixel_size import lsm
+from .nd2_facts import AGREES, nd2_facts
 from .nd2_pixel_size import nd2_pixel_sizes
 from .oif_pixel_size import oif
 from .oir_pixel_size import oir
@@ -197,6 +204,7 @@ from .tables import SessionsTableError, read_sessions, save_table, with_folder_n
 from .verify import NO_UNIT, ims_extent, relative_difference, screen_resolution
 from .vsi_pixel_size import vsi_pixel_sizes
 
+STATES_COLOURS = {".ims", ".lsm", ".czi", ".oir", ".nd2"}          # a display colour of each channel is read from these (lmproc.channels.with_file_colours)
 VENDOR_EXT = {".vsi", ".lif", ".oif", ".oib", ".oir", ".czi", ".nd2", ".lsm", ".ims"}
 # formats of microscopes and slide scanners that no step reads: named in catalog_files.csv and run.log since 1.4.1 (known issue 200)
 NOT_READ_EXT = {".lof", ".xlef", ".xlif", ".dv", ".r3d", ".zvi", ".stk", ".svs", ".ndpi", ".scn", ".mrxs", ".sld", ".sldy", ".obf", ".msr"}
@@ -1250,6 +1258,7 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
         gmd = src.global_metadata() if row.ext in (".vsi", ".oif", ".oib") else {}
         extent = ims_extent(row.path) if row.ext == ".ims" else {}
         sizes = stated_pixel_sizes(row, src, infos, gmd)
+        nikon = nd2_facts(row.path) if row.ext == ".nd2" else {}
         lif_by_place = lif_entry_of_each_series(lif_flat, infos)
         # the overview of a cellSens .vsi, or the picture of the label or the slide of a .czi; in any other file a small colour image is an
         # image of the user, and left out without a word up to 1.4.0 (known issue 194)
@@ -1332,6 +1341,10 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                                      "known which entry belongs to this one")}}
             else:
                 chans = ch.classify_generic(info)
+                if nikon.get("colour_camera") and info["rgb_channel_count"] == 1:
+                    chans = ch.of_a_colour_camera(chans)
+                if row.ext in STATES_COLOURS:
+                    chans = ch.with_file_colours(chans, src.channel_colours(s))
                 enrich = {}
                 if row.ext == ".ims":
                     enrich = {"vendor_pixel_size": ims_pixel_size(info, extent, infos[0])}
@@ -1340,6 +1353,7 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                     if row.ext == ".nd2":          # an empty field, for example the step in Z of a recording of channels first, then planes
                         enrich.update({f"physical_size_{ax}_um": sizes[s][f"{ax}_um"] for ax in "xyz"
                                        if info[f"physical_size_{ax}_um"] is None and sizes[s].get(f"{ax}_um")})
+                        enrich.update({k: nikon[k] for k in ("acquisition_utc", "acquisition_check")} if nikon["acquisition_utc"] and not info["acquisition_date"] else {})
             if thumbs[s] and not only_thumbs:
                 action, sclass = "skip:thumbnail", "thumbnail"
             elif only_thumbs and row.ext == ".vsi":
@@ -2420,6 +2434,8 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
                 s.at[i, "acq_local_date"] = d
                 s.at[i, "acq_utc"] = ""
                 s.at[i, "date_source"] = "metadata(Zeiss Sample0Time, local)"
+        elif e.get("acquisition_check") and not has_ome and r.acq_local_date is not None:           # a Nikon .nd2 (lmproc.nd2_facts)
+            s.at[i, "date_source"] = "metadata(NIS-Elements, UTC)" + ("" if e["acquisition_check"] == AGREES else f"; {e['acquisition_check']}")
     # 1b. undated series: inherit only where defensible (module doc)
     for i in s.index[s.acq_local_date.isna()]:
         r = s.loc[i]

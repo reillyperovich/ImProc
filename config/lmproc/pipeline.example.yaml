@@ -261,8 +261,8 @@ olympus_oif:
 
 # Undated series (no acquisition timestamp): inherit the parent acquisition's date (LIF children)
 # or the single date of the container file; otherwise 'hold' = do not convert, list as NODATE in
-# folder_date_issues.csv. LmProc reads no date from a Nikon .nd2 and from an .ims of Imaris 5.5, also when the file holds one:
-# for these write action: 'convert' (the folders are then called NODATE_...).
+# folder_date_issues.csv. LmProc reads no date from an .ims of Imaris 5.5, also when the file holds one
+# (from a Nikon .nd2 it does since 1.5): for these write action: 'convert' (the folders are then called NODATE_...).
 undated:
   inherit_container_date: true
   action: 'hold'

@@ -306,6 +306,12 @@ to 64, and from 170.
   (`intensity.min_references_above_control`; known issue 391; entry 271). The documents no longer call the leave-one-out of the references a specificity (known issue 392; entry 272).
 - LmProc `analyse`: no background-subtracted bleaching ratio without a stated camera offset; for a weak signal it was wrong (known issue 394; entry 274).
 - LmProc `analyse`: a fitted lifetime whose error is above 20 % of it, or not known, is `poor`, not `ok` (`fit.max_relative_se`; known issues 396 and 398; entry 276).
+- `python -m lmproc --version` prints the version, as the other two programs do ([issue 120](https://github.com/reillyperovich/ImProc/issues/120)). Test in `tests/lmproc/test_what_the_file_states.py`.
+- The times of an Imaris time series are written into the OME-TIFF (known issue 457; UPGRADING, entry 412).
+- A picture of a colour camera in an `.nd2` is one colour picture (known issue 456; UPGRADING, entry 411).
+- The display colour that an `.ims`, `.lsm`, `.czi`, `.oir` or `.nd2` states is used for a channel whose name says nothing (UPGRADING, entry 410).
+- Channels named `TD` are transmitted light, and `Alx568` is read as Alexa Fluor 568 (UPGRADING, entry 409).
+- The date of a Nikon `.nd2` is read from the file (known issue 203; UPGRADING, entry 408). Tests of this and the next four in `tests/lmproc/test_what_the_file_states.py`.
 - A change of `convert.on_pixel_size_mismatch` back to `refuse` withdraws the sizes that were accepted before (known issue 586; UPGRADING, entry 406).
 - Output names of LmProc keep Latin letters with marks: `Größe` is `Groesse` (known issue 587; UPGRADING, entry 407).
 - The environment of LmProc has liffile 2026.12.12 (known issues 166 and 177; UPGRADING, entry 405).

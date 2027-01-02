@@ -272,6 +272,7 @@ python -c "import lmproc, emproc, improc; print(lmproc.__version__, emproc.__ver
 lmproc --help
 vemproc --help
 semproc --help
+lmproc --version
 vemproc --version
 semproc --version
 python -m lmproc --help

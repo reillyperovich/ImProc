@@ -96,7 +96,7 @@ from PIL.PngImagePlugin import PngInfo
 
 from . import naming as nm
 from . import scalebar as sbar
-from .channels import classified_again
+from .channels import classified_again, colour_samples
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 
 RGB = {"green": (0, 1, 0), "red": (1, 0, 0), "magenta": (1, 0, 1), "blue": (0, 0, 1),
@@ -221,6 +221,11 @@ def check_display_groups(groups) -> list:
     return out
 
 
+class Projections(dict):
+    """Arrays by name, with `files` as an .npz has it."""
+    files = property(list)
+
+
 def _projection(row: dict):
     """(npz, projection meta) of a converted series (meta/<base>.proj.npz). A file that is not the one that `convert`
     wrote with the OME-TIFF is refused: its picture would not show the image that was verified (KNOWN_ISSUES 87)."""
@@ -240,7 +245,11 @@ def _projection(row: dict):
     if why:
         raise ValueError(f"{os.path.basename(path)}: {why}: run convert, with the source file in its place")
     meta = json.loads(bytes(d["meta"]).decode())
-    meta["channels"] = classified_again(meta["channels"])
+    meta["channels"] = classified_again(meta["channels"], row.get("channels"))
+    rgb = colour_samples(meta["channels"])
+    if rgb and d["t0"].ndim == 3:                 # one colour picture that Bio-Formats gives as three channels (known issue 456)
+        d = Projections({k: np.stack([d[k][c] for c in rgb], axis=-1)[None] if k in ("t0", "tmax") else d[k] for k in d.files})
+        meta["channels"] = [dict(index=0, name="RGB", role="RGB", colour=None, rule=meta["channels"][0]["rule"])]
     if d["t0"].ndim == 4 and not any(c.get("role") == "RGB" for c in meta["channels"]):
         # channel, Y, X, sample: an image in colour, of which `catalog` of 1.4.0 and earlier took the samples of a .lif for channels
         meta["channels"] = [dict(index=i, name="RGB", role="RGB", colour=None, rule="rgb-camera") for i in range(len(d["t0"]))]

@@ -623,13 +623,18 @@ class Source:
         from .pixel_size_corrections import correct_pixel_sizes
         self.pixel_size_corrections = correct_pixel_sizes(self)  # of an .ims or .nd2; corrects self.meta
         self.times_corrected = {}
-        if str(path).lower().endswith((".czi", ".lif", ".oif", ".oib", ".oir", ".lsm", ".nd2")):
+        if str(path).lower().endswith((".czi", ".lif", ".oif", ".oib", ".oir", ".lsm", ".nd2", ".ims")):
             from .plane_times import correct_times
             self.times_corrected = correct_times(self)           # corrects self.meta
         self.light_corrected = {}
         if str(path).lower().endswith((".oir", ".lsm", ".oib", ".oif", ".vsi")):
             from .light_sources import correct_light
             self.light_corrected = correct_light(self)           # corrects self.meta
+
+    def channel_colours(self, s: int) -> list:
+        """The display colour that the file states for each channel of series s, (red, green, blue), or None."""
+        given = [self.meta.getChannelColor(s, c) for c in range(int(self.meta.getChannelCount(s)))]
+        return [None if k is None else (int(k.getRed()), int(k.getGreen()), int(k.getBlue())) for k in given]
 
     def _remove_pixel_size(self) -> str:
         """Bio-Formats (8.0.0 and 9.0.0) does not look at the unit of an Imaris .ims and gives the size of its pixels in micrometres.

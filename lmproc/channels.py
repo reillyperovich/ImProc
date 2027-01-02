@@ -43,26 +43,32 @@ PRECEDENCE (first match wins)
                     'Lifetime Contrast' -> FLIM_AUX; otherwise FL, coloured from
                     the dye setting (DyeName) when one is recorded, and from
                     the acquisition LUT (LUTName) only as a fallback.
-    other         OME channel name against the same regex table.
+    other         OME channel name against the same regex table. When the name
+                  says nothing: the display colour that an .ims, .lsm, .czi,
+                  .oir or .nd2 states for the channel (since 1.5). The three
+                  channels of a colour camera in an .nd2 are RGB.
 """
 from __future__ import annotations
 
+import json
 import re
 
 # Ordered (pattern, role, colour). Patterns are matched case-insensitively
 # against the full vendor channel name, e.g. 'GFP SD', 'mCh SD', 'DIC SD'.
 _AF = r"(?<![a-z])af[ _-]?"         # 'AF488', 'AF 488': the names that ZEN gives to the Alexa Fluor dyes (known issue 286)
+_ALX = r"(?<![a-z])alx[ _-]?"       # 'Alx568', as some laboratories write Alexa Fluor
 NAME_RULES = [
     (r"\b(dic|bf|bright ?field|trans(mitted)?|tl|phase|ph\d?|pmt ?trans|trans ?pmt)\b", "TL", "grey"),
     # 'BF_Mono' (cellSens BX53 monochrome brightfield): '_' is a word character,
     # so the \b-delimited rule above does not see 'bf' in it
     (r"(^|[^a-z0-9])bf(_?mono)?([^a-z0-9]|$)", "TL", "grey"),
+    (r"^\s*td\d*\s*$", "TL", "grey"),      # the transmitted detector of Nikon and Olympus confocals, as the whole name only
     (r"(cfp|ecfp|mturq|cerulean)", "FL", "cyan"),
     (r"(yfp|eyfp|venus|citrine)", "FL", "green"),
-    (r"(gfp|egfp|stay ?gold|msg\b|mneon|fitc|alexa ?(fluor ?)?488|a488|sgfp|" + _AF + r"488)", "FL", "green"),
-    (r"(mch|mcherry|rfp|tritc|mscarlet|ms3|tdtomato|dsred|cy3|alexa ?(fluor ?)?5(46|55|68|94)|a5(68|94)|texas|txred|" + _AF + r"5(46|55|68|94))", "FL", "red"),
-    (r"(cy5|chl|chloroph|far.?red|alexa ?(fluor ?)?6(33|47|60)|a647|drAQ5|cy5\.5|" + _AF + r"6(33|47|60))", "FL", "magenta"),
-    (r"(dapi|hoechst|bfp|ebfp|uv|calcofluor|alexa ?(fluor ?)?405|\ba405\b|" + _AF + r"405)", "FL", "blue"),
+    (r"(gfp|egfp|stay ?gold|msg\b|mneon|fitc|alexa ?(fluor ?)?488|a488|sgfp|" + _AF + r"488|" + _ALX + r"488)", "FL", "green"),
+    (r"(mch|mcherry|rfp|tritc|mscarlet|ms3|tdtomato|dsred|cy3|alexa ?(fluor ?)?5(46|55|68|94)|a5(68|94)|texas|txred|" + _AF + r"5(46|55|68|94)|" + _ALX + r"5(46|55|68|94))", "FL", "red"),
+    (r"(cy5|chl|chloroph|far.?red|alexa ?(fluor ?)?6(33|47|60)|a647|drAQ5|cy5\.5|" + _AF + r"6(33|47|60)|" + _ALX + r"6(33|47|60))", "FL", "magenta"),
+    (r"(dapi|hoechst|bfp|ebfp|uv|calcofluor|alexa ?(fluor ?)?405|\ba405\b|" + _AF + r"405|" + _ALX + r"405)", "FL", "blue"),
 ]
 
 LUT_COLOURS = {
@@ -92,21 +98,74 @@ def classify_name(name: str | None):
     return role, colour, f"name~/{pat}/"
 
 
-def classified_again(chans: list) -> list:
+def classified_again(chans: list, now=None) -> list:
     """The channels of a conversion record: one that 1.4.0 or earlier took for transmitted light by its name, or that no rule knew
-    then, gets the role that classify_name() gives now. So its PNGs come out right without a new conversion."""
-    out = []
-    for c in chans:
+    then, gets the role that classify_name() gives now. So its PNGs come out right without a new conversion.
+    now: the channels of the present catalogue (a list, or the text of its column). A channel of the same name that has the display colour of its file there,
+    or is a colour of a colour camera, has it here, too."""
+    try:
+        now = json.loads(now) if isinstance(now, str) else now or []
+    except ValueError:
+        now = []
+    out, now = [], now if isinstance(now, list) and len(now) == len(chans) else []
+    for i, c in enumerate(chans):
         if c.get("role") == "TL" and str(c.get("rule")).startswith("name~"):
             role, colour, rule = classify_name(c.get("name"))
             if role != "TL":
                 c = dict(c, role=role, colour=colour, rule=rule)
         elif c.get("role") == "UNKNOWN" and str(c.get("rule")).startswith("no-rule-matched"):
             role, colour, rule = classify_name(c.get("name"))
-            if role == "FL":
+            if role in ("FL", "TL"):
                 c = dict(c, role=role, colour=colour, rule=rule)
+        then = now[i] if i < len(now) else {}
+        if c.get("role") == "UNKNOWN" and then.get("name") == c.get("name") and (FILE_COLOUR in str(then.get("rule")) or then.get("role") == "RGB"):
+            c = dict(c, role=then["role"], colour=then.get("colour"), rule=then["rule"])
         out.append(c)
     return out
+
+
+# ---------------------------------------------------------------------------
+# what the file says of a channel whose name says nothing (since 1.5)
+# ---------------------------------------------------------------------------
+FILE_COLOUR = "display colour of the file"
+# Words of transmitted light that no rule above is sure of ('Brightfield1', 'T-PMT'): a colour in the file must not make such a channel fluorescence
+CAN_BE_TL = r"bright|trans|phase|dic|polari[sz]|t-?pmt|esid|(?<![a-z])(tl|td|bf|ph\d?)(?![a-z])"
+
+
+def colour_name(red: int, green: int, blue: int) -> str | None:
+    """The one of the six display colours that is nearest in hue to a colour of the file; None for black, white and grey."""
+    import colorsys
+    hue, saturation, value = colorsys.rgb_to_hsv(red / 255, green / 255, blue / 255)
+    if saturation < 0.25 or value < 0.1:
+        return None
+    hue *= 360
+    return next((name for end, name in ((45, "red"), (75, "yellow"), (155, "green"), (200, "cyan"), (280, "blue"), (330, "magenta")) if hue < end), "red")
+
+
+def with_file_colours(chans: list, colours: list) -> list:
+    """The channels of an image, those whose name says nothing with the display colour that the file states. They are then fluorescence channels in this
+    colour, as a channel of a .lif with a colour table and no dye is, and the rule says where the colour comes from. A colour in a file is a choice of the
+    person at the microscope and proves no dye. colours: (red, green, blue) or None for each channel. White and grey change nothing."""
+    out = []
+    for c, rgb in zip(chans, [*colours, *[None] * len(chans)]):
+        known = None if rgb is None else colour_name(*rgb)
+        if c.get("role") == "UNKNOWN" and known and c.get("rule") in ("no-name", "no-rule-matched") and not re.search(CAN_BE_TL, str(c.get("name") or ""), flags=re.I):
+            c = dict(c, role="FL", colour=known, rule=f"{c['rule']};{FILE_COLOUR} #{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}")
+        out.append(c)
+    return out
+
+
+def of_a_colour_camera(chans: list) -> list:
+    """The channels Blue, Green and Red that Bio-Formats makes of one picture of a colour camera (.nd2): role RGB (known issue 456). Others stay."""
+    if sorted(str(c.get("name")) for c in chans) != ["Blue", "Green", "Red"]:
+        return chans
+    return [dict(c, role="RGB", colour=None, rule="rgb-camera;three channels of one colour picture") for c in chans]
+
+
+def colour_samples(chans: list) -> list | None:
+    """The indices of the channels that hold red, green and blue when three channels of one sample are one colour picture (of_a_colour_camera), else None."""
+    at = {c.get("name"): i for i, c in enumerate(chans) if c.get("role") == "RGB"}
+    return [at[k] for k in ("Red", "Green", "Blue")] if len(chans) == 3 and set(at) == {"Red", "Green", "Blue"} else None
 
 
 def vsi_channel_names(series_md: dict, n_channels: int):

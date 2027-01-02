@@ -101,6 +101,8 @@ def correct_times(src) -> dict:
         return correct_czi(src)
     if str(src.path).lower().endswith(".nd2"):
         return correct_nd2(src)
+    if str(src.path).lower().endswith(".ims"):
+        return fill_ims(src)
     from java.lang import Double
     from ome.units import UNITS
     from ome.units.quantity import Time
@@ -572,6 +574,59 @@ def correct_nd2(src) -> dict:
             changes[f"Plane.ExposureTime[C{c}]({'removed' if now is None else 'corrected'})"] = f"{shown([*was])}" + (f": {why}" if now is None else f" -> {shown([now])}: {why}")
         if changes:
             out[s] = changes
+    src.reader.setSeries(0)
+    return out
+
+
+IMS_FILLED = "Plane.DeltaT(from TimePoint1, TimePoint2 ... of the file)"
+IMS_ONE_SECOND = "exactly 1 s apart, which programs also write when they know no time"
+
+
+def ims_times(path: str, n: int) -> tuple:
+    """([seconds since the first time point] of the n time points of an .ims, "") or ([], why they are not taken). The file states a date for each, and
+    Bio-Formats does not pass them on (known issue 457). Not taken: dates that begin on 2000-01-01, which Imaris writes when it knows none, that
+    are missing, or that do not rise."""
+    import h5py
+    try:
+        with h5py.File(path, "r") as f:
+            held = f["DataSetInfo/TimeInfo"].attrs
+            texts = [b"".join(held[f"TimePoint{i + 1}"].tolist()).decode("latin-1").strip() for i in range(n)]
+            if f"TimePoint{n + 1}" in held:
+                return [], "the file states times of more time points than the image has"
+        dates = [dt.datetime.fromisoformat(re.sub(r"(\.\d{6})\d+$", r"\1", x)) for x in texts]
+    except (OSError, KeyError, ValueError, AttributeError, TypeError) as e:
+        return [], f"the file states no time for each time point ({type(e).__name__})"
+    if dates[0].date() == dt.date(2000, 1, 1):
+        return [], "the times of the file begin on 2000-01-01, which stands for no time"
+    times = [(x - dates[0]).total_seconds() for x in dates]
+    if any(b <= a for a, b in itertools.pairwise(times)):
+        return [], "the times of the file do not rise"
+    return times, ""
+
+
+def fill_ims(src) -> dict:
+    """correct_times for an .ims: the time of every plane is that of its time point. Only for a series over time, and only where Bio-Formats gives none."""
+    from java.lang import Double
+    from ome.units import UNITS
+    from ome.units.quantity import Time
+    from ome.xml.model.primitives import NonNegativeInteger
+    from java.lang import Integer
+    out, m = {}, src.meta
+    for s in range(src.series_count):
+        src.reader.setSeries(s)
+        n, planes, held = int(src.reader.getSizeT()), int(src.reader.getImageCount()), int(m.getPlaneCount(s))
+        if n < 2 or any(m.getPlaneDeltaT(s, p) is not None for p in range(held)):
+            continue
+        times, _ = ims_times(str(src.path), n)
+        if not times:
+            continue
+        for p in range(planes):
+            at = [int(v) for v in src.reader.getZCTCoords(p)]
+            for axis, v in zip("ZCT", at) if p >= held else ():
+                getattr(m, f"setPlaneThe{axis}")(NonNegativeInteger(Integer(v)), s, p)
+            m.setPlaneDeltaT(Time(Double(times[at[2]]), UNITS.SECOND), s, p)
+        steps = {round(b - a, 6) for a, b in itertools.pairwise(times)}
+        out[s] = {IMS_FILLED: f"0 s to {times[-1]:g} s" + (f"; {IMS_ONE_SECOND}" if steps == {1.0} else "")}
     src.reader.setSeries(0)
     return out
 

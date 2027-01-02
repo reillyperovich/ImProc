@@ -1039,6 +1039,11 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 405 | LmProc (`.lif`) | [The environment has liffile 2026.12.12](#405-the-environment-has-liffile-20261212) |  |  | channel names of images with one name; more images compared |
 | 406 | LmProc `convert` | [A change of `convert.on_pixel_size_mismatch` back to `refuse` withdraws the accepted sizes](#406-a-change-of-converton_pixel_size_mismatch-back-to-refuse-withdraws-the-accepted-sizes) | 1 | earlier images to `_superseded/` | images whose size was accepted with `ome` or `vendor` |
 | 407 | LmProc `catalog` | [Latin letters with marks stay in output names](#407-latin-letters-with-marks-stay-in-output-names) |  | folders and files with such a letter |  |
+| 408 | LmProc (`.nd2`) | [The date of a Nikon `.nd2` is read from the file](#408-the-date-of-a-nikon-nd2-is-read-from-the-file) | 0 or 1 → 0 for images that were held as undated | dated folders in place of `NODATE_...` | images that were not converted for lack of a date |
+| 409 | LmProc | [Channels named `TD` and `Alx568` are known](#409-channels-named-td-and-alx568-are-known) |  | coloured PNGs for `Alx` | channels that were `UNKNOWN` |
+| 410 | LmProc (`.ims`, `.lsm`, `.czi`, `.oir`, `.nd2`) | [The display colour of the file is used when the name of a channel says nothing](#410-the-display-colour-of-the-file-is-used-when-the-name-of-a-channel-says-nothing) |  | coloured PNGs and merges | channels that were `UNKNOWN` |
+| 411 | LmProc (`.nd2`) | [A picture of a colour camera is one colour picture](#411-a-picture-of-a-colour-camera-is-one-colour-picture) |  | `<base>__rgb.png` in place of three grey PNGs | images of colour cameras |
+| 412 | LmProc (`.ims`) | [The times of an Imaris time series are in the output](#412-the-times-of-an-imaris-time-series-are-in-the-output) |  |  | `DeltaT` and time axes of `.ims` series |
 
 ### 58. Python 3.12
 
@@ -2052,6 +2057,46 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 **What you see.** `Groesse` in place of `Gr_e`. `catalog` and `convert` name the images that have another output name now, and `earlier_images.csv` lists them. A description that you confirmed in `sessions.csv` stays as it is.
 
 **What to do.** Nothing, when no folder, file or image name has such a letter. Otherwise `convert` makes these images again under the new name, beside the earlier ones. Run all steps, then delete the earlier folders that `earlier_images.csv` says can be deleted.
+
+### 408. The date of a Nikon `.nd2` is read from the file
+
+**What changed.** Bio-Formats gives no date for an `.nd2`, so these images were held as undated, or went to a folder `NODATE_...` with `undated.action: convert` (known issue 203). `catalog` now reads the beginning of the recording, a Julian day in UTC, with the library nd2, and converts it to the configured time zone as for other formats. NIS-Elements also writes this time as text in the clock of its computer. In all 12 public files that hold both, the two agree to the second, apart from a time zone of whole or half hours. The OME-TIFF gets the date as `AcquisitionDate`.
+
+**What you see.** `metadata(NIS-Elements, UTC)` in `date_source`; when the text date is another time, `date_source` says so. Every `.nd2` image that has a date gets a folder with this date, and `convert` makes it again there. `catalog` and `convert` name the earlier images, and `earlier_images.csv` lists them. An older `.nd2` (JPEG 2000) and a file without this number stay undated (one of 13 public files).
+
+**What to do.** Run all steps with the source files in place. Then delete the earlier `NODATE_...` folders that `earlier_images.csv` says can be deleted. Look at `sessions.csv`: the rows now have a date, and a name that you confirmed for the undated images has to be written again when `catalog` lists the row as `TODO`.
+
+### 409. Channels named `TD` and `Alx568` are known
+
+**What changed.** `TD` (also `TD1`, as the whole name only) is the transmitted detector of Nikon and Olympus confocal microscopes: role `TL`. `Alx` before the number of an Alexa Fluor dye, as in `Alx568`, is read as the dye, in the colours of entry 182.
+
+**What you see.** Other values of `role`, `colour` and `rule` in `channel_table.csv`; coloured pictures and merges for these channels. Pixels and OME-TIFF files stay.
+
+**What to do.** Run `render`, `analyse` and `report`. Nothing is converted again.
+
+### 410. The display colour of the file is used when the name of a channel says nothing
+
+**What changed.** A channel such as `Ch1-T1` or `CH2` had the role `UNKNOWN` and was drawn in grey only, also when the file states a display colour for it. Now it has the role `FL` and the one of the six display colours that is nearest, as for a `.lif` with a colour table and no dye. White and grey change nothing, and neither does a colour of a channel whose name can be transmitted light (`T-PMT`, `Brightfield1`).
+
+**What you see.** `no-rule-matched;display colour of the file #00FF00` in the column `rule` of `channel_table.csv`; coloured and merged PNGs; the channel counts as fluorescence in the tables. Pixels and OME-TIFF files stay.
+
+**What to do.** Run `catalog`, `render`, `analyse` and `report`. Nothing is converted again. A colour in a file is a choice of the person at the microscope: it proves no dye, and a transmitted image can have one. Check such channels in `channel_table.csv` before you call them fluorescence.
+
+### 411. A picture of a colour camera is one colour picture
+
+**What changed.** Bio-Formats gives the three colours of such a file as three channels named Blue, Green and Red, and each was drawn in grey with a display range of its own (known issue 456). The library nd2 says that they are the samples of one picture. They now have the role `RGB`, one colour PNG with one range for the three colours, and one histogram figure, as in the other formats.
+
+**What you see.** `RGB` in `channel_table.csv`. The three grey PNGs and the figures of the single channels go to `_superseded/`, unless the image has a dated folder now (entry 408). The OME-TIFF holds the same three channels as before.
+
+**What to do.** Run `catalog`, `render`, `analyse` and `report`.
+
+### 412. The times of an Imaris time series are in the output
+
+**What changed.** An `.ims` states a date for each time point, and Bio-Formats does not pass it on (known issue 457). `convert` now writes the seconds since the first time point into the OME-TIFF as `DeltaT` of every plane. Not taken over are times that begin on 2000-01-01, which Imaris writes when it knows none, times that are missing and times that do not rise.
+
+**What you see.** Numbers in `time_s` of `<base>__t_profile.csv` and a time axis in the figure; `Plane.DeltaT(from TimePoint1, TimePoint2 ... of the file)` in `metadata_corrections.csv`. When the time points are exactly 1 s apart, a `WARNING` of `convert` names the series, because programs also write this when they know no time.
+
+**What to do.** An image that was converted before stays as it is. To add the times, run `convert,analyse,report` with `--force` and `--match '[.]ims$'`.
 
 # From 1.4.1 to 1.4.2
 

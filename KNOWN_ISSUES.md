@@ -515,12 +515,6 @@ Also in all earlier releases, without a message.
 - What the user sees: `lo` and `hi` in `display_ranges.csv` differ by 1; nothing in `run.log`.
 - What to do: set the upper percentile to 100 for such images (`render.fl_percentiles: [0.5, 100]`), or give them fixed limits in a display group.
 
-#### 203. LmProc: a Nikon `.nd2` is held as undated
-
-- What happens: an `.nd2` holds its date, but Bio-Formats 8.0.0 and 9.0.0 do not give it (none of 11 public files), and LmProc does not read it itself yet.
-- What the user sees: the images have the status `NODATE` (`hold:NODATE`) and are not converted; a `NOT CONVERTED` line of `run.log` names them.
-- What to do: set `undated.action: convert`. The images then go to a folder whose name begins with `NODATE_`.
-
 #### 204. LmProc: the earlier picture of an image whose source file is damaged later stays in use
 
 - What happens: when a source file is cut short, or replaced by an incomplete one, after a good run, `convert` counts it as failed. `render`, `analyse` and `report` of the same run still use the earlier image, which was verified when it was made, and the table of `render` says `ok` for it.
@@ -591,19 +585,6 @@ Also in all earlier releases, without a message.
 - What the user sees: `second_decoder` is `not compared` for such an image, with the reason that the two decoders round differently (after 1.4.2; up to 1.4.2 `.vsi` images had no second decoder).
 - What to do: nothing for pictures and measurements of size: the compression itself changes single pixels by more. Do not compare the mean brightness of such slides with that of slides of another compression, or decoded by other software,
   when a difference below one grey level matters.
-
-#### 456. Nikon `.nd2` of a colour camera: three grey pictures in place of a colour one
-
-- What happens: Bio-Formats gives the three colours of such a file as three channels named Blue, Green and Red. LmProc gives them the role `UNKNOWN`, so each is drawn in grey with a display range of its own, and there is no colour picture. The pixels in the OME-TIFF are right. Also in 1.4.0 and earlier. Seen in two public files.
-- What the user sees: `UNKNOWN` in `channel_table.csv` and three grey PNGs. No message.
-- What to do: open the OME-TIFF in Fiji and merge the channels by their names, with one display range for all three.
-
-#### 457. Imaris `.ims`: the times of a time series are not in the output
-
-- What happens: an `.ims` states the date and time of each time point. Bio-Formats does not pass them on, so the OME-TIFF has neither `DeltaT` nor `TimeIncrement`, and `time_s` in `<base>__t_profile.csv` is empty. Also in 1.4.0 and earlier.
-- They are not taken over because they can be placeholders: of 11 public time series that were looked at, two begin on 2000-01-01 and two more have exactly 1 s between their time points, which programs also write when they know no time.
-- What the user sees: the note `no DeltaT/TimeIncrement in OME` in `analysis_index.csv`. It does not say that the source file has times.
-- What to do: read the times in Imaris, or in the entries `TimePoint1`, `TimePoint2` and so on of `DataSetInfo/TimeInfo` with an HDF5 viewer. Do not use them when they begin on 2000-01-01.
 
 ### vEmProc (volume EM)
 
@@ -1956,6 +1937,27 @@ Also in 1.4.2 and earlier.
 
 - `Größe` became `Gr_e` and `Léa` became `L_a` in the names of output folders and files, and another name when macOS had stored the letter as two signs. The tables named the source of each image rightly.
 - Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 407.
+
+#### 203. LmProc: a Nikon `.nd2` was held as undated
+
+Also in 1.4.2 and earlier.
+
+- An `.nd2` holds its date, but Bio-Formats (8.0.0 and 9.0.0) does not give it. The images had the status `NODATE` and were not converted, or went to a folder `NODATE_...` with `undated.action: convert`.
+- Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 408. An older `.nd2` (JPEG 2000) and an `.nd2` without this number stay undated.
+
+#### 456. Nikon `.nd2` of a colour camera: three grey pictures in place of a colour one
+
+Also in 1.4.2 and earlier.
+
+- Bio-Formats gives the three colours of such a file as three channels named Blue, Green and Red. Each was drawn in grey with a display range of its own, and there was no colour picture. The pixels in the OME-TIFF were right.
+- Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 411. Tried on two public files: every pixel of the PNG is the one of the file, and the dye Alizarin Red is red.
+
+#### 457. Imaris `.ims`: the times of a time series were not in the output
+
+Also in 1.4.2 and earlier.
+
+- An `.ims` states the date and time of each time point, and Bio-Formats does not pass them on. The OME-TIFF had no `DeltaT`, and `time_s` in `<base>__t_profile.csv` was empty.
+- Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 412. Times that begin on 2000-01-01 are a placeholder and stay out.
 
 ## Closed in this release
 

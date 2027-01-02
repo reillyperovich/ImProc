@@ -1201,9 +1201,12 @@ def panels_of_another_range(row: dict, acfg: dict, record: dict) -> str:
     was, sides, rule = record.get("render_display"), panel_sides(row, acfg, record), render_display(acfg["_render"])
     if sides and isinstance(was, dict) and {k: was.get(k) for k in rule} != rule:
         return other
-    chans = classified_again(recorded_conversion(row)[1].get("channels") or _json_cell(row.get("channels"), []))
+    chans = classified_again(recorded_conversion(row)[1].get("channels") or _json_cell(row.get("channels"), []), row.get("channels"))
     for side in sides:
         shown, c = side.get("display") or {}, side.get("channel")
+        drawn = side.get("channel_record")        # since 1.5 the file can give the colour, and the colours of a camera are one picture
+        if isinstance(drawn, dict) and isinstance(c, int) and c < len(chans) and [drawn.get(k) for k in ("role", "colour")] != [chans[c].get(k) for k in ("role", "colour")]:
+            return f"{chans[c].get('name') or 'a channel without a name'} is {' '.join(filter(None, (chans[c].get('role'), chans[c].get('colour'))))} now"
         if isinstance(c, int) and c < len(chans) and shown.get("percentiles") and \
                 list(shown["percentiles"]) != panel_percentiles(acfg["_render"], chans[c].get("role")):
             return other                          # 1.4.0 took the channel for transmitted light by its name (known issue 167)
@@ -1676,11 +1679,11 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
     idx, skipped, missing = [], [], []
     errors = []                                   # track failures: the series is not 'ok' (see docstring)
     chans = _json_cell(row.get("channels"), [])
-    from .channels import classified_again
+    from .channels import classified_again, colour_samples
     from .convert import recorded_conversion
     _cc = recorded_conversion(row)[1].get("channels")      # channels as written at conversion (e.g. CSMIP names
     if isinstance(_cc, list) and len(_cc) == len(chans):   # inherited by lmproc/csmip.py)
-        chans = classified_again(_cc)
+        chans = classified_again(_cc, chans)
     ident = dict(input_identity(row), ome_tiff_compared=compared)
     unread = ""
     if file_type(row) in STATES_BITS:             # since after 1.3.1 (of_an_earlier_reading)
@@ -1719,6 +1722,9 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
         for c in range(nC):
             ch = chans[c]
             if st.is_rgb or ch.get("role") == "RGB":
+                if rgb := None if st.is_rgb else colour_samples(chans):          # three channels of one colour picture, as one (known issue 456)
+                    per_ch[0] = {"rgb_hists": [h for k in rgb for h in _rgb_pass(st, k)["rgb_hists"]]}
+                    break
                 per_ch[c] = _rgb_pass(st, c)
                 continue
             if (ch.get("channel_type") or "") in icfg["skip_channel_types"]:
@@ -2255,7 +2261,7 @@ def _rgb_pass(st: OmeStack, c: int) -> dict:
         for z in range(st.sz):
             for a in st.parts(z, c, t):
                 for s in range(st.spp):
-                    hs[s].add(a[..., s])
+                    hs[s].add(a[..., s] if a.ndim == 3 else a)
     return {"rgb_hists": hs}
 
 
