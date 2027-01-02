@@ -40,10 +40,11 @@ class TestLight(unittest.TestCase):
 
     def test_an_oir_gets_its_lasers_in_place_of_the_edges_of_the_band(self):
         file = [("CH1", 430, 470, "LD405_65792Imaging_main_phase_1"), ("CH3", 570, 620, "LD561_65796Imaging_main_phase_1")]
-        given = [("ExcitationWavelength='430' EmissionWavelength='470'", ""), ("ExcitationWavelength='570' EmissionWavelength='620'", "")]
+        given = [("Name='CH1' ExcitationWavelength='430' EmissionWavelength='470'", ""), ("Name='CH3' ExcitationWavelength='570' EmissionWavelength='620'", "")]
         cases = [(file, given, [(405.0, None), (561.0, None)]),
                  (file[:1], given, [(None, None)] * 2),                                    # other channels than the image: nothing is known
-                 (file[::-1], given, [(None, None)] * 2),
+                 (file[::-1], given, [(405.0, None), (561.0, None)]),                       # recorded in another order (known issue 702)
+                 ([file[0], ("CH4", *file[1][1:])], given, [(None, None)] * 2),
                  ([file[0], ("CH3", 570, 620, "Lamp")], given, [(405.0, None), (None, None)]),
                  ([file[0], ("CH3", 570, 620, "LD999_1x")], given, [(405.0, None), (None, None)]),      # not in the list of lasers
                  (file, [("", ""), ("", "")], [(None, None)] * 2)]
@@ -135,6 +136,26 @@ class TestLight(unittest.TestCase):
             with self.subTest(given=given, want=want), mock.patch.object(czi_names, "metadata_root", return_value=ET.fromstring(text.format(given, tracks))):
                 self.assertEqual(czi_names.light_of_channels("a.czi")[0][0], want)
 
+    def test_an_oir_with_two_phases_lists_its_channels_in_another_order(self):
+        """Known issue 702: the lasers of CH2 and CH3 were exchanged; the image has its channels in the order of their names."""
+        three = [("CH1", 430, 470, "LD405_1"), ("CH3", 570, 620, "LD561_1"), ("CH2", 500, 540, "LD488_1")]
+        text = oir_text(*three).replace("<channel id='CH2'>", "</phase><phase><channel id='CH2'>")
+        self.assertEqual(text.count("<phase>"), 2)
+        names, right = ["CH1", "CH2", "CH3"], [405.0, 488.0, 561.0]
+        with mock.patch.object(ls, "settings", return_value=text):
+            self.assertEqual([c["name"] for c in ls.oir_channels("a.oir")], ["CH1", "CH3", "CH2"])
+            self.assertEqual(ls.oir_light("a.oir", names), ([([x], ls.FROM) for x in right], ""))
+            src = source("a.oir", [], [(f"Name='{c}' ExcitationWavelength='{a}' EmissionWavelength='{b}'", "") for c, a, b, _ in sorted(three)])
+            ls.correct_light(src)
+            self.assertEqual(self.waves(src), [(x, None) for x in right])
+            chans = [dict(name=f"renamed {k}", role="FL") for k in range(3)]                     # the names of the file count, not those that are shown
+            w = spectral.detection_windows(dict(path="a.oir"), types.SimpleNamespace(channels=[dict(name=x) for x in names], planes={}), chans, {})
+            self.assertEqual([x["wavelength_nm"] for x in w["lasers"]], right)
+            for other in (["CH1", "CH2", "CH4"], ["CH1", "CH2", "CH2"], [None] * 3):              # not the same names: no laser, and the reason
+                self.assertEqual(ls.oir_light("a.oir", other), ([], ls.NO_MATCH))
+        with mock.patch.object(ls, "settings", return_value=oir_text(("CH1", 430, 470, "LD405_1"), ("CH1", 430, 470, "LD405_1"))):    # alike: any order is right
+            self.assertEqual(ls.oir_light("a.oir", [None, None])[0], [([405.0], ls.FROM)] * 2)
+
     def test_every_laser_of_an_oir_channel_that_was_on(self):
         """Only the last laser that a channel names was read."""
         text = oir_text(("CH1", 430, 470, "LD405_1"), ("CH2", 570, 620, "LD561_1"))
@@ -142,8 +163,8 @@ class TestLight(unittest.TestCase):
             both = text.replace("<laserDataId>LD405_1</laserDataId>", "<laserDataId>LD405_1</laserDataId><other><laserDataId>LD640_1</laserDataId></other>").replace(
                 "<lasers>", f"<mainLaser laserDataId='LD640_1'><transmissivity>{off}</transmissivity></mainLaser><lasers><laser><wavelength>640</wavelength></laser>")
             with self.subTest(want=want), mock.patch.object(ls, "settings", return_value=both):
-                self.assertEqual(ls.oir_light("a.oir", 2)[0], [(want, ls.FROM), ([561.0], ls.FROM)])
-                src = source("a.oir", [], [("ExcitationWavelength='430' EmissionWavelength='470'", ""), ("ExcitationWavelength='570' EmissionWavelength='620'", "")])
+                self.assertEqual(ls.oir_light("a.oir", ["CH1", "CH2"])[0], [(want, ls.FROM), ([561.0], ls.FROM)])
+                src = source("a.oir", [], [("Name='CH1' ExcitationWavelength='430' EmissionWavelength='470'", ""), ("Name='CH2' ExcitationWavelength='570' EmissionWavelength='620'", "")])
                 changes = ls.correct_light(src)[0]
                 self.assertEqual(self.waves(src)[0][0], want[0] if len(want) == 1 else None)
                 self.assertEqual("several lasers, 405, 640 nm" in str(changes), len(want) == 2)
@@ -156,13 +177,13 @@ class TestLight(unittest.TestCase):
         switch = "<imagingMainLaser enable='{}' id='LD{}_1'><forcedOff>{}</forcedOff></imagingMainLaser>"
         for state, want in ((("true", 561, "false"), [488.0, 561.0]), (("false", 561, "false"), [488.0]), (("false", 488, "false"), [561.0]), (("true", 488, "true"), [561.0])):
             with self.subTest(state), mock.patch.object(ls, "settings", return_value=text.replace("<lasers>", switch.format(*state) + "<lasers>", 1)):
-                self.assertEqual(ls.oir_light("a.oir", 2)[0], [([405.0], ls.FROM), (want, ls.FROM)])
+                self.assertEqual(ls.oir_light("a.oir", ["CH1", "CH2"])[0], [([405.0], ls.FROM), (want, ls.FROM)])
 
     def test_every_band_of_a_wavelength_scan_has_the_laser_of_its_one_channel(self):
         text = oir_text(("CH1", 430, 470, "LD405_1"))
         for axis, want in (("<axis><axis>LAMBDA</axis></axis>", [([405.0], ls.FROM)] * 5), ("<axis enable='false'><axis>LAMBDA</axis></axis>", []), ("", [])):
             with self.subTest(axis), mock.patch.object(ls, "settings", return_value=text.replace("<imageInfo>", "<imageInfo>" + axis)):
-                self.assertEqual(ls.oir_light("a.oir", 5)[0], want)
+                self.assertEqual(ls.oir_light("a.oir", ["CH1", *[None] * 4])[0], want)
 
     def test_a_channel_of_an_oib_refers_to_no_laser_of_another_wavelength(self):
         src = source("a.oib", [("", 405), ("", 473)], [(f"ExcitationWavelength='{x}'", f"<LightSourceSettings ID='LightSource:0:{k}' Wavelength='{x}'/>") for k, x in enumerate((405, 543))])

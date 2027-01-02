@@ -183,6 +183,19 @@ class Vsi(unittest.TestCase):
         self.assertIn("the background that the file states (4095)", rec["warning"])
         self.assertEqual(self.decode([a, a], [(0, 0, 0), (1, 0, 0)], Z=2)["status"], "MISMATCH")
 
+    def test_an_image_without_any_tile(self):
+        """Known issue 703: a scan that was cancelled. The .ets file ends behind its two heads, where its table of no tiles begins, and Bio-Formats gives a white image."""
+        a = np.full((30, 40, 3), 255, "uint8")
+        data = ets({(): a}, background=(255, 255, 255))
+        empty = data[:32] + struct.pack("<qi", 292, 0) + data[44:292]                # 292: 64 and 228 bytes of the two heads
+        self.assertEqual(len(empty), 292)
+        for n in (1, 2):
+            self.put([image(1, 40, 30, "Z" * (n - 1))], {1: empty})
+            rec = self.decode([a] * n, [(z, 0, 0) for z in range(n)], Z=n)
+            self.assertEqual((rec["status"], rec["passed"], rec.get("planes_not_recorded")), ("not compared", None, n), rec)
+            self.assertIn(f"{n} of the {n} planes are not in the file", rec["warning"])
+        self.assertEqual(self.decode([self.r.integers(0, 9, a.shape, "uint8")] * 2, [(0, 0, 0), (1, 0, 0)], Z=2)["status"], "MISMATCH")
+
     def test_a_wrong_position_and_lost_parts_of_a_tile(self):
         import imagecodecs as ic
         a = self.r.integers(0, 256, (30, 40), "uint8")

@@ -5,8 +5,9 @@ The light in the OME metadata of an .oir, .lsm, .oib or .oif, and the objective 
       channel that was excited at 405 nm and detected from 430 to 470 nm (known issue 560). The file names the laser of each channel
       (imageInfo/phase/channel/laserDataId, "LD405_..."; its wavelength is in the list of lasers) and how much of each one passed
       (mainLaser/transmissivity), and which ones were switched off (imagingMainLaser enable="false"): one that was off is not taken. The laser is taken as ExcitationWavelength, and the
-      EmissionWavelength is taken out: a band is no single wavelength. When the channels of the file cannot be matched with those of the image,
-      both are taken out.
+      EmissionWavelength is taken out: a band is no single wavelength. The settings list the channels in the order in which they were recorded (CH4, CH2, CH3
+      in a file with two phases), and Bio-Formats sorts them, so they are matched by their names (known issue 702). When the channels of the file cannot be
+      matched with those of the image, both are taken out.
 .lsm  Bio-Formats gives the wavelengths of the light that was used to the lasers of the microscope in turn, so that a laser named "Diode 405-30"
       has 633 nm (known issue 561). A name with one wavelength in it states the right one, and that is taken; a laser with another name, such as
       "Argon/2", which has several lines, gets none, because its wavelength can be that of another laser. The wavelength stays when there is no other:
@@ -21,7 +22,8 @@ The light in the OME metadata of an .oir, .lsm, .oib or .oif, and the objective 
 Usage:   changes = correct_light(src)             src: lmproc.bf.Source; corrects src.meta. {series: {OME field: what was changed}}
          rows = oir_channels(path)                [{"name", "begin_nm", "end_nm", "lasers_nm": [...], "wavelength_scan"}] of the channels of an .oir. ValueError
                                                   or OSError: they cannot be read
-         light, why = oir_light(path, n)          for lmproc.spectral: ([([nm], source of the value)] for n channels, "") or ([], why there is none)
+         light, why = oir_light(path, names)      names: those of the channels of the image, in its order, None for one without a name. For lmproc.spectral:
+                                                  ([([nm], source of the value)] for each channel, "") or ([], why there is none)
 Credit:  Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -33,6 +35,7 @@ import xml.etree.ElementTree as ET
 from .oir_pixel_size import every, first, number, settings, values
 
 FROM = "laser of the channel in the .oir"
+NO_MATCH = "the channels of the file could not be matched with those of the image"
 
 
 def oir_channels(path: str) -> list:
@@ -58,8 +61,20 @@ def oir_channels(path: str) -> list:
         raise ValueError(f"the settings in the file cannot be read ({type(e).__name__})") from e
 
 
-def oir_light(path: str, n: int) -> tuple:
+def in_order_of(names: list, rows: list) -> list:
+    """The rows of oir_channels in the order of the channels of the image, by name; [] when the names do not decide it and it matters (known issue 702)."""
+    by_name = {r["name"]: r for r in rows}
+    if len(rows) != len(names):
+        return []
+    if len(by_name) == len(rows) and "" not in by_name and set(by_name) == set(names):
+        return [by_name[x] for x in names]
+    same = ("begin_nm", "end_nm", "lasers_nm")                                  # one channel, or channels that are alike: any order is right
+    return list(rows) if all(r[k] == rows[0][k] for r in rows for k in same) else []
+
+
+def oir_light(path: str, names: list) -> tuple:
     """See the head of this module."""
+    n = len(names)
     try:
         rows = oir_channels(path)
     except (OSError, ValueError) as e:
@@ -68,7 +83,8 @@ def oir_light(path: str, n: int) -> tuple:
         rows = rows * n
     if len(rows) != n:
         return [], f"the source file names {len(rows)} channel(s) and the image has {n}"
-    return [(r["lasers_nm"], FROM) for r in rows], ""
+    rows = in_order_of(names, rows)
+    return ([(r["lasers_nm"], FROM) for r in rows], "") if rows else ([], NO_MATCH)
 
 
 def line_in_the_name(model: str):
@@ -136,10 +152,11 @@ def _oir(src, s: int) -> dict:
         return {}
     try:
         rows, why = oir_channels(src.path), ""
+        rows = in_order_of([None if (x := m.getChannelName(s, c)) is None else str(x) for c in range(n)], rows)
     except (OSError, ValueError) as e:
         rows, why = [], str(e)
     if not why and (len(rows) != n or any(pair != (None, None) and pair != (r["begin_nm"], r["end_nm"]) for pair, r in zip(given, rows))):
-        rows, why = [], "the channels of the file could not be matched with those of the image"
+        rows, why = [], NO_MATCH
     for c, (light, end) in enumerate(given):
         if light is None and end is None:
             continue

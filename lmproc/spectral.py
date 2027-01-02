@@ -388,7 +388,7 @@ def detection_windows(row: dict, st, chans: list, acfg: dict, lif_occurrence: in
     if ext == ".czi":
         return ome_windows(st, chans, *czi_light(row["path"], len(chans)))
     if ext == ".oir":                                          # not those of the OME-TIFF: one of an earlier version has the edges of the bands (known issue 560)
-        return ome_windows(st, chans, *oir_light(row["path"], len(chans)))
+        return ome_windows(st, chans, *oir_light(row["path"], [st.channels[k].get("name") if k < len(st.channels) else None for k in range(len(chans))]))
     return ome_windows(st, chans)
 
 

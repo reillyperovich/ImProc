@@ -39,6 +39,12 @@ The background-subtracted bleaching ratio needs a stated camera offset (274), wh
 - An image that is wrong or damaged is in `tif/_failed/`, with exit code 1 (63, 404, 442). What a run does not make again, or refuses now, goes to `_superseded/` (171, 193, 202, 406, 441).
 - Of two files with equal pixels and another pixel size both are converted (403).
 
+*Electron microscopy.*
+- vEmProc `session-read` ends with `NOT DECIDED` and exit code 1, not with `ok`, when nothing in a session can test the order of x and y (369).
+- SEmProc gives no scale bar, and exit code 1, when the scale drawn in a picture contradicts its header (195, 259).
+- Blank in place of a number that was not measured: a probe current of 200 nA or below 1 pA (288, 295), 0 kV (289), a Hitachi date that may have the day first (206).
+- Named in a `WARNING`: tilt correction (208, 252), beam deceleration (207, 291), images without data in a session (327).
+
 **Environments, settings and archives.** Both environments change, LmProc reads vendor files with a newer Bio-Formats, and `convert` decodes the Zeiss and Olympus formats a
 second time (entry 63). **Make new environments, and in the LmProc
 environment run `python -m lmproc.tools.get_bioformats` once** (entries 58 and 59). No setting was removed or renamed. New and optional are
@@ -210,6 +216,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is mad
 | 450 | LmProc `analyse` | [Missing planes are left out for images of 1.4.2, too](#450-missing-planes-are-left-out-for-images-of-142-too) |  |  | other means, histograms and profiles for such images, by themselves at the next `analyse` |
 | 451 | LmProc `analyse` | [No camera offset for images of laser scanning microscopes](#451-no-camera-offset-for-images-of-laser-scanning-microscopes) |  |  | `background_method` `percentile`, another background-subtracted ratio for such `.czi` and `.nd2` |
 | 452 | LmProc `catalog`, `render`, `report` | [Channel names and colours, second part](#452-channel-names-and-colours-second-part) |  |  | roles and colours of such channels; a TODO in the methods text |
+| 453 | LmProc `convert` | [A cancelled scan in a .vsi is named](#453-a-cancelled-scan-in-a-vsi-is-named) |  |  | a `WARNING` for such an image |
 | 190 | SEmProc `catalog` | [The difference of the pixel size check is the real one, and an impossible field width is refused](#190-semproc-the-difference-of-the-pixel-size-check-is-the-real-one-and-an-impossible-field-width-is-refused) | 0 → 1 with `field_width` for a picture with such a field width | | `calibration_rel_diff` and `pixel_size_field_width_nm` of Hitachi pictures without a field of view |
 | 191 | SEmProc `convert`, `render`, `analyse`, `report` | [Steps that are run alone say when their tables or source files do not fit](#191-semproc-steps-that-are-run-alone-say-when-their-tables-or-source-files-do-not-fit) | 0 → 1 after an unfinished `catalog`, or with a table that was cut short | | a `WARNING` for a source file that was replaced |
 | 192 | vEmProc | [A failed step is named in its folder, and later steps do not use its tables](#192-vemproc-a-failed-step-is-named-in-its-folder-and-later-steps-do-not-use-its-tables) | 0 → 1 for `mrc` without an MRC file | | `ERROR` rows in `export_manifest.csv`; `step_status` in the manifest |
@@ -1668,6 +1675,14 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 **What you see.** A `WARNING` with the names of the channels. `TODO: ... PNGs were drawn when ImProc gave their channels another role or colour`.
 
 **What to do.** Run `render` after the change to this version.
+
+### 453. A cancelled scan in a .vsi is named
+
+**What changed.** An image of a `.vsi` whose `.ets` file holds no tile was converted as a white image, and nothing said that the file has no pixels of it (known issue 703).
+
+**What you see.** A `WARNING`: `1 of the 1 planes are not in the file`, and the same in the record of the conversion. The image is written as before.
+
+**What to do.** Look for plain white images of `.vsi` files that are converted already, and leave them out of your numbers. `convert` with `--force` names them.
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 

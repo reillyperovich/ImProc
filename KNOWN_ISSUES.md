@@ -2325,6 +2325,16 @@ Also in 1.4.2 and earlier.
 - The `WARNING` named the planes, but the exit code was 0. Concerns images of 1.4.2 and those of `on_incomplete_source: convert`.
 - Corrected: a row `FAIL`, exit code 1. Test: `tests/lmproc/test_confirmed_pixel_sizes.py`.
 
+#### 702. LmProc, trials of 1.5: the laser of one channel of an Olympus `.oir` stood with another
+
+- The settings in the file list the channels in the order in which they were recorded, phase by phase (`CH4`, `CH2`, `CH3`), and the image has them in the order of their names. `spectral_windows.csv` took one for the other: in a public file (Zenodo 14895059) 488 nm stood with `CH3`, which was excited at 594 nm. Pixels, names of channels and detection bands were right. No release had this: 1.4.2 gives the edge of the detection band (known issue 560).
+- Corrected: the channels are matched by their names, also for `ExcitationWavelength` in the OME-TIFF, which was left empty for such files. Where the names do not fit, no laser is given, and `spectral_missing.csv` has the reason. Test: `tests/lmproc/test_light_sources.py`.
+
+#### 703. LmProc `convert`: a cancelled scan in a `.vsi` came out as a white image without a word
+
+- An `.ets` file that holds no tile (292 bytes) is a scan that was cancelled. Bio-Formats gives the background that the file states for every pixel, and only the general `WARNING` that Bio-Formats alone read the image was given. Seen in a public slide (Zenodo 2649233), two of its images. Also in all earlier releases.
+- Corrected: the `WARNING` of planes that are not in the file, which names the image. It is converted, as other images with such planes are; do not use its numbers. UPGRADING, entry 453. Test: `tests/lmproc/test_second_decoder_vsi.py`.
+
 #### 671. LmProc `analyse`: 100 grey levels were taken off as the offset of a camera in scanned images
 
 - A `.czi` or `.nd2` from a laser scanning microscope has no camera, but without a dye setting its channels counted as those of one. The background-subtracted background and the values above it (bleaching ratio, mean above background) were then wrong; raw values were right. Concerns `method: constant` of the class `camera`, which is not the default. Also in all earlier releases.
@@ -2348,7 +2358,7 @@ Also in 1.4.2 and earlier.
 #### 675. vEmProc `session-read`: sessions that are right ended `NOT DECIDED`
 
 - Padding of an aligned stack decided the controls of regions: black raised the limit of chance above what a membrane gives (6 of 12 made-up stacks). Outlines that show the order did not count when no grey value decided. White failed right sessions, also in all earlier releases.
-- Corrected: the controls of regions see padding as the mean grey value of the slice (not when the flat layer is most of the region, or of what is around it, as platinum or vacuum above a sample), and outlines that fall into strips in the exchanged order are a control of their own. When only they decided, or only how regions fit the image, a `WARNING` says that the image was not tested. Not changed: the control of a label image, see 695. Test: `tests/emproc/vem/test_session_read.py`.
+- Corrected: the controls of regions see padding as the mean grey value of the slice (not when the flat layer is most of the region, or of what is around it, as platinum or vacuum above a sample), and outlines that fall into strips in the exchanged order are a control of their own. When only they decided, or only how regions fit the image, a `WARNING` says that the image was not tested. Not changed: the control of a label image, see 695; and with white padding over more than 60 % of an image a right session can still end `NOT DECIDED`. Test: `tests/emproc/vem/test_session_read.py`.
 
 #### 676. LmProc `catalog`: an empty source folder beside a full one was not named
 

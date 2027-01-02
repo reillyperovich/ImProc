@@ -2191,7 +2191,8 @@ def ets_layout(path: str) -> dict:
         head = f.read(64).ljust(64, b"\0")
         ndim, at = struct.unpack("<iq", head[12:24])
         table, count = struct.unpack("<qi", head[32:44])
-        if head[:4] != b"SIS\0" or not 2 <= ndim < 32 or not 0 <= at < size or not 0 <= table < size or not 0 <= count <= size // 28:
+        # without a tile the table begins where the file ends (known issue 703)
+        if head[:4] != b"SIS\0" or not 2 <= ndim < 32 or not 0 <= at < size or not 0 <= table < size + (count == 0) or not 0 <= count <= size // 28:
             raise NotCompared("the head of the .ets file is not known")
         f.seek(at)
         second = f.read(196).ljust(196, b"\0")
@@ -2260,7 +2261,7 @@ class VsiReader(SecondReader):
         sizes = {"Z": int(info["size_z"]), "C": int(info["size_c"]) // samples, "T": int(info["size_t"])}
         for a, n in sizes.items():
             there = 1 + max((place[self.at[a]] for place in its["tiles"]), default=0) if a in self.at else 1
-            if there != n:
+            if there != n and its["tiles"]:                      # without any tile, every plane is absent (known issue 703)
                 raise NotCompared(f"the file holds {there} plane(s) along {a}, and Bio-Formats gives {n}",
                                   ["look at the image: planes can be missing, or stand at a wrong place"])
         beyond = {(c, r) for tiles in its["tiles"].values() for c, r in tiles if c >= self.columns or r >= self.lines}

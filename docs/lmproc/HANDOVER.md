@@ -20,8 +20,8 @@ Read this first. Last updated 2026-12-26.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 2,422 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 2,035 for the core package and 387 for `lmproc.qc`.
+5. Tests: 2,424 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 2,037 for the core package and 387 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -94,7 +94,7 @@ Read this first. Last updated 2026-12-26.
    | `test_display_settings` | 5 | since 1.4.1: `render.max_png_px` and `render.time_mode` do what they say, or say why not |
    | `test_drawn_bars` | 22 | since 1.4.1: every kind of scale bar measured in the pixels of the finished pictures, and its label |
    | `test_figures_as_documented` | 16 | since 1.4.1: the figures of `analyse` against ANALYSIS_METHODS.md: bins, thresholds, axes, the range of the image panel |
-   | `test_light_sources` | 10 | since 1.5.0: the lasers of `.oir`, `.lsm` and `.oib` channels, and the objective of a `.vsi` |
+   | `test_light_sources` | 11 | since 1.5.0: the lasers of `.oir`, `.lsm` and `.oib` channels, and the objective of a `.vsi` |
    | `test_left_out` | 18 | since 1.4.1: what `catalog` leaves out is named: folders, links, excluded paths, undated images, unfinished files, pixel files without their first file, paths that are too long |
    | `test_lif_sizes` | 10 | since 1.4.1: no pixel size where a `.lif` states no length; the size of a `.lif` against its length |
    | `test_lsm_pixel_size` | 17 | since 1.4.1: the pixel size that an `.lsm` states |
@@ -126,7 +126,7 @@ Read this first. Last updated 2026-12-26.
    | `test_large_planes` | 6 | for 1.5.0: a plane is read and projected in parts of a limited size, with the same numbers |
    | `test_pictures_of_failed_images` | 4 | for 1.5.0: no pictures of an image whose conversion is not verified any more |
    | `test_planes_not_compared` | 2 | for 1.5.0: a plane that no second reader compared is never counted as confirmed |
-   | `test_second_decoder_vsi` | 15 | for 1.5.0: the second decoder for cellSens `.vsi`, on made-up files: places of tiles, axes, colours, compression, damage |
+   | `test_second_decoder_vsi` | 16 | for 1.5.0: the second decoder for cellSens `.vsi`, on made-up files: places of tiles, axes, colours, compression, damage |
    | `test_second_decoder_small_faults` | 7 | for 1.5.0: lines of the second decoders of `.oir` and `.vsi` in which a small fault changed no result of the other tests |
    | `test_second_readers_small_faults` | 42 | for 1.5.0: the same for the second readers of `.czi`, `.lsm`, `.oif` and `.ims` and for the digests of the planes |
    | `test_small_faults_single_lines` | 3 | for 1.5.0: the same for single lines elsewhere |
@@ -148,7 +148,7 @@ Read this first. Last updated 2026-12-26.
    `tests/tools` holds 85: 21 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 15 of the comparison of two Bio-Formats releases and of two lock files, 9 of sentences about the installation, 6 of the
    README, 4 of `tools/run_tests.py`, 5 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
-6. Whole repository at 1.5.0rc1, each arm in its own pinned environment: `tests/lmproc` 2,422, `tests/emproc` 735
+6. Whole repository at 1.5.0rc1, each arm in its own pinned environment: `tests/lmproc` 2,424, `tests/emproc` 735
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 230 (1 skipped), `tests/tools` 85; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 
