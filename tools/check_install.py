@@ -60,6 +60,7 @@ CHECK_COMMANDS = [
     "lmproc --help",
     "vemproc --help",
     "semproc --help",
+    "lmproc --version",
     "vemproc --version",
     "semproc --version",
     "{py} -m lmproc --help",
