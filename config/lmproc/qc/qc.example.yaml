@@ -17,9 +17,9 @@ intensity:
   # channel families (column ch_family) whose absolute signal is never exposure-normalised (photon counting):
   # in tiers A-, B-, C- they get the ratio criterion only
   families_without_exposure_normalisation: ["LASX"]
-  # Fewest reference images for "above control"; with fewer the flag is at most "candidate". 1 = no limit. An unlabelled image is brighter than the
-  # brightest of n references with probability 1/(n + 1): 3 references 25 %, 9 references 10 %, 19 references 5 %.
-  min_references_above_control: 1
+  # Fewest reference images for "above control"; with fewer the flag is at most "candidate". 3 is the smallest value allowed. From 3 on an image must lie
+  # above the 95 % prediction limit of its references (5 % of unlabelled images do so by chance). More references make the limit lower, not the chance.
+  min_references_above_control: 3
 
 review:
   seed_round1: null                   # REQUIRED by review-select --round 1 (integer)

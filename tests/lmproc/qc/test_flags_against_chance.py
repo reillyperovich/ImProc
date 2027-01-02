@@ -187,33 +187,63 @@ class TestShorterExposure(_Case):
 class TestFewReferences(_Case):
     """Known issue 391. Three references and one bright image."""
 
-    def study(self, config=""):
+    def study(self, config="", image=400, references=(40, 45, 50)):
         rng = np.random.default_rng(3)
         im = lambda g: rng.poisson(np.stack([100 + DISC * g, 100 + DISC * 60]))
-        for k in range(3):
-            self.s.add(f"R{k}", im(40 + 5 * k))
-        self.s.add("T", im(400), "A same date", ["R0", "R1", "R2"])
+        for k, g in enumerate(references):
+            self.s.add(f"R{k}", im(g))
+        self.s.add("T", im(image), "A same date", [f"R{k}" for k in range(len(references))])
         return self.s.flags(config).loc["T"]
 
     def test_the_probability_by_chance_stands_beside_the_flag(self):
         t = self.study()
-        self.assertEqual((t.flag, t.n_control, t.c1_probability_by_chance), ("above control", 3, .25))
-        self.assertIn("by chance with probability 1/4", t.bound_note)
+        self.assertEqual((t.flag, t.n_control, t.c1_probability_by_chance, t.c1_limit_kind), ("above control", 3, .05, "95 % prediction limit"))
+        self.assertIn("5% of unlabelled images exceed it", t.bound_note)
+        self.assertGreater(t.c1_limit, t.ctrl_max_mask_bgsub_mean)
+        self.assertAlmostEqual(t.c1_fold_over_limit, t.item_mask_bgsub_mean / t.c1_limit)
+        self.assertAlmostEqual(t.c1_fold_over_ctrl_max, t.item_mask_bgsub_mean / t.ctrl_max_mask_bgsub_mean)
+
+    def test_brighter_than_each_of_three_but_within_their_spread(self):
+        """References 20, 40 and 80, the image 120: brighter than each, and no evidence. Up to 1.4.2 'above control'."""
+        t = self.study(image=120, references=(20, 40, 80))
+        self.assertEqual((str(t.c1_mean_above_ctrl), t.alt_bound_control_maximum), ("False", "above control"))
+        self.assertNotEqual(t.flag, "above control")
+        self.assertGreater(t.c1_fold_over_ctrl_max, 1)
+
+    def test_one_or_two_references_give_a_candidate_at_most(self):
+        for n in (1, 2):
+            with self.subTest(n=n):
+                t = self.study(references=(40, 45)[:n])
+                self.assertEqual((t.flag, t.stability, t.c1_limit_kind, t.c1_probability_by_chance), ("candidate", "stable", "control maximum", round(1 / (n + 1), 4)))
+                self.assertIn(f"only {n} reference image(s), 3 are asked for", t.reason)
+                self.reset()
 
     def test_a_smallest_number_of_references(self):
         loo = lambda: list(self.s.table("reference_leave_one_out").loo_flag)
-        self.assertEqual(self.study("intensity: {min_references_above_control: 3}\n").flag, "above control")
+        self.assertEqual(self.study(config="intensity: {min_references_above_control: 3}\n").flag, "above control")
         enough = loo()
         self.reset()
-        t = self.study("intensity: {min_references_above_control: 4}\n")
+        t = self.study(config="intensity: {min_references_above_control: 4}\n")
         self.assertEqual((t.flag, t.stability), ("candidate", "stable"))
         self.assertIn("only 3 reference image(s), 4 are asked for", t.reason)
         self.assertEqual(loo(), [f.replace("above control", "candidate") if f == "above control" else f for f in enough])
 
+    def test_five_in_a_hundred_unlabelled_images_lie_above_the_limit(self):
+        """The limit itself, 20,000 made-up studies for each number of references; the maximum beside it."""
+        from lmproc.qc.intensity_flags import by_chance, prediction_limit, upper_bound
+        rng = np.random.default_rng(391)
+        for n in (2, 3, 5, 12):
+            x = rng.lognormal(3, .3, (20_000, n + 1))
+            self.assertAlmostEqual(np.mean([v[-1] > prediction_limit(v[:-1]) for v in x]), .05, delta=.006, msg=n)
+            self.assertAlmostEqual(np.mean([v[-1] > upper_bound(v[:-1], "max") for v in x]), by_chance(n), delta=.012, msg=n)
+        self.assertAlmostEqual(prediction_limit([1, 1, np.e ** 3]), float(np.exp(1 + 2.919986 * 3 ** .5 * (4 / 3) ** .5)), delta=.01)     # by hand: mean 1, SD 3 ** 0.5, t = 2.92
+        self.assertIsNone(prediction_limit([5.]))
+        self.assertIsNone(prediction_limit([5., 0., 3.]))
+
     def test_a_setting_that_is_no_number_is_refused(self):
         from lmproc.qc.config import ConfigError, load_config
         p = os.path.join(self.top, "x.yaml")
-        for bad in ("0", "2.5", "true", "many"):
+        for bad in ("0", "2", "3.5", "true", "many"):
             with open(p, "w", encoding="utf-8") as fh:
                 fh.write(f"intensity: {{min_references_above_control: {bad}}}\n")
             with self.assertRaises(ConfigError, msg=bad):
@@ -221,7 +251,7 @@ class TestFewReferences(_Case):
 
 
 class TestLeaveOneOut(_Case):
-    """Known issue 392. Whatever the images are, one of n references is the brightest."""
+    """Known issue 392. Of two references one is the brighter, whatever the images are. From three on the limit is made from the others (known issue 391)."""
 
     def test_the_share_follows_from_the_number_of_references(self):
         for n, spread in ((2, .01), (3, 1), (5, .3)):
@@ -231,7 +261,7 @@ class TestLeaveOneOut(_Case):
             self.s.add("T", rng.poisson(np.stack([100 + DISC * 60, 100 + DISC * 60])), "A same date", [f"R{k}" for k in range(n)])
             self.s.flags()
             s = self.s.table("reference_leave_one_out_summary").set_index("subset")
-            self.assertAlmostEqual(s.rate_c1["all groups"], 1 / n)
+            self.assertAlmostEqual(s.rate_c1["all groups"], 1 / 2 if n == 2 else 0)      # up to 1.4.2: 1 / n
             self.reset()
 
     def test_no_document_calls_it_specificity(self):

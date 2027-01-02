@@ -44,13 +44,14 @@ class TestCriteria(unittest.TestCase):
     ABOVE = (3.5, 0.6)
 
     def test_mean_and_bright_pixels(self):
-        """c1: the mean is above that of every reference (10.55); c2: more pixels above 60 than in every reference (0.003)."""
+        """c1: the mean is above the 95 % limit of the references (10.744: ln of 10.4, 10.5, 10.55 has the mean 2.34977 and the SD 0.007294; t = 2.92); c2: more pixels above 60 than in every reference (0.003)."""
         for pixels, mean, share, c1, c2, flag in ((BOTH, 21.8, .01, True, True, "above control"), (MEAN, 20, 0, True, False, "candidate"),
                                                   (PIXELS, 9.364, .004, False, True, "candidate"), (SHARE, 20.24, .003, True, False, "candidate"),
                                                   (WITHIN, 10.45, 0, False, False, "candidate"), (NONE, 9, 0, False, False, "candidate")):
             with self.subTest(pixels=pixels):
                 ev = evidence(pixels, self.ABOVE)
-                self.assertEqual((ev["pixel_threshold"], ev["ctrl_max_frac"], ev["c1_bound"]), (60, .003, 10.55))
+                self.assertEqual((ev["pixel_threshold"], ev["ctrl_max_frac"], ev["ctrl_means_max"]), (60, .003, 10.55))
+                self.assertAlmostEqual(ev["c1_bound"], 10.744, places=3)
                 self.assertAlmostEqual(ev["signal"], mean)
                 self.assertAlmostEqual(ev["frac_above"], share)
                 self.assertEqual((ev["c1"], ev["c2"], ev["abs_ok"], ev["c3"]), (c1, c2, c1 and c2, True))

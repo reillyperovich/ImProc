@@ -1018,7 +1018,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 400 | LmProc | [No excitation line of a laser that was off (`.oif`, `.oib`)](#400-no-excitation-line-of-a-laser-that-was-off-oif-oib) | no | no | yes |
 | 401 | LmProc | [A PTU export must have as many channels as the acquisition has detectors](#401-a-ptu-export-must-have-as-many-channels-as-the-acquisition-has-detectors) | no | no | yes |
 | 270 | `lmproc.qc flim-flags` | [Three references and three are not pooled any more](#270-flim-flags-three-references-and-three-are-not-pooled-any-more) | | | flags of images that were compared with such a pooled baseline |
-| 271 | `lmproc.qc intensity-flags` | [The probability of a flag by chance, and a smallest number of references](#271-the-probability-of-a-flag-by-chance-and-a-smallest-number-of-references) | | | none; new column `c1_probability_by_chance`, longer `bound_note` |
+| 271 | `lmproc.qc intensity-flags` | ["Above control" needs three references, and lies above their 95 % limit](#271-above-control-needs-three-references-and-lies-above-their-95--limit) | | | flags; new columns `c1_probability_by_chance`, `c1_limit`, `c1_limit_kind`, `c1_fold_over_limit`, `alt_bound_control_maximum` |
 | 272 | `lmproc.qc avg-summary`, `intensity-report` | [The leave-one-out of the references is not called specificity](#272-the-leave-one-out-of-the-references-is-not-called-specificity) | | | the text of the summary and of `INTENSITY_METHODS.md` |
 | 273 | `lmproc.qc intensity-flags` | [Images and references with different exposure times](#273-images-and-references-with-different-exposure-times) | | | flags, `c1` to `c3`, thresholds and folds of images whose exposure differs from that of a reference |
 | 274 | LmProc `analyse` | [The background-subtracted bleaching ratio needs a stated camera offset](#274-the-background-subtracted-bleaching-ratio-needs-a-stated-camera-offset) | | | `bleach_ratio_last_first_bg_subtracted` is empty unless the background is a constant; the legend of the figure |
@@ -1930,14 +1930,19 @@ assessable". So flags can change, from "not distinguishable from autofluorescenc
 **What to do.** Run `python -m lmproc.qc flim-flags all` again, then `flim-flags reference` when you use it, and compare the flags. Record four references or more for
 each day and laser setting; five or more find a difference of twice their spread in four of five cases.
 
-### 271. The probability of a flag by chance, and a smallest number of references
+### 271. "Above control" needs three references, and lies above their 95 % limit
 
-**What changed.** An image without label is brighter than the brightest of n references with probability 1/(n + 1): 50 %, 33 %, 25 %, 17 % for 1, 2, 3, 5 references. This number now stands beside every flag
-that rests on an absolute comparison (known issue 391). The new setting `intensity.min_references_above_control` asks for more references: with fewer the flag is at most "candidate". Its default is 1, no limit.
+**What changed.** An image was "above control" when its mean was higher than that of its brightest reference. An image without label is brighter than the brightest of n references with probability
+1/(n + 1): 50 %, 33 %, 25 %, 17 % for 1, 2, 3, 5 references (known issue 391). From three references on, the mean must now lie above the one-sided 95 % prediction limit, computed from the logarithms of the
+reference means. 5 % of the images without label do so by chance, whatever the number of references, when image means are log-normal. With one or two references the flag is at most "candidate".
+The criteria for the bright pixels and for the channel ratios are the same as before.
 
-**What you see.** The new column in `intensity_flags.csv`, and one more part in `bound_note` there and in `thresholds.csv`. No flag changes.
+**What you see.** Fewer images "above control", most of all with one to five references: they become "candidate", or "not above control". With about 20 references or more an image can also be above the limit
+and below the brightest reference. In `intensity_flags.csv` and `thresholds.csv`, `c1_limit` holds the limit and `c1_limit_kind` its kind; `c1_probability_by_chance` stands beside each flag that rests on an absolute comparison, and
+`alt_bound_control_maximum` is the flag under the old limit. `c1_fold_over_ctrl_max` is still the ratio to the brightest reference. `stability_extended` counts one more alternative definition.
 
-**What to do.** Read `n_control` and the new column beside each flag. Set the smallest number of references that your study needs, and state it.
+**What to do.** Run `intensity-flags`, `intensity-report` and the later steps again, and compare the flags. Record at least three references for each setting, better five: when images differ by 30 %, the limit of three references lies at about 2.8 times
+their mean, and that of five at 2.0 times. With `intensity.min_references_above_control` (default and smallest value 3) a study asks for more. Say in the paper which version and which limit were used.
 
 ### 272. The leave-one-out of the references is not called specificity
 

@@ -198,7 +198,7 @@ def build_report():
         r0 = loo[loo.subset == "all groups"].iloc[0]
         sq_g = rf[rf.visual_score == "S?"].groupby("organism").size(); sq_ = ("all in " + orgn.get(sq_g.index[0], sq_g.index[0])) if len(sq_g) == 1 else ", ".join(str(v) + " in " + orgn.get(o, o) for o, v in sq_g.items())
         y = para(fig, 0.08, y, f"- References against each other: treating each reference image in turn as if it were treated gave 'above control' in {int(r0.n_above_control)} and 'candidate' in {int(r0.n_candidate)} of {int(r0.n_tests_evaluable)} "
-                 f"evaluable comparisons ({int(r0.n_reference_images)} reference images). This is no specificity: of n references one is always the brightest, so the first criterion is met by 1 in n whatever the images show. Blinded visual review scored {int((rf.visual_score == 'S').sum())} of {int((rf.visual_score != 'not reviewed').sum())} reviewed references as clear signal "
+                 f"evaluable comparisons ({int(r0.n_reference_images)} reference images). This is no specificity: the images tested are those that set the limits, and of two references one is always the brighter. Blinded visual review scored {int((rf.visual_score == 'S').sum())} of {int((rf.visual_score != 'not reviewed').sum())} reviewed references as clear signal "
                  f"({int((rf.visual_score == 'S?').sum())} as 'possible'{', ' + sq_ if len(sq_g) else ''}).", indent="  ")
         y = para(fig, 0.08, y, "- " + CFG["summary"]["visual_score_note"], indent="  ")
         y = para(fig, 0.08, y, "- " + copies_text, indent="  ")
@@ -226,7 +226,7 @@ def build_report():
         # step 3 feeds three independent lines of evidence
         ax.plot([83, 83], [82.6, 80], color="#444444", lw=1.0); ax.plot([17, 83], [80, 80], color="#444444", lw=1.0)
         for x_ in (17, 50, 83): arrow(x_, 80, x_, 77.5)
-        box(2, 56, 30, 21, "4a  Intensity rule (pre-specified)", "In the tissue mask, after background subtraction: (i) mean above every matched reference, AND (ii) bright-pixel fraction above every reference, AND (iii) ratio to every other channel above the references.\n"
+        box(2, 56, 30, 21, "4a  Intensity rule (pre-specified)", "In the tissue mask, after background subtraction: (i) mean above the 95 % prediction limit of the matched references (with 1 or 2: above each, 'candidate' at most), AND (ii) bright-pixel fraction above every reference, AND (iii) ratio to every other channel above the references.\n"
             f"Treated images: above control {int(fl_.get('above control', 0))}, candidate {int(fl_.get('candidate', 0))}, not above {int(fl_.get('not above control', 0))}, not assessable {int(fl_.get('not assessable', 0))}.", fc="#E8F1F8")
         box(35, 56, 30, 21, "4b  Blinded visual review", f"{int((~tr.visual_score.isin(['not reviewed'])).sum())} of {len(tr)} treated images, with blinded references and positive controls, on the reference grey scale; scored without the treatment label.\n"
             f"S clear structured signal {int(vs.get('S', 0))}; S? possible {int(vs.get('S?', 0))}; A autofluorescence-like {int(vs.get('A', 0))}; N none {int(vs.get('N', 0))}; U unassessable {int(vs.get('U', 0))}. Only S counts as evidence."
@@ -343,7 +343,7 @@ def build_report():
         if hd: ax.legend(handles=hd, loc="upper left", bbox_to_anchor=(-0.65, -0.10 * 0.5 / ax.get_position().height), ncol=len(hd), frameon=False, fontsize=6.5)
         ybot = ax.get_position().y0 - 0.085
         ybot = para(fig, 0.07, ybot, f"One dot per image, coloured by evidence class. The ratio is the quantity of criterion (i): the in-mask mean of the expected channel divided by the highest mean among the image's own geometry- and settings-matched "
-             f"references. It exists only where the control tier permits an absolute comparison ({len(d)} of {len(tr)} treated images). Dashed line = equal to the highest reference. "
+             f"references. Criterion (i) asks for more than 1 from three references on: a mean above their 95 % prediction limit (c1_limit). The ratio exists only where the control tier permits an absolute comparison ({len(d)} of {len(tr)} treated images). Dashed line = equal to the highest reference. "
              + (f"Axis limited to {XMIN:g} to {XMAX:g}; {n_over} values outside it are drawn at the limit. " if n_over else "") +
              "A ratio above 1 alone does not flag an image; the rule also requires the bright-pixel fraction and the channel ratios.", fs=7.5)
         for t_ in map(str, CFG["summary"]["highlight_treatments"]):

@@ -302,7 +302,7 @@ to 64, and from 170.
   UPGRADING, entry 270). With the default limit this concerns three references and three. `tools/pooling_rule_power.py` shows what the test finds for 3 to 8 references.
 - **`lmproc.qc intensity-flags`: images without label that were flagged because of how they were recorded.** A shorter exposure than that of the references (known issue 393; between the two bounds the answer is "not assessable";
   UPGRADING, entry 273) and a saturated other channel (known issue 395; entry 275) no longer lift a flag.
-- `lmproc.qc intensity-flags` gives the probability of a flag by chance, 1/(n + 1) for n references, and a study can set the fewest references for "above control"
+- `lmproc.qc intensity-flags`: "above control" asks for three references or more, and for a mean above their 95 % prediction limit, so that 5 % of unlabelled images are flagged by chance, not up to 50 %
   (`intensity.min_references_above_control`; known issue 391; entry 271). The documents no longer call the leave-one-out of the references a specificity (known issue 392; entry 272).
 - LmProc `analyse`: no background-subtracted bleaching ratio without a stated camera offset; for a weak signal it was wrong (known issue 394; entry 274).
 - LmProc `analyse`: a fitted lifetime whose error is above 20 % of it, or not known, is `poor`, not `ok` (`fit.max_relative_se`; known issues 396 and 398; entry 276).

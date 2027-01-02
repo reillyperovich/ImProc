@@ -996,8 +996,8 @@ given.
   missing pixels belong. The file could then be read without an error, with wrong pixels. Such a file is now left as it is, with a `WARNING`. No step of
   ImProc is concerned: LmProc and SEmProc write the record together with the image, and the exports of vEmProc have no OME-XML and are skipped. Only a
   script that calls this function on a damaged OME-TIFF of another program is.
-- **391** in part, **392**, **393**, **394** and **395.** `lmproc.qc intensity-flags`: the probability of a flag by chance stands beside it, and a study can set the fewest references for "above
-  control" (entry 271; how many are enough stays the choice of the study). The leave-one-out of the references is not called specificity any more (entry 272). Another exposure (entry 273; an image that cannot be told is "not assessable") and a
+- **391**, **392**, **393**, **394** and **395.** `lmproc.qc intensity-flags`: from three references on "above control" asks for a mean above their 95 % prediction limit, with fewer the flag is at most "candidate", and the probability by
+  chance stands beside it (entry 271). The leave-one-out of the references is not called specificity any more (entry 272). Another exposure (entry 273; an image that cannot be told is "not assessable") and a
   saturated other channel (entry 275) no longer lift a flag. LmProc `analyse`: no background-subtracted bleaching ratio without a stated camera offset (entry 274).
 - **398**, and most of **396.** LmProc `analyse`: a fitted lifetime whose error is above 20 % of it, or not known, has the quality `poor`, not `ok` (setting `fit.max_relative_se`; entry 276).
   With several lifetimes in one decay a wrong mean can still have a small error.

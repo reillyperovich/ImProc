@@ -57,14 +57,15 @@ uninformative. References without recorded lines are named there, and `reference
   there is no c3: c1 and c2 decide alone, and the reason says "ratio not evaluable". "candidate" = c3 met but absolute evidence
   absent, not permitted by the tier, or met only on exposure-normalised signal. "not above control" = c3 evaluated and
   not met (also when c1 and c2 are met; such images are "borderline"). "not assessable" with a stated reason otherwise.
-* **Thresholds are control maxima.** With fewer than three references the bound is labelled as a maximum of n images,
-  not a statistical limit. No distributional limit is claimed for any n. An image without label is brighter than the brightest of n references with
-  probability 1/(n + 1) (column `c1_probability_by_chance`; 50 %, 33 %, 25 %, 17 % for 1, 2, 3, 5 references), so read `n_control` beside every flag. With
-  `intensity.min_references_above_control` a study sets the fewest references for "above control" (default 1: no limit). A reference that is named twice is one reference,
+* **How high the limit is.** From three references on, the image mean (c1) must lie above the one-sided 95 % prediction limit of the references, computed from the
+  logarithms of their means (column `c1_limit`): 5 % of the images without label do so by chance, whatever the number of references, when image means are log-normal. With one or two references the
+  limit is their maximum, which an unlabelled image exceeds with probability 1/(n + 1) (50 %, 33 %), and the flag is at most "candidate". The column `c1_probability_by_chance` holds the
+  number for each image. c2 and c3 use the control maximum. Up to 1.4.2 c1 did too, with any number of references (known issue 391); the column `alt_bound_control_maximum` shows the
+  flag under that rule. With `intensity.min_references_above_control` a study asks for more than three references for "above control". A reference that is named twice is one reference,
   and a copy of another usable reference of the list, or an image derived from it, is not counted (since 1.4.1; `references_excluded`).
   A reference that table 04 marks as not assessable is not used either (since 1.4.1).
 * **Checks.** Leave-one-out evaluation of every reference against the other references of its group (it shows which one stands out; it is no
-  false-flag rate, because one of n is always the brightest), evaluation of positive controls, and re-evaluation under alternative definitions
+  false-flag rate, because the images tested set the limits), evaluation of positive controls, and re-evaluation under alternative definitions
   (`stability`). Full definitions: `INTENSITY_METHODS.md`, written by intensity-report into `<qc>/intensity`.
 * **Verification.** intensity-metrics compares the raw statistics it recomputes with those in lmproc's
   `__intensity_stats.csv`. A percentile that `analysis.intensity.table_percentiles` leaves out, and a channel without a row there, are not compared, and no message says so. A mismatch, a row that cannot be compared, or an item of which nothing was compared makes
@@ -221,7 +222,7 @@ index page; since 1.2.0 an ERROR group makes avg-summary end with exit code 1 af
   references from another date, or references taken with other excitation lines all lead to "no evidence".
 * The sensitivity of the intensity rule is established only by positive controls acquired with the same settings and
   excitation lines as the references.
-* The leave-one-out table of the intensity flags is no specificity: criterion c1 is met by 1 in n references whatever the images show (known issue 392).
+* The leave-one-out table of the intensity flags is no specificity: the images tested are those that set the limits, and of two references one always meets criterion c1 (known issue 392).
   A rate of false flags needs images without label that are not among the references.
 * Tier C and D comparisons cross sampling dates: material age, tissue and day-to-day instrument state are confounded
   with treatment.

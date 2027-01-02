@@ -3494,9 +3494,12 @@ qc intensity_flags,IT-01,n_control_assigned,0
 qc intensity_flags,IT-01,n_control,
 qc intensity_flags,IT-01,expected_channel,
 qc intensity_flags,IT-01,n_expected_channels,0
+qc intensity_flags,IT-01,c1_probability_by_chance,
 qc intensity_flags,IT-01,item_mask_bgsub_mean,
 qc intensity_flags,IT-01,ctrl_max_mask_bgsub_mean,
 qc intensity_flags,IT-01,c1_fold_over_ctrl_max,
+qc intensity_flags,IT-01,c1_limit,
+qc intensity_flags,IT-01,c1_fold_over_limit,
 qc intensity_flags,IT-01,c1_mean_above_ctrl,
 qc intensity_flags,IT-01,ctrl_pooled_p99_9,
 qc intensity_flags,IT-01,item_fraction_above_p99_9,
@@ -3524,9 +3527,12 @@ qc intensity_flags,IT-02,n_control_assigned,0
 qc intensity_flags,IT-02,n_control,
 qc intensity_flags,IT-02,expected_channel,
 qc intensity_flags,IT-02,n_expected_channels,0
+qc intensity_flags,IT-02,c1_probability_by_chance,
 qc intensity_flags,IT-02,item_mask_bgsub_mean,
 qc intensity_flags,IT-02,ctrl_max_mask_bgsub_mean,
 qc intensity_flags,IT-02,c1_fold_over_ctrl_max,
+qc intensity_flags,IT-02,c1_limit,
+qc intensity_flags,IT-02,c1_fold_over_limit,
 qc intensity_flags,IT-02,c1_mean_above_ctrl,
 qc intensity_flags,IT-02,ctrl_pooled_p99_9,
 qc intensity_flags,IT-02,item_fraction_above_p99_9,
@@ -3554,9 +3560,12 @@ qc intensity_flags,IT-03,n_control_assigned,0
 qc intensity_flags,IT-03,n_control,
 qc intensity_flags,IT-03,expected_channel,
 qc intensity_flags,IT-03,n_expected_channels,0
+qc intensity_flags,IT-03,c1_probability_by_chance,
 qc intensity_flags,IT-03,item_mask_bgsub_mean,
 qc intensity_flags,IT-03,ctrl_max_mask_bgsub_mean,
 qc intensity_flags,IT-03,c1_fold_over_ctrl_max,
+qc intensity_flags,IT-03,c1_limit,
+qc intensity_flags,IT-03,c1_fold_over_limit,
 qc intensity_flags,IT-03,c1_mean_above_ctrl,
 qc intensity_flags,IT-03,ctrl_pooled_p99_9,
 qc intensity_flags,IT-03,item_fraction_above_p99_9,
@@ -3573,8 +3582,8 @@ qc intensity_flags,IT-03,mask_fraction,0.35693359375
 qc intensity_flags,IT-03,n_alternatives_applicable,0
 qc intensity_flags,IT-03,n_required_alternatives_applicable,0
 qc intensity_flags,IT-03,loo_n_tests,1.0
-qc intensity_flags,IT-03,loo_n_above_control,1.0
-qc intensity_flags,IT-03,loo_n_candidate,0.0
+qc intensity_flags,IT-03,loo_n_above_control,0.0
+qc intensity_flags,IT-03,loo_n_candidate,1.0
 qc intensity_flags,IT-04,item_role,treated
 qc intensity_flags,IT-04,independent_observation,True
 qc intensity_flags,IT-04,flag,above control
@@ -3584,9 +3593,12 @@ qc intensity_flags,IT-04,n_control_assigned,3
 qc intensity_flags,IT-04,n_control,3.0
 qc intensity_flags,IT-04,expected_channel,0.0
 qc intensity_flags,IT-04,n_expected_channels,1
+qc intensity_flags,IT-04,c1_probability_by_chance,0.05
 qc intensity_flags,IT-04,item_mask_bgsub_mean,377.5241610738255
 qc intensity_flags,IT-04,ctrl_max_mask_bgsub_mean,56.89261285909711
 qc intensity_flags,IT-04,c1_fold_over_ctrl_max,6.635732516079361
+qc intensity_flags,IT-04,c1_limit,70.08945669419596
+qc intensity_flags,IT-04,c1_fold_over_limit,5.386318839950259
 qc intensity_flags,IT-04,c1_mean_above_ctrl,True
 qc intensity_flags,IT-04,ctrl_pooled_p99_9,70.0
 qc intensity_flags,IT-04,item_fraction_above_p99_9,0.9187919463087248
@@ -3600,7 +3612,7 @@ qc intensity_flags,IT-04,ratio_max_fold_over_ctrl_max,6.762470035837087
 qc intensity_flags,IT-04,ratio_n_control_min,3.0
 qc intensity_flags,IT-04,c3_ratio_above_ctrl,True
 qc intensity_flags,IT-04,mask_fraction,0.36376953125
-qc intensity_flags,IT-04,n_alternatives_applicable,5
+qc intensity_flags,IT-04,n_alternatives_applicable,6
 qc intensity_flags,IT-04,n_required_alternatives_applicable,3
 qc intensity_flags,IT-04,loo_n_tests,
 qc intensity_flags,IT-04,loo_n_above_control,
@@ -3614,9 +3626,12 @@ qc intensity_flags,IT-05,n_control_assigned,3
 qc intensity_flags,IT-05,n_control,3.0
 qc intensity_flags,IT-05,expected_channel,0.0
 qc intensity_flags,IT-05,n_expected_channels,1
+qc intensity_flags,IT-05,c1_probability_by_chance,0.05
 qc intensity_flags,IT-05,item_mask_bgsub_mean,49.54570446735394
 qc intensity_flags,IT-05,ctrl_max_mask_bgsub_mean,56.89261285909711
 qc intensity_flags,IT-05,c1_fold_over_ctrl_max,0.8708635792499306
+qc intensity_flags,IT-05,c1_limit,70.08945669419596
+qc intensity_flags,IT-05,c1_fold_over_limit,0.706892402997565
 qc intensity_flags,IT-05,c1_mean_above_ctrl,False
 qc intensity_flags,IT-05,ctrl_pooled_p99_9,70.0
 qc intensity_flags,IT-05,item_fraction_above_p99_9,0.0
@@ -3630,7 +3645,7 @@ qc intensity_flags,IT-05,ratio_max_fold_over_ctrl_max,0.8670250483305273
 qc intensity_flags,IT-05,ratio_n_control_min,3.0
 qc intensity_flags,IT-05,c3_ratio_above_ctrl,False
 qc intensity_flags,IT-05,mask_fraction,0.355224609375
-qc intensity_flags,IT-05,n_alternatives_applicable,5
+qc intensity_flags,IT-05,n_alternatives_applicable,6
 qc intensity_flags,IT-05,n_required_alternatives_applicable,3
 qc intensity_flags,IT-05,loo_n_tests,
 qc intensity_flags,IT-05,loo_n_above_control,
@@ -3644,9 +3659,12 @@ qc intensity_flags,IT-06,n_control_assigned,3
 qc intensity_flags,IT-06,n_control,3.0
 qc intensity_flags,IT-06,expected_channel,0.0
 qc intensity_flags,IT-06,n_expected_channels,1
+qc intensity_flags,IT-06,c1_probability_by_chance,0.05
 qc intensity_flags,IT-06,item_mask_bgsub_mean,359.5392881128274
 qc intensity_flags,IT-06,ctrl_max_mask_bgsub_mean,56.89261285909711
 qc intensity_flags,IT-06,c1_fold_over_ctrl_max,6.319612864385032
+qc intensity_flags,IT-06,c1_limit,70.08945669419596
+qc intensity_flags,IT-06,c1_fold_over_limit,5.129720004558125
 qc intensity_flags,IT-06,c1_mean_above_ctrl,True
 qc intensity_flags,IT-06,ctrl_pooled_p99_9,70.0
 qc intensity_flags,IT-06,item_fraction_above_p99_9,0.9194089993284084
@@ -3660,7 +3678,7 @@ qc intensity_flags,IT-06,ratio_max_fold_over_ctrl_max,6.422996547012456
 qc intensity_flags,IT-06,ratio_n_control_min,3.0
 qc intensity_flags,IT-06,c3_ratio_above_ctrl,True
 qc intensity_flags,IT-06,mask_fraction,0.363525390625
-qc intensity_flags,IT-06,n_alternatives_applicable,5
+qc intensity_flags,IT-06,n_alternatives_applicable,6
 qc intensity_flags,IT-06,n_required_alternatives_applicable,3
 qc intensity_flags,IT-06,loo_n_tests,
 qc intensity_flags,IT-06,loo_n_above_control,
@@ -3672,6 +3690,7 @@ qc thresholds,G0001,n_control_like_geometry,3
 qc thresholds,G0001,n_control,3
 qc thresholds,G0001,c1_ctrl_max_mask_mean,56.89261285909711
 qc thresholds,G0001,c1_ctrl_min_mask_mean,47.74431426602342
+qc thresholds,G0001,c1_limit,70.08945669419596
 qc thresholds,G0001,c2_ctrl_pooled_p99_9,70.0
 qc thresholds,G0001,c2_ctrl_max_fraction_above_p99_9,0.0
 qc thresholds,G0001,c2_n_pooled_reference_pixels,4370
@@ -3705,7 +3724,7 @@ qc reference_leave_one_out,G0001 | IT-02,ratio_n_tested,1
 qc reference_leave_one_out,G0001 | IT-02,ratio_n_above,0
 qc reference_leave_one_out,G0001 | IT-02,ratio_min_fold,0.9178190121546431
 qc reference_leave_one_out,G0001 | IT-03,n_other_references,2
-qc reference_leave_one_out,G0001 | IT-03,c1_mean_above,True
+qc reference_leave_one_out,G0001 | IT-03,c1_mean_above,False
 qc reference_leave_one_out,G0001 | IT-03,c1_fold,1.0893439290312572
 qc reference_leave_one_out,G0001 | IT-03,c2_pixel_fraction_above,True
 qc reference_leave_one_out,G0001 | IT-03,frac_above,0.23119015047879618

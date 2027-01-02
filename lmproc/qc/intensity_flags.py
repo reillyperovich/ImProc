@@ -28,7 +28,7 @@ Outputs (in <out>, default <qc>/intensity)
 Parameters
     --qc DIR (required), --out DIR, --config YAML: vocabulary.reference_classes and positive_control_class
     (which reference_class values are references / positive controls), intensity.min_references_above_control
-    (fewer references: at most 'candidate'; default 1, no limit), intensity.families_without_exposure_
+    (fewer references: at most 'candidate'; default 3), intensity.families_without_exposure_
     normalisation (channel families whose absolute signal is never exposure-normalised).
 How to run
     python -m lmproc.qc intensity-flags --qc <qc folder> [--config <yaml>]
@@ -42,7 +42,8 @@ RULES IMPLEMENTED (full text: INTENSITY_METHODS.md)
                      projection <-> reference stacks, their MIP statistics population mip
                      deconvolved<-> deconvolved references only (never raw)
     criteria         c1  in-mask background-subtracted MEAN of the expected channel > upper bound of the
-                         reference per-image means (primary: control maximum)
+                         reference per-image means (primary: 95 % prediction limit of the logarithms from 3
+                         references on, see prediction_limit(); with fewer the control maximum, and at most 'candidate')
                      c2  fraction of mask pixels above the pooled reference p99.9 > the largest such
                          fraction in any single reference image
                      c3  ratio expected / other channel (ratio of in-mask background-subtracted means)
@@ -89,23 +90,27 @@ FL_CLASSES = ("blue", "cyan", "green", "yellow", "red", "farred")
 REF_CLASSES = ("negative control", "untreated tissue", "unstained, same session")
 POS_CLASS = "positive control (never used as background)"
 NO_CPS_FAMILIES = ("LASX",)
-MIN_REFERENCES = 1           # fewest references for 'above control' (intensity.min_references_above_control); 1 = no limit
+MIN_REFERENCES = 3           # fewest references for 'above control' (intensity.min_references_above_control)
+LIMIT_FROM = 3               # fewest references for which criterion c1 uses the prediction limit; with fewer: the control maximum
+LIMIT_CONFIDENCE = 0.95      # one-sided: 1 - the share of unlabelled images that lie above the limit by chance
 SAT_LIMIT = 0.001            # >= 0.1 % of mask pixels saturated: p99.9 is the saturation value -> image unusable as reference
 MASK_MIN_FRACTION = 0.001    # tissue mask smaller than 0.1 % of the frame: mask failed
 MATCHED, RELAXED = ("A", "B", "C"), ("A-", "B-", "C-")
 # columns of thresholds_ratio.csv, for a study without any ratio (one fluorescence channel per image)
 THR_RATIO_COLUMNS = ["group_id", "tier", "expected_channel_name", "other_channel_name", "other_em_class", "n_control", "comparison_level",
                      "ratio_units", "ctrl_ratio_min", "ctrl_ratio_max", "reference_items", "example_item"]
+LIMIT_NAMES = {"prediction": "95 % prediction limit", "max": "control maximum", "logsd": "mean + 3 SD of the logarithms"}      # column c1_limit_kind
 RANK = {"above control": 3, "candidate": 2, "not above control": 1, "not assessable": 0}
 
 # alternative definitions (step 3). 'required' = the four families named in the task.
-PRIMARY = dict(bound="max", pixel_pct="p99.9", ratio="all", pop="primary", mask=True, ratio_stat="ratio_of_means")
+PRIMARY = dict(bound="prediction", pixel_pct="p99.9", ratio="all", pop="primary", mask=True, ratio_stat="ratio_of_means")
 ALTS = OrderedDict([
-    ("alt_bound_log_mean3sd", dict(PRIMARY, bound="logsd")),      # control maximum -> exp(mean + 3 SD of ln x)
+    ("alt_bound_log_mean3sd", dict(PRIMARY, bound="logsd")),      # limit of c1, maxima of c2 and c3 -> exp(mean + 3 SD of ln x)
     ("alt_pixel_p99",         dict(PRIMARY, pixel_pct="p99")),    # pooled p99.9 -> pooled p99
     ("alt_without_ratio",     dict(PRIMARY, ratio="off")),        # absolute criteria only
     ("alt_all_voxels",        dict(PRIMARY, pop="all_voxels")),   # stacks: MIP -> all voxels
     ("alt_ratio_any",         dict(PRIMARY, ratio="any")),        # extra: any other channel instead of every
+    ("alt_bound_control_maximum", dict(PRIMARY, bound="max")),    # extra: limit of c1 = the control maximum (the rule up to 1.4.2)
     ("alt_whole_frame",       dict(PRIMARY, mask=False)),         # extra: no tissue mask
     ("alt_ratio_pixel_median", dict(PRIMARY, ratio_stat="median_ratio")),  # extra: median pixel-wise ratio in mask
 ])
@@ -194,14 +199,27 @@ def frac_above(v, c, thr) -> float:
     return float(c[v > thr].sum() / n) if n else float("nan")
 
 
+def prediction_limit(x: list, confidence: float = LIMIT_CONFIDENCE):
+    """One-sided prediction limit for ONE further image of the same kind: exp(m + t(confidence, n - 1) * s * sqrt(1 + 1/n)), with the mean m and the standard
+    deviation s (n - 1) of ln x over the n references. When the means of images without label are log-normal, 5 % of such images lie above it, for every n.
+    The control maximum is exceeded by 1/(n + 1) of them instead: 25 % with 3 references (known issue 391). None: fewer than 2 values, or one <= 0."""
+    from scipy.stats import t
+    if len(x) < 2 or min(x) <= 0:
+        return None
+    lx = np.log(x)
+    return float(np.exp(lx.mean() + t.ppf(confidence, len(x) - 1) * lx.std(ddof=1) * np.sqrt(1 + 1 / len(x))))
+
+
 def upper_bound(x: list, kind: str):
     """Upper bound of the reference values. 'max': the control maximum. 'logsd': exp(mean + 3 SD of
-    ln x), needs n >= 3 positive values, otherwise not computable (None)."""
+    ln x), needs n >= 3 positive values, otherwise not computable (None). 'prediction': prediction_limit()."""
     x = [float(v) for v in x if v is not None and np.isfinite(v)]
     if not x:
         return None
     if kind == "max":
         return max(x)
+    if kind == "prediction":
+        return prediction_limit(x)
     if len(x) < 3 or min(x) <= 0:
         return None
     lx = np.log(x)
@@ -255,15 +273,15 @@ def shorter(a: float, b: float) -> float:
     return min(a, b)
 
 
-def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier: bool) -> dict:
+def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier: bool, n: int = None) -> dict:
     """Criteria c1-c3 of `tgt` against the references `refs`, see _evaluate(). With different exposures there are two bounds: a criterion is met above the
     higher one (shorter()), not met at or below the lower one (each reference per second of its own exposure), and between them it is not decided: None, and
     ev['undecided'] has its name and the factor between the bounds. A label weaker than this factor cannot be told from the part of the counts that does not
     grow with the exposure, and an image that holds one must not be called 'not above control'."""
-    ev = _evaluate(d, tgt, refs, mode, opt, matched_tier)
+    ev = _evaluate(d, tgt, refs, mode, opt, matched_tier, n=n)
     ev["undecided"] = {}
     if ev["factor_abs"] > 1 or any(p["factor"] > 1 for p in ev["pairs"]):
-        low = _evaluate(d, tgt, refs, mode, opt, matched_tier, own=True)
+        low = _evaluate(d, tgt, refs, mode, opt, matched_tier, own=True, n=n)
         for k in ("c1", "c2", "abs_ok", "c3"):
             if ev[k] is False and low[k] is not False:
                 ev[k] = None
@@ -271,23 +289,26 @@ def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier:
     return ev
 
 
-def _evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier: bool, own: bool = False) -> dict:
+def _evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier: bool, own: bool = False, n: int = None) -> dict:
     """Apply criteria c1-c3 to target observation `tgt` against reference observations `refs`.
     mode: 'counts' (settings matched), 'cps' (exposure-normalised), None (no absolute criterion).
-    own: with different exposures, divide each reference by its own (the lower bound of evaluate())."""
-    ev = dict(n_ref=len(refs), mode=mode, c1=None, c2=None, c3=None, abs_ok=None, factor_abs=1.0)
+    own: with different exposures, divide each reference by its own (the lower bound of evaluate()).
+    n: references of the group, when one of them is left out of `refs` and tested (leave-one-out): the kind of limit is that of the group."""
+    ev = dict(n_ref=len(refs), mode=mode, c1_kind=None, c1=None, c2=None, c3=None, abs_ok=None, factor_abs=1.0)
     # ---------------- absolute criteria ---------------------------------------------------------
     if mode in ("counts", "cps") and refs:
         sc = (lambda o: 1.0) if mode == "counts" else (lambda o: 1.0 / (o["exp_E"] if o is tgt or own else shorter(tgt["exp_E"], o["exp_E"])))
         if mode == "cps":
             ev["factor_abs"] = max(r["exp_E"] / shorter(tgt["exp_E"], r["exp_E"]) for r in refs)
         ref_means = [r["mean"] * sc(r) for r in refs]
-        ub = upper_bound(ref_means, opt["bound"])
-        if ub is None:                                    # mean + 3 SD not computable (n < 3 or values <= 0): control maximum
-            ub = upper_bound(ref_means, "max")
+        kind = opt["bound"]
+        ub = None if kind == "prediction" and (n or len(refs)) < LIMIT_FROM else upper_bound(ref_means, kind)
+        if ub is None:                                    # not computable (too few references, or a mean <= 0): control maximum
+            kind, ub = "max", upper_bound(ref_means, "max")
         tm = tgt["mean"] * sc(tgt)
-        ev.update(signal=tm, ctrl_means_min=min(ref_means), ctrl_means_max=max(ref_means), c1_bound=ub,
-                  c1=None if ub is None else bool(tm > ub), c1_fold=None if not ub or ub <= 0 else tm / ub)
+        ev.update(signal=tm, ctrl_means_min=min(ref_means), ctrl_means_max=max(ref_means), c1_bound=ub, c1_kind=kind,
+                  c1=None if ub is None else bool(tm > ub), c1_fold=None if not max(ref_means) > 0 else tm / max(ref_means),
+                  c1_fold_limit=None if not ub or ub <= 0 else tm / ub)
         pct = 99.9 if opt["pixel_pct"] == "p99.9" else 99.0
         ck = (tuple((r["item_id"], r["E"], r["pop"], r["masked"]) for r in refs), mode, pct, tuple(sc(r) for r in refs))
         if ck not in d.pool_cache:                        # pooled reference pixels: computed once per reference set
@@ -374,12 +395,14 @@ def decide(ev: dict, cap: str, opt: dict = PRIMARY, n: int = None) -> tuple:
         return "candidate", basis.replace("; ratio not evaluable", "") + "; ratio not evaluable against a saturated channel of this image"
     if flag == "above control" and (n or ev["n_ref"]) < MIN_REFERENCES:
         return "candidate", f"{basis}; only {n or ev['n_ref']} reference image(s), {MIN_REFERENCES} are asked for (intensity.min_references_above_control)"
+    if flag == "above control" and opt["bound"] == "prediction" and ev["c1_kind"] == "max":     # the 5 % hold for the limit only
+        return "candidate", f"{basis}; no prediction limit can be computed (a reference without signal above its background), so the image was compared with the control maximum"
     return flag, basis
 
 
 def by_chance(n: int) -> float:
     """Probability that an image without label is brighter than the brightest of n references of the same kind (criterion c1): of n + 1 exchangeable
-    images each is equally often the brightest. Needs no assumption on the distribution."""
+    images each is equally often the brightest. Needs no assumption on the distribution. With the prediction limit it is 1 - LIMIT_CONFIDENCE for every n."""
     return 1 / (n + 1)
 
 
@@ -546,7 +569,7 @@ def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
             if not rest:
                 out["loo"].append(dict(ref=r["item_id"], n_other=0, flag="not assessable", basis="single reference: leave-one-out impossible", ev=None))
                 continue
-            e2 = evaluate(d, r, rest, mode, opt, matched_tier=(cap == "above control"))
+            e2 = evaluate(d, r, rest, mode, opt, matched_tier=(cap == "above control"), n=len(refs))
             f2, b2 = decide(e2, cap, opt, n=len(refs))
             out["loo"].append(dict(ref=r["item_id"], n_other=len(rest), flag=f2, basis=b2, ev=e2))
     return out
@@ -560,7 +583,11 @@ def tier_text(t: str) -> str:
             "none": "none: no reference", "": ""}.get(t, t)
 
 
-def bound_note(n: int) -> str:
+def bound_note(n: int, kind: str = "prediction") -> str:
+    """Text of the column bound_note. kind: c1_kind of the evaluation; None when there was no absolute criterion."""
+    if kind == "prediction":
+        return (f"bound of c1 = {LIMIT_CONFIDENCE:.0%} prediction limit from the logarithms of n = {n} reference images: {1 - LIMIT_CONFIDENCE:.0%} of unlabelled images exceed it "
+                "by chance when image means are log-normal; c2 and c3: control maximum")
     chance = f"an unlabelled image exceeds it by chance with probability 1/{n + 1}"
     if n < 3:
         return f"bound = control maximum of n = {n} reference image(s): a control maximum, not a statistical limit; {chance}"
@@ -650,6 +677,8 @@ def applicable(alt: str, best: dict) -> bool:
         return False
     if alt in ("alt_bound_log_mean3sd",):
         return best["n_used"] >= 3
+    if alt == "alt_bound_control_maximum":
+        return best["mode"] is not None and best["n_used"] >= LIMIT_FROM
     if alt == "alt_pixel_p99":
         return best["mode"] is not None
     if alt == "alt_without_ratio":
@@ -719,9 +748,10 @@ def main(argv=None):
                            n_control=r["n_used"], reference_items=";".join(refs),
                            reference_expected_channels=";".join(f"{k}:ch{v}" for k, v in r["ref_E"].items()),
                            c1_ctrl_max_mask_mean=ev.get("ctrl_means_max"), c1_ctrl_min_mask_mean=ev.get("ctrl_means_min"),
+                           c1_limit=ev.get("c1_bound"), c1_limit_kind=LIMIT_NAMES.get(ev.get("c1_kind")),
                            c2_ctrl_pooled_p99_9=ev.get("pixel_threshold"), c2_ctrl_max_fraction_above_p99_9=ev.get("ctrl_max_frac"),
                            c2_n_pooled_reference_pixels=ev.get("n_pooled_reference_pixels"),
-                           bound_note=bound_note(r["n_used"]), references_excluded="; ".join(r["excluded"]),
+                           bound_note=bound_note(r["n_used"], ev.get("c1_kind")), references_excluded="; ".join(r["excluded"]),
                            example_item=x.item_id)
                 # alternative thresholds of the same group (from the same item evaluated under the alternatives)
                 for an in ("alt_bound_log_mean3sd", "alt_pixel_p99", "alt_all_voxels", "alt_whole_frame"):
@@ -861,14 +891,16 @@ def main(argv=None):
             like_for_like_geometry=(b or {}).get("like"), group_id=item_group.get((src_id, (b or {}).get("E"))),
             n_control_assigned=int(x.n_control) if pd.notna(x.n_control) else 0, n_control=(b or {}).get("n_used"),
             control_items_used=";".join((b or {}).get("refs", [])), references_excluded="; ".join((b or {}).get("excluded", [])),
-            bound_note=bound_note(b["n_used"]) if b and b.get("ev") else None,
+            bound_note=bound_note(b["n_used"], ev.get("c1_kind")) if b and b.get("ev") else None,
             expected_channel=(b or {}).get("E"), expected_channel_name=(b or {}).get("E_name"), expected_colour=x.expected_colour,
             n_expected_channels=len(src["per_channel"]),
             per_expected_channel_flags="; ".join(f"ch{r['E']} {r['E_name']}: {r['flag']}" for r in src["per_channel"]),
             population_item=(b or {}).get("ipop"), population_reference=(b or {}).get("rpop"),
             signal_units={"counts": "counts", "cps": "counts per second (exposure-normalised)", None: None}[(b or {}).get("mode")],
-            c1_probability_by_chance=round(by_chance(b["n_used"]), 4) if b and ev.get("c1") is not None else None,
+            c1_probability_by_chance=(round(1 - LIMIT_CONFIDENCE if ev["c1_kind"] == "prediction" else by_chance(b["n_used"]), 4)
+                                         if b and ev.get("c1") is not None else None),
             item_mask_bgsub_mean=ev.get("signal"), ctrl_max_mask_bgsub_mean=ev.get("ctrl_means_max"), c1_fold_over_ctrl_max=ev.get("c1_fold"),
+            c1_limit=ev.get("c1_bound"), c1_limit_kind=LIMIT_NAMES.get(ev.get("c1_kind")), c1_fold_over_limit=ev.get("c1_fold_limit"),
             c1_mean_above_ctrl=ev.get("c1"),
             ctrl_pooled_p99_9=ev.get("pixel_threshold"), item_fraction_above_p99_9=ev.get("frac_above"),
             ctrl_max_fraction_above_p99_9=ev.get("ctrl_max_frac"), c2_pixel_fraction_above_ctrl=ev.get("c2"),

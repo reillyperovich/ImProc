@@ -384,12 +384,12 @@ outputs are never modified; all outputs are new files in `<qc>/intensity`. Memor
 | `flag_counts.json`, `qa_checks.json` | counts read back from `intensity_flags.csv`; consistency checks |
 | `_cache/<item>.json`, `_cache/<item>.npz` | per-item results and exact integer histograms (in mask and whole frame) |
 
-Main columns of `intensity_flags.csv`: `flag`; `stability` (four required alternative families) and `stability_extended` (plus three
+Main columns of `intensity_flags.csv`: `flag`; `stability` (four required alternative families) and `stability_extended` (plus four
 extra alternatives); `reason`; `tier`, `flag_cap` (highest class the tier permits), `comparison_class`, `like_for_like_geometry`;
 `n_control_assigned`, `n_control` (references actually used), `control_items_used`, `references_excluded`, `bound_note`; `group_id`
 (key into `thresholds.csv`); `expected_channel`, `expected_channel_name`, `per_expected_channel_flags`; `population_item`,
-`population_reference`, `signal_units`; criterion c1: `item_mask_bgsub_mean`, `ctrl_max_mask_bgsub_mean`, `c1_fold_over_ctrl_max`,
-`c1_mean_above_ctrl`; criterion c2: `ctrl_pooled_p99_9`, `item_fraction_above_p99_9`, `ctrl_max_fraction_above_p99_9`,
+`population_reference`, `signal_units`; criterion c1: `item_mask_bgsub_mean`, `ctrl_max_mask_bgsub_mean`, `c1_fold_over_ctrl_max`, `c1_limit` with
+`c1_limit_kind` and `c1_fold_over_limit`, `c1_mean_above_ctrl` (above this limit), `c1_probability_by_chance`; criterion c2: `ctrl_pooled_p99_9`, `item_fraction_above_p99_9`, `ctrl_max_fraction_above_p99_9`,
 `c2_pixel_fraction_above_ctrl`; `absolute_criteria_met`; criterion c3: `ratio_n_other_channels_tested`, `ratio_n_above_ctrl`,
 `ratio_min_fold_over_ctrl_max`, `ratio_max_fold_over_ctrl_max`, `ratio_comparison_level`, `ratio_n_control_min`, `ratio_detail`,
 `c3_ratio_above_ctrl`; `inherited_from`, `own_flag` (what a derived image would get on its own); `alt_*` (flag under each
@@ -486,7 +486,9 @@ and C an absolute criterion needs the expected channel matched by `sig_strict` i
 
 Let E be the expected channel, x the in-mask background-subtracted value.
 
-* **c1 (image level).** mean_mask(x_E) of the item > upper bound of the per-image mean_mask(x_E) of the references. Primary bound: the control maximum.
+* **c1 (image level).** mean_mask(x_E) of the item > upper bound of the per-image mean_mask(x_E) of the references. Primary bound, from 3 references
+  on: the one-sided 95 % prediction limit for one further image, exp(m + t(0.95, n - 1) s sqrt(1 + 1/n)), with the mean m and the standard deviation s of
+  ln mean_mask(x_E) over the n references (column `c1_limit`). With fewer references, or when a reference mean is not above 0: the control maximum, and the flag is at most "candidate".
 * **c2 (pixel level).** T = p99.9 of the pooled in-mask pixels of all references (exact, from summed histograms; every reference pixel has
   equal weight). f = fraction of mask pixels with x_E > T. Criterion: f(item) > largest f of any single reference image.
 * **absolute evidence** = c1 AND c2.
@@ -531,10 +533,12 @@ An image whose absolute criteria are met but whose ratio is inside the reference
 definition; the column `absolute_criteria_met` and the alternative `alt_without_ratio` identify these images, and they are marked
 "borderline". With several expected channels ({n_multi} items) each is evaluated and the item takes the highest class.
 
-**n_control.** `bound_note` states for every assessed item that the bound is the control maximum of n reference images; with n < 3 it says
-explicitly that this is a control maximum, not a statistical limit. No distributional limit is claimed for any n. Of n + 1 images of the same kind each is
-equally often the brightest, so an image without label meets c1 by chance with probability 1/(n + 1) (column `c1_probability_by_chance`: 0.5, 0.33, 0.25, 0.17 for
-n = 1, 2, 3, 5). With fewer references than `intensity.min_references_above_control` (default 1: no limit) the flag is at most "candidate".
+**n_control.** With 3 references or more, 5 % of the images without label meet c1 by chance (column `c1_probability_by_chance`: 0.05). This holds for every n when
+the image means of unlabelled tissue are log-normal; with one outlier in ten it is 5 to 6 %. Few references give a high limit, so a weak label is missed more often, but no
+more false ones are called. With 1 or 2 references the bound is the control maximum, which an unlabelled image exceeds with probability 1/(n + 1) (0.5, 0.33),
+and the flag is at most "candidate". A study can ask for more references with `intensity.min_references_above_control` (default 3). `bound_note` and
+`c1_limit_kind` state for every assessed item which bound was used. c2 and c3 use the control maximum. Up to version 1.4.2 c1 did too, with any number of references;
+`alt_bound_control_maximum` gives the flag under that bound.
 
 **Derived images.** A cellSens projection or deconvolved copy whose parent is in the catalogue inherits the flag of its parent
 (`inherited_from`); its own evaluation is kept in `own_flag` for information. Derived images are never counted as observations
@@ -548,9 +552,10 @@ expected channel not acquired; no reference; no deconvolved reference; saturated
 
 For every comparison group, each reference image is evaluated against the remaining references of the group with exactly the rules of
 the group (same tier, expected channel, population, units). A group with one reference cannot be tested. The share of reference images
-flagged is NOT a false-positive rate. Exactly one of n references has the highest mean, so criterion c1 is met by 1 in n of them whatever the images show (0.5,
-0.33, 0.2 for n = 2, 3, 5), and the images tested are those that set the limit. The check shows which reference stands out. The rate of false flags is found with
-images without label that no `control_items` names, entered in table 04 as treated images; for c1 alone 1/(n + 1) is expected (section 5, n_control).
+flagged is NOT a false-positive rate, because the images tested are those that set the limits. Exactly one of n references has the highest mean, so with 2 references criterion c1
+is met by one of them whatever the images show. With 3 or more the prediction limit of the other references is used, and about 1 in 20 meets c1 when the means are
+log-normal; clearly more says that they are not, or that the references are not of one kind. The check shows which reference stands out. The rate of false flags is found with
+images without label that no `control_items` names, entered in table 04 as treated images; for c1 alone 5 % are expected (section 5, n_control).
 
 ## 7. Positive controls
 
@@ -561,10 +566,11 @@ The number flagged is the sensitivity benchmark (section 9).
 
 | name | change from the primary definition | applicable to | family |
 |---|---|---|---|
-| `alt_bound_log_mean3sd` | upper bound = exp(mean + 3 SD of ln x) instead of the control maximum, for c1, c2 (fractions, when all > 0) and c3 | n_control >= 3 (with fewer the bound stays the control maximum) | required |
+| `alt_bound_log_mean3sd` | upper bound = exp(mean + 3 SD of ln x) instead of the prediction limit (c1) and the control maximum (c2, c3), for c1, c2 (fractions, when all > 0) and c3 | n_control >= 3 (with fewer the bound stays the control maximum) | required |
 | `alt_pixel_p99` | pooled reference p99 instead of p99.9 in c2 | items with an absolute criterion | required |
 | `alt_without_ratio` | c3 not used: flag from the absolute criteria alone | items with both absolute and ratio criteria | required |
 | `alt_all_voxels` | all-voxel population instead of the MIP | stacks with like-for-like references | required |
+| `alt_bound_control_maximum` | the bound of c1 is the control maximum instead of the prediction limit (the rule up to 1.4.2) | items with an absolute criterion and n_control >= 3 | extra |
 | `alt_ratio_any` | c3 met when the ratio exceeds the references for ANY other channel instead of every one | items with more than one other channel | extra |
 | `alt_whole_frame` | no tissue mask: whole-frame mean, whole-frame pixels, whole-frame ratio | all assessed items | extra |
 | `alt_ratio_pixel_median` | c3 on the median pixel-wise ratio instead of the ratio of means | items with a ratio criterion | extra |
@@ -648,8 +654,8 @@ Verification against lmproc, maximum absolute deviation per statistic:
    tiers A-, B-, C- and yields at most "candidate" (the channel ratios use it in every tier, section 5).
    The camera noise does not grow with the exposure, so noise alone gives more counts per second in a shorter exposure. The signal of a reference is therefore divided
    by the shorter of the two exposures: an item is above it only when it is above in counts and in counts per second. A label weaker than the factor between the exposures cannot be shown: such items are "not assessable".
-2. **Small reference sets.** A group can have very few reference images (section 9). A control maximum of one or two images is not a statistical limit;
-   an image without label exceeds the maximum of n references with probability 1/(n + 1) (`c1_probability_by_chance`).
+2. **Small reference sets.** A group can have very few reference images (section 9). With one or two references no image is "above control". The prediction
+   limit of three references is high (about 3 times their mean when images differ by 30 %), so a weak label stays unseen: "not above control" is then no proof of absence.
 3. **Tier D and other unmatched comparisons.** Ratios formed under different laser power, gain or detection bands are dominated by the
    settings. With heterogeneous reference sets the reference ratio range is wide and the "every other channel" rule rarely passes
    (see the positive controls and `alt_ratio_any`).
