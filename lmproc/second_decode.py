@@ -885,7 +885,9 @@ class OifReader(SecondReader):
             try:
                 return self._tif(name)[0].dtype
             except (NotCompared, Unreadable) as err:
-                why = why or err
+                why = err if why is None or isinstance(why, Unreadable) else why
+        if isinstance(why, Unreadable):           # every plane is damaged: rows() names each, and the series fails (known issue 612)
+            return np.dtype(BF_NUMPY_DTYPES.get(self.info.get("pixel_type"), str(self.info.get("pixel_type"))))
         if why:
             raise why
         return np.dtype("uint16")

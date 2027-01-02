@@ -61,7 +61,7 @@ NAME_RULES = [
     # phase contrast is 'Ph1' to 'Ph3' and 'PhL', as the rings are called, or 'PH' as the whole name; 'PH-Halo' is a protein domain and 'PH3' mostly a
     # histone. 'S-phase EdU' and 'trans-Golgi' are no transmitted light (known issue 602)
     (r"\b(dic|bf|bright ?field|transmitted|trans(?![ _-]*golgi)|tl|phase|(?-i:Ph[1-3L]?)|ph[12]|pmt ?trans|trans ?pmt)\b|^\s*ph\s*$", "TL", "grey"),
-    (r"(durchlicht|hellfeld)", "TL", "grey"),      # German: transmitted light, bright field (known issue 603)
+    (r"(durchlicht|hellfeld)", "TL", "grey"),      # German: transmitted light, bright field (known issue 602)
     # 'BF_Mono' (cellSens BX53 monochrome brightfield): '_' is a word character,
     # so the \b-delimited rule above does not see 'bf' in it
     (r"(^|[^a-z0-9])bf(_?mono)?([^a-z0-9]|$)", "TL", "grey"),
@@ -120,7 +120,7 @@ def classified_again(chans: list, now=None) -> list:
             role, colour, rule = classify_name(c.get("name"))
             if role != "TL":
                 c = dict(c, role=role, colour=colour, rule=rule)
-        elif c.get("role") == "FL" and str(c.get("rule")).startswith("name~"):        # 'HUVEC' was blue for its 'uv' up to 1.4.2 (known issue 603)
+        elif c.get("role") == "FL" and str(c.get("rule")).startswith("name~"):        # 'HUVEC' was blue for its 'uv' up to 1.4.2 (known issue 602)
             role, colour, rule = classify_name(c.get("name"))
             if role != "FL":
                 c = dict(c, role=role, colour=colour, rule=rule)

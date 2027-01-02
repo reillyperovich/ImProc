@@ -1547,6 +1547,7 @@ RESUME_NO_TIMES = ("version 1.4.0 or earlier gave its planes times (DeltaT) that
                    "(known issue 241)")
 RESUME_PIXEL_SIZE = "its pixel size is not the one that the file states"
 # reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
+RESUME_DAMAGED = "its source file has damaged planes"
 RESUME_SETTING = "its pixel size was decided with another value of convert.on_pixel_size_mismatch"
 RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"
 
@@ -1610,6 +1611,15 @@ def size_setting_changed(rec: dict, now: str) -> str:
     axes = [ax.upper() for ax, a in (check.get("axes") or {}).items()
             if a.get("outcome") == "mismatch" or a.get("outcome") == "no_length" and "ome" in (then, now) and (ax != "z" or planes > 1)]
     return f"{RESUME_SETTING}: {then} then, {now} now ({', '.join(axes)})" if axes else ""
+
+
+def damage_setting_changed(rec: dict, now: str) -> str:
+    """Why an image with damaged planes, which was accepted with convert.on_incomplete_source: convert or by an earlier version, is not accepted with the present
+    value (`now`) `refuse`, or "" (known issue 609). rec: its conversion record. Made again, it fails: refuse_damaged_planes."""
+    second = (rec.get("verification") or {}).get("second_decoder") or {}
+    if now != "refuse" or rec.get("status") != "ok" or not second.get("planes_unreadable") or second.get("passed") is not None:
+        return ""
+    return f"{RESUME_DAMAGED}: the data of {second['planes_unreadable']} plane(s) cannot be decoded, and convert.on_incomplete_source is refuse now"
 
 
 def record_wrong_pixel_size(row: dict, why: str) -> None:
@@ -1832,7 +1842,7 @@ def note_compared_sizes(rows: list, version: str) -> int:
 COMPARED_LATER = "pixel_size_compared_later"      # key of the conversion record: note_compared_sizes
 
 
-def outside_the_catalogue(output_root: str, rows: list, no_record: list | None = None) -> tuple:
+def outside_the_catalogue(output_root: str, rows: list, no_record: list | None = None, left: list | None = None) -> tuple:
     """(not_compared, wrong, moved, unread, interval, without_part): names of converted images that lie in the output folders and that the present catalogue does not hold as a
     series to convert, because their source file is not there any more or the image has another name or folder now. `catalog` reads
     source files only, so nothing in the run compares these images with anything. `not_compared`: an earlier version than
@@ -1847,7 +1857,8 @@ def outside_the_catalogue(output_root: str, rows: list, no_record: list | None =
     their time points than their planes give (KNOWN_ISSUES 152), which their OME-TIFF alone shows. `without_part`: images of a later file of a divided
     .czi, which was read without a file that is beside it now, the first one as a rule (not in `not_compared`): (name, whether an image of now was made
     of the same files and more). The image of the whole recording has the name of the first file. It can be missing: not converted yet, or refused because another
-    file is not there. rows: the whole catalogue. no_record: a list that receives the names of the images whose conversion record cannot be read."""
+    file is not there. rows: the whole catalogue. no_record: a list that receives the names of the images whose conversion record cannot be read. left: one
+    that receives the other images with "ok" and no image of now: their source was excluded, deleted or is held (known issue 608)."""
     from .czi_names import parts_not_read
     from .report import STATUS_NOT_RUN, conversion_status
 
@@ -1943,11 +1954,14 @@ def outside_the_catalogue(output_root: str, rows: list, no_record: list | None =
                     unread.append(f"{folder}/{base}")
                 else:
                     old.append(f"{folder}/{base}")
+            elif status == "ok" and left is not None:
+                left.append(f"{folder}/{base}")
             if status == "ok" and early and not renewed and str(rec.get("source")).lower().endswith((".oif", ".oib")) and another_interval_in(tif, rec):
                 interval.append(f"{folder}/{base}")
     return old, wrong, moved, unread, interval, without_part
 
 
+NO_IMAGE_NOW = "no image of it in the catalogue"   # image_now_status of EARLIER_IMAGES
 EARLIER_IMAGES = "earlier_images.csv"             # in work_dir: the images of an earlier run that have another folder or name now
 
 
@@ -2041,8 +2055,8 @@ def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = 
             per[x.split("/", 1)[0]] = per.get(x.split("/", 1)[0], 0) + 1
         return "in the folders " + ", ".join(f"{k} ({n})" for k, n in per.items())
 
-    no_record = []
-    old, wrong, moved, unread, interval, without_part = outside_the_catalogue(output_root, rows, no_record)
+    no_record, left = [], []
+    old, wrong, moved, unread, interval, without_part = outside_the_catalogue(output_root, rows, no_record, left)
     why = ("the catalogue does not hold them, because their source file is not in the folders of 'sources' or cannot be read, or they have another "
            "name or folder now")
     lines = []
@@ -2087,7 +2101,12 @@ def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = 
                      f"pictures and tables when you have checked them. {EARLIER_IMAGES} lists them all, and says which have a new image and which folder can be "
                      "deleted as a whole (UPGRADING.md, entry 154; improc verify then names the deleted files as MISSING): "
                      + names([f"{name} -> {now}" for name, now, _ in moved]))
-    return lines, len(wrong), earlier_images(output_root, rows, moved, converted)
+    if left:
+        lines.append(f"WARNING convert: {len(left)} image(s) of an earlier run stay in the output folders, and the catalogue has no image of them now: their source file was "
+                     "left out (exclude_files, exclude_paths), moved or deleted, or it is held or cannot be read. No step looks at them any more. When the source was left out because "
+                     "it is wrong (a wrong pixel size, for example), delete these images with their pictures and tables; when it is missing, they can be the only ones. "
+                     f"{EARLIER_IMAGES} lists them all: {names(left)}")
+    return lines, len(wrong), earlier_images(output_root, rows, moved + [(name, "", NO_IMAGE_NOW) for name in left], converted)
 
 
 # what a record says of the independent second decode (verify.second_decoder_check). A series whose second decode

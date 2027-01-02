@@ -345,7 +345,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             if part:
                 done, why = False, f"{RESUME_NEW_PART}: {part}"
             setting = str((cfg.get("convert") or {}).get("on_pixel_size_mismatch", "refuse"))
-            other = size_setting_changed(cv.recorded_conversion(r)[1], setting) if done else ""
+            other = (size_setting_changed(cv.recorded_conversion(r)[1], setting)
+                     or state == "same" and cv.damage_setting_changed(cv.recorded_conversion(r)[1], str((cfg.get("convert") or {}).get("on_incomplete_source", "refuse")))) if done else ""
             if other:                             # with `refuse`, too: the new conversion is then not verified, and the accepted image goes to _superseded/ (known issue 586)
                 done, why = False, other
         if done and force and not refuse_suspect:
@@ -366,7 +367,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             if why.startswith((RESUME_CHANGED, RESUME_SOURCE_CHANGED, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE)):
                 not_accepted(r, why)
             elif why.startswith((RESUME_NO_HASH, RESUME_PROJECTION, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_OTHER_NAMES,
-                                  RESUME_LATE_DATE, RESUME_NEW_PART, RESUME_NO_TIMES, RESUME_SETTING)):
+                                  RESUME_LATE_DATE, RESUME_NEW_PART, RESUME_NO_TIMES, RESUME_SETTING, cv.RESUME_DAMAGED)):
                 unproven.append((r, why))
                 if not why.startswith(RESUME_NO_HASH):        # its pictures show another projection, whatever the OME-TIFF is
                     before[id(r)] = ""

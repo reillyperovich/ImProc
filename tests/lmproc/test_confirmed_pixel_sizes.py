@@ -961,10 +961,36 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.earlier("other_series", "a", source="/elsewhere/other_name.czi", source_used_files_sha256=files, versions={"lmproc": "1.4.1"}, source_series=1)
         self.earlier("no_hash", "a", source="/elsewhere/other_name.czi", source_used_files_sha256={"/elsewhere/other_name.czi": ""}, versions={"lmproc": "1.4.1"})
         code, log = self.lmproc("convert", second_reading(0.5))
-        self.assertEqual((code, pd.read_csv(table).values.tolist()), (0, [["other_name/a", now, "ok", True]]), log)
+        self.assertEqual((code, pd.read_csv(table).values.tolist()[0]), (0, ["other_name/a", now, "ok", True]), log)
         self.assertIn("WARNING convert: 1 image(s) that an earlier run converted have another folder or name now", log)
         os.rename(self.row["out_tif"], self.row["out_tif"] + ".away")                   # no new image: nothing shows that it is the same one
-        self.assertEqual(cv.outside_the_catalogue_lines(self.cfg["output_root"], [self.row]), ([], 0, []))
+        lines, _, rows = cv.outside_the_catalogue_lines(self.cfg["output_root"], [self.row])
+        self.assertEqual([x["image_now_status"] for x in rows], [cv.NO_IMAGE_NOW] * 3)          # the earlier ones are the only ones (known issue 608)
+        self.assertEqual([x["earlier_folder_can_be_deleted"] for x in rows], [False] * 3)
+        self.assertEqual(len(lines), 1)
+
+    def test_an_image_whose_source_was_left_out_is_named(self):
+        """Known issue 608: the advice on two pixel sizes is to leave one file out, and its image stayed with the wrong scale bar, without a word."""
+        now, table = self.converted("left_out")
+        self.earlier("left", "a", source="/elsewhere/other.czi", source_used_files_sha256={"/elsewhere/other.czi": "a" * 64}, versions={"lmproc": "1.5.0"})
+        code, log = self.lmproc("convert", second_reading(0.5))
+        self.assertEqual(code, 0, log)
+        self.assertIn("WARNING convert: 1 image(s) of an earlier run stay in the output folders, and the catalogue has no image of them now", log)
+        self.assertEqual(pd.read_csv(table, keep_default_na=False).values.tolist(), [["left/a", "", cv.NO_IMAGE_NOW, False]])
+
+    def test_an_image_with_damaged_planes_after_a_change_of_the_setting(self):
+        """Known issue 609."""
+        rec = dict(status="ok", verification=dict(second_decoder=dict(planes_unreadable=2, passed=None)))
+        self.assertIn("the data of 2 plane(s) cannot be decoded", cv.damage_setting_changed(rec, "refuse"))
+        for other, now in ((rec, "convert"), (dict(rec, status="FAILED"), "refuse"), (dict(rec, verification={}), "refuse"), ({}, "refuse")):
+            self.assertEqual(cv.damage_setting_changed(other, now), "")
+        self.converted("damaged")
+        with open(cv.record_path(self.row), "w", encoding="utf8") as fh:
+            json.dump(dict(self.rec, verification=dict(self.rec["verification"], second_decoder=dict(planes_unreadable=1, passed=None, status="not compared"))), fh)
+        self.cfg["convert"]["on_incomplete_source"] = "convert"
+        self.assertIn("already done 1", self.lmproc("convert", second_reading(0.5))[1])
+        self.cfg["convert"]["on_incomplete_source"] = "refuse"
+        self.assertIn(cv.RESUME_DAMAGED, self.lmproc("convert", second_reading(0.5))[1])
 
     def test_an_image_of_a_later_file_is_only_to_be_deleted_when_there_is_one_of_all_files(self):
         """The line said "use that one, and delete these" also when the image of the whole recording was refused or not converted yet, so that the only one was deleted."""

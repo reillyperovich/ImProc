@@ -1472,9 +1472,10 @@ def _other_channels(here, there) -> str:
 
 
 BOTH_KEPT = ("Both are converted, each with its own size and scale bar, and only one can be right: find out which, leave the other file out (exclude_files), and run "
-             "--steps catalog,convert, then the other steps. Count the recording once")
+             "--steps catalog,convert, then the other steps, and delete the images of the file that was left out. exclude_files leaves out every image of a file: when a .lif holds other "
+             "images, too, leave it in, and delete only the image with the wrong size, with its pictures and tables, or do not use it. Count the recording once")
 WHICH_CHANNELS = ("The names and colours of the channels are those of the converted file: make sure that they are the right ones. If they are not, leave that file out (exclude_files) "
-                  "and run --steps catalog,convert, then the other steps")
+                  "and run --steps catalog,convert, then the other steps. This leaves out every image of that file")
 OTHER_SIZE = "SAME-PIXELS-OTHER-SIZE"                 # duplicate_of of a series that is kept because its pixel size is another one
 SAME_PIXELS_OTHER_SIZE = "same-pixels-OTHER-PIXEL-SIZE (kept)"      # duplicate_relation
 
@@ -1929,6 +1930,13 @@ def build_catalog(cfg: dict, log=print) -> dict:
                 # e.g. 1 KB LAS X project stubs with no image element
                 files.at[i, "file_class"] = "unreadable"
                 files.at[i, "reason"] = f"no image series in the container ({r.bytes} B; {facts.get('reader', '')})"
+                continue
+            if r.ext == ".nd2" and dd.is_incomplete(r.path) and not any(json.loads(x.get("enrich") or "{}").get(k) for x in rows for k in ("acquisition_utc", "acquisition_local")):
+                # cut short: its date was in the part that is missing. It would be held as undated, and nothing would say why (known issue 610)
+                files.at[i, "file_class"] = "unreadable"
+                files.at[i, "reason"] = why = complete.why_not(complete.check(r.path)["reason"])
+                log(f"INCOMPLETE {r.path}: {why}. Its date cannot be read either. Copy the file again from where it was first saved")
+                n_unreadable += 1
                 continue
             if facts.get("only_thumbnails") and r.payload_bytes > r.bytes and dd.is_incomplete(r.path):
                 # a .vsi with its folder of pixel files, of which Bio-Formats gives nothing but the small overview

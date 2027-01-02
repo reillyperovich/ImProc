@@ -1775,6 +1775,14 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
                         reason=f"{len(bad)} of {n} plane(s) decode differently in Bio-Formats and h5py")
         if lost:
             return done(status="MISMATCH", passed=False, planes=n, reason=other_values(lost, layout["dtype"], want_dtype, "h5py"))
+        damaged = {(z, *key): why for key in by_key for z, why in ims_lost_blocks(layout["data"][key], region).items() if (z, *key) in {(z_, *key) for z_, _ in by_key[key]}}
+        if damaged:                               # both readers give the same pixels for them, and they can be wrong
+            names = ", ".join(f"Z {z} C {c} T {t}" for z, t, c in sorted(damaged)[:6]) + (f" and {len(damaged) - 6} more" if len(damaged) > 6 else "")
+            first = damaged[min(damaged)]
+            return done(planes=n - len(damaged), planes_unreadable=len(damaged), exception=first,
+                        warning=f"look at the image: the data of {len(damaged):,} of the {len(zct):,} planes are damaged in the file: {names} (counted from 0). Bio-Formats and h5py "
+                                "give pixels for them without an error, and they can be wrong",
+                        reason=f"{len(damaged):,} of the {len(zct):,} planes cannot be compared, their data are damaged: {names} (counted from 0; {first})")
         return done(status="identical", passed=True, planes=n)
     except Exception as err:
         text = f"{type(err).__name__}: {err}"[:300]
@@ -1785,6 +1793,51 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
                 f.close()
             except Exception:
                 pass
+
+
+LZ4_FILTER, LZ4_ZEROS = 32004, 4096           # the HDF5 filter LZ4; a block of a disk
+
+
+def zeros_in_lz4(chunk: bytes) -> str:
+    """Why a chunk that the HDF5 filter LZ4 compressed is damaged: one of its blocks holds 4,096 zero bytes in a row, as a part that was not written or not copied
+    has; "" when it does not (known issue 611). LZ4 has no checksum: it can decode such a block without an error, and both readers then give the same wrong
+    values. An undamaged block cannot hold such a run, because LZ4 writes any run as a match of a few bytes; the longest one in 51 chunks of three public files was
+    106. A block that LZ4 could not make smaller is stored as it is, and black can be thousands of zeros there, so it is left out.
+    chunk: as stored: 8 bytes length, 4 bytes length of a block, then for each block 4 bytes stored length and the data (all big-endian)."""
+    if chunk.find(b"\0" * LZ4_ZEROS) < 0:
+        return ""
+    size, block, at = int.from_bytes(chunk[:8], "big"), int.from_bytes(chunk[8:12], "big"), 12
+    while size > 0 and block > 0 and at + 4 <= len(chunk):
+        whole, n = min(block, size), int.from_bytes(chunk[at:at + 4], "big")
+        hole = chunk.find(b"\0" * LZ4_ZEROS, at + 4, at + 4 + n) if n != whole else -1
+        if hole >= 0:
+            return f"{LZ4_ZEROS:,} or more zeros in a row from byte {hole:,} of a compressed chunk on: this part was lost"
+        if n == 0:
+            break
+        at, size = at + 4 + n, size - whole
+    return ""
+
+
+def ims_lost_blocks(data, region: tuple) -> dict:
+    """{Z index: why} for the planes of a data set of an .ims of which a chunk lost a part (zeros_in_lz4); region: (Z, Y, X), the part of the data set that is the
+    image. {} for a data set without the filter LZ4, and for a stand-in without chunks."""
+    try:
+        plist, ids = data.id.get_create_plist(), data.id
+        filters = [int(plist.get_filter(k)[0]) for k in range(plist.get_nfilters())]
+        if LZ4_FILTER not in filters:
+            return {}
+        bit, found = 1 << filters.index(LZ4_FILTER), {}
+        for k in range(ids.get_num_chunks()):
+            offset = ids.get_chunk_info(k).chunk_offset
+            if any(o >= n for o, n in zip(offset, region)):
+                continue                          # filling beside the image
+            mask, stored = ids.read_direct_chunk(offset)
+            why = "" if mask & bit else zeros_in_lz4(stored)
+            if why:
+                found.update(dict.fromkeys(range(offset[0], min(offset[0] + data.chunks[0], region[0])), why))
+        return found
+    except AttributeError:                        # a stand-in, or an h5py without these functions
+        return {}
 
 
 TESTED_BIOFORMATS = BIOFORMATS["version"]          # the release that ImProc installs
@@ -1808,7 +1861,7 @@ def ims_not_confirmed(rec: dict, info: dict, bf_hashes: list, imaris_cache: str 
     is returned as it is."""
     if imaris_cache is not None:
         rec["bioformats_imaris_cache"] = imaris_cache
-    if rec.get("passed") is not None:
+    if rec.get("passed") is not None or rec.get("planes_unreadable"):        # the other planes were compared; these fail by themselves (convert.refuse_damaged_planes)
         return rec
     why = []
     if imaris_cache is not None and imaris_cache.startswith(IMARIS_CACHE_NOT_OFF):

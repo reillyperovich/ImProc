@@ -669,7 +669,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
             + [dict(reader="source", fact="the source file is whole", source_value=found["outcome"], file_value="",
                     outcome=f"not compared: {found['warning']}")] * bool(found["warning"])
             + [dict(reader=second["decoder"] or "second decoder", fact="planes of the source, by a second reader", source_value="", file_value="",
-                    outcome="pass" if second["passed"] else f"not compared: {second['reason']}")]
+                    outcome="pass" if second["passed"] else f"{'FAIL' if second.get('planes_unreadable') else 'not compared'}: {second['reason']}")]
             + rows_of_planes_not_held(second)
             + size_rows + rows_of_sizes_not_given(src, info, size_check, ver)
             + [dict(reader="source", fact=f"{field} (s) of {plane}", source_value=_fmt(right), file_value=_fmt(there), outcome=outcome)

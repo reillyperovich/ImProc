@@ -413,6 +413,17 @@ class OifWithStandIn(Case):
         rec = self.not_compared("1 of the 12 planes cannot be decoded by oiffile, their data are damaged: Z 0 C 1 T 0", self.path("a.oif"), self.a)
         self.assertEqual(rec["planes"], 11)
 
+    @unittest.skipUnless(installed("imagecodecs"), "imagecodecs is not installed")
+    def test_every_plane_is_damaged(self):
+        """Known issue 612: no plane gave a data type, so nothing was said of the damage, and the image was `ok`."""
+        folder = self.write(compression="lzw") + ".files"
+        for tif in [f for f in os.listdir(folder) if f.endswith(".tif") and "-R" not in f]:
+            with open(os.path.join(folder, tif), "r+b") as fh:
+                fh.seek(-300, os.SEEK_END)
+                fh.write(bytes(300))
+        rec = self.not_compared("12 of the 12 planes cannot be decoded by oiffile, their data are damaged", self.path("a.oif"), self.a)
+        self.assertEqual((rec["planes"], rec["planes_unreadable"]), (0, 12))
+
     def test_a_first_plane_without_data(self):
         with open(os.path.join(self.write() + ".files", "s_C001Z001T001.tif"), "wb"):
             pass

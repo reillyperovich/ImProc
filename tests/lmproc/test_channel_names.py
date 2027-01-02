@@ -43,7 +43,7 @@ class Names(unittest.TestCase):
                          {"GFP SD": ("FL", "green"), "mCherry": ("FL", "red"), "Cy5": ("FL", "magenta")})
 
     def test_histones_phases_of_the_cell_cycle_and_german_words(self):
-        """Known issues 602 and 603: 'pH3' was transmitted light, 'Durchlicht' (transmitted light) magenta for its 'chl', 'HUVEC' blue for its 'uv'."""
+        """Known issue 602: 'pH3' was transmitted light, 'Durchlicht' (transmitted light) magenta for its 'chl', 'HUVEC' blue for its 'uv'."""
         unknown = ["pH3", "pH3-Ser10", "PH3", "S-phase EdU", "G1 phase x", "PH-Halo", "trans-Golgi JF549", "HUVEC", "Chlamydia", "ChD"]
         self.assertEqual(self.roles(unknown), dict.fromkeys(unknown, ("UNKNOWN", None)))
         tl = ["Durchlicht", "Hellfeld 1", "GFP Durchlicht", "10x Ph2", "Ph3", "PhL", "PH1"]

@@ -441,6 +441,9 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         "source_check_of_series_converted_ok": {
             (k or "not recorded").replace(" ", "_"): int(((log_df.status == "ok") & (log_df.source_check == k)).sum())
             for k in (COMPLETE, *TO_LOOK_AT, INCOMPLETE, NOT_CHECKED, "")},
+        # ... and of how many the data of some planes are damaged in the source file (convert.on_incomplete_source: convert)
+        "with_damaged_planes_of_series_converted_ok": int(((log_df.status == "ok") & log_df.second_decoder_reason.astype(str).str.contains("their data are damaged")).sum())
+        if "second_decoder_reason" in log_df else 0,
         # ... and from a mosaic of which Bio-Formats draws some channels beside the others (lmproc/czi_names.py, moved_planes)
         "from_mosaics_with_moved_channels_of_series_converted_ok": int(((log_df.status == "ok") & log_df.source_check_note.astype(str).str.contains(MOVED)).sum()),
         # ... and whether a second reading of the file, not by Bio-Formats, confirms the pixel size in X, on which the scale bars rest
@@ -717,6 +720,10 @@ reason ({_n(s, 'pngs_without_scale_bar')} PNGs).""")
     n_unknown = int(src.get("not_checked") or 0) + int(src.get("not_recorded") or 0)
     source_line += (f"\nNote: whether the source file is complete was not checked for {n_unknown} of the {s['series_converted_ok']} verified OME-TIFFs: ImProc does not "
                     "know the structure of the file, could not read it, or the image is of an earlier version (columns source_check and source_check_note of conversion_log.csv).\n" if n_unknown else "")
+    n_damaged = int(s.get("with_damaged_planes_of_series_converted_ok") or 0)
+    source_line += (f"\nTODO: of {n_damaged} of the {s['series_converted_ok']} verified OME-TIFFs the data of some planes are damaged in the source file. They were converted all the "
+                    "same (convert.on_incomplete_source: convert, or by an earlier version), and the pixels of these planes can be wrong: the verification shows only that they are those "
+                    "that Bio-Formats read. The column second_decoder_reason of conversion_log.csv names the planes: leave them out of every measurement, and say so here.\n" if n_damaged else "")
     n_moved = int(s.get("from_mosaics_with_moved_channels_of_series_converted_ok") or 0)
     source_line += (f"\nTODO: {n_moved} of the {s['series_converted_ok']} verified OME-TIFFs come from `.czi` files with a mosaic whose tiles do not begin at the same "
                     "place in all channels, Z positions or time points. Bio-Formats draws them from one corner, so that these planes lie some pixels beside "

@@ -171,6 +171,55 @@ class SecondDecodeIms(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    @unittest.skipIf(hdf5plugin is None, "hdf5plugin is not installed")
+    def test_a_lost_block_of_lz4_is_damage(self):
+        """Known issue 611: LZ4 has no checksum, and both readers give the same wrong pixels for it."""
+        rng = np.random.default_rng(5)
+        smooth = (np.hypot(*np.mgrid[-256:256, -256:256]) * 9 + rng.integers(0, 60, (3, 512, 512))).astype(np.uint16)          # noise in the low byte: about 400 KiB a plane
+        info, zct = info_of(3, 1, 1, 512, 512), [(z, 0, 0) for z in range(3)]
+
+        def write(data, hole=None, **how):
+            write_ims(self.path, data[None, None], pad=(0, 0, 0), chunks=(1, *data.shape[1:]), extra_level=False)
+            with h5py.File(self.path, "r+") as f:
+                group = f["DataSet/ResolutionLevel 0/TimePoint 0/Channel 0"]
+                del group["Data"]
+                at = group.create_dataset("Data", data=data, chunks=(1, *data.shape[1:]), **how).id.get_chunk_info(1).byte_offset
+            if hole:
+                with open(self.path, "r+b") as fh:
+                    fh.seek(at + hole)
+                    fh.write(bytes(4096))
+        lz4 = dict(hdf5plugin.LZ4(), shuffle=True)
+        for name, hole, damaged in (("whole", None, 0), ("in the literals", 40_000, 1)):
+            with self.subTest(name):
+                write(smooth, hole, **lz4)
+                with h5py.File(self.path) as f:
+                    try:
+                        now = f["DataSet/ResolutionLevel 0/TimePoint 0/Channel 0/Data"][:]
+                    except OSError:
+                        self.skipTest("this hole stops the decoder, so nothing wrong passes")
+                self.assertEqual(bool((now != smooth).any()), bool(damaged))
+                rec = V.second_decode_ims(self.path, info, zct, [sha(x) for x in now])
+                self.assertEqual((rec["status"], rec.get("planes_unreadable", 0)), ("not compared" if damaged else "identical", damaged), rec)
+                if damaged:
+                    self.assertIn("their data are damaged: Z 1 C 0 T 0", rec["reason"])
+                    self.assertIsNone(V.ims_not_confirmed(rec, info, [sha(x) for x in now], None, True)["passed"])
+        # noise beside black, which LZ4 cannot make smaller and stores as it is, and black planes: thousands of zeros, and no damage
+        noise = rng.integers(0, 256, (3, 1024, 1024), dtype=np.uint8)
+        noise[1, 500, :] = 0
+        for data in (noise, np.zeros_like(noise), np.where(np.mgrid[:3, :1024, :1024][1] < 500, noise, 0).astype(np.uint8)):
+            write(data, **hdf5plugin.LZ4())
+            self.assertEqual(V.second_decode_ims(self.path, info_of(3, 1, 1, 1024, 1024, "uint8"), zct, [sha(x) for x in data])["status"], "identical")
+
+    def test_zeros_in_a_block_of_lz4(self):
+        def chunk(*blocks, size=100_000, block=50_000):
+            return size.to_bytes(8, "big") + block.to_bytes(4, "big") + b"".join(len(b).to_bytes(4, "big") + b for b in blocks)
+        good, hole = b"\1" * 9000, b"\1" * 99 + bytes(4096) + b"\1" * 99
+        self.assertEqual(V.zeros_in_lz4(chunk(good, good)), "")
+        self.assertIn("from byte 9,119 ", V.zeros_in_lz4(chunk(good, hole)))
+        self.assertEqual(V.zeros_in_lz4(chunk(good, hole + b"\1" * (50_000 - len(hole)))), "")                  # stored as it is
+        for odd in (b"", bytes(5000), chunk(good)[:20] + bytes(5000), chunk(block=0) + bytes(5000)):
+            V.zeros_in_lz4(odd)
+
     def test_agreement_passes_and_is_recorded_with_the_decoder_versions(self):
         write_ims(self.path, self.data)
         rec = V.second_decode_ims(self.path, self.info, self.zct, self.bf)
