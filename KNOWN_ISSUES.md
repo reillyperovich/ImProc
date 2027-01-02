@@ -617,7 +617,7 @@ Also in all earlier releases, without a message.
 
 - `mrc`, 8-bit volumes: whether the voxels of mode 0 are signed is known only when the header has the stamp of the program IMOD and its flag, or (since 1.5) a minimum below 0. ImProc reads all others as unsigned, as FIB-SEM programs write them. Only `truez` and the cross-check use the voxels. When a program wrote signed values, as MRC2014 says, the negative ones are read as 128 to 255, and the cross-check with `mrcfile` cannot show it. The note in
   `mrc_crosscheck.csv` says so. Until fixed: compare the grey values of one slice with the program that wrote the volume.
-- `session-read`: on images with as many columns as rows the order of x and y cannot be tested. The table says `not applicable`, and a `WARNING` is printed when no control could be made. Until fixed: compare one object with an export made inside Dragonfly (`export-compare`).
+- `session-read`: on images with as many columns as rows the order of x and y cannot be tested. When no other control is decisive either, the step ends as `NOT DECIDED`, exit code 1, since 1.5 (with `ok` and a `WARNING` before). Compare one object with an export made inside Dragonfly (`export-compare`).
 - `session-read`: a right session can still fail with a layout control, because the control judges the picture. Since 1.4.1 it fails only when the exchanged order of x and y fits the picture better than the right one, and since 1.5 only when it does so by more
   than chance (known issue 322). In all other cases the row says `not decisive`, and it is no failure. Until fixed: look at the two numbers in the row, compare one
   object with an export made in Dragonfly (`export-compare`), and set `session_read.controls: report`.

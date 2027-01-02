@@ -199,7 +199,7 @@ class UnequalSizes(Case):
         morpho = {"multiroi_title": "labels", "class_roi_titles": [], "object_roi_prefixes": [], "max_objects": 5}
         for factor, said in ((1.22, True), (1.0, False)):
             session = self.session(factor)
-            for step, section in (("session-index", {"session_index": {}}), ("session-read", {"session_read": {"label_controls": 0}}), ("morpho", {"morpho": morpho})):
+            for step, section in (("session-index", {"session_index": {}}), ("session-read", {"session_read": {"controls": "report", "label_controls": 0}}), ("morpho", {"morpho": morpho})):
                 with self.subTest(factor=factor, step=step):
                     code, text = self.steps(step, session=session, **section)
                     self.assertEqual(code, 0, text)
@@ -211,7 +211,7 @@ class UnequalSizes(Case):
         """Known issue 376: the values in the TIFF are the stored ones, whatever slope and offset the session gives."""
         for slope, offset, said in (("0.078", "153.1", True), ("1", "-1024", True), ("1.000000000000000e+00", "0.0", False)):
             with self.subTest(slope=slope, offset=offset):
-                code, text = self.steps("session-read", session=self.session(1.0, slope, offset), session_read={"label_controls": 0, "export_titles": ["image"]})
+                code, text = self.steps("session-read", session=self.session(1.0, slope, offset), session_read={"controls": "report", "label_controls": 0, "export_titles": ["image"]})
                 self.assertEqual(code, 0, text)
                 self.assertEqual(f"slope {float(slope):.6g}, offset {float(offset):.6g}): it is not applied" in text, said, text)
                 table = pd.read_csv(self.work / "session_read" / "reader_validation_t.csv")
@@ -360,7 +360,7 @@ class WhatWasNotChecked(Case):
         vol = np.zeros((4, 10, 12), np.uint8)
         vol[1:3, 2:5, 3:7] = 2
         path = synth.write_objects(self.data / "s.ORSSession", multis=[("labels", vol, {1: "class_a", 2: "class_b"}), ("nothing yet", vol * 0, {1: "class_c"})])
-        code, text = self.steps("session-read", session={"path": str(path), "tag": "t"}, session_read={})
+        code, text = self.steps("session-read", session={"path": str(path), "tag": "t"}, session_read={"controls": "report"})
         self.assertEqual(code, 0, text)
         with open(self.work / "session_read" / "session_objects_t.csv", newline="", encoding="utf-8") as f:
             rows = list(csv.DictReader(f))

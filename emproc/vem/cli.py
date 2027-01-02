@@ -36,13 +36,14 @@ Behaviour
       still run; the exit code is then 1. A session file that is no container of
       Dragonfly, or one without its index, is reported in one line, not with a traceback.
     * A checking step that had nothing to check (export-compare without an export manifest)
-      is reported as NOT VERIFIED, never as ok, and also makes the exit code 1.
+      is reported as NOT VERIFIED, never as ok, and also makes the exit code 1. So is session-read as
+      NOT DECIDED when nothing in the session shows that x and y are read in the right order (since 1.5).
     * After each step the elapsed time and the peak memory of the process so far are printed
       (measured, not estimated).
 Exit code
     0  every step that ran succeeded (steps skipped under --steps all do not count) and at
        least one step ran
-    1  at least one step failed or verified nothing (NOT VERIFIED), or no step ran, or a run manifest
+    1  at least one step failed, verified nothing (NOT VERIFIED) or could not decide (NOT DECIDED), or no step ran, or a run manifest
        (improc_manifest.json) could not be written (since 1.2.0)
     2  wrong command line or configuration, including a step named in --steps without its section, or a
        value of IMPROC_IDENTICAL_BYTES other than 0 or 1; or another run is writing the tables of one of the steps (since 1.5)
@@ -59,7 +60,7 @@ import traceback
 from emproc import __version__
 from emproc.vem.config import STEP_KEYS, ConfigError, load_config
 from emproc.vem.caifz import UnsupportedSessionFormat
-from emproc.vem.steps import NOT_VERIFIED, UnfinishedInventory, STEP_ORDER, cli_name, load_step
+from emproc.vem.steps import NOT_DECIDED, NOT_VERIFIED, UnfinishedInventory, STEP_ORDER, cli_name, load_step
 from emproc.outputs import InUse, begin, finish, hold, release, unfinished
 from improc import provenance as _prov   # disclosed provenance manifest (docs/PROVENANCE.md)
 
@@ -237,7 +238,7 @@ def run_steps(args, cfg, steps: list[str], todo: list) -> int:
         except Exception:                        # report, then go on with the remaining steps
             traceback.print_exc()
             code = 1
-        status = "ok" if code == 0 else "NOT VERIFIED" if code == NOT_VERIFIED else "FAILED"
+        status = {0: "ok", NOT_VERIFIED: "NOT VERIFIED", NOT_DECIDED: "NOT DECIDED"}.get(code, "FAILED")
         peak = peak_memory_gib()
         print(f"--- step {shown}: {status}; elapsed {time.time() - t0:.1f} s; peak memory so far "
               + (f"{peak:.2f} GiB" if peak is not None else "NOT MEASURED"))
@@ -261,7 +262,7 @@ def run_steps(args, cfg, steps: list[str], todo: list) -> int:
     if not any(present for _n, present in todo):
         print("NOT VERIFIED: no step ran (the configuration has none of the step sections), so nothing was checked")
         return 1
-    return 1 if any(r in ("FAILED", "NOT VERIFIED") for _n, r in results) else 0
+    return 1 if any(r in ("FAILED", "NOT VERIFIED", "NOT DECIDED") for _n, r in results) else 0
 
 
 if __name__ == "__main__":

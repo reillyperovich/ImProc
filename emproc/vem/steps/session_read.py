@@ -51,7 +51,8 @@ Checks (written to reader_validation_<tag>.csv; kind = "hard", "control" or "not
     not applicable  a control that cannot be computed (a constant image has no correlation; an image with
              nx == ny cannot tell x and y apart; no image on the grid of the labels; a region that fills its
              slices has no outside); recorded as such with the reason, counted neither as passed nor as failed.
-             A session on which no control at all could be made gets a WARNING (since 1.4.1).
+             A session on which no control at all could be made, or none was decisive, gets a WARNING (since 1.4.1), and the step
+             ends as NOT DECIDED, exit code 1, unless session_read.controls is report (since 1.5).
     NOT covered here: agreement with what Dragonfly itself exports (orientation conventions,
              ValueSlope / ValueOffset). That needs the export made by the macro; see the step
              `export_compare`.
@@ -98,6 +99,7 @@ import pandas as pd
 from emproc import readback
 from emproc.outputs import move_aside
 from emproc.vem import caifz
+from emproc.vem.steps import NOT_DECIDED
 from improc import provenance as _prov   # embedding outcome of exported TIFFs (docs/PROVENANCE.md)
 
 ARRAY_ITEM_BYTES = {"CxvArrayDouble": 8, "CxvArrayUnsignedLong": 4, "CxvArrayFloat": 4, "CxvArrayBool": 1}
@@ -463,7 +465,7 @@ def run(cfg) -> int:
                   f"{note + ': ' if note else ''}not decisive ({expected} was asked for), and the swapped order does not fit better"
                   + ("" if abs(swapped) <= abs(assumed) else f" by more than chance (up to {max(chance, abs(assumed) + alike):.3g})"))
 
-    def write_tables() -> int:
+    def write_tables(undecided_order: bool = False) -> int:
         pd.DataFrame(rows, columns=OBJECT_COLUMNS).assign(**cfg.session_columns).to_csv(out_dir / f"session_objects_{tag}.csv", index=False)
         pd.DataFrame(checks, columns=CHECK_COLUMNS).assign(**cfg.session_columns).to_csv(out_dir / f"reader_validation_{tag}.csv", index=False)
         hard = [c for c in checks if c["kind"] == "hard"]
@@ -480,7 +482,12 @@ def run(cfg) -> int:
             print(f"{len(failed_controls)} layout control(s) failed; reported only (session_read.controls: report)")
         if not all(c["passed"] for c in hard):
             return 1
-        return 1 if failed_controls and controls_mode == "enforce" else 0
+        if failed_controls and controls_mode == "enforce":
+            return 1
+        if undecided_order and controls_mode == "enforce":       # nothing is wrong, and nothing shows that it is right (UPGRADING, entry 369)
+            print("NOT DECIDED: compare an object with an export made in Dragonfly (step export-compare), then set session_read.controls: report to let this step end with ok")
+            return NOT_DECIDED
+        return 0
 
     def stopped() -> int:
         """The tables of a session whose objects cannot be read: a row says that nothing after the last check was tested."""
@@ -728,7 +735,8 @@ def run(cfg) -> int:
     else:
         check("multi-ROIs: image variance explained by labels, assumed vs swapped", "not applicable", "not made", "n/a", True,
               f"no multi-ROI that labels every voxel of an image channel of two or more slices with nx != ny ({square})")
-    if not any(c["kind"] == "control" for c in checks):
+    undecided_order = bool(channels or rois or multis) and not any(c["kind"] == "control" and "vs swapped" in c["check"] for c in checks)    # not the control of the stored volumes
+    if undecided_order:
         print("WARNING: no layout control could be made on this session, or none was decisive (rows 'not applicable' of the validation table say why): "
               "that x and y are read in the right order was not tested on it")
     elif (tried or full) and not by_shape and not any(c["kind"] == "control" for c in checks[first_label:]):       # known issue 544
@@ -750,4 +758,4 @@ def run(cfg) -> int:
 
     # ------------------------------------------------------------------ tables
     print(f"objects: {len(channels)} channels, {len(rois)} ROIs, {len(multis)} multi-ROIs")
-    return write_tables()
+    return write_tables(undecided_order)

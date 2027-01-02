@@ -49,7 +49,7 @@ for _p in (str(ROOT), str(Path(__file__).resolve().parent)):
 import synth  # noqa: E402
 from emproc.vem import caifz, cli  # noqa: E402
 from emproc.vem.config import Config, ConfigError  # noqa: E402
-from emproc.vem.steps import NOT_VERIFIED, load_step, mesh, session_read  # noqa: E402
+from emproc.vem.steps import NOT_DECIDED, NOT_VERIFIED, load_step, mesh, session_read  # noqa: E402
 
 TRACED = dict(object_roi_prefixes=["obj"], rim_yes=0.5, rim_uncertain=0.2, sparse_below=0.5, filled_from=0.9, round_multiple=5)
 
@@ -78,7 +78,9 @@ class Base(unittest.TestCase):
     def session(self, name="s", **objects) -> str:
         return synth.write_objects(self.dir / f"{name}.ORSSession", **objects)
 
-    def step(self, name: str, session: str | None = None, tag="t", **section) -> tuple[int, str]:
+    def step(self, name: str, session: str | None = None, tag="t", undecided=0, **section) -> tuple[int, str]:
+        """(return value, everything printed). undecided: what is returned for session_read as NOT_DECIDED. Many of these sessions are too small or too even to show the
+        order of x and y, which is the subject of test_a_control_that_cannot_be_made_is_named only."""
         data = {"work_dir": str(self.work), name: section}
         if session:
             data["session"] = {"path": session, "tag": tag}
@@ -87,7 +89,7 @@ class Base(unittest.TestCase):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             code = load_step(name).run(cfg)
-        return code, buf.getvalue()
+        return undecided if code == NOT_DECIDED else code, buf.getvalue()
 
     def table(self, name: str) -> pd.DataFrame:
         return pd.read_csv(self.work / name, keep_default_na=False)
@@ -543,9 +545,12 @@ class SessionRead(Base):
         square[2:6, 5:15, 8:40] = True
         for name, channels in (("square", [("img", image_of(square))]), ("no image", [])):
             with self.subTest(case=name):
-                code, text = self.step("session_read", self.session(channels=channels, rois=[("r", square)],
-                                                                    multis=[("seg", square.astype("u1"), {1: "cell"})]))
-                self.assertEqual(code, 0)                                    # nothing is wrong, and that is said to be untested
+                session = self.session(channels=channels, rois=[("r", square)], multis=[("seg", square.astype("u1"), {1: "cell"})])
+                code, text = self.step("session_read", session, controls="report")
+                self.assertEqual((code, "NOT DECIDED" in text), (0, False))
+                code, text = self.step("session_read", session, undecided=NOT_DECIDED)
+                self.assertEqual(code, NOT_DECIDED)                          # nothing is wrong, and nothing shows that it is right; 0 up to 1.4.2
+                self.assertIn("NOT DECIDED: compare an object with an export made in Dragonfly", text)
                 self.assertGreaterEqual((self.checks().kind == "not applicable").sum(), 2)
                 self.assertIn("WARNING: no layout control could be made on this session", text)
 
@@ -1098,7 +1103,7 @@ class ConfigurationAndNames(Base):
             return self.session(name, multis=[("seg", volume, {1: "cell", 2: "n"})])
         path = self.dir / "pipeline.yaml"
         def run(session, *extra, configured=made("monday", lab)):
-            path.write_text(yaml.safe_dump({"work_dir": str(self.work), "session": {"path": configured}, "session_index": {}, "session_read": {}}))
+            path.write_text(yaml.safe_dump({"work_dir": str(self.work), "session": {"path": configured}, "session_index": {}, "session_read": {"controls": "report"}}))
             err = io.StringIO()
             with contextlib.redirect_stdout(err), contextlib.redirect_stderr(err):
                 return cli.main(["--config", str(path), "--steps", "session-index,session-read", *(["--session", session] if session else []),
@@ -1139,7 +1144,7 @@ class ConfigurationAndNames(Base):
                                             (one, [], None), (two, [], "monday")):
             with self.subTest(configured=configured, extra=extra):
                 before = tables.read_bytes() if tables.is_file() else b""
-                path.write_text(yaml.safe_dump({"work_dir": str(self.work), "session": {"path": str(configured)}, "session_index": {}, "session_read": {}}))
+                path.write_text(yaml.safe_dump({"work_dir": str(self.work), "session": {"path": str(configured)}, "session_index": {}, "session_read": {"controls": "report"}}))
                 text = io.StringIO()
                 with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
                     self.assertEqual(cli.main(["--config", str(path), "--steps", "session-index,session-read", *map(str, extra)]), 0, text.getvalue())

@@ -84,7 +84,8 @@ session_read:
   label_controls: 3
   # What a failed layout control does (optional, default enforce): enforce = the step ends with
   # exit code 1; report = the control is written to reader_validation_<tag>.csv and counted, and
-  # the exit code is not changed (the behaviour of 1.1.0).
+  # the exit code is not changed (the behaviour of 1.1.0). When no control was possible or decisive, enforce
+  # ends the step as NOT DECIDED, exit code 1, and report with ok and a WARNING.
   controls: enforce
   # Optional export of chosen objects (exact titles) as TIFF + manifest, in the file layout of
   # the Dragonfly export macro, into <work_dir>/session_read/export_<tag>/.

@@ -40,6 +40,7 @@ explained by a comment in the template. `work_dir` receives one sub-folder per s
 | The folder of a step (`<work_dir>/mrc` and so on) is, or lies inside, such a folder | Refused; exit code 2, nothing written (since 1.4.1) |
 | A step fails or reports a failed hard check | The failure is printed, the remaining steps still run; exit code 1 |
 | A checking step had nothing to compare (`export-compare` without an export, or with files that `session-read` wrote itself) | Shown as `NOT VERIFIED` in the summary; exit code 1. A check that compared nothing is never reported as a success |
+| `session-read` finds nothing that shows in which order x and y are stored (a square image, no image, or no decisive control) | Shown as `NOT DECIDED`; exit code 1 (since 1.5). The tables are written. With `session_read.controls: report` the step ends with `ok` and a `WARNING` |
 | A run manifest (`improc_manifest.json`) cannot be written into a step folder | The reason is printed; exit code 1 (since 1.2.0) |
 | Another run is writing the tables of one of the steps | Refused before the first step starts; exit code 2 (since 1.5) |
 | The session file was changed while the run read it | `FAILED`, because the tables can describe two states of the session; exit code 1 (since 1.5) |

@@ -109,6 +109,7 @@ The numbers of the entries never change.
 | 366 | vEmProc `session-read` | [Edges, shading and scan lines do not decide the order of x and y](#366-vemproc-edges-shading-and-scan-lines-do-not-decide-the-order-of-x-and-y) | a right session with resin or padding at an edge does not end with 1 any more | | run `session-read` again if it ended with 1 only for a layout control |
 | 367 | SEmProc `catalog` and `report` | [Files of two versions, left out pictures and three small faults](#367-semproc-files-of-two-versions-left-out-pictures-and-three-small-faults) | `report` ends with 1 when the OME-TIFFs, pictures or measured values were made by another version | | after an update run all steps again |
 | 368 | SEmProc `report` and vEmProc `session-read` | [Pictures without a text file are named, and a control that decides nothing says so](#368-semproc-pictures-without-a-text-file-are-named-and-a-control-that-decides-nothing-says-so) | `report` ends with 0 when all files are of one version, also when it runs with a later one | | read the new sentence and `WARNING` |
+| 369 | vEmProc `session-read` | [A session whose order of x and y cannot be tested does not end with ok](#369-a-session-whose-order-of-x-and-y-cannot-be-tested-does-not-end-with-ok) | 0 → 1 for such sessions |  | status `NOT DECIDED` |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -900,6 +901,14 @@ In made-up sessions, 0 of 360 right ones without decisive regions failed, and 12
 **What you see.** The sentence `N further picture files of this folder have no metadata of a microscope and no text file`, and the `WARNING`.
 
 **What to do.** Look for lost text files when the sentence counts pictures that you took as micrographs.
+
+### 369. A session whose order of x and y cannot be tested does not end with ok
+
+**What changed.** `session-read` tests on the picture whether x and y are read in the right order. In some sessions nothing can show it: the image has as many columns as rows, there is no image, or every control fits both orders. The step ended with `ok` and a `WARNING`. It now ends as `NOT DECIDED`. When the image decides and no region or label image does, the step still ends with `ok`, with a `WARNING`.
+
+**What you see.** `NOT DECIDED` in the summary and exit code 1. All tables and exports are written as before. The rows `not applicable` of `reader_validation_<tag>.csv` say why no control decided.
+
+**What to do.** Export one object from Dragonfly and compare it (step `export-compare`). When it is equal, set `session_read.controls: report`, and the step ends with `ok` and the `WARNING`. With `report` a control that fails is counted only, so read the table.
 
 # From 1.4.2 to the version after it
 

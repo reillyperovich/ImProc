@@ -48,7 +48,7 @@ if str(HERE) not in sys.path:
 import synth  # noqa: E402
 from emproc.vem import mrc  # noqa: E402
 from emproc.vem.config import Config, ConfigError  # noqa: E402
-from emproc.vem.steps import load_step, session_read  # noqa: E402
+from emproc.vem.steps import NOT_DECIDED, load_step, session_read  # noqa: E402
 
 SHAPE = (3, 4, 5)                      # (nz, ny, nx); nx != ny
 VOXEL_NM = (1.5, 2.0, 2.5)             # x, y, z
@@ -599,7 +599,7 @@ class SessionReadControls(unittest.TestCase):
                                       ("lines", lines, {})):
                 with self.subTest(seed=seed, name=name):
                     code, console = self.edges(f"{name}_{seed}", image, **more)
-                    self.assertEqual(code, 0, console)
+                    self.assertIn(code, (0, NOT_DECIDED), console)
             code, console = self.edges(f"told_{seed}", np.where(x >= 184, 235, tissue), rois=[("layer", y >= 140)])
             self.assertIn("WARNING: no layout control of a region or label image was decisive", console)      # known issue 544
             code, console = self.edges(f"decided_{seed}", standing_out, rois=cells)

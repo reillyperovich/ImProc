@@ -69,9 +69,9 @@ class StoredVolumes(Case):
         synth.write_nodes(path, [node])
         return caifz.load_session(path)[2][0]["geom"]["spacing_nm"]
 
-    def rows(self, path):
+    def rows(self, path, controls="report"):
         """(exit code, text, the row of session-read) of one run."""
-        code, text = self.steps("session-read", session={"path": str(path), "tag": "t"}, session_read={"label_controls": 1})
+        code, text = self.steps("session-read", session={"path": str(path), "tag": "t"}, session_read={"controls": controls, "label_controls": 1})
         table = pd.read_csv(self.work / "session_read" / "reader_validation_t.csv")
         return code, text, table[table["check"].str.contains("as the session stores them")]
 
@@ -83,10 +83,17 @@ class StoredVolumes(Case):
                 self.assertEqual(rows[["kind", "value", "passed"]].values.tolist(), [["control", "3 of 3 labels", True]])
 
     def test_another_voxel_size_fails(self):
-        code, text, rows = self.rows(self.session((8, 8, 8)))
+        code, text, rows = self.rows(self.session((8, 8, 8)), controls="enforce")
         self.assertEqual(code, 1, text)
+        self.assertIn("step session-read: FAILED", text)
         self.assertEqual(rows["passed"].tolist(), [False])
         self.assertIn("the stored volumes are 8 times those of the decoded voxels", text)
+
+    def test_the_volumes_do_not_decide_the_order_of_x_and_y(self):
+        """They are a control, too, and they agree, but nothing shows the order: the session has no image."""
+        code, text, rows = self.rows(self.session((1, 1, 1)), controls="enforce")
+        self.assertEqual((code, rows["kind"].tolist(), rows["passed"].tolist()), (1, ["control"], [True]), text)
+        self.assertIn("step session-read: NOT DECIDED", text)
 
     def test_single_labels_that_differ_are_named_and_do_not_fail(self):
         for factors, equal in (((1, 1.5, 1), 2), ((2, 3, 4), 0), ((1, 0, 1), 2)):
@@ -120,7 +127,7 @@ class StoredVolumes(Case):
         volume = np.count_nonzero(label_image() == 1) * float(np.prod(self.spacing(node))) * 1e-27
         node.children[next(i for i, c in enumerate(node.children) if c.tag == "LabelScalars")] = scalars([0.0, 8 * volume])
         synth.write_nodes(path, [node])
-        code, text = self.steps("session-read,morpho", session={"path": str(path), "tag": "t"}, session_read={"label_controls": 1},
+        code, text = self.steps("session-read,morpho", session={"path": str(path), "tag": "t"}, session_read={"controls": "report", "label_controls": 1},
                                 morpho={"multiroi_title": "labels", "class_roi_titles": [], "object_roi_prefixes": [], "max_objects": 5})
         self.assertEqual(code, 0, text)                                    # both readings are named, in both steps
         self.assertEqual(text.count("or they are read wrongly, or the voxel size was another one (the stored volumes are 8 times these"), 2, text)
@@ -136,7 +143,7 @@ class ManyLabels(Case):
                 path = self.data / f"{top}.ORSSession"
                 synth.write_nodes(path, [synth._multiroi("labels", a, {1: "a"}, np.random.default_rng(1))[0]])
                 code, text = self.steps("session-read,morpho", session={"path": str(path), "tag": "t"},
-                                        session_read={"label_controls": 1, "export_titles": ["labels"]},
+                                        session_read={"controls": "report", "label_controls": 1, "export_titles": ["labels"]},
                                         morpho={"multiroi_title": "labels", "class_roi_titles": [], "object_roi_prefixes": [], "max_objects": 5})
                 self.assertEqual(code, 0, text)
                 tiff, = (self.work / "session_read" / "export_t").glob("*.tif")
