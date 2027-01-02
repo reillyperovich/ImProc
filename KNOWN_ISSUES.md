@@ -7,7 +7,7 @@ This file lists what is known not to work as documented, or not to be checked ye
 changelog. The numbers never change and are never reused, so that a number quoted elsewhere keeps pointing at the
 same issue.
 
-The entries 602 to 668 were found after the release of 1.4.2 and added on 2 January 2027. The copies of this file in the tag
+The entries 602 to 668 and 707 to 709 were found after the release of 1.4.2 and added on 2 January 2027. The copies of this file in the tag
 `v1.4.2` and in its package do not have them.
 
 Upgrading from 1.4.1 or earlier: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change that alters the result, the
@@ -875,6 +875,24 @@ Entries 121 and 577 name others. Seen with 1.4.1, too; earlier releases were not
 - What happens: with one more image, the same seed gives other codes. When the first round is drawn again after it was scored, the second round joins the old scores to other images. Seen with 1.4.1, too; earlier releases were not tried.
 - What the user sees: no message.
 - What to do: do not draw the first round again once it is scored. When you have to, score all images again.
+
+#### 707. LmProc: names and colours of the channels of a `.vsi` can stand with other channels
+
+- What happens: Bio-Formats lists the names of the channels without their numbers and leaves out an empty one. When a channel before others has no name, or the file lists the channels in another order than their numbers, the names go to the wrong channels: of a channel without a name, GFP and mCherry, the first is called GFP, the second mCherry, and the third has no name. Roles, colours, merged pictures and file names of the pictures follow. Seen with 1.4.1, too; earlier releases were not tried. Shown on made-up files only; no public file with such channels was found.
+- What the user sees: no message. The pixels are right.
+- What to do: compare the names in `channel_table.csv` with cellSens. Give every channel a name there.
+
+#### 708. LmProc `catalog`: a small colour image in a `.vsi` is taken for the preview
+
+- What happens: an 8-bit colour image of at most 1,024 pixels on its longer side, for example 960 x 600, counts as the small overview that cellSens writes, and is not converted. Seen with 1.4.1, too; earlier releases were not tried. Shown on made-up files only; no public file with such an image was found.
+- What the user sees: when it is the only image of the file, the file is `header_only` in `catalog_files.csv` with the reason `only cellSens thumbnail readable`, it stands in `missing_pixel_data.csv` although nothing is missing, and the exit code is 1. Beside larger images, for example as a small region of a slide scan, there is no message and the exit code is 0; `catalog_series.csv` has a row with `skip:thumbnail`.
+- What to do: look in `catalog_series.csv` for `skip:thumbnail` with a name other than `macro image`, and export such an image from cellSens as a TIFF.
+
+#### 709. LmProc: a good image is set aside when its source file was cut short later
+
+- What happens: an image stays in use when its source file becomes incomplete after the conversion (entry 204). That does not hold for an `.oib` or `.oif` that was cut, nor for an empty `.oif`, `.ims` or `.vsi`: they are taken for other recordings. `render` and `report` leave the image out, and `convert` moves the good OME-TIFF to `_superseded/`. Nothing is deleted. Seen with 1.4.1, too; earlier releases were not tried. Shown on copies of public files that were cut or emptied.
+- What the user sees: a `WARNING` that the source file is not the file that was converted, the status `RECORD_OF_ANOTHER_SOURCE` or `FAILED_NOT_CONVERTED`, and the exit code 1.
+- What to do: copy the source file again from the microscope's computer, and run again. If no whole copy exists, the image in `_superseded/` is the good one.
 
 ### vEmProc (volume EM)
 
