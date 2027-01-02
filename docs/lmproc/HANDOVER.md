@@ -52,6 +52,7 @@ Read this first. Last updated 2026-12-26.
    | `test_identical_bytes` | 15 | two runs on one synthetic source: identical data outputs with `--identical-bytes`, run keys in every record without it |
    | `test_second_decoder_vendors` | 167 | the second decode of `.czi`, `.lsm`, `.oib`, `.oif` and `.oir`, on small files that `vendor_files.py` writes, with the packages czifile and oiffile where they are installed and with stand-ins (`vendor_stand_ins.py`), and the reader of `.oir` against oirfile where that is installed; with Java, the same files converted by `convert` |
    | `test_failure_review` | 4 | findings of the failure-path review (`docs/FAILURE_REVIEW.md`, rows D1 and S1) |
+   | `test_lifetimes_without_signal` | 3 | for 1.5.0: a lifetime from a decay with little or no signal is not `ok` (known issues 396 and 398) |
    | `test_flim_interpretation` | 3 | the FLIM documents and report text say what the fitted lifetimes are |
    | `test_convert_jobs` | 21 | `convert` with worker processes (`--jobs`): the same outputs, tables and log order as one job, one writer, a worker that fails, ends or is killed fails only its file and the next run converts the rest, a projection waits for its parent file |
    | `test_convert_heap_retry` | 18 | the Java heap of `convert`: the warning before the series of a file, one more attempt after the file is opened again, the message and the record of a series that fails again |

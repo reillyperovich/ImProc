@@ -278,6 +278,31 @@ class TestIntensity(unittest.TestCase):
         np.testing.assert_allclose(tp["mean"], m)
         self.assertAlmostEqual(tp.bleach_ratio_last_first_raw.iloc[0], m[-1] / m[0])
 
+    def test_bleaching_ratio_of_a_weak_signal(self):
+        """Known issue 394. Offset 100, read noise 5, an object of 50 on a fifth of the picture that bleaches to 0.60 in 50 time points."""
+        rng = np.random.default_rng(7)
+        T, s = 50, np.zeros((64, 80))
+        s[:13] = 50
+        d = np.stack([rng.normal(100 + s * (1 - .4 * t / (T - 1)), 5) for t in range(T)])[:, None].round().clip(0).astype(np.uint16)
+        for how, want in (({}, None), ({"method": "constant", "value": 100}, .6)):
+            r = row_for(self.tmp, "weak", chans=[dict(index=0, name="GFP", role="FL", colour="green")])
+            write_ome(r["out_tif"], d, "TCYX", PhysicalSizeX=1.0, PhysicalSizeY=1.0, TimeIncrement=2.0)
+            cfg = base_cfg(self.tmp)
+            acfg = an.settings(cfg, REPO)
+            for dc in ("camera", "unknown", "integrating"):
+                acfg["intensity"]["background"][dc].update(how)
+            an.analyse_series(r, cfg, VERSIONS, acfg)
+            stem = os.path.join(an.analysis_dir(r, acfg), "weak__t_profile")
+            got = pd.read_csv(stem + ".csv").bleach_ratio_last_first_bg_subtracted.iloc[0]
+            with open(stem + ".json", encoding="utf-8") as fh:
+                notes = " ".join(json.load(fh)["notes"])
+            if want is None:                                  # up to 1.4.2 -0.32 with such an image, and no word about it
+                self.assertTrue(np.isnan(got))
+                self.assertIn("not a stated camera offset", notes)
+            else:
+                self.assertAlmostEqual(got, want, delta=.03)
+                self.assertNotIn("not a stated", notes)
+
     def test_a_unit_that_is_no_length(self):
         """Its number was taken for micrometres, and the figure had a scale bar where `render` draws none."""
         with tempfile.TemporaryDirectory() as tmp:

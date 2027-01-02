@@ -555,56 +555,6 @@ Also in all earlier releases, without a message.
 - Since the next version, `convert` with one job gives such a file (JPEG XR) to a worker process, so that only this file fails, with one file in the run, too ([docs/UPGRADING.md](docs/UPGRADING.md), entry 185). It looks at every block of the file, because one file can hold blocks that are stored in different ways. `catalog` and `verify` still read in the one process, and the library of the second reader can crash with a damaged block, too (1 of 12,000 made-up blocks).
 - Up to 1.4.2: run the same command once more with `--jobs 2`. Finished images stay done; when the file crashes again, only one worker process ends, `run.log` names the file, the other files are converted, and the exit code is 1. This needs two or more source files in the run: with one alone, also by `--match`, no worker process is started. Then copy the file again from where it was first saved, or leave it out with `exclude_files`.
 
-#### 391. `lmproc.qc intensity-flags`: "above control" says little when there are few reference images
-
-- What happens: an image is "above control" when it is brighter than the brightest of its reference images (and has more bright pixels than any of them). An image without any label passes the first test by chance with a probability of 1/(n + 1),
-  where n is the number of references: 50 % with one, 33 % with two, 25 % with three, 17 % with five. No smallest number of references is asked for. In a made-up study without any label, images with one fluorescence channel were flagged
-  "above control" in 44 %, 28 %, 23 % and 14 % of cases (n = 1, 2, 3, 5; 240 images each); with a second channel, whose ratio is tested too, in 37 %, 19 %, 12 % and 9 %. `stability` was "stable" for nearly all of those with one or two references. Also in all earlier releases.
-- What the user sees: the columns `flag` and `stability` of `intensity_flags.csv`, and the counts made from them in `flag_counts.json`, the intensity report, `consolidate` and the averaged analyses. The number of references is in `n_control`; `bound_note` says that the bound is "a control maximum, not a statistical limit". Exit code 0.
-- What to do: read `n_control` beside every flag, and take 1/(n + 1) as the share of unlabelled images that this step can flag by chance. Do not call a single image labelled on this flag alone; ask whether independent images of the same treatment agree. For 5 % by the first test alone, 19 references are needed.
-  The measured intensities and the thresholds are right.
-
-#### 392. `lmproc.qc avg-summary`: the "Specificity check" does not measure specificity
-
-- What happens: every reference image is compared with the other references as if it were treated. Exactly one of n references is the brightest, whatever the pictures show, so the first test (`c1`) is met by one reference in n: 50 % with two, 33 % with three, 20 % with five.
-  The number follows from how many references there are, not from the tissue. It is counted among the images that set the limit, and is not the share of unlabelled images that would be flagged. Also in all earlier releases.
-- What the user sees: the line "Specificity check: ..." on the first page of `ANALYSIS_SUMMARY.pdf`; `rate_c1` and the other rates in `reference_leave_one_out_summary.csv`; `loo_*` in `operating_characteristics_by_definition.csv`. The documents call it an "empirical false-positive rate".
-- What to do: do not quote these numbers as a specificity or a false-positive rate. To measure one, put unlabelled images that no `control_items` names into table 04 as treated images, and count how many are flagged. The tables are right as counts.
-
-#### 393. `lmproc.qc intensity-flags`: a shorter exposure than that of the references can give "candidate" without any label
-
-- What happens: when the settings differ (tiers `A-`, `B-`, `C-`), signals are divided by the exposure time. The noise of the camera does not grow with the time, but it is divided too, and the background is a low percentile, below the middle of the noise. So the shorter the exposure, the higher the "signal per second" of a picture that holds none.
-  The ratio to another channel is formed from counts per second, too, and rises in the same way.
-  With no light at all and half the exposure of the references, 97 to 100 % of the made-up images were "candidate"; with unlabelled tissue 50 %, and 90 % or more at a quarter of the exposure; with equal exposure 15 to 23 %, because there were only four references (391). Also in all earlier releases.
-- What the user sees: in `intensity_flags.csv` `flag` "candidate" with `tier` `A-`, `B-`, `C-` or `D`; `signal_units` "counts per second (exposure-normalised)", or "exposure-normalised" under `ratio_comparison_level`. Exit code 0. "above control" is never given there.
-- What to do: compare `exposure_s` of the image and of its references in `03_acquisition_settings_per_channel.csv`. Where the expected channel of the image has the shorter one, or its other channel the longer one, a "candidate" is no evidence: do not use `c1_mean_above_ctrl`, `c2_pixel_fraction_above_ctrl`, `c3_ratio_above_ctrl` and the folds beside them.
-  "not above control" stays right. Record references with the same exposure. Images of the tiers `A`, `B` and `C` are not concerned.
-
-#### 394. LmProc `analyse`: the background-subtracted bleaching ratio of a weak signal is wrong
-
-- What happens: the background that is subtracted is the 1st percentile of the maximum over all time points and planes. The maximum of many noisy values lies above the true offset, the more so the more time points and planes there are and the stronger the noise. For a weak signal the difference is as large as the signal.
-  In made-up movies that bleach to 0.60 (object 50 grey values above the offset on a fifth of the picture) the ratio given was 0.50 with 10 time points, -0.32 with 50, -0.99 with 10 time points of 10 planes, and 1.86 with 50 noisier ones. With an object 1,000 grey values bright it was 0.59.
-  The raw ratio is not a measure of bleaching either while the offset of the camera is in it: it was 0.96 in all these movies with a weak signal. Also in all earlier releases.
-- What the user sees: `bleach_ratio_last_first_bg_subtracted` in `<base>__t_profile.csv`, and "(bg-sub.)" in the legend of the figure. No message, exit code 0.
-- What to do: do not quote this column. Take the column `mean` of the same file, subtract the offset of your camera (a picture taken with the shutter closed), or the mean of an area without an object at each time point, and divide the last value by the first. The means are right.
-
-#### 395. `lmproc.qc intensity-flags`: a saturated second channel of a treated image can lift its flag
-
-- What happens: the third test compares the ratio of the expected channel to every other channel. References whose other channel is saturated are left out; the treated image is not asked. When its other channel is cut off at the highest value, the ratio is too high.
-  A made-up unlabelled image, thicker than its references but with the same ratio, was "not above control" (0.98 times the highest reference ratio); with the other channel cut off in 89 % of the tissue it was "above control", "stable" (1.36 times). Also in all earlier releases.
-- What the user sees: `c3_ratio_above_ctrl` True and a higher `flag` in `intensity_flags.csv`; the saturation is not named there. The column `notes` speaks of the expected channel only. Exit code 0.
-- What to do: for every image with a flag, look up `mask_saturated_fraction` of its other fluorescence channels in `per_image_channel_metrics.csv`. Where it is 0.001 or more (the limit used for references), do not use `c3_ratio_above_ctrl`, `ratio_detail` or a flag that needs them.
-  A ratio that is not above the references although the other channel is saturated stays right: the true one is lower still.
-
-#### 396. LmProc: a decay that is only background can have a lifetime of quality `ok`
-
-- What happens: `quality` asks for at least `min_photons` photons, counted with the background, and for a reduced chi-square near 1. A flat background, fitted well, has both. In made-up decays without any signal and 1,000 counts of background per bin, the best fit was `ok` in 18 of 20, and 4 of these were selected as the result.
-  The 14 others have `valid` False; the 4 have not. Seen with 1.4.1; earlier releases were not tried.
-- What the user sees: in the table of the fits `quality` "ok" and a lifetime, often at the end of the allowed range (0.01 or 50 ns).
-- What to do: use a fit only when `quality` is "ok", `valid` is True, the lifetime does not sit at a bound, and `headline_lifetime_ns_se_sys` is below a fifth of `headline_lifetime_ns`. An empty error counts as not usable. In a second trial with made-up decays, 50 of 136 fits of background alone passed the first three conditions; none of them passed the fourth (the smallest error was 66 % of the lifetime), and all of 1,575 good fits did (one lifetime, 10,000 or more photons of signal).
-  Look at the decay as well: a lifetime needs a peak that stands out of the background. The error of the lifetime is the better guide; see 398.
-- After 1.4.2: a lifetime at the end of its allowed range has the quality `poor` (entry 276), which was a part of these cases. The rest stays.
-
 #### 397. `lmproc.qc flim-flags`: the 5 % holds for one comparison, and for references of the same day
 
 - What happens: a phasor counts as shifted when it lies outside the 95 % region of its references, so 5 % of the unlabelled values do by chance. An image that is compared in more than one combination of detector and excitation is flagged when one of them is outside: 10 % with two, 14 % with three, 18 % with four (independent comparisons, five references).
@@ -612,14 +562,6 @@ Also in all earlier releases, without a message.
   more references of the same other day make it worse. Also in all earlier releases that have this step.
 - What the user sees: `flim_flag` and `shift_beyond_baseline_dispersion` in `flim_flags.csv`; the number of combinations is in `n_combinations_tested`, the day in `baseline_date_relation` ("other date(s) only"). Exit code 0.
 - What to do: with more than one combination, take `phasor_p` as evidence only below 0.05 divided by `n_combinations_tested`. Record at least three references on the day of the images, better five; where that is not possible, some on each of several days instead of many on one. The phasors, lifetimes and p values are right as they stand.
-
-#### 398. LmProc: a decay with little signal over its background can have a wrong lifetime of quality `ok`
-
-- What happens: `min_photons` counts the photons of the background, too, so a weak signal on a strong background passes, as a decay without any signal does (396). In made-up decays of one lifetime of 3 ns, fitted with one lifetime, 2,000 photons on 20,000 of background were `ok` in 18 of 30, 4 of these wrong by more than 20 %;
-  on 200,000 of background in 27 of 30, 24 of these wrong by more than 20 %. `valid` was True for 6 of these 24. Without any signal 58 of 60 were `ok`, and 10 of these valid. With 30,000 photons of signal or more, on up to 200,000 of background, every lifetime that was `ok` was within 20 %.
-  Seen with 1.4.1; earlier releases were not tried.
-- What the user sees: `quality` "ok" beside a wrong lifetime in the table of the fits. Its error is large: `headline_lifetime_ns_se_sys` was 100 % of the lifetime or more in 45 of the 58 decays without signal, and empty in the others.
-- What to do: divide `headline_lifetime_ns_se_sys` by `headline_lifetime_ns`, and do not use a lifetime whose error is above 20 % of it, or empty. In these decays that removed all 58 without signal and 27 of the 31 wrong ones, and 9 of 347 right ones, all of weak signals. This is a better guide than `valid`. The lifetimes and their errors are calculated rightly.
 
 #### 399. `lmproc.qc avg-build`: the "95 %" interval of a mean is too narrow for few images
 
@@ -1054,6 +996,11 @@ given.
   missing pixels belong. The file could then be read without an error, with wrong pixels. Such a file is now left as it is, with a `WARNING`. No step of
   ImProc is concerned: LmProc and SEmProc write the record together with the image, and the exports of vEmProc have no OME-XML and are skipped. Only a
   script that calls this function on a damaged OME-TIFF of another program is.
+- **391** in part, **392**, **393**, **394** and **395.** `lmproc.qc intensity-flags`: the probability of a flag by chance stands beside it, and a study can set the fewest references for "above
+  control" (entry 271; how many are enough stays the choice of the study). The leave-one-out of the references is not called specificity any more (entry 272). Another exposure (entry 273; an image that cannot be told is "not assessable") and a
+  saturated other channel (entry 275) no longer lift a flag. LmProc `analyse`: no background-subtracted bleaching ratio without a stated camera offset (entry 274).
+- **398**, and most of **396.** LmProc `analyse`: a fitted lifetime whose error is above 20 % of it, or not known, has the quality `poor`, not `ok` (setting `fit.max_relative_se`; entry 276).
+  With several lifetimes in one decay a wrong mean can still have a small error.
 
 #### 270. LmProc `convert`: a source file that changes while it is converted gave an image with the status `ok`
 

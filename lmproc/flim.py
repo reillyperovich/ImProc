@@ -139,6 +139,7 @@ DEFAULTS = {
         "min_tau_ratio": 1.15,
         "bound_rtol": 0.01,
         "min_photons": 10000,
+        "max_relative_se": 0.2,
         "chi2_red_range": [0.8, 1.5],
         "sub_bin_factor": 0.5,
         "headline_default": "tau_amp",
@@ -1267,7 +1268,8 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
 
 def quality_flag(res, fc) -> str:
     """'ok' or 'poor: <reasons>' (photons < min_photons, chi2_red outside
-    chi2_red_range, not converged, a lifetime at the end of the range in which it was looked for: the decay does not fix it then)."""
+    chi2_red_range, not converged, a lifetime at the end of the range in which it was looked for (the decay does not fix it then),
+    SE of the headline lifetime above max_relative_se of it or not known)."""
     why = []
     if res["n_photons"] < fc["min_photons"]:
         why.append(f"photons {res['n_photons']:.0f} < {fc['min_photons']}")
@@ -1279,6 +1281,12 @@ def quality_flag(res, fc) -> str:
     ends = [x for x in str(res.get("at_bound") or "").split(";") if re.match(r"tau\d", x)]           # not the tail of the IRF, tauirf
     if ends:                                     # known issue 276
         why.append(f"{', '.join(ends)} at the end of the allowed range")
+    most, tau, se = fc["max_relative_se"], res["headline_lifetime_ns"], res["headline_lifetime_ns_se_sys"]
+    if most is not None:         # known issue 398: the photons of the background count for min_photons, and a flat decay is fitted well
+        if not (np.isfinite(se) and np.isfinite(tau)):
+            why.append("the error of the lifetime is not known")
+        elif se > most * tau:
+            why.append(f"error of the lifetime {se:.3g} of {tau:.3g} ns > {100 * most:g} %")
     return "ok" if not why else "poor: " + "; ".join(why)
 
 
@@ -1308,7 +1316,6 @@ def _validate(r, fc):
             why.append(f"tau{i+2}/tau{i+1} < {fc['min_tau_ratio']}")
     r["valid"] = not why
     r["invalid_reason"] = "; ".join(why)
-    r["quality"] = quality_flag(r, fc)
     # sub-bin rule: a component shorter than
     # sub_bin_factor x TCSPC bin width is not resolved by the histogram
     lim = float(fc["sub_bin_factor"]) * float(r.get("bin_width_ns") or float("nan"))
@@ -1325,6 +1332,7 @@ def _validate(r, fc):
     r["headline_lifetime_ns"] = r[f"{r['headline_lifetime']}_ns"]
     r["headline_lifetime_ns_se"] = r[f"{r['headline_lifetime']}_ns_se"]
     r["headline_lifetime_ns_se_sys"] = r[f"{r['headline_lifetime']}_ns_se_sys"]
+    r["quality"] = quality_flag(r, fc)
     return r
 
 

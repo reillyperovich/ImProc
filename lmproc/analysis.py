@@ -2149,6 +2149,9 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
     import pandas as pd
     icfg = acfg["intensity"]
     bgs = {r["channel"]: r["background"] for r in stats_rows if r["population"] == "mip"}
+    # Known issue 394: a background estimated from the maximum over all times and planes lies above the offset of the camera, and a weak signal
+    # minus such a value is wrong by as much as the signal. Only a stated value (method constant) gives a background-subtracted ratio.
+    stated = {r["channel"] for r in stats_rows if r["population"] == "mip" and str(r["background_method"]).startswith("constant")}
     rows, notes = [], []
     if axis == "z":
         calib = st.px_z is not None and st.px_z > 0
@@ -2194,10 +2197,13 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
                 m = [r["mean"] for r in pr]
                 b = bgs.get(c) or 0.0
                 ratio_raw = m[-1] / m[0] if m[0] else None
-                ratio_bg = (m[-1] - b) / (m[0] - b) if (m[0] - b) else None
+                ratio_bg = (m[-1] - b) / (m[0] - b) if c in stated and (m[0] - b) > 0 else None
+                if c not in stated:
+                    notes.append(f"ch{c:02d}: no background-subtracted bleaching ratio, because the background is an estimate and not a stated camera offset "
+                                 "(intensity.background: method constant)")
                 axs[0].plot(x, m, marker="o", ms=2, lw=1, **look,
-                            label=f"{lab}: last/first = {ratio_raw:.3g} (raw), {ratio_bg:.3g} (bg-sub.)"
-                            if ratio_raw is not None and ratio_bg is not None else lab)
+                            label=lab + ("" if ratio_raw is None else f": last/first = {ratio_raw:.3g} (raw, with the camera offset)" if ratio_bg is None else
+                                         f": last/first = {ratio_raw:.3g} (raw), {ratio_bg:.3g} (bg-sub.)"))
                 for xi, r in zip(x, pr):
                     rows.append(dict(series=base, channel=c, name=ch.get("name"), t_index=r["t_index"],
                                      time_s=r["time_s"], mean=r["mean"], background=b, n_pixels=r["n_pixels"],

@@ -8,7 +8,7 @@ Purpose
     Step 2  Derive thresholds from the ASSIGNED reference images only (04_control_assignment.csv,
             column control_items) and only as the control tier permits; flag every catalogue item
             'above control' | 'candidate' | 'not above control' | 'not assessable'; leave-one-out
-            check of the reference images (empirical false-positive rate).
+            check of the reference images against each other (no false-positive rate, known issue 392).
     Step 3  Repeat the flagging under alternative definitions and mark each item stable/borderline.
 Inputs
     <qc>/04_control_assignment.csv, <qc>/03_acquisition_settings_per_channel.csv   (input tables)
@@ -20,14 +20,15 @@ Outputs (in <out>, default <qc>/intensity)
     intensity_flags.csv            exactly one row per catalogue item
     sensitivity.csv                one row per item x alternative definition
     sensitivity_summary.csv        per alternative: n applicable, n changed, transitions
-    operating_characteristics_by_definition.csv   per definition: leave-one-out false positives of the
+    operating_characteristics_by_definition.csv   per definition: leave-one-out flags of the
                                    reference images, positive controls flagged, treated items per class
     reference_leave_one_out.csv    one row per comparison group x reference image
     reference_leave_one_out_summary.csv
     flag_counts.json               counts read back from intensity_flags.csv
 Parameters
     --qc DIR (required), --out DIR, --config YAML: vocabulary.reference_classes and positive_control_class
-    (which reference_class values are references / positive controls), intensity.families_without_exposure_
+    (which reference_class values are references / positive controls), intensity.min_references_above_control
+    (fewer references: at most 'candidate'; default 1, no limit), intensity.families_without_exposure_
     normalisation (channel families whose absolute signal is never exposure-normalised).
 How to run
     python -m lmproc.qc intensity-flags --qc <qc folder> [--config <yaml>]
@@ -50,6 +51,7 @@ RULES IMPLEMENTED (full text: INTENSITY_METHODS.md)
     tiers            A, B, C     absolute (counts) + ratio            -> at most 'above control'
                      A-, B-, C-  exposure-normalised absolute (counts per second; camera systems with
                                  known exposure on both sides only) + ratio  -> at most 'candidate'
+                                 (a reference is divided by the shorter of the two exposures, see shorter())
                      D           ratio only                           -> at most 'candidate'
                      no like-for-like reference geometry: ratio only (MIP image on both sides) -> at most 'candidate'
     references       the images of control_items, each once; of a reference and its copy, or an image derived from it, only the
@@ -57,10 +59,14 @@ RULES IMPLEMENTED (full text: INTENSITY_METHODS.md)
     decision         ratio evaluated and not met                      -> 'not above control'
                      ratio met, matched absolute met                  -> 'above control'
                      ratio met, otherwise                             -> 'candidate'
+                     ratio above the references, but the other channel of the image is saturated: that ratio is not used,
+                                                                      -> at most 'candidate' (after 1.4.2)
                      ratio not evaluable: matched absolute met        -> 'above control'
                                           normalised absolute met     -> 'candidate'
                                           absolute not met            -> 'not above control'
                      nothing evaluable                                -> 'not assessable'
+                     exposures differ, and the ratio (without a ratio: the absolute criteria) is above the references by less than
+                     the factor between the exposures                 -> 'not assessable' (after 1.4.2)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -83,6 +89,7 @@ FL_CLASSES = ("blue", "cyan", "green", "yellow", "red", "farred")
 REF_CLASSES = ("negative control", "untreated tissue", "unstained, same session")
 POS_CLASS = "positive control (never used as background)"
 NO_CPS_FAMILIES = ("LASX",)
+MIN_REFERENCES = 1           # fewest references for 'above control' (intensity.min_references_above_control); 1 = no limit
 SAT_LIMIT = 0.001            # >= 0.1 % of mask pixels saturated: p99.9 is the saturation value -> image unusable as reference
 MASK_MIN_FRACTION = 0.001    # tissue mask smaller than 0.1 % of the frame: mask failed
 MATCHED, RELAXED = ("A", "B", "C"), ("A-", "B-", "C-")
@@ -237,13 +244,43 @@ def observation(d: Data, iid: str, pop: str, E: int, E_level: str, others: dict,
     return o
 
 
+def shorter(a: float, b: float) -> float:
+    """Exposure by which the counts of a reference (b) are divided when they are compared with those of an image (a): the shorter of the two (known issue 393).
+
+    The counts above the background hold light, which grows with the exposure t, and a part that does not: the background is a low percentile, so
+    the camera noise alone gives about 2.3 SD of it. S = L t + N, in which L and N of an image are not known apart. An image without label, exposed for a, can
+    then show at most S(b) * max(1, a / b) counts, or S(b) / min(a, b) per second of a. An image above that is above its reference in counts AND in counts
+    per second. Up to 1.4.2 the counts were divided by b: with a < b the noise alone exceeded the references. An image between the two bounds is not decided,
+    see evaluate()."""
+    return min(a, b)
+
+
 def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier: bool) -> dict:
+    """Criteria c1-c3 of `tgt` against the references `refs`, see _evaluate(). With different exposures there are two bounds: a criterion is met above the
+    higher one (shorter()), not met at or below the lower one (each reference per second of its own exposure), and between them it is not decided: None, and
+    ev['undecided'] has its name and the factor between the bounds. A label weaker than this factor cannot be told from the part of the counts that does not
+    grow with the exposure, and an image that holds one must not be called 'not above control'."""
+    ev = _evaluate(d, tgt, refs, mode, opt, matched_tier)
+    ev["undecided"] = {}
+    if ev["factor_abs"] > 1 or any(p["factor"] > 1 for p in ev["pairs"]):
+        low = _evaluate(d, tgt, refs, mode, opt, matched_tier, own=True)
+        for k in ("c1", "c2", "abs_ok", "c3"):
+            if ev[k] is False and low[k] is not False:
+                ev[k] = None
+                ev["undecided"][k] = max(p["factor"] for p in ev["pairs"]) if k == "c3" else ev["factor_abs"]
+    return ev
+
+
+def _evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier: bool, own: bool = False) -> dict:
     """Apply criteria c1-c3 to target observation `tgt` against reference observations `refs`.
-    mode: 'counts' (settings matched), 'cps' (exposure-normalised), None (no absolute criterion)."""
-    ev = dict(n_ref=len(refs), mode=mode, c1=None, c2=None, c3=None, abs_ok=None)
+    mode: 'counts' (settings matched), 'cps' (exposure-normalised), None (no absolute criterion).
+    own: with different exposures, divide each reference by its own (the lower bound of evaluate())."""
+    ev = dict(n_ref=len(refs), mode=mode, c1=None, c2=None, c3=None, abs_ok=None, factor_abs=1.0)
     # ---------------- absolute criteria ---------------------------------------------------------
     if mode in ("counts", "cps") and refs:
-        sc = (lambda o: 1.0) if mode == "counts" else (lambda o: 1.0 / o["exp_E"])
+        sc = (lambda o: 1.0) if mode == "counts" else (lambda o: 1.0 / (o["exp_E"] if o is tgt or own else shorter(tgt["exp_E"], o["exp_E"])))
+        if mode == "cps":
+            ev["factor_abs"] = max(r["exp_E"] / shorter(tgt["exp_E"], r["exp_E"]) for r in refs)
         ref_means = [r["mean"] * sc(r) for r in refs]
         ub = upper_bound(ref_means, opt["bound"])
         if ub is None:                                    # mean + 3 SD not computable (n < 3 or values <= 0): control maximum
@@ -252,7 +289,7 @@ def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier:
         ev.update(signal=tm, ctrl_means_min=min(ref_means), ctrl_means_max=max(ref_means), c1_bound=ub,
                   c1=None if ub is None else bool(tm > ub), c1_fold=None if not ub or ub <= 0 else tm / ub)
         pct = 99.9 if opt["pixel_pct"] == "p99.9" else 99.0
-        ck = (tuple((r["item_id"], r["E"], r["pop"], r["masked"]) for r in refs), mode, pct)
+        ck = (tuple((r["item_id"], r["E"], r["pop"], r["masked"]) for r in refs), mode, pct, tuple(sc(r) for r in refs))
         if ck not in d.pool_cache:                        # pooled reference pixels: computed once per reference set
             hv, hc = [], []
             for r in refs:
@@ -279,7 +316,7 @@ def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier:
     for k, to in tgt["others"].items():
         if to[rs] is None:                                # target denominator <= 0: pair not evaluable
             continue
-        folds, lvls, nused, used = [], [], 0, []
+        folds, lvls, nused, used, factor = [], [], 0, [], 1.0
         for r in refs:
             ro = r["others"].get(k)
             if ro is None or ro[rs] is None or ro[rs] <= 0 or ro["sat"] >= SAT_LIMIT:
@@ -288,7 +325,9 @@ def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier:
             known = all(x is not None and x > 0 for x in (tgt["exp_E"], to["exp"], r["exp_E"], ro["exp"]))
             if known:                                     # counts-per-second ratio on both sides
                 tr = to[rs] * to["exp"] / tgt["exp_E"]
-                rr = ro[rs] * ro["exp"] / r["exp_E"]
+                f = max(to["exp"], ro["exp"]) / ro["exp"] * r["exp_E"] / shorter(tgt["exp_E"], r["exp_E"])
+                rr = ro[rs] * ro["exp"] / r["exp_E"] * (1 if own else f)                         # times f: the largest ratio that this reference allows
+                factor = max(factor, f)
                 lvl = "matched" if strict else "exposure-normalised"
             else:
                 tr, rr = to[rs], ro[rs]
@@ -306,10 +345,14 @@ def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier:
             # target ratio / exp(mean + 3 SD of ln reference ratio); with n < 3 the control maximum is kept
             fold = 1.0 / upper_bound([1.0 / f for f in folds], "logsd")
         lv = "raw, settings differ" if "raw, settings differ" in lvls else ("exposure-normalised" if "exposure-normalised" in lvls else "matched")
-        pairs.append(dict(other=k, other_channel=to["channel"], n_ref=nused, fold=fold, level=lv,
+        pairs.append(dict(other=k, other_channel=to["channel"], n_ref=nused, fold=fold, level=lv, factor=factor,
                           ref_items=[u[0] for u in used], ref_ratio_min=min(u[1] for u in used), ref_ratio_max=max(u[1] for u in used),
                           target_ratio=used[int(np.argmin(folds))][2], ratio_units="/".join(sorted(set(u[3] for u in used))),
                           above=None if fold is None else bool(fold > 1)))
+        # other channel of THIS image saturated (known issue 395): its mean is too low, so the ratio is an upper limit of the true one. Not above the
+        # references: stays so. Above them: says nothing, and the pair is not evaluable, as it is for a reference with such a channel.
+        if to["sat"] >= SAT_LIMIT and pairs[-1]["above"]:
+            pairs[-1].update(above=None, saturated=to["sat"])
     ev["pairs"] = pairs
     evalp = [p for p in pairs if p["above"] is not None]
     if evalp and opt["ratio"] != "off":
@@ -322,9 +365,29 @@ def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier:
     return ev
 
 
-def decide(ev: dict, cap: str) -> tuple:
-    """Flag and basis from the evidence. cap = 'above control' (matched tiers) or 'candidate'."""
-    a, r, mode = ev["abs_ok"], ev["c3"], ev["mode"]
+def decide(ev: dict, cap: str, opt: dict = PRIMARY, n: int = None) -> tuple:
+    """Flag and basis from the evidence. cap = 'above control' (matched tiers) or 'candidate'. Where the ratio to another channel cannot be told
+    because that channel is saturated in the image, 'above control' is not given: a criterion that could have refused it is missing.
+    n: references of the group, when `ev` was made without one of them (leave-one-out)."""
+    flag, basis = _decide(ev, cap)
+    if flag == "above control" and opt["ratio"] != "off" and any(p.get("saturated") for p in ev.get("pairs", [])):
+        return "candidate", basis.replace("; ratio not evaluable", "") + "; ratio not evaluable against a saturated channel of this image"
+    if flag == "above control" and (n or ev["n_ref"]) < MIN_REFERENCES:
+        return "candidate", f"{basis}; only {n or ev['n_ref']} reference image(s), {MIN_REFERENCES} are asked for (intensity.min_references_above_control)"
+    return flag, basis
+
+
+def by_chance(n: int) -> float:
+    """Probability that an image without label is brighter than the brightest of n references of the same kind (criterion c1): of n + 1 exchangeable
+    images each is equally often the brightest. Needs no assumption on the distribution."""
+    return 1 / (n + 1)
+
+
+def _decide(ev: dict, cap: str) -> tuple:
+    a, r, mode, open_ = ev["abs_ok"], ev["c3"], ev["mode"], ev.get("undecided", {})
+    if "c3" in open_ or (r is None and "abs_ok" in open_):       # the criterion that would settle the flag lies between its two bounds (known issue 393)
+        return "not assessable", (f"the exposure differs from that of a reference by a factor of {open_.get('c3') or open_['abs_ok']:.3g} (both channels of a ratio together), "
+                                  "and the image is above the references by less than this factor: only a stronger label could be shown")
     if a is None and r is None:
         return "not assessable", "no criterion evaluable"
     top_abs = (cap == "above control" and mode == "counts")
@@ -467,8 +530,10 @@ def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
         return out
     ev = evaluate(d, tgt, refs, mode, opt, matched_tier=(cap == "above control"))
     out["ev"] = ev
-    out["flag"], out["basis"] = decide(ev, cap)
-    if out["flag"] == "not assessable":
+    out["flag"], out["basis"] = decide(ev, cap, opt)
+    out["notes"] += [f"other channel {d.acq_by[iid].loc[p['other_channel'], 'name']} saturated in {p['saturated'] * 100:.3g} % of the pixels: the ratio to it is an upper limit and is not used"
+                     for p in ev["pairs"] if p.get("saturated")]
+    if out["flag"] == "not assessable" and not ev["undecided"]:
         why_abs = ("tier D (settings differ)" if tier == "D" else "no reference with like-for-like geometry" if not like
                    else "exposure not known on both sides" if tier in RELAXED else "no absolute criterion")
         why_ratio = ("the expected channel is the only fluorescence channel of the image" if not other_rows else
@@ -482,7 +547,7 @@ def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
                 out["loo"].append(dict(ref=r["item_id"], n_other=0, flag="not assessable", basis="single reference: leave-one-out impossible", ev=None))
                 continue
             e2 = evaluate(d, r, rest, mode, opt, matched_tier=(cap == "above control"))
-            f2, b2 = decide(e2, cap)
+            f2, b2 = decide(e2, cap, opt, n=len(refs))
             out["loo"].append(dict(ref=r["item_id"], n_other=len(rest), flag=f2, basis=b2, ev=e2))
     return out
 
@@ -496,9 +561,10 @@ def tier_text(t: str) -> str:
 
 
 def bound_note(n: int) -> str:
+    chance = f"an unlabelled image exceeds it by chance with probability 1/{n + 1}"
     if n < 3:
-        return f"bound = control maximum of n = {n} reference image(s): a control maximum, not a statistical limit"
-    return f"bound = control maximum of n = {n} reference images (empirical maximum; no distributional limit claimed)"
+        return f"bound = control maximum of n = {n} reference image(s): a control maximum, not a statistical limit; {chance}"
+    return f"bound = control maximum of n = {n} reference images (empirical maximum; no distributional limit claimed); {chance}"
 
 
 # ------------------------------------------------------------------------------------------------
@@ -556,10 +622,11 @@ def mask_item_ids(texts: pd.Series, ids) -> pd.Series:
 
 def configure(cfg: dict) -> None:
     """Set the vocabulary and the photon-counting families from the configuration (lmproc.qc.config)."""
-    global REF_CLASSES, POS_CLASS, NO_CPS_FAMILIES
+    global REF_CLASSES, POS_CLASS, NO_CPS_FAMILIES, MIN_REFERENCES
     REF_CLASSES = tuple(cfg["vocabulary"]["reference_classes"])
     POS_CLASS = cfg["vocabulary"]["positive_control_class"]
     NO_CPS_FAMILIES = tuple(cfg["intensity"]["families_without_exposure_normalisation"])
+    MIN_REFERENCES = cfg["intensity"]["min_references_above_control"]
 
 
 def flag_item(d: Data, x, opt: dict, loo: bool = False) -> dict:
@@ -632,7 +699,7 @@ def main(argv=None):
             key = (r["tier"], r["comp_class"], tuple(r["refs"]), r["mode"], r["rpop"],
                    str(a_.loc[r["E"], "sig_relaxed"] if r["tier"] != "D" else a_.loc[r["E"], "em_class"]),
                    tuple(sorted(str(a_.loc[p["other_channel"], "sig_strict"]) for p in r["ev"]["pairs"])),
-                   str(a_.loc[r["E"], "sig_strict"]),
+                   str(a_.loc[r["E"], "sig_strict"]), r["tgt"]["exp_E"] if r["mode"] == "cps" else None,   # the thresholds depend on the exposure of the image
                    tuple(sorted(r["ref_E"].items())))
             if key not in groups:
                 gid = f"G{len(groups) + 1:04d}"
@@ -800,6 +867,7 @@ def main(argv=None):
             per_expected_channel_flags="; ".join(f"ch{r['E']} {r['E_name']}: {r['flag']}" for r in src["per_channel"]),
             population_item=(b or {}).get("ipop"), population_reference=(b or {}).get("rpop"),
             signal_units={"counts": "counts", "cps": "counts per second (exposure-normalised)", None: None}[(b or {}).get("mode")],
+            c1_probability_by_chance=round(by_chance(b["n_used"]), 4) if b and ev.get("c1") is not None else None,
             item_mask_bgsub_mean=ev.get("signal"), ctrl_max_mask_bgsub_mean=ev.get("ctrl_means_max"), c1_fold_over_ctrl_max=ev.get("c1_fold"),
             c1_mean_above_ctrl=ev.get("c1"),
             ctrl_pooled_p99_9=ev.get("pixel_threshold"), item_fraction_above_p99_9=ev.get("frac_above"),
@@ -839,7 +907,7 @@ def main(argv=None):
     pd.DataFrame(ss).to_csv(os.path.join(out, "sensitivity_summary.csv"), index=False)
 
     # ---------------- operating characteristics of every definition -------------------------------
-    # false-positive side: leave-one-out of the reference images; sensitivity side: positive controls
+    # leave-one-out of the reference images (no false-positive rate, known issue 392); sensitivity side: positive controls
     oc = []
     for name, o in [("primary", PRIMARY)] + list(ALTS.items()):
         tests = []

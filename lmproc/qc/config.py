@@ -20,7 +20,8 @@ Parameters (sections)
     vocabulary   reference_classes, positive_control_class: the values of column reference_class of table 04
                  that mark reference images and positive controls (see lmproc.qc.schema)
     intensity    families_without_exposure_normalisation: channel families (column ch_family) whose signal is
-                 never exposure-normalised (photon counting)
+                 never exposure-normalised (photon counting); min_references_above_control: fewest reference images
+                 for the flag 'above control' (1 = no limit)
     review       seeds and sample sizes of the blinded visual review
     flim         instrument constants of the lifetime step, its random seed, and the treatment -> published
                  reference-lifetime rules
@@ -51,6 +52,8 @@ DEFAULTS = {
     "intensity": {
         # photon-counting families: no exposure normalisation of the absolute signal (tiers A-, B-, C- give ratio only)
         "families_without_exposure_normalisation": ["LASX"],
+        # fewest reference images for the flag 'above control'; with fewer the flag is at most 'candidate'. 1 = no limit
+        "min_references_above_control": 1,
     },
     "review": {
         "seed_round1": None,                 # integer; random sample and code order of round 1
@@ -189,6 +192,9 @@ def load_config(path: str | None) -> dict:
         raise ConfigError(f"'<placeholder>' of the template not filled in: {', '.join(unfilled)} ({path})")
     cfg = _merge(DEFAULTS, data, "")
     _check_rules(cfg["flim"]["reference_rules"])
+    n = cfg["intensity"]["min_references_above_control"]
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise ConfigError(f"'intensity.min_references_above_control' must be a whole number of 1 or more, not {n!r}")
     return cfg
 
 

@@ -98,6 +98,7 @@ flim:
     min_tau_ratio: 1.15              # tau_{i+1} / tau_i >= this, else components degenerate
     bound_rtol: 0.01                 # tau, sigma or tau_irf within 1 % of a bound -> invalid
     min_photons: 10000               # fewer photons in the decay -> 'poor'
+    max_relative_se: 0.2             # error of the headline lifetime above this share of it, or not known -> 'poor'; null = not asked
     chi2_red_range: [0.8, 1.5]       # reduced Pearson chi2 outside -> 'poor'
     # Sub-bin rule: any fitted component with
     # tau < sub_bin_factor x TCSPC bin width (0.5 x 0.09697 = 0.0485 ns on the
