@@ -21,7 +21,8 @@ Outputs
     <qc>/treatment_flags_summary_by_date.csv one row per date x session x channel family x treatment (independent treated images)
 Definitions
     reference_excitation_match  whether the reference images used for the intensity flag were excited with the same laser
-                              lines as the image (all / some / none).  "none" makes the intensity comparison uninformative.
+                              lines as the image (all / some / none) in the channels that were compared: the expected channel
+                              and the other channels of the ratios.  "none" makes the intensity comparison uninformative.
     intensity_evidence        'above control' / 'candidate' (the pre-specified flag); 'absolute criteria met, ratio criterion
                               not met' (flag is 'not above control' but mean AND pixel-fraction criteria are met); 'none';
                               'not assessable'.
@@ -62,7 +63,8 @@ NOT_EVALUABLE = "not evaluable (no fluorescence channel, treatment unresolved or
 def role(r):
     if "not converted" in str(getattr(r, "assessability", "")): return NOT_EVALUABLE            # no image, so no observation (METHODS 1): up to 1.4.2 it was counted
     rc = r.reference_class if isinstance(r.reference_class, str) else ""
-    if rc.startswith("positive"): return "positive control"
+    known = getattr(r, "intensity_role", None)                   # intensity-flags compares with the word of the configuration (known issue 625); up to 1.4.2 the beginning of the word decided here
+    if known == "positive control" if isinstance(known, str) else rc.startswith("positive"): return "positive control"
     if rc: return "reference"
     if isinstance(r.channel_map_status, str) and r.channel_map_status.startswith("resolved"): return "treated"
     return NOT_EVALUABLE
@@ -142,10 +144,11 @@ def new_round_helps(qc) -> bool:
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m lmproc.qc consolidate", allow_abbrev=False, description="One row per catalogue item with every flag.")
     ap.add_argument("--qc", required=True, help="QC folder"); QC = ap.parse_args(argv).qc
-    from lmproc.qc.guards import intensity_hard_checks, refuse_inside_repository
+    from lmproc.qc.guards import intensity_hard_checks, other_images, refuse_inside_repository
     from lmproc.qc.schema import ID_DTYPES, marked_not_assessable, with_groups          # item ids are text
     refuse_inside_repository({"--qc (output treatment_flags*.csv)": QC})
     refusal, note = intensity_hard_checks(os.path.join(QC, "intensity"))
+    refusal = refusal or other_images(QC, os.path.join(QC, "intensity"))
     if refusal:
         print(refusal, file=sys.stderr); return 1
     print(note)
@@ -176,23 +179,27 @@ def main(argv=None):
         V2 = pd.DataFrame(columns=["item_id", "code", "visual_score", "visual_note", "why"], dtype=str)
     V2 = V2[~V2.why.str.startswith("blind repeat")][["item_id", "code", "visual_score", "visual_note"]].assign(visual_round=2)
     VV = pd.concat([V1, V2], ignore_index=True); assert VV.item_id.is_unique
-    icol = ["item_id", "flag", "stability", "reason", "inherited_from", "own_flag", "tier", "flag_cap", "n_control", "control_items_used", "signal_units", "c1_mean_above_ctrl",
+    icol = ["item_id", "item_role", "channels_compared", "flag", "stability", "reason", "inherited_from", "own_flag", "tier", "flag_cap", "n_control", "control_items_used", "signal_units", "c1_mean_above_ctrl",
             "c2_pixel_fraction_above_ctrl", "absolute_criteria_met", "c3_ratio_above_ctrl", "c1_fold_over_ctrl_max", "ratio_n_above_ctrl", "ratio_n_other_channels_tested",
             "alt_without_ratio", "alt_ratio_any", "independent_observation"]
-    T = CA.merge(IF[icol].rename(columns={"flag": "intensity_flag", "stability": "intensity_stability", "reason": "intensity_reason", "tier": "intensity_tier", "n_control": "n_control_used"}), on="item_id", validate="one_to_one")
+    T = CA.merge(IF[[c for c in icol if c in IF]].rename(columns={"item_role": "intensity_role", "flag": "intensity_flag", "stability": "intensity_stability", "reason": "intensity_reason", "tier": "intensity_tier", "n_control": "n_control_used"}), on="item_id", validate="one_to_one")
     fl_extra = [c for c in FF.columns if c in ("flag_reason", "part_a_class", "fluorophore_consistency", "fluorophore_reference", "reference_used", "fluorophore_class")]
     T = T.merge(FF[["item_id", "flim_flag"] + fl_extra].rename(columns={"flag_reason": "flim_flag_reason", "part_a_class": "flim_shift_class"}), on="item_id", how="left", validate="one_to_one")
     T["flim_flag_provisional"] = np.where(T.item_id.isin(prov), "provisional: class depends on analysis settings tuned on these data", np.where(T.flim_flag.notna(), "no", ""))
     T = T.merge(VV.rename(columns={"code": "visual_code"}), on="item_id", how="left", validate="one_to_one")
     T["visual_basis"] = np.where(T.visual_score.notna(), "own image, blinded", "")
-    from lmproc.qc.review_select import references_could_be_told, shown_in_another_channel
-    other = {i: c for i, c in shown_in_another_channel(QC, IF).items() if i in set(VV.item_id)}
+    from lmproc.qc.review_select import image_scored, references_could_be_told, shown_in_another_channel
+    replaced, said = image_scored(QC, CA)              # the score of an image that is no longer there says nothing about the one that is (known issue 622)
+    m_ = T.item_id.isin(replaced); T.loc[m_, ["visual_score", "visual_note"]] = None
+    T.loc[m_, "visual_basis"] = "not used: the image was replaced or converted from another file after it was shown to the scorer: to be scored again"
+    other = {i: c for i, c in shown_in_another_channel(QC, IF).items() if i in set(VV.item_id) - set(replaced)}
     for i, (shown, right) in other.items():
         of = "the flag is of" if IF.expected_channel[IF.item_id == i].notna().any() else "the label is expected in"
         T.loc[T.item_id == i, "visual_basis"] = f"own image, blinded, but channel {shown} was shown and {of} channel {right}: to be scored again"
     par = T.set_index("item_id")[["visual_score", "visual_note"]]
     parent, scored = dict(zip(T.item_id, T.parent_item)), set(T.item_id[T.visual_score.notna()])
     from_ = T.item_id.map(lambda i: None if i in scored else scored_ancestor(i, parent, scored)); m_ = from_.notna()
+    m_ &= ~T.item_id.isin(replaced)
     T.loc[m_, "visual_score"] = from_[m_].map(par.visual_score); T.loc[m_, "visual_note"] = from_[m_].map(par.visual_note)
     T.loc[m_ & T.visual_score.notna(), "visual_basis"] = "inherited from parent acquisition"
     T.loc[m_ & T.visual_score.notna() & from_.isin(other), "visual_basis"] = "inherited from parent acquisition, which was scored in another channel than that of its flag, or than the expected one when it has no flag"
@@ -210,13 +217,27 @@ def main(argv=None):
     ST = pd.read_csv(os.path.join(QC, "03_acquisition_settings_per_channel.csv"), low_memory=False, dtype=ID_DTYPES)
     ST["ex_nm"] = ST.excitation.map(lambda s: nmset(s) if isinstance(s, str) else None)
     acq_ex = ST.dropna(subset=["ex_nm"]).groupby("item_id").ex_nm.agg(lambda s: tuple(sorted(set(x for t in s for x in t))))   # all lines of the acquisition
+    ch_ex = {(i, int(c)): e for i, c, e in zip(ST.item_id, pd.to_numeric(ST.channel, errors="coerce"), ST.ex_nm) if c == c and e is not None}
+    def same_lines(r):
+        """{reference: True, False or None (not recorded)}: whether it was excited with the same lines as the image in the channels that were compared, which are
+        the expected channel and the other channels of the ratios. Up to 1.4.2 all lines of the two acquisitions were compared, so that a further
+        stain in the image, which no criterion used, made a matched comparison "uninformative" (known issue 628)."""
+        refs = r.control_items_used.split(";"); src = r.inherited_from if isinstance(r.inherited_from, str) else r.item_id
+        try: pairs = json.loads(r.channels_compared)
+        except (TypeError, ValueError, AttributeError): pairs = {}
+        if not pairs: return {c: None if acq_ex.get(c) is None or acq_ex.get(src) is None else acq_ex[c] == acq_ex[src] for c in refs}      # flags of an earlier version
+        out = {}
+        for c in refs:
+            two = [(ch_ex.get((src, int(own))), ch_ex.get((c, int(of[c])))) for own, of in pairs.items() if c in of]
+            out[c] = None if any(None in t for t in two) else all(x == y for x, y in two)
+        return out
     def exfrac(r):
         if not isinstance(r.control_items_used, str): return np.nan
-        me = acq_ex.get(r.item_id); oth = [acq_ex.get(c) for c in r.control_items_used.split(";")]; oth = [o for o in oth if o is not None]
-        return float(np.mean([o == me for o in oth])) if (me is not None and oth) else np.nan
+        known = [v for v in same_lines(r).values() if v is not None]
+        return float(np.mean(known)) if known else np.nan
     T["excitation_lines_nm"] = T.item_id.map(lambda i: "+".join(str(x) for x in acq_ex.get(i)) if acq_ex.get(i) is not None else "")
     T["reference_excitation_match_fraction"] = T.apply(exfrac, axis=1)
-    T["references_without_excitation"] = [";".join(c for c in s.split(";") if c not in acq_ex.index) if isinstance(s, str) else "" for s in T.control_items_used]
+    T["references_without_excitation"] = [";".join(c for c, v in same_lines(r).items() if v is None) if isinstance(r.control_items_used, str) else "" for r in T.itertuples()]
     T["reference_excitation_match"] = T.apply(exclass, axis=1)
     T["evidence_summary_note"] = "descriptive synthesis defined after unblinding; intensity_flag (pre-specified rule), absolute_criteria_met and visual_score are the primary columns"
     T["credit"] = CREDIT
@@ -228,8 +249,6 @@ def main(argv=None):
                 "visual_score", "visual_note", "visual_basis", "visual_round", "visual_code", "evidence_summary_posthoc", "evidence_summary_note", "credit"]
     TF = T[[c for c in out_cols if c in T.columns]].sort_values("item_id").reset_index(drop=True)
     assert len(TF) == len(CA) and TF.item_id.is_unique
-    from lmproc.qc.guards import write_joined_tables
-    write_joined_tables(QC, joined)                              # before the table, so that a run that is stopped here is seen
     TF.to_csv(os.path.join(QC, "treatment_flags.csv"), index=False)
 
     # ---- per-date summary of the independent treated images ----
@@ -246,12 +265,18 @@ def main(argv=None):
     tiers = tr.groupby(key).control_tier.agg(lambda x: "; ".join(sorted({(str(t)[:2].strip() if not str(t).startswith("none") else "none") for t in x.dropna()})) or "none").rename("control_tiers").reset_index()
     bd = bd.merge(tiers, on=key)[key + ["n_images", "intensity+visual", "visual only", "intensity only", "no evidence", "not assessable", "n_any_evidence", "control_tiers"]]
     bd.to_csv(os.path.join(QC, "treatment_flags_summary_by_date.csv"), index=False)
+    from lmproc.qc.guards import write_joined_tables
+    write_joined_tables(QC, joined)                              # after the tables: when one could not be written, the later steps see that the old ones are out of date (known issue 626)
     print("treatment_flags.csv rows", len(chk), "| roles:", chk.item_role.str.slice(0, 22).value_counts().to_dict())
     print("independent treated:", len(tr), tr.evidence_summary_posthoc.value_counts().to_dict())
     if other:
         print(f"WARNING: {len(other)} image(s) were scored by eye in another channel than the one that their flag rests on, or than the expected one when they have no flag (column visual_basis; review-select of 1.4.0 or earlier "
               "showed the green channel, or the first of several expected channels). Run review-select and review-sheets again and score them again: "
               + ", ".join(sorted(other)), file=sys.stderr)
+    if replaced:
+        print(f"WARNING: the scores by eye of {len(replaced)} image(s) are not used, because the image was replaced or converted from another file after it was shown to the scorer: "
+              f"{', '.join(sorted(replaced))}. Run review-select and review-sheets again and have them scored again", file=sys.stderr)
+    for t in said: print(t, file=sys.stderr if t.startswith("WARNING") else sys.stdout)
     told = references_could_be_told(QC)
     if told:
         print(f"WARNING: round 1 of the visual review was not fully blind: {told} had a grey middle panel (no control scale), so the scorer could tell references and other images apart. "

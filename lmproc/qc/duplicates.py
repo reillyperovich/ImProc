@@ -25,8 +25,9 @@ Outputs
                copy: the step stops then and says what to do.
 Rule (dup-apply)
     A member with action starting "duplicate" becomes a copy of keep_item: parent_item = keep_item, unit_role =
-    "duplicate acquisition of <keep_item> (identical pixels): inherits parent flag, excluded from averages"; it is
-    removed from every control_items list (n_control recomputed). When the action also says "relabelled", the copy
+    "duplicate acquisition of <keep_item> (identical pixels): inherits parent flag, excluded from averages". In every
+    control_items list keep_item takes its place when it is a reference of the same class and not in the list yet; otherwise
+    the copy is taken out (n_control recomputed; each change is printed). When the action also says "relabelled", the copy
     takes the treatment, reference class, expected-channel and control columns of keep_item (one image cannot be a
     control and a treated image at once). Afterwards re-run intensity-flags, intensity-report and consolidate.
 Exit code
@@ -35,7 +36,8 @@ Exit code
                Items with an empty ome_tiff_relpath (not converted) keep the status 'missing' and are not a failure.
     dup-apply  1, and no file is changed, when the kept copy of table 04 was cut short or changed (known issues 77 and 79), when
                there is no copy yet and the last row of table 04 has too few cells and no line end, when table 04 has something that
-               would be lost or is changed during the run (84), and when a decision takes its labels from an item that is not in it.
+               would be lost or is changed during the run (84), and when a decision takes its labels from an item that is not in it. 1 also when
+               pixel_hashes.csv says that an item and its keep_item have other pixels, or when two items are duplicates of each other (620).
                1 also when duplicate_sets.csv is missing and dup-hash was not run or found identical images.
     both       2 when --qc lies inside the code repository (both steps write into it).
     Item ids are read as text (lmproc.qc.schema.ID_DTYPES), so 001 stays 001 and matches 001 inside control_items.
@@ -139,11 +141,49 @@ ROLE = "duplicate acquisition of {k} (identical pixels): inherits parent flag, e
 _ROLE = re.escape(ROLE).replace(re.escape("{k}"), "(.*)")
 
 
-def resolved(ca: pd.DataFrame, ds: pd.DataFrame) -> tuple:
-    """(table 04 with the decisions `ds` applied, the items that they mark, how many reference lists became shorter). ca: table 04
-    before them. A decision on an item that is not in it marks nothing."""
+def kept_of(item, copies):
+    """The image at the end of the chain item -> keep_item -> its keep_item ..., or None when the chain comes back to an image that it had."""
+    seen = set()
+    while item in copies:
+        if item in seen: return None
+        seen.add(item); item = copies[item]
+    return item
+
+
+def against_the_hashes(ds: pd.DataFrame, qc) -> tuple:
+    """(what in the decisions `ds` cannot be true, sets of identical images without a decision, decisions that nothing confirms), each a list of texts.
+    Two images are identical only when dup-hash found the same pixels in both. Up to 1.4.2 a decision was carried out without a look at that: after a wrong
+    file was replaced, or with another item typed for keep_item, an image lost its own treatment and flag and was not counted (known issue 620)."""
+    from lmproc.qc.schema import ID_DTYPES
     dup = ds[ds.action.astype(str).str.startswith("duplicate")]
-    drop = set(dup.item_id)
+    copies = dict(zip(dup.item_id, dup.keep_item))
+    wrong = list(dict.fromkeys(f"{i} is a duplicate of itself" if i == copies[i] else " and ".join(sorted((i, copies[i]))) + " are duplicates of each other, so none of them would be counted" for i in copies if kept_of(i, copies) is None))
+    hashes, raw = (os.path.join(qc, "duplicates", n) for n in ("pixel_hashes.csv", "duplicate_sets_raw.csv"))
+    have, open_, unknown = {}, [], []
+    if os.path.exists(hashes):
+        t = pd.read_csv(hashes, dtype={**ID_DTYPES, "pixel_sha1": str, "shape_dtype": str}).reindex(columns=["item_id", "pixel_sha1", "shape_dtype", "status"])
+        have = {i: (h, s) for i, h, s, ok in zip(t.item_id, t.pixel_sha1, t.shape_dtype, t.status) if ok == "ok"}
+    for i, k in copies.items():
+        if i in have and k in have:
+            if have[i] != have[k]:
+                wrong.append(f"the pixels of {i} are not those of {k}")
+        elif i != k:
+            unknown.append(f"{i} of {k}")
+    if os.path.exists(raw):
+        named = set(ds.item_id[ds.action.notna()])
+        for _, s in pd.read_csv(raw, dtype=ID_DTYPES).groupby("dup_set").item_id:
+            if len(s) > 1 and not set(s) & set(copies) and not set(s) <= named:
+                open_.append(" = ".join(s))
+    return wrong, open_, unknown
+
+
+def resolved(ca: pd.DataFrame, ds: pd.DataFrame, told: list = None) -> tuple:
+    """(table 04 with the decisions `ds` applied, the items that they mark, how many reference lists changed). ca: table 04 before them. A decision on an
+    item that is not in it marks nothing. A copy in a list of references is replaced by the image that it is a copy of, when that is a reference of
+    the same class: up to 1.4.2 it was only taken out, and the list had one reference less than images (known issue 632). told: gets one text for each change."""
+    dup = ds[ds.action.astype(str).str.startswith("duplicate")]
+    drop, kept = set(dup.item_id), dict(zip(dup.item_id, dup.keep_item))
+    classes = dict(zip(ca.item_id, ca.reference_class)) if "reference_class" in ca else {}          # before a copy takes the labels of its original
     ca = ca.set_index("item_id", drop=False)
     for c in ("parent_item", "unit_role", "treatment_source"):            # text columns may load as float when empty
         if c in ca.columns:
@@ -155,17 +195,27 @@ def resolved(ca: pd.DataFrame, ds: pd.DataFrame) -> tuple:
             for c in RELABEL_COLS:
                 if c in ca.columns:
                     ca.loc[i, c] = ca.loc[k, c]
-            ca.loc[i, "treatment_source"] = (f"duplicate resolution: identical pixels and timestamp to {k}; label taken from "
+            ca.loc[i, "treatment_source"] = (f"duplicate resolution: identical pixels to {k}; label taken from "
                                              f"{k} ({r.action}). Basis: {r.basis}")
         ca.loc[i, "parent_item"] = k
         ca.loc[i, "unit_role"] = ROLE.format(k=k)
 
-    def strip(s):
+    def strip(item, s):
         if not isinstance(s, str):
             return s
-        keep = [x for x in s.split(";") if x and x not in drop]
+        named, keep = [x for x in s.split(";") if x], []
+        for x in named:
+            k = kept_of(x, kept)
+            if x not in drop:
+                keep.append(x)
+            elif k != item and k not in named and k not in keep and k not in drop and isinstance(classes.get(k), str) and classes.get(k) == classes.get(x):
+                keep.append(k)
+                said.append(f"{item}: {k} in place of its copy {x}")
+            else:
+                said.append(f"{item}: {x} taken out" + (f" ({k} is no reference of its class)" if k not in named and k != item else ""))
         return ";".join(keep) if keep else float("nan")
-    before = ca.control_items.copy(); ca["control_items"] = ca.control_items.map(strip)
+    said = told if told is not None else []
+    before = ca.control_items.copy(); ca["control_items"] = [strip(i, s) for i, s in zip(ca.index, ca.control_items)]
     changed = (before.fillna("") != ca.control_items.fillna(""))
     if changed.any():
         ca.loc[changed, "n_control"] = [len(s.split(";")) if isinstance(s, str) else 0 for s in ca.loc[changed, "control_items"]]
@@ -311,7 +361,12 @@ def main_apply(argv=None) -> int:
                if "relabelled" in r.action and r.item_id in ids and r.keep_item not in ids]
     if unknown:
         return stopped("duplicate_sets.csv takes labels from an item that is not in table 04: " + ", ".join(unknown))
-    ca, marked, shorter = resolved(first, ds)
+    wrong, open_, unconfirmed = against_the_hashes(ds, a.qc)
+    if wrong:
+        return stopped("duplicate_sets.csv holds decisions that cannot be right: " + "; ".join(wrong) + ". Compared with duplicates/pixel_hashes.csv of the last "
+                       "dup-hash: correct duplicate_sets.csv, or run dup-hash again if an image was replaced since")
+    told = []
+    ca, marked, shorter = resolved(first, ds, told)
     lost = would_be_lost(p, bak, ca, a.qc) if again and os.path.exists(p) else None
     if lost:                                                     # up to 1.3.1 it was lost without a message (known issue 84)
         name, kept = os.path.basename(p), os.path.basename(bak)
@@ -328,7 +383,8 @@ def main_apply(argv=None) -> int:
                          [f"{r.item_id} (of {r.keep_item})" for r in dup.itertuples() if r.item_id in ids and r.keep_item not in ids]),
                         ("marked by an earlier dup-apply already, which stays when the decision is taken out of duplicate_sets.csv",
                          [] if again or "unit_role" not in first else
-                         list(first.item_id[first.unit_role.astype(str).str.fullmatch(_ROLE)]))):
+                         list(first.item_id[first.unit_role.astype(str).str.fullmatch(_ROLE)])),
+                        ("identical images without a decision in duplicate_sets.csv, so each is counted on its own", open_)):
         if found:
             print(f"dup-apply: WARNING: {what}: {', '.join(found)}", file=sys.stderr)
     if not again:
@@ -337,5 +393,11 @@ def main_apply(argv=None) -> int:
     _prov.note_kept(bak)
     with _prov.written_whole(p, []) as tmp:
         ca.to_csv(tmp, index=False)
-    print("duplicates made non-independent:", sorted(set(marked)), "| control lists shortened:", shorter, "| rows:", len(ca))
+    print("duplicates made non-independent:", sorted(set(marked)), "| control lists changed:", shorter, "| rows:", len(ca))
+    if unconfirmed:
+        print(f"note: no pixel hash of both images in duplicates/pixel_hashes.csv, so dup-hash does not confirm {len(unconfirmed)} decision(s): {'; '.join(unconfirmed[:12])}")
+    for t in told[:40]:
+        print("  control_items of", t)
+    if len(told) > 40:
+        print(f"  and {len(told) - 40} more")
     return 0

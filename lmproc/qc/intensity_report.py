@@ -236,6 +236,14 @@ def main(argv=None):
     fl, thr = rd("intensity_flags.csv"), rd("thresholds.csv")
     met, msk = rd("per_image_channel_metrics.csv"), rd("per_image_mask.csv")
     ssum, lsum = rd("sensitivity_summary.csv"), rd("reference_leave_one_out_summary.csv")
+    from lmproc.qc.guards import NOT_FINISHED, flags_of_other_tables, metrics_not_verified, other_images
+    why = f"refused: {NOT_FINISHED}" if metrics_not_verified(out) == NOT_FINISHED else other_images(a.qc, out) or flags_of_other_tables(a.qc, "intensity-flags", out)[0]
+    if why:                                         # the flags are those of an image or a table before this one (known issue 623)
+        print(f"intensity-report: {why}", file=sys.stderr)
+        return 1
+    for c in ("acq_date", "session_folder", "image_name", "organism", "treatment"):       # names, as table 04 has them now: they decide no flag
+        if c in fl and c in ca:
+            fl[c] = fl["item_id"].map(ca.set_index("item_id")[c])
     # thresholds_ratio, per_image_channel_ratios, sensitivity, reference_leave_one_out: checked, not used below
     _, table_problems = check_input_tables(out, ca, fl, thr, met)
     oc, prov = rd("operating_characteristics_by_definition.csv"), rd("provenance_collision_items.csv")
@@ -256,7 +264,8 @@ def main(argv=None):
     qa["n_inherited"] = int(len(inh))
     qa["n_inherited_flag_differs_from_parent"] = int(sum(fli.loc[r.inherited_from, "flag"] != r.flag for r in inh.itertuples()))
     from lmproc.qc.schema import marked_not_assessable
-    der = ca[ca["parent_item"].isin(ca["item_id"]) & ca["assessability"].map(marked_not_assessable).isna()]      # one that table 04 marks itself has its own flag
+    der = ca[ca["parent_item"].isin(ca["item_id"]) & ca["assessability"].map(marked_not_assessable).isna()      # one that table 04 marks itself has its own flag,
+             & ~ca["assessability"].astype(str).str.contains("not converted")]                                  # and so has one that was not converted (known issue 629)
     qa["n_derived_with_parent_in_catalogue"] = int(len(der))
     qa["n_derived_with_parent_not_inheriting"] = int((~der["item_id"].isin(inh["item_id"])).sum())
     refs_used = set(i for s in fl["control_items_used"].dropna() for i in str(s).split(";") if i)
@@ -267,7 +276,7 @@ def main(argv=None):
     qa["n_items_using_reference_not_assigned"] = int(sum(
         not set(str(r.control_items_used).split(";")) <= assigned[r.inherited_from if pd.notna(r.inherited_from) else r.item_id]
         for r in fl[fl["control_items_used"].notna()].itertuples()))
-    qa["n_positive_controls_used_as_reference"] = int(ca.set_index("item_id").loc[sorted(refs_used), "reference_class"].astype(str).str.startswith("positive").sum())
+    qa["n_positive_controls_used_as_reference"] = int(ca.set_index("item_id").loc[sorted(refs_used), "reference_class"].eq(cfg["vocabulary"]["positive_control_class"]).sum())
     qa["n_items_metrics"] = int(met["item_id"].nunique())
     qa["n_items_converted"] = int((~ca["assessability"].astype(str).str.contains("not converted")).sum())
     qa["n_items_in_mask_table"] = int(len(msk))
@@ -533,13 +542,14 @@ An image whose absolute criteria are met but whose ratio is inside the reference
 definition; the column `absolute_criteria_met` and the alternative `alt_without_ratio` identify these images, and they are marked
 "borderline". With several expected channels ({n_multi} items) each is evaluated and the item takes the highest class.
 
-**n_control.** With 3 references or more, 5 % of the images without label meet c1 by chance (column `c1_probability_by_chance`: 0.05). This holds for every n when
+**n_control.** With 3 references or more, 5 % of the images without label meet c1 by chance in one expected channel (column `c1_probability_by_chance`: 0.05;
+with several expected channels that of at least one of them, for two 0.0975 when they vary independently). This holds for every n when
 the image means of unlabelled tissue are log-normal; when one image in ten scatters three times as widely it is 5 to 6 %, and when one in ten is three times as
 bright it is 8 %. It is the mean over many studies: all images of one study share their references, so with 3 references 1 study in 12 has more than 20 %. It holds for
 images of the same kind as the references. When all references come from one specimen or day and the image from another, it is 10 to 16 % if specimens differ as
 much as images of one specimen do, and more references do not help: take them from several. Few references give a high limit, so a weak label is missed more often, but no
 more false ones are called. With 1 or 2 references the bound is the control maximum, which an unlabelled image exceeds with probability 1/(n + 1) (0.5, 0.33),
-and the flag is at most "candidate". A study can ask for more references with `intensity.min_references_above_control` (default 3). `bound_note` and
+and the flag is at most "candidate". The ratio (c3) of an unlabelled image is above that of its n references in about 1 of n + 1 cases with any n, and the image is "candidate" then. A study can ask for more references with `intensity.min_references_above_control` (default 3). `bound_note` and
 `c1_limit_kind` state for every assessed item which bound was used. c2 and c3 use the control maximum. Up to version 1.4.2 c1 did too, with any number of references;
 `alt_bound_control_maximum` gives the flag under that bound.
 
@@ -579,7 +589,7 @@ The number flagged is the sensitivity benchmark (section 9).
 | `alt_ratio_pixel_median` | c3 on the median pixel-wise ratio instead of the ratio of means | items with a ratio criterion | extra |
 
 `stability` = "borderline" when the flag changes under any applicable required alternative, "stable" when it does not, "not tested"
-when no required alternative applies. `stability_extended` also uses the three extra alternatives. An alternative under which an item
+when no required alternative applies. `stability_extended` also uses the four extra alternatives. An alternative under which an item
 cannot be evaluated makes no statement and is not counted as a change. Derived images take the stability of their parent.
 
 ## 9. Results (read back from the output files)
@@ -667,7 +677,8 @@ Verification against lmproc, maximum absolute deviation per statistic:
    number of planes; all-voxel means fall with out-of-focus planes. Stack-with-stack comparisons do not correct for different depths.
 6. **Background.** The lmproc background is an image percentile, not a measured dark level; in a frame without empty background it is
    tissue signal, and the background-subtracted signal is then under-estimated. For deconvolved data it is an intensity floor.
-7. **Saturation.** An item saturated in its expected channel is still evaluated (its signal is a lower bound, noted); a saturated reference is excluded;
+7. **Saturation.** An item saturated in its expected channel (0.1 % of the pixels or more) is still evaluated, but its signal and its ratios are lower limits: they can be above the references,
+   never "not above" them, and it is "not assessable" where such a criterion would decide the flag. A saturated reference is excluded;
    a saturated other channel of an item: section 5, c3.
 8. **8-bit photon-counting data.** Grey values are few; ties at the pooled p99.9 can make the largest reference fraction above it small.
 9. **Ratios.** Other channels are not guaranteed to be free of the treatment's signal (bleed-through) beyond the table-04 `secondary_channels`;

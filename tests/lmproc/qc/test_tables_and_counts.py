@@ -38,7 +38,7 @@ for _p in (str(ROOT), str(HERE)):
         sys.path.insert(0, _p)
 
 import qc_synth  # noqa: E402
-from lmproc.qc import schema  # noqa: E402
+from lmproc.qc import guards, schema  # noqa: E402
 from lmproc.qc.config import ConfigError, load_config  # noqa: E402
 from test_qc_failure_reporting import run  # noqa: E402
 
@@ -469,6 +469,7 @@ class TestChecksThatFailed(Base):
             p = Path(self.qc, "intensity", name)
             before = p.read_bytes()
             change(pd.read_csv(p)).to_csv(p, index=False)
+            guards.write_inputs_of_flags(self.qc, "intensity-flags", str(p.parent))      # so that the report looks at the rows, not only at the change
             rc, txt = run("intensity-report", "--qc", self.qc, "--config", self.cfg)
             self.assertNotEqual(rc, 0, txt)
             self.assertIn(what, txt)

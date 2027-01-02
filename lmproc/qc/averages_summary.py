@@ -200,6 +200,7 @@ def build_report():
         y = para(fig, 0.08, y, f"- References against each other: treating each reference image in turn as if it were treated gave 'above control' in {int(r0.n_above_control)} and 'candidate' in {int(r0.n_candidate)} of {int(r0.n_tests_evaluable)} "
                  f"evaluable comparisons ({int(r0.n_reference_images)} reference images). This is no specificity: the images tested are those that set the limits, and of two references one is always the brighter. Blinded visual review scored {int((rf.visual_score == 'S').sum())} of {int((rf.visual_score != 'not reviewed').sum())} reviewed references as clear signal "
                  f"({int((rf.visual_score == 'S?').sum())} as 'possible'{', ' + sq_ if len(sq_g) else ''}).", indent="  ")
+        for t_ in B.chance_sentence(B.D.ifl.reindex(tr.item_id)): y = para(fig, 0.08, y, "- " + t_, indent="  ")
         y = para(fig, 0.08, y, "- " + CFG["summary"]["visual_score_note"], indent="  ")
         y = para(fig, 0.08, y, "- " + copies_text, indent="  ")
         y = para(fig, 0.08, y, "- Images of one session are not independent biological replicates (the tables do not say which animal, plant or culture and which field each image is from); all n are images.", indent="  ")
@@ -343,9 +344,9 @@ def build_report():
         if hd: ax.legend(handles=hd, loc="upper left", bbox_to_anchor=(-0.65, -0.10 * 0.5 / ax.get_position().height), ncol=len(hd), frameon=False, fontsize=6.5)
         ybot = ax.get_position().y0 - 0.085
         ybot = para(fig, 0.07, ybot, f"One dot per image, coloured by evidence class. The ratio is the quantity of criterion (i): the in-mask mean of the expected channel divided by the highest mean among the image's own geometry- and settings-matched "
-             f"references. Criterion (i) asks for more than 1 from three references on: a mean above their 95 % prediction limit (c1_limit). The ratio exists only where the control tier permits an absolute comparison ({len(d)} of {len(tr)} treated images). Dashed line = equal to the highest reference. "
+             f"references. Criterion (i) is another comparison: from three references on the mean has to lie above their 95 % prediction limit (c1_limit), which can be above or, with many references, below the highest of them; with one or two references the limit is the highest mean. The ratio exists only where the control tier permits an absolute comparison ({len(d)} of {len(tr)} treated images). Dashed line = equal to the highest reference. "
              + (f"Axis limited to {XMIN:g} to {XMAX:g}; {n_over} values outside it are drawn at the limit. " if n_over else "") +
-             "A ratio above 1 alone does not flag an image; the rule also requires the bright-pixel fraction and the channel ratios.", fs=7.5)
+             "So a ratio above 1 alone does not flag an image, and the rule also requires the bright-pixel fraction and the channel ratios.", fs=7.5)
         for t_ in map(str, CFG["summary"]["highlight_treatments"]):
             hx = tr[(tr.treatment == t_) & (tr.ev == "intensity only")]; hx_s = hx[(hx.intensity_flag == "above control") & (hx.intensity_stability == "stable")]
             if len(hx):
@@ -435,6 +436,8 @@ def main(argv=None) -> int:
     QC, ROOT = a.qc, a.root; AVG = os.path.join(QC, "averages")
     REFS = a.references or (os.path.join(QC, "references", "reference_lifetimes.csv") if os.path.exists(os.path.join(QC, "references", "reference_lifetimes.csv")) else PACKAGED_REFERENCES)
     ORGN, OSHORT = ({str(k): v for k, v in names.items()} for names in (CFG["averages"]["organism_names"], CFG["summary"]["organism_short_names"]))
+    if why := B.documents_left_out():
+        print(f"avg-summary: {why}", file=sys.stderr); return 1
     res = build_report()
     err = res["not_built"][res["not_built"].status.astype(str).str.startswith("ERROR")]
     if len(err):

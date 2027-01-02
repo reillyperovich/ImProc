@@ -45,7 +45,7 @@ How to run
     python -m lmproc.qc review-select --qc <qc folder> --round 1 --out <work folder>/review --config <yaml> [--check]
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
-import os, sys, json, argparse
+import os, sys, json, hashlib, argparse
 import numpy as np, pandas as pd
 
 # values of reference_class that mark reference images, and the sampling parameters: set by configure()
@@ -67,6 +67,8 @@ def load(qc, flags, assignment):
     from lmproc.qc.schema import FL_CLASSES, ID_DTYPES           # item ids are text
     IF = pd.read_csv(flags, low_memory=False, dtype=ID_DTYPES)
     CA = pd.read_csv(assignment, low_memory=False, dtype=ID_DTYPES)
+    for c in ("acq_date", "session_folder", "image_name", "organism", "treatment"):       # names, as table 04 has them now: they decide no flag (known issue 631)
+        if c in IF and c in CA: IF[c] = IF.item_id.map(CA.set_index("item_id")[c])
     D = IF.merge(CA[CA_COLS], on="item_id", validate="one_to_one")
     ind = D[D.independent_observation.astype(str).str.lower().isin(["true", "1", "yes"])].copy()
     SET = pd.read_csv(os.path.join(qc, "03_acquisition_settings_per_channel.csv"), low_memory=False, dtype=ID_DTYPES)
@@ -126,6 +128,54 @@ def shown_in_another_channel(qc, IF) -> dict:
     return out
 
 
+def draws(qc):
+    """(round, stored key, scores joined to it) of each round whose two tables are in <qc>/visual_review."""
+    from lmproc.qc.schema import ID_DTYPES
+    vr = os.path.join(qc, "visual_review")
+    for n, k, s in ((1, "review_key_UNBLINDED.csv", "visual_review_unblinded.csv"), (2, "review_key_round2_UNBLINDED.csv", "visual_review_round2_unblinded.csv")):
+        if os.path.exists(os.path.join(vr, k)) and os.path.exists(os.path.join(vr, s)):
+            key, scores = (pd.read_csv(os.path.join(vr, t), low_memory=False, dtype=ID_DTYPES).dropna(how="all") for t in (k, s))
+            if {"code", "item_id"} <= set(key) & set(scores): yield n, key, scores
+
+
+def two_draws(key, scores) -> str:
+    """"" when the scores name for each code the image that the key names; otherwise a text with the codes. The codes of every draw are V001, V002 ..., so
+    a score joined to the key of another draw belongs to another image (known issue 634)."""
+    of = dict(zip(key.code.astype(str), key.item_id)); bad = [str(c) for c, i in zip(scores.code, scores.item_id) if of.get(str(c)) != i]
+    return f"{len(bad)} of {len(scores)} codes name another image in the key than in the scores ({', '.join(bad[:8])}{', ...' if len(bad) > 8 else ''}): the two are of different draws" if bad else ""
+
+
+def image_ids(qc, tif_of) -> dict:
+    """{item: what identifies its image}: the SHA-256 of its planes by the conversion record; without one "measured:" and the SHA-256 of the lowest, highest
+    and mean value of each channel that intensity-metrics found; "" without both. tif_of: {item: OME-TIFF}."""
+    from lmproc.qc.averages_thumbnails import image_of
+    from lmproc.qc.schema import ID_DTYPES
+    p, measured = os.path.join(qc, "intensity", "per_image_channel_metrics.csv"), {}
+    if os.path.exists(p):
+        m = pd.read_csv(p, low_memory=False, dtype=ID_DTYPES); m = m[m.population == "mip"]
+        for i, g in m.groupby("item_id"):
+            rows = sorted([str(c), *(f"{float(v):.9g}" for v in x)] for c, *x in zip(g.channel, g.raw_min, g.raw_max, g.raw_mean))
+            measured[i] = "measured:" + hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+    return {i: image_of(t) or measured.get(i, "") for i, t in tif_of.items()}
+
+
+def image_scored(qc, CA) -> tuple:
+    """(items whose image was replaced, or converted again from another file, after it was shown to the scorer; messages). Compared is the SHA-256 that
+    review-select wrote into the key with that of the image of table 04 (known issue 622)."""
+    now = image_ids(qc, dict(zip(CA.item_id, CA.tif_path))); replaced, say = set(), []
+    for n, key, scores in draws(qc):
+        if other := two_draws(key, scores):
+            say.append(f"WARNING: round {n} of the visual review: {other}. Put the key with which the scores were joined into visual_review/")
+        elif "image_sha256" not in key:
+            say.append(f"note: the key of round {n} does not say which images were shown (it was written by 1.4.2 or earlier), so an image that was replaced after the review is not noticed")
+        else:
+            shown = dict(zip(key.code.astype(str), key.image_sha256))
+            for c, i in zip(scores.code.astype(str), scores.item_id):
+                was, is_ = str(shown.get(c)), now.get(i, "")           # only two of the same kind can be compared
+                if isinstance(shown.get(c), str) and is_ and was.startswith("measured:") == is_.startswith("measured:") and was != is_: replaced.add(i)
+    return replaced, say
+
+
 def middle_panel_tells(ref, grey) -> bool:
     """True when only references, or only other images, have the grey field in the middle of the row, or have a picture there: the
     scorer can then tell what these rows are."""
@@ -142,7 +192,7 @@ def references_could_be_told(qc) -> str:
     return f"{int((grey & ref).sum())} of {int(ref.sum())} reference images and {int((grey & ~ref).sum())} of {int((~ref).sum())} other images" if middle_panel_tells(ref, grey) else ""
 
 
-def finish(key, chs, um):
+def finish(qc, key, chs, um):
     if key.empty: raise SystemExit("no image is left to draw for this round: nothing was written")
     key["display_channel"] = key.apply(lambda r: display_channel(r, chs), axis=1)
     ref = key.reference_class.fillna("").isin(REF_CLASSES) & key.item_id.isin(REF_SCALE)      # as they were compared: compared_references()
@@ -150,6 +200,7 @@ def finish(key, chs, um):
         key[c] = [REF_SCALE[i][n] if y else v for i, y, v in zip(key.item_id, ref, key[c])]
     key["fl_channels"] = key.item_id.map(lambda i: json.dumps([[int(c), k] for c, k, n, e in chs.get(i, [])]))
     key["um_per_px"] = key.item_id.map(um)
+    key["image_sha256"] = key.item_id.map(image_ids(qc, dict(zip(key.item_id, key.tif_path))))             # consolidate sees by it that an image was replaced after the review (known issue 622)
     return key
 
 
@@ -157,14 +208,14 @@ def usable_refs(ind):
     return ind[ind.reference_class.fillna("").isin(REF_CLASSES) & (ind.assessability == "assessable") & ind.fl_classes.notna()]
 
 
-def round1(D, ind, chs, um):
+def round1(qc, D, ind, chs, um):
     rng = np.random.default_rng(P["seed_round1"]); sel = {}
     def add(ids, why):
         for i in ids: sel.setdefault(i, []).append(why)
     add(ind[ind.flag == "above control"].item_id, "above control")
     add(ind[ind.flag == "candidate"].item_id, "candidate")
     add(ind[ind.stability == "borderline"].item_id, "borderline")
-    add(ind[ind.reference_class.fillna("").str.startswith("positive")].item_id, "positive control")
+    add(ind[ind.item_role == "positive control"].item_id, "positive control")      # by the role of the flags: the words are the study's own (known issue 625)
     ft = ind[(ind.flim == "y") & (ind.reference_class.fillna("") == "") & ind.channel_map_status.str.startswith("resolved")]
     add(ft.item_id, "FLIM treated")
     # stratified random sample of stable 'not above control' treated images: one per (session, treatment), capped at 40
@@ -174,13 +225,13 @@ def round1(D, ind, chs, um):
     add(list(rng.permutation(usable_refs(ind).item_id.values))[:P["round1_n_references"]], "reference (blinded negative)")
     key = pd.DataFrame({"item_id": list(sel), "why": ["; ".join(v) for v in sel.values()]}).merge(D, on="item_id", validate="one_to_one")
     key = key.sample(frac=1, random_state=P["seed_round1"]).reset_index(drop=True); key.insert(0, "code", [f"V{i + 1:03d}" for i in range(len(key))])
-    return finish(key, chs, um)
+    return finish(qc, key, chs, um)
 
 
-def round2(D, ind, chs, um, key1, scores1):
+def round2(qc, D, ind, chs, um, key1, scores1):
     rng = np.random.default_rng(P["seed_round2"])
     U = key1.merge(scores1, on="code", validate="one_to_one")
-    U["role"] = np.select([U.reference_class.fillna("").str.startswith("positive"), U.reference_class.fillna("") != ""], ["positive control", "reference (negative)"], default="treated")
+    U["role"] = np.select([U.item_role == "positive control", U.reference_class.fillna("") != ""], ["positive control", "reference (negative)"], default="treated")
     rem = ind[(ind.reference_class.fillna("") == "") & ind.channel_map_status.fillna("").str.startswith("resolved") & ~ind.item_id.isin(U.item_id)
               & (ind.assessability != "not assessable: frame mostly empty")]
     sel = {i: "remaining treated" for i in rem.item_id}
@@ -200,7 +251,7 @@ def round2(D, ind, chs, um, key1, scores1):
     key = pd.concat([key, pd.DataFrame({"item_id": rep.item_id.values, "why": "blind repeat of round 1 (" + rep.code.values + ", " + rep.visual_score.values + ")"})], ignore_index=True)
     key = key.merge(D, on="item_id", validate="many_to_one").sample(frac=1, random_state=P["seed_round2"]).reset_index(drop=True)
     key.insert(0, "code", [f"W{i + 1:03d}" for i in range(len(key))])
-    return finish(key, chs, um)
+    return finish(qc, key, chs, um)
 
 
 def main(argv=None):
@@ -215,10 +266,11 @@ def main(argv=None):
     require(cfg, f"review.seed_round{a.round}")
     configure(cfg)
     flags = a.flags or os.path.join(a.qc, "intensity", "intensity_flags.csv"); assignment = a.assignment or os.path.join(a.qc, "04_control_assignment.csv")
-    from lmproc.qc.guards import intensity_hard_checks, refuse_inside_repository
+    from lmproc.qc.guards import intensity_hard_checks, other_images, refuse_inside_repository
     from lmproc.qc.schema import ID_DTYPES                       # item ids are text
     refuse_inside_repository({"--out": a.out})
     refusal, note = intensity_hard_checks(os.path.dirname(os.path.abspath(flags)))   # folder the flags come from
+    refusal = refusal or other_images(a.qc, os.path.dirname(os.path.abspath(flags)))
     if refusal:
         print(refusal, file=sys.stderr); return 1
     print(note)
@@ -227,11 +279,14 @@ def main(argv=None):
     if not os.path.exists(thresholds): print("WARNING: thresholds.csv is not beside the flags: the reference images cannot be shown in the channel and on the scale in which they were compared", file=sys.stderr)
     D, ind, chs, um = load(a.qc, flags, assignment); REF_SCALE = compared_references(thresholds); os.makedirs(a.out, exist_ok=True); vr = os.path.join(a.qc, "visual_review")
     if a.round == 1:
-        key = round1(D, ind, chs, um); kname, rname, stored = "review_key_UNBLINDED.csv", "render_list.csv", "review_key_UNBLINDED.csv"
+        key = round1(a.qc, D, ind, chs, um); kname, rname, stored = "review_key_UNBLINDED.csv", "render_list.csv", "review_key_UNBLINDED.csv"
         rcols = ["code", "display_channel", "fl_channels", "um_per_px", "population_item", "signal_units", "ctrl_pooled_p99_9"]
     else:
         k1 = pd.read_csv(os.path.join(vr, "review_key_UNBLINDED.csv"), low_memory=False, dtype=ID_DTYPES); s1 = pd.read_csv(os.path.join(vr, "visual_scores_blind.csv"))
-        key = round2(D, ind, chs, um, k1, s1); kname, rname, stored = "review_key_round2_UNBLINDED.csv", "render_list_round2.csv", "review_key_round2_UNBLINDED.csv"
+        for n, key, scores in draws(a.qc):
+            if n == 1 and (other := two_draws(key, scores)):     # scores by code would go to other images (known issue 634)
+                print(f"review-select: refused: {other}. Put the key with which the scores of round 1 were joined into {vr}", file=sys.stderr); return 1
+        key = round2(a.qc, D, ind, chs, um, k1, s1); kname, rname, stored = "review_key_round2_UNBLINDED.csv", "render_list_round2.csv", "review_key_round2_UNBLINDED.csv"
         rcols = ["code", "display_channel", "fl_channels", "um_per_px"]
     key.to_csv(os.path.join(a.out, kname), index=False); key[rcols].to_csv(os.path.join(a.out, rname), index=False)
     print(f"round {a.round}: {len(key)} coded images -> {os.path.join(a.out, kname)}")

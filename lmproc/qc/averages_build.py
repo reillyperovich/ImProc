@@ -50,7 +50,7 @@ How to run
     python -m lmproc.qc avg-build --qc <qc> --root <root> --config <yaml> --group "<session folder>" "<family>" "<treatment>"
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
-import os, sys, re, glob, json, time, zlib, argparse, traceback, warnings
+import os, sys, re, glob, hashlib, json, time, zlib, argparse, traceback, warnings
 import numpy as np, pandas as pd
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -242,6 +242,16 @@ def compared(images):
             out.setdefault(q, []).append((D.refch.get(r.group_id, {}).get(q), r.population_reference if isinstance(r.population_reference, str) else "mip"))
     return out
 
+def chance_sentence(flags, before="") -> list:
+    """[one sentence] on the images with the flag 'candidate', when there are any: how often an image without label gets it by chance. The channel ratio,
+    and with one or two references the mean too, is compared with the highest reference, which one more image of the same kind exceeds in 1 of n + 1 cases.
+    flags: rows of intensity_flags.csv (known issue 635)."""
+    c = flags[flags.flag.eq("candidate")]; n = pd.to_numeric(c.n_control, errors="coerce").dropna().astype(int)
+    if not len(n): return []
+    few, many = n.min(), n.max(); share = f"1 of {few + 1}" + (f" (with {few} reference{'s' if few > 1 else ''}) to 1 of {many + 1} (with {many})" if many > few else "")
+    return [f"{before}{len(c)} image(s) are 'candidate'. An image without any label becomes 'candidate' by chance in up to about 1 of n + 1 comparisons with n references, here {share}: "
+            "'candidate' is a reason to look, not evidence."]
+
 def most(v):
     """The most frequent entry of a list; of several the first one."""
     return max(dict.fromkeys(v), key=v.count)
@@ -365,8 +375,36 @@ def with_a_code(session, plain) -> list:
     a = all_groups(); now = {f.lower() + ".pdf" for f in a.file[a.session_folder == session]}
     return [os.path.join(session, "analysis_AVG", f) for f in (sorted(os.listdir(d)) if os.path.isdir(d) else []) if coded.fullmatch(f) and f.lower() not in now]
 
-def build(session, family, label, is_ref=False, acq_date=None, organism=None, file=None):
-    """One document (PDF and CSV). acq_date, organism and file (the name without its ending) as all_groups() gives them; acq_date
+def images_of(session, family, label, is_ref=False, acq_date=None, organism=None, file=None, positive=None):
+    """The assessable independent images of a group, rows of treatment_flags.csv. Positive controls are selected by reference class like references, but
+    analysed like a treated group (signal against the references, evidence classes): whether the positive control shows signal is the question for that
+    group. positive: whether the group is one; None: when a positive control has `label` as its reference class. Up to 1.4.2 the beginning of the
+    name decided, so that a class with another name was described as references, and a treatment "positive control ..." had no document (known issue 625)."""
+    if positive is None: positive = not is_ref and bool(((D.ind.item_role == "positive control") & (D.ind.reference_class == label)).any())
+    col = "reference_class" if (is_ref or positive) else "treatment"
+    g = D.ind[(D.ind.session_folder == session) & (D.ind.ch_family == family) & (D.ind[col] == label)]
+    g = g[g.item_role == ("positive control" if positive else "treated")] if positive or not is_ref else g
+    from lmproc.qc.schema import marked_not_assessable           # the same rule as in the flags; an empty frame is no value either (since 1.4.1)
+    g = g[~g.assessability.astype(str).str.contains("^not assessable|not converted") & g.assessability.map(marked_not_assessable).isna()]
+    if acq_date is not None: g = g[g.doc_date == acq_date]
+    if organism is not None: g = g[g.doc_organism == organism]
+    return g.assign(positive=positive)
+
+def made_of(q) -> str:
+    """SHA-256 of what the tables say about the images of a group of all_groups() and about their references: the rows of treatment_flags.csv and of
+    intensity_flags.csv, and for references also the flags that used them. avg-summary compares it with that in avg_build_log.csv: up to 1.4.2 it
+    joined the numbers of documents of before to the counts of now when avg-build was left out (known issue 621)."""
+    g = images_of(*q); items = list(g.item_id)
+    used = D.ifl.control_items_used.reindex(items) if not q[3] else ()
+    refs = {r for s_ in used if isinstance(s_, str) for r in s_.split(";")}
+    with_ = D.ifl[D.ifl.control_items_used.map(lambda s_: isinstance(s_, str) and not set(items).isdisjoint(s_.split(";")))] if q[3] else D.ifl[:0]
+    with_ = with_[[c for c in ("group_id", "control_items_used", "population_reference", "inherited_from") if c in with_]]
+    parts = [D.tf[D.tf.item_id.isin([*items, *refs])].sort_values("item_id"), D.ifl[D.ifl.index.isin([*items, *refs])].reset_index().sort_values("item_id"), with_.reset_index().sort_values("item_id")]
+    cells = [[[c, re.sub(r"^(-?[0-9]+)[.]0$", r"\1", str(v))] for c, v in zip(t.columns, row) if pd.notna(v)] for t in parts for row in t.itertuples(index=False, name=None)]
+    return hashlib.sha256(json.dumps([items, cells]).encode()).hexdigest()
+
+def build(session, family, label, is_ref=False, acq_date=None, organism=None, file=None, positive=None):
+    """One document (PDF and CSV). acq_date, organism, file (the name without its ending) and positive as all_groups() gives them; acq_date
     and organism can be left out when the images of the group have one date and one organism."""
     global D
     if D is None: D = Data()
@@ -374,18 +412,9 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
     style()
     global RNG
     RNG = np.random.default_rng([SEED, zlib.crc32(f"{session}|{family}|{label}|{is_ref}".encode())])   # same document alone or in a full run
-    # Positive controls are selected by reference class but analysed like a treated group (signal against the
-    # references, evidence classes): whether the positive control shows signal is the question for that group.
-    positive = (not is_ref) and str(label).startswith("positive control")
-    col = "reference_class" if (is_ref or positive) else "treatment"
-    g = D.ind[(D.ind.session_folder == session) & (D.ind.ch_family == family) & (D.ind[col] == label)]
-    if positive: g = g[g.item_role == "positive control"]
-    elif not is_ref: g = g[g.item_role == "treated"]
-    from lmproc.qc.schema import marked_not_assessable           # the same rule as in the flags; an empty frame is no value either (since 1.4.1)
-    g = g[~g.assessability.astype(str).str.contains("^not assessable|not converted") & g.assessability.map(marked_not_assessable).isna()]
-    if acq_date is not None: g = g[g.doc_date == acq_date]
-    if organism is not None: g = g[g.doc_organism == organism]
+    g = images_of(session, family, label, is_ref, acq_date, organism, file, positive)
     if g.empty: return None
+    positive = bool(g.positive.iloc[0])
     if len(g[["doc_date", "doc_organism"]].drop_duplicates()) > 1: raise ValueError("the images are of several sampling dates or organisms: one document each (all_groups)")
     date = str(next(iter(g.acq_date.dropna()), "date-not-recorded")); org = next(iter(g.organism.dropna()), "(not recorded)")
     title = f"{label} | {date} | {org} | {family}"
@@ -518,13 +547,14 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
             res_.append(f"  - {n_ev} of {len(items)} images carry evidence of signal {'above the reference autofluorescence' if refs else 'by the blinded visual score alone, because no reference image could be used'} ({n_s} with a clear structured signal by blinded visual score).")
             if len(gv_) and len(rv_):
                 res_.append(f"  - Median {ename or em} in-mask signal: {fnum(np.median(gv_))} {unit_txt} (range {span(gv_)}) in this group against {fnum(np.median(rv_))} (range {span(rv_)}) in the references (ratio {np.median(gv_) / np.median(rv_):.3g}; "
-                            + ("single planes and stacks are pooled, so the ratio is descriptive only" if absolute_ok and pooled_kinds else "matched settings" if absolute_ok else f"{differ}, so the ratio is descriptive only") + f"; the mean signal of {int((gv_ > rv_.max()).sum())} of {len(gv_)} images lies above the highest reference mean; the flag also requires the bright-pixel fraction criterion).")
+                            + ("single planes and stacks are pooled, so the ratio is descriptive only" if absolute_ok and pooled_kinds else "matched settings" if absolute_ok else f"{differ}, so the ratio is descriptive only") + f"; the mean signal of {int((gv_ > rv_.max()).sum())} of {len(gv_)} images lies above the highest reference mean; the flag also requires the bright-pixel fraction criterion, and from three references on a mean above their 95 % prediction limit, not only above the highest; the channel ratios count as well).")
             if nfl:
                 fc_ = g.flim_flag.dropna().astype(str).value_counts()
                 res_.append("  - FLIM: " + "; ".join(f"{v_} x {k_}" for k_, v_ in fc_.items()) + ".")
         lines += res_
         lines += ["", "How to read this document", "  - Every statistic is over images (one acquisition = one unit); n is printed on each panel. Images of one session are not independent biological replicates: the tables do not say which animal, plant or culture and which field each image is from.",
                   "  - 'No evidence' means the image is not distinguishable from the available references; it does not show that the treatment failed.",
+                  *chance_sentence(ifl, "  - "),
                   "  - " + VISUAL_NOTE] + (["  - FLIM values come from whole-image decays re-fitted per excitation pulse" + (f"; {poor_fits(items)}" if poor_fits(items) else "") + ". Treated and reference values are comparable with each other; absolute lifetimes carry the caveat of the fit."] if len(D.pl[D.pl.item_id.isin(items)]) else []) + [
                   "", f"Credit: {CREDIT}",
                   "Source tables: <qc>/treatment_flags.csv, intensity/, flim/, references/.  Generated by python -m lmproc.qc avg-build."]
@@ -629,7 +659,8 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
             above = 10, 100, 1000          # counted at x itself, not at the nearest point of the drawn curve (known issue 433)
             for name, c in ("group mean", curves(items, sig, above)), ("references mean", curves(refs, rsig, above)):
                 for q, share in zip(above, c.mean(0) if len(c) else ()): rec("fraction of mask pixels above background + x", f"x = {q}", name, float(share), len(c))
-        fig.text(0.07, 0.10, "Dot colours: blue = intensity + visual evidence, orange = visual only, pink = intensity only, dark grey = no evidence, light blue = not assessable, light grey = reference images.", fontsize=7)
+        fig.text(0.07, 0.112, "\n".join(_tw.wrap("Dot colours: blue = intensity + visual evidence, orange = visual only, pink = intensity only, dark grey = no evidence, light blue = not assessable, light grey = reference images.", 140)),
+                 fontsize=7, va="top", linespacing=1.25)
         if ex_note: fig.text(0.07, 0.078, "\n".join(_tw.wrap(ex_note, 150)), fontsize=6.5, va="top", color="#333333", linespacing=1.25)
         save(pdf, fig); plt.close(fig)
         # ---------------- page 4: emission profile and Z profile ----------------
@@ -677,7 +708,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
                 for i, zz, v in zg: ax.plot(zz, v, color=EVC.get(ev[i], "#0072B2") if ev[i] in EV else "#0072B2", lw=0.8, alpha=0.8)
                 ax.set_xlabel("Z relative to the brightest plane (\u00b5m)"); ax.set_ylabel(f"{ename or em} plane mean above background,\nnormalised to its maximum"); ax.margins(0.05)
                 ax.set_title(f"Z profiles of single stacks: this group n = {len(zg)} (coloured), references n = {len(zr)} (grey)", loc="left"); rec("z profile", ename or em, "stacks in group", len(zg), len(zg))
-            else: ax.set_axis_off(); fig.text(0.10, 0.44, "No Z stack in this group: no Z profile." if not set(dark) & set(items) else "No Z profile of this group (the reason is below).", fontsize=8, va="top")
+            else: ax.set_axis_off(); fig.text(0.10, 0.44, "No stack of three or more planes in this group: no Z profile." if not set(dark) & set(items) else "No Z profile of this group (the reason is below).", fontsize=8, va="top")
             left = [f"{len(nowhere)} reference(s) are not on this page, because table 04 gives no session_folder for them: {', '.join(nowhere)}."] if nowhere else []
             if dark: left.append(f"No Z profile of {len(dark)} stack(s), because no plane mean is above the background of the image: {', '.join(dark)}.")
             if left: fig.text(0.07, 0.09, "\n".join(_tw.wrap(" ".join(left), 150)), fontsize=7, va="top")
@@ -794,7 +825,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
                         if len(ids_) > 3: fig.text(0.09, y, f"... and {len(ids_) - 3} more (listed in the item table on the last page and in treatment_flags.csv)", fontsize=6.5, va="top"); y -= 0.016
                 else: fig.text(0.09, y, "no image in this class", fontsize=7.5, va="top", color="#555555"); y -= 0.02
                 y -= 0.012
-            foot_ = ("Class definitions (assigned after unblinding, post hoc). Intensity evidence: the pre-specified flag is 'above control' or 'candidate', or both absolute criteria (mean and pixel fraction above every matched reference) are met while the channel-ratio criterion is not. "
+            foot_ = ("Class definitions (assigned after unblinding, post hoc). Intensity evidence: the pre-specified flag is 'above control' or 'candidate', or both absolute criteria (the mean above the limit of the matched references: their 95 % prediction limit from three on, the highest of them with fewer; the pixel fraction above that of every one) are met while the channel-ratio criterion is not. "
                      "Visual evidence: blinded score S (clear structured signal). The 'intensity' entry on each item line is the pre-specified flag, so an image can read 'not above control' and still sit in an intensity class. "
                      "The flag compares each image with its own geometry- and settings-matched reference subset (treatment_flags.csv, column control_items_used), which can be smaller than the full reference set plotted above; "
                      "an image can lie above the plotted reference maximum without meeting the criteria, and the reverse.")
@@ -872,17 +903,54 @@ def all_groups():
     def of(roles, label, is_ref):                 # one group per sampling date and organism, as METHODS.md says (up to 1.4.0 the first of each was named)
         k = ["session_folder", "ch_family", label, "doc_date", "doc_organism"]
         return D.ind[D.ind.item_role.isin(roles)].groupby(k).size().reset_index()[k].set_axis(["session_folder", "ch_family", "label", "acq_date", "organism"], axis=1).assign(is_ref=is_ref)
-    t, r = of(["treated"], "treatment", False), of(["reference", "positive control"], "reference_class", True)
-    r.loc[r.label.astype(str).str.startswith("positive control"), "is_ref"] = False   # positive controls take the comparison pages
-    a = pd.concat([t, r], ignore_index=True)
+    a = pd.concat([of(["treated"], "treatment", False).assign(positive=False), of(["reference"], "reference_class", True).assign(positive=False),
+                   of(["positive control"], "reference_class", False).assign(positive=True)], ignore_index=True)      # positive controls take the comparison pages
     # The name of the document. Groups of one session folder that would get the same one (names that differ only in signs, in letters
     # that a file name does not keep, after 48 characters or in capital letters; two organisms) each get a CRC-32 of the whole group.
     # A date that a spreadsheet wrote with / would be a folder (known issue 578); validate names it.
     n = a.acq_date.astype(str).str.replace(r'[\\/:*?"<>|\s]+', "-", regex=True) + "__" + a.ch_family.map(slug) + "__" + a.label.map(slug)
     same = (a.session_folder.astype(str) + "/" + n).str.lower().duplicated(keep=False)
-    crc = ["-%08x" % zlib.crc32("|".join(map(str, q)).encode()) for q in a[["ch_family", "label", "acq_date", "organism", "is_ref"]].itertuples(index=False)]
+    k = ["ch_family", "label", "acq_date", "organism", "is_ref"]; twice = a.duplicated(["session_folder", *k], keep=False) & a.positive      # a treatment with the name of the class
+    crc = ["-%08x" % zlib.crc32("|".join([*map(str, q), *["positive control"] * t]).encode()) for q, t in zip(a[k].itertuples(index=False), twice)]
     a["file"] = [f"{x}{c if s else ''}__analysis_AVG" for x, c, s in zip(n, crc, same)]
-    return a[["session_folder", "ch_family", "label", "is_ref", "acq_date", "organism", "file"]]
+    return a[["session_folder", "ch_family", "label", "is_ref", "acq_date", "organism", "file", "positive"]]
+
+def row_of(q, r=None) -> dict:
+    """The row of avg_build_log.csv of a group of all_groups(), with the result of build()."""
+    row = dict(session=q.session_folder, family=q.ch_family, label=q.label, is_ref=bool(q.is_ref), sampling_date=getattr(q, "acq_date", ""), group_organism=getattr(q, "organism", ""),
+               positive_control=bool(getattr(q, "positive", False)))
+    if r: row.update(status="ok", n_images=r["n"], n_references=r["refs"], pages=r["pages"], absolute_ok=r["absolute_ok"], flim=r["flim"], layout_issues=len(LAYOUT_ISSUES),
+                     layout_detail=" || ".join(f"{a_}: {b_}" for _, a_, b_ in LAYOUT_ISSUES[:6]), pdf=os.path.relpath(r["pdf"], ROOT), csv=os.path.relpath(r["csv"], ROOT))
+    return row
+
+LOG_KEY = ["session", "family", "label", "is_ref", "sampling_date", "group_organism", "positive_control"]
+
+def log_again(rows) -> None:
+    """Put the rows of the groups that avg-build --group built in the place of theirs in avg_build_log.csv, when a whole run has written one."""
+    p = os.path.join(QC, "averages", "avg_build_log.csv")
+    if not rows or not os.path.exists(p): return
+    L = pd.read_csv(p, dtype=object)
+    if not {*LOG_KEY, "made_of"} <= set(L): return                          # of an earlier version: avg-summary asks for a whole run
+    new = pd.DataFrame(rows).assign(credit=CREDIT); of = lambda t: list(zip(*(t[c].astype(str) for c in LOG_KEY)))
+    L = L[[k not in set(of(new)) for k in of(L)]]
+    pd.concat([L, new.astype(object)], ignore_index=True).to_csv(p, index=False)
+
+def documents_left_out() -> str:
+    """Why the documents of avg-build are not of the tables as they are now, as a text that begins with "refused", or "" (known issue 621)."""
+    global D
+    if D is None: D = Data()
+    p = os.path.join(QC, "averages", "avg_build_log.csv")
+    if not os.path.exists(p): return f"refused: {p} is missing: run avg-build first"
+    L = pd.read_csv(p, dtype=object)
+    if "made_of" not in L or not set(LOG_KEY) <= set(L):
+        print("note: avg_build_log.csv was written by 1.4.2 or earlier, so it cannot be seen whether the documents are of these tables"); return ""
+    of = lambda t: " / ".join(map(str, t)); L = L[L.session != "(not recorded)"]
+    was = {of(k): v for *k, v in L[[*LOG_KEY, "made_of"]].itertuples(index=False, name=None)}     # a group that was not built (ERROR) has none: it is named elsewhere
+    now = {of([row_of(q)[c] for c in LOG_KEY]): made_of(q) for q in all_groups().itertuples(index=False)}
+    short = lambda k: " / ".join(k.split(" / ")[:3])
+    say = [f"{what}: {'; '.join(short(k) for k in v[:6])}{'; ...' if len(v) > 6 else ''}" for what, v in
+           (("changed", [k for k in now if isinstance(was.get(k), str) and was[k] != now[k]]), ("without a document", [k for k in now if k not in was]), ("no longer there", [k for k, v in was.items() if k not in now and isinstance(v, str)])) if v]
+    return f"refused: the documents of avg-build are of tables of before, for these groups: {' | '.join(say)}. Run avg-build again" if say else ""
 
 def run_all(log_path=None):
     """Build every group, write the log (one row per group) and return it as a DataFrame."""
@@ -894,7 +962,7 @@ def run_all(log_path=None):
                         status="ERROR: session_folder of table 04 is empty: " + ", ".join(lost.item_id.astype(str))[:300]))
         pd.DataFrame(log).assign(credit=CREDIT).to_csv(log_path, index=False)
     for q in groups.itertuples(index=False):
-        t0 = time.time(); LAYOUT_ISSUES.clear(); before = dict(NO_BAR); NO_BAR.clear(); row = dict(session=q.session_folder, family=q.ch_family, label=q.label, is_ref=bool(q.is_ref), sampling_date=getattr(q, "acq_date", ""), group_organism=getattr(q, "organism", ""))
+        t0 = time.time(); LAYOUT_ISSUES.clear(); before = dict(NO_BAR); NO_BAR.clear(); row = row_of(q)
         try:
             r = build(*q)
             if r is None:
@@ -904,8 +972,8 @@ def run_all(log_path=None):
                 for name in dict.fromkeys((q.file, plain, plain.replace("date-not-recorded", "nan", 1))):
                     was = os.path.join(q.session_folder, "analysis_AVG", name + ".pdf")
                     if os.path.exists(os.path.join(ROOT, was)): LEFT_SKIPPED.append(was)
-            else: row.update(status="ok", n_images=r["n"], n_references=r["refs"], pages=r["pages"], absolute_ok=r["absolute_ok"], flim=r["flim"], layout_issues=len(LAYOUT_ISSUES),
-                             layout_detail=" || ".join(f"{a_}: {b_}" for _, a_, b_ in LAYOUT_ISSUES[:6]), pdf=os.path.relpath(r["pdf"], ROOT), csv=os.path.relpath(r["csv"], ROOT))
+            else: row = row_of(q, r)
+            if D is not None: row["made_of"] = made_of(q)
         except Exception as e: row.update(status="ERROR: " + repr(e)[:200], trace=traceback.format_exc()[-600:])
         row["seconds"] = round(time.time() - t0, 1); log.append(row)
         if NO_BAR: row["no_scale_bar"] = "; ".join(f"{i}: {why}" for i, why in NO_BAR.items())
@@ -962,8 +1030,11 @@ def main(argv=None) -> int:
     if D is not None: print("the documents name the acquisition families (averages.family_names): " + "; ".join(f"{f} = {FAM_NAME.get(f, f)}" for f in sorted(D.ind.ch_family.dropna().astype(str).unique())))
     LEFT.clear(); LEFT_CODED.clear(); LEFT_UNDATED.clear(); LEFT_SKIPPED.clear(); LEFT_OTHER.clear(); NO_BAR.clear()
     if a.group:
+        built = []
         for q in [q for q in all_groups().itertuples(index=False) if (str(q[0]), str(q[1]), str(q[2]), bool(q[3])) == (*a.group, a.reference)] or [(*a.group, a.reference)]:      # one document per sampling date and organism
-            LAYOUT_ISSUES.clear(); print(build(*q), "| layout issues:", LAYOUT_ISSUES)
+            LAYOUT_ISSUES.clear(); t0 = time.time(); r = build(*q); print(r, "| layout issues:", LAYOUT_ISSUES)
+            if r and len(q) > 4: built.append(dict(row_of(q, r), made_of=made_of(q), seconds=round(time.time() - t0, 1)))
+        log_again(built)
     L = None if a.group else run_all()
     if LEFT: print("NOTE: documents of an earlier run whose name belongs to several groups (the new ones have a code in the name). Delete them, and the .csv beside each: " + "; ".join(dict.fromkeys(LEFT)))
     if LEFT_CODED: print("NOTE: documents whose name ends in a code of eight characters, and that are of no group of these tables: of an earlier run in which several groups had the same name, or of a "

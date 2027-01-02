@@ -758,7 +758,7 @@ def main(argv=None):
         print("intensity-metrics needs the package scipy: python -m pip install 'improc-microscopy[qc]'", file=sys.stderr)
         return 2
     out = a.out or os.path.join(a.qc, "intensity")
-    from lmproc.qc.guards import refuse_inside_repository
+    from lmproc.qc.guards import begin_metrics, refuse_inside_repository
     refuse_inside_repository({"--out" if a.out else "--qc (output <qc>/intensity)": out})
     cache = os.path.join(out, "_cache")
     os.makedirs(cache, exist_ok=True)
@@ -781,6 +781,7 @@ def main(argv=None):
         print("ERROR two converted items share one OME-TIFF: " + "; ".join(
             f"{p}: {', '.join(map(str, g['item_id']))}" for p, g in shared.groupby("tif_path")), file=sys.stderr)
         return 1
+    begin_metrics(out)                                           # until the record of this run is written, no later step uses the tables
     todo["fsize"] = todo["tif_path"].map(os.path.getsize)
     todo = todo.sort_values("fsize", ascending=False)             # big stacks first
     acq_by = {k: v for k, v in acq.groupby("item_id")}

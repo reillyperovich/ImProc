@@ -95,6 +95,17 @@ def bar_length(width_um: float):
 CHECKED_TABLES = ("intensity_flags.csv", "per_image_channel_metrics.csv")    # their SHA-256 goes into qa_checks.json
 
 
+NOT_FINISHED = ("intensity-metrics was stopped, or could not write one of its tables, so the tables can be those of earlier images: "
+                "run intensity-metrics and the steps after it again")
+
+
+def begin_metrics(out: str) -> None:
+    """Say in verification_summary.json that intensity-metrics has begun: it writes the whole record at its end. Up to 1.4.2 a run that could not write
+    its table (open in a spreadsheet program) left the record of the run before, and the next steps used the old numbers (known issue 626)."""
+    with open(os.path.join(out, "verification_summary.json"), "w", encoding="utf8") as fh:
+        json.dump({"unfinished": True}, fh)
+
+
 def metrics_not_verified(intensity_dir: str):
     """What the comparison of intensity-metrics with the tables of lmproc found wrong (verification_summary.json), in words,
     or None: nothing, or no such file. The step that found it ended with exit code 1."""
@@ -104,6 +115,8 @@ def metrics_not_verified(intensity_dir: str):
     try:
         with open(p, encoding="utf8") as fh:
             v = json.load(fh)
+        if v.get("unfinished"):
+            return NOT_FINISHED
         found = [f"{v[k]} {what}" for k, what in (("n_errors", "item(s) failed"), ("n_mismatch", "statistic(s) differ from lmproc")) if v.get(k)]
         if v.get("other_status"):
             found.append(f"rows not compared {v['other_status']}")
@@ -112,6 +125,36 @@ def metrics_not_verified(intensity_dir: str):
     except (OSError, ValueError, AttributeError, TypeError) as e:
         return f"{p} cannot be read ({type(e).__name__}: {e})"
     return f"{'; '.join(found)} ({p})" if found else None
+
+
+def other_images(qc: str, intensity_dir: str) -> str:
+    """A text that begins with "refused" when an image of table 04 is not the one that intensity-metrics measured: it was converted again from another
+    file, or replaced, and intensity-metrics was left out, so its flag would be that of the image before (known issue 623). "" otherwise. Compared are the
+    planes that the conversion record names and those of <intensity>/_cache/<item>.json; for an image without a record, and a cache of an earlier version,
+    the size of the OME-TIFF."""
+    import pandas as pd
+    from lmproc.qc.averages_thumbnails import IMAGE_MEASURED, image_of
+    from lmproc.qc.schema import ID_DTYPES
+    table, other = os.path.join(qc, "04_control_assignment.csv"), []
+    if not os.path.exists(table):
+        return ""
+    t = pd.read_csv(table, low_memory=False, dtype=ID_DTYPES)
+    if not {"item_id", "tif_path"} <= set(t):
+        return ""
+    for item, tif in zip(t["item_id"], t["tif_path"]):
+        try:
+            with open(os.path.join(intensity_dir, "_cache", f"{item}.json"), encoding="utf8") as fh:
+                measured = json.load(fh)
+            if os.path.normcase(str(measured.get("tif_path"))) != os.path.normcase(str(tif)) or not os.path.exists(tif):
+                continue                            # not measured, or the archive was moved: nothing to compare
+            was, now = measured.get(IMAGE_MEASURED), image_of(tif)
+            size = measured["source_identity"].get("tif_size")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if was != now if was and now else size not in (None, os.path.getsize(tif)):
+            other.append(str(item))
+    return "" if not other else (f"refused: {len(other)} image(s) are not those that intensity-metrics measured (converted again, or replaced): {', '.join(other[:12])}"
+                                 f"{', ...' if len(other) > 12 else ''}. Run the step analyse of lmproc, then intensity-metrics and the steps after it again")
 
 
 # What decides the flags, of the two tables that the study writes: {step: {table: columns}}. Names, dates and labels that are only copied are not
@@ -178,10 +221,18 @@ def deciding_cells(qc: str, step: str) -> dict:
     return out
 
 
+MEASURED = ("per_image_channel_metrics.csv", "per_image_channel_ratios.csv", "per_image_mask.csv")     # the tables of intensity-metrics from which the flags are made
+
+
+def measured_tables(step: str, folder: str) -> dict:
+    """{(table, "", "", "cells"): SHA-256} of the tables of MEASURED in `folder`, in the form of deciding_cells(); {} for the lifetime flags."""
+    return {(t, "", "", "cells"): cells_sha256(os.path.join(folder, t)) for t in MEASURED if step == "intensity-flags"}
+
+
 def write_inputs_of_flags(qc: str, step: str, folder: str) -> None:
-    """Keep the cells from which the flags in `folder` were made, for flags_of_other_tables()."""
+    """Keep the cells and the measurements from which the flags in `folder` were made, for flags_of_other_tables()."""
     import pandas as pd
-    rows = [(*k, v) for k, v in sorted(deciding_cells(qc, step).items())]
+    rows = [(*k, v) for k, v in sorted({**deciding_cells(qc, step), **measured_tables(step, folder)}.items())]
     pd.DataFrame(rows, columns=["table", "item_id", "channel", "column", "value"]).to_csv(os.path.join(folder, INPUTS_OF_FLAGS), index=False)
 
 
@@ -198,6 +249,9 @@ def flags_of_other_tables(qc: str, step: str, folder: str):
                       f"after {step}: run {step} and the steps after it again if they were")
     t = pd.read_csv(p, dtype=str, keep_default_na=False)
     was, now = {tuple(r[:4]): r[4] for r in t.itertuples(index=False, name=None)}, deciding_cells(qc, step)
+    new = [k[0] for k, v in measured_tables(step, folder).items() if was.pop(k, v) != v]       # a file of an earlier version does not hold them
+    if new:
+        return (f"refused: {', '.join(new)} changed after {step} made the flags from it: run {step} and the steps after it again"), None
     changed = [k for k in sorted(set(was) | set(now)) if was.get(k) != now.get(k)]
     new = {k[:3] for k in changed if k[3] == "item_id"}              # a row that is new or gone is named once, not for each of its cells
     changed = [k for k in changed if k[3] == "item_id" or k[:3] not in new]
@@ -220,19 +274,41 @@ JOINED = ("intensity/intensity_flags.csv", "flim/flim_flags.csv", "flim/flim_fla
 INPUTS_OF_CONSOLIDATE = "inputs_of_consolidate.csv"
 
 
+def cells_sha256(path: str) -> str:
+    """SHA-256 of the cells of a table; "" when it is not there. Not of the bytes: see joined_tables()."""
+    if not os.path.exists(path):
+        return ""
+    with open(path, encoding="utf-8-sig", newline="") as fh:
+        rows = [r for r in csv.reader(line for line in fh if not line.startswith("#")) if any(c.strip() for c in r)]
+    return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+
+
+# The columns that consolidate copies from table 04 and that decide no flag: names, dates and labels by which images are counted (known issue 631)
+COPIED = ("acq_date", "session_folder", "image_name", "organism", "instrument", "ch_family", "series_class", "unit_role", "parent_item", "treatment", "reference_class",
+          "treatment_source", "expected_colour", "expected_channels", "expected_channel_names", "expected_band_nm", "channel_map_status", "assessability", "control_tier", "flim")
+TABLE_04 = "04_control_assignment.csv"
+
+
+def copied_sha256(qc: str) -> str:
+    """SHA-256 of the columns COPIED of table 04, item by item in the order of their ids; "" without the table. An empty column that is added or removed
+    is no change, nor is TRUE for True or 1.0 for 1."""
+    import pandas as pd
+    p = os.path.join(qc, TABLE_04)
+    if not os.path.exists(p):
+        return ""
+    t = pd.read_csv(p, dtype=str, keep_default_na=False, low_memory=False)
+
+    def plain(v):
+        v = " ".join(v.split())
+        return v.lower() if v.lower() in ("true", "false") else re.sub(r"^(\d+)\.0+$", r"\1", v)
+    rows = sorted([i, [[c, plain(v)] for c, v in zip(COPIED, cells) if v.strip()]] for i, *cells in zip(t["item_id"], *(t[c] if c in t else [""] * len(t) for c in COPIED)))
+    return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+
+
 def joined_tables(qc: str) -> dict:
     """{table: SHA-256 of its cells} of the tables of JOINED as they are now; "" for one that is not there. Not of the bytes: a spreadsheet that
-    saves a table again writes other ends of lines, and the lines with # at the head of a table name the version."""
-    out = {}
-    for t in JOINED:
-        p = os.path.join(qc, *t.split("/"))
-        if os.path.exists(p):
-            with open(p, encoding="utf-8-sig", newline="") as fh:
-                rows = [r for r in csv.reader(line for line in fh if not line.startswith("#")) if any(c.strip() for c in r)]
-            out[t] = hashlib.sha256(json.dumps(rows).encode()).hexdigest()
-        else:
-            out[t] = ""
-    return out
+    saves a table again writes other ends of lines, and the lines with # at the head of a table name the version. Of table 04 the columns COPIED."""
+    return {**{t: cells_sha256(os.path.join(qc, *t.split("/"))) for t in JOINED}, TABLE_04: copied_sha256(qc)}
 
 
 def write_joined_tables(qc: str, joined: dict) -> None:
@@ -261,8 +337,8 @@ def consolidate_left_out(qc: str) -> str:
                                      "avg-build and avg-summary again, in this order")
     t = pd.read_csv(p, dtype=str, keep_default_na=False)
     was, now = dict(zip(t["table"], t["sha256_of_cells"])), joined_tables(qc)
-    changed = [k for k in JOINED if k in was and was[k] != now[k]]
-    return "" if not changed else (f"refused: {', '.join(changed)} changed after consolidate joined them, so treatment_flags.csv holds the flags or scores "
+    changed = [k for k in (*JOINED, TABLE_04) if k in was and was[k] != now[k]]
+    return "" if not changed else (f"refused: {', '.join(changed)} changed after consolidate joined them, so treatment_flags.csv holds the flags, scores or names "
                                    "of before. Run consolidate, avg-thumbnails, avg-build and avg-summary again, in this order")
 
 

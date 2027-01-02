@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 
 FL_CLASSES = ("blue", "cyan", "green", "yellow", "red", "farred")      # emission classes of fluorescence channels
@@ -343,6 +344,15 @@ def word_problems(tabs: dict, steps) -> list:
             out.append((name, f"column {col}, {len(bad)} cell(s) with a word that is not known: {_examples(bad)}"))
     t04 = tabs.get(T04)
     items = set(t04["item_id"].dropna().astype(str)) if t04 is not None and "item_id" in t04 else set()
+    # an item id is the name of files (<intensity>/_cache/<item>.json, averages/_thumbs/<item>.npz): IT-01 and it-01 are one file on Windows and macOS, and the
+    # second image got the numbers of the first (known issue 636)
+    same = {}
+    for i in items:
+        same.setdefault(i.lower(), []).append(i)
+    if bad := [" = ".join(sorted(v)) for v in same.values() if len(v) > 1]:
+        out.append((T04, f"column item_id, {len(bad)} set(s) of ids that differ only in capital letters, which are one file on Windows and macOS: {_examples(sorted(bad))}"))
+    if bad := sorted(repr(i) for i in items if re.search(r"[/\\\x00-\x1f]", i) or i in (".", "..")):
+        out.append((T04, f"column item_id, {len(bad)} id(s) that cannot be the name of a file (/, \\ or a line break): {_examples(bad)}"))
     near = {i.strip().lower(): i for i in items}
     for name, col in _ID_COLUMNS if items else ():
         df = tabs.get(name)
@@ -457,6 +467,8 @@ def validate(qc: str, steps=None, cfg=None) -> list:
                 out.append(("ERROR", name, f"{k} is empty in {int(df[k].isna().sum())} row(s)"))
     t01, t03, t04 = tabs.get(T01), tabs.get(T03), tabs.get(T04)
     ids = set(t04["item_id"]) if t04 is not None and "item_id" in t04 else set()
+    if odd := sorted(i for i in ids if isinstance(i, str) and re.search(r'[<>:"|?*]|[. ]$', i)):
+        out.append(("WARNING", T04, f"{len(odd)} item id(s) hold a sign that the name of a file cannot hold on Windows (< > : \" | ? *, or a full stop or space at the end): {_examples(odd)}"))
     if t01 is not None and t04 is not None and "item_id" in t01:
         a, b = set(t01["item_id"]), ids
         if b - a:
@@ -468,6 +480,12 @@ def validate(qc: str, steps=None, cfg=None) -> list:
             bad = t03[~t03["item_id"].isin(ids)]
             if len(bad):
                 out.append(("ERROR", T03, f"{bad['item_id'].nunique()} item(s) not in {T04}: {_examples(bad['item_id'].unique())}"))
+        if {"sig_strict", "exposure_s"} <= set(t03.columns) and "intensity-flags" in steps:       # equal text is taken as equal settings (known issue 638)
+            e = pd.to_numeric(t03["exposure_s"], errors="coerce"); g = e.where(e > 0).groupby(t03["sig_strict"])
+            bad = [f"{s} ({a:g} to {b:g} s)" for s, a, b in zip(g.min().index, g.min(), g.max()) if b > 1.01 * a]
+            if bad:
+                out.append(("WARNING", T03, f"{len(bad)} text(s) in sig_strict stand for channels with different exposure_s, and intensity-flags compares such channels as "
+                                            f"'settings matched', in grey values: {_examples(bad)}"))
         ch = pd.to_numeric(t03["channel"], errors="coerce")
         if ch.isna().any() or (ch % 1 != 0).any():
             out.append(("ERROR", T03, f"channel is not an integer in {int((ch.isna() | (ch % 1 != 0)).sum())} row(s)"))

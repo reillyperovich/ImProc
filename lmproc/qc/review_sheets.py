@@ -100,7 +100,8 @@ def _render_list(WS: str, name: str, key: str):
     if "item_id" in rl: raise SystemExit(f"{name} was written by review-select of 1.4.0 or earlier, which could choose the wrong channel: run review-select again (the same seed gives the same codes)")
     p = os.path.join(WS, "review", key)
     if not os.path.exists(p): raise SystemExit(f"{key} is not beside {name}: it says which image belongs to a code")
-    rl = rl.merge(pd.read_csv(p, low_memory=False, dtype=ID_DTYPES)[["code", "item_id", "tif_path"]], on="code", how="left", validate="one_to_one")
+    k = pd.read_csv(p, low_memory=False, dtype=ID_DTYPES)
+    rl = rl.merge(k[["code", "item_id", "tif_path"] + [c for c in ("image_sha256",) if c in k]], on="code", how="left", validate="one_to_one")
     if rl.item_id.isna().any(): raise SystemExit(f"{name} and {key} are of two draws: no image for " + ", ".join(rl.code[rl.item_id.isna()].astype(str)))
     return rl
 
@@ -110,6 +111,13 @@ def _blind(e, r) -> str:
     t = f"{type(e).__name__}: {e}"
     for x in (str(r.tif_path), os.path.basename(str(r.tif_path)), str(r.tif_path).encode("unicode_escape").decode()): t = t.replace(x, "<image of this code>") if x else t
     return t
+
+
+def _replaced(r) -> str:
+    """A text when the image is another one than when its code was drawn (the SHA-256 in the key), or "" (known issue 622)."""
+    from lmproc.qc.averages_thumbnails import image_of
+    was = getattr(r, "image_sha256", None); now = image_of(r.tif_path) if isinstance(was, str) and not was.startswith("measured:") else ""
+    return "another image than the one that review-select drew: run review-select again" if now and now != was else ""
 
 
 def _shown(r) -> int:
@@ -167,6 +175,7 @@ def render_round1(WS: str, QC: str) -> list:
             m = met[(met.item_id == r.item_id) & (met.channel == str(c))]
             rec["raw_max_matches_metrics"] = bool(len(m) and float(m.raw_max.max()) == float(a[c].max()))
             if len(m) and (other := _not_measured(m, a[c])): rec["status"] = "not the image that intensity-metrics measured: " + other
+            elif other := _replaced(r): rec["status"] = other
             ch = a[c].astype(np.float32); lo, hi = robust(ch)
             p1 = small((ch - lo) / (hi - lo)).convert("RGB")
             # panel 2: control scale
@@ -252,6 +261,7 @@ def render_round2(WS: str) -> list:
         t0 = time.time(); rec = dict(code=r.code, status="ok")
         try:
             a = cyx_mip(r.tif_path); C, H, W = a.shape; c = _shown(r); fl = json.loads(r.fl_channels)
+            if other := _replaced(r): rec["status"] = other
             ch = a[c].astype(np.float32); lo, hi = robust(ch); p1 = small((ch - lo) / (hi - lo)).convert("RGB")
             rgb = np.zeros((H, W, 3), np.float32)
             for ci, k in fl:

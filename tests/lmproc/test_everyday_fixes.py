@@ -408,8 +408,10 @@ class TestIntensityReportTables(unittest.TestCase):
         return code, problems, err.getvalue() + buf.getvalue()
 
     def edit(self, name, fn):
+        from lmproc.qc import guards
         p = os.path.join(self.out, name)
         fn(pd.read_csv(p, dtype=str)).to_csv(p, index=False)
+        guards.write_inputs_of_flags(self.qc, "intensity-flags", self.out)      # else the report says only that the table changed after the flags
 
     def test_clean_tables_pass(self):
         code, problems, text = self.report()
