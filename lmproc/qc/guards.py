@@ -128,9 +128,12 @@ def metrics_not_verified(intensity_dir: str):
     return f"{'; '.join(found)} ({p})" if found else None
 
 
-def image_name(path) -> str:
-    """The name of a file without its folder, for a path of Windows as well as for one of Linux."""
-    return re.split(r"[\\/]", str(path))[-1]
+def same_place(a, b) -> bool:
+    """Whether two paths of an OME-TIFF have the same session folder, `tif` and name, for paths of Windows as well: these stay when a whole archive is
+    moved. The name alone says too little: two session folders can hold files of one name (known issue 658)."""
+    a, b = (re.split(r"[\\/]+", os.path.normcase(str(p)))[-3:] for p in (a, b))
+    n = min(len(a), len(b))                         # one of them can be a shorter, relative path
+    return a[-n:] == b[-n:]
 
 
 def no_copies(t) -> list:
@@ -155,7 +158,7 @@ def other_settings(qc: str, item: str, measured: dict, acq) -> bool:
     now = table_03(acq[acq["item_id"] == item])
     if "table_03" not in measured:                  # 1.3.1 or earlier
         return of_another_table_03(measured, now, measured["source_identity"]["stats_csv_path"])
-    rows = lambda t: {c: [plain(v or "", "name") for v in cells] for c, cells in t.items()}      # 6 digits: a spreadsheet program can save fewer than were there
+    rows = lambda t: {c: [plain(v or "", column) for v, column in zip(cells, ("name", "em_class", "exposure_s"))] for c, cells in t.items()}      # the exposure with 6 digits: a spreadsheet program can save fewer than were there
     return rows(measured["table_03"]) != rows(now)
 
 
@@ -163,8 +166,8 @@ def other_images(qc: str, intensity_dir: str) -> str:
     """A text that begins with "refused" when the measurements are not those of tables 03 and 04 as they are now, so that a flag would be that of another image or
     channel; "" otherwise. (1) The image of table 04 is not the one that intensity-metrics measured: it was converted again from another file, or replaced, or the
     table names another one (known issues 623 and 645). Compared are the planes that the conversion record names and those of <intensity>/_cache/<item>.json; for an
-    image without a record, and a cache of an earlier version, the size of the OME-TIFF, and its name when the path is another one. An archive that was moved has the
-    same planes, sizes and names. (2) Table 03 has another name, class or exposure for a channel (known issue 644). (3) A copy is no copy (known issue 646)."""
+    image without a record, and a cache of an earlier version, the size of the OME-TIFF, and session folder and name when the path is another one. An archive that was
+    moved has the same planes, sizes, session folders and names. (2) Table 03 has another name, class or exposure for a channel (known issue 644). (3) A copy is no copy (known issue 646)."""
     import pandas as pd
     from lmproc.qc.averages_thumbnails import IMAGE_MEASURED, image_of
     from lmproc.qc.schema import FL_CLASSES, ID_DTYPES
@@ -187,9 +190,9 @@ def other_images(qc: str, intensity_dir: str) -> str:
                 measured = json.load(fh)
             size = measured["source_identity"].get("tif_size")
             moved = os.path.normcase(str(measured.get("tif_path"))) != os.path.normcase(str(tif))
-            renamed = moved and image_name(measured.get("tif_path")) != image_name(tif)
+            renamed = moved and not same_place(measured.get("tif_path"), tif)
             if not os.path.exists(tif):
-                is_other = renamed                  # the archive is not here: only the names can be compared
+                is_other = renamed                  # the archive is not here: only the paths can be compared
             else:
                 was, now = measured.get(IMAGE_MEASURED), image_of(tif)
                 is_other = was != now if was and now else renamed or size not in (None, os.path.getsize(tif))
@@ -211,7 +214,7 @@ def other_images(qc: str, intensity_dir: str) -> str:
         return (f"refused: the name, the emission class or the exposure time of a channel in table 03 was changed after intensity-metrics measured {len(settings)} image(s): "
                 f"{some(settings)}. {run_again(qc, 'intensity-metrics')}")
     if copies := no_copies(t):
-        return (f"refused: table 04 marks image(s) as identical to another one, and their pixels are not (one of the two was replaced): {some(copies)}. "
+        return (f"refused: table 04 marks image(s) as identical to another one, and their pixels are not (one of the two was replaced, or the decision in duplicates/duplicate_sets.csv is wrong): {some(copies)}. "
                 f"{run_again(qc, 'image')}")
     return ""
 
@@ -229,7 +232,10 @@ DECIDE = {
         "03_acquisition_settings_per_channel.csv": ("em_class", "excitation", "detector", "acq_date", "band_begin_nm", "band_end_nm", "objective")}}
 
 
-ID_COLUMNS = ("parent_item", "control_items")          # text: 001 is not 1
+# The columns that hold numbers. All others are text: 001 is not 1, and the plant lines 2_11 and 21_1, or the clones 1E3 and 10E2, are two, though Python
+# reads each pair as one number (known issue 659).
+NUMBERS = ("channel", "expected_channels", "secondary_channels", "exposure_s", "band_begin_nm", "band_end_nm")
+ID_COLUMNS = ("parent_item", "control_items")
 
 
 def plain(v, column) -> str:
@@ -243,13 +249,14 @@ def plain(v, column) -> str:
             a, b = int(m["a"]), int(m["b"])
             return f"{m['y']}-{'-'.join(f'{x:02d}' for x in ((a, b) if a == b else (b, a) if a > 12 else (a, b) if b > 12 else (0, 0)))}" if a == b or max(a, b) > 12 else parts[0]
         return "-".join(f"{int(x):02d}" for x in m.groups()) if m else parts[0]
-    if column not in ID_COLUMNS:
-        for k, p in enumerate(parts):
-            try:
-                x = float(p)
-                parts[k] = f"{x:.12g}" if x.is_integer() else f"{x:.6g}"
-            except ValueError:
-                parts[k] = p.lower() if p.lower() in ("true", "false") else p
+    for k, p in enumerate(parts if column not in ID_COLUMNS else ()):
+        try:
+            if column not in NUMBERS or "_" in p:
+                raise ValueError
+            x = float(p)
+            parts[k] = f"{x:.12g}" if x.is_integer() else f"{x:.6g}"
+        except ValueError:                      # 5.0 for 5: pandas and spreadsheets write a column of whole numbers with an empty cell so
+            parts[k] = p.lower() if p.lower() in ("true", "false") else re.sub(r"^(\d+)\.0+$", r"\1", p)
     return ";".join(parts)
 
 

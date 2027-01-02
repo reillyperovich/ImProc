@@ -540,7 +540,9 @@ Let E be the expected channel, x the in-mask background-subtracted value.
 
 An image whose absolute criteria are met but whose ratio is inside the reference range is "not above control" under the primary
 definition; the column `absolute_criteria_met` and the alternative `alt_without_ratio` identify these images, and they are marked
-"borderline". With several expected channels ({n_multi} items) each is evaluated and the item takes the highest class.
+"borderline". With several expected channels ({n_multi} items) each is evaluated and the item takes the highest class;
+when none is "above control" or "candidate" and one could not be judged because it is saturated or its exposure differs, the item is
+"not assessable".
 
 **n_control.** With 3 references or more, 5 % of the images without label meet c1 by chance in one expected channel (column `c1_probability_by_chance`: 0.05;
 with several expected channels that of at least one of them, for two 0.0975 when they vary independently). This holds for every n when
