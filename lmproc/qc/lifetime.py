@@ -800,7 +800,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
                 chi = float(sel["chi2_red"])
                 sub = isinstance(sel["resolution_flag"], str) and sel["resolution_flag"].startswith("unresolved")
                 r.update(n_photons_decay=float(sel["n_photons"]), own_model=sel["model"], own_irf_type=sel["irf_model"],
-                         own_n_exp=int(sel["n_exp"]), own_chi2_red=chi, own_fit_poor=not (CHI2_OK[0] <= chi <= CHI2_OK[1]),
+                         own_n_exp=int(sel["n_exp"]), own_chi2_red=chi, own_fit_poor=not (CHI2_OK[0] <= chi <= CHI2_OK[1]) or str(sel["quality"]).startswith("poor"),
                          own_fit_quality=sel["quality"], own_tau_int_ns=float(sel["tau_int_ns"]),
                          own_tau_int_se_sys=_num(sel, "tau_int_ns_se_sys"), own_tau_amp_ns=float(sel["tau_amp_ns"]),
                          own_tau_amp_se_sys=_num(sel, "tau_amp_ns_se_sys"), own_tau_amp_status=sel["tau_amp_status"],
@@ -849,6 +849,8 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
                                   f"{pre}_n_pixels": int(a["n_pixels"]), f"{pre}_n_photons": float(a["n_photons"])})
             if lp is not None:
                 a = lp[lp["channel"] == k - 1]
+                for c in ("region_index", "stack_plane_index"):      # -1: the whole image. The fit of a region or a plane is not that of the image (known issue 627)
+                    if c in a: a = a[pd.to_numeric(a[c], errors="coerce").fillna(-1) == -1]
                 def _val(name):
                     v = a[a["parameter"].str.startswith(name)]["value"]
                     return float(v.iloc[0]) * 1e9 if len(v) and np.isfinite(v.iloc[0]) else np.nan

@@ -66,6 +66,8 @@ RULES IMPLEMENTED (full text: INTENSITY_METHODS.md)
                                           normalised absolute met     -> 'candidate'
                                           absolute not met            -> 'not above control'
                      nothing evaluable                                -> 'not assessable'
+                     the expected channel of the image is saturated, and the ratio (without a ratio: the absolute criteria) is not
+                     above the references: it is a lower limit        -> 'not assessable' (after 1.4.2)
                      exposures differ, and the ratio (without a ratio: the absolute criteria) is above the references by less than
                      the factor between the exposures                 -> 'not assessable' (after 1.4.2)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -277,16 +279,33 @@ def evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier:
     """Criteria c1-c3 of `tgt` against the references `refs`, see _evaluate(). With different exposures there are two bounds: a criterion is met above the
     higher one (shorter()), not met at or below the lower one (each reference per second of its own exposure), and between them it is not decided: None, and
     ev['undecided'] has its name and the factor between the bounds. A label weaker than this factor cannot be told from the part of the counts that does not
-    grow with the exposure, and an image that holds one must not be called 'not above control'."""
+    grow with the exposure, and an image that holds one must not be called 'not above control'. A maximum of the references grows with each of them, a
+    prediction limit does not: a dark reference that is divided by less lowers their spread, and the limit with it. The bound that is meant to be the higher
+    one can then be the lower one, so c1 has to lie above both, and c1_bound is the larger of the two (known issue 637)."""
     ev = _evaluate(d, tgt, refs, mode, opt, matched_tier, n=n)
     ev["undecided"] = {}
     if ev["factor_abs"] > 1 or any(p["factor"] > 1 for p in ev["pairs"]):
         low = _evaluate(d, tgt, refs, mode, opt, matched_tier, own=True, n=n)
+        crossed = ev.get("c1_bound") is not None and low.get("c1_bound") is not None and low["c1_bound"] > ev["c1_bound"]
+        if crossed:
+            ev.update(c1_bound=low["c1_bound"], c1_kind=low["c1_kind"], c1_fold_limit=ev["signal"] / low["c1_bound"] if low["c1_bound"] > 0 else None)
+            if ev["c1"] and not ev["signal"] > low["c1_bound"]:
+                ev["c1"] = None
+                ev["undecided"]["c1"] = ev["factor_abs"]
         for k in ("c1", "c2", "abs_ok", "c3"):
             if ev[k] is False and low[k] is not False:
                 ev[k] = None
                 ev["undecided"][k] = max(p["factor"] for p in ev["pairs"]) if k == "c3" else ev["factor_abs"]
+        if crossed and ev["abs_ok"] is not None:          # from the two criteria as they are now
+            ev["abs_ok"] = both_met(ev["c1"], ev["c2"])
+            if ev["abs_ok"] is None:
+                ev["undecided"]["abs_ok"] = ev["factor_abs"]
     return ev
+
+
+def both_met(a, b):
+    """a AND b of two criteria, each True, False or None (not decided): False as soon as one is not met, whatever the other is."""
+    return False if a is False or b is False else None if a is None or b is None else True
 
 
 def _evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier: bool, own: bool = False, n: int = None) -> dict:
@@ -295,6 +314,10 @@ def _evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier
     own: with different exposures, divide each reference by its own (the lower bound of evaluate()).
     n: references of the group, when one of them is left out of `refs` and tested (leave-one-out): the kind of limit is that of the group."""
     ev = dict(n_ref=len(refs), mode=mode, c1_kind=None, c1=None, c2=None, c3=None, abs_ok=None, factor_abs=1.0)
+    # Expected channel of THIS image saturated (known issue 624, the mirror of 395): the detector cut its signal off, so its mean and its ratios are lower
+    # limits of the true ones. Above the references: stays so. Not above them: says nothing, and the criterion is not decided.
+    cut = tgt.get("sat", 0) if tgt.get("sat", 0) >= SAT_LIMIT else None
+    ev["expected_saturated"] = {}                         # the criteria that are not decided for this reason: {criterion: share of saturated pixels}
     # ---------------- absolute criteria ---------------------------------------------------------
     if mode in ("counts", "cps") and refs:
         sc = (lambda o: 1.0) if mode == "counts" else (lambda o: 1.0 / (o["exp_E"] if o is tgt or own else shorter(tgt["exp_E"], o["exp_E"])))
@@ -329,8 +352,16 @@ def _evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier
             fb = fb2 if fb2 is not None else fb          # not computable (n < 3 or a zero fraction): control maximum
         ev.update(pixel_threshold=thr, frac_above=tf, ctrl_max_frac=max(rf), c2_bound=fb,
                   c2=None if fb is None else bool(tf > fb))
-        if ev["c1"] is not None and ev["c2"] is not None:
-            ev["abs_ok"] = bool(ev["c1"] and ev["c2"])
+        if cut and ev["c1"] is False:
+            ev["c1"] = None
+            ev["expected_saturated"]["c1"] = cut
+        if cut and ev["c2"] is False and (v.max() - tgt["bg"]) * sc(tgt) <= thr:      # below the threshold only because they were cut off; above it they are counted
+            ev["c2"] = None
+            ev["expected_saturated"]["c2"] = cut
+        if ub is not None and fb is not None:
+            ev["abs_ok"] = both_met(ev["c1"], ev["c2"])
+            if ev["abs_ok"] is None:
+                ev["expected_saturated"]["abs_ok"] = cut
     # ---------------- ratio criterion -----------------------------------------------------------
     pairs = []
     rs = "ratio" if (opt.get("ratio_stat", "ratio_of_means") == "ratio_of_means" or not tgt["masked"]) else "median_ratio"
@@ -357,7 +388,7 @@ def _evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier
                 continue                                  # not comparable at tier A/B/C quality
             folds.append(tr / rr)
             lvls.append(lvl)
-            used.append((r["item_id"], rr, tr, "counts per second" if known else "counts"))
+            used.append((r["item_id"], rr, tr, "counts per second" if known else "counts", ro["channel"]))
             nused += 1
         if not nused:
             continue
@@ -367,13 +398,15 @@ def _evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier
             fold = 1.0 / upper_bound([1.0 / f for f in folds], "logsd")
         lv = "raw, settings differ" if "raw, settings differ" in lvls else ("exposure-normalised" if "exposure-normalised" in lvls else "matched")
         pairs.append(dict(other=k, other_channel=to["channel"], n_ref=nused, fold=fold, level=lv, factor=factor,
-                          ref_items=[u[0] for u in used], ref_ratio_min=min(u[1] for u in used), ref_ratio_max=max(u[1] for u in used),
+                          ref_items=[u[0] for u in used], ref_channels=[u[4] for u in used], ref_ratio_min=min(u[1] for u in used), ref_ratio_max=max(u[1] for u in used),
                           target_ratio=used[int(np.argmin(folds))][2], ratio_units="/".join(sorted(set(u[3] for u in used))),
                           above=None if fold is None else bool(fold > 1)))
         # other channel of THIS image saturated (known issue 395): its mean is too low, so the ratio is an upper limit of the true one. Not above the
         # references: stays so. Above them: says nothing, and the pair is not evaluable, as it is for a reference with such a channel.
         if to["sat"] >= SAT_LIMIT and pairs[-1]["above"]:
             pairs[-1].update(above=None, saturated=to["sat"])
+        elif cut and pairs[-1]["above"] is False:         # a lower limit that is not above the references (with both channels saturated: neither)
+            pairs[-1].update(above=None, expected_saturated=cut)
     ev["pairs"] = pairs
     evalp = [p for p in pairs if p["above"] is not None]
     if evalp and opt["ratio"] != "off":
@@ -383,6 +416,9 @@ def _evaluate(d: Data, tgt: dict, refs: list, mode: str, opt: dict, matched_tier
                   ratio_level=("raw, settings differ" if any(p["level"] == "raw, settings differ" for p in evalp) else
                                "exposure-normalised" if any(p["level"] == "exposure-normalised" for p in evalp) else "matched"),
                   c3=bool(n_above == len(evalp)) if opt["ratio"] == "all" else bool(n_above >= 1))
+    if opt["ratio"] != "off" and any(p.get("expected_saturated") for p in pairs) and not (opt["ratio"] == "any" and ev["c3"]):
+        ev["c3"] = None                                   # one ratio is open, and every one has to be above the references
+        ev["expected_saturated"]["c3"] = cut
     return ev
 
 
@@ -406,8 +442,19 @@ def by_chance(n: int) -> float:
     return 1 / (n + 1)
 
 
+def c1_by_chance(per_channel: list):
+    """Probability that an image without label meets c1 in at least one of its expected channels: 1 - (1 - p1)(1 - p2) ... An image takes the highest flag
+    of its expected channels, so two channels give it two chances (known issue 630): 5 % in one, 9.75 % in two. This is so when the channels vary
+    independently of each other; when they vary together it is less, and never less than in one channel. None: c1 was tested in no channel."""
+    p = [1 - LIMIT_CONFIDENCE if r["ev"]["c1_kind"] == "prediction" else by_chance(r["n_used"]) for r in per_channel if r.get("ev") and r["ev"].get("c1_bound") is not None]
+    return round(1 - math.prod(1 - x for x in p), 4) if p else None
+
+
 def _decide(ev: dict, cap: str) -> tuple:
-    a, r, mode, open_ = ev["abs_ok"], ev["c3"], ev["mode"], ev.get("undecided", {})
+    a, r, mode, open_, cut = ev["abs_ok"], ev["c3"], ev["mode"], ev.get("undecided", {}), ev.get("expected_saturated", {})
+    if "c3" in cut or (r is None and "abs_ok" in cut):           # the criterion that would settle the flag needs the signal that the detector cut off (known issue 624)
+        return "not assessable", (f"the expected channel of the image is saturated in {(cut.get('c3') or cut['abs_ok']) * 100:.3g} % of the pixels, so its signal is a lower limit: "
+                                  f"the {'ratio' if 'c3' in cut else 'signal'} that could be measured is not above the references, the true one may be")
     if "c3" in open_ or (r is None and "abs_ok" in open_):       # the criterion that would settle the flag lies between its two bounds (known issue 393)
         return "not assessable", (f"the exposure differs from that of a reference by a factor of {open_.get('c3') or open_['abs_ok']:.3g} (both channels of a ratio together), "
                                   "and the image is above the references by less than this factor: only a stronger label could be shown")
@@ -423,6 +470,8 @@ def _decide(ev: dict, cap: str) -> tuple:
             return "candidate", f"ratio met; absolute criteria met on {'exposure-normalised signal' if mode == 'cps' else 'signal'} (unmatched settings)"
         if a is False:
             return "candidate", "evidence only from ratio (absolute criteria not met)"
+        if "abs_ok" in cut:
+            return "candidate", "evidence only from ratio (absolute criteria not decided: the expected channel of the image is saturated, so its signal is a lower limit)"
         return "candidate", "evidence only from ratio (no absolute threshold permitted or possible)"
     # ratio not evaluable
     if a is True:
@@ -556,7 +605,7 @@ def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
     out["flag"], out["basis"] = decide(ev, cap, opt)
     out["notes"] += [f"other channel {d.acq_by[iid].loc[p['other_channel'], 'name']} saturated in {p['saturated'] * 100:.3g} % of the pixels: the ratio to it is an upper limit and is not used"
                      for p in ev["pairs"] if p.get("saturated")]
-    if out["flag"] == "not assessable" and not ev["undecided"]:
+    if out["flag"] == "not assessable" and not ev["undecided"] and not ev["expected_saturated"]:
         why_abs = ("tier D (settings differ)" if tier == "D" else "no reference with like-for-like geometry" if not like
                    else "exposure not known on both sides" if tier in RELAXED else "no absolute criterion")
         why_ratio = ("the expected channel is the only fluorescence channel of the image" if not other_rows else
@@ -704,10 +753,15 @@ def main(argv=None):
     from lmproc.qc.guards import refuse_inside_repository
     from lmproc.qc.schema import ID_DTYPES, marked_not_assessable                       # item ids are text
     refuse_inside_repository({"--out" if a.out else "--qc (output <qc>/intensity)": out})
-    from lmproc.qc.guards import metrics_not_verified
+    from lmproc.qc.guards import NOT_FINISHED, metrics_not_verified, other_images
     wrong = metrics_not_verified(out)
     if wrong:                                       # the flags can be looked at; intensity-report and every later step refuse them
-        print(f"intensity-flags: WARNING: the check of the measurements by intensity-metrics failed: {wrong}", file=sys.stderr)
+        print(f"intensity-flags: {'refused' if wrong == NOT_FINISHED else 'WARNING: the check of the measurements by intensity-metrics failed'}: {wrong}", file=sys.stderr)
+        if wrong == NOT_FINISHED:
+            return 1
+    if why := other_images(a.qc, out):
+        print(f"intensity-flags: {why}", file=sys.stderr)
+        return 1
     d = Data(a.qc, out)
     ca = d.ca
     t0 = time.time()
@@ -897,8 +951,7 @@ def main(argv=None):
             per_expected_channel_flags="; ".join(f"ch{r['E']} {r['E_name']}: {r['flag']}" for r in src["per_channel"]),
             population_item=(b or {}).get("ipop"), population_reference=(b or {}).get("rpop"),
             signal_units={"counts": "counts", "cps": "counts per second (exposure-normalised)", None: None}[(b or {}).get("mode")],
-            c1_probability_by_chance=(round(1 - LIMIT_CONFIDENCE if ev["c1_kind"] == "prediction" else by_chance(b["n_used"]), 4)
-                                         if b and ev.get("c1") is not None else None),
+            c1_probability_by_chance=c1_by_chance(src["per_channel"]) if b and ev.get("c1") is not None else None,
             item_mask_bgsub_mean=ev.get("signal"), ctrl_max_mask_bgsub_mean=ev.get("ctrl_means_max"), c1_fold_over_ctrl_max=ev.get("c1_fold"),
             c1_limit=ev.get("c1_bound"), c1_limit_kind=LIMIT_NAMES.get(ev.get("c1_kind")), c1_fold_over_limit=ev.get("c1_fold_limit"),
             c1_mean_above_ctrl=ev.get("c1"),
@@ -911,6 +964,9 @@ def main(argv=None):
             ratio_detail=" | ".join(f"{d.acq_by[src_id].loc[p['other_channel'], 'name']}: fold {p['fold']:.3g} (n={p['n_ref']}, {p['level']})"
                                     for p in ev.get("pairs", []) if p["fold"] is not None),
             c3_ratio_above_ctrl=ev.get("c3"),
+            # {channel of the image: {reference: its channel}} of the expected channel and of each ratio: consolidate compares their laser lines
+            channels_compared=json.dumps({str(b["E"]): b["ref_E"], **{str(p["other_channel"]): dict(zip(p["ref_items"], p["ref_channels"])) for p in ev["pairs"]}})
+                              if b and ev else None,
             notes="; ".join([n for n in ((b or {}).get("notes", []) + [sat_note]) if n]),
             mask_fraction=None if mrow is None else mrow.get("mask_fraction"),
             mask_flag=None if mrow is None else mrow.get("mask_flag"), phase1_assessability=x.assessability,

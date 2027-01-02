@@ -42,6 +42,7 @@ for _p in (str(ROOT), str(HERE)):
 
 import qc_synth  # noqa: E402
 from lmproc.qc import averages_build as B  # noqa: E402
+from lmproc.qc import guards  # noqa: E402
 from test_review_and_averages import pdf_text, run  # noqa: E402
 
 A, AM = "A same date, negative control, settings matched", "A- same date, negative control, settings differ"
@@ -541,6 +542,7 @@ class TestAveragedDocuments(unittest.TestCase):
             t = pd.read_csv(os.path.join(qc, name))
             t.loc[t.item_id == "E1", "acq_date"] = np.nan
             t.to_csv(os.path.join(qc, name), index=False)
+        guards.write_joined_tables(qc, guards.joined_tables(qc))          # as consolidate would
         old = os.path.join(self.out, "nan__SpinSR-SD__longer-exposure__analysis_AVG.pdf")
         self.addCleanup(lambda: [os.remove(p) for p in glob.glob(os.path.join(self.out, "date-not-recorded__*"))])      # of no group of the other tests
         for there in (True, False):
@@ -560,6 +562,7 @@ class TestAveragedDocuments(unittest.TestCase):
             t = pd.read_csv(os.path.join(qc, name))
             t.loc[t.item_id == "E1", "acq_date"] = "1/1/2000"
             t.to_csv(os.path.join(qc, name), index=False)
+        guards.write_joined_tables(qc, guards.joined_tables(qc))          # as consolidate would
         for item, mean in (("E1", [104.0, 105.0, 103.0]), (PLANES[0], [120.0, 150.0, 130.0])):
             p = os.path.join(self.root, "S1", "analysis", f"img_{item}__z_profile.csv")
             self.addCleanup(os.remove, p)

@@ -177,6 +177,7 @@ class TestBlindedSheets(ArchiveCase):
             if number == 1:                                       # the scores that round 2 needs: S and A for the treated items
                 key = pd.read_csv(os.path.join(out, "review_key_UNBLINDED.csv"))
                 shutil.copy(os.path.join(out, "review_key_UNBLINDED.csv"), reviewed)
+                qc_synth.same_draw(self.qc)
                 key.assign(visual_score=["S" if x == "above control" else "A" for x in key.flag], visual_note="made up")[
                     ["code", "visual_score", "visual_note"]].to_csv(os.path.join(reviewed, "visual_scores_blind.csv"), index=False)
                 with open(self.cfg, encoding="utf8") as fh:

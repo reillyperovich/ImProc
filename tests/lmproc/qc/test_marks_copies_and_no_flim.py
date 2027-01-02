@@ -208,7 +208,8 @@ class TestCountsAndSentences(tables.Base):
         one = t[t.item_id == "IT-05"].iloc[0].to_dict()
         many = pd.DataFrame([dict(one, item_id=f"X{k}", treatment=f"dye-{k:02d}-", flim_flag="not assessable") for k in range(70)])
         pd.concat([t, many]).to_csv(os.path.join(self.qc, "treatment_flags.csv"), index=False)
-        self.steps("avg-summary")
+        with mock.patch("lmproc.qc.averages_build.documents_left_out", return_value=""):      # these 70 groups have no document
+            self.steps("avg-summary")
         text = pdf_text(os.path.join(self.qc, "treatment_flag_summary.pdf")).split("FLIM flags by group", 1)[1]
         self.assertEqual([k for k in range(70) if f"dye-{k:02d}- 1 x not assessable" not in text], [])
         self.assertIn("FLIM flags by group, continued", text)
@@ -283,13 +284,15 @@ class TestStudyWithoutFlim(tables.Base):
                           dict(item_id="IT-05", dup_set=2, keep_item="IT-04", action="duplicate", basis="pixel hash")]).to_csv(os.path.join(self.qc, tables.DUP), index=False)
             pd.DataFrame([dict(item_id=i, dup_set=s) for i, s in (("IT-01", 1), ("IT-02", 1), ("IT-04", 2), ("IT-05", 2))]).to_csv(os.path.join(self.qc, RAW), index=False)
             text, _ = self.summary()
+            pd.DataFrame([dict(item_id=i, status="ok", shape_dtype="(2, 64, 64) uint16", pixel_sha1=h) for i, h in zip(qc_synth.GREEN, "aabccd")]).to_csv(
+                os.path.join(self.qc, "duplicates", "pixel_hashes.csv"), index=False)
             self.assertIn("2 image(s) are decided to be copies, but are still counted (IT-02, IT-05): run dup-apply", text)
             flim = dict(zip(("IT-01", "IT-02", "IT-04", "IT-05"), [lifetime.FLAG_REFERENCE] * 2 + [lifetime.FLAG_CONSISTENT] * 2))
             for i in flim:
                 self.cell(schema.T04, i, "flim", "y")
             pd.DataFrame([dict(item_id=i, flim_flag=f, flag_reason="", part_a_class="") for i, f in flim.items()]).to_csv(os.path.join(self.qc, "flim", "flim_flags.csv"), index=False)
             pd.DataFrame([dict(item_id=i, flag_differs_between_settings=False) for i in flim]).to_csv(os.path.join(self.qc, "flim", "flim_flags_sensitivity.csv"), index=False)
-            self.steps("dup-apply", "intensity-flags", "intensity-report")
+            self.steps("dup-apply", "intensity-flags", "intensity-report", "consolidate", "avg-thumbnails", "avg-build")
             text, _ = self.summary()
             self.assertIn("FLIM (2 acquisitions, 1 of them untreated baselines): 1 treated acquisition(s) with a lifetime consistent with the fluorophore.", text)
             self.assertIn("2 acquisitions. Decay re-fitted", text)

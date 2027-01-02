@@ -213,6 +213,7 @@ class TestRedLabelWithTransmittedLight(Study):
         stored = os.path.join(self.qc, "visual_review", "review_key_UNBLINDED.csv")
         try:
             self.key().reset_index().to_csv(stored, index=False)
+            qc_synth.same_draw(self.qc)
             _, err = self.step("consolidate", "--qc", self.qc)
             self.assertNotIn("WARNING", err)
             self.key().reset_index().assign(display_channel=lambda k: np.where(k.item_id == "IT-04", 1, k.display_channel)).to_csv(stored, index=False)
@@ -275,12 +276,13 @@ class TestRedLabelWithTransmittedLight(Study):
         k = self.key().reset_index()[["code", "item_id", "why", "display_channel"]]
         k.to_csv(os.path.join(vr, "review_key_UNBLINDED.csv"), index=False)
         second = os.path.join(vr, "review_key_round2_UNBLINDED.csv")
-        k[k.item_id == "IT-04"].assign(why="blind repeat of round 1 (V001, S)", display_channel=1).to_csv(second, index=False)
+        k[k.item_id == "IT-04"].assign(code="W001", why="blind repeat of round 1 (V001, S)", display_channel=1).to_csv(second, index=False)
         p4, pv = os.path.join(self.qc, "04_control_assignment.csv"), os.path.join(vr, "visual_review_unblinded.csv")
         for p in (p4, pv):
             self.addCleanup(lambda p=p, b=Path(p).read_bytes(): Path(p).write_bytes(b))
         for p in (os.path.join(vr, "review_key_UNBLINDED.csv"), second):
             self.addCleanup(os.remove, p)
+        qc_synth.same_draw(self.qc)
         _, err = self.step("consolidate", "--qc", self.qc)
         self.assertNotIn("WARNING", err)
         k[k.item_id == "IT-04"].assign(why="remaining treated", display_channel=1).to_csv(second, index=False)
@@ -355,6 +357,7 @@ class TestSecondRound(Study):
         vr = os.path.join(self.qc, "visual_review")
         k = self.key().reset_index()
         k.to_csv(os.path.join(vr, "review_key_UNBLINDED.csv"), index=False)
+        qc_synth.same_draw(self.qc)
         pd.DataFrame(dict(code=k.code, visual_score=[scores.get(i, "N") for i in k.item_id])).to_csv(os.path.join(vr, "visual_scores_blind.csv"), index=False)
 
     def key_code(self, item):
@@ -376,7 +379,10 @@ class TestSecondRound(Study):
         for n in ("review_key_UNBLINDED.csv", "visual_scores_blind.csv"):
             t, left = pd.read_csv(os.path.join(vr, n), dtype=TEXT), self.key_code("IT-05")
             t[t.code != left].to_csv(os.path.join(vr, n), index=False)
+        joined = pd.read_csv(os.path.join(vr, "visual_review_unblinded.csv"), dtype=TEXT)
+        joined[joined.code != left].to_csv(os.path.join(vr, "visual_review_unblinded.csv"), index=False)
         rc, out, err = self.select(2)
+        joined.to_csv(os.path.join(vr, "visual_review_unblinded.csv"), index=False)
         self.assertEqual(rc, 0, err)
         self.assertIn("WARNING: no reference is mixed into round 2, because round 1 had all of them", err)
         self.assertEqual(self.select()[0], 0)
