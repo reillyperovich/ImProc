@@ -200,6 +200,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
      fluorescence or the transmitted light beside it: since 1.4.1 it is UNKNOWN (up to 1.4.0 it was TL). The same table is used for the
      channel names of `.czi`, `.nd2`, `.ims` and other formats. When the name says nothing (`Ch1-T1`), the display colour that an `.ims`, `.lsm`,
      `.czi`, `.oir` or `.nd2` states for the channel gives FL in that colour since 1.5, and `rule` says `display colour of the file`. It proves no dye.
+     `Ph`, `phase`, `trans`, `chl` and `uv` count as words of their own only, and pH, phosphohistone H3 and the phases of the cell cycle are no transmitted light (since 1.5, known issue 602).
+     A weak word for transmitted light beside a colour that the file states gives UNKNOWN and a `WARNING`.
    * FluoView `.oif`: the `[Channel k Parameters]` block; `LightType` `Transmitted Light` or a `TDn` detector gives TL;
      otherwise `DyeName` against the table; no usable dye gives UNKNOWN (never guessed from the laser line).
    * Leica `.lif`: the image's own `ChannelDescription` entries in the raw LIF XML (read with liffile, because
@@ -479,7 +481,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    repeatable from this repository (TODO: repeat on a public file whose licence allows it); `.ims` 1e-6 (0.05 up to 1.4.0),
    measured on 19 public files (difference 0 for the image itself after the corrections above, but for a file of 22 images, which is refused; both readers take the size from the same text); `.czi` 1e-9, measured on 119 images of 80 public files (difference 0 on
    all 295 axes, because both readers multiply the same text by 10^6); `.nd2`, `.lsm`, `.oif`, `.oib` and `.oir` 1e-9, measured on public files (the record gives the numbers). For X and Y the measurement is repeatable with
-   `lmproc.tools.pixel_size_agreement` (section 3.6). Not checked, with the reason, and neither passed nor failed: Z of a single plane, an axis for which an `.ims` states no
+   `lmproc.tools.pixel_size_agreement` (section 3.6). Not checked, with the reason, and neither passed nor failed: Z of a single plane, which gets no Z step since 1.5 (known issue 617), an axis for which an `.ims` states no
    length, an axis without a value from one of the readers (a vendor value that fills an empty field is the only value),
    a file that the second reader cannot read, and every other format. **Since 1.4.1 an image whose X was not compared is not passed over in silence**: `run.log` counts and names such images at the end of the step, with a
    `WARNING`, also those that an earlier version converted, and the columns `pixel_size_x_check` and `pixel_size_x_note` of `conversion_log.csv` and the text of every PNG say so. Images of exactly 1 µm per pixel in X and Y are named too, because

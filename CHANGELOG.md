@@ -307,6 +307,12 @@ to 64, and from 170.
 - LmProc `analyse`: no background-subtracted bleaching ratio without a stated camera offset; for a weak signal it was wrong (known issue 394; entry 274).
 - LmProc: a stated camera offset, `analysis.intensity.background.camera: {method: constant, value: 100}`, is accepted; up to 1.4.2 it was refused (known issue 599; entry 274).
 - LmProc `analyse`: a fitted lifetime whose error is above 20 % of it, or not known, is `poor`, not `ok` (`fit.max_relative_se`; known issues 396 and 398; entry 276).
+- vEmProc `session-read`: a control of the order of x and y cannot pass by luck, and padding on two sides fails no right session (known issues 661, 662 and 664).
+- SEmProc: pictures whose end was never written, patterns that fit nothing and tables of 1.4.2 in a folder of this version are named (known issues 619, 660 and 663).
+- LmProc: no Z step for an image of one plane; the methods text names the time zone of the catalogue, snapshots and phases (known issues 617, 665, 667 and 668).
+- LmProc `analyse`: planes that are not in the file are left out of every number, deconvolved images have no camera offset, `.oir` channels have all their lasers, and a tail fit beside a better model is `poor` (known issues 613 to 616 and 618).
+- LmProc: more damaged or unfinished source files are found, and images whose source was left out are named (known issues 608 to 612 and 669).
+- LmProc: channel names (`pH3`, `Durchlicht`), accents in rules, letters in `.lif` names and folders that share an output folder are read rightly or named (known issues 602, 604 to 607, 666).
 - LmProc `convert`: when Bio-Formats fails on a tile of a `.vsi` in the way of known issue 601, the record of the image says that the file can be sound.
 - LmProc `analyse`: an `.ims` made from a 12-bit `.lif`, and the reference image of an `.oif` or `.oib`, have the saturation value that the file states, 4095 and no longer 65535 (known issue 592; UPGRADING, entry 415).
 - LmProc `analyse`: the second of two FLIM images of one name in a `.lif` has its own lifetimes, no longer those of the first (known issue 591; UPGRADING, entry 414).

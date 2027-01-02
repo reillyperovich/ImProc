@@ -200,7 +200,8 @@ selected fit's IRF to `fit.tail_end_ns` (`null` = the last bin); the window is r
 (periodic correction kept). t₀ and, if the selected fit has one, the satellite (r, t₁) are fixed to the selected
 reconvolution fit, and bins in [t₁ − e₀·FWHM, t₁ + e₁·FWHM] are excluded ((e₀, e₁) =
 `fit.tail_satellite_exclusion_fwhm`). The tail fit does not use the IRF shape, so it is insensitive to IRF-model error
-but loses the information in the rising edge (short components are poorly determined).
+but loses the information in the rising edge (short components are poorly determined). Since 1.5 its quality is `poor` when a refused tail model fits clearly better, as for the
+reconvolution fit (known issue 616).
 
 **Uncertainties.** Cov = (Jᵀ diag(1/μ) J)⁻¹ (inverse Fisher information; J = Jacobian of μ by central differences) at
 the optimum; statistical SE = √diag (columns `<x>_se`). Every quantity is also reported with a systematics-aware SE
@@ -318,8 +319,8 @@ The columns give the fits with the quality `ok`, and of these the error of the l
 | 0.2, 1.0 and 3.5, 25, 35 and 40 % | with a tail | 12 | 20 | 3.3 % (−11.8 to 16.0) | 10 | −0.2 % (−1.6 to 1.5) | 11 |
 | 0.2, 1.0 and 3.5, 25, 35 and 40 % | second peak | 0 | 20 | | | | |
 
-So the lifetimes and their errors are right when the real IRF has the shape that the fit assumes. When it has not, a fit can be `ok` although τ_amp is 10 % off, far outside its standard error: the error counts the
-noise and not the shape of the IRF. τ_int suffers less. Compare images of one instrument and setting with each other, and quote an absolute lifetime only with a measured IRF or a reference dye.
+So for one lifetime, and for lifetimes that lie as far apart as in this table, the lifetimes and their errors are right when the real IRF has the shape that the fit assumes. They are not for lifetimes that lie closer: for 2 and 4 ns (half of the decay each, 5 · 10⁴ photons) and for 1, 2.5 and 6 ns (5 · 10⁵ photons) the fit found too few or wrong lifetimes in made-up decays with exactly the assumed IRF. All 14 such fits were `ok`; τ_int was 9 to 16 % too short in them, with an error of 1 to 2 %. An error is that of the model that was selected, not of the choice of the model. When the IRF has another shape, a fit can be `ok` although τ_amp is 10 % off, far outside its standard error: the error counts the
+noise and not the shape of the IRF. τ_int suffers less from a wrong IRF. Compare images of one instrument and setting with each other, and quote an absolute lifetime only with a measured IRF or a reference dye.
 
 ## 7. Outputs
 

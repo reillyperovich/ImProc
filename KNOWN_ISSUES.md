@@ -586,6 +586,12 @@ Also in all earlier releases, without a message.
 - What to do: nothing for pictures and measurements of size: the compression itself changes single pixels by more. Do not compare the mean brightness of such slides with that of slides of another compression, or decoded by other software,
   when a difference below one grey level matters.
 
+#### 670. LmProc: the emission wavelength of a damaged `.nd2` is not compared
+
+- What happens: when a part of the metadata was lost, Bio-Formats can give a channel the emission wavelength of another one. Seen for 1 of about 20 places of damage in a public file: Cy3 had that of Cy5. The pixels were right. Pixel size and exposure times are compared with a second reader, wavelengths are not. Also in all earlier releases.
+- What the user sees: no message.
+- What to do: compare the SHA-256 of the file with that of the original, and the wavelengths in `channel_table.csv` with the dyes.
+
 #### 600. LmProc `convert`: a `.lif` with many images takes long, because each OME-TIFF holds the settings of all of them
 
 - What happens: Bio-Formats gives the vendor settings of a whole `.lif` for each of its images, and `convert` keeps all of them in each OME-TIFF. In a public file with 24 images these are 26,664 entries, 7.6 MB of text beside 1 MB of pixels, and `convert` needs 30 to 43 s for such an image. Also in all earlier releases.
@@ -660,12 +666,10 @@ Also in all earlier releases, without a message.
 
 - Two label classes of like grey value, and a dark corner of a turned stack or a bright, charged spot that by chance lies on one of them in the exchanged order: 15 of 60 made-up right sessions of this kind, with classes of equal grey value, failed. No voxel is read wrongly. Until fixed: `session_read.controls: report` when only this row fails and the row of the image passed.
 - A region of level stripes with a regular distance can have fewer borders in the wrong order than in the right one, so a right session could fail. This was calculated for single planes and not seen in a file.
-- In an image that is nearly as wide as high, or for very small regions without a grey value of their own, an exchange of x and y is not found. A `WARNING` says so when no region was decisive.
+- In an image that is nearly as wide as high, or for very small regions without a grey value of their own, an exchange of x and y is not found. Nor is it for a layer across an image that is 2 or 3 times as wide as high: 0 of 20 made-up sessions. A `WARNING` says so when no region was decisive.
 
-#### 543. vEmProc: two cases that the files do not settle
+#### 543. vEmProc `traced`: a case that the files do not settle
 
-- `session-read` can pass a layout control for a region by luck. In made-up sessions of plain noise, 56 of 100 had a passed row, so the `WARNING` that the order of x and y was not tested was missing. This matters only when the control of the image itself decides nothing, as in a square image. Until fixed: trust the
-  rows of the regions only when `|assumed|` is clearly larger than the noise of the image.
 - `traced` names a label image with labels on two neighbouring slices, but not one on three or more: annotated slices next to each other cannot be told from a thin object. Until fixed: compare the label images of the session with `traced_slices.csv` if you annotated neighbouring slices.
 
 #### 509. SEmProc: three cases that the files do not settle
@@ -2008,6 +2012,141 @@ Also in 1.4.2 and earlier.
 - Affected: an `.ims` that Imaris made from a `.lif` of 12 bits, and the reference image of an `.oif` or `.oib` line scan. The saturation value was 65535 in place of 4095, so no voxel was counted as saturated. All versions up to 1.4.2.
 - An `.ims` made from another format, or by another program, states no such number: its saturation value is still the maximum of the storage type. When the channels of an `.ims` state different numbers, the one of the last channel is taken, unless the image holds a higher value: Bio-Formats passes on one only.
 - Corrected: UPGRADING, entry 415. Test: `tests/lmproc/test_lif_channels.py`.
+
+#### 602. LmProc `catalog`: channel names that only contain `ph`, `trans`, `chl` or `uv`
+
+- `pH3`, `S-phase EdU`, `PH-Halo` and `trans-Golgi` were taken for transmitted light: the channel was grey and missing in `merge_noTL`. `Durchlicht` and `Chlamydia` were drawn as chlorophyll, and `HUVEC` in blue. A transmitted-light detector with a colour in the file was drawn in that colour. Pixels and intensities were right. Also in all earlier releases.
+- Corrected: these words count as words of their own, and the cell cycle, pH and phosphohistone H3 are known. A name that can be both (`PH-GFP`) stays `UNKNOWN`. When the name speaks weakly for transmitted light and the file states a colour, the channel is `UNKNOWN` and a `WARNING` names it. Test: `tests/lmproc/test_channel_names.py`.
+
+#### 604. LmProc: a rule with an accented letter did not fit a name that macOS wrote
+
+- An accented letter can be stored as one sign or as a letter and an accent. `exclude_dir_names`, `exclude_paths`, `constructs`, `--match` and the patterns of `duplicates` took the two for different: a folder to be excluded was converted, and an image got the label of the next rule. Also in all earlier releases.
+- Corrected: both forms fit, and a `WARNING` names an entry of `exclude_dir_names` that fits no folder. Test: `tests/lmproc/test_names_in_any_spelling.py`.
+
+#### 605. LmProc: `duplicates.prefer` in another spelling of a source folder was ignored
+
+- With another case on Windows, a link or `..` in the path, the other copy was converted without a word. Also in all earlier releases.
+- Corrected: the path is compared as `sources` is, and a `WARNING` names one that lies in no source. Test: `tests/lmproc/test_names_in_any_spelling.py`.
+
+#### 606. LmProc: names of `.lif` images with letters beyond Latin-1 were wrong in output names
+
+- Bio-Formats replaces letters such as ł or τ by other signs, and the output name was made from these: `Łódź` became `A_dz`. Also in all earlier releases.
+- Corrected: output names, constructs and lost signs use the name as the file holds it (column `lif_name`). The name inside the OME-TIFF stays that of Bio-Formats. Test: `tests/lmproc/test_names_in_any_spelling.py`.
+
+#### 607. LmProc `catalog`: folders of several samples could share one output folder without a word
+
+- `P123456 leaf` and `P123457 leaf` gave the same description, because six digits were taken for a date. Also in all earlier releases.
+- Corrected: six digits are taken out only when they are a date, and a `WARNING` names source folders that share an output folder by a proposed name. Folders that you confirmed in `sessions.csv` are not named. Test: `tests/lmproc/test_names_in_any_spelling.py`.
+
+#### 608. LmProc: images of files that were left out stayed without a word
+
+- After a file was put into `exclude_files` or deleted, its image, pictures and figures stayed in the output folder, also with a wrong scale bar. The advice to leave a file out did not say that this leaves out every image of a `.lif`. Also in all earlier releases.
+- Corrected: `convert` names them in a `WARNING` and in `earlier_images.csv`, and the advice says so. Nothing is deleted or moved. Test: `tests/lmproc/test_confirmed_pixel_sizes.py`.
+
+#### 609. LmProc: an image with damaged planes stayed `ok` after `convert.on_incomplete_source` was set back to `refuse`
+
+- Only an image that was converted with `convert` at first was concerned. The methods text did not mention such images.
+- Corrected: the image is made again and refused, and the methods text has a TODO with their number. Test: `tests/lmproc/test_confirmed_pixel_sizes.py`.
+
+#### 610. LmProc `catalog`: a `.nd2` that is cut short and has no date was held as undated
+
+- The exit code was 0, and nothing said that the file is not whole. Also in all earlier releases.
+- Corrected: it is `unreadable` with the line `INCOMPLETE`, exit code 1. Test: `tests/lmproc/test_confirmed_pixel_sizes.py`.
+
+#### 611. LmProc `convert`: a lost part of an `.ims` with LZ4 compression was `ok`
+
+- LZ4 has no check sum. When a block of the file was zeros, wrong pixels were decoded by both decoders alike. Files with LZ4 are read since this version only.
+- Corrected: 4,096 zero bytes or more inside a compressed block count as damage. In 51 blocks of 3 undamaged public files the longest run was 106 bytes. Fewer lost bytes, or other bytes in their place, are not seen: see the chapter of open issues on formats without a check sum. Test: `tests/lmproc/test_second_decoder_ims.py`.
+
+#### 612. LmProc `convert`: an `.oib` or `.oif` with every plane damaged was `ok`
+
+- When no plane gave a data type, nothing was said of the damage. With one whole plane it was found. Versions up to 1.4.2 do not find damage in LZW data at all.
+- Corrected: each plane is named, and the image fails. Test: `tests/lmproc/test_second_decoder_vendors.py`.
+
+#### 613. LmProc `analyse`: planes that are not in the file counted as measured zeros
+
+- In a public `.czi` without 6 of its 16 planes the mean of one channel was 2.53 in place of 10.11. A time series that was stopped had the bleaching ratio 0. `convert` named the planes, the tables and figures did not. Also in all earlier releases, which refused some of these files.
+- Corrected: such planes are left out of statistics, histograms, profiles and ratios, with a `WARNING`, a row in `analysis_skipped.csv` and the column `planes_not_in_the_file`. No ratio is given when a plane of the first or last time point is missing. Test: `tests/lmproc/test_analysis.py`.
+
+#### 614. LmProc `analyse`: the stated camera offset was subtracted from deconvolved images
+
+- Deconvolution takes the offset away. With `method: constant` the background-subtracted bleaching ratio of a made-up series was -0.04 in place of 0.60. Also in all earlier releases.
+- Corrected: a deconvolved image gets the percentile as its background and no background-subtracted ratio, and the note says why. A note also says so when the first mean is not above the stated offset. Test: `tests/lmproc/test_analysis.py`.
+
+#### 615. LmProc: an `.oir` channel with several lasers had the last one only
+
+- A channel that was excited with 488 and 561 nm had 561 nm, and a laser that was switched off counted when its percentage was left. No unchanged public file with a wrong line is known. Only in trials of this version; 1.4.2 gives the edge of the detection band (known issue 560).
+- Corrected: every laser of the channel that was on is taken. The bands of a wavelength scan have the lasers of their one channel. Test: `tests/lmproc/test_light_sources.py`.
+
+#### 616. LmProc `analyse`, FLIM: a tail fit was `ok` although a refused model fits clearly better
+
+- The rule of known issue 438 was not applied to tail fits. In a made-up decay of 0.2 and 3.0 ns the tail fit gave 2.93 ns; the intensity-weighted lifetime is 1.88 ns. Also in all earlier releases.
+- Corrected: the quality is `poor: a refused model fits clearly better`, and the reason names the model. Test: `tests/lmproc/test_flim.py`.
+
+#### 617. LmProc: an image of one plane had a Z step
+
+- A setting of the Z drive that was not used stood as `PhysicalSizeZ` and `z_step_um`: 0.042 µm in images of public `.lif` files, 1.0 and 7.15 µm in `.oir`. Also in all earlier releases.
+- Corrected: an image of one plane has none, for every format. `metadata_corrections.csv` keeps the value. Test: `tests/lmproc/test_pixel_size_corrections.py`.
+
+#### 618. LmProc `analyse`, FLIM: a second peak was named at the end of the decay, where there is none
+
+- In a public `.lif` the fit moved the second peak to the last bin. That fit was `poor` for another reason. Also in all earlier releases.
+- Corrected: a second peak at the end of the decay counts as a value at its bound, so that this model is not valid.
+
+#### 619. SEmProc: a work folder that 1.5, then 1.4.2 and then 1.5 had used was taken for one of 1.5
+
+- 1.4.2 leaves `settings.csv` and `made_by.csv` and writes other tables. 1.5 then used pixel sizes that it refuses itself. Only in trials of this version.
+- Corrected: `made_by.csv` holds the SHA-256 of the main table of its step. Another table counts as one of a version before 1.5, and the later steps stop. Test: `tests/emproc/sem/test_sem_repeated_runs.py`.
+
+#### 660. SEmProc: a picture whose end was never written was `ok`
+
+- A copy that broke off in a file that already had its full size ends in zeros. In a public picture that was cut in this way the mean was 51.9 in place of 89.5. Also in all earlier releases.
+- Corrected: zeros up to the end of the file are named when they begin at a multiple of 4,096 bytes inside a row of the picture. No false alarm in 431 public pictures, 127 of which end in black; 78 of 78 cut copies were found. Not named: a cut that falls on the beginning of a row, and a compressed picture. Test: `tests/emproc/sem/test_sem_pictures.py`.
+
+#### 661. vEmProc `session-read`: a control of the regions could pass by luck or be missing without a word
+
+- A control passed when its value was 3 times that of the exchanged order, also when both were near zero, and the outlines of the regions were then not looked at. A label image with an unlabelled background, an image of one slice and a square image beside another one were not tested, and nothing said so. Concerns made-up sessions; no real session in the wrong order is known.
+- Corrected: a value that noise alone can give does not pass, the outlines are always compared, and the `WARNING` comes whenever no region was tested. Test: `tests/emproc/vem/test_session_read.py`.
+
+#### 662. vEmProc `session-read`: right sessions of stacks with black padding on two sides were refused
+
+- 9 of 12 made-up aligned stacks ended with exit code 1; 12 of 12 in 1.4.2.
+- Corrected: grey values alone do not fail a control when the outlines show that the order is right. Test: `tests/emproc/vem/test_session_read.py`.
+
+#### 663. SEmProc: a pattern of `exclude_globs` that fits nothing was not named
+
+- With `\\` between the folders, another case or a typing error nothing was left out. On Windows with Python 3.11 a linked folder that was called `not scanned` was scanned. Also in all earlier releases.
+- Corrected: a `WARNING` names the pattern, and a linked folder is not entered. Test: `tests/emproc/sem/test_sem_repeated_runs.py`.
+
+#### 664. vEmProc: later steps did not say that the order of x and y was not confirmed
+
+- After `session-read` ended `FAILED` or `NOT DECIDED`, `morpho`, `traced` and `mesh` alone ended `ok` without a word. Shapes, areas and numbers of objects are wrong in an exchanged session. `versions` did not name a `damaged_marker` that fits no folder. Also in all earlier releases.
+- Corrected: one `WARNING` each. No exit code changes.
+
+#### 665. LmProc: a TODO for a folder that is gone, and a section that is missing
+
+- The methods text and the log asked for the organism of folders whose files are not there any more. A configuration without the section `tiff` or `render` ended with a `KeyError` for each image. Also in all earlier releases.
+- Corrected: only folders of the present catalogue count, and a missing section is refused before the run (exit code 2).
+
+#### 666. LmProc: output names that Windows keeps for devices
+
+- An image `(aux).czi` or `nul-.czi` got the name `aux.ome.tif`, which many versions of Windows cannot make. Also in all earlier releases.
+- Corrected: such an image is called `image_aux`. Test: `tests/lmproc/test_names_in_any_spelling.py`.
+
+#### 667. LmProc: after a change of `timezone` the methods text named a zone that the folders do not have
+
+- This happened when only `render` or `report` was run after the change. Also in all earlier releases.
+- Corrected: the catalogue keeps its zone (column `timezone`), the methods text names that one, and a `WARNING` says that `catalog` has to run. Test: `tests/lmproc/test_names_in_any_spelling.py`.
+
+#### 668. LmProc: snapshots were called pictures of a colour camera, and phases time points
+
+- The methods text called snapshots of LAS X pictures of colour cameras, and `analysis_skipped.csv` brightfield images. It counted the detector phases of a `.czi` as time points without saying so. It also said that dye names are used for every format; they are for `.lif`, `.oif` and `.oib`. Also in all earlier releases.
+- Corrected: the sentences name both cases.
+
+#### 669. `lmproc verify`: a source file with damaged planes ended with `0 failed`
+
+- The `WARNING` named the planes, but the exit code was 0. Concerns images of 1.4.2 and those of `on_incomplete_source: convert`.
+- Corrected: a row `FAIL`, exit code 2. Test: `tests/lmproc/test_confirmed_pixel_sizes.py`.
 
 ## Closed in this release
 

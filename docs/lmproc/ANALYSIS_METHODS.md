@@ -44,7 +44,7 @@ Per converted series `<base>`, in `<session folder>/analysis/`:
 | File | Content |
 |---|---|
 | `<base>__chNN_intensity.{pdf,png,csv,json}` | MIP panel (linear greyscale, calibrated scale bar) and histogram of the raw counts of all voxels, one per channel |
-| `<base>__intensity_stats.csv` | one row per channel and population (`all_voxels`, `mip`): n, minimum, maximum, mean, median, SD, percentiles, saturation value and fraction, background, Otsu threshold and mask statistics. Colour-camera (RGB) images: one row per colour sample, `all_voxels` only, without background and Otsu columns. Since 1.5 a mosaic with places that no tile covers has the column `pixels_in_no_tile_per_plane`, a `WARNING` and a row in `analysis_skipped.csv`: the statistics count these places, so do not compare the means with those of other images (known issue 562) |
+| `<base>__intensity_stats.csv` | one row per channel and population (`all_voxels`, `mip`): n, minimum, maximum, mean, median, SD, percentiles, saturation value and fraction, background, Otsu threshold and mask statistics. Colour-camera (RGB) images: one row per colour sample, `all_voxels` only, without background and Otsu columns. Since 1.5 a mosaic with places that no tile covers has the column `pixels_in_no_tile_per_plane`, a `WARNING` and a row in `analysis_skipped.csv`: the statistics count these places, so do not compare the means with those of other images (known issue 562). With `second_decoder.enabled: false` such places are not known, and nothing says so |
 | `<base>__z_profile.*` | z-stacks only: mean and 99th percentile of each plane against z (µm) |
 | `<base>__t_profile.*` | time series only: mean of each time point against time (s); bleaching ratio last/first, raw and, where the camera offset is stated, background-subtracted. Not for a `.lif` whose wavelengths, or a `.czi` whose phases (axis H), are stored as time points (since 1.4.1; listed in `analysis_skipped.csv`) |
 | `<base>__rgb_histogram.*` | colour-camera (RGB) images: R, G and B histograms only |
@@ -112,7 +112,10 @@ stated bits allow, as some images do that LAS X computed, or when its channels h
 | `unknown` | any other channel | 1st percentile of the channel MIP |
 
 The 1st percentile of the MIP (`mip_p1`) is reported for every channel, whatever the rule. For deconvolved images
-this percentile is an intensity floor, not a camera offset.
+this percentile is an intensity floor, not a camera offset. They get it also when `method: constant` is set for the camera (since 1.5, known issue 614).
+
+**Planes that are not in the file.** Bio-Formats gives zeros for planes that were never recorded. Since 1.5 they are left out of every mean, percentile, histogram, profile and
+ratio, with a `WARNING`, a row in `analysis_skipped.csv` and the column `planes_not_in_the_file` of `<base>__intensity_stats.csv` (known issue 613). `convert` notes which planes they are, with the second decoder on.
 
 **Foreground mask.** Otsu (1979) threshold on the channel MIP, maximising the between-class variance on the exact
 integer histogram (256 bins for floating-point data); mask = MIP > threshold. Reported: threshold, number of mask
@@ -193,7 +196,7 @@ the lines are those of the light that the file states for each channel: the lase
 several colours; the column `laser` says which. When the file states neither, no line is drawn, and `spectral_missing.csv` gives the reason. The
 value of `ExcitationWavelength` is in the column `vendor_excitation_nm` (known issue 475). Bands are listed as missing, as for the other formats.
 
-**Olympus `.oir`.** Since 1.5 the line is the laser that the file names for the channel, when it was on (known issue 560); up to 1.4.2 it was
+**Olympus `.oir`.** Since 1.5 the lines are all lasers that the file names for the channel and that were on (known issues 560 and 615); the bands of a wavelength scan have those of their one channel; up to 1.4.2 it was
 the lower edge of the detection band.
 
 **Other formats.** OME `ExcitationWavelength` (line) and `EmissionWavelength` (a single value without band edges, so

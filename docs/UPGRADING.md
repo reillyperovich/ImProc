@@ -110,6 +110,8 @@ The numbers of the entries never change.
 | 367 | SEmProc `catalog` and `report` | [Files of two versions, left out pictures and three small faults](#367-semproc-files-of-two-versions-left-out-pictures-and-three-small-faults) | `report` ends with 1 when the OME-TIFFs, pictures or measured values were made by another version | | after an update run all steps again |
 | 368 | SEmProc `report` and vEmProc `session-read` | [Pictures without a text file are named, and a control that decides nothing says so](#368-semproc-pictures-without-a-text-file-are-named-and-a-control-that-decides-nothing-says-so) | `report` ends with 0 when all files are of one version, also when it runs with a later one | | read the new sentence and `WARNING` |
 | 369 | vEmProc `session-read` | [A session whose order of x and y cannot be tested does not end with ok](#369-a-session-whose-order-of-x-and-y-cannot-be-tested-does-not-end-with-ok) | 0 → 1 for such sessions |  | status `NOT DECIDED` |
+| 370 | SEmProc | [Half-written pictures, patterns that fit nothing, and a folder that 1.4.2 used in between](#370-half-written-pictures-patterns-that-fit-nothing-and-a-folder-that-142-used-in-between) | the later steps end with 1 for such a folder |  | a warning for a half-written picture |
+| 371 | vEmProc | [The order of x and y is tested more strictly](#371-the-order-of-x-and-y-is-tested-more-strictly) | 0 → 1 for an exchanged region that passed by luck; 1 → 0 for stacks with padding |  |  |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -574,7 +576,7 @@ headers only; in 273 public headers without one the two values are equal, and no
 
 **What you see.** A `WARNING` with the place and the length of the hole. The picture is still converted and measured.
 
-**What to do.** Compare the file with the original, for example by its SHA-256. Not named are zeros up to the end of the file, because a black data bar ends so, too, a hole beside pixels that are zero themselves, and a hole that is exactly a number of whole rows of the picture. vEmProc does not look for holes.
+**What to do.** Compare the file with the original, for example by its SHA-256. Zeros up to the end of the file: entry 370. Not named are a hole beside pixels that are zero themselves, and a hole that is exactly a number of whole rows of the picture. vEmProc does not look for holes.
 
 ### 294. vEmProc `mrc`: a voxel size that is the number of voxels is named
 
@@ -910,18 +912,34 @@ In made-up sessions, 0 of 360 right ones without decisive regions failed, and 12
 
 **What to do.** Export one object from Dragonfly and compare it (step `export-compare`). When it is equal, set `session_read.controls: report`, and the step ends with `ok` and the `WARNING`. With `report` a control that fails is counted only, so read the table.
 
+### 370. half-written pictures, patterns that fit nothing, and a folder that 1.4.2 used in between
+
+**What changed.** A picture whose end is zeros from a block of 4,096 bytes on is named (known issue 660). So is a pattern of `exclude_globs` that fits no file (known issue 663). A table that 1.4.2 wrote into a folder of this version is known as such (known issue 619).
+
+**What you see.** A row in `errors.csv` with the byte at which the zeros begin. `WARNING: ... pattern(s) of exclude_globs fit no file`.
+
+**What to do.** Compare a picture that is named with the original. Use one version for one work folder.
+
+### 371. the order of x and y is tested more strictly
+
+**What changed.** A control of a region must be above what noise gives, and the outlines are always compared (known issue 661). Black padding on two sides of a stack fails no session (known issue 662).
+
+**What you see.** The `WARNING` that only the image was tested comes also when no region could be tested. `morpho`, `traced` and `mesh` say in one `WARNING` when the last `session-read` did not end `ok` (known issue 664). `versions` names a `damaged_marker` that fits nothing.
+
+**What to do.** Compare one object with an export from Dragonfly when a `WARNING` comes (entry 369).
+
 # From 1.4.2 to the version after it
 
 Both environments change, LmProc reads vendor files with a newer Bio-Formats, and `convert` decodes the Zeiss and Olympus formats a
 second time (entry 63). **Make new environments, and in the LmProc
-environment run `python -m lmproc.tools.get_bioformats` once** (entries 58 and 59). No setting of LmProc was added, removed or renamed; SEmProc has a new
-optional one (entry 195). A configuration file of 1.4.2 is accepted as it is, except for values that have no meaning (entries 177 and 265). An archive of an earlier version is continued: what is done and unchanged is not
-converted again.
+environment run `python -m lmproc.tools.get_bioformats` once** (entries 58 and 59). No setting was removed or renamed. New and optional are
+`analysis.flim.fit.max_relative_se` (entry 276), `intensity.min_references_above_control` of `lmproc.qc`, and one of SEmProc (entry 195). A configuration file of 1.4.2 is accepted as it is, except for values that have no meaning (entries 177 and 265). An archive of an earlier version is continued: what is done and unchanged is not
+converted again, except for an image that gets a date (entry 408) or another name (entries 407, 418 and 419).
 
 **Pictures of an existing archive change where a channel is named after an Alexa Fluor dye in its short form (AF405, AF488, AF555, AF647 and so on):** such a channel was
 grey and missing from the merged pictures. It has the colour of the dye now and is in them (entry 182). The earlier pictures go to
 `png/_superseded/`. Some statistics change when `analyse` is run again: the per-pixel phasor and the amplitude rows of FLIM images (entries 303 and 304), and the share of
-bright pixels in averaged documents (entry 305). An analysis that is done is not made again by itself.
+bright pixels in averaged documents (entry 305). An analysis that is done is made again by itself only when the image or the colour of a channel is another one.
 
 | # | Arm | Change | Exit code | Output names | Result |
 |---|---|---|---|---|---|
@@ -1047,6 +1065,19 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 413 | LmProc | [The settings of matplotlib on the computer change no figure](#413-the-settings-of-matplotlib-on-the-computer-change-no-figure) | no | no | figures only where the computer has such settings |
 | 414 | LmProc (`.lif` with FLIM) | [Two FLIM images of one name have their own lifetimes](#414-two-flim-images-of-one-name-have-their-own-lifetimes) |  | new entry `image_place` in `<base>__flim_summary.json` | FLIM results of the second and later images of one name |
 | 415 | LmProc (`.ims`, `.oif`, `.oib`) | [The saturation value of an .ims from a .lif, and of a reference image](#415-the-saturation-value-of-an-ims-from-a-lif-and-of-a-reference-image) |  | none | `saturation_value`, `saturation_rule`, `saturated_n`, `saturated_fraction` of these images |
+| 416 | LmProc `catalog` | [Channel names with ph, trans, chl or uv in another word](#416-channel-names-with-ph-trans-chl-or-uv-in-another-word) |  | pictures of such a channel | role and colour of such a channel |
+| 417 | LmProc | [Accents, and the folder of duplicates.prefer, fit in every spelling](#417-accents-and-the-folder-of-duplicatesprefer-fit-in-every-spelling) |  | another copy or label where a rule did not fit before |  |
+| 418 | LmProc `catalog` | [Output names of .lif images with other letters, and names of devices](#418-output-names-of-lif-images-with-other-letters-and-names-of-devices) |  | such images |  |
+| 419 | LmProc `catalog` | [Source folders that share an output folder are named](#419-source-folders-that-share-an-output-folder-are-named) |  | folders with six digits that are no date |  |
+| 440 | LmProc `convert` | [Images whose source file was left out are named](#440-images-whose-source-file-was-left-out-are-named) |  |  | rows in earlier_images.csv |
+| 441 | LmProc `convert`, `verify` | [Damaged planes after a change of the setting, and in verify](#441-damaged-planes-after-a-change-of-the-setting-and-in-verify) | 0 → 1; `verify` 0 → 2 | the image goes to `_superseded/` | a refused image where the tables said `ok` |
+| 442 | LmProc `catalog`, `convert` | [More damaged files are found](#442-more-damaged-files-are-found) | 0 → 1 for such a file | the image of such a file is in `tif/_failed/`, or there is none | a failed image where the image was wrong |
+| 443 | LmProc `analyse` | [Planes that are not in the file are left out](#443-planes-that-are-not-in-the-file-are-left-out) |  |  | statistics, profiles and ratios of such images |
+| 444 | LmProc `analyse` | [No camera offset for deconvolved images](#444-no-camera-offset-for-deconvolved-images) |  |  | background and ratio of deconvolved images, with `method: constant` |
+| 445 | LmProc | [Every laser of an .oir channel](#445-every-laser-of-an-oir-channel) |  |  | `spectral_windows.csv`, and the excitation in the OME-TIFF of a new conversion |
+| 446 | LmProc `analyse`, FLIM | [Tail fits beside a better one, and a second peak at the end](#446-tail-fits-beside-a-better-one-and-a-second-peak-at-the-end) |  |  | `quality` of such fits |
+| 447 | LmProc | [No Z step for an image of one plane](#447-no-z-step-for-an-image-of-one-plane) |  |  | `z_step_um` and `PhysicalSizeZ` empty |
+| 448 | LmProc `report` | [Texts on time zones, snapshots, phases and folders that are gone](#448-texts-on-time-zones-snapshots-phases-and-folders-that-are-gone) | 2 for a configuration without `tiff` or `render` |  | the methods text |
 
 ### 58. Python 3.12
 
@@ -1873,7 +1904,7 @@ of its own from each link, and from a file once more for each source that holds 
 
 ### 391. Places of a mosaic without a tile are named
 
-**What changed.** For a mosaic with places that no tile covers, `analyse` writes a WARNING, a row in `analysis_skipped.csv` and the column `pixels_in_no_tile_per_plane` in `<name>__intensity_stats.csv` (known issue 562). All other tables have the columns they had. The statistics are the same as before: they count these places.
+**What changed.** For a mosaic with places that no tile covers, `analyse` writes a WARNING, a row in `analysis_skipped.csv` and the column `pixels_in_no_tile_per_plane` in `<name>__intensity_stats.csv` (known issue 562). All other tables have the columns they had. The statistics are the same as before: they count these places. With `second_decoder.enabled: false` nothing names them.
 
 **What to do.** Do not compare the means of such mosaics with those of other images. Crop the image first.
 
@@ -2049,7 +2080,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What changed.** Up to 1.4.2 an image that was accepted with `ome` or `vendor` stayed when the setting was changed back to `refuse`, and only a `WARNING` named it (known issue 586). `convert` now makes such an image again. Its two pixel sizes still differ, so it is not verified.
 
-**What you see.** `NOT ACCEPTED AS DONE ...: its pixel size was decided with another value of convert.on_pixel_size_mismatch: ome then, refuse now (X, Y)`, and exit code 1. The earlier OME-TIFF, its pictures and its figures go to `_superseded/`. An image whose source file is not there stays, and a `WARNING` names it.
+**What you see.** `NOT ACCEPTED AS DONE ...: its pixel size was decided with another value of convert.on_pixel_size_mismatch: ome then, refuse now (X, Y)`, and exit code 1. The earlier OME-TIFF, its pictures and its figures go to `_superseded/`. An image whose source file is not there stays, and a `WARNING` names it. An `.lsm` whose own two sizes differ is made again without a size, with the status `ok` and exit code 0.
 
 **What to do.** Nothing, when you did not change this setting. To keep a size that you accepted, leave the setting as it was. It counts for every image that a run selects, so an image that you accepted with `--match` alone needs the same setting in each later run of `convert` that selects it.
 
@@ -2124,6 +2155,110 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 **What you see.** An `.ims` of 12 bits has the saturation value 4095 (before: 65535), and the voxels at 4095 are counted as saturated. `saturation_rule` names the field. Pixels, means and figures of the values stay as they were.
 
 **What to do.** Nothing: `analyse` makes the results of such images again by itself when it runs on an earlier output folder.
+
+### 416. channel names with ph, trans, chl or uv in another word
+
+**What changed.** `pH3`, `S-phase EdU`, `PH-Halo` and `trans-Golgi` are no transmitted light any more, `Durchlicht` is, and `Chlamydia` and `HUVEC` have no colour from a part of their name (known issue 602). A name that can be both stays `UNKNOWN`.
+
+**What you see.** Another `role` or `colour` in `channel_table.csv`. A `WARNING` names a channel whose name speaks for transmitted light while the file states a colour; it is drawn grey as `UNKNOWN`.
+
+**What to do.** Nothing. `render` makes the pictures of such an image again, and the earlier ones go to `png/_superseded/`. Look at a merged picture that you used before.
+
+### 417. accents, and the folder of duplicates.prefer, fit in every spelling
+
+**What changed.** An accented letter fits in both forms in which it can be stored (known issue 604), and `duplicates.prefer` is compared as `sources` is (known issue 605).
+
+**What you see.** A `WARNING` for an entry of `exclude_dir_names` that fits no folder, and for a folder of `duplicates.prefer` that lies in no source.
+
+**What to do.** Correct the entry that the `WARNING` names.
+
+### 418. output names of .lif images with other letters, and names of devices
+
+**What changed.** The name of a `.lif` image is read from the file itself where Bio-Formats replaces letters (known issue 606), and no image is called `aux`, `con`, `nul` or `com1` (known issue 666).
+
+**What you see.** New output names for such images, made by `convert` again. `earlier_images.csv` names the former ones. The new column `lif_name` of `catalog_series.csv` holds the name in the file.
+
+**What to do.** Delete the earlier images when nothing of yours refers to them.
+
+### 419. source folders that share an output folder are named
+
+**What changed.** Six digits in the name of a folder are left out of the description only when they are a date (known issue 607).
+
+**What you see.** `WARNING`: several source folders share an output folder by the proposed name. It is no fault when they hold one sample.
+
+**What to do.** To separate them, give each a description in `sessions.csv`. To keep them together, confirm the rows, and the `WARNING` ends.
+
+### 440. images whose source file was left out are named
+
+**What changed.** An image of an earlier run that the present run does not convert, because its file is excluded or gone, is named (known issue 608).
+
+**What you see.** One `WARNING` with their number, and their rows in `earlier_images.csv`.
+
+**What to do.** Do not use these images when you left the file out for a fault. `exclude_files` leaves out every image of a file.
+
+### 441. damaged planes after a change of the setting, and in verify
+
+**What changed.** An image with damaged planes that was accepted with `on_incomplete_source: convert` is refused again when the setting is `refuse` (known issue 609). `lmproc verify` counts damaged planes as a failed check (known issue 669).
+
+**What you see.** `NOT ACCEPTED AS DONE`, and a row `FAIL` in `verify`. The methods text has a TODO with the number of such images.
+
+**What to do.** Look at the planes that are named. Copy the file again from the microscope's computer when its checksum differs.
+
+### 442. more damaged files are found
+
+**What changed.** Found now: a `.nd2` that is cut short and has no date (known issue 610), a lost block in an `.ims` with LZ4 (known issue 611), and an `.oib` or `.oif` with every plane damaged (known issue 612).
+
+**What you see.** `INCOMPLETE`, or the names of the damaged planes.
+
+**What to do.** Copy the file again. An image that is converted already is looked at only with `--force`.
+
+### 443. planes that are not in the file are left out
+
+**What changed.** Zeros that stand for planes which were never recorded do not count as measured (known issue 613).
+
+**What you see.** A `WARNING`, a row in `analysis_skipped.csv` and the column `planes_not_in_the_file`. For an image that an earlier version converted, the `WARNING` says that the planes still count, because it is not known which ones they are.
+
+**What to do.** For such an image run `--steps catalog,convert --match <name> --force`, then `analyse --force`. Do not use its earlier means and ratios.
+
+### 444. no camera offset for deconvolved images
+
+**What changed.** The offset that you state is that of the camera, and a deconvolved image does not hold it (known issue 614).
+
+**What you see.** `background_method` says `percentile`, and the background-subtracted ratio is empty with a note. The raw ratio is the right one for such images.
+
+**What to do.** Run `--steps analyse,report --force` if you stated an offset and have deconvolved images.
+
+### 445. every laser of an .oir channel
+
+**What changed.** A channel has every laser that was on, and none that was switched off (known issue 615).
+
+**What you see.** Two lines in the figure of such a channel. The OME-TIFF has no excitation wavelength then, because its field holds one; `metadata_corrections.csv` names both. Bands of a wavelength scan have a line where none was shown.
+
+**What to do.** Nothing.
+
+### 446. tail fits beside a better one, and a second peak at the end
+
+**What changed.** A tail fit is `poor` when a refused model fits clearly better (known issue 616). A second peak that the fit moved to the last bin makes that model invalid (known issue 618).
+
+**What you see.** `poor: a refused model fits clearly better`, also in the `WARNING` of `analyse`; for some decays another selected model.
+
+**What to do.** Use the lifetime of the reconvolution fit, or none.
+
+### 447. no Z step for an image of one plane
+
+**What changed.** The value was a setting of the microscope and no measure of the image (known issue 617).
+
+**What you see.** A row `Pixels.PhysicalSizeZ(removed)` in `metadata_corrections.csv`. Images that are converted already keep the value.
+
+**What to do.** Nothing. Ignore the value in an earlier image with one plane.
+
+### 448. texts on time zones, snapshots, phases and folders that are gone
+
+**What changed.** The methods text names the time zone with which the folders were made (known issue 667), calls colour pictures pictures of a colour camera or snapshots, and says that phases count as time points (known issue 668). Folders that are gone have no TODO (known issue 665).
+
+**What you see.** `WARNING: timezone is ... now` when the setting was changed and `catalog` is not among the steps.
+
+**What to do.** Run all steps after a change of `timezone`. Take the new sentences into a manuscript that used the earlier ones.
 
 # From 1.4.1 to 1.4.2
 
