@@ -2438,7 +2438,7 @@ Also in 1.4.2 and earlier.
 #### 675. vEmProc `session-read`: sessions that are right ended `NOT DECIDED`
 
 - Padding of an aligned stack decided the controls of regions: black raised the limit of chance above what a membrane gives (6 of 12 made-up stacks). Outlines that show the order did not count when no grey value decided. White failed right sessions, also in all earlier releases.
-- Corrected: the controls of regions see padding as the mean grey value of the slice, and outlines that fall into strips in the exchanged order are a control of their own. When only they decided, a `WARNING` says that the image was not tested. Not changed: the control of a label image, see 695. Test: `tests/emproc/vem/test_session_read.py`.
+- Corrected: the controls of regions see padding as the mean grey value of the slice, and outlines that fall into strips in the exchanged order are a control of their own. When only they decided, or only how regions fit the image, a `WARNING` says that the image was not tested. Not changed: the control of a label image, see 695. Test: `tests/emproc/vem/test_session_read.py`.
 
 #### 676. LmProc `catalog`: an empty source folder beside a full one was not named
 
@@ -2448,7 +2448,7 @@ Also in 1.4.2 and earlier.
 #### 677. SEmProc: with an empty source folder the outputs of its disk were moved aside
 
 - Since the correction of known issue 206, outputs without a source go to `_superseded/`. An empty mount point moved the whole archive of a disk, with exit code 0. Only in trials of this version.
-- Corrected: an empty source folder, or a folder that cannot be read, is an error, and no step moves anything in such a run; what stays is named. A source folder that still holds some file (`.DS_Store`, or a second disk below it) does not show that a disk is away: the files are moved, and the `WARNING` says to connect the disk. Test: `tests/emproc/sem/test_sem_repeated_runs.py`.
+- Corrected: an empty source folder, or a folder that cannot be read, is an error, and no step moves anything in such a run; what stays is named. Folders that the system keeps closed on every drive (`System Volume Information`, `lost+found`) do not count. A source folder that still holds some file (`.DS_Store`, or a second disk below it) does not show that a disk is away: the files are moved, and the `WARNING` says to connect the disk. Test: `tests/emproc/sem/test_sem_repeated_runs.py`.
 
 #### 678. LmProc `report`: the methods text named colours that the pictures do not have
 

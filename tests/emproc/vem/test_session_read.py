@@ -72,6 +72,21 @@ class PaddingAndOutlines(unittest.TestCase):
         plane = session_read.Unpadded(image)[0]
         self.assertAlmostEqual(plane[0, 0], image[0, 30:, 20:].mean())
         self.assertTrue((plane[30:, 20:] == image[0, 30:, 20:]).all())
+        image[:, 100:110] = 255                                              # a flat region over the whole width in the middle is no padding
+        self.assertEqual(set(np.unique(session_read.Unpadded(image)[0][100:110, 20:])), {255})
+
+    def test_an_image_that_shows_no_order_is_named(self):
+        """Regions that fit their image say nothing of both being exchanged together."""
+        rng = np.random.default_rng(2)
+        nz, ny, nx = sh = (4, 100, 200)
+        _, y, x = np.mgrid[:nz, :ny, :nx]
+        region = np.abs(y - 50) < 12                                          # a level layer: its outline fits both orders
+        blocks = rng.normal(size=(nz, 34, 67)).repeat(3, 1).repeat(3, 2)[:, :ny, :nx]      # a texture of 3 x 3 pixels shows the order
+        for noise, named in ((45, True), (0, False)):
+            image = np.clip(120 + 60 * region + noise * rng.normal(size=sh) + 30 * blocks * (not noise), 1, 254).round().astype(np.uint8)
+            code, checks = self.session(image, region)
+            self.assertEqual(code, 0, checks.to_string())
+            self.assertEqual("no control of an image by itself was decisive" in run_step.said, named, checks.to_string())
 
     def test_outlines_decide_where_grey_values_do_not(self):
         rng = np.random.default_rng(5)

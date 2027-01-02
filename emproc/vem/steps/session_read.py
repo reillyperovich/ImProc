@@ -244,15 +244,15 @@ class Levelled:
 
 
 class Unpadded:
-    """An image with its padding at the mean grey value of the rest, slice by slice: whole rows and whole columns of one value, which an aligned stack has at its
-    sides. Such a padding is no texture, but it raises what noise gives by chance to many times the texture (known issue 675)."""
+    """An image with its padding at the mean grey value of the rest, slice by slice: whole rows and whole columns of one value that reach a side of the image, as
+    an aligned stack has them (one in the middle is a flat region, such as empty resin). Such a padding is no texture, but it raises what noise gives by chance to many times the texture (known issue 675)."""
 
     def __init__(self, image):
         self.image, self.shape = image, image.shape
 
     def __getitem__(self, z):
         plane = self.image[z].astype(np.float64)
-        rows, columns = np.ptp(plane, axis=1) == 0, np.ptp(plane, axis=0) == 0
+        rows, columns = (np.logical_and.accumulate(flat) | np.logical_and.accumulate(flat[::-1])[::-1] for flat in (np.ptp(plane, axis=1) == 0, np.ptp(plane, axis=0) == 0))
         pad = rows[:, None] | columns[None, :]
         if pad.any() and not pad.all():
             plane[pad] = plane[~pad].mean()
@@ -782,6 +782,9 @@ def run(cfg) -> int:
     elif any(not caifz.is_undo_buffer(o) for o in rois + multis) and not by_shape and not any(c["kind"] == "control" for c in checks[first_label:]):       # known issue 544
         print("WARNING: no layout control of a region or label image was decisive (rows 'not applicable' of the validation table say why), or none could be made: that x and y of the "
               "regions are read in the right order was tested on the image only")
+    elif not by_shape and not any(c["kind"] == "control" and c["check"].startswith("channel") and "vs swapped" in c["check"] for c in checks):
+        print("WARNING: no control of an image by itself was decisive on this session: that x and y are read in the right order was tested only by how the regions or labels fit the image, "
+              "which a session with both exchanged passes, too")
 
     # ------------------------------------------------------------------ optional local export
     titles = cfg.get("session_read", "export_titles", [])
