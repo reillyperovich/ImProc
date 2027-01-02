@@ -453,7 +453,7 @@ def c1_by_chance(per_channel: list):
 def _decide(ev: dict, cap: str) -> tuple:
     a, r, mode, open_, cut = ev["abs_ok"], ev["c3"], ev["mode"], ev.get("undecided", {}), ev.get("expected_saturated", {})
     if "c3" in cut or (r is None and "abs_ok" in cut):           # the criterion that would settle the flag needs the signal that the detector cut off (known issue 624)
-        return "not assessable", (f"the expected channel of the image is saturated in {(cut.get('c3') or cut['abs_ok']) * 100:.3g} % of the pixels, so its signal is a lower limit: "
+        return "not assessable", (f"the expected channel of the image is saturated in {(cut.get('c3') or cut['abs_ok']) * 100:.3g} % of the pixels of the tissue mask, so its signal is a lower limit: "
                                   f"the {'ratio' if 'c3' in cut else 'signal'} that could be measured is not above the references, the true one may be")
     if "c3" in open_ or (r is None and "abs_ok" in open_):       # the criterion that would settle the flag lies between its two bounds (known issue 393)
         return "not assessable", (f"the exposure differs from that of a reference by a factor of {open_.get('c3') or open_['abs_ok']:.3g} (both channels of a ratio together), "
@@ -711,11 +711,16 @@ def flag_item(d: Data, x, opt: dict, loo: bool = False) -> dict:
     if pr:
         return dict(flag="not assessable", reason=pr, best=None, per_channel=[])
     res = [build(d, x, int(float(e)), opt, loo=loo) for e in str(x.expected_channels).split(";")]
-    best = max(res, key=lambda r: (RANK[r["flag"]], (r.get("ev") or {}).get("c1_fold") or 0))
+    # a channel that could not be judged, because it is saturated or its exposure differs, can hold a label: it goes before one that is "not above control"
+    # (known issue 643). A channel that is above the references goes before both.
+    open_ = lambda r: r["flag"] == "not assessable" and bool((r.get("ev") or {}).get("undecided") or (r.get("ev") or {}).get("expected_saturated"))
+    best = max(res, key=lambda r: (1.5 if open_(r) else RANK[r["flag"]], (r.get("ev") or {}).get("c1_fold") or 0))
     if best["flag"] == "not assessable":
         b = best["basis"]
         if d.comp_class(x.item_id) == "deconvolved" and any("deconvolved versus raw" in e for e in best["excluded"]):
             b = "no deconvolved reference (deconvolved data are never compared with raw references)"
+        if len(res) > 1 and open_(best):
+            b = f"channel {best['E']}: {b}"
         return dict(flag="not assessable", reason=b, best=best, per_channel=res)
     return dict(flag=best["flag"], reason=best["basis"], best=best, per_channel=res)
 

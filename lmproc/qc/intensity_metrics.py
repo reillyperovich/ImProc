@@ -78,6 +78,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import sys
 import time
 import traceback
@@ -358,9 +359,11 @@ def ratio_values(parts: dict, wanted):
     denominator is above its background."""
     size = len(next(iter(parts.values())))
     for i in range(0, size, BLOCK):
-        above = {k: parts[k[0]][i:i + BLOCK].astype(np.float32) - np.float32(k[1]) for k in {k for w in wanted for k in w}}
-        ok = {k: above[k] > 0 for k in {w[1] for w in wanted}}
+        above = {k: parts[k[0]][i:i + BLOCK].astype(np.float32) - np.float32(k[1]) for k in {k for w in wanted for k in w} if k[0] in parts}
+        ok = {k: above[k] > 0 for k in {w[1] for w in wanted} if k[0] in parts}
         for j, (num, den) in enumerate(wanted):
+            if num[0] not in parts or den[0] not in parts:           # a plane that one of the two channels does not have
+                continue
             yield j, above[num][ok[den]] / above[den][ok[den]]
 
 
@@ -420,6 +423,27 @@ def of_another_table_03(cached: dict, now: dict, stats_csv: str) -> bool:
     return bool(new) and bool(new & set(pd.read_csv(stats_csv)["channel"].map(_channel_key)))
 
 
+_PERCENTILE, _CONSTANT = re.compile(r"([0-9.]+(?:e-?[0-9]+)?)th percentile"), re.compile(r"constant (-?[0-9.]+(?:e[-+]?[0-9]+)?)")
+
+
+def background_rule(text, detector_class: str) -> tuple:
+    """(constant or None, percentile) by which `analyse` has found the background of a channel, from the column background_method of its table: a camera offset
+    that the configuration states, or a percentile of the projection (known issue 642). A table without that column: 0 for photon counting, else the 1st percentile."""
+    if m := _CONSTANT.match(str(text)):
+        return float(m[1]), 1.0
+    if m := _PERCENTILE.match(str(text)):
+        return None, float(m[1])
+    return (0.0 if detector_class == "photon_counting" else None), 1.0
+
+
+def absent_planes(tif: str) -> frozenset:
+    """{(Z, C, T)} of the planes that the source file does not hold and that `analyse` leaves out, by the conversion record; the OME-TIFF has zeros there."""
+    from lmproc.analysis import planes_not_recorded
+    from lmproc.convert import recorded_conversion
+    record = recorded_conversion(dict(out_tif=tif, out_base=os.path.basename(tif).removesuffix(".ome.tif")))[1]
+    return frozenset(planes_not_recorded(record or {})[0])
+
+
 def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool = False, changed=()) -> dict:
     """Compute everything for one item; returns a dict that is also written to the cache. A cached result is
     returned only when source_identity() and table_03() of the item are unchanged. changed: the files of the cache that are
@@ -440,7 +464,8 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
                 why = [f"{os.path.basename(cj)} cannot be read ({type(err).__name__}: {err})"]
         if why:
             print(f"WARNING: {iid}: {'; '.join(why)}: the item is computed again", flush=True)
-        elif cached.get("source_identity") == ident and not of_another_table_03(cached, settings, stats_csv):     # reuse
+        elif cached.get("source_identity") == ident and not of_another_table_03(cached, settings, stats_csv) and all(
+                v.get("status") == "ok" for v in cached.get("verify") or ()):     # reuse; a difference is looked at again, by the rules of this version
             note_kept(cj, [cz])
             return cached
     from .averages_thumbnails import IMAGE_MEASURED, image_of
@@ -455,16 +480,19 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
         sat = recorded_saturation(lm) or saturation_value(st.dtype, st.sig_bits)
         nbin = int(np.iinfo(st.dtype).max) + 1
         npl = st.sz * st.st
+        gone = absent_planes(row["tif_path"])
+        planes_of = {c: [(t, z) for t in range(st.st) for z in range(st.sz) if (z, c, t) not in gone] for c in range(st.nc)}
+        if gone:
+            res["notes"].append(f"{len(gone)} plane(s) are not in the source file and are left out")
         em = {int(r.channel): r for r in acq_item.itertuples()}        # classified fluorescence channels
         # ---------------- RGB images: verification of the per-sample statistics only -------------
         if st.is_rgb:
             for c in range(st.nc):
                 hs = [np.zeros(nbin, np.int64) for _ in range(st.spp)]
-                for t in range(st.st):
-                    for z in range(st.sz):
-                        a = st.plane(z, c, t)
-                        for s in range(st.spp):
-                            hs[s] += np.bincount(a[..., s].ravel(), minlength=nbin)
+                for t, z in planes_of[c]:
+                    a = st.plane(z, c, t)
+                    for s in range(st.spp):
+                        hs[s] += np.bincount(a[..., s].ravel(), minlength=nbin)
                 for s in range(st.spp):
                     key = f"{c}:{'RGB'[s] if s < 3 else 'S' + str(s)}"
                     mine = hist_stats(hs[s], PCTS_VERIFY)
@@ -501,23 +529,24 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
         for c in range(st.nc):
             lr = lm_ch.get(c)
             role = getattr(lr, "role", None) if lr is not None else None
-            if lr is None:                      # channel skipped by lmproc (e.g. MeanArrivalTime): not an intensity
+            if lr is None or not planes_of[c]:  # channel skipped by lmproc (e.g. MeanArrivalTime): not an intensity
                 continue
             is_fl = c in em
             h_all, h_mip, mip = np.zeros(nbin, np.int64), np.zeros(nbin, np.int64), None
-            for t in range(st.st):
-                for z in range(st.sz):
-                    a = plane(z, c, t)
-                    add_counts(h_all, a)
-                    mip = a.copy() if mip is None else np.maximum(mip, a, out=mip)
+            for t, z in planes_of[c]:
+                a = plane(z, c, t)
+                add_counts(h_all, a)
+                mip = a.copy() if mip is None else np.maximum(mip, a, out=mip)
             add_counts(h_mip, mip)
             dc = str(getattr(lr, "detector_class", "unknown"))
             # background: lmproc rule, recomputed from the pixels
             p1_mip = float(np.percentile(mip.ravel(), 1.0, method="inverted_cdf"))
-            if dc == "photon_counting":
-                bg, bg_txt = 0.0, "constant 0.0 (photon_counting)"
+            constant, pct = background_rule(getattr(lr, "background_method", ""), dc)
+            if constant is not None:
+                bg, bg_txt = constant, f"constant {constant} ({dc})"
             else:
-                bg, bg_txt = p1_mip, f"1.0th percentile of the MIP ({dc})"
+                bg = p1_mip if pct == 1 else float(np.percentile(mip.ravel(), pct, method="inverted_cdf"))
+                bg_txt = f"{pct}th percentile of the MIP ({dc})"
             if "deconvolved" in str(getattr(lr, "background_method", "")):
                 bg_txt += "; deconvolved data: an intensity floor, not a camera offset"
             for pop, hh in (("all_voxels", h_all), ("mip", h_mip)):
@@ -532,8 +561,9 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
             # population-consistent background of the all-voxel population: the same rule (1st percentile, or 0 for
             # photon counting) applied to ALL voxels instead of the MIP. Identical to the lmproc background for a
             # single plane; for stacks / time series the lmproc value (a MIP percentile) over-subtracts all-voxel means.
-            bg_all = 0.0 if dc == "photon_counting" else float(meta[(c, "all_voxels")]["p1"])
-            meta[c] = dict(role=role, detector_class=dc, name=getattr(lr, "name", None), bg=bg, bg_txt=bg_txt, bg_all=bg_all)
+            bg_all = constant if constant is not None else float(meta[(c, "all_voxels")]["p1"] if pct == 1 else hist_stats(h_all, (pct,))[f"p{pct:g}"])
+            meta[c] = dict(role=role, detector_class=dc, name=getattr(lr, "name", None), bg=bg, bg_txt=bg_txt, bg_all=bg_all,
+                           bg_all_txt=f"constant {constant} ({dc})" if constant is not None else f"{pct}th percentile of all voxels")
             if is_fl:
                 mips[c], bgs[c] = mip, bg
                 hists[c] = (h_all, h_mip)
@@ -560,7 +590,8 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
                 return
             for t in range(st.st):
                 for z in range(st.sz):
-                    yield {c: plane(z, c, t)[mask] for c in chs}
+                    if there := [c for c in chs if (z, c, t) not in gone]:
+                        yield {c: plane(z, c, t)[mask] for c in there}
 
         # every ordered pair of fluorescence channels, with the lmproc background and with that of the population
         levels = {(c, pop): (bgs[c], meta[c]["bg_all"] if pop == "all_voxels" else bgs[c]) for c in chs for pop in ("all_voxels", "mip")}
@@ -572,7 +603,7 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
                 inside[c, pop] = np.zeros(nbin, np.int64)
             med = [ExactMedian() for _ in wanted[pop]]
             for parts in in_mask(pop):
-                for c in chs:
+                for c in parts:
                     add_counts(inside[c, pop], parts[c])
                 for j, x in ratio_values(parts, wanted[pop]):
                     med[j].first(x)
@@ -603,8 +634,7 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
                          saturated_fraction=w["saturated_n"] / w["n_pixels"],
                          background=bg, background_method=meta[c]["bg_txt"], background_population=bgp,
                          background_population_method=("same as lmproc background" if (pop == "mip" or npl == 1) else
-                                                       ("constant 0.0 (photon_counting)" if meta[c]["detector_class"] == "photon_counting"
-                                                        else "1.0th percentile of all voxels")),
+                                                       meta[c]["bg_all_txt"]),
                          popbg_mean_image=w["mean"] - bgp,
                          bgsub_mean_image=w["mean"] - bg, bgsub_p99_image=w["p99"] - bg, bgsub_p99_9_image=w["p99.9"] - bg,
                          mask_fraction=frac, mask_flag=res["mask"]["mask_flag"], mask_n=s.get("n", 0))
@@ -635,6 +665,8 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
                     nb, bgb, mb, bpb = inmask[(b, pop)]
                     if na == 0:
                         continue
+                    if gone and pop == "all_voxels":                 # the pixels of the planes that both channels have
+                        na = nb = nmask * len(set(planes_of[a]) & set(planes_of[b])) or 1
                     for num, den, n, mn, md, bn, bd, pn, pd_ in ((a, b, nb, ma, mb, bga, bgb, bpa, bpb),
                                                                  (b, a, na, mb, ma, bgb, bga, bpb, bpa)):
                         (med, k), (medp, kp) = medians[pop][(num, bn), (den, bd)], medians[pop][(num, pn), (den, pd_)]
@@ -853,7 +885,7 @@ def main(argv=None):
         failed.append(f"{len(errors)} item(s) failed: {', '.join(sorted(map(str, errors)))}")
     if summ["n_mismatch"]:
         failed.append(f"{summ['n_mismatch']} statistic(s) differ from lmproc (MISMATCH) in item(s) "
-                      f"{', '.join(map(str, summ['mismatch_items']))}")
+                      f"{', '.join(map(str, summ['mismatch_items']))}: run the step analyse of lmproc for them if they were converted again since, then this step")
     if summ["other_status"]:
         failed.append(f"rows not compared with lmproc {summ['other_status']} in item(s) "
                       f"{', '.join(map(str, summ['other_status_items']))}")
