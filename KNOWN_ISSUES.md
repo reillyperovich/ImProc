@@ -7,6 +7,9 @@ This file lists what is known not to work as documented, or not to be checked ye
 changelog. The numbers never change and are never reused, so that a number quoted elsewhere keeps pointing at the
 same issue.
 
+The entries 602 to 668 and 707 to 709 were found after the release of 1.4.2 and added on 2 January 2027. The copies of this file in the tag
+`v1.4.2` and in its package do not have them.
+
 Upgrading from 1.4.1 or earlier: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change that alters the result, the
 exit code or an output name of a run that worked in the earlier version, with what the user sees and what to do.
 
@@ -775,6 +778,122 @@ Also in all earlier releases, without a message.
 - What to do: use a computer with more memory, or convert this image with a configuration of its own (another `output_root`) in which the factor divides `tiff.tile`, for example 16. For the image above that is `render.max_png_px: 5210`: 83,350 / 5,210,
   rounded up, is 16, the bands have 512 rows, and the whole run of that file took 2.8 GB of memory at most (measured, Java included). The PNG is smaller. Planned: smaller bands for every factor.
 
+#### 602. LmProc: some channel names are read as transmitted light, or as a dye that they are not
+
+- What happens: `pH3`, `PH3`, `S-phase EdU`, `PH-Halo` and `trans-Golgi ...` are taken for transmitted light, because they hold `ph`, `phase` or `trans`. Such a channel is drawn grey and is missing in `merge_noTL`. The other way round, `Durchlicht` and `Chlamydia` hold `chl` and are drawn magenta as chlorophyll, and `HUVEC` holds `uv` and is drawn blue. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: `role` and `colour` in `channel_table.csv`. There is no message. Pixels and intensities are right.
+- What to do: read `channel_table.csv` before you use a merged picture. Make the merge of such an image from its OME-TIFF.
+
+#### 604. LmProc `catalog`: a rule with an accented letter does not fit a name that macOS wrote
+
+- What happens: an accented letter can be stored as one sign or as a letter and an accent, as macOS does. Both look the same. `exclude_dir_names` and the rules of `constructs` compare them as different: a folder that should be excluded is converted, and an image gets the label of the next rule, or the one for names that fit no rule, for example "control". Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: no message. The exit code is 0.
+- What to do: look for each excluded folder in `excluded_paths.csv`, and compare the labels in `catalog_series.csv` with the file names. In a rule of `constructs`, write `.{1,2}` for the letter: `Gr.{1,2}n` fits both forms of `Grün`. For `exclude_dir_names`, copy the name from the file manager into the configuration file.
+
+#### 606. LmProc: Leica `.lif` image names with letters beyond Latin-1 are wrong in output names
+
+- What happens: Bio-Formats replaces letters such as ł, ź, ş, œ or Greek ones by other signs, and the output name and the name in the OME-TIFF are made from these: `Łódź` becomes `A_dz`, and `τ KO` becomes `KO`. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: no message.
+- What to do: compare the names in `catalog_series.csv` with those in LAS X. Two images can have the same name after this; their series number tells them apart.
+
+#### 608. LmProc: images of files that were taken out stay in the output folder
+
+- What happens: when a source file is put into `exclude_files` or deleted, its image, pictures and figures of an earlier run stay where they are. This holds also when the file was left out because its pixel size is wrong: its picture keeps the wrong scale bar. `exclude_files` leaves out the whole file, so that the other images of a `.lif` are not converted either. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: no message. The image is missing in `worked_up_images.csv`.
+- What to do: use only images that `worked_up_images.csv` lists, and delete the others with their files in `png/` and `analysis/`.
+
+#### 612. LmProc: a damaged `.oib` or `.oif` with LZW compression can be converted without a word
+
+- What happens: when a part of the compressed pixels was lost in the middle of the file, for example in a copy that broke off, Bio-Formats gives wrong pixels without an error. This version has no second decoder for the format. In a public file with 4 KiB replaced by zeros, 3,451 of 819,200 pixels were wrong. `lmproc verify` finds no fault either. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: the status `ok` and the exit code 0. `lmproc verify` says `NOT CONFIRMED: they rest on Bio-Formats alone`.
+- What to do: compare the size and the checksum of each copy with the file on the microscope's computer.
+
+#### 613. LmProc `analyse`: the bleaching ratio is 0 when the last time point was not recorded
+
+- What happens: when the last time point of a channel of a `.czi` was not recorded, its plane counts as zeros, and the ratio is 0. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: a ratio of 0 without a note. `convert` names the missing planes in a `WARNING`.
+- What to do: leave the ratio out, and calculate it from the last time point that was recorded.
+
+#### 614. LmProc `analyse`: the stated camera offset is subtracted from deconvolved images, too
+
+- What happens: with `method: constant` for the camera, the offset is also subtracted from a deconvolved series, which has none, and the bleaching ratio is wrong. In a made-up series it was -0.04 in place of 0.60. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: no note beside the ratio.
+- What to do: use `bleach_ratio_last_first_raw` of deconvolved series.
+
+#### 616. LmProc, FLIM: a tail fit is `ok` although a refused model fits clearly better
+
+- What happens: the tail fit with one lifetime can be selected and called `ok` when the models with two or three lifetimes were refused for the error of a component but describe the decay much better. In a made-up decay with 0.2 and 3.0 ns the tail fit gave 2.93 ns; the amplitude-weighted lifetime was 0.46 ns and the intensity-weighted one 1.88 ns. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: the quality `ok`. The AIC of each model is in `<base>__flim_fits.csv`.
+- What to do: do not use the lifetime of a tail fit when a refused tail model has an AIC that is lower by more than 10. Compare it with the reconvolution fit.
+
+#### 617. LmProc: an image of one plane can have a Z step
+
+- What happens: an image of one plane from a `.lif` or `.oir` can have a Z step, which is a setting of the microscope that was not used: 0.042 µm in five images of a public `.lif`. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: `z_step_um` in `worked_up_images.csv` and `PhysicalSizeZ` in the OME-TIFF.
+- What to do: ignore the value when the image has one Z plane.
+
+#### 668. LmProc: snapshots of the screen are called pictures of a colour camera
+
+- What happens: a snapshot of the LAS X screen counts as a picture of a colour camera. The methods text then speaks of colour cameras, and `analysis_skipped.csv` of a brightfield image. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: these sentences.
+- What to do: take them out when you used no colour camera.
+
+#### 620. `lmproc.qc dup-apply`: decisions on images that are not identical
+
+- What happens: a decision in `duplicate_sets.csv` is carried out without a look at `pixel_hashes.csv`. After a file was replaced, or with a typing error, an image that is no copy loses its own flag and counts no more as an independent observation. When a copy is taken out of `control_items` and its original is not in the list, the image has one reference fewer. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: no message. The text "identical pixels and timestamp" stands in `treatment_source`, although times are not compared.
+- What to do: run `dup-hash` before `dup-apply`, and check that the item and its `keep_item` have the same `pixel_sha1` in `pixel_hashes.csv`. Look at `n_control` before and after, and put the original into `control_items` by hand.
+
+#### 621. `lmproc.qc`: more cases in which a step that was left out is not noticed
+
+Entries 121 and 577 name others. Seen with 1.4.1, too; earlier releases were not tried.
+
+- What happens: (a) `avg-summary` puts new counts beside the ratios of an earlier `avg-build`. (b) A treatment that was corrected in `04_control_assignment.csv` keeps its former name in the averages until `consolidate` is run. (c) After an image was replaced, `intensity-flags`, `intensity-report`, `consolidate` and `review-select` give the flag of the former image when `intensity-metrics` was left out. (d) The eye score of the former image stays with the new one.
+- What the user sees: no message. The exit code is 0.
+- What to do: after each change of an image or of a table, run all steps in the order that entry 121 gives. Score an image that was replaced again.
+
+#### 624. `lmproc.qc intensity-flags`: "not above control" for an image whose expected channel is saturated
+
+- What happens: when the expected channel is saturated, its ratio to the other channels is lower than the true one. The flag can then be "not above control" where it would be "above control" without the saturation. Entry 395 is the same fault for the other channels. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: `notes` says `expected channel saturated in ... % of mask pixels (signal is a lower bound)`.
+- What to do: read "not above control" with this note as "not assessable". "Above control" stays right.
+
+#### 625. `lmproc.qc`: a class of positive controls must begin with "positive control"
+
+- What happens: `vocabulary.positive_control_class` can be set to any text, and `validate` says nothing about its first words. `intensity-flags` compares the whole text, but later steps look at the beginning only. When it does not begin with "positive", `consolidate`, `review-select` and the averages count the positive controls as references. When it begins with "positive" but not with "positive control", only `avg-build` shows them as a group of references. A treatment that begins with "positive control" but has no `reference_class` gets no averaged document. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: when the text does not begin with "positive", the report says "No positive control among the independent acquisitions". In the other case there is no message. The flags in `intensity_flags.csv` are right.
+- What to do: keep the text of the example configuration, and do not begin the name of a treatment with "positive control".
+
+#### 630. `lmproc.qc intensity-flags`: chance with several expected channels, and "candidate"
+
+- What happens: entry 391 gives the share of unlabelled images that are "above control" by chance for one expected channel. With more than one the share is higher. An unlabelled image becomes "candidate" or "above control" by the ratio to one other channel in about 1 of n + 1 cases, and the averages call both "evidence of signal". In a simulation with one reference this was 53 of 100 images. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: no probability beside the flag.
+- What to do: use at least three references, and better more. Do not rest a statement on "candidate" alone.
+
+#### 634. `lmproc.qc review-select`: a first round that is drawn again changes the codes
+
+- What happens: with one more image, the same seed gives other codes. When the first round is drawn again after it was scored, the second round joins the old scores to other images. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: no message.
+- What to do: do not draw the first round again once it is scored. When you have to, score all images again.
+
+#### 707. LmProc: names and colours of the channels of a `.vsi` can stand with other channels
+
+- What happens: Bio-Formats lists the names of the channels without their numbers and leaves out an empty one. When a channel before others has no name, or the file lists the channels in another order than their numbers, the names go to the wrong channels: of a channel without a name, GFP and mCherry, the first is called GFP, the second mCherry, and the third has no name. Roles, colours, merged pictures and file names of the pictures follow. Seen with 1.4.1, too; earlier releases were not tried. Shown on made-up files only; no public file with such channels was found.
+- What the user sees: no message. The pixels are right.
+- What to do: compare the names in `channel_table.csv` with cellSens. Give every channel a name there.
+
+#### 708. LmProc `catalog`: a small colour image in a `.vsi` is taken for the preview
+
+- What happens: an 8-bit colour image of at most 1,024 pixels on its longer side, for example 960 x 600, counts as the small overview that cellSens writes, and is not converted. Seen with 1.4.1, too; earlier releases were not tried. Shown on made-up files only; no public file with such an image was found.
+- What the user sees: when it is the only image of the file, the file is `header_only` in `catalog_files.csv` with the reason `only cellSens thumbnail readable`, it stands in `missing_pixel_data.csv` although nothing is missing, and the exit code is 1. Beside larger images, for example as a small region of a slide scan, there is no message and the exit code is 0; `catalog_series.csv` has a row with `skip:thumbnail`.
+- What to do: look in `catalog_series.csv` for `skip:thumbnail` with a name other than `macro image`, and export such an image from cellSens as a TIFF.
+
+#### 709. LmProc: a good image is set aside when its source file was cut short later
+
+- What happens: an image stays in use when its source file becomes incomplete after the conversion (entry 204). That does not hold for an `.oib` or `.oif` that was cut, nor for an empty `.oif`, `.ims` or `.vsi`: they are taken for other recordings. `render` and `report` leave the image out, and `convert` moves the good OME-TIFF to `_superseded/`. Nothing is deleted. Seen with 1.4.1, too; earlier releases were not tried. Shown on copies of public files that were cut or emptied.
+- What the user sees: a `WARNING` that the source file is not the file that was converted, the status `RECORD_OF_ANOTHER_SOURCE` or `FAILED_NOT_CONVERTED`, and the exit code 1.
+- What to do: copy the source file again from the microscope's computer, and run again. If no whole copy exists, the image in `_superseded/` is the good one.
+
 ### vEmProc (volume EM)
 
 #### 400. vEmProc `inventory` and `versions`: one file can be counted as several copies
@@ -911,6 +1030,12 @@ Also in all earlier releases, without a message.
   The pixel size and the length of ImProc's bar are right. The pictures that the microscopes save themselves hold whole numbers and are not concerned.
 - What the user sees: the column `reason` of `catalog/databar.csv` says "no qualifying bar"; or a bar is named that begins at the lower edge of the real one (`databar_first_row`), with "text fraction 1.0000".
 - What to do: use the file that the microscope saved, or the image without its bar.
+
+#### 660. SEmProc: a picture whose end was never written is `ok`
+
+- What happens: when a copy broke off in a file that already had its full size, the end of the picture is black. The same holds for a part of zeros in the middle of the file. In a public picture that we cut in this way the mean was 51.9 in place of 89.5. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: the status `ok`. The data bar is missing when the lost part held it.
+- What to do: look at the picture, and compare the checksum with the file on the microscope's computer.
 
 ### All arms
 
