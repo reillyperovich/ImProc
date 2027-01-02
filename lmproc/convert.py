@@ -591,6 +591,10 @@ def write_not_accepted_record(row: dict, why: str, versions: dict):
     return moved
 
 
+# Bio-Formats looks one byte behind its data when it unpacks a tile with lossless JPEG (KNOWN_ISSUES 601)
+SOUND_TILE = "the .vsi can be sound: Bio-Formats fails on some tiles that are compressed with lossless JPEG (known issue 601)"
+
+
 def record_error(row: dict, error: str, versions: dict, step: str | None = None) -> None:
     """What a conversion that ended with an error leaves, so that every table gives the series as failed and says why (up to
     1.3.1 a series without a record counted as "not run"; KNOWN_ISSUES 73):
@@ -609,6 +613,8 @@ def record_error(row: dict, error: str, versions: dict, step: str | None = None)
         found = ""
     if OTHER_PIXELS in found and OTHER_PIXELS not in error:
         error = f"{found[found.index(OTHER_PIXELS):].split(';')[0]}; {error}"
+    if str(row.get("path")).lower().endswith(".vsi") and re.search(r"Index (\d+) out of bounds for length \1\b", error):
+        error = f"{error}; {SOUND_TILE}"
     reason = f"the conversion ended with an error{f' ({step})' if step else ''}: {error}"
     if status == STATUS_FAILED_NOT_CONVERTED:
         first = rec.get("not_accepted") or (rec.get("reason") if "error" not in rec else None)

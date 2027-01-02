@@ -307,6 +307,7 @@ to 64, and from 170.
 - LmProc `analyse`: no background-subtracted bleaching ratio without a stated camera offset; for a weak signal it was wrong (known issue 394; entry 274).
 - LmProc: a stated camera offset, `analysis.intensity.background.camera: {method: constant, value: 100}`, is accepted; up to 1.4.2 it was refused (known issue 599; entry 274).
 - LmProc `analyse`: a fitted lifetime whose error is above 20 % of it, or not known, is `poor`, not `ok` (`fit.max_relative_se`; known issues 396 and 398; entry 276).
+- LmProc `convert`: when Bio-Formats fails on a tile of a `.vsi` in the way of known issue 601, the record of the image says that the file can be sound.
 - LmProc `analyse`: an `.ims` made from a 12-bit `.lif`, and the reference image of an `.oif` or `.oib`, have the saturation value that the file states, 4095 and no longer 65535 (known issue 592; UPGRADING, entry 415).
 - LmProc `analyse`: the second of two FLIM images of one name in a `.lif` has its own lifetimes, no longer those of the first (known issue 591; UPGRADING, entry 414).
 - LmProc: the settings of matplotlib on the computer (`matplotlibrc`) change no figure any more (known issue 588).

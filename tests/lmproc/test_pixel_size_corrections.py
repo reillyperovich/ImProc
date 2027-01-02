@@ -111,6 +111,19 @@ class Levels(unittest.TestCase):
             with open(os.path.join(folder, "meta", "a.conversion.json"), encoding="utf8") as f:
                 self.assertEqual(json.load(f)["reason"], f"the conversion ended with an error (reading the planes): {expected}")
 
+    def test_the_reason_says_that_a_slide_can_be_sound(self):
+        """KNOWN_ISSUES 601: the decoder of Bio-Formats looks one byte behind its data, in some tiles of a .vsi only."""
+        from lmproc.convert import SOUND_TILE, record_error
+        folder = tempfile.mkdtemp(prefix="lmproc_test_")                       # rule: nothing is deleted
+        fails = "ArrayIndexOutOfBoundsException: Index 786316 out of bounds for length 786316"
+        for path, error, said in (("a.vsi", fails, True), ("a.VSI", fails, True), ("a.vsi", fails.replace("Index 786316", "Index 786320"), False),
+                                  ("a.vsi", "java.io.EOFException", False), ("a.lif", fails, False)):
+            with self.subTest(path=path, error=error):
+                row = {"path": path, "series": 0, "out_base": "a", "out_tif": os.path.join(folder, "tif", "a.ome.tif"), "enrich": "{}"}
+                record_error(row, error, {}, "reading the planes")
+                with open(os.path.join(folder, "meta", "a.conversion.json"), encoding="utf8") as f:
+                    self.assertEqual(json.load(f)["reason"].endswith(SOUND_TILE), said)
+
     def test_a_level_that_is_no_halving_is_not_called_confirmed(self):
         infos = [info(0, (1024, 1024, 10), (0.5, 0.5, 1.0)), info(1, (400, 400, 10), (1.28, 1.28, 1.0)), info(2, (400, 400, 10), (0.5, 0.5, 1.0))]
         self.assertEqual(judge(infos, {"um_per_unit": 1.0, "x": 512.0, "y": 512.0, "z": 10.0}), ["===", "??=", "XX="])

@@ -586,6 +586,19 @@ Also in all earlier releases, without a message.
 - What to do: nothing for pictures and measurements of size: the compression itself changes single pixels by more. Do not compare the mean brightness of such slides with that of slides of another compression, or decoded by other software,
   when a difference below one grey level matters.
 
+#### 600. LmProc `convert`: a `.lif` with many images takes long, because each OME-TIFF holds the settings of all of them
+
+- What happens: Bio-Formats gives the vendor settings of a whole `.lif` for each of its images, and `convert` keeps all of them in each OME-TIFF. In a public file with 24 images these are 26,664 entries, 7.6 MB of text beside 1 MB of pixels, and `convert` needs 30 to 43 s for such an image. Also in all earlier releases.
+- What the user sees: long conversions and files that are larger than their pixels. No pixel, name or size is wrong.
+- What to do: nothing. Not changed, because it would change what the files hold.
+
+#### 601. Olympus `.vsi`: Bio-Formats can fail on a sound tile that is compressed with lossless JPEG
+
+- What happens: the decoder of Bio-Formats (9.0.0) looks one byte behind its data when the last byte that it was given is FF, and stops with `Index 786316 out of bounds for length 786316` or other numbers. Seen in one tile of 448 of a public slide; two other decoders agree on that tile. One tile in 256 could be concerned if the bytes were evenly spread, so large slides are at risk.
+- What the user sees: the image ends with an error and has no OME-TIFF; exit code 1. Nothing wrong is written. Since after 1.4.2 the record of the image (`reason`) says that the file can be sound.
+- What to do: export the image from the program of the microscope as TIFF, or save it there with another compression (neither tried), and convert that file.
+
+
 ### vEmProc (volume EM)
 
 #### 187. vEmProc: what a step cannot find out by itself
