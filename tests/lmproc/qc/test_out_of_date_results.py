@@ -227,8 +227,11 @@ class TestRightStudiesPass(Study):
         self.assertIn("run the step analyse of lmproc for them", self.step("intensity-metrics")[1])
 
     def test_642_a_difference_is_not_kept_for_ever(self):
+        """A result of an earlier version that had called a right number wrong was taken from the cache again and again."""
         self.caches(lambda d: d["verify"][0].update(status="MISMATCH"))
-        self.must("intensity-metrics")
+        for p in glob.glob(os.path.join(self.qc, "**", "*improc_manifest.json"), recursive=True):
+            os.remove(p)                                                            # so that the cache is not looked at again because it was edited here
+        self.assertNotIn("is not as the last run manifest lists it", self.must("intensity-metrics"))
 
     def test_651_a_session_that_comes_before_the_others(self):
         """The running number of the groups moved, and the documents of sessions that nobody had touched were 'changed'."""
