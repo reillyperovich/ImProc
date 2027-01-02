@@ -345,8 +345,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             if part:
                 done, why = False, f"{RESUME_NEW_PART}: {part}"
             setting = str((cfg.get("convert") or {}).get("on_pixel_size_mismatch", "refuse"))
-            other = size_setting_changed(cv.recorded_conversion(r)[1], setting) if done and setting != "refuse" else ""
-            if other:                             # `refuse` is the default: cli.py names the images that were accepted with another setting
+            other = size_setting_changed(cv.recorded_conversion(r)[1], setting) if done else ""
+            if other:                             # with `refuse`, too: the new conversion is then not verified, and the accepted image goes to _superseded/ (known issue 586)
                 done, why = False, other
         if done and force and not refuse_suspect:
             rows.append(r)

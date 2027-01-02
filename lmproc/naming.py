@@ -97,9 +97,9 @@ def vocabulary(cfg: dict | None) -> dict:
     {'organisms': {code: set of lower-case tokens}, 'keep': set of lower-case tokens,
      'names': {code: display text}}. Missing keys take DEFAULT_VOCABULARY."""
     nc = dict(DEFAULT_VOCABULARY, **((cfg or {}).get("naming") or {}))
-    orgs = {str(code): {str(t).lower() for t in (toks or [])} for code, toks in (nc.get("organisms") or {}).items()}
+    orgs = {str(code): {latin_in_ascii(t).lower() for t in (toks or [])} for code, toks in (nc.get("organisms") or {}).items()}
     return {"organisms": orgs,
-            "keep": {str(t).lower() for t in (nc.get("description_keep_tokens") or [])},
+            "keep": {latin_in_ascii(t).lower() for t in (nc.get("description_keep_tokens") or [])},
             "names": {str(k): str(v) for k, v in (nc.get("organism_names") or {}).items()}}
 
 
@@ -163,7 +163,7 @@ def dates_in_text(text: str) -> list[dt.date]:
 
 
 def tokens(text: str) -> list[str]:
-    return [t for t in re.split(r"[^A-Za-z0-9]+", text) if t]
+    return [t for t in re.split(r"[^A-Za-z0-9]+", latin_in_ascii(text)) if t]
 
 
 def propose_organism(path_text: str, vocab: dict | None = None) -> tuple[str, str]:
@@ -220,9 +220,23 @@ def number_description(session_name: str, dated: bool) -> str:
     return safe("_".join(re.findall(r"\d+", str(session_name))))
 
 
+# Latin letters that are no plain letter with a mark, or that are written with two letters when the mark cannot be (German, Danish, Icelandic ...)
+LATIN_IN_ASCII = {ord(k): v for k, v in {"\u00e4": "ae", "\u00f6": "oe", "\u00fc": "ue", "\u00c4": "Ae", "\u00d6": "Oe", "\u00dc": "Ue", "\u00df": "ss", "\u1e9e": "SS",
+                                         "\u00e6": "ae", "\u00c6": "Ae", "\u0153": "oe", "\u0152": "Oe", "\u00f8": "oe", "\u00d8": "Oe", "\u00e5": "aa", "\u00c5": "Aa",
+                                         "\u00f0": "d", "\u00d0": "D", "\u0111": "d", "\u0110": "D", "\u00fe": "th", "\u00de": "Th", "\u0142": "l", "\u0141": "L",
+                                         "\u0131": "i", "\u0127": "h", "\u0126": "H"}.items()}
+
+
+def latin_in_ascii(text: str) -> str:
+    """The text with its Latin letters as letters from a to z: Gr\u00f6\u00dfe is Groesse, L\u00e9a is Lea (since 1.5, UPGRADING 407). The same for a letter that is stored
+    as one sign (Windows) and as a letter and a mark (macOS). Every other sign stays as it is: a Greek letter or a micro sign is not guessed."""
+    t = unicodedata.normalize("NFC", str(text)).translate(LATIN_IN_ASCII)
+    return "".join(unicodedata.normalize("NFD", x)[0] if ord(x) > 127 and unicodedata.normalize("NFD", x)[0].isascii() and unicodedata.category(x)[0] == "L" else x for x in t)
+
+
 def safe(text: str, maxlen: int = 80) -> str:
     """Filesystem- and Drive-safe component (Windows reserved chars removed)."""
-    s = re.sub(r"[^A-Za-z0-9._+-]+", "_", text).strip("._-")
+    s = re.sub(r"[^A-Za-z0-9._+-]+", "_", latin_in_ascii(text)).strip("._-")
     s = re.sub(r"_+", "_", s)
     return s[:maxlen]
 

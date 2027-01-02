@@ -494,7 +494,7 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertIn("already done 1", log)
         self.assertIn("WARNING convert: 1 image(s) keep the pixel size of Bio-Formats although the file states another one", log)
 
-    def test_another_setting_makes_the_image_again_and_refuse_names_it(self):
+    def test_another_setting_makes_the_image_again_and_refuse_withdraws_it(self):
         """Known issue 274: after a change of convert.on_pixel_size_mismatch the image was "already done", with the size of the former setting."""
         self.archive("setting", policy="ome")
         self.assertEqual(self.lmproc("convert,render", second_reading(5.0))[0], 0)
@@ -508,14 +508,21 @@ class ThroughTheCommandLine(unittest.TestCase):
                 self.assertTrue(V._same_size(self.written(), um))
                 self.assertEqual(self.pngs(), [])                                                         # the bar of the former size
                 self.assertIn("already done 1", self.lmproc("convert", second_reading(5.0))[1])            # once only
+        self.assertEqual(self.lmproc("render", second_reading(5.0))[0], 0)
+        self.assertTrue(self.pngs())
         self.cfg["convert"]["on_pixel_size_mismatch"] = "refuse"
-        for steps in ("convert", "render"):
-            code, log = self.lmproc(steps, second_reading(5.0))
-            self.assertEqual(code, 0, log)
-            self.assertIn("1 image(s) were accepted with another value of convert.on_pixel_size_mismatch", log)
-            self.assertIn("(ome then, refuse now (X, Y))", log)
-        code, log = self.lmproc("convert", second_reading(5.0), "--force", "--match", "image")             # what that line advises
-        self.assertEqual((code, os.path.exists(self.row["out_tif"]), self.pngs()), (1, False, []), log)
+        code, log = self.lmproc("render", second_reading(5.0))                                             # `render` alone can only name it
+        self.assertEqual((code, os.path.exists(self.row["out_tif"])), (0, True), log)
+        self.assertIn("1 image(s) were accepted with another value of convert.on_pixel_size_mismatch", log)
+        self.assertIn("(ome then, refuse now (X, Y))", log)
+        for _ in range(2):                                                                                 # known issue 586: and it stays refused
+            code, log = self.lmproc("convert", second_reading(5.0))
+            self.assertEqual((code, os.path.exists(self.row["out_tif"]), self.pngs()), (1, False, []), log)
+            self.assertNotIn("were accepted with another value", log)
+        aside = os.path.join(os.path.dirname(self.row["out_tif"]), "_superseded")
+        self.assertTrue([f for f in os.listdir(aside) if f.endswith(os.path.basename(self.row["out_tif"]))])
+        self.cfg["convert"]["on_pixel_size_mismatch"] = "ome"                                              # the way back
+        self.assertEqual((self.lmproc("convert", second_reading(5.0))[0], os.path.exists(self.row["out_tif"])), (0, True))
 
     def test_another_setting_leaves_an_image_whose_size_it_does_not_decide(self):
         self.archive("agree", policy="ome")

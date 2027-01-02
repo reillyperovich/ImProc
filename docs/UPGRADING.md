@@ -1037,6 +1037,8 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 403 | LmProc `catalog` | [Equal pixels with two pixel sizes: both files are converted](#403-equal-pixels-with-two-pixel-sizes-both-files-are-converted) |  |  | more images; a WARNING |
 | 404 | LmProc `convert` | [An image with damaged planes is not ok](#404-an-image-with-damaged-planes-is-not-ok) | 0 → 1 for such images | the image goes to `tif/_failed/` | status |
 | 405 | LmProc (`.lif`) | [The environment has liffile 2026.12.12](#405-the-environment-has-liffile-20261212) |  |  | channel names of images with one name; more images compared |
+| 406 | LmProc `convert` | [A change of `convert.on_pixel_size_mismatch` back to `refuse` withdraws the accepted sizes](#406-a-change-of-converton_pixel_size_mismatch-back-to-refuse-withdraws-the-accepted-sizes) | 1 | earlier images to `_superseded/` | images whose size was accepted with `ome` or `vendor` |
+| 407 | LmProc `catalog` | [Latin letters with marks stay in output names](#407-latin-letters-with-marks-stay-in-output-names) |  | folders and files with such a letter |  |
 
 ### 58. Python 3.12
 
@@ -1249,11 +1251,11 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.2 this wa
 
 ### 173. A change of `convert.on_pixel_size_mismatch` reaches converted images
 
-**What changed.** The record of an image holds the setting with which it was made. When the present setting is `ome` or `vendor` and would give this image another pixel size, `convert` makes it again (known issue 274). An image of which both readers give the same size is left as it is. `refuse` is the default, and an image can have been accepted on purpose with another setting and `--match`. So a change back to `refuse` changes nothing, but a `WARNING` names these images in every run.
+**What changed.** The record of an image holds the setting with which it was made. When the present setting is `ome` or `vendor` and would give this image another pixel size, `convert` makes it again (known issue 274). An image of which both readers give the same size is left as it is. What a change back to `refuse` does is in entry 406.
 
-**What you see.** `NOT ACCEPTED AS DONE ...: its pixel size was decided with another value of convert.on_pixel_size_mismatch: ome then, vendor now (X, Y)`. The earlier files and their pictures go to `_superseded/`. With `refuse`: `WARNING convert: N image(s) were accepted with another value of convert.on_pixel_size_mismatch`.
+**What you see.** `NOT ACCEPTED AS DONE ...: its pixel size was decided with another value of convert.on_pixel_size_mismatch: ome then, vendor now (X, Y)`. The earlier files and their pictures go to `_superseded/`.
 
-**What to do.** Run `render` and `analyse` after `convert`. To refuse an image that was accepted before, set `refuse` and run `convert` with `--force` and `--match` for it.
+**What to do.** Run `render` and `analyse` after `convert`.
 
 ### 174. Planes that are copies of an earlier plane are named
 
@@ -2034,6 +2036,22 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 **What you see.** Images of a repeated name have their own channels, dyes and colours, and are compared by the second decoder. Everything else is as before.
 
 **What to do.** Make the environment again from `environment-lmproc.yml`, or run `python -m pip install liffile==2026.12.12` in it. For a `.lif` with several images of one name, run all steps once with `--force --match '<name of the .lif>'`.
+
+### 406. A change of `convert.on_pixel_size_mismatch` back to `refuse` withdraws the accepted sizes
+
+**What changed.** Up to 1.4.2 an image that was accepted with `ome` or `vendor` stayed when the setting was changed back to `refuse`, and only a `WARNING` named it (known issue 586). `convert` now makes such an image again. Its two pixel sizes still differ, so it is not verified.
+
+**What you see.** `NOT ACCEPTED AS DONE ...: its pixel size was decided with another value of convert.on_pixel_size_mismatch: ome then, refuse now (X, Y)`, and exit code 1. The earlier OME-TIFF, its pictures and its figures go to `_superseded/`. An image whose source file is not there stays, and a `WARNING` names it.
+
+**What to do.** Nothing, when you did not change this setting. To keep a size that you accepted, leave the setting as it was. It counts for every image that a run selects, so an image that you accepted with `--match` alone needs the same setting in each later run of `convert` that selects it.
+
+### 407. Latin letters with marks stay in output names
+
+**What changed.** A letter outside A to Z became `_` in the names of output folders and files: `Größe` gave `Gr_e` (known issue 587). Latin letters are now written with the letters A to Z: `ä`, `ö`, `ü` and `ß` as `ae`, `oe`, `ue` and `ss`, `å`, `æ` and `ø` as `aa`, `ae` and `oe`, and all others without their mark (`é` as `e`). A letter that macOS stores as two signs gives the same name as on Windows. Words with such letters in `naming.organisms` are found, too. Other signs, such as `µ` and Greek letters, are left out as before, and a `WARNING` names these images.
+
+**What you see.** `Groesse` in place of `Gr_e`. `catalog` and `convert` name the images that have another output name now, and `earlier_images.csv` lists them. A description that you confirmed in `sessions.csv` stays as it is.
+
+**What to do.** Nothing, when no folder, file or image name has such a letter. Otherwise `convert` makes these images again under the new name, beside the earlier ones. Run all steps, then delete the earlier folders that `earlier_images.csv` says can be deleted.
 
 # From 1.4.1 to 1.4.2
 

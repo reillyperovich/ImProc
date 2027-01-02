@@ -1942,6 +1942,21 @@ Not corrected; also in 1.4.1 and earlier. The phasor is divided by that of the i
 - Corrected: such an image fails (UPGRADING, entry 404).
 - Up to 1.4.2: no step finds such planes in `.czi`, `.lsm`, `.oib`, `.oif`, `.oir` and `.vsi` files. Look at the images.
 
+#### 586. LmProc `convert`: an accepted pixel size stayed after a change back to `refuse`
+
+Also in 1.4.2 and earlier.
+
+- An image whose two pixel sizes differ and that was accepted with `convert.on_pixel_size_mismatch: ome` or `vendor` stayed in use, with its scale bar, after the setting had been changed back to `refuse`. A `WARNING` named it; the exit code was 0.
+- Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 406.
+- **What to do** up to 1.4.2: run `convert` with `--force` and `--match` for the images that the `WARNING` names.
+
+#### 587. LmProc `catalog`: letters with accents became an underscore in output names
+
+Also in 1.4.2 and earlier.
+
+- `Größe` became `Gr_e` and `Léa` became `L_a` in the names of output folders and files, and another name when macOS had stored the letter as two signs. The tables named the source of each image rightly.
+- Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 407.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

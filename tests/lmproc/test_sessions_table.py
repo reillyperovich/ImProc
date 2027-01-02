@@ -81,6 +81,21 @@ class TestSessionsTable(unittest.TestCase):
         for text in ("WARNING: 2 image(s) in the folder '2021_11_18_growth' were recorded on 2021-11-20", "'2021_11_20_treatment'", ": 2021_11_18_growth/day2.lsm, 2021_11_18_growth/day2b.lsm."):
             self.assertIn(text, told[0])
 
+    def test_latin_letters_with_marks_stay_in_names(self):
+        """KNOWN_ISSUES 587: Gr\u00f6\u00dfe became Gr_e, and L\u00e9a became L_a."""
+        for name, made in (("Gr\u00f6\u00dfe", "Groesse"), ("Gro\u0308\u00dfe", "Groesse"), ("\u00dcbersicht \u00c4", "Uebersicht_Ae"), ("L\u00e9a caf\u00e9 na\u00efve", "Lea_cafe_naive"),
+                           ("\u00c5rhus S\u00f8ren", "Aarhus_Soeren"), ("\u0141\u00f3d\u017a", "Lodz"), ("10 \u00b5M \u0394atg5", "10_M_atg5"), ("\u5bfe\u7167", ""), ("a-b+c_1.2", "a-b+c_1.2")):
+            self.assertEqual(nm.safe(name), made, name)
+        v = nm.vocabulary({"naming": {"organisms": {"Mm": ["M\u00e4use"]}, "description_keep_tokens": ["Bl\u00fcte"]}})
+        self.assertEqual(nm.propose_organism("2021_11_18 M\u00e4use Bl\u00fcte", v)[0], "Mm")
+        self.assertEqual(nm.propose_description("2021_11_18 M\u00e4use Bl\u00fcte", "Mm", v), "Bluete")
+        # two names that are one now still get two output names
+        rows = pd.DataFrame([series_row(path=f"R/a/{f}.lsm", rel=f"a/{f}.lsm", stem=f, ext=".lsm", session="a", series=0) for f in ("Gr\u00f6\u00dfe", "Groesse")])
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "work"))
+            made = cat.assign_dates_and_names(rows, dict(base_cfg(td), work_dir=os.path.join(td, "work"), undated={"action": "convert"}), all_sessions=["a"])
+        self.assertEqual(made.out_base.str.lower().nunique(), 2, made.out_base.tolist())
+
     def test_names_that_lose_a_sign_are_told(self):
         """KNOWN_ISSUES 581: the control -Auxin got the name of the treatment, Auxin, without a word."""
         self.assertEqual([sorted(nm.lost_signs(x)) for x in ("-Auxin", "GFP-", "10 \u00b5M", "10 \u03bcM", "\u0394atg5", "x \u2212", "\u5bfe\u7167 1", "20 \u00b0C")],

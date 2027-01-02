@@ -1704,13 +1704,13 @@ def pixel_size_lines(rows: list, setting: str | None = None) -> tuple:
     if SIZE_MISMATCH in found:
         lines.append(f"WARNING convert: {n[SIZE_MISMATCH]} image(s) keep the pixel size of Bio-Formats although the file states another one "
                      f"(convert.on_pixel_size_mismatch: ome): {names([x for x, _ in found[SIZE_MISMATCH]])}")
-    # `refuse` is the default, and an image can have been accepted with another setting for it alone (--match), so it stays; but it is said
+    # such an image is made again, and refused, by `convert` with its source file (jobs.py). Here are those that this could not be done for, or that are still to do
     other = [f"{r['out_folder']}/{r['out_base']} ({why.removeprefix(RESUME_SETTING + ': ')})" for r in rows if setting == "refuse"
              for why in [size_setting_changed(recorded_conversion(r)[1], setting)] if why]
     if other:
         lines.append(f"WARNING convert: {len(other)} image(s) were accepted with another value of convert.on_pixel_size_mismatch, and the present one, refuse, "
-                     f"does not change them: {names(other)}. If they are to be refused, run convert "
-                     "with --force and --match for them")
+                     f"does not accept their size: {names(other)}. Their source file was not there, or convert has not run since the change. Until it runs "
+                     "with the source files, do not use their scale bars. To keep the size, set the former value again")
     alone = [x for x in found.get(SIZE_NOT_COMPARED, []) + found.get(SIZE_CHECK_NOT_RECORDED, []) if x[0] not in own_line]
     if alone:
         lines.append(f"WARNING convert: the pixel size of {len(alone)} image(s) could not be confirmed by a second reading of the file with this version, "

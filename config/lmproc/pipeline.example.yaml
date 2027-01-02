@@ -97,6 +97,7 @@ second_decoder:
 #           tif/_failed/ and the run ends with exit code 1 (default)
 #   ome     the Bio-Formats value stays in the OME-XML and the scale bar (you state that it holds)
 #   vendor  the vendor value is written into the OME-XML and used for the scale bar (you state that it holds)
+# A change reaches the images that were converted before, also back to refuse: they are then not verified any more (since 1.5).
 # Every conversion record lists both values, their relative difference and the outcome (pixel_size_check).
 convert:
   on_pixel_size_mismatch: refuse
