@@ -20,7 +20,7 @@ Read this first. Last updated 2026-12-26.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 2,440 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+5. Tests: 2,441 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
    (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 2,053 for the core package and 387 for `lmproc.qc`.
 
    | Module | Tests | Covers |
@@ -149,7 +149,7 @@ Read this first. Last updated 2026-12-26.
    `tests/tools` holds 85: 21 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 15 of the comparison of two Bio-Formats releases and of two lock files, 9 of sentences about the installation, 6 of the
    README, 4 of `tools/run_tests.py`, 5 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
-6. Whole repository at 1.5.0rc1, each arm in its own pinned environment: `tests/lmproc` 2,440, `tests/emproc` 735
+6. Whole repository at 1.5.0rc1, each arm in its own pinned environment: `tests/lmproc` 2,441, `tests/emproc` 735
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 230 (1 skipped), `tests/tools` 85; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 

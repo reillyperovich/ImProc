@@ -168,6 +168,29 @@ def oib(sectors=9, shift=9, tables=1, free=0) -> bytes:
     return head.ljust(n, b"\0") + pixels(sectors * n) + struct.pack(f"<{len(table)}I", *table) + more + pixels(free * n)
 
 
+def oib_stream_last(length: int, shift=12, in_directory=False) -> bytes:
+    """A compound file whose last sectors belong to one stream of `length` bytes: sector 0 is the allocation table, 1 the directory, and the stream follows. Its last
+    sector is filled with the letter x. `in_directory`: the directory stands behind the stream."""
+    n = 1 << shift
+    count = -(-length // n)
+    folder, first = (count + 1, 1) if in_directory else (1, 2)
+    head = co.OLE2 + bytes(16) + struct.pack("<HHHHH6xIIIIIIIII", 0x3E, 3 if shift == 9 else 4, 0xFFFE, shift, 6, 0, 1, folder, 0, 4096, 0xFFFFFFFE, 0, 0xFFFFFFFE, 0)
+    head += struct.pack("<109I", 0, *[0xFFFFFFFF] * 108)
+
+    def entry(name, kind, start, size):
+        raw = name.encode("utf-16-le")
+        return raw.ljust(64, b"\0") + struct.pack("<HBB", len(raw) + 2, kind, 1) + bytes(48) + struct.pack("<IQ", start, size)
+
+    # the upper half of the length is not defined in files with sectors of 512 bytes: some writers leave something there
+    names = entry("Root Entry", 5, 0xFFFFFFFE, 0) + entry("small", 2, 0, 100) + entry("Stream00", 2, first, length | (7 << 32 if shift == 9 else 0))
+    table = [0xFFFFFFFF] * (n // 4)
+    table[0], table[folder] = 0xFFFFFFFD, 0xFFFFFFFE
+    for k in range(count):
+        table[first + k] = first + k + 1 if k < count - 1 else 0xFFFFFFFE
+    parts = [names.ljust(n, b"\0"), pixels(length) + b"x" * (count * n - length)]
+    return head.ljust(n, b"\0") + struct.pack(f"<{n // 4}I", *table) + b"".join(parts[::-1] if in_directory else parts)
+
+
 WHOLE = {"lif": (".lif", lif()), "old lif": (".lif", lif(old=True)), "czi": (".czi", czi()), "nd2": (".nd2", nd2()), "nd2, size behind the images": (".nd2", nd2(behind=True)),
          "ets": (".ets", ets()), "lsm": (".lsm", lsm()), "ims": (".ims", ims()), "old ims": (".ims", ims(0)),
          "oir": (".oir", oir()), "nd2, a TIFF": (".nd2", lsm()), "nd2, a big-endian TIFF": (".nd2", lsm(order=">")), "oib": (".oib", oib()), "oib, large sectors": (".oib", oib(shift=12))}
@@ -700,6 +723,21 @@ class TestOlympusTextAndCompoundFile(PathCase):
                 self.assertEqual(r["outcome"], "incomplete", (n, r))
         whole = oib(free=2)                                                     # sectors behind the last one in use can be missing
         self.assertEqual([look(whole[:len(whole) - k], ".oib")["outcome"] for k in (0, 700, 1024, 1025)], ["complete"] * 3 + ["incomplete"])
+
+    def test_an_oib_whose_last_sector_is_not_filled(self):
+        """A public file (Zenodo 25391263) ends with the last byte of its last stream, 3,386 bytes before the end of the sector."""
+        for shift, length in ((12, 3 * 4096 + 710), (9, 20 * 512 + 25), (12, 2 * 4096)):
+            whole, n = oib_stream_last(length, shift), 1 << shift
+            unused = -length % n
+            for cut, outcome, missing in ((0, "complete", None), (unused, "complete", None), (unused // 2, "complete", None), (unused + 1, "incomplete", 1),
+                                          (unused + 9, "incomplete", 9), (unused + n, "incomplete", None)):
+                with self.subTest(shift=shift, length=length, cut=cut):
+                    r = look(whole[:len(whole) - cut], ".oib")
+                    self.assertEqual(r["outcome"], outcome, r)
+                    if missing:
+                        self.assertEqual(r["missing_bytes"], missing, r)
+        behind = oib_stream_last(9000, in_directory=True)                       # the last sector holds the directory: all of it is needed
+        self.assertEqual([look(behind[:len(behind) - k], ".oib")["outcome"] for k in (0, 1)], ["complete", "incomplete"])
 
     def test_an_oif_whose_text_was_cut(self):
         """Its pixels lie in other files, and those are whole."""

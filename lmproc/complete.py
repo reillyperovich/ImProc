@@ -489,7 +489,8 @@ OLE2 = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"                # the first bytes of a
 
 def check_oib(f, size: int) -> tuple:
     """Olympus .oib: a compound file (OLE2, [MS-CFB] of Microsoft). Its first 512 bytes name the sectors that hold the allocation table (FAT), and the table has one
-    number for every sector of the file; the last sector that is not free is the end of the data (since 1.5.0)."""
+    number for every sector of the file; the last sector that is not free is the end of the data (since 1.5.0). Some files end with the last byte of their last stream,
+    and not with its sector: these are whole."""
     _begins(_read(f, 0, min(size, 512), size, "the head"), size, OLE2, 512)
     head = _read(f, 0, 512, size, "the head of the compound file") if size >= 512 else bytes(512)
     shift, tables, chained = struct.unpack_from("<H", head, 30)[0], struct.unpack_from("<I", head, 44)[0], struct.unpack_from("<I", head, 68)[0]
@@ -513,9 +514,40 @@ def check_oib(f, size: int) -> tuple:
             last = i * (sector // 4) + used[-1]
             break
     end = (last + 2) * sector
+    if size < end < size + sector:                                 # only the last sector is short: does it hold data up to its end?
+        end -= sector - _bytes_in_sector(f, size, head, sector, numbers[:tables], last)
     if end > size:
-        raise Incomplete(f"the last sector that the allocation table names ends at byte {end:,}, the file has {size:,} bytes", end - size)
+        raise Incomplete(f"the last sector that the allocation table names has data up to byte {end:,}, the file has {size:,} bytes", end - size)
     return f"{last + 1:,} sectors in use, the last one ends at byte {end:,}", end
+
+
+def _bytes_in_sector(f, size: int, head: bytes, sector: int, tables: list, wanted: int) -> int:
+    """How many bytes of the sector `wanted` of a compound file hold data: the directory states the first sector and the length of every stream, and the allocation
+    table the sectors that follow. A sector of no stream (of a table or the directory) counts as full."""
+    fat = [v for n in tables for v in struct.unpack(f"<{sector // 4}I", _read(f, (n + 1) * sector, sector, size, "the allocation table"))]
+
+    def chain(n):
+        for _ in fat:                                              # not more steps than sectors: a loop ends, too
+            if n >= len(fat):                                      # the marks for the end of a chain are larger than every sector number
+                return
+            yield n
+            n = fat[n]
+
+    smallest = struct.unpack_from("<I", head, 56)[0]               # a shorter stream lies inside the stream of the root entry
+    folder = list(chain(struct.unpack_from("<I", head, 48)[0]))
+    if wanted in folder:
+        return sector
+    for n in folder:
+        block = _read(f, (n + 1) * sector, sector, size, "the directory")
+        for at in range(0, sector, 128):
+            kind, (first, length) = block[at + 66], struct.unpack_from("<IQ", block, at + 116)
+            if sector == 512:
+                length &= 0xFFFFFFFF                               # the upper half is not defined in files with sectors of 512 bytes
+            if kind == 5 or kind == 2 and length >= smallest:      # 5: the root entry, 2: a stream
+                for i, k in enumerate(chain(first)):
+                    if k == wanted:
+                        return max(0, min(sector, length - i * sector))
+    return sector
 
 
 def oif_text_fault(path: str) -> str:

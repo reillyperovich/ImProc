@@ -1707,7 +1707,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 ### 456. Cut .oib and .oif files and empty files are incomplete
 
-**What changed.** LmProc finds that an `.oib` is shorter than its own table says, that the text of an `.oif` ends inside a line, and that a file is empty (known issue 709).
+**What changed.** LmProc finds that an `.oib` ends before the last data that its own tables name, that the text of an `.oif` ends inside a line, and that a file is empty (known issue 709).
 
 **What you see.** When the source file of a converted image is cut later, the image stays in use, with a `WARNING`. A cut file that was not converted yet has the status `REFUSED_INCOMPLETE_SOURCE`, or is `unreadable` with the reason. Before, Bio-Formats decided, and gave right planes for some `.oib` files that lacked their end.
 
