@@ -307,6 +307,14 @@ to 64, and from 170.
 - LmProc `analyse`: no background-subtracted bleaching ratio without a stated camera offset; for a weak signal it was wrong (known issue 394; entry 274).
 - LmProc: a stated camera offset, `analysis.intensity.background.camera: {method: constant, value: 100}`, is accepted; up to 1.4.2 it was refused (known issue 599; entry 274).
 - LmProc `analyse`: a fitted lifetime whose error is above 20 % of it, or not known, is `poor`, not `ok` (`fit.max_relative_se`; known issues 396 and 398; entry 276).
+- **`lmproc.qc intensity-flags`: an image whose label is cut off at the largest grey value is "not assessable", no longer "not above control"**, when its ratio is not above that of the references
+  (known issue 624; UPGRADING, entry 420). c1 is met only above the higher of two limits when the references have different exposures (637; entry 421), and `c1_probability_by_chance` counts every expected channel (630; entry 422).
+- **`lmproc.qc`: no step goes on with results of an image, a table or a name of before** (known issues 621 to 623, 626, 631, 634; UPGRADING, entries 423 to 426). Each refusal says which step to run.
+- `lmproc.qc dup-apply` compares the decisions of a study with the pixel hashes, and puts an original in the place of its copy in the lists of references (known issues 620, 632, 641; UPGRADING, entry 427).
+- `lmproc.qc`: positive controls are known by the word of the configuration in every step (known issue 625; UPGRADING, entry 428), and laser lines are compared for the channels that were compared (628; entry 429).
+- `lmproc.qc`: item ids that are one file on Windows and macOS are refused, and `validate` warns of one `sig_strict` for different exposures (known issues 636, 638; UPGRADING, entry 430).
+- `lmproc.qc flim-flags`: the LAS X lifetime of a region is not given as that of the whole image, and `own_fit_poor` agrees with the quality (known issues 627, 639; UPGRADING, entry 431).
+- `lmproc.qc`: the documents name the limit in use and say how often "candidate" is chance (known issues 629, 633, 635, 640; UPGRADING, entry 432). Tests for all of these: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
 - LmProc `convert`: when Bio-Formats fails on a tile of a `.vsi` in the way of known issue 601, the record of the image says that the file can be sound.
 - LmProc `analyse`: an `.ims` made from a 12-bit `.lif`, and the reference image of an `.oif` or `.oib`, have the saturation value that the file states, 4095 and no longer 65535 (known issue 592; UPGRADING, entry 415).
 - LmProc `analyse`: the second of two FLIM images of one name in a `.lif` has its own lifetimes, no longer those of the first (known issue 591; UPGRADING, entry 414).

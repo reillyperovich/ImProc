@@ -29,8 +29,8 @@ Each item carries its treatment, the expected channel (the channel of the emissi
 `secondary_channels` in which the same fluorophore also emits), a reference tier (A, B, C, A-, B-, C-, D, none;
 see INPUT_SCHEMA.md) and the reference items it is compared with. Positive controls are evaluated like treated images
 and are never used as references. `consolidate` additionally records whether any reference actually used was
-acquired with the same set of excitation lines (`reference_excitation_match`); where none is, "not above control" is
-uninformative. References without recorded lines are named there, and `reference_excitation_match_fraction` is the share of those with recorded lines.
+excited with the same lines in the channels that were compared, the expected one and those of the ratios (`reference_excitation_match`); where none was, "not above control" is
+uninformative. A further channel that no criterion used is not compared (since the version after 1.4.2). References without recorded lines are named there, and `reference_excitation_match_fraction` is the share of those with recorded lines.
 
 ## 3. Intensity flag (intensity-metrics, intensity-flags, intensity-report)
 
@@ -42,11 +42,12 @@ uninformative. References without recorded lines are named there, and `reference
   series (`*_popbg_*` columns).
 * **Like with like.** Planes with planes, stacks with stacks (as projections), projections with the projections of
   reference stacks, deconvolved data only with deconvolved references.
-* **Criteria.** c1: in-mask mean of the expected channel above the maximum of the reference images. c2: fraction of
+* **Criteria.** c1: in-mask mean of the expected channel above the limit of the reference images, their 95 % prediction limit from three on and their maximum with one or two (below). c2: fraction of
   mask pixels above the 99.9th percentile of the pooled reference pixels larger than in any single reference image.
   c3: ratio of the expected channel to every other evaluable fluorescence channel above the ratio in every reference.
   A ratio to a channel that is saturated in the image itself (0.1 % of the pixels or more) is an upper limit: it can say "not above", never "above"
-  (after 1.4.2, known issue 395); the flag is then at most "candidate".
+  (after 1.4.2, known issue 395); the flag is then at most "candidate". When the expected channel of the image itself is saturated, its signal and every ratio are lower limits: they can
+  say "above", never "not above", and the flag is "not assessable" where a criterion that was not met would decide it (after 1.4.2, known issue 624).
 * **Other exposure time (tiers A-, B-, C-, and every ratio of images with different exposures).** The comparison is in counts per second. The noise of the
   camera does not grow with the time, so a picture without any light has more "counts per second" the shorter its exposure is. Since the version after 1.4.2
   a reference is therefore divided by the shorter of the two exposures (for the other channel of a ratio: the longer), so that an image is above it only when
@@ -62,7 +63,7 @@ uninformative. References without recorded lines are named there, and `reference
   in one study, whose images share their references, it can be 0 or 20 %, and it is higher when all references come from one specimen or day and the images from another (section 5 of
   `INTENSITY_METHODS.md`). With one or two references the
   limit is their maximum, which an unlabelled image exceeds with probability 1/(n + 1) (50 %, 33 %), and the flag is at most "candidate". The column `c1_probability_by_chance` holds the
-  number for each image. c2 and c3 use the control maximum, so the ratio of an unlabelled image is above that of its n references in 1 of n + 1 images, and such an image is a
+  number for each image. An image with several expected channels takes the highest flag of them, so it is that of at least one channel: 9.75 % for two channels of 5 % that vary independently. c2 and c3 use the control maximum, so the ratio of an unlabelled image is above that of its n references in 1 of n + 1 images, and such an image is a
   "candidate": in made-up studies without label 20 % of the images with 3 references and 10 % with 5, where 3 % were "above control". A "candidate" is an image to look at, not a result. Up to 1.4.2 c1 did too, with any number of references (known issue 391); the column `alt_bound_control_maximum` shows the
   flag under that rule. With `intensity.min_references_above_control` a study asks for more than three references for "above control". A reference that is named twice is one reference,
   and a copy of another usable reference of the list, or an image derived from it, is not counted (since 1.4.1; `references_excluded`).
@@ -82,7 +83,8 @@ uninformative. References without recorded lines are named there, and `reference
   `qa_checks.json` lists a failed hard check. Since 1.4.1 they refuse them also when intensity-metrics recorded a failed
   comparison in `verification_summary.json`, and when `intensity_flags.csv` or `per_image_channel_metrics.csv` is not
   the table that intensity-report checked (`checked_tables` in `qa_checks.json`). They refuse flags that were made before a cell of table 03 or 04 changed that decides them
-  (`inputs_of_flags.csv` beside the flags; INPUT_SCHEMA.md). The per-item cache is reused
+  (`inputs_of_flags.csv` beside the flags; INPUT_SCHEMA.md). Since the version after 1.4.2 they, and intensity-flags and intensity-report, also refuse measurements of an OME-TIFF that was
+  replaced since, flags made from other measurements, and the tables of an intensity-metrics that did not end. The per-item cache is reused
   only while the OME-TIFF and the lmproc statistics file are unchanged (path, size, modification time) and, since 1.4.0, while the name,
   the emission class and the exposure time of every fluorescence channel in table 03 are those that it was made with.
 
@@ -163,7 +165,8 @@ The number of scorers and who they are must be reported with the results.
 intensity and visual evidence (score S and an intensity flag "above control" / "candidate", or c1 and c2 met without
 c3); visual evidence only (S without those); intensity flag only (flag without S); not assessable (no intensity flag was
 possible, and the image has no score or the score U); no evidence of signal above autofluorescence (every other image, also one
-without a usable reference that has the score S?, A or N). A reference is called "reference image", and an image whose expected channel is not resolved
+without a usable reference that has the score S?, A or N). The role of an image (treated, reference, positive control) is the one of `intensity_flags.csv`. The score of an
+image that was replaced after the review is not used (the key holds the SHA-256 of the image that was drawn). A reference is called "reference image", and an image whose expected channel is not resolved
 "not evaluable". An image that table 04 marks as not assessable (`assessability`), and its copies and derived
 images, are "not assessable", whatever their score. The pre-specified intensity flag stays the primary column. Where the keys of the
 visual review lie in `<qc>/visual_review`, consolidate names the images that were scored on another channel than the one of their flag
@@ -175,10 +178,12 @@ panels of round 1 let the scorer tell references and other images apart.
 dup-hash computes the SHA-1 of the pixel array (with shape and data type) of every OME-TIFF and lists sets of identical
 images. An item whose OME-TIFF is named in table 01 but is missing or unreadable has no hash and is absent from
 duplicate detection; dup-hash lists such items and ends with exit code 1. The study decides per set which member is kept (duplicates/duplicate_sets.csv; not needed when there is no set); dup-apply marks every other
-member as a copy of the kept one and removes it from every reference list, always starting from the copy that it keeps of the
+member as a copy of the kept one. In every reference list the kept one takes its place when it is a reference of the same class and not in the list yet; otherwise the copy is taken out. It works
+always starting from the copy that it keeps of the
 untouched table 04, so it can be repeated. When that copy has fewer rows than table 04, is not complete or was
 changed after dup-apply had made it, dup-apply changes no file and ends with exit code 1. So it does when table 04
-was changed or made again after dup-apply, because the change is not in the copy; the message names the cells. To change
+was changed or made again after dup-apply, because the change is not in the copy; the message names the cells. It stops also when the hashes of dup-hash say that an item and its `keep_item`
+have different pixels, or when two items are copies of each other, and it names sets without a decision. To change
 table 04 after dup-apply, make the change in the copy, move the copy to 04_control_assignment.csv and run dup-apply
 again; what a decision sets (parent_item, unit_role, the labels of a relabelled item with treatment_source, and n_control
 where a duplicate was taken out of control_items) is changed in duplicates/duplicate_sets.csv. For a whole new table 04,
@@ -217,7 +222,8 @@ example images, per-image fold over the image's own reference maximum, lifetime 
 index of the group documents; every number is computed from the tables at run time. Groups that avg-build did not
 build (status ERROR, or skipped for want of an assessable independent image) are named on page 1 and at the top of the
 index page; since 1.2.0 an ERROR group makes avg-summary end with exit code 1 after the report is written
-(1.1.0 left such groups out of the report without a word and ended with 0).
+(1.1.0 left such groups out of the report without a word and ended with 0). The step is refused when the rows of a group
+in the tables are not those from which avg-build made its document (`made_of` in `avg_build_log.csv`, a SHA-256).
 
 ## 10. Limits that travel with every result
 
@@ -225,6 +231,8 @@ index page; since 1.2.0 an ERROR group makes avg-summary end with exit code 1 af
   references from another date, or references taken with other excitation lines all lead to "no evidence".
 * The sensitivity of the intensity rule is established only by positive controls acquired with the same settings and
   excitation lines as the references.
+* "candidate" can be chance: the ratio of an image without label is above that of its n references in about 1 of n + 1 images. The cover of each averaged document and page 1 of the summary say so for
+  the number of references at hand.
 * The leave-one-out table of the intensity flags is no specificity: the images tested are those that set the limits, and of two references one always meets criterion c1 (known issue 392).
   A rate of false flags needs images without label that are not among the references.
 * Tier C and D comparisons cross sampling dates: material age, tissue and day-to-day instrument state are confounded
