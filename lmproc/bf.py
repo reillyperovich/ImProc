@@ -633,6 +633,10 @@ class Source:
         if str(path).lower().endswith((".czi", ".lif", ".oif", ".oib", ".oir", ".lsm", ".nd2", ".ims")):
             from .plane_times import correct_times
             self.times_corrected = correct_times(self)           # corrects self.meta
+        self.vsi_channels = {}
+        if str(path).lower().endswith(".vsi"):
+            from .vsi_channels import correct_channels
+            self.vsi_channels = correct_channels(self)           # corrects self.meta
         self.light_corrected = {}
         if str(path).lower().endswith((".oir", ".lsm", ".oib", ".oif", ".vsi")):
             from .light_sources import correct_light

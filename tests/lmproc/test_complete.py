@@ -155,9 +155,22 @@ def look(data: bytes, ext: str) -> dict:
     return co.check_open(io.BytesIO(data), len(data), ext)
 
 
+def oib(sectors=9, shift=9, tables=1, free=0) -> bytes:
+    """A compound file (OLE2) of `sectors` sectors of pixels, then `tables` sectors of the allocation table, of which the first 109 stand in the head and the others in
+    a sector of its own, then `free` sectors that are not in use."""
+    n, listed = 1 << shift, range(sectors, sectors + tables)
+    chained, used = len(listed) > 109, sectors + tables + (tables > 109)
+    head = co.OLE2 + bytes(16) + struct.pack("<HHHHH6xIIIIIIIII", 0x3E, 3 if shift == 9 else 4, 0xFFFE, shift, 6, 0, tables, 0, 0, 4096, 0xFFFFFFFE, 0,
+                                             used - 1 if chained else 0xFFFFFFFE, int(chained))
+    head += b"".join(struct.pack("<I", k) for k in [*listed[:109], *[0xFFFFFFFF] * 109][:109])
+    table = [0xFFFFFFFE] * used + [0xFFFFFFFF] * (tables * n // 4 - used)
+    more = struct.pack(f"<{n // 4}I", *[*listed[109:], *[0xFFFFFFFF] * n][:n // 4 - 1], 0xFFFFFFFE) if chained else b""
+    return head.ljust(n, b"\0") + pixels(sectors * n) + struct.pack(f"<{len(table)}I", *table) + more + pixels(free * n)
+
+
 WHOLE = {"lif": (".lif", lif()), "old lif": (".lif", lif(old=True)), "czi": (".czi", czi()), "nd2": (".nd2", nd2()), "nd2, size behind the images": (".nd2", nd2(behind=True)),
          "ets": (".ets", ets()), "lsm": (".lsm", lsm()), "ims": (".ims", ims()), "old ims": (".ims", ims(0)),
-         "oir": (".oir", oir()), "nd2, a TIFF": (".nd2", lsm()), "nd2, a big-endian TIFF": (".nd2", lsm(order=">"))}
+         "oir": (".oir", oir()), "nd2, a TIFF": (".nd2", lsm()), "nd2, a big-endian TIFF": (".nd2", lsm(order=">")), "oib": (".oib", oib()), "oib, large sectors": (".oib", oib(shift=12))}
 
 
 class TestCompleteFiles(unittest.TestCase):
@@ -488,7 +501,9 @@ class TestUnknownFiles(unittest.TestCase):
         for ext in co.CHECKS:
             for n in range(0, 120):
                 self.assertIn(look(b"\0" * n, ext)["outcome"], ("incomplete", "not checked"))
-        for ext in (".oib", ".oif", ".vsi", ""):
+            self.assertEqual(look(b"", ext)["outcome"], "incomplete")
+        for ext in (".oif", ".vsi", ""):
+            self.assertEqual(look(b"", ext)["reason"], "the file is empty")
             self.assertEqual(look(pixels(50), ext)["outcome"], "not checked")
             r = look(b"x" + b"\0" * co.ZERO_RUN, ext)
             self.assertEqual((r["outcome"], r["warning"] != ""), ("ends in zeros", True), ext)
@@ -595,7 +610,7 @@ class TestPaths(PathCase):
 
     def test_the_tif_files_of_an_oif_are_checked(self):
         """Bio-Formats writes zeros for the rows that a .tif of an .oif lacks, without an error: the .oif is incomplete then."""
-        v = self.put("a.oif", "[Version Info]\r\n".encode("utf-16"))
+        v = self.put("a.oif", "[ProfileSaveInfo]\r\n".encode("utf-16"))
         self.assertEqual(co.check(v)["outcome"], "not checked")                 # without its folder: Bio-Formats refuses it
         self.put("a.oif.files/s_C001.pty", b"\xff\xfe")
         self.put("a.oif.files/._s_C001.tif", b"\0\5\x16\7")                     # a side file of macOS
@@ -672,6 +687,43 @@ class TestPaths(PathCase):
         co.check(p)
         with open(p, "rb") as fh:
             self.assertEqual((fh.read()[:10], os.stat(p).st_mtime_ns), (b"ZISRAWFILE", before))
+
+
+class TestOlympusTextAndCompoundFile(PathCase):
+    """Known issue 709."""
+
+    def test_an_oib_that_was_cut_anywhere(self):
+        for data in (oib(), oib(shift=12), oib(3, tables=112)):
+            self.assertEqual(look(data, ".oib")["outcome"], "complete")
+            for n in (0, 1, 8, 80, 511, 512, 700, len(data) // 2, len(data) - 600, len(data) - 1):
+                r = look(data[:n], ".oib")
+                self.assertEqual(r["outcome"], "incomplete", (n, r))
+        whole = oib(free=2)                                                     # sectors behind the last one in use can be missing
+        self.assertEqual([look(whole[:len(whole) - k], ".oib")["outcome"] for k in (0, 700, 1024, 1025)], ["complete"] * 3 + ["incomplete"])
+
+    def test_an_oif_whose_text_was_cut(self):
+        """Its pixels lie in other files, and those are whole."""
+        text = '[Axis 0 Parameters Common]\r\nAxisCode="X"\r\n[ProfileSaveInfo]\r\nIniFileName0="a.oif.files\\s_C001.pty"\r\n[Version Info]\r\nSystemName="FLUOVIEW FV1000"\r\nA=1\r\n'
+        self.put("a.oif.files/s_C001.tif", lsm(pages=1))
+        for code in ("utf-16", "latin-1"):
+            whole = text.encode(code)
+            self.assertEqual(co.check(self.put("a.oif", whole))["outcome"], "complete")
+            self.assertEqual(co.check(self.put("a.oif", whole[:-2]))["outcome"], "incomplete" if code == "utf-16" and len(whole[:-2]) % 2 else "complete")
+            width = 2 if code == "utf-16" else 1
+            for n in (0, 1, 3, 10 * width, (text.index("[ProfileSaveInfo]") + 0) * width + (width == 2) * 2, (text.index("FLUOVIEW") + 3) * width, len(whole) - 4 * width - 4 * width):
+                r = co.check(self.put("a.oif", whole[:n]))
+                self.assertEqual(r["outcome"], "incomplete", (code, n, r))
+                self.assertTrue(r["file"].endswith("a.oif"))
+
+    def test_an_empty_vsi_beside_whole_pixel_files(self):
+        self.put("_a_/stack1/frame_t.ets", ets())
+        r = co.check(self.put("a.vsi", b""))
+        self.assertEqual((r["outcome"], r["reason"]), ("incomplete", "the file is empty"))
+
+    def test_an_ims_and_an_oir_cut_inside_the_head(self):
+        for ext, data, most in ((".ims", ims(), 47), (".oir", oir(), 95)):
+            for n in (0, 1, 7, 20, most):
+                self.assertEqual(look(data[:n], ext)["outcome"], "incomplete", (ext, n))
 
 
 class TestCheckSourcesTool(PathCase):

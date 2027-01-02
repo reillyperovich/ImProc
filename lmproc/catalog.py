@@ -205,7 +205,7 @@ from .plane_times import LSM_LATE
 from .source_change import stamp
 from .tables import SessionsTableError, read_sessions, save_table, with_folder_names
 from .verify import NO_UNIT, ims_extent, relative_difference, screen_resolution
-from .vsi_pixel_size import vsi_pixel_sizes
+from .vsi_pixel_size import vsi_pixel_sizes, with_own_pixels
 
 STATES_COLOURS = {".ims", ".lsm", ".czi", ".oir", ".nd2"}          # a display colour of each channel is read from these (lmproc.channels.with_file_colours)
 VENDOR_EXT = {".vsi", ".lif", ".oif", ".oib", ".oir", ".czi", ".nd2", ".lsm", ".ims"}
@@ -1272,7 +1272,9 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
         lif_by_place = lif_entry_of_each_series(lif_flat, infos)
         # the overview of a cellSens .vsi, or the picture of the label or the slide of a .czi; in any other file a small colour image is an
         # image of the user, and left out without a word up to 1.4.0 (known issue 194)
-        thumbs = [is_thumbnail(i) and (row.ext == ".vsi" or (row.ext == ".czi" and i["name"] in PICTURES)) for i in infos]
+        # An image of a .vsi that the user took is small, too, when the camera is binned or a region is small: what has its own pixels is no preview (708)
+        own_pixels = with_own_pixels(row.path, src, infos) if row.ext == ".vsi" else set()
+        thumbs = [is_thumbnail(i) and (row.ext == ".vsi" and i["series"] not in own_pixels or (row.ext == ".czi" and i["name"] in PICTURES)) for i in infos]
         only_thumbs = all(thumbs)
         bf_names = {i["name"] or "" for i in infos}
         bf_count = defaultdict(int)                   # Bio-Formats series per image name (name_key)
@@ -1287,8 +1289,11 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                 # cellSens files whose pixels are embedded in the .vsi keep the
                 # vendor keys at file level: series keys win, file keys fill gaps
                 smd = {**gmd, **smd}
-                chans = ch.classify_vsi(info, smd)
+                of_vsi = src.vsi_channels.get(s)
+                chans = ch.classify_vsi(info, smd, of_vsi is not None)
                 enrich = vsi_enrichment(info, smd)
+                if of_vsi and of_vsi["changes"]:       # an image that an earlier version converted is made again (convert.vsi_channels_were_exchanged)
+                    enrich["channels_put_right"] = sorted(of_vsi["changes"])
                 # since 1.4.1 the size of the pixels is read from the .vsi itself: the numbers in the metadata of Bio-Formats can be those
                 # of another image. It also fills an empty X, Y or Z.
                 own = enrich["vendor_pixel_size"] = sizes[s]
@@ -1384,6 +1389,9 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
             series_rows.append(dict(**info, channels=json.dumps(chans), enrich=json.dumps(enrich),
                                     action=action, series_class=sclass, derived_rule=derived_rule,
                                     parent_acquisition=parent_acq, **lif_ids))
+        undecided = [f"image {s} ({infos[s]['name']}): {v['undecided']}" for s, v in src.vsi_channels.items() if v["undecided"]] if row.ext == ".vsi" else []
+        if undecided:
+            facts["reason"] = "; ".join(([row["reason"]] if row.get("reason") else []) + undecided)
         if row.ext == ".czi":                      # the photos of the slide: cut, or not given at all
             cut = [f"{c}; no image is made of it" for c in (cut_photo(row.path, i) for i in infos) if c]
             said = cut + photos_not_given(row.path, {i["name"] for i in infos})

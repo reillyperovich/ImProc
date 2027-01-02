@@ -37,7 +37,8 @@ What is checked
                 of them is missing, or the folders are others than the list names, the outcome is "incomplete", because
                 Bio-Formats then gives images the size and the pixel size of others, without an error. So it is when there
                 is no .ets file and the .vsi holds several pictures in itself that Bio-Formats would mix up or leave out;
-         .oif   since 1.4.1, every .tif file of its folder <name>.oif.files as .lsm: Bio-Formats fills what such a file lacks
+         .oib   since 1.5.0: the allocation table of the compound file, which names every sector that is in use;
+         .oif   since 1.5.0, whether its text ends inside a line or before the section that names the planes; since 1.4.1, every .tif file of its folder <name>.oif.files as .lsm: Bio-Formats fills what such a file lacks
                 with zeros, without an error. A .tif that is missing altogether is refused by Bio-Formats.
        A file that is shorter than its own numbers say, or that has no block where it names one, is "incomplete". An
        .nd2 whose chunks are all whole but that has no index is "not closed", as long as the chunk with the width, the
@@ -50,9 +51,8 @@ What is checked
        attachments, do not count.
 
 What is not checked
-    Damage in the middle of a file, and pixel values. .oib has no check of kind 1: Bio-Formats refused every damaged .oib in
-    the tests of 1.3.1 or gave the right planes, and the second decode of `convert` (after 1.4.2, lmproc/second_decode.py)
-    names planes and rows that an .oib, .oif or .oir does not hold.
+    Damage in the middle of a file, and pixel values. The second decode of `convert` (after 1.4.2, lmproc/second_decode.py)
+    names planes and rows that an .oib, .oif or .oir does not hold. The text of an .oif that was cut exactly between two lines.
     A structure that this module does not know gives "not checked", never "incomplete": an unknown file is not refused.
 
 Result (check)
@@ -421,6 +421,7 @@ def check_ets(f, size: int) -> tuple:
 def check_ims(f, size: int) -> tuple:
     """Imaris .ims (HDF5): the superblock at the start of the file (or behind a user block of 512 bytes x 2^n) gives the
     end-of-file address, the first byte behind all data of the file. HDF5 itself refuses a file that is shorter."""
+    _begins(_read(f, 0, min(size, 8), size, "the HDF5 signature"), size, b"\x89HDF\r\n\x1a\n", 48)
     for at in (0, 512, 1024, 2048):
         if at + 8 > size:
             raise Unknown("no HDF5 signature")
@@ -454,6 +455,7 @@ def check_oir(f, size: int) -> tuple:
     ends the file and begins with FF FF FF FF. Bio-Formats reads a file that was cut short without a word: the planes
     that are lost are missing or black. The three numbers are FF ... FF when the program did not finish the file; its blocks
     (u32 length, u32 type 0 to 5, data) are then followed from the head to the end."""
+    _begins(_read(f, 0, min(size, 96), size, "the head"), size, b"OLYMPUSRAWFORMAT", 96)
     head = _read(f, 0, 96, size, "the head") if size >= 96 else b""
     if not head.startswith(b"OLYMPUSRAWFORMAT"):
         raise Unknown("the file does not begin as an .oir file")
@@ -482,10 +484,70 @@ def check_oir(f, size: int) -> tuple:
     return f"the size of the file and the place of its index of {n:,} blocks agree with its head", stated
 
 
+OLE2 = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"                # the first bytes of an .oib
+
+
+def check_oib(f, size: int) -> tuple:
+    """Olympus .oib: a compound file (OLE2, [MS-CFB] of Microsoft). Its first 512 bytes name the sectors that hold the allocation table (FAT), and the table has one
+    number for every sector of the file; the last sector that is not free is the end of the data (since 1.5.0)."""
+    _begins(_read(f, 0, min(size, 512), size, "the head"), size, OLE2, 512)
+    head = _read(f, 0, 512, size, "the head of the compound file") if size >= 512 else bytes(512)
+    shift, tables, chained = struct.unpack_from("<H", head, 30)[0], struct.unpack_from("<I", head, 44)[0], struct.unpack_from("<I", head, 68)[0]
+    if head[:8] != OLE2 or shift not in (9, 12):
+        raise Unknown("the file does not begin as an .oib file")
+    sector, free = 1 << shift, 0xFFFFFFFF
+    numbers, seen = [n for n in struct.unpack_from("<109I", head, 76) if n < 0xFFFFFFFA], set()
+    while chained < 0xFFFFFFFA and len(numbers) < tables:          # the list goes on in sectors of its own
+        if chained in seen:
+            raise Unknown("the list of the allocation table forms a loop")
+        seen.add(chained)
+        *more, chained = struct.unpack(f"<{sector // 4}I", _read(f, (chained + 1) * sector, sector, size, "the list of the allocation table"))
+        numbers += [n for n in more if n < 0xFFFFFFFA]
+    if not tables or len(numbers) < tables:
+        raise Unknown(f"an allocation table of {len(numbers)} of {tables} sectors")
+    last = -1
+    for i, n in reversed(list(enumerate(numbers[:tables]))):       # from the end: the first entry that is not free is the last sector
+        entries = struct.unpack(f"<{sector // 4}I", _read(f, (n + 1) * sector, sector, size, "the allocation table"))
+        used = [k for k, v in enumerate(entries) if v != free]
+        if used:
+            last = i * (sector // 4) + used[-1]
+            break
+    end = (last + 2) * sector
+    if end > size:
+        raise Incomplete(f"the last sector that the allocation table names ends at byte {end:,}, the file has {size:,} bytes", end - size)
+    return f"{last + 1:,} sectors in use, the last one ends at byte {end:,}", end
+
+
+def oif_text_fault(path: str) -> str:
+    """Why the text file <name>.oif was cut short, or "" (since 1.5.0). It is an INI file of FluoView: sections, and lines of the form name=value. It is cut when it ends
+    inside a line, or before the section that names the files with the planes ([ProfileSaveInfo]), without which Bio-Formats reads nothing. A text that ends
+    between two lines behind this section is not found."""
+    with open(path, "rb") as f:
+        raw = f.read(64 * 2 ** 20)
+    if len(raw) < 4:
+        return f"the text file {os.path.basename(path)} has only {len(raw)} bytes: it was cut short"
+    wide = raw[:2] in (b"\xff\xfe", b"\xfe\xff")
+    text = raw.decode("utf-16" if wide else "latin-1", "replace")
+    if not text.lstrip("\ufeff \r\n\t").startswith("["):
+        return ""                                                  # not known
+    last = re.split(r"\r\n|\r|\n", text)[-1].strip("\0 \t")
+    if wide and len(raw) % 2 or last and not re.fullmatch(r'\[[^\]]*\]|[^="]+=(?:"[^"]*"|[^"]*)', last):
+        return f"the text file {os.path.basename(path)} ends inside a line: it was cut short"
+    if "[ProfileSaveInfo]" not in text:
+        return f"the text file {os.path.basename(path)} ends before the section that names the files with its planes: it was cut short"
+    return ""
+
+
+def _begins(head: bytes, size: int, whole: bytes, needed: int) -> None:
+    """Incomplete when a file that is too short to be checked begins as a file of its kind does."""
+    if size < needed and whole.startswith(head[:len(whole)]):
+        raise Incomplete(f"the file ends inside its head: it has {size:,} bytes", needed - size)
+
+
 # extension -> check(open file, size): returns (text for "reason", position at which the last data end that the file
 # names), or raises Incomplete or Unknown
 CHECKS = {".lif": check_lif, ".lsm": check_lsm, ".czi": check_czi, ".nd2": check_nd2, ".ets": check_ets,
-          ".ims": check_ims, ".oir": check_oir}
+          ".ims": check_ims, ".oir": check_oir, ".oib": check_oib}
 
 
 def zero_run(f, size: int, limit: int = ZERO_LIMIT) -> int:
@@ -507,6 +569,9 @@ def check_open(f, size: int, ext: str) -> dict:
     """check() for an open binary file of `size` bytes."""
     rec = {"outcome": NOT_CHECKED, "reason": "", "missing_bytes": None, "zero_bytes_at_end": 0, "warning": ""}
     fn, end = CHECKS.get(ext), size
+    if size == 0:                                                # of every format: nothing can be read from it (since 1.5.0 also .oib, .oif, .oir, .ims, .vsi)
+        rec.update(outcome=INCOMPLETE, reason="the file is empty")
+        return rec
     if fn is None:
         rec["reason"] = f"no check for {ext or 'files without an extension'}"
     else:
@@ -622,6 +687,8 @@ def check(path: str) -> dict:
                 f"{', ...' if len(empty) > 5 else ''}): images can be missing")
         worst["warning"] = f"{worst['warning']}. {text}" if worst["warning"] else text
     fault = stacks_fault(path) if worst["outcome"] != INCOMPLETE else ""
+    if ets and worst["outcome"] != INCOMPLETE and not fault:     # the pixels are whole; the .oif or .vsi that describes them can be cut, too (known issue 709)
+        fault = "the file is empty" if os.path.getsize(path) == 0 else oif_text_fault(path) if tiff else ""
     if path.lower().endswith(".czi") and worst["outcome"] not in (INCOMPLETE, NOT_CHECKED):
         others, said = [], []                                    # the other files of a recording that ZEN divided into several
         fault, text = missing_parts(path, others)

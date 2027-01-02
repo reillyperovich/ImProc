@@ -185,7 +185,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     from . import convert as cv
     from .bf import Source
     from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_LATE_DATE, RESUME_NEW_PART, RESUME_NO_HASH,
-                          RESUME_NO_TIMES, RESUME_OTHER_NAMES, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE, RESUME_PROJECTION, RESUME_SETTING, RESUME_SOURCE_CHANGED,
+                          RESUME_NO_TIMES, RESUME_OTHER_NAMES, RESUME_VSI_CHANNELS, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE, RESUME_PROJECTION, RESUME_SETTING, RESUME_SOURCE_CHANGED,
                           convert_series, file_sha256, pixel_size_wrong, size_setting_changed, recorded_output_sha256,
                           recorded_second_decode, recorded_sources, resume_state,
                           second_decode_status, set_aside_pictures, source_state)
@@ -290,7 +290,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             log(f"WARNING {r['out_folder']}/{r['out_base']}: the image that had this output name was made of {why.rpartition(cv.SOURCE_AWAY + ': ')[2]}, which is not there now. When that "
                 f"is another image and not an earlier state of {r['path']} (a disk that is not connected, for example), the image in _superseded/ can be the only one of it: keep it, "
                 "connect the disk and run again. The two then get two names")
-        if why.startswith((RESUME_PIXEL_SIZE, RESUME_IN_DOUBT, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_OTHER_NAMES, RESUME_NEW_PART, RESUME_SETTING)):
+        if why.startswith((RESUME_PIXEL_SIZE, RESUME_IN_DOUBT, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_OTHER_NAMES, RESUME_VSI_CHANNELS, RESUME_NEW_PART, RESUME_SETTING)):
             move_pictures(r)                      # they show the fault; now, because the new conversion can fail or be stopped
 
     def cut_as_recorded(r, state, text):
@@ -323,7 +323,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         # the image of this series, or not the file that was verified, must not stay with its "ok" record when the
         # new conversion does not pass (KNOWN_ISSUES 59)
         done, why = resume_state(r, cfg.get("output_root"))
-        if not done and why.startswith((RESUME_NO_HASH, RESUME_PROJECTION, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_OTHER_NAMES,
+        if not done and why.startswith((RESUME_NO_HASH, RESUME_PROJECTION, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_OTHER_NAMES, RESUME_VSI_CHANNELS,
                                         RESUME_LATE_DATE, RESUME_NO_TIMES)):
             wrong = pixel_size_wrong(r)                          # resume_state gives one reason only; a wrong size is named beside it
             if wrong:
@@ -371,7 +371,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             rows.append(r)
             if why.startswith((RESUME_CHANGED, RESUME_SOURCE_CHANGED, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE)):
                 not_accepted(r, why)
-            elif why.startswith((RESUME_NO_HASH, RESUME_PROJECTION, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_OTHER_NAMES,
+            elif why.startswith((RESUME_NO_HASH, RESUME_PROJECTION, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_OTHER_NAMES, RESUME_VSI_CHANNELS,
                                   RESUME_LATE_DATE, RESUME_NEW_PART, RESUME_NO_TIMES, RESUME_SETTING, cv.RESUME_DAMAGED)):
                 unproven.append((r, why))
                 if not why.startswith(RESUME_NO_HASH):        # its pictures show another projection, whatever the OME-TIFF is

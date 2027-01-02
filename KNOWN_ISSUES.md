@@ -901,6 +901,16 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 - The names of treatments are compared as text, so the log of `avg-build` is refused.
 - What to do: run `avg-build` for the whole study again, or name treatments with a letter in them.
 
+#### 705. LmProc `render`: the colour of a channel of an Olympus `.oir` that was changed during the recording
+
+- Some `.oir` files hold the colours of the channels twice, as they were set at the start and as they were saved last. Bio-Formats gives the first ones. In three public files (Zenodo 17645091) the channel `CH2` (Alexa Fluor 647) is blue in the merged pictures, and the file was saved with red. Pixels, names and numbers are right.
+- Until corrected: where the colour matters, name the channel after its dye, or compare the merged picture with the microscope software.
+
+#### 706. LmProc `convert`: the plane times of a stack in a `.vsi` that was stopped
+
+- When planes are missing in the `.ets` file, Bio-Formats gives the times of the later planes to other planes. In a public file (Zenodo 25162412) the planes got 0.02, 1.23, none, 0.87, 4.12 and none; the file has 0.02, 0.87, 1.23 and 4.12 s for the four that are there. The `WARNING` names the missing planes, not their times. Pixels are right.
+- Until corrected: do not use `DeltaT` of an image for which this `WARNING` was given.
+
 #### 704. LmProc `catalog`: pandas 4 is not tried
 
 - pandas 3.1.2 warns, in tests only, that a later version will refuse the way in which `catalog` fills its table. The results are the same with pandas 3.1.0 and 3.1.2.
@@ -2340,6 +2350,23 @@ Also in 1.4.2 and earlier.
 - An `.ets` file that holds no tile (292 bytes) is a scan that was cancelled. Bio-Formats gives the background that the file states for every pixel, and only the general `WARNING` that Bio-Formats alone read the image was given. Seen in a public slide (Zenodo 2649233), two of its images. Also in all earlier releases.
 - Corrected: the `WARNING` of planes that are not in the file, which names the image. It is converted, as other images with such planes are; do not use its numbers. UPGRADING, entry 453. Test: `tests/lmproc/test_second_decoder_vsi.py`.
 
+#### 707. LmProc: names, colours and wavelengths of the channels of a `.vsi` could stand with other channels
+
+- **What happened.** Bio-Formats lists the names of the channels without their numbers and leaves out an empty one. When a channel before others had no name, or the file listed the channels in another order than their numbers, LmProc gave the names to the wrong channels, without a word: of a channel without a name, GFP and mCherry it made GFP, mCherry and mCherry. Role, colour, merged pictures, tables and file names of the pictures followed. The pixels are right. Emission wavelengths and exposure times could be exchanged in the same way. In all earlier releases.
+- **How it was found.** By a review, on files that were made for it. In the public files that we have, all channels have names and stand in order, and nothing changes.
+- **Corrected.** Names, wavelengths and exposure times are read from the `.vsi` by the number of the channel (`lmproc/vsi_channels.py`). Where the file does not show which channel is which, no channel gets a name, and a `WARNING` says so. An image that an earlier version converted with exchanged channels is made again. UPGRADING, entry 454. Test: `tests/lmproc/test_vsi_channels.py`.
+
+#### 708. LmProc `catalog`: a small colour image in a `.vsi` was taken for the preview
+
+- **What happened.** Every 8-bit colour image of at most 1,024 pixels on its longer side counted as the small overview that cellSens writes. An image of a colour camera of this size, for example 960 x 600 pixels, was not converted. Alone in its file, the file was `header_only`, with the wrong sentence that the folder with its pixels is missing; beside larger images, as a small region of a slide scan, only the row `skip:thumbnail` in `catalog_series.csv` showed it, and the exit code was 0. In all earlier releases.
+- **How it was found.** By a review, on files that were made for it.
+- **Corrected.** An image whose pixels lie in an `.ets` file, or that the `.vsi` names as an image with pixels in itself, is converted whatever its size. UPGRADING, entry 455. Test: `tests/lmproc/test_vsi_channels.py`.
+
+#### 709. LmProc: a good image was set aside when its source file was cut short later
+
+- **What happened.** Since 1.4.0 an image stays in use when its source file becomes incomplete after the conversion (known issues 204 and 280). That did not hold for an `.oib` or `.oif` that was cut anywhere, nor for an empty `.ims`, `.oir` or `.vsi`: LmProc did not see that these files are incomplete and took them for other recordings. `render` and `report` left the image out, and `convert` moved the good OME-TIFF to `_superseded/`. Nothing was deleted.
+- **Corrected.** An empty file of any format, an `.oib` shorter than its own table of sectors says, and an `.oif` whose text ends inside a line are incomplete. `check_sources` names them, too, and `convert` refuses them. The seven public `.oib` and two public `.oif` files that were tried are complete by this check. Not found: the text of an `.oif` that was cut exactly between two lines behind its list of files. UPGRADING, entry 456. Test: `tests/lmproc/test_complete.py`.
+
 #### 671. LmProc `analyse`: 100 grey levels were taken off as the offset of a camera in scanned images
 
 - A `.czi` or `.nd2` from a laser scanning microscope has no camera, but without a dye setting its channels counted as those of one. The background-subtracted background and the values above it (bleaching ratio, mean above background) were then wrong; raw values were right. Concerns `method: constant` of the class `camera`, which is not the default. Also in all earlier releases.
@@ -3509,7 +3536,7 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   detectors and the decays (FLIM) of a `.lif` from the file that lies under its path at that time, also with `--force`. After a `.lif` was replaced
   by another one, or saved again by LAS X, run all steps: since 1.4.0 `analyse` then makes the figures of its images again, also when only its
   settings or its FLIM results differ, not its pixels (115).
-- Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi` (since 1.4.0 also `.ims`, since 1.4.1 `.oir` and `.oif`), and the answer rests on
+- Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi` (since 1.4.0 also `.ims`, since 1.4.1 `.oir` and `.oif`, since 1.5.0 `.oib`), and the answer rests on
   what the file says about itself (entry 54 gives the limits). `convert` asks it, of the files that `catalog` could open.
   Of a damaged file that this check does not find, and of every other format, what Bio-Formats returns is taken as the
   image.

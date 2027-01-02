@@ -290,7 +290,7 @@ class Vsi(unittest.TestCase):
 
     def test_a_tree_that_cannot_be_followed_refuses_nothing(self):
         good = vsi(PAGES, OVERVIEW, MASK, SCAN_1)
-        for data in (b"II*\0" + bytes(300), b"II*\0", b"", b"II*\0\x08\0\0\0" + b"\xff" * 400, b"MM\0*" + good[4:], good[:8] + bytes(24) + good[32:]):
+        for data in (b"II*\0" + bytes(300), b"", b"II*\0\x08\0\0\0" + b"\xff" * 400, b"MM\0*" + good[4:], good[:8] + bytes(24) + good[32:]):
             p = self.put(data, 1)
             self.assertEqual((V.missing_stacks(p), V.stacks_fault(p)), ([], ""))
             got, = self.sizes(p, (1575, 757, 1, True))
@@ -300,7 +300,7 @@ class Vsi(unittest.TestCase):
     def test_a_vsi_that_is_itself_cut_short_is_incomplete(self):
         """Known issue 232: Bio-Formats gives the images that it has read until the end of the file, and three of four were missing without a word."""
         good = vsi(PAGES, OVERVIEW, MASK, SCAN_1, POINTS, SCAN_2)
-        for n in [len(good) - 1, len(good) - 4, *range(32, len(good), 37)]:
+        for n in [len(good) - 1, len(good) - 4, *range(4, 32, 9), *range(32, len(good), 37)]:
             p = self.put(good[:n], 1, 10001, 10004)
             self.assertEqual(V.vsi_images(p)["images"], [])
             r = complete.check(p)

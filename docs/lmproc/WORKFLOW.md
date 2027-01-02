@@ -170,7 +170,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    `<work_dir>/content_hashes.csv` (key: path, bytes, mtime_ns); `hash_seed_manifest` can pre-fill the cache.
 3. **Series.** Every candidate is opened with Bio-Formats (one series per pyramid; the smaller resolution levels of an
    `.ims` with fewer Z planes than the image are series of their own) and each series is recorded: dimensions, dtype, RGB,
-   pixel sizes, vendor channel names, timestamps. An 8-bit RGB series of at most 1024 px with Z = T = 1 in a `.vsi` that
+   pixel sizes, vendor channel names, timestamps. An 8-bit RGB series of at most 1024 px with Z = T = 1 that has no pixels of its own (no `.ets` file; since 1.5.0, known issue 708) in a `.vsi` that
    also holds a series that is not of this kind is the cellSens overview and is classed `thumbnail` (skipped), and so is such a picture of
    the slide or its label in a `.czi`; a `.vsi` that holds only such series is `header_only`. In every other format, and for the images
    of a `.czi`, a small colour image is converted like any other (since 1.4.1, known issue 194). LAS X analysis products inside a `.lif` (`lasx_derived`) are listed, not
@@ -195,7 +195,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    Roles: `TL` (transmitted light, grey), `FL` (fluorescence, pseudocoloured, enters merges), `FLIM_AUX` (Leica
    lifetime-contrast gated intensity and mean-arrival-time maps; kept in the OME-TIFF, excluded from merges), `RGB`
    (colour camera, written as is; in an `.nd2` the three channels Blue, Green and Red of one picture, since 1.5) and `UNKNOWN` (not recognised: grey only, never merged, flagged for a person).
-   * cellSens: vendor `Channel name #k` against the regular-expression table `NAME_RULES`.
+   * cellSens: the name that the `.vsi` states with the number of the channel (`lmproc.vsi_channels`, since 1.5.0; before, and where that list cannot be read, the k-th `Channel name #k` of
+     Bio-Formats, known issue 707), against the regular-expression table `NAME_RULES`. When fewer names than channels are given and the file does not show whose they are, no channel gets one, with a `WARNING`.
      A name that holds a fluorophore and also `trans`, `TL`, `phase` or `PH`, such as `GFP trans-Golgi` or `PH-GFP`, can be
      fluorescence or the transmitted light beside it: since 1.4.1 it is UNKNOWN (up to 1.4.0 it was TL). The same table is used for the
      channel names of `.czi`, `.nd2`, `.ims` and other formats. When the name says nothing (`Ch1-T1`), the display colour that an `.ims`, `.lsm`,
@@ -321,7 +322,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    physical pixel size, acquisition date, and a meaningful image name in place of a generic one. Non-empty fields are
    never overwritten, with these exceptions (and a pixel size replaced on a mismatch only where the configuration asks
    for it, step 3 (f)): since 1.4.1 **a pixel size that is no length** is taken out, in every format, and **the pixel size of some `.czi` images** is corrected or taken out (step 3 (f)); the image name that cellSens gives to every image of a kind (`macro image`) is
-   replaced by a meaningful one. **cellSens emission wavelengths.** Bio-Formats (8.0.0 to 9.0.0) maps the vendor list
+   replaced by a meaningful one. **cellSens emission wavelengths.** Since 1.5.0 they are read from the `.vsi` by the number of the channel, as the names and the exposure times are (known issue 707). What follows is done where the file does not state them so. Bio-Formats (8.0.0 to 9.0.0) maps the vendor list
    `Channel Wavelength Value #1..k`, which cellSens writes for fluorescence channels only, onto channels 0..k−1; when a
    transmitted-light channel comes first, every wavelength is shifted by one channel. When the length of the vendor
    list equals the number of non-TL channels, the list is re-assigned to those channels in order and the TL channel's
@@ -569,7 +570,9 @@ itself, without Java and by reading a few small parts of it:
   numbers is a `WARNING`. A file whose head was not completed, because the program stopped, is *not closed*.
 * An `.lsm` of 4 GiB or more gives only 32 bits of each position. After 1.4.2 it is refused when its pixels, not
   compressed, are longer than the file, and *not checked* otherwise.
-* A structure that the check does not know is *not checked*, never refused. So are `.oib` and every other format. The second
+* An `.oib` is a compound file with a table of its sectors: it is *incomplete* when it ends before the last sector in use (since 1.5.0). The text of an `.oif` is *incomplete* when it ends
+  inside a line, or before the section that names its planes (since 1.5.0). An empty file of any format is *incomplete*.
+* A structure that the check does not know is *not checked*, never refused. So is every other format. The second
   decode of an `.oib`, `.oif` or `.oir` names planes and rows that the file does not hold.
 * A file whose data end with 4096 or more zero bytes *ends in zeros*. That is the unfilled end of a copy that stopped,
   or just black pixels; nothing in the file tells the two apart. In an `.lsm` it can also be the small preview picture at the end of the file, whose empty colours are zeros: four whole public files (Zenodo 7151866) are named for this reason alone. An `.nd2` that has no index although every chunk is
@@ -1242,7 +1245,7 @@ original metadata (*Image > Show Info*) are present. Fiji reads the file with Bi
   `.nd2` or `.ims` are first compared with those of the second decoder, and since 1.5 those of all nine formats. What follows holds when the second decoder cannot compare them. When the file was written by a converter
   that decodes with Bio-Formats as well (for example `bfconvert`), an error of that decoder is in both and is not
   found; `verify` then shows that the file holds what the decoder gave, not that the decode is right.
-- The cellSens wavelength correction assumes that cellSens lists fluorescence channels in channel order; it is applied
+- Where a `.vsi` does not state the number of the channel with a wavelength, the correction assumes that cellSens lists fluorescence channels in channel order; it is applied
   only when the counts match.
 - Dye names and excitation wavelengths of a `.lif` are those of the acquisition setting in the file: which dye was
   chosen in LAS X for the detector, not what the sample held.
