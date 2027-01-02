@@ -108,6 +108,7 @@ Read this first. Last updated 2026-12-26.
    | `test_published_promises_metadata` | 10 | for 1.5.0: sentences of the documents about metadata, dates, channel names, the display range, folders that cannot be read and the network that had no test of their own |
    | `test_published_promises_runs` | 14 | for 1.5.0: every setting of the FLIM analysis shows in an output, two source folders, names, a source that changes while it is read, percentiles, burned-in labels, repeated runs, `METHODS.md` of the report |
    | `qc/test_published_promises_studies` | 9 | for 1.5.0: sentences of the QC documents about two treatments, measurements that failed, item names, repeated runs, the prediction region, the choice of the baseline and copies that had no test of their own |
+   | `qc/test_small_reference_groups` | 5 | for 1.5.0: groups of references that are too small for the pooling test are not pooled (known issue 338) |
    | `test_fixed_numbers` | 5 | for 1.5.0: the 3,719 numbers that all steps, the lifetime fits, the maps that LAS X stored and the intensity steps of `lmproc.qc` give for made recordings, compared with stored ones (`tests/fixed_numbers.py`) |
    | `test_errors_that_were_swallowed` | 10 | since 1.4.2: source files, records, tables of hashes, manifests and earlier PNGs that cannot be read or written are named |
    | `test_counts_in_parts` | 3 | for 1.5.0: grey values counted in parts give the numbers of the whole plane, with less memory |

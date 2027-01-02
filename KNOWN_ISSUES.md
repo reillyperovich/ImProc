@@ -648,17 +648,6 @@ Also in all earlier releases, without a message.
 - What the user sees: `file_class` `unreadable` with `SAXParseException` in `catalog_files.csv`, and exit code 1. No image of the file is converted. The words "the source file may be incomplete" can stand in front; they are misleading here.
 - What to do: open the file in LAS X, save it under a path and with image names without such letters, and convert the new file (not tried). Other letters beyond Latin-1, such as Greek ones, do not stop the file.
 
-#### 338. `lmproc.qc flim-flags`: three references are always found to agree with three others
-
-- What happens: before `flim-flags` puts two groups of references together (two days, or two laser settings of one day), a permutation test compares them, and they are put together when it finds no difference
-  (p of 0.05 or more). With three references in each group the test cannot find any: there are 20 ways to divide six values, and the smallest possible p is 0.1. So such groups are always put together, however far apart they are.
-  In a made-up study with references of 1.0 ns and of 3.0 ns, the baseline of all six was so wide that a treated image outside each group was called "not distinguishable from autofluorescence". Also in all earlier releases.
-  With `flim.alpha` below 0.05 the same holds for further small groups. Three references against four or more can be told apart, but only when the difference is large: "agree" means that no difference was found, not that there is none.
-- What the user sees: in `flim_baseline_pooling_tests.csv` a row with `n_a` and `n_b` of 3 and the conclusion "agree (both p >= 0.05): pooling allowed"; in `flim_shift_vs_baseline.csv` "(configurations agree)" or "(dates agree)" under
-  `baseline_match`. No message, exit code 0. Images whose own day and laser setting have three references or more are not concerned.
-- What to do: look for such rows, and compare `tau_mean_a_ns` with `tau_mean_b_ns` and the phasor means beside them. Where they differ by more than the references of one group do, do not use the flags of the images that were compared with
-  the pooled baseline. Record more references: four or more in each group, and better one group of its own for each day and laser setting. The images, the lifetimes and the other tables are right.
-
 #### 436. Olympus `.vsi`: colour slides compressed with JPEG 2000 with loss come out about 0.7 grey levels too bright
 
 - What happens: Bio-Formats decodes colour tiles of 8 bits that were compressed with JPEG 2000 with loss 0.65 to 0.78 grey levels (of 255) too bright in the mean. Measured on made-up pictures whose original is known; the decoder OpenJPEG gives
@@ -1059,6 +1048,8 @@ given.
   of a scene behind a smaller copy, which is another rule than that of 8.0.0.
 - **363.** `lmproc.qc flim-flags`, in all earlier releases: when the references of one day, with different laser settings, disagree, none of them is a baseline for a third
   setting. `flim_shift_vs_baseline.csv` then said "n < 3 usable acquisitions", also of groups with four references each. The reason is right now (entry 247).
+- **338.** `lmproc.qc flim-flags`, in all earlier releases: **three references were always found to agree with three others**, however far apart they were, because the
+  permutation test cannot give p below 0.1 for them. Such groups are not pooled any more, and the table says why (entry 270). Flags can change.
 - **390.** `improc.provenance.embed_tiff`, in all earlier releases, an OME-TIFF that is cut short: the record was written at the end of the file, where the
   missing pixels belong. The file could then be read without an error, with wrong pixels. Such a file is now left as it is, with a `WARNING`. No step of
   ImProc is concerned: LmProc and SEmProc write the record together with the image, and the exports of vEmProc have no OME-XML and are skipped. Only a

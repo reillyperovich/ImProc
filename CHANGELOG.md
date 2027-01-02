@@ -298,6 +298,8 @@ to 64, and from 170.
 - **LmProc `analyse` needs less memory for very large colour pictures** (known issue 334): 0.2 GB in place of more than 5 GB for 24,000 x 24,000 pixels, with the same numbers. Tests: `tests/lmproc/test_large_planes.py`.
 - **LmProc `convert`: `Exp.czi` was converted without the later files of its recording when their names have two spaces before the number**, as `Exp  (1).czi`. It is refused now, with the reason (known issue 351, UPGRADING entry 231).
 - `lmproc.qc flim-flags`: the reason why an image has no baseline names groups of references that disagree (known issue 363; UPGRADING, entry 247).
+- **`lmproc.qc flim-flags`: two groups of references that the permutation test could not tell apart, whatever their values, are not pooled any more** (known issue 338;
+  UPGRADING, entry 270). With the default limit this concerns three references and three. `tools/pooling_rule_power.py` shows what the test finds for 3 to 8 references.
 - `improc.provenance.embed_tiff` leaves an OME-TIFF that is cut short as it is (known issue 390). It wrote the record where the missing pixels
   belong, so that the file could be read again, with wrong pixels.
 - The template of LmProc explains every key by a comment, as its document says; five had none of their own.

@@ -1017,6 +1017,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 399 | LmProc `catalog` | [Pixel files that cannot be read are named](#399-pixel-files-that-cannot-be-read-are-named) | 1 for a path that is too long |  | messages |
 | 400 | LmProc | [No excitation line of a laser that was off (`.oif`, `.oib`)](#400-no-excitation-line-of-a-laser-that-was-off-oif-oib) | no | no | yes |
 | 401 | LmProc | [A PTU export must have as many channels as the acquisition has detectors](#401-a-ptu-export-must-have-as-many-channels-as-the-acquisition-has-detectors) | no | no | yes |
+| 270 | `lmproc.qc flim-flags` | [Three references and three are not pooled any more](#270-flim-flags-three-references-and-three-are-not-pooled-any-more) | | | flags of images that were compared with such a pooled baseline |
 
 ### 58. Python 3.12
 
@@ -1906,6 +1907,21 @@ of its own from each link, and from a file once more for each source that holds 
 **What changed.** Otherwise it is not used, because nobody can tell which channel belongs to which detector (known issue 595).
 
 **What to do.** Look for the `WARNING` in `run.log`. The stored decay is fitted in its place, or nothing with `fit.source: ptu`.
+
+### 270. `flim-flags`: three references and three are not pooled any more
+
+**What changed.** `flim-flags` puts the references of two days, or of two laser settings of one day, together when a permutation test finds no difference between
+them. With three references and three this test cannot find one: the smallest possible p is 0.1, and the limit (`flim.alpha`) is 0.05. Up to 1.4.2 such
+groups were therefore always pooled and called "agree", however far apart they were (known issue 338). Now two groups are pooled only when the test
+could have told them apart. With the default limit only 3 and 3 are concerned; with a lower `flim.alpha` further small groups are.
+
+**What you see.** In `flim_baseline_pooling_tests.csv` `testable` and `agree_at_alpha` are `False` for such a pair, and the conclusion is "not testable (with 3 and 3
+references p cannot be below 0.1, and the limit is 0.05): not pooled". A treated image without three references of its own day and laser setting is then compared with
+each day separately, and is shifted only when it lies outside every one; when only its own day has references, of other laser settings, it is "not
+assessable". So flags can change, from "not distinguishable from autofluorescence" to a shifted lifetime, and from any flag to "not assessable".
+
+**What to do.** Run `python -m lmproc.qc flim-flags all` again, then `flim-flags reference` when you use it, and compare the flags. Record four references or more for
+each day and laser setting; five or more find a difference of twice their spread in four of five cases.
 
 # From 1.4.1 to 1.4.2
 
