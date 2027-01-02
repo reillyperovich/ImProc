@@ -82,6 +82,7 @@ class Nd2PixelSize(unittest.TestCase):
             with mock.patch.object(catalog, "nd2_pixel_sizes", lambda path, infos: read(infos)), mock.patch.object(catalog.ch, "classify_generic", return_value=[]):
                 rows, _ = catalog.probe_file(row, {}, src)
             enrich = json.loads(rows[0]["enrich"])
+            self.assertEqual(enrich.pop("modality"), [])               # this file does not say how it was recorded (known issue 671)
             self.assertEqual({k: v for k, v in enrich.items() if k != "vendor_pixel_size"}, filled)
             if filled:
                 z = check_pixel_size(i, enrich["vendor_pixel_size"], ".nd2")["axes"]["z"]
