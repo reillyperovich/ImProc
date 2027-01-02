@@ -37,7 +37,7 @@ uninformative. A further channel that no criterion used is not compared (since t
 * **Metrics.** Every pixel of every plane of every channel is read; percentiles come from exact integer histograms.
   One tissue mask per image from the sum of all fluorescence channels (Otsu threshold on log(1 + S) after Gaussian
   smoothing, sigma = 1 pixel), so treated and reference images and all channels use the same rule.
-* **Background.** The lmproc background (1st percentile of the maximum projection; 0 for photon-counting detectors)
+* **Background.** The lmproc background (1st percentile of the maximum projection; 0 for photon-counting detectors; since the version after 1.4.2 the constant or the percentile that `background_method` of `analyse` names)
   for projections and single planes; the 1st percentile of all voxels for all-voxel statistics of stacks and time
   series (`*_popbg_*` columns).
 * **Like with like.** Planes with planes, stacks with stacks (as projections), projections with the projections of
@@ -48,6 +48,8 @@ uninformative. A further channel that no criterion used is not compared (since t
   A ratio to a channel that is saturated in the image itself (0.1 % of the pixels or more) is an upper limit: it can say "not above", never "above"
   (after 1.4.2, known issue 395); the flag is then at most "candidate". When the expected channel of the image itself is saturated, its signal and every ratio are lower limits: they can
   say "above", never "not above", and the flag is "not assessable" where a criterion that was not met would decide it (after 1.4.2, known issue 624).
+* **Several expected channels.** The image takes the highest flag of its expected channels. When none of them is above the references or a "candidate", and one is "not assessable" because it is saturated or
+  its exposure differs, so is the image (after 1.4.2, known issue 643): that channel can hold a label.
 * **Other exposure time (tiers A-, B-, C-, and every ratio of images with different exposures).** The comparison is in counts per second. The noise of the
   camera does not grow with the time, so a picture without any light has more "counts per second" the shorter its exposure is. Since the version after 1.4.2
   a reference is therefore divided by the shorter of the two exposures (for the other channel of a ratio: the longer), so that an image is above it only when
@@ -64,7 +66,7 @@ uninformative. A further channel that no criterion used is not compared (since t
   `INTENSITY_METHODS.md`). With one or two references the
   limit is their maximum, which an unlabelled image exceeds with probability 1/(n + 1) (50 %, 33 %), and the flag is at most "candidate". The column `c1_probability_by_chance` holds the
   number for each image. An image with several expected channels takes the highest flag of them, so it is that of at least one channel: 9.75 % for two channels of 5 % that vary independently. c2 and c3 use the control maximum, so the ratio of an unlabelled image is above that of its n references in 1 of n + 1 images, and such an image is a
-  "candidate": in made-up studies without label 20 % of the images with 3 references and 10 % with 5, where 3 % were "above control". A "candidate" is an image to look at, not a result. Up to 1.4.2 c1 did too, with any number of references (known issue 391); the column `alt_bound_control_maximum` shows the
+  "candidate": of images without label about 21 % of the images with 3 references and about 14 % with 5 (1 of n + 1, less the 3 to 4 % that are "above control"). A "candidate" is an image to look at, not a result. Up to 1.4.2 c1 did too, with any number of references (known issue 391); the column `alt_bound_control_maximum` shows the
   flag under that rule. With `intensity.min_references_above_control` a study asks for more than three references for "above control". A reference that is named twice is one reference,
   and a copy of another usable reference of the list, or an image derived from it, is not counted (since 1.4.1; `references_excluded`).
   A reference that table 04 marks as not assessable is not used either (since 1.4.1).
@@ -84,7 +86,7 @@ uninformative. A further channel that no criterion used is not compared (since t
   comparison in `verification_summary.json`, and when `intensity_flags.csv` or `per_image_channel_metrics.csv` is not
   the table that intensity-report checked (`checked_tables` in `qa_checks.json`). They refuse flags that were made before a cell of table 03 or 04 changed that decides them
   (`inputs_of_flags.csv` beside the flags; INPUT_SCHEMA.md). Since the version after 1.4.2 they, and intensity-flags and intensity-report, also refuse measurements of an OME-TIFF that was
-  replaced since, flags made from other measurements, and the tables of an intensity-metrics that did not end. The per-item cache is reused
+  replaced since or is not the one that table 04 names, measurements made with another name, class or exposure in table 03, a marked copy whose pixels are not those of its original, flags made from other measurements, and the tables of an intensity-metrics that did not end. The per-item cache is reused
   only while the OME-TIFF and the lmproc statistics file are unchanged (path, size, modification time) and, since 1.4.0, while the name,
   the emission class and the exposure time of every fluorescence channel in table 03 are those that it was made with.
 

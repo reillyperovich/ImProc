@@ -2275,6 +2275,86 @@ Also in 1.4.2 and earlier.
 - `treatment_source` of a relabelled copy said that the time was identical too. It was never compared.
 - Corrected: UPGRADING, entry 427. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
 
+#### 642. LmProc `lmproc.qc intensity-metrics`: right images were called wrong, trials of 1.5
+
+- The step had rules of its own beside those of `analyse`. It counted the zeros of planes that are not in the source file, which `analyse` leaves out (613), took the 1st percentile where a camera offset was stated (UPGRADING, entry 274), and 0 for photon counting that was deconvolved. Each such image was a `MISMATCH`, and the later steps refused the study. Up to 1.4.2 the zeros counted on both sides, without a message.
+- Corrected: UPGRADING, entry 434. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 643. LmProc `lmproc.qc intensity-flags`: "not above control" while one of two labels could not be judged
+
+- For an image with several expected channels, one of which was saturated (624) or had another exposure than its references (393), the flag came from the other channel, and nothing said so. 1.4.2 gave "candidate" in the case of the exposure.
+- Corrected: UPGRADING, entry 433. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 644. LmProc `lmproc.qc`: the steps that a message named were not enough after a correction of table 03
+
+- After a corrected `em_class`, `name` or `exposure_s` the message asked for `intensity-flags` and the steps after it. The measurements depend on these columns too. Done as written, the steps ended with 0 and a wrong flag, or, for an exposure, with a stop of `avg-build` that named no way out. Also in 1.4.2.
+- Corrected: UPGRADING, entry 435. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 645. LmProc `lmproc.qc`: two exchanged images that were put right kept each other's flags
+
+- Another `tif_path` in table 04 was taken for an archive that had been moved, and nothing was compared. Also in 1.4.2. In the trials of 1.5 an image that was marked as not converted while its OME-TIFF was still there stopped the whole study.
+- Corrected: UPGRADING, entry 435. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 646. LmProc `lmproc.qc`: the right file in place of a wrong copy stayed "identical pixels"
+
+- The image kept the flag of the other one and was in no count, because the messages did not name `dup-hash` and `dup-apply`, and no later step looked. Also in 1.4.2.
+- Corrected: UPGRADING, entry 435. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 647. LmProc `lmproc.qc avg-summary`: documents with the scale bars of before
+
+- After a corrected pixel size the message named every step but `avg-build`. The summary then accepted the old documents, whose bars had the wrong length. Also in 1.4.2.
+- Corrected: UPGRADING, entry 435. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 648. LmProc `lmproc.qc consolidate`: the lifetime flag of an image that was replaced
+
+- The lifetime flags did not say which images they were made from, and the messages did not name `flim-flags`. Also in 1.4.2.
+- Corrected: UPGRADING, entry 435. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 649. LmProc `lmproc.qc avg-build`, trials of 1.5: an image that was replaced was called scored in another channel
+
+- The sentence on the cover was wrong. The score was not used, as it should be.
+- Corrected: UPGRADING, entry 436. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 650. LmProc `lmproc.qc consolidate`, trials of 1.5: scores were dropped after a corrected class
+
+- In archives without a SHA-256 in the conversion record (1.2.0 or earlier, or no record), one channel more or less in the measurements was taken for another image. The `WARNING` for images that were replaced did not say that a new draw gives every image a new code, so that all of them have to be scored.
+- Corrected: UPGRADING, entry 436. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 651. LmProc `lmproc.qc avg-summary`, trials of 1.5: a new session made the documents of the others "changed"
+
+- The running number of the comparison groups was compared. It moves when the images of a new session stand before the others in table 04.
+- Corrected: UPGRADING, entry 438. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 652. LmProc `lmproc.qc dup-apply`: a third identical image was not named
+
+- When two of three identical images had a decision, the third was counted on its own without a message. Also in 1.4.2.
+- Corrected: UPGRADING, entry 437. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 653. LmProc `lmproc.qc avg-summary`, trials of 1.5: a log that a spreadsheet program saved
+
+- `FALSE` in place of `False` in `avg_build_log.csv` was enough for "no longer there" and "without a document" for every group.
+- Corrected: UPGRADING, entry 438. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 654. LmProc `lmproc.qc consolidate`, trials of 1.5: scores of new images beside the earlier ones
+
+- A key and a table of scores that both hold two draws were called "of different draws", and replaced images were then not looked for. The scores were used rightly.
+- Corrected: UPGRADING, entry 436. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 655. LmProc `lmproc.qc consolidate`: an image with two scores ended in `AssertionError`
+
+- This happened when round 1 was drawn again after round 2. Also in 1.4.2.
+- Corrected: UPGRADING, entry 436. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 656. LmProc `lmproc.qc dup-apply`: a copy of a copy, and a wrong reason
+
+- A relabelled copy of a relabelled copy took its label before or after the other one got its own, by the order of the rows. It is in no count. Also in 1.4.2. Of two copies of one reference, the trials of 1.5 called the second a copy of "no reference of its class".
+- Corrected: UPGRADING, entry 437. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 657. LmProc `lmproc.qc`, trials of 1.5: two numbers that said something else
+
+- The share of saturated pixels in `reason` is that of the tissue mask, and the text said "of the pixels". METHODS gave 20 % and 10 % for "candidate" by chance with 3 and 5 references; right are about 21 % and 14 %.
+- Corrected: UPGRADING, entry 433. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
 #### 660. SEmProc: a picture whose end was never written was `ok`
 
 - A copy that broke off in a file that already had its full size ends in zeros. In a public picture that was cut in this way the mean was 51.9 in place of 89.5. Also in all earlier releases.
