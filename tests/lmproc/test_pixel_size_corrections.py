@@ -229,6 +229,20 @@ class SixDigits(unittest.TestCase):
         self.assertIn("s/rough.ims, s/small.oif", lines[-1])
 
 
+class OnePlaneHasNoStep(unittest.TestCase):
+    def test_the_setting_of_a_z_drive_is_no_step(self):
+        """Known issue 617: images of one plane had the step that the software was set to. The fake format of Bio-Formats stands for .lif and .oir."""
+        from lmproc.bf import Source
+        with tempfile.TemporaryDirectory() as tmp:
+            for planes, want in ((1, None), (3, 2.0)):
+                path = os.path.join(tmp, f"a&sizeX=16&sizeY=16&sizeZ={planes}&physicalSizeX=0.5&physicalSizeY=0.5&physicalSizeZ=2.fake")
+                open(path, "w").close()
+                with self.subTest(planes=planes), Source(path) as src:
+                    info = src.series_info(0)
+                    self.assertEqual((info["physical_size_x_um"], info["physical_size_z_um"]), (0.5, want))
+                    self.assertEqual(list(src.pixel_size_corrections.get(0, {})), [] if want else ["Pixels.PhysicalSizeZ(removed)"])
+
+
 class StepOfAStack(unittest.TestCase):
     def test_a_step_that_is_not_confirmed_is_named(self):
         """A file that states two Z steps ended with `confirmed`, because X was, and no line said so (known issue 453)."""

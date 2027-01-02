@@ -657,6 +657,25 @@ class TestModelChoice(unittest.TestCase):
         self.assertEqual(F.better_refused([one, {**bad, "aic": float("nan")}], 0, "aic", 10.0), "")
 
 
+class TestTailFitBesideABetterOne(unittest.TestCase):
+    def test_a_refused_tail_fit_that_fits_better_makes_the_selected_one_poor(self):
+        """Known issue 616: one lifetime was `ok` for a decay of two; the rule of known issue 438 was not asked of tail fits."""
+        y, f = simulate([0.5e-9, 4e-9], [0.5, 0.5], n=300_000), fc()
+        own = dict(t0_ns=1.6, irf_fwhm_ns=0.19, satellite=False, irf_model="gaussian", n_exp=2)
+        real = F.fit_tail
+
+        def refused(*a):                         # the fit with two lifetimes fits better and is not valid
+            r = real(*a)
+            return {**r, "converged": r["n_exp"] == 1}
+        with mock.patch.object(F, "fit_tail", refused):
+            tail = F.fit_tail_all(y, TC, STEP, T, {**f, "tail_models": [1, 2]}, own)
+        chosen = tail["fits"][tail["selected"]]
+        self.assertEqual(chosen["n_exp"], 1)
+        self.assertTrue(chosen["quality"].startswith("poor: ") and chosen["quality"].endswith("a refused model fits clearly better"), chosen["quality"])
+        self.assertIn("BUT a model that the validity rules refuse fits clearly better", tail["reason"])
+        self.assertEqual(F.fit_tail_all(y, TC, STEP, T, {**f, "tail_models": [1]}, own)["better_refused"], "")
+
+
 class TestBoundsAndCriteria(unittest.TestCase):
     """The own fit and the tail fit of one decay of 4 ns, IRF 0.08 ns."""
 

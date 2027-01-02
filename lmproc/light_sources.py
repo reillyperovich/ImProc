@@ -19,7 +19,7 @@ The light in the OME metadata of an .oir, .lsm, .oib or .oif, and the objective 
       as lmproc.spectral does.
 
 Usage:   changes = correct_light(src)             src: lmproc.bf.Source; corrects src.meta. {series: {OME field: what was changed}}
-         rows = oir_channels(path)                [{"name", "begin_nm", "end_nm", "lasers_nm": [...]}] of the channels of an .oir. ValueError
+         rows = oir_channels(path)                [{"name", "begin_nm", "end_nm", "lasers_nm": [...], "wavelength_scan"}] of the channels of an .oir. ValueError
                                                   or OSError: they cannot be read
          light, why = oir_light(path, n)          for lmproc.spectral: ([([nm], source of the value)] for n channels, "") or ([], why there is none)
 Credit:  Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -43,6 +43,8 @@ def oir_channels(path: str) -> list:
         on = {e.get("laserDataId") for e in every(root, "mainLaser") if (number(values(e).get("transmissivity")) or 0) > 0}
         # a laser that is switched off keeps its percentage (known issue 615)
         on -= {e.get("id") for e in every(root, "imagingMainLaser") if e.get("enable") == "false" or values(e).get("forcedOff") == "true"}
+        # the axes that were recorded are in imageInfo; those of the settings have a switch (enable)
+        scan = any(values(e).get("axis") == "LAMBDA" and e.get("enable") is None for e in every(first(root, "imageInfo"), "axis"))
         out = []
         for phase in every(first(root, "imageInfo"), "phase"):
             for c in every(phase, "channel"):
@@ -50,7 +52,7 @@ def oir_channels(path: str) -> list:
                 named = {(e.text or "").strip() for e in every(c, "laserDataId")} & on          # a channel can name several, side by side
                 numbers = {int(m[1]) for v in named if (m := re.match(r"LD(\d{3,4})_", v))}
                 out.append(dict(name=stated.get("name", ""), begin_nm=number(stated.get("startWavelength")), end_nm=number(stated.get("endWavelength")),
-                                lasers_nm=[float(x) for x in sorted(numbers & lines)]))
+                                lasers_nm=[float(x) for x in sorted(numbers & lines)], wavelength_scan=scan))
         return out
     except (ET.ParseError, TypeError, struct.error) as e:
         raise ValueError(f"the settings in the file cannot be read ({type(e).__name__})") from e
@@ -62,7 +64,7 @@ def oir_light(path: str, n: int) -> tuple:
         rows = oir_channels(path)
     except (OSError, ValueError) as e:
         return [], f"the source file cannot be read ({e})"
-    if len(rows) == 1:                                          # a wavelength scan: every channel of the image is the one channel of the file
+    if len(rows) == 1 and rows[0]["wavelength_scan"]:           # every channel of the image is a band of the one channel of the file
         rows = rows * n
     if len(rows) != n:
         return [], f"the source file names {len(rows)} channel(s) and the image has {n}"

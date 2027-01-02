@@ -221,6 +221,17 @@ class Pictures(PictureCase):
         self.assertEqual(len(named), 1, self.errors())
         self.assertIn("65536 bytes of the file from byte 163840 on are zero", named[0])
 
+    def test_a_picture_whose_end_was_never_written_is_named(self):
+        """Known issue 660: half a picture was missing without a word."""
+        path = self.put("half.tif", np.maximum(FRAME, 1))
+        data = path.read_bytes()
+        at = len(data) // 2 // 4096 * 4096
+        path.write_bytes(data[:at] + bytes(len(data) - at))
+        self.assertEqual(pictures.zero_hole(path), (at, len(data) - at))
+        code, text = self.steps()
+        self.assertEqual(code, 0, text)
+        self.assertEqual(len([m for m in self.errors() if f"from byte {at} on are zero, and they begin at multiples of 4096 bytes" in m]), 1, self.errors())
+
     def test_black_areas_are_no_holes(self):
         """A black area that ends anywhere, black rows that fall on the blocks, and a file that ends in black."""
         area = np.maximum(FRAME, 1)

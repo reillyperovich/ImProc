@@ -23,6 +23,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -107,6 +108,70 @@ class GoodSessionTests(unittest.TestCase):
         self.assertEqual((empty["name"], int(empty.voxels)), ("(empty)", 0))
         frame = obj[obj.title == "frame 1"].iloc[0]
         self.assertEqual((int(frame.nz), int(frame.voxels)), (1, int(scene["frame"].astype(bool).sum())))
+
+
+class OrderOfXAndY(unittest.TestCase):
+    """Made-up sessions: "exchanged" objects are stored with y fastest, as the reader would see them if x and y were in the other order."""
+
+    SHAPE = (12, 96, 128)
+
+    @staticmethod
+    def texture(shape, seed, sd=20, blur=1.5):
+        from scipy import ndimage as ndi
+        a = ndi.gaussian_filter(np.random.default_rng(seed).normal(size=shape), blur)
+        return a / a.std() * sd + 120
+
+    @staticmethod
+    def exchanged(v):
+        return np.ascontiguousarray(v.transpose(0, 2, 1)).reshape(v.shape)
+
+    @classmethod
+    def ball(cls, at, r):
+        z, y, x = np.ogrid[:cls.SHAPE[0], :cls.SHAPE[1], :cls.SHAPE[2]]
+        return ((z - at[0]) / r[0]) ** 2 + ((y - at[1]) / r[1]) ** 2 + ((x - at[2]) / r[2]) ** 2 <= 1
+
+    def read(self, channels, rois=(), multis=()):
+        """(exit code, text, controls of the order that failed)"""
+        with tempfile.TemporaryDirectory() as d:
+            synth.write_objects(Path(d) / "s.ORSSession", channels=channels, rois=rois, multis=multis)
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said), mock.patch.object(contextlib, "redirect_stdout", lambda _to: contextlib.nullcontext()):
+                code, table, _objects = run_step(Path(d) / "s.ORSSession", Path(d) / "w")
+            text = said.getvalue()
+        order = table[table.check.str.contains("vs swapped") & (table.kind == "control")]
+        return code, text, order[~order.passed.astype(bool)].check.tolist()
+
+    def test_a_control_that_passes_by_luck_hides_nothing(self):
+        """Known issue 661: 3 times a value near zero was enough, and the outlines were not looked at."""
+        for seed in range(4):
+            g = np.random.default_rng(seed)
+            cell = self.ball((6, g.uniform(.3, .7) * 96, g.uniform(.3, .7) * 128), (4, 19, 19))
+            image = [("i", np.clip(np.rint(self.texture(self.SHAPE, seed)), 0, 255).astype("u1"))]
+            for kind, objects in (("region", dict(rois=[("r", self.exchanged(cell))])), ("labels", dict(multis=[("m", self.exchanged((1 + cell).astype("u1")), {1: "a", 2: "b"})]))):
+                with self.subTest(kind, seed=seed):
+                    code, text, failed = self.read(image, **objects)
+                    self.assertEqual((code, len(failed)), (1, 1), text)
+
+    def test_padding_on_two_sides_is_no_failure(self):
+        """Known issue 662: a right session of an aligned stack was refused."""
+        nz, ny, nx = shape = (8, 150, 200)
+        image, film = self.texture(shape, 1, blur=2), np.zeros(shape, bool)
+        film[:, -ny // 7:] = True
+        image[film] -= 25
+        for z in range(nz):
+            a, b = int(ny * .15 * (1 - z / nz)) + 2, int(nx * .15 * (1 - z / nz)) + 2
+            image[z, :a] = image[z, :, nx - b:] = 0
+            film[z, :, nx - b:] = False
+        code, text, failed = self.read([("i", np.clip(np.rint(image), 0, 255).astype("u1"))], rois=[("film", film)])
+        self.assertEqual((code, failed), (0, []), text)
+
+    def test_regions_that_no_control_could_test_are_named(self):
+        """Known issue 661: a label image with an unlabelled background ended `ok` without a word."""
+        image = [("i", np.clip(np.rint(self.texture(self.SHAPE, 1)), 0, 255).astype("u1"))]
+        labels = self.ball((6, 48, 40), (4, 19, 19)).astype("u1")
+        for objects, named in ((dict(multis=[("m", labels, {1: "a"})]), True), ({}, False)):
+            code, text, _ = self.read(image, **objects)
+            self.assertEqual((code, "was tested on the image only" in text), (0, named), text)
 
 
 class CorruptedSessionTests(unittest.TestCase):

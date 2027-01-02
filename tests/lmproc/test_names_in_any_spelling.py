@@ -26,6 +26,20 @@ from lmproc.channels import COLOURED_TL  # noqa: E402
 ONE, TWO = "Gr\u00fcn", unicodedata.normalize("NFD", "Gr\u00fcn")
 
 
+class NamesAndZonesThatAreKept(unittest.TestCase):
+    def test_no_image_gets_the_name_of_a_device_of_windows(self):
+        """Known issue 666: nul.ome.tif cannot be made on Windows."""
+        for stem in ("Con-", "(aux)", "nul", "COM1 ", "lpt9", "nul.1"):
+            self.assertTrue(nm.no_name(nm.safe(stem)), stem)
+            self.assertFalse(nm.no_name(nm.stand_in(stem)), stem)
+        self.assertFalse(any(map(nm.no_name, ("control", "con_1", "auxin", "com10", "null_mutant"))))
+
+    def test_the_catalogue_keeps_its_time_zone(self):
+        """Known issue 667: a changed zone was named in the methods text although the folders had the days of the former one."""
+        series = pd.DataFrame({cat.ZONE: ["Etc/UTC", "Etc/UTC"]})
+        self.assertEqual([cat.other_zone(s, {"timezone": z}) for s, z in ((series, "Etc/UTC"), (series, "Asia/Tokyo"), (pd.DataFrame({"a": [1]}), "Asia/Tokyo"))], ["", "Etc/UTC", ""])
+
+
 class Accents(unittest.TestCase):
     def test_every_comparison_with_the_configuration(self):
         for disk, config in ((ONE, TWO), (TWO, ONE)):

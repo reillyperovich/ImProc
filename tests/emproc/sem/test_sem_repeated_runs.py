@@ -118,6 +118,26 @@ class CatalogueOfOtherSettings(Case):
         (self.work / "catalog" / "settings.csv").rename(self.base / "settings.csv")        # 1.4.2 and earlier wrote none
         self.refused("written by a version before 1.5, which checked the pixel sizes less closely")
         self.assertEqual(self.steps()[0], 0)
+        # 1.4.2 used after 1.5 in one folder leaves settings.csv and made_by.csv and writes other tables (known issue 619)
+        table = self.work / "catalog" / "micrographs.csv"
+        table.write_bytes(table.read_bytes() + b"\r\n")
+        self.refused("written by a version before 1.5, which checked the pixel sizes less closely")
+        self.assertEqual(self.steps()[0], 0)
+        table = self.work / "analyse" / "image_quality.csv"
+        table.write_bytes(table.read_bytes() + b"\r\n")
+        code, text = self.steps("report")
+        self.assertEqual(code, 1, text)
+        self.assertIn("the files of the step analyse were made by another version of emproc.sem (before 1.5)", self.text("report/errors.csv") if (self.work / "report/errors.csv").is_file() else text)
+
+    def test_a_pattern_that_leaves_nothing_out_is_named(self):
+        """Known issue 663."""
+        (self.src / "old").mkdir(parents=True)
+        for name in ("a.tif", "old/b.tif"):
+            synth.write_zeiss(self.src / name)
+        for pattern, named in (("old/*", False), ("Old/*", True), ("old\\*", True)):
+            with self.subTest(pattern):
+                code, text = self.steps("catalog", exclude_globs=[pattern])
+                self.assertEqual((code, "fit no file, so they leave nothing out" in text), (0, named), text)
 
 
 class WhatTheMethodsTextCounts(Case):

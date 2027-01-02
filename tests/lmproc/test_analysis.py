@@ -33,6 +33,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import argparse
 import contextlib
+import copy
 import json
 import os
 import sys
@@ -160,6 +161,73 @@ class TestIntensity(unittest.TestCase):
             text = "512 of the 5,120 pixels of a plane (10 %)"
             self.assertEqual([text in x for x in said if "WARNING" in x and "no tile" in x], [True] if want else [])
             self.assertEqual([text in x["reason"] for x in res["skipped"] if "without a tile" in x["kind"]], [True] if want else [])
+
+    def _with_gone(self, r, facts, said=None):
+        """analyse_series of a series whose conversion record has these facts of the second decoder; (result, statistics by channel and population)."""
+        zct = [[z, c, t] for t in range(int(r["size_t"])) for c in range(int(r["size_c"])) for z in range(int(r["size_z"]))]
+        with mock.patch("lmproc.convert.recorded_conversion", return_value=("ok", {"plane_zct": zct, "verification": {"second_decoder": facts}})):
+            res = an.analyse_series(r, self.cfg, VERSIONS, self.acfg, log=(said if said is not None else []).append)
+        table = pd.read_csv(os.path.join(an.analysis_dir(r, self.acfg), f"{r['out_base']}__intensity_stats.csv"))
+        return res, table.set_index(["channel", "population"])
+
+    def test_planes_that_are_not_in_the_file_are_not_measured(self):
+        """Known issue 613: Bio-Formats gives zeros for them, and they lowered every mean."""
+        r, d = self._zstack()
+        r.update(size_z=d.shape[0], size_c=2, size_t=1)
+        d[1, 0], d[2, 0] = 0, 0
+        write_ome(r["out_tif"], d, "ZCYX", PhysicalSizeX=0.5, PhysicalSizeY=0.5, PhysicalSizeZ=2.0, SignificantBits=12, Channel={"Name": ["GFP", "mCh"]})
+        said, there = [], [z for z in range(d.shape[0]) if z not in (1, 2)]
+        res, table = self._with_gone(r, {"planes_not_recorded": 2, "planes_not_recorded_list": [1, 2]}, said)
+        row = table.loc[(0, "all_voxels")]
+        self.assertAlmostEqual(row["mean"], d[there, 0].mean())
+        self.assertEqual((row["n_pixels"], row["size_z"], table[an.PLANES_LEFT_OUT].to_dict()), (d[there, 0].size, d.shape[0], {(0, "all_voxels"): 2, (0, "mip"): 2, (1, "all_voxels"): 0, (1, "mip"): 0}))
+        self.assertAlmostEqual(table.loc[(1, "all_voxels"), "mean"], d[:, 1].mean())
+        prof = pd.read_csv(os.path.join(an.analysis_dir(r, self.acfg), "zs__z_profile.csv")).query("channel == 0").set_index("z_index")
+        self.assertEqual((prof["mean"].isna().tolist(), prof.n_pixels.tolist()[1:3]), ([z in (1, 2) for z in range(d.shape[0])], [0, 0]))
+        self.assertEqual(len([x for x in said if x.startswith("WARNING analyse") and f"2 of the {2 * d.shape[0]} planes are not in the source file" in x]), 1, said)
+        self.assertEqual([s["kind"] for s in res["skipped"] if "not in the source file" in s["reason"]], ["intensity: planes that are not in the file"])
+        # a record of 1.4.2 and earlier has the number alone: counted as before, and said
+        said = []
+        _, table = self._with_gone(r, {"planes_not_recorded": 2}, said)
+        self.assertAlmostEqual(table.loc[(0, "all_voxels"), "mean"], d[:, 0].mean())
+        self.assertTrue(any("count them as measured" in x and "Convert it again" in x for x in said), said)
+        # a channel without any plane has no numbers
+        res, table = self._with_gone(r, {"planes_not_recorded": d.shape[0], "planes_not_recorded_list": list(range(d.shape[0]))})
+        self.assertEqual(sorted({c for c, _ in table.index}), [1])
+        self.assertIn("none of the planes of this channel is in the source file", [s["reason"] for s in res["skipped"]])
+
+    def test_no_bleaching_ratio_of_a_plane_that_is_not_there(self):
+        """Known issue 613: a series that was stopped had the ratio 0."""
+        d = np.full((4, 1, 32, 32), 200, np.uint16)
+        d[3] = 0
+        r = row_for(self.tmp, "ts", chans=[dict(index=0, name="GFP", role="FL", colour="green")])
+        r.update(size_z=1, size_c=1, size_t=4)
+        write_ome(r["out_tif"], d, "TCYX", PhysicalSizeX=0.5, PhysicalSizeY=0.5, TimeIncrement=1.0, TimeIncrementUnit="s")
+        stem = os.path.join(an.analysis_dir(r, self.acfg), "ts__t_profile")
+        for gone, ratio in (([], 0.0), ([3], None), ([1], 0.0)):
+            with self.subTest(gone=gone):
+                self._with_gone(r, {"planes_not_recorded": len(gone), "planes_not_recorded_list": gone})
+                got = pd.read_csv(stem + ".csv")
+                self.assertEqual([None if np.isnan(x) else x for x in got.bleach_ratio_last_first_raw], [ratio] * 4)
+                with open(stem + ".json", encoding="utf-8") as fh:
+                    self.assertEqual(any("no bleaching ratio, because planes of the first or the last" in n for n in json.load(fh)["notes"]), ratio is None)
+
+    def test_the_offset_of_the_camera_is_not_taken_from_a_deconvolved_image(self):
+        """Known issue 614: the ratio was -0.04 for 0.6."""
+        d = (np.array([50, 40, 30], np.uint16)[:, None, None, None] + np.zeros((3, 1, 32, 32), np.uint16))
+        acfg = copy.deepcopy(self.acfg)
+        for name in acfg["intensity"]["background"]:
+            acfg["intensity"]["background"][name] = {"method": "constant", "value": 20}
+        for kind, ratio, text in (("raw", 1 / 3, "constant 20"), ("deconvolved", None, "percentile of the MIP")):
+            with self.subTest(kind):
+                r = row_for(self.tmp, kind, chans=[dict(index=0, name="GFP", role="FL", colour="green")])
+                r["series_class"] = kind
+                write_ome(r["out_tif"], d, "TCYX", PhysicalSizeX=0.5, PhysicalSizeY=0.5, TimeIncrement=1.0, TimeIncrementUnit="s")
+                an.analyse_series(r, self.cfg, VERSIONS, acfg)
+                got = pd.read_csv(os.path.join(an.analysis_dir(r, acfg), f"{kind}__t_profile.csv")).iloc[0]
+                self.assertAlmostEqual(got.bleach_ratio_last_first_raw, 0.6)
+                self.assertEqual(None if np.isnan(got.bleach_ratio_last_first_bg_subtracted) else round(got.bleach_ratio_last_first_bg_subtracted, 6), ratio and round(ratio, 6))
+                self.assertIn(text, pd.read_csv(os.path.join(an.analysis_dir(r, acfg), f"{kind}__intensity_stats.csv")).background_method[0])
 
     def test_the_excitation_of_an_earlier_version_is_read_again(self):
         """Known issue 569: tables with the best wavelength of the dye as the light stayed without a word."""
@@ -955,7 +1023,7 @@ class ColoursOfTheSpectralWindows(unittest.TestCase):
                               (385.0, 2, "czi IlluminationWavelength (370-400 nm)"), (488.0, 4, "czi LightSourceSettings")])
             self.assertEqual({m["channel"]: m["reason"] for m in win["missing"] if m["field"] == "excitation"},
                              {3: "LmProc finds no light source of the channel in the source file; its ExcitationWavelength (493 nm) can be the best wavelength of the dye and is not shown as the light",
-                              5: "no OME ExcitationWavelength"})
+                              5: "LmProc finds no light source of the channel in the source file"})
             for bad, why in ((dict(path=os.path.join(tmp, "gone.czi")), "cannot be read"), (dict(path=path), "names 6 channel(s) and the image has 1")):
                 win = spx.detection_windows(bad, st, chans[:1], {})
                 self.assertEqual(win["lasers"], [])

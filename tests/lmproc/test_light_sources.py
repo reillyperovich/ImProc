@@ -148,6 +148,22 @@ class TestLight(unittest.TestCase):
                 self.assertEqual(self.waves(src)[0][0], want[0] if len(want) == 1 else None)
                 self.assertEqual("several lasers, 405, 640 nm" in str(changes), len(want) == 2)
 
+    def test_lasers_side_by_side_and_one_that_is_switched_off(self):
+        """Known issue 615: the last laser that a channel names replaced the others, and one that was switched off kept its percentage."""
+        text = oir_text(("CH1", 430, 470, "LD405_1"), ("CH2", 570, 620, "LD561_1")).replace(
+            "<laserDataId>LD561_1</laserDataId>", "<laserDataId>LD488_1</laserDataId><laserDataId>LD561_1</laserDataId>").replace(
+            "<lasers>", "<mainLaser laserDataId='LD488_1'><transmissivity>59.6</transmissivity></mainLaser><lasers>", 1)
+        switch = "<imagingMainLaser enable='{}' id='LD{}_1'><forcedOff>{}</forcedOff></imagingMainLaser>"
+        for state, want in ((("true", 561, "false"), [488.0, 561.0]), (("false", 561, "false"), [488.0]), (("false", 488, "false"), [561.0]), (("true", 488, "true"), [561.0])):
+            with self.subTest(state), mock.patch.object(ls, "settings", return_value=text.replace("<lasers>", switch.format(*state) + "<lasers>", 1)):
+                self.assertEqual(ls.oir_light("a.oir", 2)[0], [([405.0], ls.FROM), (want, ls.FROM)])
+
+    def test_every_band_of_a_wavelength_scan_has_the_laser_of_its_one_channel(self):
+        text = oir_text(("CH1", 430, 470, "LD405_1"))
+        for axis, want in (("<axis><axis>LAMBDA</axis></axis>", [([405.0], ls.FROM)] * 5), ("<axis enable='false'><axis>LAMBDA</axis></axis>", []), ("", [])):
+            with self.subTest(axis), mock.patch.object(ls, "settings", return_value=text.replace("<imageInfo>", "<imageInfo>" + axis)):
+                self.assertEqual(ls.oir_light("a.oir", 5)[0], want)
+
     def test_a_channel_of_an_oib_refers_to_no_laser_of_another_wavelength(self):
         src = source("a.oib", [("", 405), ("", 473)], [(f"ExcitationWavelength='{x}'", f"<LightSourceSettings ID='LightSource:0:{k}' Wavelength='{x}'/>") for k, x in enumerate((405, 543))])
         self.assertEqual(ls.correct_light(src), {0: {"Channel[1].LightSourceSettings(removed)": "LightSource:0:1 is a laser of 473 nm, and the channel was excited at 543 nm"}})
