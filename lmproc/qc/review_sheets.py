@@ -33,7 +33,7 @@ Outputs
 Exit code
     0 every coded item was rendered with its calibrated scale bar; 1 an item could not be rendered ('ERROR ...') or
     its scale bar could not be drawn ('scale bar missing: <reason>', for example an unknown pixel size): such rows of
-    the render log are not 'ok' and are counted as errors; an image has other pixels than intensity-metrics measured (since the version after 1.4.2), or the render list was refused; with --qc also when the
+    the render log are not 'ok' and are counted as errors; an image has other pixels than intensity-metrics measured (since 1.5.0), or the render list was refused; with --qc also when the
     intensity tables failed their checks (lmproc.qc.guards, since 1.4.1: nothing is rendered); 2 --work inside the code repository.
 Parameters
     --round 1|2, --work DIR (folder that holds review/, as written by review-select --out <work>/review),

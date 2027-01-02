@@ -3,159 +3,12 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased: electron microscopy
+## 1.5.0 - unreleased
 
-### Fixed
-- SEmProc `catalog`: a stored field of view that gives pixels outside 1 pm to 1 mm is refused with `on_calibration_mismatch: field_width`, too (known issue 300; UPGRADING, entry 190).
-- SEmProc `catalog`: `calibration_rel_diff` is the real difference where the magnification confirms the pixel size, not 0 (known issue 301; UPGRADING, entry 190).
-- SEmProc: a step that is run alone stops when the last `catalog` did not finish (known issue 302), `convert` finds a `metadata_long.csv` that was cut short (303), and `render` and `analyse` name the source files that were replaced since `convert` (304; UPGRADING, entry 191).
-- vEmProc: `mrc` and `truez` do not read the inventory of an earlier run after one that did not finish (known issue 305), one locked TIFF does not stop the export of `session-read` (306), a box that is no whole number of voxels is named (307), and `mrc` without an MRC file is `NOT VERIFIED` (308; UPGRADING, entry 192).
-- SEmProc `convert`, `render`, `analyse`: OME-TIFFs, PNGs and histograms of an earlier run that are not made again are moved to `_superseded/` (known issue 206), and OME-TIFFs and PNGs are written under a temporary name first (UPGRADING, entry 193).
-- SEmProc `catalog`: one file name that is not UTF-8 text does not stop the step (known issue 311), and a Hitachi pixel size with a decimal comma is read where the magnification fits (312; UPGRADING, entry 194).
-- SEmProc `catalog`: a pixel size that contradicts the scale in the Hitachi picture is refused (new module `emproc/sem/drawn_scale.py`; known issue 313; UPGRADING, entry 195).
-- SEmProc `convert`: a Hitachi text file or a Zeiss header that was changed after `catalog` is found, and the text file is part of the `conversion_id` (known issue 314; UPGRADING, entry 196).
-- SEmProc: the pixel size of a SmartSEM header that writes it with too few digits, or without names, is read from the fourth unnamed value (known issues 315 and 316); the scale bar of upright pictures is not thicker than long, and wide, low pictures get a larger label (known issue 317; UPGRADING, entry 197).
-- SEmProc `catalog`: the information bar of a float picture with grey values between 0 and 1 is found (known issue 253).
-- SEmProc: a warning for a TIFF whose name has no TIFF ending (known issue 318).
-- vEmProc `mrc`: `.rec`, `.st`, `.ali` and `.preali` files of IMOD are read, and the second pixel size of FEI1 and FEI2 extended headers is compared (known issues 320 and 321); `session-read`: a layout control that only chance decides is no failure (known issue 322; UPGRADING, entry 198).
-- vEmProc: Dragonfly images of 16 bits and of 32-bit floats are read (known issue 323), and label images with voxels from 2^31 on (known issue 324; UPGRADING, entry 199).
-- SEmProc `report`: `summary.md` names a step that did not finish in an earlier run (known issue 325). The Dragonfly export macro gives a TIFF its name when it is whole (known issue 326; UPGRADING, entry 200).
-- vEmProc `session-read`: exported TIFFs of an earlier run are moved to `_superseded/` (known issue 329; UPGRADING, entry 202).
-- vEmProc: objects of one grid that have different voxel sizes are named in a `WARNING` (known issue 370; UPGRADING, entry 250).
-- vEmProc `mrc`, `truez`: 8-bit volumes whose header gives a minimum below 0 are read as signed (known issue 371; UPGRADING, entry 251).
-- vEmProc: label images with label numbers above 32767 are read, and `morpho` measures sessions without a label image (known issues 373 and 374; UPGRADING, entry 253).
-- vEmProc: the tables of `export-compare`, `session-read`, `traced`, `truez` and `morpho` list what was not compared (known issue 375; UPGRADING, entry 254).
-- vEmProc `session-read`: an image with an intensity scale (slope and offset) of its own is named; the exported values are the stored ones, as before (known issue 376; UPGRADING, entry 255).
-- vEmProc `truez`: slices whose bright pixels are clipped are named (known issue 377; UPGRADING, entry 256).
-- SEmProc `analyse`: pixels that are clipped at another value than 0 or 255 are found, counted and left out of the noise value (known issue 378; UPGRADING, entry 257).
-- SEmProc `catalog`: the scale that SmartSEM draws into the information bar of a Zeiss picture is measured; when it contradicts the pixel size, the size is refused (known issue 380; UPGRADING, entry 259).
-- vEmProc `mrc`: a grid sampling of 1 on every axis with several sections, and X and Y that differ, are named in `voxel_size_note` (known issue 381; UPGRADING, entry 260).
-- vEmProc: an index of a session that is no text, a sign of a damaged copy, is named; the documents say that the format has no checksum (known issue 382; UPGRADING, entry 261).
-- vEmProc `session-read`: the label of every run of a label image is compared with the lists that the session keeps for each label (known issue 383; UPGRADING, entry 262).
-- vEmProc `traced`: thick pieces with gaps between them are no longer called slices that a person drew (known issue 384; UPGRADING, entry 263).
-- SEmProc: all digits in the histogram of 64-bit float pictures (known issue 385), and a warning for a SmartSEM picture with an ending other than `.tif` (386; UPGRADING, entry 264).
-- SEmProc and vEmProc: a `<placeholder>` left as a name in a mapping is refused at the start (known issue 387); `settings_sha256` of SEmProc holds the default values (388; UPGRADING, entry 265).
-- vEmProc `session-read`: a label with a name and without voxels has a row with 0 voxels (known issue 389; UPGRADING, entry 266).
-- SEmProc `catalog`: an empty or damaged picture beside a text file of the microscope is called so; before, the message said that the format `.tif` is not supported.
-- vEmProc `inventory` and `versions`: a file that several paths lead to is one copy (known issue 400; UPGRADING, entry 267).
-- SEmProc `catalog`: a file that two sources hold, or that a link leads to, is no duplicate (known issue 401; UPGRADING, entry 268).
-- vEmProc `versions`: two versions with one name and one size have two rows (known issue 402; UPGRADING, entry 269).
-- SEmProc and vEmProc: a second run into the same `work_dir` is refused while the first one works (known issue 403; UPGRADING, entry 280).
-- vEmProc: tables that were made from an earlier save of the session are named, and a session that is saved while a run reads it makes the run fail (known issue 404; UPGRADING, entry 281).
-- SEmProc: a run without `report` names OME-TIFFs and pictures of an earlier run that hold another pixel size than the catalogue (known issue 405; UPGRADING, entry 282).
-- SEmProc: very large pictures of 8 and 16 bits need about a tenth of the memory (known issue 406; UPGRADING, entry 283).
-- SEmProc `analyse`: the stripe index of a constant picture is 0 (known issue 407; UPGRADING, entry 284); the limits of the stripe index, the sharpness and the noise value are documented.
-- vEmProc `morpho`: column `touches_border`, and warnings for objects at the border and for objects too small for their surface area (known issues 409 and 410; UPGRADING, entry 285).
-- vEmProc `mesh` writes nine digits, and `truez` the ratio that the prediction expects (known issue 408; UPGRADING, entry 286).
-  Three numbers of `tests/emproc/fixed_numbers.csv` were stored with the fewer digits and are renewed; the measurement did not change.
-- SEmProc: the methods text of Zeiss pictures names the averaging that took effect and an upper limit of the time per pixel, no longer a dwell time that is none (known issue 411; UPGRADING, entry 287).
-- SEmProc: a probe current of exactly 200 nA in a SmartSEM header is no measured value and is left blank (known issue 412; UPGRADING, entry 288).
-- SEmProc: 0 kV of a picture saved with the beam off, and the angle of a scan rotation that is off, are left blank (known issue 413; UPGRADING, entry 289).
-- SEmProc: the methods text names the stage tilt of Hitachi pictures (known issue 414; UPGRADING, entry 290).
-- SEmProc: the landing energy is given for tandem deceleration, too (known issue 415; UPGRADING, entry 291).
-- SEmProc: a picture with colours in its data bar alone is read (known issue 416; UPGRADING, entry 292).
-- SEmProc `catalog`: a `WARNING` for a picture file with a hole of zeros (known issue 417; UPGRADING, entry 293).
-- vEmProc `mrc`: a `WARNING` for a voxel size that is the number of voxels (known issue 418; UPGRADING, entry 294).
-- SEmProc: a Zeiss probe current below 1 pA is not given (known issue 419; UPGRADING, entry 295).
-- SEmProc: the drawn scale is looked for in the data bar alone (known issue 420; UPGRADING, entry 296).
-- vEmProc `session-index`: `session_index_classes.csv` counts the objects of the file, and no longer references to them (known issue 421; UPGRADING, entry 297).
-- vEmProc `session-index` and `session-read`: a `WARNING` names a file that holds no image, ROI or multi-ROI (known issue 422; UPGRADING, entry 298).
-- SEmProc: pictures with a text file of the form of the Hitachi HF5000 are left out with the true reason (known issue 423; UPGRADING, entry 299).
-- SEmProc: the model of a Zeiss microscope is taken from `DP_SEM` where the serial number is blank (known issue 424; UPGRADING, entry 204).
-- SEmProc: dates with German and French month names are read (known issue 425; UPGRADING, entry 205).
-- SEmProc: dates of a Hitachi microscope that writes the day first are left blank, and no longer read with day and month exchanged (known issue 426; UPGRADING, entry 206).
-- SEmProc: a `WARNING` and the methods text name Hitachi pictures taken with beam deceleration (known issue 427; UPGRADING, entry 207).
-- SEmProc: a `WARNING` names Hitachi pictures whose text file holds a tilt compensation (known issue 428; UPGRADING, entry 208).
-- `python -m improc verify` names each step of vEmProc and SEmProc that did not end well, and its exit code is then 1 (known issue 429; UPGRADING, entry 209).
-- SEmProc: `render`, `analyse` and `report` name the micrographs that `convert` has not seen, exit code 1 (known issue 463; UPGRADING, entry 320).
-- SEmProc `catalog`: a `WARNING` when the text files of byte-identical copies differ, for example in the sample (known issue 465; UPGRADING, entry 321).
-- SEmProc `report`: an error when the pictures, the measured values or the OME-TIFFs were made with another data bar or another text file than the catalogue has now (known issue 464; UPGRADING, entry 322).
-- SEmProc: the methods text and `summary.md` name pictures that were stored as JPEG, also inside a TIFF (known issue 466; UPGRADING, entry 323).
-- SEmProc `catalog`: a `WARNING` for a TIFF that is marked as turned or mirrored (known issue 468; UPGRADING, entry 324).
-- SEmProc `catalog`: every kind of picture that is left out or looks damaged is named on the screen (known issue 467; UPGRADING, entry 325).
-- vEmProc `export-compare` compares the names of the labels, too (known issue 469; UPGRADING, entry 326).
-- vEmProc names an image or a region without data in sessions of the newer form, too (known issue 470; UPGRADING, entry 327).
-- vEmProc `mrc`: a `WARNING` for a file that holds a stack of volumes (known issue 471; UPGRADING, entry 328).
-- vEmProc: the Dragonfly macro writes a file again when the object has changed and keeps the counts of the run before; `export-compare` compares the voxel size inside the TIFF (known issue 484; UPGRADING, entry 329).
-- vEmProc `traced`: label images on one slice, or on slices of which no two touch, are listed (known issue 485; UPGRADING, entry 330).
-- vEmProc `truez`: Windows paths are taken apart on every system, and a slice spacing that is one step short is named (known issue 486; UPGRADING, entry 331).
-- vEmProc `mrc`: size and date in the table are those of the file that was read, and an inventory that is older than the files is named (known issue 487; UPGRADING, entry 332).
-- SEmProc: the steps after `catalog` refuse a catalogue that was made with other settings or by a version before 1.5; the settings stand in the new table `catalog/settings.csv` (known issue 490; UPGRADING, entry 333).
-- SEmProc: the methods text names copies in a folder with other pictures and the number of different pictures; it counts tilted pictures without a pixel size and names beam deceleration without a landing energy (known issue 492; UPGRADING, entry 334).
-- SEmProc: pictures and rows of an earlier run that a step passed over in silence are named (known issue 494; UPGRADING, entry 335).
-- vEmProc, Dragonfly macro: the TIFF that holds an object under a former name is moved to `_superseded/`, and TIFFs of no object of the run are named in the log (known issue 497; UPGRADING, entry 336).
-- vEmProc `session-read` and `versions`: build numbers of five digits are read whole (known issue 498; UPGRADING, entry 337).
-- vEmProc `morpho`: the warnings on cut objects, small objects and flat voxels cover classes above `max_objects` and all regions (known issue 499; UPGRADING, entry 338).
-- vEmProc: the count of unchanged outlines of `traced`, the line "unique by name+size" of `inventory` and the note of `mrc` for `.mrcs` stacks are corrected; `provenance --explain` names `step_status` (known issue 501; UPGRADING, entry 339).
-- SEmProc: `catalog` and `report` name the micrographs that `convert/conversion.csv` lists under a former file name (known issue 504; UPGRADING, entry 360).
-- SEmProc, vEmProc: a step that is refused at once leaves no mark in its folder, and settings that are only written in another way are the same (known issue 505; UPGRADING, entry 361).
-- vEmProc, Dragonfly macro: `export_manifest.csv` keeps the rows of an export in parts, and is read with thousands of labels (known issue 506; UPGRADING, entry 362).
-- vEmProc `session-read`: the layout control of regions measures what chance gives in the image, and names the image (known issue 507; UPGRADING, entry 363).
-- SEmProc: pairs with copies, vacuum settings of tabletop microscopes, two sentences of the methods text, and the verdict of `calibration_agreement` are corrected (known issue 508; UPGRADING, entry 364).
-- vEmProc: `versions` does not call files copies that it could not read, and `inventory` fails for them (known issue 540; UPGRADING, entry 365).
-- vEmProc `session-read`: bright or dark edges, shading and scan lines neither fail a right session nor hide a wrong order of x and y (known issue 541; UPGRADING, entry 366).
-- SEmProc: `report` refuses files of two versions, counts pictures that were left out, and `catalog` prefers the copy with the right text file (known issue 542; UPGRADING, entry 367).
-- SEmProc: the methods text names pictures without a text file and the version of the catalogue; vEmProc: `session-read` warns when no region decided the order of x and y (known issue 544; UPGRADING, entry 368).
-- vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
-- vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
-- vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).
-- SEmProc `catalog`, `report`: micrographs taken with the tilt correction of the microscope are named, because one pixel size does not hold for X and Y then (known issue 372; UPGRADING, entry 252).
-- LmProc: a `.lif` image whose name holds a letter beyond Latin-1 (a typographic apostrophe, a Greek letter) has the channel names, colours, spectral windows and lifetimes that the file states; its channels were grey and without names (known issue 439, UPGRADING entry 310). Tests in `tests/lmproc/test_lif_channels.py`.
-- LmProc `analyse`: texts in the figures no longer cover each other, and two channels of one colour can be told apart in the profiles (known issue 441, UPGRADING entry 312). Test in `tests/lmproc/test_analysis.py`.
-- LmProc `analyse`: detection bands and laser lines that ImProc did not read are no longer called absent from the file (known issue 442, UPGRADING entry 313). Tests in `tests/lmproc/test_analysis.py` and `test_lif_channels.py`.
-- LmProc `convert`: the exposure times of `.nd2` images are those that the file records for each channel (known issue 451, UPGRADING entry 314). Tests in `tests/lmproc/test_plane_times.py`.
-- LmProc `report`: the methods text says how colours were chosen and how many images have no date (known issue 454), counts only PNGs that are there (known issue 460), and `metadata_corrections.csv` names the folder (known issue 461). UPGRADING entry 315. Tests in `tests/lmproc/test_methods_text.py`.
-- LmProc `convert`: a `.lif` image whose block of pixels is shorter than its sizes need is refused. Before, its rest held pixels of the next image and the second reader agreed (known issue 450). UPGRADING entry 316. Tests in `tests/lmproc/test_second_decoder.py`.
-- LmProc `catalog`: of two files with the same pixels and other channel names, dyes or colours, the one that is left out is named with the difference (known issue 452). UPGRADING entry 317. Tests in `tests/lmproc/test_catalog_formats.py`.
-- LmProc `analyse`, FLIM: a PTU export that is there and cannot be read is named, is tried again when `ptufile` was installed since then, and is read when photons lie in one bin more than the laser period holds (known issue 458). A decay without a valid model is not called `selected` any more (known issue 459). UPGRADING entry 318. Tests in `tests/lmproc/test_flim.py`.
-- LmProc `convert`: a `WARNING` when an image is replaced by that of another source file with the same output name, as two runs with one `output_root` can do (known issue 462). Test in `tests/lmproc/test_source_state.py`.
-- LmProc `convert`: a `WARNING` names the Z stacks whose distance between planes is not confirmed by the second reading of the file, for example because the file states two (known issue 453). Test in `tests/lmproc/test_pixel_size_corrections.py`.
-- LmProc `catalog`: `converted_copy` in `missing_pixel_data.csv` was any converted file of the same name, so that a lost recording looked safe; it is one with the same content now, and a `WARNING` names the files without pixels that have no copy (known issue 474). Test in `tests/lmproc/test_catalog_rules.py`.
-- LmProc `analyse`: the excitation lines of a `.czi` were the best wavelengths of the dyes; they are those of the lasers or the lamp now (known issue 475; UPGRADING, entry 341). Test in `tests/lmproc/test_analysis.py`.
-- LmProc `analyse`, FLIM: the standard errors were too small, or missing, when the fitted background was near 0 (known issue 443; UPGRADING, entry 342). Test in `tests/lmproc/test_flim.py`.
-- LmProc `analyse`, FLIM: with `fit_window_ns` the phasor of the summed decay was taken from the window alone, which gives wrong apparent lifetimes; it is that of the whole decay now (known issue 444; UPGRADING, entry 343). Test in `tests/lmproc/test_flim.py`.
-- LmProc `qa_full_run`: where every FLIM model was refused, `flim_fit_summary.csv` said that there is no decay histogram; it gives the real reason (known issue 445). Test in `tests/lmproc/test_qa_no_flim.py`.
-- LmProc `analyse`: an image without a saturation value had 0 saturated voxels; the cells are empty (known issue 446; UPGRADING, entry 344). Test in `tests/lmproc/test_analysis.py`.
-- LmProc `catalog`, `.lif`: a dye that the colour table does not know was recorded as `no-dye` (known issue 447; UPGRADING, entry 345). Test in `tests/lmproc/test_lmproc.py`.
-- LmProc `convert`: a line of the log said that the pictures of an output that is moved to `_superseded/` stay in place; they are moved, too (known issue 448). Test in `tests/lmproc/test_source_state.py`.
-- LmProc `get_bioformats`: `--to` refuses a folder inside the repository, as README.md says (known issue 449; UPGRADING, entry 346). Test in `tests/lmproc/test_get_bioformats.py`.
-- LmProc: an image whose `.proj.npz` was deleted is converted again; before, `render` failed for it each time (known issue 530; UPGRADING, entry 347). Test in `tests/lmproc/test_pictures_of_failed_images.py`.
-- LmProc: a lifetime about as long as the laser period, with few photons, is no longer fitted to a noise step far from the pulse (known issue 531; UPGRADING, entry 348). Test in `tests/lmproc/test_flim.py`.
-- LmProc `analyse`: figures and tables of a setting that was changed from or to `null`, such as the fit window, are named in the `WARNING` (known issue 568). Test in `tests/lmproc/test_config_values.py`.
-- LmProc: the excitation wavelength of an `.oir` channel is its laser; it was the first edge of the detection band (known issue 560). The lasers in the OME-XML of an `.lsm` have the wavelength of their names, and a channel of an `.oib` or `.oif` refers to no laser of another wavelength (known issue 561; UPGRADING, entry 390). Tests in `tests/lmproc/test_light_sources.py`.
-- LmProc `convert`: each tile of a `.lif` tile scan has its own date and times, and no longer those of the first tile (known issue 566; UPGRADING, entry 395).
-- LmProc `convert`: the time between two time points of a `.lif` time series (`TimeIncrement`) is the one that passed, not the one that was set (known issue 567; UPGRADING, entry 395).
-- LmProc `analyse`: **the frames of a PTU export are added before the mask of the photons is applied.** Each frame was compared with it, so dim pixels were missing in the fit (known issue 563; UPGRADING, entry 392).
-- LmProc `analyse`: no mean lifetime is derived from the start values of a LAS X fit that was never made (known issue 564; UPGRADING, entry 393).
-- LmProc `analyse` names the places of a mosaic that no tile covers, which the statistics count as measured (known issue 562; UPGRADING, entry 391).
-- LmProc `analyse`: a wavelength scan of a `.lif` no longer has the detection band of one of its steps (known issue 565; UPGRADING, entry 394).
-- LmProc `analyse` makes the tables of `.czi` and `.oir` images again whose excitation line an earlier version took from the OME metadata (known issue 569; UPGRADING, entry 396).
-- LmProc `convert`: the objective in the OME-TIFF of a `.vsi` is no longer the name of a mirror or filter (known issue 571; UPGRADING, entry 397).
-- LmProc `catalog`: when a `.czi` cannot be read, the next copy with the same content is converted in its place (known issue 573; UPGRADING, entry 398).
-- LmProc `render` says when an image of a display group is in another folder now, and that its pictures are not on the range of the group (known issue 570; UPGRADING, entry 100).
-- LmProc `catalog` names recordings whose first file is missing, and source files whose path is too long for Windows; both were passed over (known issue 572; UPGRADING, entry 399).
-- LmProc `convert` starts at most 31 worker processes on Windows; with 32 or more no file was converted (known issue 532).
-- LmProc: an `.oif` or `.oib` channel has no excitation line of a laser that was off (known issue 593; UPGRADING, entry 400).
-- LmProc `analyse` shows no single laser line for an excitation scan of a `.lif` (known issue 594).
-- LmProc `analyse`: a PTU export with another number of channels than the acquisition has detectors is not used; lifetimes could stand under the wrong detector (known issue 595; UPGRADING, entry 401).
-- `lmproc.tools.qa_full_run` names each FLIM channel without a valid model (known issue 596).
+What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), under "From 1.4.2 to 1.5.0".
 
 ### Added
-- vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).
-- vEmProc reads the older Dragonfly containers `ORSZ` and `ORSD` (known issue 327; UPGRADING, entry 201).
-- vEmProc and SEmProc: `step_status` in `improc_manifest.json` says how each step ended, and a step that did not finish leaves a mark in `_unfinished/` (known issue 309; UPGRADING, entry 192).
-- SEmProc reads Hitachi pictures in JPEG and BMP, and colour pictures that hold only grey (new module `emproc/sem/pictures.py`; known issue 310; UPGRADING, entry 194).
-- SEmProc: `catalog.on_calibration_mismatch_of` chooses the pixel size for single files (UPGRADING, entry 195).
-
-## Unreleased
-
-The tree has the version number 1.5.0.dev0, so that a record made with it is not taken for one of a release.
-
-Not released, and not a part of 1.4.2. What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), entries 58
-to 64, and from 170.
 - LmProc: a TIFF file with the ending `.nd2`, as ImageJ saves one, is decoded a second time with tifffile, and its pixel size is read a second time (known issue 440, UPGRADING entry 311). Tests in `tests/lmproc/test_tiff_named_nd2.py`.
-
-### Added
 - **Second decoders in `convert` for Zeiss `.czi` (czifile) and `.lsm` (tifffile) and Olympus `.oib`, `.oif` (oiffile) and `.oir`
   (ImProc's own code)** (UPGRADING, entry 63; new module `lmproc/second_decode.py`). Every plane is decoded again and must have the SHA-256
   that Bio-Formats gave. The planes are paired by their place in the file, put together from its blocks, strips and tiles, and
@@ -214,6 +67,11 @@ to 64, and from 170.
   workflow uses it.
 - **LmProc `convert` names a pixel size that no light microscope has, and pixels that are not square** (known issue 354, UPGRADING entry 235). Both readings of the size take a damaged number from the file, so they agree.
 - **LmProc `convert`, `verify`: a second decoder for cellSens `.vsi`** (known issue 362, UPGRADING entry 246).
+- vEmProc `session-read` and `morpho`: volumes of the labels that the session stores are compared with the decoded voxels, which tests the voxel size and the labels (UPGRADING, entry 203).
+- vEmProc reads the older Dragonfly containers `ORSZ` and `ORSD` (known issue 327; UPGRADING, entry 201).
+- vEmProc and SEmProc: `step_status` in `improc_manifest.json` says how each step ended, and a step that did not finish leaves a mark in `_unfinished/` (known issue 309; UPGRADING, entry 192).
+- SEmProc reads Hitachi pictures in JPEG and BMP, and colour pictures that hold only grey (new module `emproc/sem/pictures.py`; known issue 310; UPGRADING, entry 194).
+- SEmProc: `catalog.on_calibration_mismatch_of` chooses the pixel size for single files (UPGRADING, entry 195).
 
 ### Changed
 - `publish.yml`: the job that builds and tests a release gets Bio-Formats and Java from `environment-lmproc.yml`, so that the tests that
@@ -375,6 +233,139 @@ to 64, and from 170.
 - `lmproc.qc flim-flags`: the pulse-resolved fit does not fail any more when `fit_window_ns` is set and LAS X stored a fit (known issue 432, UPGRADING entry 308). Test in `tests/lmproc/qc/test_failure_review_flim.py`.
 - FLIM: a fit of two or three lifetimes whose amplitudes have no standard error is not valid any more (known issue 437, UPGRADING entry 309). Test in `tests/lmproc/test_flim.py`.
 - FLIM: a `WARNING` names a decay for which a model that the validity rules refuse fits clearly better than the selected one (known issue 438, UPGRADING entry 309). Tests: `tests/lmproc/test_flim.py`, `tests/lmproc/test_published_promises_analysis.py`.
+- SEmProc `catalog`: a stored field of view that gives pixels outside 1 pm to 1 mm is refused with `on_calibration_mismatch: field_width`, too (known issue 300; UPGRADING, entry 190).
+- SEmProc `catalog`: `calibration_rel_diff` is the real difference where the magnification confirms the pixel size, not 0 (known issue 301; UPGRADING, entry 190).
+- SEmProc: a step that is run alone stops when the last `catalog` did not finish (known issue 302), `convert` finds a `metadata_long.csv` that was cut short (303), and `render` and `analyse` name the source files that were replaced since `convert` (304; UPGRADING, entry 191).
+- vEmProc: `mrc` and `truez` do not read the inventory of an earlier run after one that did not finish (known issue 305), one locked TIFF does not stop the export of `session-read` (306), a box that is no whole number of voxels is named (307), and `mrc` without an MRC file is `NOT VERIFIED` (308; UPGRADING, entry 192).
+- SEmProc `convert`, `render`, `analyse`: OME-TIFFs, PNGs and histograms of an earlier run that are not made again are moved to `_superseded/` (known issue 206), and OME-TIFFs and PNGs are written under a temporary name first (UPGRADING, entry 193).
+- SEmProc `catalog`: one file name that is not UTF-8 text does not stop the step (known issue 311), and a Hitachi pixel size with a decimal comma is read where the magnification fits (312; UPGRADING, entry 194).
+- SEmProc `catalog`: a pixel size that contradicts the scale in the Hitachi picture is refused (new module `emproc/sem/drawn_scale.py`; known issue 313; UPGRADING, entry 195).
+- SEmProc `convert`: a Hitachi text file or a Zeiss header that was changed after `catalog` is found, and the text file is part of the `conversion_id` (known issue 314; UPGRADING, entry 196).
+- SEmProc: the pixel size of a SmartSEM header that writes it with too few digits, or without names, is read from the fourth unnamed value (known issues 315 and 316); the scale bar of upright pictures is not thicker than long, and wide, low pictures get a larger label (known issue 317; UPGRADING, entry 197).
+- SEmProc `catalog`: the information bar of a float picture with grey values between 0 and 1 is found (known issue 253).
+- SEmProc: a warning for a TIFF whose name has no TIFF ending (known issue 318).
+- vEmProc `mrc`: `.rec`, `.st`, `.ali` and `.preali` files of IMOD are read, and the second pixel size of FEI1 and FEI2 extended headers is compared (known issues 320 and 321); `session-read`: a layout control that only chance decides is no failure (known issue 322; UPGRADING, entry 198).
+- vEmProc: Dragonfly images of 16 bits and of 32-bit floats are read (known issue 323), and label images with voxels from 2^31 on (known issue 324; UPGRADING, entry 199).
+- SEmProc `report`: `summary.md` names a step that did not finish in an earlier run (known issue 325). The Dragonfly export macro gives a TIFF its name when it is whole (known issue 326; UPGRADING, entry 200).
+- vEmProc `session-read`: exported TIFFs of an earlier run are moved to `_superseded/` (known issue 329; UPGRADING, entry 202).
+- vEmProc: objects of one grid that have different voxel sizes are named in a `WARNING` (known issue 370; UPGRADING, entry 250).
+- vEmProc `mrc`, `truez`: 8-bit volumes whose header gives a minimum below 0 are read as signed (known issue 371; UPGRADING, entry 251).
+- vEmProc: label images with label numbers above 32767 are read, and `morpho` measures sessions without a label image (known issues 373 and 374; UPGRADING, entry 253).
+- vEmProc: the tables of `export-compare`, `session-read`, `traced`, `truez` and `morpho` list what was not compared (known issue 375; UPGRADING, entry 254).
+- vEmProc `session-read`: an image with an intensity scale (slope and offset) of its own is named; the exported values are the stored ones, as before (known issue 376; UPGRADING, entry 255).
+- vEmProc `truez`: slices whose bright pixels are clipped are named (known issue 377; UPGRADING, entry 256).
+- SEmProc `analyse`: pixels that are clipped at another value than 0 or 255 are found, counted and left out of the noise value (known issue 378; UPGRADING, entry 257).
+- SEmProc `catalog`: the scale that SmartSEM draws into the information bar of a Zeiss picture is measured; when it contradicts the pixel size, the size is refused (known issue 380; UPGRADING, entry 259).
+- vEmProc `mrc`: a grid sampling of 1 on every axis with several sections, and X and Y that differ, are named in `voxel_size_note` (known issue 381; UPGRADING, entry 260).
+- vEmProc: an index of a session that is no text, a sign of a damaged copy, is named; the documents say that the format has no checksum (known issue 382; UPGRADING, entry 261).
+- vEmProc `session-read`: the label of every run of a label image is compared with the lists that the session keeps for each label (known issue 383; UPGRADING, entry 262).
+- vEmProc `traced`: thick pieces with gaps between them are no longer called slices that a person drew (known issue 384; UPGRADING, entry 263).
+- SEmProc: all digits in the histogram of 64-bit float pictures (known issue 385), and a warning for a SmartSEM picture with an ending other than `.tif` (386; UPGRADING, entry 264).
+- SEmProc and vEmProc: a `<placeholder>` left as a name in a mapping is refused at the start (known issue 387); `settings_sha256` of SEmProc holds the default values (388; UPGRADING, entry 265).
+- vEmProc `session-read`: a label with a name and without voxels has a row with 0 voxels (known issue 389; UPGRADING, entry 266).
+- SEmProc `catalog`: an empty or damaged picture beside a text file of the microscope is called so; before, the message said that the format `.tif` is not supported.
+- vEmProc `inventory` and `versions`: a file that several paths lead to is one copy (known issue 400; UPGRADING, entry 267).
+- SEmProc `catalog`: a file that two sources hold, or that a link leads to, is no duplicate (known issue 401; UPGRADING, entry 268).
+- vEmProc `versions`: two versions with one name and one size have two rows (known issue 402; UPGRADING, entry 269).
+- SEmProc and vEmProc: a second run into the same `work_dir` is refused while the first one works (known issue 403; UPGRADING, entry 280).
+- vEmProc: tables that were made from an earlier save of the session are named, and a session that is saved while a run reads it makes the run fail (known issue 404; UPGRADING, entry 281).
+- SEmProc: a run without `report` names OME-TIFFs and pictures of an earlier run that hold another pixel size than the catalogue (known issue 405; UPGRADING, entry 282).
+- SEmProc: very large pictures of 8 and 16 bits need about a tenth of the memory (known issue 406; UPGRADING, entry 283).
+- SEmProc `analyse`: the stripe index of a constant picture is 0 (known issue 407; UPGRADING, entry 284); the limits of the stripe index, the sharpness and the noise value are documented.
+- vEmProc `morpho`: column `touches_border`, and warnings for objects at the border and for objects too small for their surface area (known issues 409 and 410; UPGRADING, entry 285).
+- vEmProc `mesh` writes nine digits, and `truez` the ratio that the prediction expects (known issue 408; UPGRADING, entry 286).
+  Three numbers of `tests/emproc/fixed_numbers.csv` were stored with the fewer digits and are renewed; the measurement did not change.
+- SEmProc: the methods text of Zeiss pictures names the averaging that took effect and an upper limit of the time per pixel, no longer a dwell time that is none (known issue 411; UPGRADING, entry 287).
+- SEmProc: a probe current of exactly 200 nA in a SmartSEM header is no measured value and is left blank (known issue 412; UPGRADING, entry 288).
+- SEmProc: 0 kV of a picture saved with the beam off, and the angle of a scan rotation that is off, are left blank (known issue 413; UPGRADING, entry 289).
+- SEmProc: the methods text names the stage tilt of Hitachi pictures (known issue 414; UPGRADING, entry 290).
+- SEmProc: the landing energy is given for tandem deceleration, too (known issue 415; UPGRADING, entry 291).
+- SEmProc: a picture with colours in its data bar alone is read (known issue 416; UPGRADING, entry 292).
+- SEmProc `catalog`: a `WARNING` for a picture file with a hole of zeros (known issue 417; UPGRADING, entry 293).
+- vEmProc `mrc`: a `WARNING` for a voxel size that is the number of voxels (known issue 418; UPGRADING, entry 294).
+- SEmProc: a Zeiss probe current below 1 pA is not given (known issue 419; UPGRADING, entry 295).
+- SEmProc: the drawn scale is looked for in the data bar alone (known issue 420; UPGRADING, entry 296).
+- vEmProc `session-index`: `session_index_classes.csv` counts the objects of the file, and no longer references to them (known issue 421; UPGRADING, entry 297).
+- vEmProc `session-index` and `session-read`: a `WARNING` names a file that holds no image, ROI or multi-ROI (known issue 422; UPGRADING, entry 298).
+- SEmProc: pictures with a text file of the form of the Hitachi HF5000 are left out with the true reason (known issue 423; UPGRADING, entry 299).
+- SEmProc: the model of a Zeiss microscope is taken from `DP_SEM` where the serial number is blank (known issue 424; UPGRADING, entry 204).
+- SEmProc: dates with German and French month names are read (known issue 425; UPGRADING, entry 205).
+- SEmProc: dates of a Hitachi microscope that writes the day first are left blank, and no longer read with day and month exchanged (known issue 426; UPGRADING, entry 206).
+- SEmProc: a `WARNING` and the methods text name Hitachi pictures taken with beam deceleration (known issue 427; UPGRADING, entry 207).
+- SEmProc: a `WARNING` names Hitachi pictures whose text file holds a tilt compensation (known issue 428; UPGRADING, entry 208).
+- `python -m improc verify` names each step of vEmProc and SEmProc that did not end well, and its exit code is then 1 (known issue 429; UPGRADING, entry 209).
+- SEmProc: `render`, `analyse` and `report` name the micrographs that `convert` has not seen, exit code 1 (known issue 463; UPGRADING, entry 320).
+- SEmProc `catalog`: a `WARNING` when the text files of byte-identical copies differ, for example in the sample (known issue 465; UPGRADING, entry 321).
+- SEmProc `report`: an error when the pictures, the measured values or the OME-TIFFs were made with another data bar or another text file than the catalogue has now (known issue 464; UPGRADING, entry 322).
+- SEmProc: the methods text and `summary.md` name pictures that were stored as JPEG, also inside a TIFF (known issue 466; UPGRADING, entry 323).
+- SEmProc `catalog`: a `WARNING` for a TIFF that is marked as turned or mirrored (known issue 468; UPGRADING, entry 324).
+- SEmProc `catalog`: every kind of picture that is left out or looks damaged is named on the screen (known issue 467; UPGRADING, entry 325).
+- vEmProc `export-compare` compares the names of the labels, too (known issue 469; UPGRADING, entry 326).
+- vEmProc names an image or a region without data in sessions of the newer form, too (known issue 470; UPGRADING, entry 327).
+- vEmProc `mrc`: a `WARNING` for a file that holds a stack of volumes (known issue 471; UPGRADING, entry 328).
+- vEmProc: the Dragonfly macro writes a file again when the object has changed and keeps the counts of the run before; `export-compare` compares the voxel size inside the TIFF (known issue 484; UPGRADING, entry 329).
+- vEmProc `traced`: label images on one slice, or on slices of which no two touch, are listed (known issue 485; UPGRADING, entry 330).
+- vEmProc `truez`: Windows paths are taken apart on every system, and a slice spacing that is one step short is named (known issue 486; UPGRADING, entry 331).
+- vEmProc `mrc`: size and date in the table are those of the file that was read, and an inventory that is older than the files is named (known issue 487; UPGRADING, entry 332).
+- SEmProc: the steps after `catalog` refuse a catalogue that was made with other settings or by a version before 1.5; the settings stand in the new table `catalog/settings.csv` (known issue 490; UPGRADING, entry 333).
+- SEmProc: the methods text names copies in a folder with other pictures and the number of different pictures; it counts tilted pictures without a pixel size and names beam deceleration without a landing energy (known issue 492; UPGRADING, entry 334).
+- SEmProc: pictures and rows of an earlier run that a step passed over in silence are named (known issue 494; UPGRADING, entry 335).
+- vEmProc, Dragonfly macro: the TIFF that holds an object under a former name is moved to `_superseded/`, and TIFFs of no object of the run are named in the log (known issue 497; UPGRADING, entry 336).
+- vEmProc `session-read` and `versions`: build numbers of five digits are read whole (known issue 498; UPGRADING, entry 337).
+- vEmProc `morpho`: the warnings on cut objects, small objects and flat voxels cover classes above `max_objects` and all regions (known issue 499; UPGRADING, entry 338).
+- vEmProc: the count of unchanged outlines of `traced`, the line "unique by name+size" of `inventory` and the note of `mrc` for `.mrcs` stacks are corrected; `provenance --explain` names `step_status` (known issue 501; UPGRADING, entry 339).
+- SEmProc: `catalog` and `report` name the micrographs that `convert/conversion.csv` lists under a former file name (known issue 504; UPGRADING, entry 360).
+- SEmProc, vEmProc: a step that is refused at once leaves no mark in its folder, and settings that are only written in another way are the same (known issue 505; UPGRADING, entry 361).
+- vEmProc, Dragonfly macro: `export_manifest.csv` keeps the rows of an export in parts, and is read with thousands of labels (known issue 506; UPGRADING, entry 362).
+- vEmProc `session-read`: the layout control of regions measures what chance gives in the image, and names the image (known issue 507; UPGRADING, entry 363).
+- SEmProc: pairs with copies, vacuum settings of tabletop microscopes, two sentences of the methods text, and the verdict of `calibration_agreement` are corrected (known issue 508; UPGRADING, entry 364).
+- vEmProc: `versions` does not call files copies that it could not read, and `inventory` fails for them (known issue 540; UPGRADING, entry 365).
+- vEmProc `session-read`: bright or dark edges, shading and scan lines neither fail a right session nor hide a wrong order of x and y (known issue 541; UPGRADING, entry 366).
+- SEmProc: `report` refuses files of two versions, counts pictures that were left out, and `catalog` prefers the copy with the right text file (known issue 542; UPGRADING, entry 367).
+- SEmProc: the methods text names pictures without a text file and the version of the catalogue; vEmProc: `session-read` warns when no region decided the order of x and y (known issue 544; UPGRADING, entry 368).
+- vEmProc `traced`: a `WARNING` says when no object could test the slice-shape detector (known issue 379; UPGRADING, entry 258). `traced` and `morpho` paint a region into its own box, not into the whole grid, with identical tables: 88 regions of a public session of 4.1e8 voxels take 10 s in place of 148 s, and 83 take 11 s in place of 141 s.
+- vEmProc `session-read`: less time and memory with identical tables (a public session with 8,626 labels: 40 s in place of 127 s, 8.5 GiB in place of 12.0).
+- vEmProc `morpho`: label images with many labels are measured much faster, with identical numbers (671 labels of a public image of 9.8e8 voxels: 11 s in place of 497 s).
+- SEmProc `catalog`, `report`: micrographs taken with the tilt correction of the microscope are named, because one pixel size does not hold for X and Y then (known issue 372; UPGRADING, entry 252).
+- LmProc: a `.lif` image whose name holds a letter beyond Latin-1 (a typographic apostrophe, a Greek letter) has the channel names, colours, spectral windows and lifetimes that the file states; its channels were grey and without names (known issue 439, UPGRADING entry 310). Tests in `tests/lmproc/test_lif_channels.py`.
+- LmProc `analyse`: texts in the figures no longer cover each other, and two channels of one colour can be told apart in the profiles (known issue 441, UPGRADING entry 312). Test in `tests/lmproc/test_analysis.py`.
+- LmProc `analyse`: detection bands and laser lines that ImProc did not read are no longer called absent from the file (known issue 442, UPGRADING entry 313). Tests in `tests/lmproc/test_analysis.py` and `test_lif_channels.py`.
+- LmProc `convert`: the exposure times of `.nd2` images are those that the file records for each channel (known issue 451, UPGRADING entry 314). Tests in `tests/lmproc/test_plane_times.py`.
+- LmProc `report`: the methods text says how colours were chosen and how many images have no date (known issue 454), counts only PNGs that are there (known issue 460), and `metadata_corrections.csv` names the folder (known issue 461). UPGRADING entry 315. Tests in `tests/lmproc/test_methods_text.py`.
+- LmProc `convert`: a `.lif` image whose block of pixels is shorter than its sizes need is refused. Before, its rest held pixels of the next image and the second reader agreed (known issue 450). UPGRADING entry 316. Tests in `tests/lmproc/test_second_decoder.py`.
+- LmProc `catalog`: of two files with the same pixels and other channel names, dyes or colours, the one that is left out is named with the difference (known issue 452). UPGRADING entry 317. Tests in `tests/lmproc/test_catalog_formats.py`.
+- LmProc `analyse`, FLIM: a PTU export that is there and cannot be read is named, is tried again when `ptufile` was installed since then, and is read when photons lie in one bin more than the laser period holds (known issue 458). A decay without a valid model is not called `selected` any more (known issue 459). UPGRADING entry 318. Tests in `tests/lmproc/test_flim.py`.
+- LmProc `convert`: a `WARNING` when an image is replaced by that of another source file with the same output name, as two runs with one `output_root` can do (known issue 462). Test in `tests/lmproc/test_source_state.py`.
+- LmProc `convert`: a `WARNING` names the Z stacks whose distance between planes is not confirmed by the second reading of the file, for example because the file states two (known issue 453). Test in `tests/lmproc/test_pixel_size_corrections.py`.
+- LmProc `catalog`: `converted_copy` in `missing_pixel_data.csv` was any converted file of the same name, so that a lost recording looked safe; it is one with the same content now, and a `WARNING` names the files without pixels that have no copy (known issue 474). Test in `tests/lmproc/test_catalog_rules.py`.
+- LmProc `analyse`: the excitation lines of a `.czi` were the best wavelengths of the dyes; they are those of the lasers or the lamp now (known issue 475; UPGRADING, entry 341). Test in `tests/lmproc/test_analysis.py`.
+- LmProc `analyse`, FLIM: the standard errors were too small, or missing, when the fitted background was near 0 (known issue 443; UPGRADING, entry 342). Test in `tests/lmproc/test_flim.py`.
+- LmProc `analyse`, FLIM: with `fit_window_ns` the phasor of the summed decay was taken from the window alone, which gives wrong apparent lifetimes; it is that of the whole decay now (known issue 444; UPGRADING, entry 343). Test in `tests/lmproc/test_flim.py`.
+- LmProc `qa_full_run`: where every FLIM model was refused, `flim_fit_summary.csv` said that there is no decay histogram; it gives the real reason (known issue 445). Test in `tests/lmproc/test_qa_no_flim.py`.
+- LmProc `analyse`: an image without a saturation value had 0 saturated voxels; the cells are empty (known issue 446; UPGRADING, entry 344). Test in `tests/lmproc/test_analysis.py`.
+- LmProc `catalog`, `.lif`: a dye that the colour table does not know was recorded as `no-dye` (known issue 447; UPGRADING, entry 345). Test in `tests/lmproc/test_lmproc.py`.
+- LmProc `convert`: a line of the log said that the pictures of an output that is moved to `_superseded/` stay in place; they are moved, too (known issue 448). Test in `tests/lmproc/test_source_state.py`.
+- LmProc `get_bioformats`: `--to` refuses a folder inside the repository, as README.md says (known issue 449; UPGRADING, entry 346). Test in `tests/lmproc/test_get_bioformats.py`.
+- LmProc: an image whose `.proj.npz` was deleted is converted again; before, `render` failed for it each time (known issue 530; UPGRADING, entry 347). Test in `tests/lmproc/test_pictures_of_failed_images.py`.
+- LmProc: a lifetime about as long as the laser period, with few photons, is no longer fitted to a noise step far from the pulse (known issue 531; UPGRADING, entry 348). Test in `tests/lmproc/test_flim.py`.
+- LmProc `analyse`: figures and tables of a setting that was changed from or to `null`, such as the fit window, are named in the `WARNING` (known issue 568). Test in `tests/lmproc/test_config_values.py`.
+- LmProc: the excitation wavelength of an `.oir` channel is its laser; it was the first edge of the detection band (known issue 560). The lasers in the OME-XML of an `.lsm` have the wavelength of their names, and a channel of an `.oib` or `.oif` refers to no laser of another wavelength (known issue 561; UPGRADING, entry 390). Tests in `tests/lmproc/test_light_sources.py`.
+- LmProc `convert`: each tile of a `.lif` tile scan has its own date and times, and no longer those of the first tile (known issue 566; UPGRADING, entry 395).
+- LmProc `convert`: the time between two time points of a `.lif` time series (`TimeIncrement`) is the one that passed, not the one that was set (known issue 567; UPGRADING, entry 395).
+- LmProc `analyse`: **the frames of a PTU export are added before the mask of the photons is applied.** Each frame was compared with it, so dim pixels were missing in the fit (known issue 563; UPGRADING, entry 392).
+- LmProc `analyse`: no mean lifetime is derived from the start values of a LAS X fit that was never made (known issue 564; UPGRADING, entry 393).
+- LmProc `analyse` names the places of a mosaic that no tile covers, which the statistics count as measured (known issue 562; UPGRADING, entry 391).
+- LmProc `analyse`: a wavelength scan of a `.lif` no longer has the detection band of one of its steps (known issue 565; UPGRADING, entry 394).
+- LmProc `analyse` makes the tables of `.czi` and `.oir` images again whose excitation line an earlier version took from the OME metadata (known issue 569; UPGRADING, entry 396).
+- LmProc `convert`: the objective in the OME-TIFF of a `.vsi` is no longer the name of a mirror or filter (known issue 571; UPGRADING, entry 397).
+- LmProc `catalog`: when a `.czi` cannot be read, the next copy with the same content is converted in its place (known issue 573; UPGRADING, entry 398).
+- LmProc `render` says when an image of a display group is in another folder now, and that its pictures are not on the range of the group (known issue 570; UPGRADING, entry 100).
+- LmProc `catalog` names recordings whose first file is missing, and source files whose path is too long for Windows; both were passed over (known issue 572; UPGRADING, entry 399).
+- LmProc `convert` starts at most 31 worker processes on Windows; with 32 or more no file was converted (known issue 532).
+- LmProc: an `.oif` or `.oib` channel has no excitation line of a laser that was off (known issue 593; UPGRADING, entry 400).
+- LmProc `analyse` shows no single laser line for an excitation scan of a `.lif` (known issue 594).
+- LmProc `analyse`: a PTU export with another number of channels than the acquisition has detectors is not used; lifetimes could stand under the wrong detector (known issue 595; UPGRADING, entry 401).
+- `lmproc.tools.qa_full_run` names each FLIM channel without a valid model (known issue 596).
 
 ## 1.4.2 - 2026-12-31
 

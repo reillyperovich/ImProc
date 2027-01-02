@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
-"""LmProc `convert`: a plane is read and projected in parts of a limited size (known issue 330; since the version after 1.4.2).
+"""LmProc `convert`: a plane is read and projected in parts of a limited size (known issue 330; since 1.5.0).
 
 What is tested (made-up pixels):
   - lmproc.convert.rows_at_once: whole tiles, at most READ_BYTES (one row of tiles at least), and never more than up to 1.4.2;

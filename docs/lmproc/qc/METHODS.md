@@ -30,14 +30,14 @@ Each item carries its treatment, the expected channel (the channel of the emissi
 see INPUT_SCHEMA.md) and the reference items it is compared with. Positive controls are evaluated like treated images
 and are never used as references. `consolidate` additionally records whether any reference actually used was
 excited with the same lines in the channels that were compared, the expected one and those of the ratios (`reference_excitation_match`); where none was, "not above control" is
-uninformative. A further channel that no criterion used is not compared (since the version after 1.4.2). References without recorded lines are named there, and `reference_excitation_match_fraction` is the share of those with recorded lines.
+uninformative. A further channel that no criterion used is not compared (since 1.5.0). References without recorded lines are named there, and `reference_excitation_match_fraction` is the share of those with recorded lines.
 
 ## 3. Intensity flag (intensity-metrics, intensity-flags, intensity-report)
 
 * **Metrics.** Every pixel of every plane of every channel is read; percentiles come from exact integer histograms.
   One tissue mask per image from the sum of all fluorescence channels (Otsu threshold on log(1 + S) after Gaussian
   smoothing, sigma = 1 pixel), so treated and reference images and all channels use the same rule.
-* **Background.** The lmproc background (1st percentile of the maximum projection; 0 for photon-counting detectors; since the version after 1.4.2 the constant or the percentile that `background_method` of `analyse` names)
+* **Background.** The lmproc background (1st percentile of the maximum projection; 0 for photon-counting detectors; since 1.5.0 the constant or the percentile that `background_method` of `analyse` names)
   for projections and single planes; the 1st percentile of all voxels for all-voxel statistics of stacks and time
   series (`*_popbg_*` columns).
 * **Like with like.** Planes with planes, stacks with stacks (as projections), projections with the projections of
@@ -51,7 +51,7 @@ uninformative. A further channel that no criterion used is not compared (since t
 * **Several expected channels.** The image takes the highest flag of its expected channels. When none of them is above the references or a "candidate", and one is "not assessable" because it is saturated or
   its exposure differs, so is the image (after 1.4.2, known issue 643): that channel can hold a label.
 * **Other exposure time (tiers A-, B-, C-, and every ratio of images with different exposures).** The comparison is in counts per second. The noise of the
-  camera does not grow with the time, so a picture without any light has more "counts per second" the shorter its exposure is. Since the version after 1.4.2
+  camera does not grow with the time, so a picture without any light has more "counts per second" the shorter its exposure is. Since 1.5.0
   a reference is therefore divided by the shorter of the two exposures (for the other channel of a ratio: the longer), so that an image is above it only when
   it is above in counts and in counts per second (known issue 393). An image that is above the references per second of their own exposures, but by less than the
   factor between the exposures, is "not assessable": it may hold a label or not, and only a stronger one could be shown. `reason` states the factor. With equal
@@ -85,7 +85,7 @@ uninformative. A further channel that no criterion used is not compared (since t
   `qa_checks.json` lists a failed hard check. Since 1.4.1 they refuse them also when intensity-metrics recorded a failed
   comparison in `verification_summary.json`, and when `intensity_flags.csv` or `per_image_channel_metrics.csv` is not
   the table that intensity-report checked (`checked_tables` in `qa_checks.json`). They refuse flags that were made before a cell of table 03 or 04 changed that decides them
-  (`inputs_of_flags.csv` beside the flags; INPUT_SCHEMA.md). Since the version after 1.4.2 they, and intensity-flags and intensity-report, also refuse measurements of an OME-TIFF that was
+  (`inputs_of_flags.csv` beside the flags; INPUT_SCHEMA.md). Since 1.5.0 they, and intensity-flags and intensity-report, also refuse measurements of an OME-TIFF that was
   replaced since or is not the one that table 04 names, measurements made with another name, class or exposure in table 03, a marked copy whose pixels are not those of its original, flags made from other measurements, and the tables of an intensity-metrics that did not end. The per-item cache is reused
   only while the OME-TIFF and the lmproc statistics file are unchanged (path, size, modification time) and, since 1.4.0, while the name,
   the emission class and the exposure time of every fluorescence channel in table 03 are those that it was made with.

@@ -2017,7 +2017,7 @@ def flim_images_of(lif_path: str, name: str, occurrence: int = 0) -> list:
 def flim_stems(base: str, images: list) -> list:
     """The start of the file names of each raw FLIM image of a series: <base>, and <base>__<name of the FLIM image> when there are
     several. Up to 1.4.0 all had <base>, so that the last one replaced the figures and tables of the others (KNOWN_ISSUES 153). Names that differ in
-    capitals only are one name on Windows and macOS, so they count as equal here (since the version after 1.4.2)."""
+    capitals only are one name on Windows and macOS, so they count as equal here (since 1.5.0)."""
     from . import naming as nm
     if len(images) == 1:
         return [base]
