@@ -8,7 +8,7 @@ against it before any step runs (implementation: `lmproc/qc/schema.py`; the colu
 Conventions
 
 * Tables are CSV files with a header row, UTF-8. Lists inside a cell are separated by `;` (no spaces).
-* `item_id` is any text without `;`; it must be unique in tables 01 and 04 and identical in both. Every step reads it
+* `item_id` is a text without `;`, `/` and `\`; it must be unique in tables 01 and 04 and identical in both. Every step reads it
   as text, so `001` keeps its leading zeros and is not the same id as `1`.
 * A column is required when one of the steps that is run reads it ("read by"). Other columns may be present; the
   optional table-04 columns `instrument`, `treatment_source`, `treatment_rule`, `expected_channel_names`,
@@ -40,6 +40,7 @@ Conventions
   `inputs_of_flags.csv`, beside the flags. When one of them has changed since, `consolidate`, `review-select`, `review-sheets` and the `avg-` steps name it and stop with exit code 1. A
   name, a date, a treatment or an organism that decides no intensity flag can be corrected without that: `consolidate` takes it from table 04.
 * A score of the visual review whose `item_id` is not in table 04 is an error of `validate`, and `consolidate` stops on it, because the score would be lost. A spreadsheet can save `001` as `1`.
+* Item ids are parts of file names: ids that differ only in capital letters (one file on Windows and macOS), and ids with `/`, `\` or a line break, are an error of `validate`, and every step stops on them. Other signs that Windows does not allow give a warning.
 * An image that cannot be used, for example because it is out of focus, gets `not assessable: <reason>` in `assessability`. Since 1.4.1
   it has no intensity flag and no evidence class, and it sets no threshold as a reference; the same holds for its copies and derived images. The
   reason is in `reason` of the image and in `references_excluded` of the images that were to be compared with it.
@@ -179,7 +180,7 @@ Round-1 scores by code only (typed by the scorer before unblinding). Key: `code`
 
 ## Checks made by `validate`
 
-Errors (exit code 1): a required file or column is missing; `item_id` repeated or empty; an item of table 04 not in
+Errors (exit code 1): a required file or column is missing; `item_id` repeated or empty, or equal to another one but for capital letters, or with `/` or `\`; an item of table 04 not in
 table 01, or of table 03 not in table 04; `channel` not an integer or repeated per item; a `reference_class` value
 outside the configured vocabulary; a word that the steps do not know (see Words, above), with `control_tier` not starting
 with a tier code and `flim` other than `y` / `n`; `control_items` naming an unknown item; an `expected_channels` index that table 03 does not list for the item,
@@ -189,6 +190,6 @@ as not recorded: flim-flags marks the pulses of such a channel `not assessable: 
 an empty list `[]` the same way, which `validate` does not warn about); an empty cell in `excitation` of a FLIM image, for the same reason; items used in `control_items` without a reference class; `n_control` different from the number of
 `control_items`; `control_items` naming a reference twice, or beside a copy of it (it is used once); an item that is
 not an independent observation and has no `parent_item`; an empty cell in a column by which images are counted; `parent_item` not in the table (the item is evaluated on its own); `tif_path` missing for a converted
-item (only when intensity-metrics is checked); no fluorescence emission class in table 03; a word in `em_class` other than the fluorescence classes, `transmitted` and `none`.
+item (only when intensity-metrics is checked); no fluorescence emission class in table 03; one text in `sig_strict` for exposures that differ by more than 1 %; an `item_id` with a sign that Windows does not allow in names of files; a word in `em_class` other than the fluorescence classes, `transmitted` and `none`.
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060

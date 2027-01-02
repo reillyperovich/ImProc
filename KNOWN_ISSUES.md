@@ -2098,6 +2098,116 @@ Also in 1.4.2 and earlier.
 - 1.4.2 leaves `settings.csv` and `made_by.csv` and writes other tables. 1.5 then used pixel sizes that it refuses itself. Only in trials of this version.
 - Corrected: `made_by.csv` holds the SHA-256 of the rows of the main table of its step. Another table counts as one of a version before 1.5, and the later steps stop. Test: `tests/emproc/sem/test_sem_repeated_runs.py`.
 
+#### 620. LmProc `lmproc.qc dup-apply`: a decision was carried out also when the pixels differ
+
+- `duplicate_sets.csv` was not compared with the pixel hashes of `dup-hash`. With a wrong item in `keep_item`, or after one of the two images was replaced, an image took the treatment and the flag of another one and was not counted. Two images could be copies of each other, and then none was counted. All versions up to 1.4.2.
+- Corrected: UPGRADING, entry 427. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 621. LmProc `lmproc.qc avg-summary`: the numbers of old documents beside the counts of now
+
+- After a correction of table 04, `avg-summary` read the tables of the averaged documents as `avg-build` had left them when that step was not run again: counts and ratios were of different images. All versions up to 1.4.2.
+- Corrected: UPGRADING, entry 425. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 622. LmProc `lmproc.qc consolidate`: the score by eye of an image that was replaced
+
+- When an image was converted again from another file and measured again, it kept the score that the scorer had given to the image before. A dark image could be "visual evidence only". All versions up to 1.4.2.
+- Corrected: UPGRADING, entry 424. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 623. LmProc `lmproc.qc`: flags of an image that was replaced
+
+- When an image was converted again and `intensity-metrics` was not run again, `intensity-flags`, `intensity-report`, `consolidate` and `review-select` went on with the measurements of the image before and ended with exit code 0. The same with `intensity-metrics` run again and `intensity-flags` not. `avg-build` and `avg-summary` noticed the first (known issue 121).
+- Corrected: UPGRADING, entry 423. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 624. LmProc `lmproc.qc intensity-flags`: a label that is cut off at the largest grey value could be "not above control"
+
+- Saturated pixels (0.1 % or more) make the signal of the expected channel a lower limit. The ratio to the other channels was compared as if it were whole, so a label that was too bright for the detector could be called "not above control", which says that there is none. All versions up to 1.4.2. A saturated other channel was corrected before (known issue 395).
+- Corrected: UPGRADING, entry 420. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 625. LmProc `lmproc.qc`: a positive control was known by the first word of its name
+
+- `intensity-flags` compares `reference_class` with `vocabulary.positive_control_class`; `consolidate`, `review-select`, `intensity-report`, `avg-build` and `avg-summary` asked whether it begins with "positive". With another word in the configuration, positive controls were counted and described as references. A treatment whose name begins with "positive control" got no averaged document.
+- Corrected: UPGRADING, entry 428. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 626. LmProc `lmproc.qc`: a step that could not write its table
+
+- On Windows a table that is open in a spreadsheet program cannot be written. `consolidate` and `intensity-metrics` stopped then, and left marks by which the next steps took the old table for the new one. The same after a full disk or a closed terminal.
+- Corrected: UPGRADING, entry 423. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 627. LmProc `lmproc.qc flim-flags`: the LAS X fit of a region as that of the whole image
+
+- When LAS X had fitted a region that was drawn in the image, and not the whole image, `lasx_fit_tau_amp_ns` and `lasx_fit_tau_int_ns` in `flim_evidence_per_channel.csv` held the lifetimes of the region. These columns are for comparison; no flag uses them.
+- Corrected: UPGRADING, entry 431. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 628. LmProc `lmproc.qc consolidate`: a further stain made a matched comparison "uninformative"
+
+- `reference_excitation_match` compared all laser lines of two acquisitions. An image with one more channel than its references, which no criterion used, was said to share no line with them, and the summary counted it so.
+- Corrected: UPGRADING, entry 429. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 629. LmProc `lmproc.qc intensity-report`: a projection that was not converted stopped the study
+
+- A derived image with `assessability` "not converted" has its own flag, "not assessable", as the documents say. The check of `intensity-report` expected the flag of its parent, ended with exit code 1, and every later step refused the tables.
+- Corrected: UPGRADING, entry 432. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 630. LmProc `lmproc.qc intensity-flags`: `c1_probability_by_chance` was that of one channel
+
+- An image with several expected channels takes the highest flag of them. With two channels an image without label meets c1 in 9.75 % of cases, not in 5 %; the column and the documents said 5 %. No flag changes.
+- Corrected: UPGRADING, entry 422. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 631. LmProc `lmproc.qc`: a corrected name was not seen in the documents
+
+- After a date, name, organism or treatment was corrected in table 04 and `consolidate` was not run again, `avg-build` and `avg-summary` wrote the old one without a word. Only cells that decide a flag were compared (known issue 434).
+- Corrected: UPGRADING, entry 426. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 632. LmProc `lmproc.qc dup-apply`: a reference was lost with its copy
+
+- A copy was taken out of `control_items` also when the list did not name its original. The image then had one reference less than there are, and with two left it was at most "candidate".
+- Corrected: UPGRADING, entry 427. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 633. LmProc `lmproc.qc`: sentences that named the limit of 1.4.2
+
+- The averaged documents, the summary and `INTENSITY_METHODS.md` of trials of 1.5 called the highest reference the limit of criterion c1 in four places. Since UPGRADING entry 271 it is the 95 % prediction limit from three references on. The flags were right.
+- Corrected: UPGRADING, entry 432. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 634. LmProc `lmproc.qc review-select --round 2`: the scores of round 1 with the key of another draw
+
+- The codes of every draw are V001, V002 and so on. When a new key had taken the place of the one with which the scores were joined, round 2 repeated other images than those with these scores.
+- Corrected: UPGRADING, entry 424. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 635. LmProc `lmproc.qc`: the documents did not say how often "candidate" is chance
+
+- The ratio of an image without label is above that of its n references in about 1 of n + 1 images, and it is "candidate" then. `METHODS.md` said so; the averaged documents and the summary counted such images as "evidence of signal" and did not.
+- Corrected: UPGRADING, entry 432. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 636. LmProc `lmproc.qc`: two items whose ids differ only in capital letters
+
+- `IT-04` and `it-04` have one file of measurements on Windows and macOS, and the second image got the numbers of the first. An id with `/` ended in an error that did not name the cause.
+- Corrected: UPGRADING, entry 430. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 637. LmProc `lmproc.qc intensity-flags`, trials of 1.5: different exposures within the references
+
+- When one reference has another exposure than the image, the limit in counts per second can be above that in grey values. Criterion c1 was called met when the mean was above the second only, against its definition (UPGRADING, entry 273).
+- Corrected: UPGRADING, entry 421. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 638. LmProc `lmproc.qc validate`: one text in `sig_strict` for different exposures
+
+- Equal text in `sig_strict` is taken as equal settings. When a study left the exposure out of that text, images of 0.3 s were compared with references of 0.1 s in grey values, and no message said so.
+- Corrected: UPGRADING, entry 430. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 639. LmProc `lmproc.qc flim-flags`: `own_fit_poor` was False beside the quality "poor"
+
+- The column looked at the reduced chi-square only. A fit can be `poor` for other reasons: few photons, a large error of the lifetime, or a model that was refused and fits better. `own_fit_quality` beside it was right.
+- Corrected: UPGRADING, entry 431. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 640. LmProc `lmproc.qc avg-build`: two small faults of the pages
+
+- A group with stacks of two planes was called a group without a Z stack, and the legend of the dots ran over the right edge of the page.
+- Corrected: UPGRADING, entry 432. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
+#### 641. LmProc `lmproc.qc dup-apply`: "identical pixels and timestamp"
+
+- `treatment_source` of a relabelled copy said that the time was identical too. It was never compared.
+- Corrected: UPGRADING, entry 427. Test: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+
 #### 660. SEmProc: a picture whose end was never written was `ok`
 
 - A copy that broke off in a file that already had its full size ends in zeros. In a public picture that was cut in this way the mean was 51.9 in place of 89.5. Also in all earlier releases.

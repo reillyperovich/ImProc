@@ -920,7 +920,7 @@ In made-up sessions, 0 of 360 right ones without decisive regions failed, and 12
 
 **What to do.** Compare a picture that is named with the original. Use one version for one work folder.
 
-### 371. the order of x and y is tested more strictly
+### 371. The order of x and y is tested more strictly
 
 **What changed.** A control of a region must be above what noise gives, and the outlines are always compared (known issue 661). Black padding on two sides of a stack fails no session (known issue 662).
 
@@ -1069,6 +1069,19 @@ bright pixels in averaged documents (entry 305). An analysis that is done is mad
 | 417 | LmProc | [Accents, and the folder of duplicates.prefer, fit in every spelling](#417-accents-and-the-folder-of-duplicatesprefer-fit-in-every-spelling) |  | another copy or label where a rule did not fit before |  |
 | 418 | LmProc `catalog` | [Output names of .lif images with other letters, and names of devices](#418-output-names-of-lif-images-with-other-letters-and-names-of-devices) |  | such images |  |
 | 419 | LmProc `catalog` | [Source folders that share an output folder are named](#419-source-folders-that-share-an-output-folder-are-named) |  | folders with six digits that are no date |  |
+| 420 | `lmproc.qc intensity-flags` | [A label that is cut off at the largest grey value is not called absent](#420-a-label-that-is-cut-off-at-the-largest-grey-value-is-not-called-absent) | no | no | **flags**: "not above control" becomes "not assessable" |
+| 421 | `lmproc.qc intensity-flags` | [The higher of two limits, when the references have different exposures](#421-the-higher-of-two-limits-when-the-references-have-different-exposures) | no | no | `c1`, `c1_limit` and flags of such images |
+| 422 | `lmproc.qc intensity-flags` | [`c1_probability_by_chance` counts every expected channel](#422-c1_probability_by_chance-counts-every-expected-channel) | no | no | the column; no flag |
+| 423 | `lmproc.qc` | [Steps refuse measurements of another image, and tables of a step that did not end](#423-steps-refuse-measurements-of-another-image-and-tables-of-a-step-that-did-not-end) | 1 | no | no |
+| 424 | `lmproc.qc consolidate`, `review-select`, `review-sheets` | [The score of an image that was replaced is not used](#424-the-score-of-an-image-that-was-replaced-is-not-used) | 1 for `review-select --round 2` with the key of another draw | new column `image_sha256` in the UNBLINDED key | evidence class of images that were replaced after the review |
+| 425 | `lmproc.qc avg-summary`, `avg-build` | [The summary refuses documents of earlier tables](#425-the-summary-refuses-documents-of-earlier-tables) | 1 | new columns `made_of` and `positive_control` in `avg_build_log.csv` | no |
+| 426 | `lmproc.qc avg-build`, `avg-summary` | [A corrected name in table 04 asks for `consolidate`](#426-a-corrected-name-in-table-04-asks-for-consolidate) | 1 | no | no |
+| 427 | `lmproc.qc dup-apply` | [Decisions are compared with the pixels, and an original takes the place of its copy](#427-decisions-are-compared-with-the-pixels-and-an-original-takes-the-place-of-its-copy) | 1 for a decision that cannot be right | no | `control_items`, `n_control` and flags where a reference was lost |
+| 428 | `lmproc.qc` | [Positive controls are known by the word of the configuration](#428-positive-controls-are-known-by-the-word-of-the-configuration) | no | documents of such groups | role, counts and documents of positive controls whose class has another name |
+| 429 | `lmproc.qc consolidate` | [Laser lines are compared for the channels that were compared](#429-laser-lines-are-compared-for-the-channels-that-were-compared) | no | new column `channels_compared` in `intensity_flags.csv` | `reference_excitation_match` and its fraction |
+| 430 | `lmproc.qc validate` and every step | [Item ids that are one file, and one signature for two exposures](#430-item-ids-that-are-one-file-and-one-signature-for-two-exposures) | 1 for such ids | no | no |
+| 431 | `lmproc.qc flim-flags` | [Lifetimes of LAS X for the whole image only, and `own_fit_poor`](#431-lifetimes-of-las-x-for-the-whole-image-only-and-own_fit_poor) | no | no | `lasx_fit_*` and `own_fit_poor` in `flim_evidence_per_channel.csv`; no flag |
+| 432 | `lmproc.qc avg-build`, `avg-summary`, `intensity-report` | [What the documents say about limits and chance](#432-what-the-documents-say-about-limits-and-chance) | 0 in place of 1 for a projection that was not converted | no | text |
 | 440 | LmProc `convert` | [Images whose source file was left out are named](#440-images-whose-source-file-was-left-out-are-named) |  |  | rows in earlier_images.csv |
 | 441 | LmProc `convert`, `verify` | [Damaged planes after a change of the setting, and in verify](#441-damaged-planes-after-a-change-of-the-setting-and-in-verify) | 0 → 1 | the image goes to `_superseded/` | a refused image where the tables said `ok` |
 | 442 | LmProc `catalog`, `convert` | [More damaged files are found](#442-more-damaged-files-are-found) | 0 → 1 for such a file | the image of such a file is in `tif/_failed/`, or there is none | a failed image where the image was wrong |
@@ -2148,7 +2161,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What to do.** If you quoted lifetimes of a `.lif` in which two images have one name, run `analyse,report` and compare. Give each acquisition its own name in LAS X when you want to use PTU exports.
 
-### 415. the saturation value of an .ims from a .lif, and of a reference image
+### 415. The saturation value of an .ims from a .lif, and of a reference image
 
 **What changed.** Imaris writes the bits of a `.lif` into the `.ims` that it makes of it (`Resolution`), and Olympus FluoView writes the bits of the reference image of a line scan (`ValidBitCounts`). Bio-Formats passes on neither: it gives 16 bits. LmProc reads both now, as it has done for `.lif`, `.czi`, `.vsi` and `.nd2` since 1.4.0. When the image holds a higher value than these bits allow, the maximum of the storage type stays.
 
@@ -2156,7 +2169,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What to do.** Nothing: `analyse` makes the results of such images again by itself when it runs on an earlier output folder.
 
-### 416. channel names with ph, trans, chl or uv in another word
+### 416. Channel names with ph, trans, chl or uv in another word
 
 **What changed.** `pH3`, `S-phase EdU`, `PH-Halo` and `trans-Golgi` are no transmitted light any more, `Durchlicht` is, and `Chlamydia` and `HUVEC` have no colour from a part of their name (known issue 602). A name that can be both stays `UNKNOWN`.
 
@@ -2164,7 +2177,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What to do.** Nothing. `render` makes the pictures of such an image again, and the earlier ones go to `png/_superseded/`. Look at a merged picture that you used before.
 
-### 417. accents, and the folder of duplicates.prefer, fit in every spelling
+### 417. Accents, and the folder of duplicates.prefer, fit in every spelling
 
 **What changed.** An accented letter fits in both forms in which it can be stored (known issue 604), and `duplicates.prefer` is compared as `sources` is (known issue 605).
 
@@ -2172,7 +2185,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What to do.** Correct the entry that the `WARNING` names.
 
-### 418. output names of .lif images with other letters, and names of devices
+### 418. Output names of .lif images with other letters, and names of devices
 
 **What changed.** The name of a `.lif` image is read from the file itself where Bio-Formats replaces letters (known issue 606), and no image is called `aux`, `con`, `nul` or `com1` (known issue 666).
 
@@ -2180,7 +2193,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What to do.** Delete the earlier images when nothing of yours refers to them.
 
-### 419. source folders that share an output folder are named
+### 419. Source folders that share an output folder are named
 
 **What changed.** Six digits in the name of a folder are left out of the description only when they are a date (known issue 607).
 
@@ -2188,7 +2201,111 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What to do.** To separate them, give each a description in `sessions.csv`. To keep them together, confirm the rows, and the `WARNING` ends.
 
-### 440. images whose source file was left out are named
+### 420. A label that is cut off at the largest grey value is not called absent
+
+**What changed.** When 0.1 % or more of the pixels of the expected channel of an image are saturated, its signal and its ratios to the other channels are lower limits. They can show that the image is above its references, never that it is not (known issue 624). Up to 1.4.2 such an image was "not above control" when the limit itself was not above.
+
+**What you see.** **This changes flags.** An image with a saturated expected channel whose ratio is not above that of its references is "not assessable" now, no longer "not above control", and `reason` says so with the share of saturated pixels. When its absolute criteria cannot be decided and its ratio is met, it stays "candidate". "above control" stays as it is. `evidence_summary_posthoc` and the counts of the summary can change with it. An image without saturation has the flag that it had.
+
+**What to do.** Run `intensity-flags` and the steps after it again. Do not count such images as negative. Record them again with less light or a shorter exposure, when you can.
+
+### 421. The higher of two limits, when the references have different exposures
+
+**What changed.** For an image that is compared in counts per second there are two limits: in grey values for the shorter exposure, and per second of the own exposure of each reference (entry 273). When the references have different exposures, the second one can be the higher. c1 is met only above both (known issue 637).
+
+**What you see.** `c1_limit` holds the higher of the two. c1 is empty when the mean is between them, and the flag is then decided by the other criteria, or "not assessable" with the factor. With equal exposures nothing changes.
+
+**What to do.** Run `intensity-flags` and the steps after it again. References with one exposure time avoid this.
+
+### 422. `c1_probability_by_chance` counts every expected channel
+
+**What changed.** The column holds the probability that an image without label meets c1 in at least one of its expected channels: 0.0975 for two channels of 0.05 each (known issue 630). It holds for channels that vary independently of each other; when they vary together it is lower, and never below that of one channel.
+
+**What you see.** Another number for images with several expected channels. No flag changes.
+
+**What to do.** Nothing. To keep 5 % for the whole image, give it one expected channel.
+
+### 423. Steps refuse measurements of another image, and tables of a step that did not end
+
+**What changed.** `intensity-flags`, `intensity-report`, `consolidate` and `review-select` compare each OME-TIFF with the one that `intensity-metrics` measured: the SHA-256 of its planes by the record of the conversion, or else its size (known issue 623). `inputs_of_flags.csv` also holds the SHA-256 of the three tables of measurements. `intensity-metrics` writes `{"unfinished": true}` into `verification_summary.json` when it begins, and the whole record at its end; `consolidate` writes `inputs_of_consolidate.csv` after its tables (known issue 626).
+
+**What you see.** `refused: 1 image(s) are not those that intensity-metrics measured`, `... changed after intensity-flags made the flags from it`, or `intensity-metrics was stopped, or could not write one of its tables`, and exit code 1. Flags of an earlier version are accepted; only the image is compared then.
+
+**What to do.** Run the step that the message names, and those after it. Close tables in the spreadsheet program before you start a step.
+
+### 424. The score of an image that was replaced is not used
+
+**What changed.** `review-select` writes into the key which image was drawn. When table 04 has another image for the item now, `consolidate` does not use its score, nor for its copies and projections (known issue 622). `review-select --round 2` and `consolidate` compare the codes and items of the key with those of the scores (known issue 634).
+
+**What you see.** A `WARNING` with the items. Their `visual_score` is "not reviewed", and `visual_basis` says that they are to be scored again. A key of an earlier version does not say which image was drawn; a note says so. `review-sheets` gives exit code 1 when an image was replaced since the draw.
+
+**What to do.** Draw and score these images again. Keep the key with the scores that were joined to it.
+
+### 425. The summary refuses documents of earlier tables
+
+**What changed.** `avg-build` writes a SHA-256 of the rows of each group and of its references into its log, and `avg-summary` compares it (known issue 621). `avg-build --group` puts the row of its group into the log.
+
+**What you see.** `avg-summary: refused: the documents of avg-build are of tables of before, for these groups: ...` and exit code 1. With a log of an earlier version there is a note and no stop.
+
+**What to do.** Run `avg-build` again, for all groups or with `--group` for those that the message names.
+
+### 426. A corrected name in table 04 asks for `consolidate`
+
+**What changed.** `inputs_of_consolidate.csv` also holds a SHA-256 of the columns that `consolidate` copies from table 04, such as dates, names, organisms and treatments (known issue 631). `review-select` and `intensity-report` read these names from table 04 itself.
+
+**What you see.** `refused: 04_control_assignment.csv changed after consolidate joined them`. A table that a spreadsheet program only saved again is no change, nor is a new empty column.
+
+**What to do.** Run `consolidate` and the steps after it again.
+
+### 427. Decisions are compared with the pixels, and an original takes the place of its copy
+
+**What changed.** `dup-apply` compares `duplicate_sets.csv` with the hashes of `dup-hash` (known issue 620). It names identical images without a decision. In a list of references the original takes the place of its copy when it is a reference of the same class and is not in the list yet (known issue 632). `treatment_source` no longer says that the time is identical (known issue 641).
+
+**What you see.** `STOPPED, no file was changed`, with the items, when the pixels differ or when two items are copies of each other. One line for each list that changed. An image that had two references in this way can have three, and can be "above control".
+
+**What to do.** Correct `duplicate_sets.csv`, or run `dup-hash` again after an image was replaced. Then run `dup-apply` and the steps after it.
+
+### 428. Positive controls are known by the word of the configuration
+
+**What changed.** Every step takes the role of an image from `item_role` of `intensity_flags.csv`, which compares `reference_class` with `vocabulary.positive_control_class` (known issue 625).
+
+**What you see.** With the default word nothing changes. With another one, positive controls are counted as such, have an evidence class and a document that compares them with the references. A treatment whose name begins with "positive control" has a document.
+
+**What to do.** When you set that word, run `consolidate` and the steps after it again.
+
+### 429. Laser lines are compared for the channels that were compared
+
+**What changed.** `reference_excitation_match` compares the lines of the expected channel and of the channels of the ratios, each with the channel of the reference that it was compared with (known issue 628). Before, one more channel in the image made it "no reference shares".
+
+**What you see.** More images with "all references share the excitation lines". An image is still "uninformative" when one of the compared channels had another line. With flags of an earlier version all lines are compared, as before.
+
+**What to do.** Run `intensity-flags` and the steps after it again.
+
+### 430. Item ids that are one file, and one signature for two exposures
+
+**What changed.** Item ids are parts of file names. Ids that differ only in capital letters, and ids with `/`, `\` or a line break, are refused (known issue 636). `validate` warns of other signs that Windows does not allow, and of a `sig_strict` that stands for exposures that differ by more than 1 % (known issue 638).
+
+**What you see.** `ids that differ only in capital letters, which are one file on Windows and macOS: IT-04 = it-04`, and exit code 1.
+
+**What to do.** Give one of them another id in all tables. Add the exposure to `sig_strict`, or use the tiers for other exposures.
+
+### 431. Lifetimes of LAS X for the whole image only, and `own_fit_poor`
+
+**What changed.** The `lasx_fit_*` columns take the fit of the whole image, never that of a region or of one plane (known issue 627). `own_fit_poor` is True whenever `own_fit_quality` begins with "poor" (known issue 639).
+
+**What you see.** Empty cells where LAS X fitted only a region, and more `True` in `own_fit_poor`.
+
+**What to do.** Run `flim-flags evidence` again when you quote these columns.
+
+### 432. What the documents say about limits and chance
+
+**What changed.** The documents name the 95 % prediction limit where they named the highest reference (known issue 633). They say in how many cases an image without label is "candidate" by chance: up to about 1 of n + 1 with n references (known issue 635). A derived image that was not converted no longer fails the check of `intensity-report` (known issue 629). The legend of the dots fits on the page, and stacks of two planes are named as such (known issue 640).
+
+**What you see.** Other sentences on the cover of a group and on page 1 of the summary. No number changes.
+
+**What to do.** Nothing. When you copied the sentence on criterion (i) into a text, compare it.
+
+### 440. Images whose source file was left out are named
 
 **What changed.** An image of an earlier run that the present run does not convert, because its file is excluded or gone, is named (known issue 608).
 
@@ -2196,7 +2313,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What to do.** Do not use these images when you left the file out for a fault. `exclude_files` leaves out every image of a file.
 
-### 441. damaged planes after a change of the setting, and in verify
+### 441. Damaged planes after a change of the setting, and in verify
 
 **What changed.** An image with damaged planes that was accepted with `on_incomplete_source: convert` is refused again when the setting is `refuse` (known issue 609). `lmproc verify` counts damaged planes as a failed check (known issue 669).
 
@@ -2204,7 +2321,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What to do.** Look at the planes that are named. Copy the file again from the microscope's computer when its checksum differs.
 
-### 442. more damaged files are found
+### 442. More damaged files are found
 
 **What changed.** Found now: a `.nd2` that is cut short and has no date (known issue 610), a lost block in an `.ims` with LZ4 (known issue 611), and an `.oib` or `.oif` with every plane damaged (known issue 612).
 
@@ -2212,7 +2329,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What to do.** Copy the file again. An image that is converted already is looked at only with `--force`.
 
-### 443. planes that are not in the file are left out
+### 443. Planes that are not in the file are left out
 
 **What changed.** Zeros that stand for planes which were never recorded do not count as measured (known issue 613).
 
@@ -2220,7 +2337,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What to do.** For such an image run `--steps catalog,convert --match <name> --force`, then `analyse --force`. Do not use its earlier means and ratios.
 
-### 444. no camera offset for deconvolved images
+### 444. No camera offset for deconvolved images
 
 **What changed.** The offset that you state is that of the camera, and a deconvolved image does not hold it (known issue 614).
 
@@ -2228,7 +2345,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What to do.** Run `--steps analyse,report --force` if you stated an offset and have deconvolved images.
 
-### 445. every laser of an .oir channel
+### 445. Every laser of an .oir channel
 
 **What changed.** A channel has every laser that was on, and none that was switched off (known issue 615).
 
@@ -2236,7 +2353,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What to do.** Nothing.
 
-### 446. tail fits beside a better one, and a second peak at the end
+### 446. Tail fits beside a better one, and a second peak at the end
 
 **What changed.** A tail fit is `poor` when a refused model fits clearly better (known issue 616). A second peak that the fit moved to the last bin makes that model invalid (known issue 618).
 
@@ -2244,7 +2361,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What to do.** Use the lifetime of the reconvolution fit, or none.
 
-### 447. no Z step for an image of one plane
+### 447. No Z step for an image of one plane
 
 **What changed.** The value was a setting of the microscope and no measure of the image (known issue 617).
 
@@ -2252,7 +2369,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What to do.** Nothing. Ignore the value in an earlier image with one plane.
 
-### 448. texts on time zones, snapshots, phases and folders that are gone
+### 448. Texts on time zones, snapshots, phases and folders that are gone
 
 **What changed.** The methods text names the time zone with which the folders were made (known issue 667), calls colour pictures pictures of a colour camera or snapshots, and says that phases count as time points (known issue 668). Folders that are gone have no TODO (known issue 665).
 
