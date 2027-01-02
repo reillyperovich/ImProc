@@ -2146,7 +2146,7 @@ Also in 1.4.2 and earlier.
 #### 669. `lmproc verify`: a source file with damaged planes ended with `0 failed`
 
 - The `WARNING` named the planes, but the exit code was 0. Concerns images of 1.4.2 and those of `on_incomplete_source: convert`.
-- Corrected: a row `FAIL`, exit code 2. Test: `tests/lmproc/test_confirmed_pixel_sizes.py`.
+- Corrected: a row `FAIL`, exit code 1. Test: `tests/lmproc/test_confirmed_pixel_sizes.py`.
 
 ## Closed in this release
 
