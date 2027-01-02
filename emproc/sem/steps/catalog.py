@@ -45,7 +45,7 @@ from pathlib import Path
 import numpy as np
 
 from emproc.sem import databar, drawn_scale, fields, hitachi, pictures, zeiss
-from emproc.sem.steps._common import Errors, catalogue_settings, former_names, note_version, optional_table, read_frame, write_tables
+from emproc.sem.steps._common import NO_FILE, Errors, catalogue_settings, former_names, note_version, optional_table, read_frame, write_tables
 from emproc.sem.tables import file_sha256, pixel_sha256
 from emproc.outputs import begin, file_key, finish, printable
 
@@ -94,7 +94,9 @@ def _walk(cfg, errors: Errors) -> list[dict]:
         def onerror(err, _root=root):
             errors.add(getattr(err, "filename", _root), f"folder not readable: {err}")
 
+        n_errors, any_file = len(errors.rows), False
         for dirpath, dirnames, filenames in os.walk(root, onerror=onerror):
+            any_file = any_file or bool(filenames)
             dirnames.sort()
             links = []
             for dn in dirnames:
@@ -127,6 +129,9 @@ def _walk(cfg, errors: Errors) -> list[dict]:
                     size = None
                 out.append({"key": key,"source_index": si, "relpath": rel, "file": str(p), "size_bytes": size,
                             "kind": "other", "vendor": "", "sha256": "", "id": "", "role": "", "note": ""})
+        if not any_file and len(errors.rows) == n_errors:
+            errors.add(root, NO_FILE)
+            print(f"catalog: ERROR: {root}: {NO_FILE}")
     unused = [g for g in cfg.exclude_globs if g not in fits]
     if unused:                                       # known issue 663
         print(f"WARNING: {len(unused)} pattern(s) of exclude_globs fit no file, so they leave nothing out: {', '.join(map(repr, unused[:10]))}. They are compared with the whole path below the "

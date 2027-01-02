@@ -39,7 +39,7 @@ from emproc.sem import __version__
 from emproc.sem.config import REPO_ROOT
 from emproc.sem.fields import split_basis, tilt_correction_text
 from emproc.sem.steps.catalog import PICTURE_EXT
-from emproc.sem.steps._common import FORMER_NAME, former_names, made_by, need_table, optional_table, other_text_file, same_size
+from emproc.sem.steps._common import CHANGED, FORMER_NAME, former_names, made_by, need_table, optional_table, other_text_file, same_size
 from emproc.sem.tables import num, write_csv
 
 VENDOR_NAME = {"zeiss": "Zeiss SmartSEM", "hitachi": "Hitachi"}
@@ -421,7 +421,8 @@ def run(cfg) -> int:
     ran = [s for s, rows in (("convert", conv), ("render", disp), ("analyse", qual)) if rows]
     version = made_by(cfg, "catalog")                 # `report` alone may be of a later version (known issue 544)
     others = {s: v for s in ran if (v := made_by(cfg, s)) != version}
-    stale += [{"severity": "error", "id": "", "file": s, "message": f"the files of the step {s} were made by another version of emproc.sem ({v}), and the catalogue by "
+    stale += [{"severity": "error", "id": "", "file": s, "message": (f"the version that made the files of the step {s} is {v}. Run all steps again (--steps all)" if v == CHANGED else
+               f"the version that made the catalogue is {version}. Run all steps again (--steps all)") if CHANGED in (v, version) else f"the files of the step {s} were made by another version of emproc.sem ({v}), and the catalogue by "
                f"{version}: numbers of two versions would stand side by side. Run all steps again (--steps all)"} for s, v in others.items()]
     cut = [s for s in ("convert", "render", "analyse") if unfinished(cfg.work_dir / s, s)]     # since 1.5; without catalog there is no report
     said = {s for s, why in getattr(cfg, "failed_steps", []) if why}              # of this run: named below with the error

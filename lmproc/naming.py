@@ -111,6 +111,14 @@ DATE_PATTERNS = [
 ]
 
 
+def common_year(d: dt.datetime) -> dt.datetime:
+    """A year of the Buddhist calendar, which a computer with the region Thailand can write (2569), as that of the common one (2026)."""
+    try:
+        return d.replace(year=d.year - 543) if 2400 < d.year < 2700 else d
+    except ValueError:                       # 29 February: the leap years of the two calendars are the same days, so this is no date
+        return d
+
+
 def parse_utc(ts: str | None) -> dt.datetime | None:
     """ISO-8601 string (assumed UTC when naive) -> aware UTC datetime; None for no date, also for a day in the year 1 or 9999."""
     if not isinstance(ts, str) or not ts.strip() or ts.strip().lower() in ("nan", "none"):
@@ -122,6 +130,7 @@ def parse_utc(ts: str | None) -> dt.datetime | None:
         return None
     if d.year in (1, 9999):                  # a placeholder: the first or the last day that a program can count
         return None
+    d = common_year(d)
     if d.tzinfo is None:
         d = d.replace(tzinfo=dt.timezone.utc)
     return d.astimezone(dt.timezone.utc)
@@ -141,7 +150,7 @@ def parse_local_date(ts: str | None) -> dt.date | None:
         return None
     if d.tzinfo is not None or d.year in (1, 9999):
         return None
-    return d.date()
+    return common_year(d).date()
 
 
 def local_date(ts_utc: dt.datetime | None, tz: str) -> dt.date | None:

@@ -627,7 +627,7 @@ class Source:
             self.reader.setSeries(s)
             if z is not None and int(self.reader.getSizeZ()) == 1:
                 self.meta.setPixelsPhysicalSizeZ(None, s)
-                self.pixel_size_corrections.setdefault(s, {})["Pixels.PhysicalSizeZ(removed)"] = f"{z:g} um: the image has one plane, so no Z step was made; the value is a setting"
+                self.pixel_size_corrections.setdefault(s, {})["Pixels.PhysicalSizeZ(removed)"] = f"{z:g} um: the image has one plane, and a distance between planes does not apply"
         self.reader.setSeries(0)
         self.times_corrected = {}
         if str(path).lower().endswith((".czi", ".lif", ".oif", ".oib", ".oir", ".lsm", ".nd2", ".ims")):

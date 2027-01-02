@@ -119,7 +119,7 @@ def run(cfg) -> int:
             errors.add(c["out_file"], msg, id_=rid)
         disp.append(row)
     done = {r["id"] for r in disp if r["status"] == "ok"}
-    set_aside_earlier(errors, png_dir, "*.png", {f"{i}__{k}.png" for i in done for k in ("valid", "frame")},
+    set_aside_earlier(cfg, errors, png_dir, "*.png", {f"{i}__{k}.png" for i in done for k in ("valid", "frame")},
                        "pictures", "display_ranges.csv")
     write_tables(errors, out_dir, [("display_ranges.csv", sorted(disp, key=lambda d: d["id"]), DISPLAY_COLUMNS),
                                    ("scale_bars.csv", sorted(bars, key=lambda d: d["id"]), BAR_COLUMNS)])

@@ -70,7 +70,7 @@ NAME_RULES = [
     (r"(yfp|eyfp|venus|citrine)", "FL", "green"),
     (r"(gfp|egfp|stay ?gold|msg\b|mneon|fitc|alexa ?(fluor ?)?488|a488|sgfp|" + _AF + r"488|" + _ALX + r"488)", "FL", "green"),
     (r"(mch|mcherry|rfp|tritc|mscarlet|ms3|tdtomato|dsred|cy3|alexa ?(fluor ?)?5(46|55|68|94)|a5(68|94)|texas|txred|" + _AF + r"5(46|55|68|94)|" + _ALX + r"5(46|55|68|94))", "FL", "red"),
-    (r"(cy5|(?<![a-z])chl[ab]?(?![a-z])|chloroph|far.?red|alexa ?(fluor ?)?6(33|47|60)|a647|drAQ5|cy5\.5|" + _AF + r"6(33|47|60)|" + _ALX + r"6(33|47|60))", "FL", "magenta"),
+    (r"(cy5|(?<![a-z])chl[ab]?(?![a-z])|chloroph|chloropl|chlorofi|clorof[iy]|cloropl|(?<![a-z])chloro(?![a-z])|(?<![a-z])auto[ _-]?chl(?!am)|far.?red|alexa ?(fluor ?)?6(33|47|60)|a647|drAQ5|cy5\.5|" + _AF + r"6(33|47|60)|" + _ALX + r"6(33|47|60))", "FL", "magenta"),
     (r"(dapi|hoechst|bfp|ebfp|(?<![a-z])uv(?![a-z])|calcofluor|alexa ?(fluor ?)?405|\ba405\b|" + _AF + r"405|" + _ALX + r"405)", "FL", "blue"),
 ]
 
@@ -106,8 +106,8 @@ def classify_name(name: str | None):
 
 
 def classified_again(chans: list, now=None) -> list:
-    """The channels of a conversion record: one that 1.4.0 or earlier took for transmitted light by its name, or that no rule knew
-    then, gets the role that classify_name() gives now. So its PNGs come out right without a new conversion.
+    """The channels of a conversion record: one whose role came from its name, or that no rule knew then, gets the role and the colour that
+    classify_name() gives now. So its PNGs come out right without a new conversion, and a study has one colour for a name.
     now: the channels of the present catalogue (a list, or the text of its column). A channel of the same name that has the display colour of its file there,
     or is a colour of a colour camera, has it here, too."""
     try:
@@ -116,17 +116,9 @@ def classified_again(chans: list, now=None) -> list:
         now = []
     out, now = [], now if isinstance(now, list) and len(now) == len(chans) else []
     for i, c in enumerate(chans):
-        if c.get("role") == "TL" and str(c.get("rule")).startswith("name~"):
-            role, colour, rule = classify_name(c.get("name"))
-            if role != "TL":
-                c = dict(c, role=role, colour=colour, rule=rule)
-        elif c.get("role") == "FL" and str(c.get("rule")).startswith("name~"):        # 'HUVEC' was blue for its 'uv' up to 1.4.2 (known issue 602)
-            role, colour, rule = classify_name(c.get("name"))
-            if role != "FL":
-                c = dict(c, role=role, colour=colour, rule=rule)
-        elif c.get("role") == "UNKNOWN" and str(c.get("rule")).startswith("no-rule-matched"):
-            role, colour, rule = classify_name(c.get("name"))
-            if role in ("FL", "TL"):
+        if str(c.get("rule")).startswith(("name~", "no-rule-matched")) and not any(x in str(c.get("rule")) for x in (FILE_COLOUR, COLOURED_TL)):
+            role, colour, rule = classify_name(c.get("name"))        # 'HUVEC' was blue for its 'uv', 'pH3-GFP' grey up to 1.4.2 (known issue 602)
+            if (role, colour) != (c.get("role"), c.get("colour")) and (role, c.get("role")) != ("UNKNOWN", "UNKNOWN"):
                 c = dict(c, role=role, colour=colour, rule=rule)
         then = now[i] if i < len(now) else {}
         if c.get("role") == "UNKNOWN" and then.get("name") == c.get("name") and (FILE_COLOUR in str(then.get("rule")) or then.get("role") == "RGB"):
@@ -142,7 +134,7 @@ def classified_again(chans: list, now=None) -> list:
 # ---------------------------------------------------------------------------
 FILE_COLOUR = "display colour of the file"
 # Words of transmitted light that no rule above is sure of ('Brightfield1', 'T-PMT'): a colour in the file must not make such a channel fluorescence
-CAN_BE_TL = r"bright|trans(?![ _-]*golgi)|phase|dic|polari[sz]|t[ _-]?pmt|esid|durchlicht|hellfeld|(?<![a-z])(tl|td|bf|ph\d?|chd|dia)(?![a-z])"
+CAN_BE_TL = r"bright|nomarski|hoffman|contrast|kontrast|interferen[czt]|champ[ _-]?clair|campo[ _-]?claro|campo[ _-]?chiaro|jasne[ _-]?pole|helderveld|lysfelt|ljusf|明視野|明视野|位相差|相差|微分干渉|微分干涉|trans(?![ _-]*golgi)|phase|dic|polari[sz]|t[ _-]?pmt|esid|durchlicht|hellfeld|(?<![a-z])(tl|td|bf|ph\d?|chd|dia|pc|pgc|dgc|tlbf)(?![a-z])"
 # the rule of a channel whose name holds a word like 'phase' or 'TL', none of TL_FOR_SURE
 COLOURED_TL = "but the file gives this channel a colour, so it may be fluorescence; rendered grey only"
 
@@ -165,8 +157,11 @@ def with_file_colours(chans: list, colours: list) -> list:
     out = []
     for c, rgb in zip(chans, [*colours, *[None] * len(chans)]):
         known = None if rgb is None else colour_name(*rgb)
-        if c.get("role") == "UNKNOWN" and known and c.get("rule") in ("no-name", "no-rule-matched") and not re.search(CAN_BE_TL, re.sub(NO_PHASE, " ", str(c.get("name") or "")), flags=re.I):
-            c = dict(c, role="FL", colour=known, rule=f"{c['rule']};{FILE_COLOUR} #{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}")
+        if c.get("role") == "UNKNOWN" and known and c.get("rule") in ("no-name", "no-rule-matched"):
+            if re.search(CAN_BE_TL, re.sub(NO_PHASE, " ", str(c.get("name") or "")), flags=re.I):       # 'PH-Halo': grey, and named in a WARNING of catalog
+                c = dict(c, rule=f"{c['rule']};{COLOURED_TL}")
+            else:
+                c = dict(c, role="FL", colour=known, rule=f"{c['rule']};{FILE_COLOUR} #{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}")
         elif c.get("role") == "TL" and known and c.get("rule") == f"name~/{NAME_RULES[0][0]}/" and not re.search(TL_FOR_SURE, str(c.get("name")), flags=re.I):
             c = dict(c, role="UNKNOWN", colour=None, rule=f"{c['rule']};{COLOURED_TL}")
         out.append(c)

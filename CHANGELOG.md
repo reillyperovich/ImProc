@@ -321,6 +321,10 @@ to 64, and from 170.
 - LmProc `analyse`: planes that are not in the file are left out of every number, deconvolved images have no camera offset, `.oir` channels have all their lasers, and a tail fit beside a better model is `poor` (known issues 613 to 616 and 618).
 - LmProc: more damaged or unfinished source files are found, and images whose source was left out are named (known issues 608 to 612 and 669).
 - LmProc: channel names (`pH3`, `Durchlicht`), accents in rules, letters in `.lif` names and folders that share an output folder are read rightly or named (known issues 602, 604 to 607, 666).
+- LmProc: an empty source folder, and an image that gives way to one of another disk, are named (known issues 674 and 676; UPGRADING, entry 449).
+- LmProc `analyse`: planes that are missing, as a whole or in part, are left out for images of 1.4.2 and colour pictures, too (known issues 672 and 673; UPGRADING, entry 450), and scanned images have no camera offset (known issue 671; entry 451).
+- LmProc: transmitted light in other languages, colours of converted images, accents in `session_containers` and years of the Buddhist calendar (known issues 678 to 681; UPGRADING, entry 452). Tests for these: `tests/lmproc/test_missing_planes_and_disks.py`.
+- SEmProc: an empty source folder moves nothing, and tables saved as "CSV UTF-8" are read; vEmProc `session-read`: padding is no texture, and outlines can decide (known issues 675, 677 and 682; UPGRADING, entry 372).
 - LmProc `convert`: when Bio-Formats fails on a tile of a `.vsi` in the way of known issue 601, the record of the image says that the file can be sound.
 - LmProc `analyse`: an `.ims` made from a 12-bit `.lif`, and the reference image of an `.oif` or `.oib`, have the saturation value that the file states, 4095 and no longer 65535 (known issue 592; UPGRADING, entry 415).
 - LmProc `analyse`: the second of two FLIM images of one name in a `.lif` has its own lifetimes, no longer those of the first (known issue 591; UPGRADING, entry 414).

@@ -605,6 +605,53 @@ Also in all earlier releases, without a message.
 - What to do: export the image from the program of the microscope as TIFF, or save it there with another compression (neither tried), and convert that file.
 
 
+#### 683. LmProc `catalog`: sample numbers of eight digits are taken for a date
+
+- What happens: eight digits in the name of a folder are left out of its description, also when they are no date. `P12345678 leaf` and `P12345679 leaf` get the same one and can share an output folder. Undated images of different days can share a folder in the same way. Also in all earlier releases.
+- What the user sees: no message. No image replaces another: images with the same name in one folder get a number.
+- What to do: write a description for each folder into `description_confirmed` of `sessions.csv`, and run all steps again.
+
+#### 684. LmProc: a saved projection of an Olympus `.oir` is called raw
+
+- What happens: FluoView can save a Z projection as an `.oir` of one plane with the channel `CH1_Projection`. LmProc gives it the class `raw` and no channel name. The pixels, the pixel size and the scale bar are right. Also in all earlier releases.
+- What to do: look at the channel name in FluoView when a stack of this sample has one plane. Do not compare the intensity of a projection with that of a single plane.
+
+#### 685. LmProc: the bands of an `.oib` wavelength scan have names of detectors that do not exist
+
+- What happens: the one detector of the scan stands for the first band, and the others are called `ch1`, `ch2` and so on. The laser stands for the first band only. Seen in two public files; wavelengths and pixels are right. Also in all earlier releases.
+- What to do: take the detector and the laser of the first band for all bands.
+
+#### 686. LmProc `analyse`: a time series that was stopped has an axis of numbers, not of seconds
+
+- What happens: when a plane of the series is not in the file, its time is missing, and the profile is drawn against the number of the time point. A time point of which one plane is missing has the mean of the planes that are there. Also in all earlier releases.
+- What the user sees: the note "no DeltaT in OME", and the column `planes_missing` in `<base>__t_profile.csv`. The times that are known stand in the same table.
+- What to do: draw such a series from the table, without the time points with `planes_missing` above 0.
+
+#### 687. LmProc: some Olympus `.oir` and Leica `.lif` files are refused with the words of Bio-Formats
+
+- What happens: an overview map without pixels of its own (`Map_A01.oir`) and a `.lif` of a Leica LMD7 cannot be read, and the reason is a message of Java. One such file gives exit code 1. Also in all earlier releases.
+- What to do: name the map in `exclude_files`. Export images of the LMD7 from its software as TIFF.
+
+#### 688. LmProc `catalog`: the catalogue has a pixel size for Leica snapshots without a unit
+
+- What happens: `physical_size_x_um` of `catalog_series.csv` holds the number of the file although no unit stands beside it. The OME-TIFF has no pixel size, and the pictures have no scale bar, which is right. Also in all earlier releases.
+- What to do: take pixel sizes from the OME-TIFF or from `worked_up_images.csv`, not from the catalogue.
+
+#### 689. LmProc: tables that name what is gone, and tables without a header
+
+- What happens: `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv` and `qa_combined_pdfs.csv` keep the rows of an image that you deleted. `scale_bars.csv` and `scale_bar_missing.csv` have no header line when they have no row, and `pandas.read_csv` stops with `EmptyDataError`. The last line of a run with `catalog` alone names `<work_dir>/reports`, which is not there yet. Also in all earlier releases.
+- What to do: after deleting images, check that the file of a row exists. Treat an empty table as one without rows.
+
+#### 690. LmProc: `earlier_folder_can_be_deleted` with two configurations in one `output_root`
+
+- What happens: when the sources of two configurations lie inside each other, the same file has an image in two folders. Each `earlier_images.csv` can call the folder of the other one deletable. Also in all earlier releases.
+- What to do: give each configuration an `output_root` of its own, or delete by one of the two tables only.
+
+#### 691. LmProc: a part of the section `tiff` stops every image, and each run keeps one more copy of the PNGs
+
+- What happens: `tiff: {zlib_level: 4}` is accepted, and every image then fails with `KeyError('bigtiff_above_gb')`. `render` moves the earlier PNGs to `png/_superseded/` also when nothing changed, which fills a disk when it runs every night. Also in all earlier releases.
+- What to do: keep all keys of the section, as in `config/lmproc/pipeline.example.yaml`. Leave `render` out of a run that has nothing new, or delete `png/_superseded/` from time to time.
+
 ### vEmProc (volume EM)
 
 #### 187. vEmProc: what a step cannot find out by itself
@@ -630,6 +677,11 @@ Also in all earlier releases, without a message.
 - What the user sees: one part for the whole volume, or many parts of one slice, and exit code 0. When a step is missed, `ratio_half_to_pure` compares slices of two noise levels.
 - Until fixed: plot `sigma` against the slice from `noise_vs_blend.csv`, for the slices of one blend only, before you use `ratio_half_to_pure`. Measure the parts before and after a step separately. Another rule changes results, so it is not changed without a decision.
 - The region that `truez` measures is one row and one column smaller than `truez.margin_px` says. The noise changed by at most 0.3 % by this in a trial.
+
+#### 692. vEmProc `session-read`: noisy sessions, and sessions exchanged as a whole
+
+- What happens: when the image is very noisy and no outline helps, a right session ends `NOT DECIDED`, because the control asks for a difference of 0.2 between the two orders. A session whose image and regions are both stored in the other order can end with `ok` when the image is noisy and about twice as wide as high (6 of 10 made-up ones); no real session of this kind is known. 1.4.2 ends all of these with `ok`.
+- What to do: compare one object with an export made in Dragonfly (`export-compare`).
 
 ### SEmProc (2D SEM)
 
@@ -679,6 +731,11 @@ Also in all earlier releases, without a message.
 - Text files of Hitachi and Zeiss that are not UTF-8 or UTF-16 are read as Western European (cp1252). Text in a Chinese or Russian code page, such as a sample name, then becomes other letters, in the tables and in the OME-TIFF. Numbers are not affected. The column `metadata_encoding`
   says `cp1252`. No public file with this was found.
 - Windows and macOS: when `ImageName` in the text file and the name on the disk differ only in capital letters (`A.tif`, `A.TIF`), the picture is left out, and the `WARNING` gives `exclude_globs` as the reason (simulated on Linux, not run on Windows). Until fixed: give both the same letters.
+
+#### 693. SEmProc: pictures that 1.4.2 rendered in a folder of this version are not noticed
+
+- What happens: `report` knows the tables of `convert` and `analyse` of 1.4.2 (known issue 619), but that of `render` is equal in both versions. The pictures that were compared were equal, too; only the version in the methods text is wrong.
+- What to do: use one version for one work folder.
 
 ### All arms
 
@@ -819,6 +876,11 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
   `Get-FileHash <file>` (Windows PowerShell), `sha256sum <file>` (Linux) or `shasum -a 256 <file>` (macOS). If they differ,
   copy the file again and convert it with `--force` (entry 55). Where no original exists, look at the last planes of
   each stack. If the file was already incomplete when the microscope saved it, the missing planes cannot be recovered.
+
+#### 694. `improc verify`: a table that was changed by hand can count as right after `_superseded/` was deleted
+
+- What happens: the first `verify` after the deletion says what is missing. When the steps then run once more without making the table again, the new manifest takes the changed table as it is, and `verify` says `OK`. Also in all earlier releases.
+- What to do: run `improc verify` before you delete a `_superseded` folder, and make what it names again with `--force`.
 
 ## Closed after 1.4.2 (electron microscopy)
 
@@ -2016,7 +2078,7 @@ Also in 1.4.2 and earlier.
 #### 602. LmProc `catalog`: channel names that only contain `ph`, `trans`, `chl` or `uv`
 
 - `pH3`, `S-phase EdU`, `PH-Halo` and `trans-Golgi` were taken for transmitted light: the channel was grey and missing in `merge_noTL`. `Durchlicht` and `Chlamydia` were drawn as chlorophyll, and `HUVEC` in blue. A transmitted-light detector with a colour in the file was drawn in that colour. Pixels and intensities were right. Also in all earlier releases.
-- Corrected: these words count as words of their own, and the cell cycle, pH and phosphohistone H3 are known. A name that can be both (`PH-GFP`) stays `UNKNOWN`. When the name speaks weakly for transmitted light and the file states a colour, the channel is `UNKNOWN` and a `WARNING` names it. Test: `tests/lmproc/test_channel_names.py`.
+- Corrected: these words count as words of their own, and the cell cycle, pH and phosphohistone H3 are known. `Chloroplast`, `Chloro` and `AutoChl` stay chlorophyll. An image that is converted already gets the same role and colour. A name that can be both (`PH-GFP`) stays `UNKNOWN`. When the name speaks weakly for transmitted light and the file states a colour, the channel is `UNKNOWN` and a `WARNING` names it. Test: `tests/lmproc/test_channel_names.py`.
 
 #### 603. LmProc `catalog`: the catalogue repeated a height for rows that are times
 
@@ -2046,12 +2108,12 @@ Also in 1.4.2 and earlier.
 #### 608. LmProc: images of files that were left out stayed without a word
 
 - After a file was put into `exclude_files` or deleted, its image, pictures and figures stayed in the output folder, also with a wrong scale bar. The advice to leave a file out did not say that this leaves out every image of a `.lif`. Also in all earlier releases.
-- Corrected: `convert` names them in a `WARNING` and in `earlier_images.csv`, and the advice says so. Nothing is deleted or moved. Test: `tests/lmproc/test_confirmed_pixel_sizes.py`.
+- Corrected: `convert` names them in a `WARNING` and in `earlier_images.csv`, and the advice says so. Nothing is deleted or moved. Images of another configuration with the same `output_root`, whose source file is in its place, are counted in one line without advice. Test: `tests/lmproc/test_confirmed_pixel_sizes.py`.
 
 #### 609. LmProc: an image with damaged planes stayed `ok` after `convert.on_incomplete_source` was set back to `refuse`
 
 - Only an image that was converted with `convert` at first was concerned. The methods text did not mention such images.
-- Corrected: the image is made again and refused, and the methods text has a TODO with their number. Test: `tests/lmproc/test_confirmed_pixel_sizes.py`.
+- Corrected: the image is made again and refused, and the methods text has a TODO with their number. With the second decoder switched off it stays as it was accepted, and every run names the damage. Test: `tests/lmproc/test_confirmed_pixel_sizes.py`.
 
 #### 610. LmProc `catalog`: a `.nd2` that is cut short and has no date was held as undated
 
@@ -2076,7 +2138,7 @@ Also in 1.4.2 and earlier.
 #### 614. LmProc `analyse`: the stated camera offset was subtracted from deconvolved images
 
 - Deconvolution takes the offset away. With `method: constant` the background-subtracted bleaching ratio of a made-up series was -0.04 in place of 0.60. Also in all earlier releases.
-- Corrected: a deconvolved image gets the percentile as its background and no background-subtracted ratio, and the note says why. A note also says so when the first mean is not above the stated offset. Test: `tests/lmproc/test_analysis.py`.
+- Corrected: a deconvolved image gets the percentile as its background and no background-subtracted ratio, and the note says why. The background 0 of photon counting stays. A note also says so when the first mean is not above the stated offset. Test: `tests/lmproc/test_analysis.py`.
 
 #### 615. LmProc: an `.oir` channel with several lasers had the last one only
 
@@ -2262,6 +2324,66 @@ Also in 1.4.2 and earlier.
 
 - The `WARNING` named the planes, but the exit code was 0. Concerns images of 1.4.2 and those of `on_incomplete_source: convert`.
 - Corrected: a row `FAIL`, exit code 1. Test: `tests/lmproc/test_confirmed_pixel_sizes.py`.
+
+#### 671. LmProc `analyse`: 100 grey levels were taken off as the offset of a camera in scanned images
+
+- A `.czi` or `.nd2` from a laser scanning microscope has no camera, but without a dye setting its channels counted as those of one. The background-subtracted bleaching ratio was then wrong; raw values, statistics and figures of intensities were right. Concerns `method: constant` of the class `camera`, which is the default. Also in all earlier releases.
+- Corrected: what the file states of the detector, the pinhole and the kind of microscope decides. A `.nd2` whose kind is not known is not taken for a picture of a camera. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
+
+#### 672. LmProc `analyse`: planes that are not in the file still counted for images of 1.4.2, without the second decoder, and in colour pictures
+
+- Known issue 613 was corrected for images that this version converts with the second decoder. The record of 1.4.2 has the number of such planes only, and with `second_decoder.enabled: false` nothing looked for them. In colour pictures the zeros stayed in every number. Also in all earlier releases.
+- Corrected: when as many planes hold nothing but zeros as the record or the `.czi` says are missing, these are the ones, and `analyse` makes the tables again. In every other case a `WARNING` says that the zeros count as measured. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
+
+#### 673. LmProc `analyse`: planes that are only partly in the file counted as whole
+
+- A recording that was stopped inside a plane has zeros below the last row. They lowered the mean of that plane and the bleaching ratio. Also in all earlier releases.
+- Corrected: such a plane is left out as a missing one is, and the `WARNING` gives the number. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
+
+#### 674. LmProc `convert`: the image of a disk that is away gave way to one of the same name from another disk without a word
+
+- Two disks can hold a folder and a file of the same name. When the first was not connected and the second had its file, the OME-TIFF of the first went to `tif/_superseded/`, and the log said only that the source file is another one. Exit code 0. Also in all earlier releases.
+- Corrected: a `WARNING` names the former source file, and says that the image in `_superseded/` can be the only one of it. Connect the disk and run again: the two then get two names. Test: `tests/lmproc/test_missing_planes_and_disks.py`, `tests/lmproc/test_source_state.py`.
+
+#### 675. vEmProc `session-read`: sessions that are right ended `NOT DECIDED`
+
+- Black padding of an aligned stack raised the limit of chance above what a membrane gives (6 of 12 made-up stacks). Outlines that show the order did not count when no grey value decided. Only in trials of this version; 1.4.2 ends such sessions with `ok`.
+- Corrected: padding does not count as texture, and outlines that fall into strips in the exchanged order are a control of their own. Test: `tests/emproc/vem/test_session_read.py`.
+
+#### 676. LmProc `catalog`: an empty source folder beside a full one was not named
+
+- The place of a disk that is not connected is often an empty folder. The run ended with exit code 0 and "every requested step ran", and the images of that disk were missing in the tables of the day. Also in all earlier releases.
+- Corrected: the folder is a row in `access_denied.csv`, and the exit code is 1, as for a folder that does not exist. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
+
+#### 677. SEmProc: with an empty source folder the outputs of its disk were moved aside
+
+- Since the correction of known issue 206, outputs without a source go to `_superseded/`. An empty mount point moved the whole archive of a disk, with exit code 0. Only in trials of this version.
+- Corrected: an empty source folder is an error, and no step moves anything in such a run; what stays is named. Test: `tests/emproc/sem/test_sem_repeated_runs.py`.
+
+#### 678. LmProc `report`: the methods text named colours that the pictures do not have
+
+- When `render` was left out after the change to this version, the tables and the methods text had the channel colours of now, and the pictures were still the grey ones of 1.4.2.
+- Corrected: a TODO in the methods text gives the number of such PNGs. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
+
+#### 679. LmProc: transmitted light with a name in another language was drawn as fluorescence
+
+- `Nomarski`, `Hoffman`, `champ clair` or `明視野` with a colour in the file was drawn in this colour and merged. Only in trials of this version; 1.4.2 draws such channels in grey.
+- Corrected: these words count as transmitted light when the file states a colour; the channel is `UNKNOWN`, grey, and a `WARNING` names it. Test: `tests/lmproc/test_channel_names.py`.
+
+#### 680. LmProc `catalog`: `session_containers` did not fit a folder with an accent that macOS wrote
+
+- Two samples then shared one output folder. Also in all earlier releases. Two tables, `folder_date_issues.csv` and the column `duplicate_of`, showed names of `.lif` images as Bio-Formats spells them (known issue 606).
+- Corrected. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
+
+#### 681. LmProc `catalog`: a year of the Buddhist calendar was taken as it stands
+
+- A computer with the region Thailand can write 2569 for 2026. Seen with made-up files only. Also in all earlier releases.
+- Corrected: a year from 2401 to 2699 is that of the Buddhist calendar. For an `.nd2` the date comes from its day number, and the text is only compared with it, also with a year of two digits. Test: `tests/lmproc/test_missing_planes_and_disks.py`.
+
+#### 682. SEmProc: a table saved as "CSV UTF-8" by a spreadsheet program ended a step with `KeyError('id')`
+
+- Also in all earlier releases.
+- Corrected: the mark in front of the first column name is skipped. The report says that the table was changed after it was written. Test: `tests/emproc/sem/test_sem_repeated_runs.py`.
 
 ## Closed in this release
 

@@ -31,7 +31,8 @@ from emproc.outputs import move_aside, unfinished
 
 MADE_BY = "made_by.csv"
 MAIN_TABLE = {"catalog": "micrographs.csv", "convert": "conversion.csv", "render": "display_ranges.csv", "analyse": "image_quality.csv"}
-NOT_KNOWN = "before 1.5"                         # made_by: there is no made_by.csv, or it is not that of the table that is there
+NOT_KNOWN = "before 1.5"                         # made_by: there is no made_by.csv
+CHANGED = "not known: its table was changed after it was written, for example saved again in a spreadsheet program, or a version before 1.5 wrote it"   # not the table of made_by.csv
 ERROR_COLUMNS = ["step", "file", "id", "severity", "message"]
 
 
@@ -50,7 +51,7 @@ def need_table(cfg, step: str, name: str) -> list[dict]:
         old = old_catalogue_text(rows)
         if old:                                   # its pixel sizes may be wrong ones: no picture, no OME-TIFF, no report
             raise StepInputError(old)
-        other = other_settings(cfg, None if made_by(cfg, "catalog") == NOT_KNOWN else optional_table(cfg, "catalog", "settings.csv"))
+        other = other_settings(cfg, None if made_by(cfg, "catalog") in (NOT_KNOWN, CHANGED) else optional_table(cfg, "catalog", "settings.csv"))
         if other:
             raise StepInputError(other)
     return rows
@@ -72,7 +73,8 @@ def other_settings(cfg, rows: list[dict] | None) -> str:
     them down (known issues 490, 491). Up to 1.4.2 a later step used it without a word: a changed setting had no effect, and with another source folder
     the pictures were those of the former one, while report/run_info.json named the present settings."""
     if rows is None:
-        return ("the catalogue was written by a version before 1.5, which checked the pixel sizes less closely. Nothing is made from it: run all steps "
+        return ("the catalogue was written by a version before 1.5, which checked the pixel sizes less closely, or it was changed after it was written (saved again in a spreadsheet "
+                "program, for example). Nothing is made from it: run all steps "
                 "again (--steps all), with the source files in their place")
     was, now = ({r["setting"]: r["value"] for r in some} for some in (rows, catalogue_settings(cfg)))
     if was.get("catalogue_form") != now["catalogue_form"]:
@@ -105,7 +107,7 @@ def made_by(cfg, step: str) -> str:
     if not rows:
         return NOT_KNOWN
     table = cfg.step_dir(step) / MAIN_TABLE[step]
-    return rows[0]["version"] if not rows[0].get("sha256") or table.is_file() and fingerprint(table) == rows[0]["sha256"] else NOT_KNOWN
+    return rows[0]["version"] if not rows[0].get("sha256") or table.is_file() and fingerprint(table) == rows[0]["sha256"] else CHANGED
 
 
 def _alike(key: str, value: str | None):
@@ -155,11 +157,24 @@ def read_converted(cfg, row: dict) -> np.ndarray:
     return read_frame(path)
 
 
-def set_aside_earlier(errors, folder: Path, pattern: str, written: set, what: str, table: str) -> None:
+NO_FILE = ("this source folder holds no file. Is it the place of a disk that is not connected? Connect it and run again, or take the folder out of sources. Until then the files "
+           "that earlier runs made stay where they are")
+
+
+def set_aside_earlier(cfg, errors, folder: Path, pattern: str, written: set, what: str, table: str) -> None:
     """Move the files of `folder` that this run did not write to _superseded/ (nothing is deleted): they are of an earlier run, whose source
     file was changed, moved or refused since, and their pixel size may be a wrong one. Up to 1.4.1 they stayed under their names with a
-    WARNING (known issue 206). One that is open in another program stays, and is an error."""
+    WARNING (known issue 206). One that is open in another program stays, and is an error. When a source folder held no file, the disk of these files can be
+    away for a day, and nothing is moved (known issue 677)."""
     moved, held = [], []
+    if any(r.get("message") == NO_FILE for r in optional_table(cfg, "catalog", "errors.csv") or []):
+        left = sum(p.name not in written for p in folder.glob(pattern))
+        if left:
+            text = (f"{left} {what} in {folder.parent.name}/{folder.name} are of an earlier run and have no row with status ok in {table}. They stay, because a source folder holds no "
+                    "file now (catalog/errors.csv)")
+            errors.add(folder, text, "warning")
+            print(f"{folder.parent.name}: WARNING: {text}")
+        return
     for p in sorted(folder.glob(pattern)):
         if p.name in written:
             continue

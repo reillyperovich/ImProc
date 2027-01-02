@@ -48,7 +48,7 @@ class Names(unittest.TestCase):
         self.assertEqual(self.roles(unknown), dict.fromkeys(unknown, ("UNKNOWN", None)))
         tl = ["Durchlicht", "Hellfeld 1", "GFP Durchlicht", "10x Ph2", "Ph3", "PhL", "PH1"]
         self.assertEqual(self.roles(tl), dict.fromkeys(tl, ("TL", "grey")))
-        for colour, names in (("magenta", ["Chl", "ChlA", "Chl a", "chl_1", "Chlorophyll"]), ("blue", ["UV", "CH1_UV", "UV-LED"])):
+        for colour, names in (("magenta", ["Chl", "ChlA", "Chl a", "chl_1", "Chlorophyll", "Chloroplast", "chloroplasts 2", "Chloro", "AutoChl", "Chlorofil", "Clorofila"]), ("blue", ["UV", "CH1_UV", "UV-LED"])):
             self.assertEqual(self.roles(names), dict.fromkeys(names, ("FL", colour)))
 
     def test_a_colour_in_the_file_and_a_word_of_transmitted_light(self):
@@ -64,6 +64,18 @@ class Names(unittest.TestCase):
         now = [dict(index=0, name="HUVEC", role="FL", colour="green", rule=f"no-rule-matched;{ch.FILE_COLOUR} #00FF00"), got["Phase"]]
         self.assertEqual([(c["role"], c["colour"]) for c in ch.classified_again(old, now)], [("FL", "green"), ("UNKNOWN", None)])
         self.assertEqual([c["role"] for c in ch.classified_again(old)], ["UNKNOWN", "TL"])
+
+    def test_words_of_transmitted_light_in_other_languages(self):
+        """Known issue 679: with a colour in the file they were drawn as fluorescence."""
+        names = ["Nomarski", "Hoffman", "champ clair", "jasne pole", "明視野", "位相差", "Interferenzkontrast", "PH-Halo"]
+        got = ch.with_file_colours(ch.classify_generic({"is_rgb": False, "ome_channel_names": names}), [(0, 255, 0)] * len(names))
+        self.assertEqual([(c["role"], ch.COLOURED_TL in c["rule"]) for c in got], [("UNKNOWN", True)] * len(names))
+
+    def test_an_earlier_conversion_gets_the_colours_of_now(self):
+        """Known issue 602: one archive could hold both."""
+        old = [dict(index=0, name="Chlamydia DAPI", role="FL", colour="magenta", rule="name~/chl/"), dict(index=1, name="pH3-GFP", role="UNKNOWN", colour=None, rule="name~/ph/;rendered grey only"),
+               dict(index=2, name="x", role="FL", colour="red", rule="dye~/Cy3/")]
+        self.assertEqual([c["colour"] for c in ch.classified_again(old)], ["blue", "green", "red"])
 
     def test_the_names_that_zen_gives_to_alexa_dyes(self):
         """Known issue 286: such a channel was drawn in grey only and was in no merge."""

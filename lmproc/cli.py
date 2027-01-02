@@ -1102,7 +1102,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if outside:
         # images of earlier runs that the catalogue does not hold, because their source file is gone, for example: no step looks at them any more, so they
         # are named here. After `convert`: only then it is known which of those with another folder or name have a new image
-        lines, n_outside, earlier = outside_the_catalogue_lines(cfg["output_root"], series.to_dict("records"), "convert" in steps or "catalog" not in steps)
+        lines, n_outside, earlier = outside_the_catalogue_lines(cfg["output_root"], series.to_dict("records"), "convert" in steps or "catalog" not in steps, cfg.get("sources") or ())
         for line in lines:
             log(line)
         try:

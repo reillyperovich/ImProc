@@ -108,7 +108,7 @@ stated bits allow, as some images do that LAS X computed, or when its channels h
 |---|---|---|
 | `photon_counting` | Leica `ChannelType` = `PhotonCounting` | constant 0 (no offset in counting mode) |
 | `integrating` | Leica `ChannelType` = `PhotonIntegration` (PMT, analogue integration) | 1st percentile of the channel MIP |
-| `camera` | source `.vsi`, `.nd2` or `.czi`, channel role not RGB (sCMOS camera offset) | 1st percentile of the channel MIP |
+| `camera` | source `.vsi`, `.nd2` or `.czi`, channel role not RGB (sCMOS camera offset), unless the file states a laser scanning microscope or a detector such as a PMT (since 1.5, known issue 671) | 1st percentile of the channel MIP |
 | `unknown` | any other channel | 1st percentile of the channel MIP |
 
 The 1st percentile of the MIP (`mip_p1`) is reported for every channel, whatever the rule. For deconvolved images

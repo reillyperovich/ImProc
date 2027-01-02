@@ -112,6 +112,7 @@ The numbers of the entries never change.
 | 369 | vEmProc `session-read` | [A session whose order of x and y cannot be tested does not end with ok](#369-a-session-whose-order-of-x-and-y-cannot-be-tested-does-not-end-with-ok) | 0 → 1 for such sessions |  | status `NOT DECIDED` |
 | 370 | SEmProc | [Half-written pictures, patterns that fit nothing, and a folder that 1.4.2 used in between](#370-half-written-pictures-patterns-that-fit-nothing-and-a-folder-that-142-used-in-between) | the later steps end with 1 for such a folder |  | a warning for a half-written picture |
 | 371 | vEmProc | [The order of x and y is tested more strictly](#371-the-order-of-x-and-y-is-tested-more-strictly) | 0 → 1 for an exchanged region that passed by luck; 1 → 0 for stacks with padding |  |  |
+| 372 | SEmProc, vEmProc | [An empty source folder, tables saved again, and padded stacks](#372-an-empty-source-folder-tables-saved-again-and-padded-stacks) | SEmProc: 0 → 1 for an empty source folder |  |  |
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
@@ -906,7 +907,7 @@ In made-up sessions, 0 of 360 right ones without decisive regions failed, and 12
 
 ### 369. A session whose order of x and y cannot be tested does not end with ok
 
-**What changed.** `session-read` tests on the picture whether x and y are read in the right order. In some sessions nothing can show it: the image has as many columns as rows, there is no image, or every control fits both orders. The step ended with `ok` and a `WARNING`. It now ends as `NOT DECIDED`. When the image decides and no region or label image does, the step still ends with `ok`, with a `WARNING`.
+**What changed.** `session-read` tests on the picture whether x and y are read in the right order. In some sessions nothing shows it clearly enough: the image has as many columns as rows, there is no image, every control fits both orders, or the image is very noisy (known issue 692). The step ended with `ok` and a `WARNING`. It now ends as `NOT DECIDED`. When the image decides and no region or label image does, the step still ends with `ok`, with a `WARNING`.
 
 **What you see.** `NOT DECIDED` in the summary and exit code 1. All tables and exports are written as before. The rows `not applicable` of `reader_validation_<tag>.csv` say why no control decided.
 
@@ -914,7 +915,7 @@ In made-up sessions, 0 of 360 right ones without decisive regions failed, and 12
 
 ### 370. half-written pictures, patterns that fit nothing, and a folder that 1.4.2 used in between
 
-**What changed.** A picture whose end is zeros from a block of 4,096 bytes on is named (known issue 660). So is a pattern of `exclude_globs` that fits no file (known issue 663). A table that 1.4.2 wrote into a folder of this version is known as such (known issue 619).
+**What changed.** A picture whose end is zeros from a block of 4,096 bytes on is named (known issue 660). So is a pattern of `exclude_globs` that fits no file (known issue 663). A table of `catalog`, `convert` or `analyse` that 1.4.2 wrote into a folder of this version is known as such (known issue 619).
 
 **What you see.** A row in `errors.csv` with the byte at which the zeros begin. `WARNING: ... pattern(s) of exclude_globs fit no file`.
 
@@ -924,9 +925,17 @@ In made-up sessions, 0 of 360 right ones without decisive regions failed, and 12
 
 **What changed.** A control of a region must be above what noise gives, and the outlines are always compared (known issue 661). Black padding on two sides of a stack fails no session (known issue 662).
 
-**What you see.** The `WARNING` that only the image was tested comes also when no region could be tested. `morpho`, `traced` and `mesh` say in one `WARNING` when the last `session-read` did not end `ok` (known issue 664). `versions` names a `damaged_marker` that fits nothing.
+**What you see.** The `WARNING` that only the image was tested comes also when no region could be tested. `morpho`, `traced` and `mesh` say in one `WARNING` when no control of the last `session-read` showed the order, or a check failed (known issue 664). `versions` names a `damaged_marker` that fits nothing.
 
 **What to do.** Compare one object with an export from Dragonfly when a `WARNING` comes (entry 369).
+
+### 372. An empty source folder, tables saved again, and padded stacks
+
+**What changed.** SEmProc: a source folder without a file is an error, and nothing is moved to `_superseded/` in such a run (known issue 677). A table that a spreadsheet program saved is read, and the report says that it was changed (known issue 682). vEmProc `session-read`: black padding does not count as texture, and the outlines of regions can decide the order of x and y (known issue 675).
+
+**What you see.** `catalog: ERROR: ...: this source folder holds no file`. The row `outlines of the regions and labels` in `reader_validation_<tag>.csv`.
+
+**What to do.** Connect the disk and run all steps again. Look at tables in a copy.
 
 # From 1.4.2 to the version after it
 
@@ -1091,6 +1100,10 @@ bright pixels in averaged documents (entry 305). An analysis that is done is mad
 | 446 | LmProc `analyse`, FLIM | [Tail fits beside a better one, and a second peak at the end](#446-tail-fits-beside-a-better-one-and-a-second-peak-at-the-end) |  |  | `quality` of such fits |
 | 447 | LmProc | [No Z step for an image of one plane](#447-no-z-step-for-an-image-of-one-plane) |  |  | `z_step_um` and `PhysicalSizeZ` empty |
 | 448 | LmProc `report` | [Texts on time zones, snapshots, phases and folders that are gone](#448-texts-on-time-zones-snapshots-phases-and-folders-that-are-gone) | 2 for a configuration without `tiff` or `render` |  | the methods text |
+| 449 | LmProc `catalog`, `convert` | [Disks that are not connected are named](#449-disks-that-are-not-connected-are-named) | 0 → 1 for an empty source folder |  | a new `WARNING`, a row in `access_denied.csv` |
+| 450 | LmProc `analyse` | [Missing planes are left out for images of 1.4.2, too](#450-missing-planes-are-left-out-for-images-of-142-too) |  |  | other means, histograms and profiles for such images, by themselves at the next `analyse` |
+| 451 | LmProc `analyse` | [No camera offset for images of laser scanning microscopes](#451-no-camera-offset-for-images-of-laser-scanning-microscopes) |  |  | `background_method` `percentile`, another background-subtracted ratio for such `.czi` and `.nd2` |
+| 452 | LmProc `catalog`, `render`, `report` | [Channel names and colours, second part](#452-channel-names-and-colours-second-part) |  |  | roles and colours of such channels; a TODO in the methods text |
 
 ### 58. Python 3.12
 
@@ -2197,7 +2210,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What changed.** Six digits in the name of a folder are left out of the description only when they are a date (known issue 607).
 
-**What you see.** `WARNING`: several source folders share an output folder by the proposed name. It is no fault when they hold one sample.
+**What you see.** Folders whose name holds such a number get a new name, and their images are converted again; `earlier_images.csv` lists the former ones. `WARNING`: several source folders share an output folder by the proposed name. It is no fault when they hold one sample.
 
 **What to do.** To separate them, give each a description in `sessions.csv`. To keep them together, confirm the rows, and the `WARNING` ends.
 
@@ -2333,9 +2346,9 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What changed.** Zeros that stand for planes which were never recorded do not count as measured (known issue 613).
 
-**What you see.** A `WARNING`, a row in `analysis_skipped.csv` and the column `planes_not_in_the_file`. For an image that an earlier version converted, the `WARNING` says that the planes still count, because it is not known which ones they are.
+**What you see.** A `WARNING`, a row in `analysis_skipped.csv` and the column `planes_not_in_the_file`. For an image that an earlier version converted, the `WARNING` says that the planes still count, when it is not known which ones they are (entry 450).
 
-**What to do.** For such an image run `--steps catalog,convert --match <name> --force`, then `analyse --force`. Do not use its earlier means and ratios.
+**What to do.** For such an image run `--steps catalog,convert,render --match <name> --force`, then `--steps analyse --match <name>`. Do not use its earlier means and ratios.
 
 ### 444. No camera offset for deconvolved images
 
@@ -2376,6 +2389,38 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 **What you see.** `WARNING: timezone is ... now` when the setting was changed and `catalog` is not among the steps.
 
 **What to do.** Run all steps after a change of `timezone`. Take the new sentences into a manuscript that used the earlier ones.
+
+### 449. Disks that are not connected are named
+
+**What changed.** An empty source folder is named and gives exit code 1 (known issue 676). When an image gives way to one of the same name whose former source file is not there, a `WARNING` says so (known issue 674).
+
+**What you see.** `this source folder holds no file` in `access_denied.csv`; `WARNING ...: the image that had this output name was made of ..., which is not there now`.
+
+**What to do.** Connect the disk and run again. Take a folder that stays empty out of `sources`.
+
+### 450. Missing planes are left out for images of 1.4.2, too
+
+**What changed.** Planes that are not in the file, or only partly, are left out also for images that 1.4.2 converted, in colour pictures, and with the second decoder switched off, when it is known which ones they are (known issues 672 and 673).
+
+**What you see.** `run.log` says that the version before counted planes that are not in the file, and `analyse` makes the tables again. Otherwise a `WARNING` says that the zeros count as measured.
+
+**What to do.** Do not use the earlier means and ratios of such images. Follow entry 443 when the `WARNING` comes.
+
+### 451. No camera offset for images of laser scanning microscopes
+
+**What changed.** The offset of a camera is not taken off when the file states a scanning microscope, a pinhole or a point detector (known issue 671).
+
+**What you see.** `detector_class` is `unknown` in place of `camera` in the tables of time series. Raw ratios, means and pictures are unchanged.
+
+**What to do.** Run `--steps analyse,report --force` if you use background-subtracted ratios of `.czi` or `.nd2` images of a confocal microscope.
+
+### 452. Channel names and colours, second part
+
+**What changed.** Words for transmitted light in other languages count when the file states a colour (known issue 679). Images that are converted already get the roles and colours of this version, and the methods text says when the pictures are older (known issue 678). `session_containers` fits accents in both forms (known issue 680), and years of the Buddhist calendar are translated (known issue 681).
+
+**What you see.** A `WARNING` with the names of the channels. `TODO: ... PNGs were drawn when ImProc gave their channels another role or colour`.
+
+**What to do.** Run `render` after the change to this version.
 
 # From 1.4.1 to 1.4.2
 

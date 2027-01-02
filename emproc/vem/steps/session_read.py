@@ -243,6 +243,22 @@ class Levelled:
         return plane
 
 
+class Unpadded:
+    """An image with its padding at the mean grey value of the rest, slice by slice: whole rows and whole columns of one value, which an aligned stack has at its
+    sides. Such a padding is no texture, but it raises what noise gives by chance to many times the texture (known issue 675)."""
+
+    def __init__(self, image):
+        self.image, self.shape = image, image.shape
+
+    def __getitem__(self, z):
+        plane = self.image[z].astype(np.float64)
+        rows, columns = np.ptp(plane, axis=1) == 0, np.ptp(plane, axis=0) == 0
+        pad = rows[:, None] | columns[None, :]
+        if pad.any() and not pad.all():
+            plane[pad] = plane[~pad].mean()
+        return plane
+
+
 def borders(plane: np.ndarray) -> np.ndarray:
     """Neighbouring pixels in a plane that differ: their number, and the same as lines across the whole plane (one level border is 1, however wide it is)."""
     down, across = np.count_nonzero(plane[1:] != plane[:-1]), np.count_nonzero(plane[:, 1:] != plane[:, :-1])
@@ -291,9 +307,9 @@ def say_order_not_confirmed(cfg) -> None:
     except (OSError, ValueError, KeyError):
         return
     if len(failed) or not len(order):
-        why = (f"{len(failed)} of its checks failed ({str(failed['check'].iloc[0])[:120]})" if len(failed) else
-               "no control showed that the order of x and y is right (NOT DECIDED)")
-        print(f"WARNING: session-read of this session did not end ok: {why}. The results of this step rest on the order of x and y and can be wrong; look at reader_validation_{cfg.session_tag}.csv first")
+        why = (f"{len(failed)} check(s) of session-read failed ({str(failed['check'].iloc[0])[:120]})" if len(failed) else
+               "no control of session-read showed that the order of x and y is right")
+        print(f"WARNING: {why}. The results of this step rest on the order of x and y and can be wrong; look at reader_validation_{cfg.session_tag}.csv first")
 
 
 def load_macro(cfg):
@@ -445,7 +461,7 @@ def run(cfg) -> int:
         checks.append(dict(check=name, kind=kind, value=value, expected=expected, passed=bool(passed), note=note))
         print(f"  [{'ok ' if passed else 'FAIL'}] ({kind}) {name}: {value} (expected {expected}) {note}")
 
-    def control(name, assumed, swapped, text, expected, passed, note="", chance=0.0, alike=0.0, levelled=None, shape=None):
+    def control(name, assumed, swapped, text, expected, passed, note="", chance=0.0, alike=0.0, levelled=None, shape=None, unpadded=None):
         """A layout control: it fails when the swapped order fits better than the assumed one. An assumed order that fits
         better, but by less than expected, decides nothing and is no failure (since 1.4.1): a region in the middle of the
         volume lies partly on itself after x and y are exchanged, so its swapped value is not near zero. Nor does a swapped order decide
@@ -458,7 +474,9 @@ def run(cfg) -> int:
         def swapped_is_better(assumed, swapped, chance, alike):
             return abs(swapped) > max(chance, abs(assumed) + alike)
 
-        passed = bool(passed) and abs(assumed) > chance          # not a value that noise alone gives beside a smaller one (known issue 661)
+        met, passed = bool(passed), bool(passed) and abs(assumed) > chance          # not a value that noise alone gives beside a smaller one (known issue 661)
+        if met and not passed and unpadded is not None and (found := unpadded()):       # known issue 675
+            passed = abs(found[0]) >= 3 * abs(found[1]) and abs(found[0]) > found[2]
         better, by_lines = swapped_is_better(assumed, swapped, chance, alike), False
         if not passed and abs(swapped) > abs(assumed) and levelled is not None:
             flat = levelled()
@@ -481,7 +499,8 @@ def run(cfg) -> int:
             check(name, "control", text.format(assumed, swapped), expected, passed, note)
         else:
             check(name, "not applicable", text.format(assumed, swapped), "n/a", True,
-                  f"{note + ': ' if note else ''}not decisive ({expected} was asked for), and the swapped order does not fit better"
+                  f"{note + ': ' if note else ''}not decisive ({expected} was asked for"
+                  + (f", and more than {chance:.3g}, which this image gives by chance" if met else "") + "), and the swapped order does not fit better"
                   + ("" if abs(swapped) <= abs(assumed) else f" by more than chance (up to {max(chance, abs(assumed) + alike):.3g})"))
 
     def write_tables(undecided_order: bool = False) -> int:
@@ -699,7 +718,7 @@ def run(cfg) -> int:
         *diffs, chance, alike = found
         control(f"{what} grey level inside minus outside, assumed vs swapped", *diffs, "{:+.2f} vs {:+.2f}",
                 "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0, f"{note}, in image '{image_title[grid]}'",
-                chance=chance, alike=alike, levelled=lambda: measured_on(Levelled(images[grid], b, e), SECOND_LOOK),
+                chance=chance, alike=alike, levelled=lambda: measured_on(Levelled(images[grid], b, e), SECOND_LOOK), unpadded=lambda: measured_on(Unpadded(images[grid])),
                 shape=lambda: shape_of_region(images[grid].shape, b, e))
         undecided = undecided or checks[-1]["kind"] != "control"
         return True
@@ -754,6 +773,9 @@ def run(cfg) -> int:
     else:
         check("multi-ROIs: image variance explained by labels, assumed vs swapped", "not applicable", "not made", "n/a", True,
               f"no multi-ROI that labels every voxel of an image channel of two or more slices with nx != ny ({square})")
+    if by_shape and not any(c["kind"] == "control" and "vs swapped" in c["check"] for c in checks):        # known issue 675
+        check("outlines of the regions and labels, borders assumed vs swapped", "control", "less than half", f"assumed < swapped / {STRIPS:g}", True,
+              "no grey values were decisive; read in the exchanged order the outlines fall into strips")
     undecided_order = bool(channels or rois or multis) and not any(c["kind"] == "control" and "vs swapped" in c["check"] for c in checks)    # not the control of the stored volumes
     if undecided_order:
         print("WARNING: no layout control could be made on this session, or none was decisive (rows 'not applicable' of the validation table say why): "

@@ -1924,6 +1924,17 @@ def only_zeros(record: dict) -> bool:
     return set(record.get("plane_sha256") or []) == {_sha256_of_zeros(size)}
 
 
+def zero_planes(record: dict) -> list:
+    """The numbers of the planes of a converted image that hold nothing but zeros, by the SHA-256 of each; [] when the record does not say. record: that of its conversion."""
+    info, hashes = record.get("series_info") or {}, record.get("plane_sha256") or []
+    try:
+        size = BYTES_OF_A_SAMPLE[info["pixel_type"]] * int(info["size_x"]) * int(info["size_y"]) * int(info.get("rgb_channel_count") or 1)
+    except (KeyError, TypeError, ValueError):
+        return []
+    zeros = _sha256_of_zeros(size) if len(hashes) > 1 else None
+    return [k for k, digest in enumerate(hashes) if digest == zeros]
+
+
 def planes_of_zeros(record: dict) -> str:
     """How many planes of a converted image hold nothing but zeros while others hold a picture, in words, or "" (since 1.4.1; known issue 231).
     record: that of its conversion.
@@ -1931,14 +1942,8 @@ def planes_of_zeros(record: dict) -> str:
     A recording that was stopped keeps its full size in a Leica .lif, and every reader gives zeros for the planes that were never recorded, so no
     comparison of two readers finds them. The SHA-256 of each plane shows it, also in the records of earlier versions. Zeros can be real, too: a dark
     end of a computed stack, a channel without any signal. So this is something to look at, and no fault. "" when all planes are so."""
-    info, hashes, zct = record.get("series_info") or {}, record.get("plane_sha256") or [], record.get("plane_zct") or []
-    if len(hashes) < 2:
-        return ""
-    try:
-        size = BYTES_OF_A_SAMPLE[info["pixel_type"]] * int(info["size_x"]) * int(info["size_y"]) * int(info.get("rgb_channel_count") or 1)
-    except (KeyError, TypeError, ValueError):
-        return ""
-    black = [k for k, digest in enumerate(hashes) if digest == _sha256_of_zeros(size)]
+    hashes, zct = record.get("plane_sha256") or [], record.get("plane_zct") or []
+    black = zero_planes(record)
     if not 0 < len(black) < len(hashes):
         return ""
     named = [" ".join(f"{axis} {int(v) + 1}" for axis, v in zip("ZCT", zct[k])) for k in black[:4] if k < len(zct)]

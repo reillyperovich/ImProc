@@ -622,7 +622,7 @@ class TestReplacedSource(SourceCase):
         said = self.lines(logs, "WARNING ")
         self.assertEqual(len(said), 1, logs)
         self.assertIn(f"two source files have this output name, {first} and {second}. The image", said[0])
-        os.remove(second)                                                             # and a file that was moved and saved again is one file
+        os.remove(second)          # the first file is away: it can be another image, or the same file, moved and saved again (known issue 674)
         self.put(os.path.join("disk2", "a.czi"), tc.czi(8))
         os.remove(first)
         r = self.record(root, "a_01")
@@ -630,7 +630,9 @@ class TestReplacedSource(SourceCase):
         with open(os.path.join(root, FOLDER, "meta", "a_01.conversion.json"), "w", encoding="utf8") as fh:
             json.dump(r, fh)
         _, logs, _ = self.run_convert(name="one", rows=other)
-        self.assertEqual((len(self.lines(logs, "NOT ACCEPTED")), self.lines(logs, "WARNING ")), (1, []))
+        said = self.lines(logs, "WARNING ")
+        self.assertEqual((len(self.lines(logs, "NOT ACCEPTED")), len(said)), (1, 1), logs)
+        self.assertIn(f"was made of {first}; converted again" if "; converted again" in said[0] else f"was made of {first}, which is not there now", said[0])
 
     def test_a_record_of_windows_and_a_source_that_was_cut_short(self):
         self.put("a.czi", self.whole["a.czi"][:-30])                                  # as 1.3.0 converted it

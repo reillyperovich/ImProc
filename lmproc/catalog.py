@@ -230,7 +230,7 @@ def split_session(rel: str, containers=()) -> tuple:
     (module doc, SESSIONS). Files directly in the root -> ('', '', rel)."""
     parts = [p for p in re.split(r"[\\/]", rel) if p]
     i = 0
-    while i < len(parts) - 1 and any(re.search(rx, parts[i]) for rx in containers):
+    while i < len(parts) - 1 and any(re.search(dd.one_form(rx), dd.one_form(parts[i])) for rx in containers):
         i += 1
     if i >= len(parts) - 1:
         return "", os.sep.join(parts[:i]), os.sep.join(parts[i:])
@@ -249,6 +249,9 @@ def is_companion(folder: str, files: list) -> bool:
     names = {f.lower() for f in files}
     return folder[:1] == folder[-1:] == "_" and folder[1:-1].lower() + ".vsi" in names or \
         folder.lower().endswith(OIF_COMPANION) and folder[:-len(".files")].lower() in names
+
+
+NO_FILE = "this source folder holds no file. Is it the place of a disk that is not connected? Connect it and run again, or take the folder out of 'sources'"
 
 
 def shown_name(path: str) -> str:
@@ -297,8 +300,9 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
         if not os.path.isdir(root):
             denied.append(dict(path=root, error="source root not found / not a directory", winerror=None, errno=None))
             continue
+        n_named, any_file = len(denied) + len(excluded), False
         for dp, dn, fn in os.walk(root, onerror=onerr):
-            keep = []
+            keep, any_file = [], any_file or bool(fn)
             for d in dn:
                 why, target = excl(os.path.join(dp, d)), link_target(os.path.join(dp, d))
                 if why:
@@ -352,6 +356,8 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
                 rows.append(dict(root=root, root_priority=prio, path=p, rel=rel,
                                  name=f, ext=os.path.splitext(f)[1].lower(), bytes=size,
                                  session=sess, session_container=cont, rel_in_session=ris))
+        if not any_file and len(denied) + len(excluded) == n_named:         # the empty mount point of a disk, as a rule (known issue 676)
+            denied.append(dict(path=root, error=NO_FILE, winerror=None, errno=None))
     for d in (*denied, *excluded):
         d["path"] = shown_name(d["path"])
     for known in (denied, excluded) if seen is not None else ():
@@ -1359,6 +1365,8 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                     if row.ext == ".nd2":          # an empty field, for example the step in Z of a recording of channels first, then planes
                         enrich.update({f"physical_size_{ax}_um": sizes[s][f"{ax}_um"] for ax in "xyz"
                                        if info[f"physical_size_{ax}_um"] is None and sizes[s].get(f"{ax}_um")})
+                        if nikon.get("modality"):      # says whether a camera made the image (analysis.not_a_camera)
+                            enrich["modality"] = nikon["modality"]
                         enrich.update({k: nikon[k] for k in ("acquisition_utc", "acquisition_local", "acquisition_check") if nikon[k]} if not info.get("acquisition_date") else {})
             if thumbs[s] and not only_thumbs:
                 action, sclass = "skip:thumbnail", "thumbnail"
@@ -1565,7 +1573,7 @@ def settle_copies(s: pd.DataFrame, pairs: list, log=print) -> None:
             continue
         s.at[i, "action"] = "skip:duplicate-series"
         if there.name != k:
-            s.at[i, "duplicate_of"] = f"{there['path']}::" + (str(there["name"]) if there["ext"] == ".lif" else f"s{int(there['series'])}")
+            s.at[i, "duplicate_of"] = f"{there['path']}::" + (str(name_in_the_file(there)) if there["ext"] == ".lif" else f"s{int(there['series'])}")
         text = _other_channels_text(s.loc[i], there)
         if text:
             s.at[i, "duplicate_check"] = text
@@ -1885,7 +1893,8 @@ def build_catalog(cfg: dict, log=print) -> dict:
         if e["rule"].startswith("exclude_dir_names:"):
             unused.pop(dd.one_form(e["rule"].split(":", 1)[1]).casefold(), None)
     if unused:
-        log("WARNING: exclude_dir_names names what no folder of the sources is called, so it excludes nothing (misspelt? the whole name of a folder is needed): "
+        log("WARNING: exclude_dir_names names what no folder of the sources is called, so it excludes nothing (misspelt? the whole name of a folder is needed; folders inside one that is left out already "
+                "are not looked at): "
             + ", ".join(map(str, unused.values())))
     if whole:
         used = {e["rule"].split(":", 1)[-1] for e in excluded}
@@ -1935,11 +1944,16 @@ def build_catalog(cfg: dict, log=print) -> dict:
                 files.at[i, "file_class"] = "unreadable"
                 files.at[i, "reason"] = f"no image series in the container ({r.bytes} B; {facts.get('reader', '')})"
                 continue
-            if r.ext == ".nd2" and dd.is_incomplete(r.path) and not any(json.loads(x.get("enrich") or "{}").get(k) for x in rows for k in ("acquisition_utc", "acquisition_local")):
+            for x in rows[:1]:                                   # the date of an .nd2 on which the file contradicts itself
+                said = json.loads(x.get("enrich") or "{}").get("acquisition_check") or ""
+                if "is not used" in said:
+                    log(f"WARNING {r.path}: {said}. The image is filed under the date of the text, or without one. Look at the date in NIS-Elements")
+            if r.ext == ".nd2" and (cfg.get("convert") or {}).get("on_incomplete_source", "refuse") == "refuse" and dd.is_incomplete(r.path) and not any(json.loads(x.get("enrich") or "{}").get(k) for x in rows for k in ("acquisition_utc", "acquisition_local")):
                 # cut short: its date was in the part that is missing. It would be held as undated, and nothing would say why (known issue 610)
                 files.at[i, "file_class"] = "unreadable"
                 files.at[i, "reason"] = why = complete.why_not(complete.check(r.path)["reason"])
-                log(f"INCOMPLETE {r.path}: {why}. Its date cannot be read either. Copy the file again from where it was first saved")
+                log(f"INCOMPLETE {r.path}: {why}. Its date cannot be read either. Copy the file again from where it was first saved. If no whole copy exists, "
+                    "convert.on_incomplete_source: convert with undated.action: convert converts what is there")
                 n_unreadable += 1
                 continue
             if facts.get("only_thumbnails") and r.payload_bytes > r.bytes and dd.is_incomplete(r.path):
@@ -1988,7 +2002,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
     series = assign_dates_and_names(series, cfg, all_sessions=sorted(set(files.session.fillna("")) - {""}), files=files, log=log)
     for r in series[series.action == "convert"].itertuples() if not series.empty else ():
         if nm.no_name(nm.safe(r.stem)) and r.out_base.startswith(nm.stand_in(r.stem)):
-            log(f"  {r.path}: its outputs are named {r.out_base}, because the file name has no letter from A to Z and no digit, "
+            log(f"  {r.path}: its outputs are named {r.out_base}, because the file name has no letter from A to Z and no digit, is a word that Windows keeps for a device (con, com1), "
                 "or is a word that a table gives back as missing (NA, for example)")
     say_lost_signs(series, log)
     say_shared_folders(series, log)

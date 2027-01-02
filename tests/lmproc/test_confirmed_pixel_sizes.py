@@ -805,7 +805,7 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertEqual(code, 0, log)
         said = [x for x in log.splitlines() if "have another folder or name now" in x]
         self.assertEqual(len(said), 1, log)
-        self.assertIn("or other files were put into their folder or taken out of it. They are converted under the new name. The earlier files stay", said[0])
+        self.assertIn("or other files were put into their folder or taken out of it, or this version reads another date, or none, in a name (UPGRADING.md, entry 419). They are converted under the new name. The earlier files stay", said[0])
         self.assertIn("earlier_images.csv lists them all", said[0])
         rows = pd.read_csv(table).values.tolist()
         self.assertEqual(sorted(rows), sorted([[f"many/i{i:02d}", now, "ok", True] for i in range(25)] + [["mixed/a", now, "ok", False], [f"{self.row['out_folder']}/earlier_base", now, "ok", False]]))
@@ -984,6 +984,7 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertIn("the data of 2 plane(s) cannot be decoded", cv.damage_setting_changed(rec, "refuse"))
         for other, now in ((rec, "convert"), (dict(rec, status="FAILED"), "refuse"), (dict(rec, verification={}), "refuse"), ({}, "refuse")):
             self.assertEqual(cv.damage_setting_changed(other, now), "")
+        self.assertEqual(cv.damage_setting_changed(rec, "refuse", second_on=False), "")          # made again, nothing would find the damage
         self.converted("damaged")
         with open(cv.record_path(self.row), "w", encoding="utf8") as fh:
             json.dump(dict(self.rec, verification=dict(self.rec["verification"], second_decoder=dict(planes_unreadable=1, passed=None, status="not compared"))), fh)

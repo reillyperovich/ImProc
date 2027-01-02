@@ -35,9 +35,9 @@ class Case(unittest.TestCase):
         self.base = Path(tempfile.mkdtemp(prefix="semproc_test_"))      # rule: nothing is deleted
         self.src, self.work = self.base / "source", self.base / "work"
 
-    def steps(self, steps="all", src=None, **sections):
+    def steps(self, steps="all", src=None, more=(), **sections):
         """(exit code, everything printed) of one run of the command line."""
-        code, out, err = H.run_cli(["--config", str(synth.write_config(self.base / "c.yaml", [src or self.src], self.work, **sections)), "--steps", steps])
+        code, out, err = H.run_cli(["--config", str(synth.write_config(self.base / "c.yaml", [src or self.src, *more], self.work, **sections)), "--steps", steps])
         return code, out + err
 
     def text(self, name):
@@ -127,7 +127,37 @@ class CatalogueOfOtherSettings(Case):
         table.write_bytes(table.read_bytes().replace(b",ok,", b",okay,"))
         code, text = self.steps("report")
         self.assertEqual(code, 1, text)
-        self.assertIn("the files of the step analyse were made by another version of emproc.sem (before 1.5)", self.text("report/errors.csv") if (self.work / "report/errors.csv").is_file() else text)
+        self.assertIn("analyse: the version that made the files of the step analyse is not known: its table was changed after it was written", text)
+
+    def test_an_empty_source_folder_moves_nothing(self):
+        """Known issue 677: the mount point of a disk that is not connected is an empty folder, and the outputs of that disk went to _superseded/ with exit code 0."""
+        disk = self.base / "disk"
+        disk.mkdir()
+        synth.write_zeiss(self.src / "a.tif")
+        synth.write_hitachi(disk, "b")
+        sources = {"more": [disk]}
+        outputs = lambda: sorted(p.relative_to(self.work).as_posix() for d in ("convert/tif", "render/png", "analyse/analysis") for p in (self.work / d).iterdir() if p.is_file())
+        code, text = self.steps(**sources)
+        before = outputs()
+        self.assertEqual((code, len(before) >= 8), (0, True), (text, before))
+        for p in list(disk.iterdir()):
+            p.rename(self.base / p.name)
+        code, text = self.steps(**sources)
+        self.assertEqual((code, outputs()), (1, before), text)
+        self.assertIn(f"catalog: ERROR: {disk}: this source folder holds no file", text)
+        self.assertIn("convert: WARNING: 1 OME-TIFFs in convert/tif are of an earlier run", text)
+        (disk / "other.txt").write_text("the file was taken out", encoding="utf-8")        # a disk that is there
+        code, text = self.steps(**sources)
+        self.assertEqual((code, len(outputs()) < len(before)), (0, True), text)
+
+    def test_a_table_saved_by_a_spreadsheet_program_is_read(self):
+        """"CSV UTF-8" puts a mark in front of the first column name: KeyError 'id' up to 1.4.2 (known issue 682)."""
+        synth.write_zeiss(self.src / "a.tif")
+        self.assertEqual(self.steps()[0], 0)
+        table = self.work / "convert" / "conversion.csv"
+        table.write_bytes(b"\xef\xbb\xbf" + table.read_bytes())
+        code, text = self.steps("render,report")
+        self.assertEqual(code, 0, text)
 
     def test_a_pattern_that_leaves_nothing_out_is_named(self):
         """Known issue 663."""

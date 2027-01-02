@@ -119,6 +119,7 @@ from contextlib import nullcontext
 import numpy as np
 
 from .bf import Source, bf_version, start_jvm, stop_if_jvm_gone
+from .dedupe import is_under
 from .naming import lp
 from .pixel_size_corrections import OTHER_PIXELS
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
@@ -1518,8 +1519,10 @@ def source_state(row: dict, known, digest) -> tuple:
             not_read = text if not_read is None or there and not not_read.startswith(SOURCE_NOT_READ) else not_read
             continue
         if got != want:
-            two = os.path.normcase(was) != os.path.normcase(path) and os.path.isfile(was)          # another file, not a later state of this one (known issue 462)
-            return "changed", f"{RESUME_SOURCE_CHANGED}: {path} has SHA-256 {got}, the record has {want}" + (f", {TWO_SOURCES}: {was}" if two else "")
+            two = ""
+            if os.path.normcase(was) != os.path.normcase(path):          # can be another file, and not a later state of this one (known issues 462 and 674)
+                two = f", {TWO_SOURCES if os.path.isfile(was) else SOURCE_AWAY}: {was}"
+            return "changed", f"{RESUME_SOURCE_CHANGED}: {path} has SHA-256 {got}, the record has {want}{two}"
     return ("not compared", not_read) if not_read else ("same", "")
 
 
@@ -1529,6 +1532,7 @@ OUTPUT_NOT_READ = "the OME-TIFF or its projection cannot be read"      # output_
 RESUME_CHANGED = "the output is not the file that was verified"
 RESUME_SOURCE_CHANGED = "the source file is not the file that was converted"
 TWO_SOURCES = "of another file that is still there"
+SOURCE_AWAY = "of a file in another place, which is not there now"
 RESUME_OTHER_SERIES = "the record belongs to a different source or series"
 RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
 RESUME_PROJECTION = "the projection (proj.npz) is not the file that was written with the output"
@@ -1613,11 +1617,12 @@ def size_setting_changed(rec: dict, now: str) -> str:
     return f"{RESUME_SETTING}: {then} then, {now} now ({', '.join(axes)})" if axes else ""
 
 
-def damage_setting_changed(rec: dict, now: str) -> str:
+def damage_setting_changed(rec: dict, now: str, second_on: bool = True) -> str:
     """Why an image with damaged planes, which was accepted with convert.on_incomplete_source: convert or by an earlier version, is not accepted with the present
-    value (`now`) `refuse`, or "" (known issue 609). rec: its conversion record. Made again, it fails: refuse_damaged_planes."""
+    value (`now`) `refuse`, or "" (known issue 609). rec: its conversion record. Made again, it fails: refuse_damaged_planes. Without the second decoder
+    (`second_on`) it is left as it was accepted: nothing would find the damage in the new conversion, and it would be "ok"."""
     second = (rec.get("verification") or {}).get("second_decoder") or {}
-    if now != "refuse" or rec.get("status") != "ok" or not second.get("planes_unreadable") or second.get("passed") is not None:
+    if now != "refuse" or not second_on or rec.get("status") != "ok" or not second.get("planes_unreadable") or second.get("passed") is not None:
         return ""
     return f"{RESUME_DAMAGED}: the data of {second['planes_unreadable']} plane(s) cannot be decoded, and convert.on_incomplete_source is refuse now"
 
@@ -1842,7 +1847,13 @@ def note_compared_sizes(rows: list, version: str) -> int:
 COMPARED_LATER = "pixel_size_compared_later"      # key of the conversion record: note_compared_sizes
 
 
-def outside_the_catalogue(output_root: str, rows: list, no_record: list | None = None, left: list | None = None) -> tuple:
+def _of_another_configuration(source: str, sources) -> bool:
+    """Whether the source file of an image is in its place and lies in none of the folders of `sources` (known issue 608): two configurations can share an output_root."""
+    return bool(sources) and os.path.isfile(lp(source)) and not any(is_under(os.path.realpath(source), os.path.realpath(s)) for s in sources if s)
+
+
+def outside_the_catalogue(output_root: str, rows: list, no_record: list | None = None, left: list | None = None,
+                          sources=(), elsewhere: list | None = None) -> tuple:
     """(not_compared, wrong, moved, unread, interval, without_part): names of converted images that lie in the output folders and that the present catalogue does not hold as a
     series to convert, because their source file is not there any more or the image has another name or folder now. `catalog` reads
     source files only, so nothing in the run compares these images with anything. `not_compared`: an earlier version than
@@ -1954,6 +1965,8 @@ def outside_the_catalogue(output_root: str, rows: list, no_record: list | None =
                     unread.append(f"{folder}/{base}")
                 else:
                     old.append(f"{folder}/{base}")
+            elif status == "ok" and elsewhere is not None and _of_another_configuration(str(rec.get("source")), sources):
+                elsewhere.append(f"{folder}/{base}")
             elif status == "ok" and left is not None:
                 left.append(f"{folder}/{base}")
             if status == "ok" and early and not renewed and str(rec.get("source")).lower().endswith((".oif", ".oib")) and another_interval_in(tif, rec):
@@ -2043,7 +2056,7 @@ def earlier_images(output_root: str, rows: list, moved: list, converted: bool) -
             for name, now, status in moved]
 
 
-def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = True) -> tuple:
+def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = True, sources=()) -> tuple:
     """(lines of run.log, number of images with a wrong size, rows of EARLIER_IMAGES) for outside_the_catalogue; converted: see earlier_images. Up to 20
     images are named; of more, the folders are, each with the number of its images, so that the list is complete. Those of `interval` are all named, as at
     the end of `convert`: beside right ones in the same folder nothing else would show which they are."""
@@ -2055,8 +2068,8 @@ def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = 
             per[x.split("/", 1)[0]] = per.get(x.split("/", 1)[0], 0) + 1
         return "in the folders " + ", ".join(f"{k} ({n})" for k, n in per.items())
 
-    no_record, left = [], []
-    old, wrong, moved, unread, interval, without_part = outside_the_catalogue(output_root, rows, no_record, left)
+    no_record, left, elsewhere = [], [], []
+    old, wrong, moved, unread, interval, without_part = outside_the_catalogue(output_root, rows, no_record, left, sources, elsewhere)
     why = ("the catalogue does not hold them, because their source file is not in the folders of 'sources' or cannot be read, or they have another "
            "name or folder now")
     lines = []
@@ -2093,7 +2106,7 @@ def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = 
         without = sum(status != "ok" for _, _, status in moved)
         lines.append(f"WARNING convert: {len(moved)} image(s) that an earlier run converted have another folder or name now, because their date, "
                      "their place, their source file, a name in sessions.csv or a setting is another one than then, or other files were put into their folder "
-                     "or taken out of it. They are converted under the new name"
+                     "or taken out of it, or this version reads another date, or none, in a name (UPGRADING.md, entry 419). They are converted under the new name"
                      + (f", but for {without} of them there is no new image yet (not converted by this run, failed or refused), and it can be another recording whose "
                         "file has the same name: keep the earlier one of each"
                         if without else "")
@@ -2106,6 +2119,9 @@ def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = 
                      "left out (exclude_files, exclude_paths), moved or deleted, or it is held or cannot be read. No step looks at them any more. When the source was left out because "
                      "it is wrong (a wrong pixel size, for example), delete these images with their pictures and tables; when it is missing, they can be the only ones. "
                      f"{EARLIER_IMAGES} lists them all: {names(left)}")
+    if elsewhere:
+        lines.append(f"convert: {len(elsewhere)} image(s) in the output folders are of source files that are in their place, outside the folders of 'sources': they belong to another "
+                     f"configuration with the same output_root, and this run does not look at them: {names(elsewhere)}")
     return lines, len(wrong), earlier_images(output_root, rows, moved + [(name, "", NO_IMAGE_NOW) for name in left], converted)
 
 

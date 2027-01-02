@@ -80,7 +80,7 @@ class TestNoMicrograph(unittest.TestCase):
             self.assertEqual(code, 1, out + err)
             self.assertIn(f"no micrograph was found among the {files} file(s)", out)
             self.assertIn("no micrograph was found", (base / "work" / "report" / "summary.md").read_text(encoding="utf-8"))
-            self.assertEqual([r["severity"] for r in read_csv(base / "work" / "catalog" / "errors.csv")], ["error"])
+            self.assertEqual([r["severity"] for r in read_csv(base / "work" / "catalog" / "errors.csv")], ["error"] * (1 if files else 2))      # the empty folder, too
 
 
 class TestPictureCutShort(unittest.TestCase):

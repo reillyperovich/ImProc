@@ -49,6 +49,45 @@ def run_step(session_path, work_dir, tag="t", **section):
     return code, pd.read_csv(out / f"reader_validation_{tag}.csv"), pd.read_csv(out / f"session_objects_{tag}.csv")
 
 
+class PaddingAndOutlines(unittest.TestCase):
+    """Known issue 675: black padding raised the limit of chance above what a membrane gives, and outlines that show the order did not count."""
+
+    def session(self, image, region):
+        with tempfile.TemporaryDirectory() as d:
+            synth.write_objects(d + "/s.ORSSession", [("image 1", image)], [("membrane", region)])
+            code, checks, _ = run_step(d + "/s.ORSSession", d + "/w")
+            return code, checks
+
+    def test_a_padded_stack_with_a_membrane(self):
+        rng = np.random.default_rng(3)
+        nz, ny, nx = sh = (4, 240, 120)
+        _, y, x = np.mgrid[:nz, :ny, :nx]
+        layer = np.abs(y - ny / 2 - 0.5 * (x - nx / 2)) < 8
+        image = np.clip(125 + 45 * layer + 12 * rng.normal(size=sh), 1, 255).round().astype(np.uint8)
+        image[:, :, :20], image[:, :30], layer[:, :, :20], layer[:, :30] = 0, 0, False, False
+        code, checks = self.session(image, layer)
+        row = checks[checks["check"].str.startswith("ROI 'membrane'")].iloc[0]
+        self.assertEqual((code, row["kind"], bool(row["passed"])), (0, "control", True), checks.to_string())
+        plane = session_read.Unpadded(image)[0]
+        self.assertAlmostEqual(plane[0, 0], image[0, 30:, 20:].mean())
+        self.assertTrue((plane[30:, 20:] == image[0, 30:, 20:]).all())
+
+    def test_outlines_decide_where_grey_values_do_not(self):
+        rng = np.random.default_rng(5)
+        nz, ny, nx = sh = (4, 90, 160)
+        _, y, x = np.mgrid[:nz, :ny, :nx]
+        discs = np.zeros(sh, bool)
+        for cy in range(12, 90, 22):
+            for cx in range(12, 160, 22):
+                discs |= (y - cy) ** 2 + (x - cx) ** 2 < 64
+        code, checks = self.session(rng.integers(100, 140, sh).astype(np.uint8), discs)      # the grey values know nothing of the discs
+        self.assertIn("outlines of the regions", checks.to_string())
+        kinds = checks[checks["check"].str.contains("vs swapped")].set_index("check")["kind"].to_dict()
+        self.assertEqual(code, 0, checks.to_string())
+        self.assertEqual(kinds.pop("outlines of the regions and labels, borders assumed vs swapped"), "control")
+        self.assertEqual(set(kinds.values()), {"not applicable"})
+
+
 class GoodSessionTests(unittest.TestCase):
     """A valid synthetic session: every check passes and the catalogue equals the known content."""
 

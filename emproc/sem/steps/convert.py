@@ -145,7 +145,7 @@ def run(cfg) -> int:
             errors.add(m["file"], msg, id_=rid)
             row["out_file"] = ""
         rows.append(row)
-    set_aside_earlier(errors, tif_dir, "*.ome.tif", {f"{r['id']}.ome.tif" for r in rows if r["status"] == "ok"},
+    set_aside_earlier(cfg, errors, tif_dir, "*.ome.tif", {f"{r['id']}.ome.tif" for r in rows if r["status"] == "ok"},
                        "OME-TIFFs", "conversion.csv")
     write_tables(errors, out_dir, [("conversion.csv", sorted(rows, key=lambda d: d["id"]), COLUMNS)])
     good = [r for r in rows if r["status"] == "ok"]

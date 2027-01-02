@@ -286,6 +286,10 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             log(f"WARNING {r['out_folder']}/{r['out_base']}: two source files have this output name, {why.rpartition(cv.TWO_SOURCES + ': ')[2]} and {r['path']}. The image of "
                 "the first is replaced by that of the second. When both are wanted, put both folders into `sources` of one run, which gives them two names, or give each run an "
                 "output_root of its own")
+        elif cv.SOURCE_AWAY in why:
+            log(f"WARNING {r['out_folder']}/{r['out_base']}: the image that had this output name was made of {why.rpartition(cv.SOURCE_AWAY + ': ')[2]}, which is not there now. When that "
+                f"is another image and not an earlier state of {r['path']} (a disk that is not connected, for example), the image in _superseded/ can be the only one of it: keep it, "
+                "connect the disk and run again. The two then get two names")
         if why.startswith((RESUME_PIXEL_SIZE, RESUME_IN_DOUBT, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_OTHER_NAMES, RESUME_NEW_PART, RESUME_SETTING)):
             move_pictures(r)                      # they show the fault; now, because the new conversion can fail or be stopped
 
@@ -346,7 +350,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 done, why = False, f"{RESUME_NEW_PART}: {part}"
             setting = str((cfg.get("convert") or {}).get("on_pixel_size_mismatch", "refuse"))
             other = (size_setting_changed(cv.recorded_conversion(r)[1], setting)
-                     or state == "same" and cv.damage_setting_changed(cv.recorded_conversion(r)[1], str((cfg.get("convert") or {}).get("on_incomplete_source", "refuse")))) if done else ""
+                     or state == "same" and cv.damage_setting_changed(cv.recorded_conversion(r)[1], str((cfg.get("convert") or {}).get("on_incomplete_source", "refuse")),
+                                                                     bool((cfg.get("second_decoder") or {}).get("enabled", True)))) if done else ""
             if other:                             # with `refuse`, too: the new conversion is then not verified, and the accepted image goes to _superseded/ (known issue 586)
                 done, why = False, other
         if done and force and not refuse_suspect:

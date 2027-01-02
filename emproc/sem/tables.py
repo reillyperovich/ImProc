@@ -62,8 +62,8 @@ def write_csv(path: str | os.PathLike, rows: list[dict], columns: list[str]) -> 
 
 
 def read_csv(path: str | os.PathLike) -> list[dict]:
-    """Rows of a CSV written by write_csv, as dicts of text."""
-    with open(path, "r", encoding="utf-8", newline="") as fh:
+    """Rows of a CSV written by write_csv, as dicts of text. Also of one that a spreadsheet program saved as "CSV UTF-8", with a mark in front."""
+    with open(path, "r", encoding="utf-8-sig", newline="") as fh:
         return list(csv.DictReader(fh))
 
 

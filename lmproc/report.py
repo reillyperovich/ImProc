@@ -51,7 +51,7 @@ import pandas as pd
 from improc.provenance import written_whole
 
 from . import naming as nm
-from .catalog import other_zone
+from .catalog import name_in_the_file, other_zone
 from .channels import classified_again
 from .complete import COMPLETE, INCOMPLETE, NOT_CHECKED, TO_LOOK_AT
 from .czi_names import MOVED
@@ -122,7 +122,7 @@ def derived_table(files: pd.DataFrame, series: pd.DataFrame) -> pd.DataFrame:
     if not series.empty and "series_class" in series:
         for r in series[series.series_class == "lasx_derived"].itertuples():
             d = r.acq_local_date
-            rows.append(dict(kind="lasx_derived", path=r.path, series=r.series, name=r.name,
+            rows.append(dict(kind="lasx_derived", path=r.path, series=r.series, name=name_in_the_file(r),
                              parent_acquisition=r.parent_acquisition,
                              parent_acquisition_date="" if d is None or d != d else str(d),
                              rule=r.derived_rule, bytes="",
@@ -205,7 +205,7 @@ def folder_date_issues(series: pd.DataFrame) -> pd.DataFrame:
         for r in und.itertuples():
             fdi.append(dict(status="NODATE", session_folder=str(r.session),
                             date_in_name=";".join(map(str, nm.dates_in_text(str(r.session)))),
-                            acquisition_dates="", n_series=1, path=r.path, series=r.series, name=r.name,
+                            acquisition_dates="", n_series=1, path=r.path, series=r.series, name=name_in_the_file(r),
                             date_source=r.date_source, action=r.action))
     return pd.DataFrame(fdi, columns=cols)
 
@@ -461,6 +461,7 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         "zlib_levels_of_conversions": _zlib_levels(reps),
         "analysis_of_series_converted_ok": _analyses(reps, cfg, rd, log),
         "display_ranges_of_pngs": _display_ranges(tables["display_ranges.csv"]),
+        "pngs_drawn_with_other_channel_colours": _drawn_otherwise(tables["display_ranges.csv"], ch_rows),
         # for the methods paragraph, which says a thing only where it was done (known issue 579)
         "scale_bars_of_pngs": _scale_bars(tables["scale_bars.csv"]),
         "projections_of_time_series": _over_time(tables["display_ranges.csv"]),
@@ -479,7 +480,7 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
     with written_whole(os.path.join(rd, "METHODS_batch_conversion.md"), []) as tmp, open(tmp, "w", encoding="utf8") as fh:
         fh.write(methods_text(summary, cfg))
     if fc.get("unreadable"):
-        log(f"  WARNING: {int(fc['unreadable'])} image file(s) could not be read by catalog and are in no output (reports/missing_pixel_data.csv says why)")
+        log(f"  WARNING: {int(fc['unreadable'])} image file(s) could not be read by catalog and no image was made of them in this run (reports/missing_pixel_data.csv says why)")
     log(f"reports -> {rd}")
     return summary
 
@@ -591,6 +592,20 @@ def _display_ranges(table):
             used.setdefault(role, {}).setdefault(f"{pct[0]}th-{pct[1]}th", set()).add(r["png"])
     return {**{k: len(pngs.get(k, ())) for k in ("own", "reference", "fixed", "colour_camera")},
             "percentiles": {k: {p: len(x) for p, x in v.items()} for k, v in used.items()}}
+
+
+def _drawn_otherwise(table, channels: list) -> int:
+    """The number of PNGs whose channels had another role or colour when they were drawn than the catalogue gives them now: those of an earlier version, when
+    `render` was left out after the change (known issue 678). table: display_ranges.csv; channels: the rows of channel_table.csv."""
+    if table is None or not {"png", "out_folder", "base", "channel", "role", "colour"} <= set(table):
+        return 0
+    now = {(str(c["out_folder"]), str(c["image"]), str(c["index"])): c for c in channels}
+    other = set()
+    for r in table.to_dict("records"):
+        c = now.get((str(r["out_folder"]), str(r["base"]), str(r["channel"]).split(".")[0]))
+        if c and (str(r["role"]) != str(c["role"]) or str(r["colour"]) not in ("grey", "nan", "", "None", str(c["colour"]))):
+            other.add(r["png"])
+    return len(other)
 
 
 def _scale_bars(table):
@@ -793,11 +808,14 @@ as they were written in sessions.csv.
     ranges = _range_text(s, r)
     recorded = "Display ranges are recorded for every\nPNG." if ranges else (
         "TODO: the display ranges\nare not known here, because display_ranges.csv cannot be read or holds no row: run the step render.")
+    if s.get("pngs_drawn_with_other_channel_colours"):
+        recorded = (f"TODO: {s['pngs_drawn_with_other_channel_colours']} PNGs were drawn when\nImProc gave their channels another role or colour (an earlier version, for example):\n"
+                    f"run the step render again. {recorded}")
     shown = "No PNG image was rendered.\n" if not s["png_files"] else f"""For display, PNG images (8-bit RGB; Pillow {v.get('pillow')}) were rendered from
 maximum-intensity projections over Z ({over_t}) with
 a linear display range per channel{' ' + ranges if ranges else ''}; channel colours were assigned by the
 name of the channel (for example GFP, green; mCherry, red; Cy5, magenta; DAPI, blue), for
-.lif, .oif and .oib files also by the dye that the file states for it, or, for a channel without
+.lif (of LAS X 4 and later), .oif and .oib files also by the dye that the file states for it, or, for a channel without
 a known name or dye, by the display colour that is stored in the file; a dye that another format
 states beside the channel is not used; a channel with none of these is grey (the column rule of channel_table.csv says which for each channel). {recorded} PNGs were used only for viewing and figure layout; all measurements are
 made on the OME-TIFFs.{flim_text}

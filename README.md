@@ -256,8 +256,8 @@ SEmProc, after one line that says why the LmProc part was not run):
 [sem]   --- step report: ok; elapsed 0.0 s
 [sem]   summary: catalog ok, convert ok, render ok, analyse ok, report ok
 [sem] python -m improc verify sem/work
-manifest improc_manifest.json: 44 files (43 data, 1 run-record)
-verify: 1 manifest(s), 44 files; 0 data file(s) changed, 0 missing; 0 run-record file(s) changed (not counted): OK
+manifest improc_manifest.json: 49 files (48 data, 1 run-record)
+verify: 1 manifest(s), 49 files; 0 data file(s) changed, 0 missing; 0 run-record file(s) changed (not counted): OK
 [lm] convert and render a synthetic OME-TIFF (2 time points, 3 z-slices, 2 channels)
 [lm]   convert: ok; planes identical on read-back: tifffile 12/12, Bio-Formats 12/12
 [lm]   render: 10 PNG files

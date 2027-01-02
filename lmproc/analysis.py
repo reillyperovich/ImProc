@@ -342,6 +342,7 @@ class OmeStack:
             self.sig_bits = int(a["SignificantBits"]) if a.get("SignificantBits") else None
             self.time_increment_s = _in_unit(a.get("TimeIncrement"), a.get("TimeIncrementUnit", "s"), _TIME_S)
             self.channels, self.planes, self.tiffdata = [], {}, []
+            detectors = {d.get("ID"): d.get("Type") for d in root.iter() if _strip(d.tag) == "Detector"}
             for e in pix:
                 t = _strip(e.tag)
                 if t == "Channel":
@@ -353,7 +354,9 @@ class OmeStack:
                         "excitation_nm": None if ex is None else ex * _LEN_UM.get(e.get("ExcitationWavelengthUnit", "nm"), 1e-3) * 1e3,
                         "emission_nm": None if em is None else em * _LEN_UM.get(e.get("EmissionWavelengthUnit", "nm"), 1e-3) * 1e3,
                         "fluor": e.get("Fluor"), "illumination": e.get("IlluminationType"),
-                        "acquisition_mode": e.get("AcquisitionMode"), "contrast": e.get("ContrastMethod")})
+                        "acquisition_mode": e.get("AcquisitionMode"), "contrast": e.get("ContrastMethod"),
+                        "pinhole": e.get("PinholeSize") is not None,
+                        "detector_type": detectors.get(next((d.get("ID") for d in e if _strip(d.tag) == "DetectorSettings"), None))})
                 elif t == "Plane":
                     k = (int(e.get("TheZ", 0)), int(e.get("TheC", 0)), int(e.get("TheT", 0)))
                     self.planes[k] = {"delta_t_s": _in_unit(e.get("DeltaT"), e.get("DeltaTUnit", "s"), _TIME_S),
@@ -607,16 +610,32 @@ def saturation_value(dtype, sig_bits, stated=None, highest=None, where="the file
     return float(full), f"dtype {dtype} maximum" + (f" (SignificantBits = {sig_bits})" if sig_bits else "")
 
 
-def detector_class(row: dict, ch: dict) -> str:
+POINT_DETECTORS = ("PMT", "Photodiode", "AvalanchePhotodiode", "APD", "LifetimeImaging", "CorrelationSpectroscopy", "FTIR", "Spectroscopy")       # OME Detector Type
+SCANNING_MODES = ("LaserScanningConfocalMicroscopy", "MultiPhotonMicroscopy", "SecondHarmonicGenerationImaging", "FluorescenceLifetime", "SpectralImaging",
+                  "FluorescenceCorrelationSpectroscopy", "STED", "NearFieldScanningOpticalMicroscopy")                                              # OME AcquisitionMode
+SCANNING_FLAGS = ("laserScanConfocal", "pmt", "gaasp", "multiphoton", "nonDescannedDetector", "transmitDetector", "virtualFilter")
+
+
+def not_a_camera(row: dict, stated: list) -> bool:
+    """Whether the file states of any channel that it was scanned point by point, or that its detector is no camera: then no offset of a camera is in the
+    values of the image (known issue 671). stated: the channels in the OME-TIFF (OmeStack.channels). A .nd2 says it in its own metadata only, which `catalog`
+    notes (nd2_facts: "modality"); one without that note is not taken for a picture of a camera."""
+    if file_type(row) == ".nd2":
+        flags = _json_cell(row.get("enrich"), {}).get("modality") or []
+        return not flags or any(set(f) & set(SCANNING_FLAGS) for f in flags)
+    return any(c.get("detector_type") in POINT_DETECTORS or c.get("acquisition_mode") in SCANNING_MODES or c.get("pinhole") and not c.get("acquisition_mode") for c in stated)
+
+
+def detector_class(row: dict, ch: dict, stated: list = ()) -> str:
     """camera | photon_counting | integrating | unknown (selects the
-    background rule). From the catalogue channel record and the source type."""
+    background rule). From the catalogue channel record, the source type and what the file states of its channels (not_a_camera)."""
     ct = (ch.get("channel_type") or "").lower()
     if ct == "photoncounting":
         return "photon_counting"
     if ct == "photonintegration":
         return "integrating"
     ext = os.path.splitext(str(row.get("path", "")))[1].lower()
-    if ext in (".vsi", ".nd2", ".czi") and ch.get("role") != "RGB":
+    if ext in (".vsi", ".nd2", ".czi") and ch.get("role") != "RGB" and not not_a_camera(row, stated):
         return "camera"
     return "unknown"
 
@@ -861,7 +880,7 @@ def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
     them, or their labels, outside the pictures (KNOWN_ISSUES 129), or labels that lost strokes in the figure (237), or too long bars on
     the maps of LAS X (149), or replaced the files of one FLIM image by those of another (153). Or whether 1.4.2 or earlier took the
     excitation of a .czi or .oir from the OME metadata (_light_of_the_metadata), or gave the second FLIM image of a name the lifetimes of the first
-    (KNOWN_ISSUES 591). record: <base>__analysis.json."""
+    (KNOWN_ISSUES 591), or counted planes that are not in the file (672). record: <base>__analysis.json."""
     inputs = record.get("inputs") or {}
     listed = listed_outputs(record) or []
     if SCALE_BARS_COUNTED not in record and (len(set(listed)) < len(listed) or                      # see flim_stems
@@ -872,9 +891,7 @@ def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
     fits = _table_of(row, acfg, "flim_fits") if file_type(row) == ".lif" else None
     if fits is not None and "other_solution" not in fits:
         return True
-    if fits is not None and (_f(row.get("lif_entry")) or 0) >= 1 and _of_the_first_of_its_name(row, acfg):
-        return True
-    if file_type(row) in (".czi", ".oir") and _light_of_the_metadata(row, acfg):
+    if _read_otherwise_up_to_142(row, acfg, record):
         return True
     if file_type(row) not in STATES_BITS or inputs.get(STATED_BITS, BITS_NOT_KNOWN) != BITS_NOT_KNOWN:
         return False
@@ -895,6 +912,18 @@ def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
         return value in STORAGE_LIMITS
     # "not": a table that has lost its values (NaN) shows nothing, and its figures have the wrong value too
     return bits is not None and bits < 16 and not value <= max(255, 2 ** bits - 1) and not highest > 2 ** bits - 1
+
+
+def _read_otherwise_up_to_142(row: dict, acfg: dict, record: dict) -> str:
+    """What version 1.4.2 or earlier took from the wrong place for the figures of this image; "" for nothing."""
+    from .convert import recorded_conversion
+    if _version_of(record) < (1, 5) and _table_of(row, acfg, "intensity_stats") is not None and planes_not_recorded(recorded_conversion(row)[1])[0]:
+        return "counted planes that are not in the source file as measured (known issue 672)"
+    if file_type(row) == ".lif" and (_f(row.get("lif_entry")) or 0) >= 1 and _table_of(row, acfg, "flim_fits") is not None and _of_the_first_of_its_name(row, acfg):
+        return "can have given this FLIM image the lifetimes of another image of the same name (known issue 591)"
+    if file_type(row) in (".czi", ".oir") and _light_of_the_metadata(row, acfg):
+        return "took the best wavelength of a dye, or another value of the OME metadata, for the laser line (known issue 475)"
+    return ""
 
 
 def _of_the_first_of_its_name(row: dict, acfg: dict) -> bool:
@@ -1367,11 +1396,19 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
     return (STATUS_FILES_MISSING if gone else status), rec, ", ".join(gone)
 
 
-def why_an_earlier_reading(record: dict) -> str:
+def _version_of(record: dict) -> tuple:
+    """The version of lmproc that wrote <base>__analysis.json, as up to three numbers; () when it does not say."""
+    return tuple(int(n) for n in re.findall(r"\d+", str((record.get("software") or {}).get("lmproc")))[:3])
+
+
+def why_an_earlier_reading(record: dict, row: dict | None = None, acfg: dict | None = None) -> str:
     """What the version that wrote this record can have read or drawn wrongly (of_an_earlier_reading), in words."""
     drew = ("could draw the scale bar of a flat, narrow or small image outside the picture, or its label in the intensity figure with digits that "
             "lost strokes (50 looks like 30), or the bar of a FLIM map too long (known issues 129, 237 and 149), or kept only the last of several FLIM images (153)")
-    version = tuple(int(n) for n in re.findall(r"\d+", str((record.get("software") or {}).get("lmproc")))[:3])
+    version = _version_of(record)
+    if version > (1, 4, 0):
+        return (f"version {'.'.join(map(str, version))} " + (row is not None and _read_otherwise_up_to_142(row, acfg, record) or "read another value of its source file")
+                + "; or its table of the FLIM fits is damaged" * (row is None))
     if version >= (1, 4):
         return "version 1.4.0 " + drew + "; or its table of the FLIM fits is damaged"
     return ("version 1.3.1 or earlier did not read the bits or the laser lines that its source file states, or fitted its FLIM decays (known issues 100, "
@@ -1397,7 +1434,7 @@ def why_again(row: dict, acfg: dict) -> str:
                                           "conversion",
             STATUS_OF_A_CHANGED_FILE: f"its figures can be those of a changed OME-TIFF that {since} since (version 1.3.1 or "
                                       "earlier)",
-            STATUS_OF_AN_EARLIER_READING: why_an_earlier_reading(record),
+            STATUS_OF_AN_EARLIER_READING: why_an_earlier_reading(record, row, acfg),
             STATUS_IN_FALSE_COLOURS: "version 1.4.0 or earlier drew its image panel, which has no scale bar, in false colours and not in "
                                      "grey (known issue 139)",
             STATUS_DRAWN_OTHERWISE: f"{detail} (known issue 185, 242 or 357, or a setting of render was changed)",
@@ -1753,9 +1790,9 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
             ch = chans[c]
             if st.is_rgb or ch.get("role") == "RGB":
                 if rgb := None if st.is_rgb else colour_samples(chans):          # three channels of one colour picture, as one (known issue 456)
-                    per_ch[0] = {"rgb_hists": [h for k in rgb for h in _rgb_pass(st, k)["rgb_hists"]]}
+                    per_ch[0] = {"rgb_hists": [h for k in rgb for h in _rgb_pass(st, k, gone)["rgb_hists"]]}
                     break
-                per_ch[c] = _rgb_pass(st, c)
+                per_ch[c] = _rgb_pass(st, c, gone)
                 continue
             if (ch.get("channel_type") or "") in icfg["skip_channel_types"]:
                 skipped.append(dict(series=base, kind="intensity", channel=c,
@@ -1814,13 +1851,13 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
             for c in sorted(per_ch):
                 ch = chans[c]
                 d = per_ch[c]
-                dc = detector_class(row, ch)
+                dc = detector_class(row, ch, st.channels)
                 bgc = icfg["background"].get(dc, icfg["background"]["unknown"])
                 mip = d["mip"]
                 p1_mip = percentile_exact(mip, 1.0)
                 deconvolved = row.get("series_class") == "deconvolved" or str(row.get("parent_is_decon")) == "True"
                 no_offset = ""
-                if deconvolved and bgc["method"] == "constant":          # the offset of the camera is not in them any more (known issue 614)
+                if deconvolved and bgc["method"] == "constant" and float(bgc["value"]):          # the offset of the camera is not in them any more (known issue 614); the 0 of photon counting stays
                     bgc = {"method": "percentile", "percentile": icfg["background"]["unknown"].get("percentile", 1.0)}
                     no_offset = ": the stated offset of the camera is not taken for it"
                 if bgc["method"] == "constant":
@@ -1884,7 +1921,7 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
             if no_tile:
                 stats_rows = [{**r, NO_TILE: no_tile} for r in stats_rows]
             if gone:
-                stats_rows = [{**r, PLANES_LEFT_OUT: sum(c == r["channel"] for _, c, _ in gone)} for r in stats_rows]
+                stats_rows = [{**r, PLANES_LEFT_OUT: sum(str(c) == str(r["channel"]).split(":")[0] for _, c, _ in gone)} for r in stats_rows]
             fp = os.path.join(out_dir, f"{base}__intensity_stats.csv")
             write_csv(pd.DataFrame(stats_rows), fp)
             idx.append(dict(series=base, file=fp, kind="intensity_stats", channel="all", scale_bar_um="",
@@ -2305,19 +2342,36 @@ PLANES_LEFT_OUT = "planes_not_in_the_file"        # column of <base>__intensity_
 
 
 def planes_not_recorded(record: dict) -> tuple:
-    """({(Z, C, T)} of the planes that the source file does not hold, what to say of them). Bio-Formats gives zeros for them, and up to 1.4.2 the statistics counted
-    them as measured (known issue 613). `convert` notes them (second_decode, verify.second_decode_ims). A record of 1.4.2 or earlier has only their number:
-    then nothing can be left out, and the text says so. record: <base>.conversion.json."""
-    facts = (record.get("verification") or {}).get("second_decoder") or {}
-    n, listed, zct = int(facts.get("planes_not_recorded") or 0), facts.get("planes_not_recorded_list"), record.get("plane_zct") or []
-    if not n:
-        return frozenset(), ""
-    if not isinstance(listed, list) or not all(isinstance(i, int) and 0 <= i < len(zct) for i in listed):
-        return frozenset(), (f"{n:,} planes are not in the source file. Bio-Formats fills them with zeros, and the statistics, histograms and profiles count them as measured, because an "
-                             "earlier version converted the image and did not note which ones they are. Convert it again (--steps catalog,convert --force), then analyse")
-    return frozenset(tuple(int(v) for v in zct[i]) for i in listed), (
-        f"{n:,} of the {len(zct):,} planes are not in the source file, and the OME-TIFF has zeros there. They are left out of the statistics, histograms, profiles and "
-        f"bleaching ratios ({PLANES_LEFT_OUT} in intensity_stats.csv)")
+    """({(Z, C, T)} of the planes that the source file does not hold, or holds in part only, what to say of them). Bio-Formats gives zeros for what is missing, and up
+    to 1.4.2 the statistics counted them as measured (known issues 613, 672 and 673). `convert` notes which planes they are (second_decode, verify.second_decode_ims). Where the
+    record has their number only (1.4.2 or earlier), or the second decoder was off and `catalog` counted the planes of a .czi, they are the planes of zeros, when there are
+    just as many. Where neither shows which planes they are, nothing is left out, and the text says so. record: <base>.conversion.json."""
+    from .czi_names import NEVER_RECORDED
+    from .verify import planes_of_zeros, zero_planes
+    facts, zct = (record.get("verification") or {}).get("second_decoder") or {}, record.get("plane_zct") or []
+    def listed(key):
+        v = facts.get(key)
+        return v if isinstance(v, list) and all(isinstance(i, int) and 0 <= i < len(zct) for i in v) else None
+    n, absent, part = int(facts.get("planes_not_recorded") or 0), listed("planes_not_recorded_list"), listed("planes_incomplete_list") or []
+    if not facts.get("planes") and not n:                 # not compared: what the source file says of itself
+        said = re.search(f"{re.escape(NEVER_RECORDED)} ([0-9,]+)", str((record.get("source_check") or {}).get("warning")))
+        n = min(int(said[1].replace(",", "")), len(zero_planes(record))) if said else 0         # the number is that of all scenes of the file
+    if n and absent is None:
+        zeros = zero_planes(record)
+        absent = zeros if len(zeros) == n else None
+    if n and absent is None:
+        return frozenset(), (f"{n:,} planes are not in the source file. Bio-Formats fills them with zeros, and the statistics, histograms and profiles count them as measured, because its "
+                             "conversion did not note which ones they are (an earlier version, or second_decoder.enabled: false). Convert it again (--steps catalog,convert,render --force), then analyse")
+    gone, text = sorted(set(absent or []) | set(part)), []
+    if gone:
+        text.append(f"{len(gone):,} of the {len(zct):,} planes are not in the source file" + (f", {len(part):,} of them in part" if part else "")
+                    + f", and the OME-TIFF has zeros there. They are left out of the statistics, histograms, profiles and bleaching ratios ({PLANES_LEFT_OUT} in intensity_stats.csv)")
+    elif facts.get("planes_incomplete") and listed("planes_incomplete_list") is None:
+        text.append(f"{int(facts['planes_incomplete']):,} planes are only partly in the source file, and the OME-TIFF has zeros for the rest, which count as measured, because an earlier "
+                    "version converted the image. Convert it again (--steps catalog,convert,render --force), then analyse")
+    elif not facts.get("planes") and planes_of_zeros(record):
+        text.append(f"{planes_of_zeros(record)}. The source was not compared with a second decoder, so which of the two it is is not known, and they count as measured")
+    return frozenset(tuple(int(v) for v in zct[i]) for i in gone), ". ".join(text)
 
 
 NO_TILE = "pixels_in_no_tile_per_plane"          # column of <base>__intensity_stats.csv, only for a mosaic with such places
@@ -2330,10 +2384,15 @@ def pixels_of_no_tile(record: dict) -> int:
     return int(facts.get("pixels_in_no_block") or 0)
 
 
-def _rgb_pass(st: OmeStack, c: int) -> dict:
+def _rgb_pass(st: OmeStack, c: int, gone: frozenset = frozenset()) -> dict:
+    """gone: the planes that are not in the source file (planes_not_recorded). When nothing is left, they are counted: a histogram needs a pixel."""
     hs = [Hist(st.dtype) for _ in range(st.spp)]
+    if all((z, c, t) in gone for t in range(st.st) for z in range(st.sz)):
+        gone = frozenset()
     for t in range(st.st):
         for z in range(st.sz):
+            if (z, c, t) in gone:
+                continue
             for a in st.parts(z, c, t):
                 for s in range(st.spp):
                     hs[s].add(a[..., s] if a.ndim == 3 else a)

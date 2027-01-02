@@ -35,7 +35,7 @@ analysis:
     histogram_max_bins: 1024
     float_bins: 256           # float images: histogram/Otsu bins
     # Background per detector class (lmproc.analysis.detector_class):
-    #   camera           .vsi, .nd2 and .czi without a stated detector type, not colour: offset estimated
+    #   camera           .vsi, .nd2 and .czi, not colour and not of a laser scanning microscope: offset estimated
     #                    as the 1st percentile of the channel MIP
     #   photon_counting  Leica HyD photon counting: 0 (no offset in counting mode)
     #   integrating      PMT / analogue integration: 1st percentile of the MIP

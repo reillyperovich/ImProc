@@ -445,7 +445,7 @@ def _compare(reader, rec: dict, bf_hashes: list, max_listed: int) -> dict:
         reader.warnings.append(f"{len(beside):,} of the {len(zct):,} planes hold the recorded pixels at another place: Bio-Formats draws them at the upper "
                                f"left corner of the image, and the file {named(beside, lambda i: f' ({beside[i]})')}")
     if gaps:
-        rec["planes_incomplete"] = len(gaps)
+        rec["planes_incomplete"], rec["planes_incomplete_list"] = len(gaps), sorted(gaps)
         reader.warnings.append(f"{len(gaps):,} of the {len(zct):,} planes are only partly in the file: "
                                + named(gaps, lambda i: f" ({gaps[i]})")
                                + ("" if any(i in bad for i in gaps) else f". What is missing is {empty} in the output"))

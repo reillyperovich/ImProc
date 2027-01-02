@@ -63,7 +63,7 @@ def run(cfg) -> int:
             row["message"] = msg[:300]
             errors.add(c["out_file"], msg, id_=rid)
         rows.append(row)
-    set_aside_earlier(errors, hist_dir, "*__hist.csv", {f"{r['id']}__hist.csv" for r in rows if r["status"] == "ok"}, "histograms",
+    set_aside_earlier(cfg, errors, hist_dir, "*__hist.csv", {f"{r['id']}__hist.csv" for r in rows if r["status"] == "ok"}, "histograms",
                       "image_quality.csv")
     write_tables(errors, out_dir, [("image_quality.csv", sorted(rows, key=lambda d: d["id"]), COLUMNS)])
     print(f"analyse: {sum(r['status'] == 'ok' for r in rows)} of {len(rows) + missing} analysed")
