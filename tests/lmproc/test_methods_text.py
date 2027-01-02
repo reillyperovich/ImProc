@@ -184,7 +184,7 @@ class MethodsText(unittest.TestCase):
         rows = self.archive(("a", "ok", 6, 1), ("b", "ok", 6, 1))
         text = self.text()
         self.assertNotIn("NODATE", text)
-        self.assertIn("without a known dye, by the display colour that is stored in the file", text)
+        self.assertIn("without a known name or dye, by the display colour that is stored in the file", text)
         self.assertNotIn("assigned by fluorophore", text)
         for n, words in ((1, f"filed by acquisition date in local time ({self.cfg['timezone']}), organism"), (2, "Images were filed by organism and")):
             for r in rows[:n]:
