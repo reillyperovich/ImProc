@@ -7,10 +7,10 @@ Read this first. Last updated 2026-12-23.
 1. vEmProc (`emproc.vem`, emproc 1.5.0.dev0): ten steps (see `WORKFLOW.md`), run as `python -m emproc.vem`; the former
    command `python -m emproc` is kept as a deprecated alias. Readers for MRC, the depth-resampling sidecar,
    the Dragonfly session container and binary STL.
-2. Tests: 354 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the
+2. Tests: 356 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the
    pinned environment: session container and run tables (`test_caifz`, 24), command line and configuration checks
    (`test_cli`, 25), MRC, depth-resampling sidecar, noise and STL readers (`test_readers`, 17), the `session-read` step
-   with its hard checks and layout controls (`test_session_read`, 14), the other steps (`test_steps`, 35), the
+   with its hard checks and layout controls (`test_session_read`, 16), the other steps (`test_steps`, 35), the
    export macro outside Dragonfly, against a stand-in object model, with `export-compare` on its output
    (`test_macro`, 21), and the failure paths: a truncated or unreadable volume, a missing or wrong-length sidecar, an
    unrequested session and a zero-filled resampled volume each end a run with exit code 1
