@@ -315,6 +315,10 @@ to 64, and from 170.
 - `lmproc.qc`: item ids that are one file on Windows and macOS are refused, and `validate` warns of one `sig_strict` for different exposures (known issues 636, 638; UPGRADING, entry 430).
 - `lmproc.qc flim-flags`: the LAS X lifetime of a region is not given as that of the whole image, and `own_fit_poor` agrees with the quality (known issues 627, 639; UPGRADING, entry 431).
 - `lmproc.qc`: the documents name the limit in use and say how often "candidate" is chance (known issues 629, 633, 635, 640; UPGRADING, entry 432). Tests for all of these: `tests/lmproc/qc/test_replaced_images_and_roles.py`.
+- `lmproc.qc intensity-flags`: an image is not called "not above control" while one of its expected channels could not be judged (known issue 643; UPGRADING, entry 433). **Flags change.**
+- `lmproc.qc intensity-metrics`: leaves out the planes that `analyse` leaves out, and takes the background rule from its table (known issue 642; UPGRADING, entry 434).
+- `lmproc.qc`: every message takes the steps to run again from one list, new module `lmproc/qc/steps.py`. Results of another image, class, exposure, copy or pixel size are refused (known issues 644 to 648; UPGRADING, entry 435).
+- `lmproc.qc consolidate`, `dup-apply`, `avg-summary`: scores after a corrected class, two draws in one table, a third identical image, a session that is added before the others, and a log that a spreadsheet program saved (known issues 649 to 657; UPGRADING, entries 433 and 436 to 438). Tests for all of these, and for right studies that must pass unchanged: `tests/lmproc/qc/test_out_of_date_results.py`.
 - vEmProc `session-read`: a control of the order of x and y cannot pass by luck, and padding on two sides fails no right session (known issues 661, 662 and 664).
 - SEmProc: pictures whose end was never written, patterns that fit nothing and tables of 1.4.2 in a folder of this version are named (known issues 619, 660 and 663).
 - LmProc: no Z step for an image of one plane; the methods text names the time zone of the catalogue, snapshots and phases (known issues 617, 665, 667 and 668).

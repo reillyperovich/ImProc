@@ -1082,6 +1082,12 @@ bright pixels in averaged documents (entry 305). An analysis that is done is mad
 | 430 | `lmproc.qc validate` and every step | [Item ids that are one file, and one signature for two exposures](#430-item-ids-that-are-one-file-and-one-signature-for-two-exposures) | 1 for such ids | no | no |
 | 431 | `lmproc.qc flim-flags` | [Lifetimes of LAS X for the whole image only, and `own_fit_poor`](#431-lifetimes-of-las-x-for-the-whole-image-only-and-own_fit_poor) | no | no | `lasx_fit_*` and `own_fit_poor` in `flim_evidence_per_channel.csv`; no flag |
 | 432 | `lmproc.qc avg-build`, `avg-summary`, `intensity-report` | [What the documents say about limits and chance](#432-what-the-documents-say-about-limits-and-chance) | 0 in place of 1 for a projection that was not converted | no | text |
+| 433 | `lmproc.qc intensity-flags` | [Several expected channels, one of which could not be judged](#433-several-expected-channels-one-of-which-could-not-be-judged) | no | no | **flags**: "not above control" becomes "not assessable" for such images |
+| 434 | `lmproc.qc intensity-metrics` | [The background and the planes of `analyse`](#434-the-background-and-the-planes-of-analyse) | 1 → 0 for right images | no | signal, background and ratios of stacks with planes that are not in the file, and of images with a stated offset |
+| 435 | `lmproc.qc` | [Every message names all steps to run again](#435-every-message-names-all-steps-to-run-again) | 0 → 1 after such a correction | new rows `image_sha256` in `inputs_of_flags.csv` of `flim-flags` | no |
+| 436 | `lmproc.qc consolidate`, `avg-build` | [Scores: what was replaced, and what to score again](#436-scores-what-was-replaced-and-what-to-score-again) | 1 with a sentence, for an image with two scores | no | scores that were dropped are used again |
+| 437 | `lmproc.qc dup-apply` | [A third copy, and a copy of a copy](#437-a-third-copy-and-a-copy-of-a-copy) | no | no | the label of a relabelled copy of a relabelled copy |
+| 438 | `lmproc.qc avg-summary` | [Documents that did not change are accepted](#438-documents-that-did-not-change-are-accepted) | 1 → 0 | `made_of` in `avg_build_log.csv` has other values than in the trials of 1.5 | no |
 | 440 | LmProc `convert` | [Images whose source file was left out are named](#440-images-whose-source-file-was-left-out-are-named) |  |  | rows in earlier_images.csv |
 | 441 | LmProc `convert`, `verify` | [Damaged planes after a change of the setting, and in verify](#441-damaged-planes-after-a-change-of-the-setting-and-in-verify) | 0 → 1 | the image goes to `_superseded/` | a refused image where the tables said `ok` |
 | 442 | LmProc `catalog`, `convert` | [More damaged files are found](#442-more-damaged-files-are-found) | 0 → 1 for such a file | the image of such a file is in `tif/_failed/`, or there is none | a failed image where the image was wrong |
@@ -2304,6 +2310,54 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 **What you see.** Other sentences on the cover of a group and on page 1 of the summary. No number changes.
 
 **What to do.** Nothing. When you copied the sentence on criterion (i) into a text, compare it.
+
+### 433. Several expected channels, one of which could not be judged
+
+**What changed.** An image with several expected channels is "not above control" only when every channel that was compared could be judged. Where one is saturated, or its exposure differs so that a label could be hidden, and no other channel is above the references, the image is "not assessable" (known issue 643). The text on saturation names the tissue mask (known issue 657).
+
+**What you see.** **Flags change** from "not above control" to "not assessable" for these images. `reason` begins with the channel, for example `channel 0: the expected channel of the image is saturated in ...`. Images with one expected channel, and "candidate" and "above control", do not change.
+
+**What to do.** Run `intensity-flags` and the steps after it again when images have two or more `expected_channels`. Do not count the changed images as images without signal.
+
+### 434. The background and the planes of `analyse`
+
+**What changed.** `intensity-metrics` leaves out the planes that `analyse` leaves out, and finds the background by the rule that `background_method` of its table names: a stated offset, or a percentile. Both are still computed from the pixels and compared (known issue 642). An item with a difference is looked at again in each run.
+
+**What you see.** No `MISMATCH` for such images, and a note in `per_image_mask.csv` with the number of planes that were left out. Other images keep their numbers.
+
+**What to do.** Run `analyse`, then `intensity-metrics` and the steps after it again for studies with such images.
+
+### 435. Every message names all steps to run again
+
+**What changed.** The messages take their steps from one list of what each step reads (`lmproc/qc/steps.py`). `intensity-flags`, `intensity-report`, `consolidate` and `review-select` refuse measurements when table 03 has another name, class or exposure (known issue 644), when table 04 names another image (645), and when a marked copy has other pixels than its original (646). `consolidate` refuses lifetime flags of an image that was replaced (648), and `avg-summary` documents with another pixel size (647).
+
+**What you see.** `refused: ...`, exit code 1, and for example `Run intensity-metrics, intensity-flags, intensity-report, consolidate, avg-thumbnails, avg-build and avg-summary again, in this order`. `dup-hash`, `dup-apply` and `flim-flags` are named where the study has duplicates or FLIM images. An archive that was moved is not refused. Without a conversion record a file with another name is.
+
+**What to do.** Do what the message says, in that order. When you put two exchanged images right, or corrected a class in table 03, with an earlier version, run `intensity-metrics` and all steps after it once.
+
+### 436. Scores: what was replaced, and what to score again
+
+**What changed.** A corrected class in table 03 no longer drops a score (known issue 650). Scores of new images can stand beside the earlier ones (654). An image with a score in both rounds is refused with a sentence (655). The cover of a document says of an image that was replaced that it has no score (649).
+
+**What you see.** The `WARNING` says that all images of new sheets have to be scored, first for round 1, then for round 2.
+
+**What to do.** Nothing. After new sheets for round 1, draw and score round 2 again as well.
+
+### 437. A third copy, and a copy of a copy
+
+**What changed.** A further image that is identical to a decided pair is named (known issue 652). A copy of a copy takes the label of the first image in any order of the rows (656).
+
+**What you see.** `WARNING: identical images without a decision in duplicate_sets.csv, so each is counted on its own: IT-06 (identical to IT-04, IT-05)`.
+
+**What to do.** Add a row for that image to `duplicate_sets.csv`, and run `dup-apply` and the steps after it again.
+
+### 438. Documents that did not change are accepted
+
+**What changed.** `avg-summary` no longer compares the running number of the comparison groups (known issue 651), and reads an `avg_build_log.csv` that a spreadsheet program saved (653).
+
+**What you see.** With a log of a trial of 1.5: one refusal that asks for `avg-build`.
+
+**What to do.** With a trial of 1.5: run `avg-build` once. From 1.4.2: nothing.
 
 ### 440. Images whose source file was left out are named
 

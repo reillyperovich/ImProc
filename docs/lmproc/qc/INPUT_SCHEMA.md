@@ -36,7 +36,8 @@ Conventions
   The words of the configuration are compared by `validate` and by the steps that use them: `reference_class` by `intensity-flags`,
   `intensity-report`, `flim-flags` and `review-select`, `ch_family` by `intensity-flags`, `treatment` by `flim-flags`. `consolidate` and the
   `avg-` steps do not compare them: after a change in table 04 run `validate --config <file>` first.
-* After a change in table 03 or 04, run `intensity-flags` (and `flim-flags`, where there are lifetimes) and the steps after it again. These two steps keep the cells that decide their flags in
+* After a change in table 03 or 04, run `intensity-flags` (and `flim-flags`, where there are lifetimes) and the steps after it again; after another `name`, `em_class` or `exposure_s` in table 03, another
+  `tif_path` or a new image, `intensity-metrics` first. The message of a step that stops names all of them in their order. `intensity-flags` and `flim-flags` keep the cells that decide their flags in
   `inputs_of_flags.csv`, beside the flags. When one of them has changed since, `consolidate`, `review-select`, `review-sheets` and the `avg-` steps name it and stop with exit code 1. A
   name, a date, a treatment or an organism that decides no intensity flag can be corrected without that: `consolidate` takes it from table 04.
 * A score of the visual review whose `item_id` is not in table 04 is an error of `validate`, and `consolidate` stops on it, because the score would be lost. A spreadsheet can save `001` as `1`.
