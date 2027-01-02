@@ -379,7 +379,7 @@ class TestNothingToReadEndsWithAMessage(unittest.TestCase):
 
     def test_catalog_of_a_source_without_a_file(self):
         failed, logs, cfg = self.catalog([])
-        self.assertEqual(failed, {"catalog": 0, "catalog_no_series": 1})
+        self.assertEqual(failed, {"catalog": 1, "catalog_no_series": 1})
         said = [x for x in logs if "no image series was found" in x]
         self.assertEqual(len(said), 1, logs)
         self.assertIn("No file was found", said[0])
