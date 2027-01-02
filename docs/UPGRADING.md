@@ -1036,6 +1036,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 402 | LmProc | [A lifetime is poor when a refused model fits clearly better](#402-a-lifetime-is-poor-when-a-refused-model-fits-clearly-better) |  |  | flag, text |
 | 403 | LmProc `catalog` | [Equal pixels with two pixel sizes: both files are converted](#403-equal-pixels-with-two-pixel-sizes-both-files-are-converted) |  |  | more images; a WARNING |
 | 404 | LmProc `convert` | [An image with damaged planes is not ok](#404-an-image-with-damaged-planes-is-not-ok) | 0 → 1 for such images | the image goes to `tif/_failed/` | status |
+| 405 | LmProc (`.lif`) | [The environment has liffile 2026.12.12](#405-the-environment-has-liffile-20261212) |  |  | channel names of images with one name; more images compared |
 
 ### 58. Python 3.12
 
@@ -2025,6 +2026,14 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 **What you see.** `FAILED_VERIFICATION` and exit code 1. `second_decoder` in `conversion_log.csv` is `DAMAGED`, and `second_decoder_reason` names the planes. The other images of the file are converted. None of the public files that were tried is such a case.
 
 **What to do.** Copy the file again from where the microscope saved it. When no good copy exists, set `convert.on_incomplete_source: convert`: the image is then converted, with the `WARNING` of before. Do not measure in the planes that it names.
+
+### 405. The environment has liffile 2026.12.12
+
+**What changed.** `environment-lmproc.yml` and the lock files name liffile 2026.12.12 in place of 2026.2.16. It finds every image of a name that several images of a `.lif` share, and it refuses an image whose pixels are not all in the file. An installation with pip could have it already. LmProc still runs with 2026.2.16.
+
+**What you see.** Images of a repeated name have their own channels, dyes and colours, and are compared by the second decoder. Everything else is as before.
+
+**What to do.** Make the environment again from `environment-lmproc.yml`, or run `python -m pip install liffile==2026.12.12` in it. For a `.lif` with several images of one name, run all steps once with `--force --match '<name of the .lif>'`.
 
 # From 1.4.1 to 1.4.2
 

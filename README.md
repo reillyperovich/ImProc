@@ -114,7 +114,7 @@ environment.
 | `pyyaml` | 6.0.3 | 6.0.3 |
 | `matplotlib` | 3.11.2 | — |
 | `requests` | 2.34.2 | — |
-| `liffile` | 2026.2.16 (pip) | — |
+| `liffile` | 2026.12.12 (pip) | — |
 | `nd2` | 0.12.1 (pip) | — |
 | `h5py` | 3.16.0 (pip) | — |
 | `hdf5plugin` | 7.1.0 (pip) | — |

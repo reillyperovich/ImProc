@@ -41,7 +41,7 @@ dependencies:
   - requests=2.34.2
   - pip
   - pip:
-      - liffile==2026.2.16
+      - liffile==2026.12.12
       - nd2==0.12.1
       - h5py==3.16.0
       - hdf5plugin==7.1.0

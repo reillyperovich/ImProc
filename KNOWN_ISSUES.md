@@ -63,12 +63,6 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 - The same: ImProc 1.4.0 and earlier wrote planes at the wrong Z position and wavelength; since 1.4.1 such an image fails, with Bio-Formats 9.0.0 too. Also seen in a file made for the test only.
 
-#### 166. Several images of a `.lif` with the same name have no channel names
-
-- liffile, from which ImProc takes the names, gives one of them only, and which one is not known. Up to 1.4.0 the first one could get the dyes of the last, or be left out as a duplicate of it ([docs/UPGRADING.md](docs/UPGRADING.md), entry 99). No
-  image of 11,941 in public files is concerned.
-- What to do: rename one of them in LAS X.
-
 #### 151. Olympus `.oif` and `.oib`, and Imaris `.ims`: the pixel size of some images has few digits
 
 - FluoView writes the pixel size with three decimals, in µm, and cuts the rest. ImProc and Bio-Formats can only give what the file states, so the true pixel size can be up to
@@ -981,7 +975,9 @@ given.
 - **331**, a part of **166**, with liffile 2026.10.3 and later, which an installation with pip can have: LmProc finds every image of a repeated name, and each has its own names,
   sizes and place. In an archive of 1.4.0 or earlier, the wrong names of 166 are found with this liffile too, and `convert` makes the image again; 1.4.1 and 1.4.2 take them for right
   ones there when the archive was made with `second_decoder.enabled: false`. With them, run all steps once with `--force --match '<name of the .lif>'`. The
-  file of `environment-lmproc.yml` has an older liffile and is not concerned.
+  file of `environment-lmproc.yml` had an older liffile up to 1.4.2 and was not concerned.
+- **166**, and the rest of **177.** Leica `.lif`, with the environment of 1.4.2 and earlier: liffile 2026.2.16 gives only one of several images with the same name, so their channels were UNKNOWN (up to 1.4.0 the first one could get the dyes of the last, or be left out
+  as a duplicate of it: [docs/UPGRADING.md](docs/UPGRADING.md), entry 99), and it does not skip the bytes that fill up the rows of a colour snapshot. The environment now has liffile 2026.12.12, which does both (UPGRADING, entry 405). No image of 11,941 in public files has such a name.
 - **104**, **105.** LmProc, Zeiss `.czi` and Olympus `.oir`: 1.4.1 corrected these times from what the file records (entry 110). Bio-Formats 9.0.0 now gives
   the unit of 104 and the times of 105 rightly by itself; the correction stays, because the number of 93 can still be another one than the recorded.
 - **106.** LmProc `convert`, `analyse`, Olympus `.vsi`: the planes of the main image have their times, by Bio-Formats 9.0.0 (entry 61).
@@ -2120,7 +2116,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   gives a picture with displaced rows, and ImProc wrote it with the status `ok`. Seen in files made for the test only. Such a file is refused by `catalog` now, and `convert` names the images of an earlier version (entry 112).
 - **177.** Leica `.lif`, in all earlier releases: when liffile refused the sizes of one image, as for a colour snapshot whose rows are filled up to a multiple of 4 bytes, the whole file was `unreadable` in `catalog_files.csv`, with exit code 1, and none of
   its images was converted. In two public files 13 good scans were left out so. The images are read one by one now.
-  What stays: liffile 2026.2.16 does not skip these filling bytes. Such a snapshot is `not compared` by the second decoder, or, when each row holds a multiple of 3 bytes, refused (`FAILED_VERIFICATION`) although Bio-Formats reads it rightly: one image of one
+  What stayed up to 1.4.2: liffile 2026.2.16 does not skip these filling bytes. Such a snapshot is `not compared` by the second decoder, or, when each row holds a multiple of 3 bytes, refused (`FAILED_VERIFICATION`) although Bio-Formats reads it rightly: one image of one
   public file (Zenodo 5895076). Export it from LAS X as TIFF.
 - In part: **5** (a second reading of the pixel size for every microscope format). What stays open is above.
 - **142.** LmProc, in all earlier releases: no step noticed that a source file was changed or replaced between two steps, for example when images were added to a `.lif` after `catalog`, or when `sources` was set to another folder that holds the

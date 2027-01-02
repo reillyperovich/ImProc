@@ -218,10 +218,9 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
      reads `lif-xml-mismatch(0 descriptions vs C channels)` and the channels are UNKNOWN. The tile counts are used
      only when they add up to the number of series of that name. Columns `lif_entry` (k-th image of the name) and
      `lif_tile` (0 for tile 1) record the match; the LIF identifiers and duplicate detection stay with tile 1.
-     When several images of a `.lif` have the same path, liffile gives only one of them, and which one is not known. Since
-     1.4.1 none is taken for any of them: their channels are UNKNOWN, `lif_entry` is −1, and they are never a duplicate.
-     liffile 2026.10.3 and later, which an installation with pip can have, gives all of them: each has its own channels, and the
-     column `lif_images_of_name` says how many there are.
+     When several images of a `.lif` have the same path, each has its own channels, and the column `lif_images_of_name` says how
+     many there are. That needs liffile 2026.10.3 or later; `environment-lmproc.yml` has 2026.12.12 since 1.5. An older liffile gives only one
+     of them, and which one is not known: none is taken for any of them then (since 1.4.1), their channels are UNKNOWN, `lif_entry` is −1, and they are never a duplicate.
    * cellSens projections store no channel names; their channels are UNKNOWN unless `csmip.py` proves that the
      channel count and order equal those of the projected parent (every channel's pixels equal the parent MIP in at
      least `cs_projection.inherit_min_equal_fraction` of the pixels, unique best match). Only names are inherited; the

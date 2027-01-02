@@ -100,7 +100,7 @@ Both are pinned in `environment-lmproc.yml` and installed by conda from conda-fo
 | pillow | 13.0.0 / - | PNG output, scale bars, contact sheets | MIT-CMU (P) / HPND (C), the same historical-permission licence family | P, C |
 | PyYAML | 6.0.3 / 6.0.3 | configuration files | MIT | P, C |
 | matplotlib | 3.11.2 / 3.11.2 (`matplotlib-base`) | figures; in the emproc environment only for the figure scripts in `docs/` | Matplotlib licence (PSF-based): PSF-2.0 (C) | P, C |
-| liffile | 2026.2.16 / - | second decoder of Leica `.lif` sources (no code in common with Bio-Formats) | BSD-3-Clause | P |
+| liffile | 2026.12.12 / - | second decoder of Leica `.lif` sources (no code in common with Bio-Formats) | BSD-3-Clause | P |
 | nd2 | 0.12.1 / - | second decoder of Nikon `.nd2` sources (no code in common with Bio-Formats; since 1.2.0) | BSD-3-Clause (P: `BSD 3-Clause License`, licence file in dist-info) | P (Linux) |
 | h5py | 3.16.0 / - | second decoder of Imaris `.ims` sources (no HDF5 code in common with Bio-Formats; since 1.4.0) | BSD-3-Clause; the wheel holds the HDF5 library (2.0.0) and libaec, and the licences of HDF5 and of the code that h5py took over in `licenses/` of its dist-info | P (Linux) |
 | czifile | 2026.12.12 / - | second decoder of Zeiss `.czi` sources (no code in common with Bio-Formats; JPEG and JPEG XR are decoded with the same libraries by both; after 1.4.2) | BSD-3-Clause | P (Linux) |
@@ -327,7 +327,7 @@ the Windows environment has the same packages and `colorama`.
 | ImageIO | 2.39.0 | BSD-2-Clause |
 | joblib | 1.6.0 | BSD-3-Clause |
 | lazy-loader | 0.6 | BSD-3-Clause |
-| liffile | 2026.2.16 | BSD-3-Clause |
+| liffile | 2026.12.12 | BSD-3-Clause |
 | locket | 1.0.0 | BSD-2-Clause |
 | narwhals | 2.31.0 | MIT |
 | nd2 | 0.12.1 | BSD-3-Clause |
