@@ -207,6 +207,28 @@ class TestRightStudiesPass(Study):
                 self.assertTrue((r.pixel_ratio_valid_fraction <= 1).all() and (r.pixel_ratio_valid_fraction > .9).any(), r.to_string())
                 self.must("intensity-flags")
 
+    def test_672_planes_of_a_colour_picture(self):
+        """Both programs leave the same planes of a colour picture out."""
+        import test_analysis as ta
+        from lmproc import analysis as an
+        d = np.random.default_rng(4).integers(50, 200, (3, 40, 48, 3)).astype(np.uint8)
+        d[1] = 0
+        sess = tempfile.mkdtemp(dir=self.root)
+        row = dict(out_tif=os.path.join(sess, "tif", "rgb.ome.tif"), out_base="rgb", out_folder=os.path.basename(sess), path="raw/rgb.czi", series=0, name="rgb", series_class="raw",
+                   action="convert", size_z=3, size_c=1, size_t=1, channels=json.dumps([dict(index=0, name="RGB", role="RGB")]))
+        ta.write_ome(row["out_tif"], d, "ZYXS", photometric="rgb", PhysicalSizeX=0.5, PhysicalSizeY=0.5)
+        os.makedirs(os.path.join(sess, "meta"))
+        rec = dict(status="ok", plane_zct=[[z, 0, 0] for z in range(3)], plane_sha256=[hashlib.sha256(d[z].tobytes()).hexdigest() for z in range(3)],
+                   verification={"second_decoder": {"status": "identical", "passed": True, "planes_not_recorded": 1, "planes_not_recorded_list": [1]}})
+        Path(sess, "meta", "rgb.conversion.json").write_text(json.dumps(rec), encoding="utf8")
+        cfg = ta.base_cfg(self.root)
+        an.analyse_series(row, cfg, ta.VERSIONS, an.settings(cfg, str(ROOT)), log=lambda *_: None)
+        out = os.path.join(sess, "analysis")
+        t = pd.read_csv(os.path.join(out, "rgb__intensity_stats.csv"))
+        self.assertEqual((t.n_pixels.tolist(), t[an.PLANES_LEFT_OUT].tolist(), t["min"].min() >= 50), ([2 * 40 * 48] * 3, [1] * 3, True))
+        got = intensity_metrics.process_item(dict(item_id="RGB-1", tif_path=row["out_tif"], analysis_dir=out, image_name="rgb"), pd.DataFrame(columns=["channel"]), sess)
+        self.assertEqual({v["status"] for v in got["verify"]}, {"ok"}, got["verify"])
+
     def test_642_the_background_of_analyse(self):
         """A stated camera offset, a percentile of the configuration, and photon counting that was deconvolved: each was called a MISMATCH."""
         p = Path(self.root, "S1", "analysis", "img_IT-04__intensity_stats.csv")

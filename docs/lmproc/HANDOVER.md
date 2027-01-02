@@ -20,8 +20,8 @@ Read this first. Last updated 2026-12-26.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 2,375 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 2,019 for the core package and 356 for `lmproc.qc`.
+5. Tests: 2,414 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 2,033 for the core package and 381 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -58,6 +58,7 @@ Read this first. Last updated 2026-12-26.
    | `test_convert_heap_retry` | 18 | the Java heap of `convert`: the warning before the series of a file, one more attempt after the file is opened again, the message and the record of a series that fails again |
    | `test_complete` | 44 | the check for incomplete source files, on small files built by the test, cut at every length or with more bytes behind them, and the command `check_sources` |
    | `test_source_state` | 56 | `convert` with an incomplete, a replaced or a missing source file; the place of a file that failed a check |
+   | `test_missing_planes_and_disks` | 12 | planes that are not in the file or only in part, an empty source folder, a disk that is away, scanned images without a camera, years in other forms, pictures with earlier colours (known issues 671 to 681) |
    | `test_planes_of_zeros` | 6 | images of which some planes hold nothing but zeros: named at the end of `convert` and in `source_check_note`, from the records of earlier versions too |
    | `test_repeated_planes` | 7 | images of which some planes hold exactly the picture of an earlier plane: named at the end of `convert` and in `source_check_note` |
    | `test_written_whole` | 5 | a run that is stopped while it writes a picture, a figure or a table of `report` leaves no part of it |
@@ -85,7 +86,7 @@ Read this first. Last updated 2026-12-26.
    | `qc/test_published_promises_qc` | 5 | since 1.4.1: sentences of the QC documents that had no test of their own |
    | `qc/test_review_and_averages` | 21 | since 1.4.1: blinded sheets and averaged documents of studies with other labels and several expected channels |
    | `qc/test_tables_and_counts` | 33 | since 1.4.1: words, item ids, copies and empty cells in the input tables, and the counts made from them |
-   | `test_channel_names` | 8 | since 1.4.1: channel names that hold a fluorophore and also a word for transmitted light |
+   | `test_channel_names` | 10 | since 1.4.1: channel names that hold a fluorophore and also a word for transmitted light |
    | `test_colour_camera` | 7 | since 1.4.1: PNGs of colour-camera images of 8 to 16 bits |
    | `test_config_values` | 27 | since 1.4.1: words, types and nested keys of a configuration, the file named in `analysis_config`, and settings that had no effect |
    | `test_confirmed_pixel_sizes` | 52 | since 1.4.1: what is said of the pixel size behind each scale bar: confirmed, not compared or put right; images of earlier versions with another size are made again or named |
@@ -118,6 +119,7 @@ Read this first. Last updated 2026-12-26.
    | `qc/test_small_reference_groups` | 5 | for 1.5.0: groups of references that are too small for the pooling test are not pooled (known issue 338) |
    | `qc/test_limits_as_documented` | 9 | for 1.5.0: what the documents say about few references and the prediction limit |
    | `qc/test_replaced_images_and_roles` | 27 | for 1.5.0: replaced images, renamed items, roles in other words, saturated labels and lost references (known issues 620 to 641) |
+   | `qc/test_out_of_date_results` | 25 | for 1.5.0: results, caches and flags that are older than what they were made of, and right studies that must pass unchanged (known issues 642 to 657) |
    | `test_fixed_numbers` | 5 | for 1.5.0: the 3,719 numbers that all steps, the lifetime fits, the maps that LAS X stored and the intensity steps of `lmproc.qc` give for made recordings, compared with stored ones (`tests/fixed_numbers.py`) |
    | `test_errors_that_were_swallowed` | 10 | since 1.4.2: source files, records, tables of hashes, manifests and earlier PNGs that cannot be read or written are named |
    | `test_counts_in_parts` | 3 | for 1.5.0: grey values counted in parts give the numbers of the whole plane, with less memory |
@@ -146,7 +148,7 @@ Read this first. Last updated 2026-12-26.
    `tests/tools` holds 85: 21 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 15 of the comparison of two Bio-Formats releases and of two lock files, 9 of sentences about the installation, 6 of the
    README, 4 of `tools/run_tests.py`, 5 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
-6. Whole repository at 1.5.0.dev0, each arm in its own pinned environment: `tests/lmproc` 2,375, `tests/emproc` 727
+6. Whole repository at 1.5.0.dev0, each arm in its own pinned environment: `tests/lmproc` 2,414, `tests/emproc` 731
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 230 (1 skipped), `tests/tools` 85; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 
