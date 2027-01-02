@@ -222,7 +222,7 @@ def resolved(ca: pd.DataFrame, ds: pd.DataFrame, told: list = None) -> tuple:
         return ";".join(keep) if keep else float("nan")
     said = told if told is not None else []
     before = ca.control_items.copy(); ca["control_items"] = [strip(i, s) for i, s in zip(ca.index, ca.control_items)]
-    changed = (before.fillna("") != ca.control_items.fillna(""))
+    changed = (before.astype(object).fillna("") != ca.control_items.astype(object).fillna(""))       # a column without any text is one of numbers
     if changed.any():
         ca.loc[changed, "n_control"] = [len(s.split(";")) if isinstance(s, str) else 0 for s in ca.loc[changed, "control_items"]]
     return ca.reset_index(drop=True), marked, int(changed.sum())

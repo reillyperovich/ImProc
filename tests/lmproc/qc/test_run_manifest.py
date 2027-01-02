@@ -41,6 +41,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from unittest import mock
 
@@ -669,7 +670,9 @@ class TestQcRunManifests(unittest.TestCase):
         none = b""
         for decisions in (chain, chain[::-1], [], chain[2:4], [], [(1, 0, "duplicate; relabelled")]):
             decide(*decisions)
-            whole = apply()
+            with warnings.catch_warnings():                              # pandas 3.1.2 warns of what pandas 4 refuses
+                warnings.filterwarnings("error", category=DeprecationWarning, module=r"lmproc\.qc\.duplicates")
+                whole = apply()
             none = none if decisions else whole
             self.assertEqual(whole == none, not decisions)
         t = pd.read_csv(table, dtype=str, keep_default_na=False)

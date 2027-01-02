@@ -901,6 +901,11 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 - The names of treatments are compared as text, so the log of `avg-build` is refused.
 - What to do: run `avg-build` for the whole study again, or name treatments with a letter in them.
 
+#### 704. LmProc `catalog`: pandas 4 is not tried
+
+- pandas 3.1.2 warns, in tests only, that a later version will refuse the way in which `catalog` fills its table. The results are the same with pandas 3.1.0 and 3.1.2.
+- Until corrected: keep pandas below 4 when you install with pip (`pip install "pandas<4"`). The conda environments have a fixed version.
+
 ## Closed in this release
 
 What a user of 1.4.2 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given.
