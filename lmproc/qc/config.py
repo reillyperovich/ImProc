@@ -52,7 +52,7 @@ DEFAULTS = {
     "intensity": {
         # photon-counting families: no exposure normalisation of the absolute signal (tiers A-, B-, C- give ratio only)
         "families_without_exposure_normalisation": ["LASX"],
-        # fewest reference images for the flag 'above control'; with fewer the flag is at most 'candidate'. 1 = no limit
+        # fewest reference images for the flag 'above control'; with fewer the flag is at most 'candidate'. 3 is the smallest value
         "min_references_above_control": 3,
     },
     "review": {

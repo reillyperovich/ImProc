@@ -58,9 +58,12 @@ uninformative. References without recorded lines are named there, and `reference
   absent, not permitted by the tier, or met only on exposure-normalised signal. "not above control" = c3 evaluated and
   not met (also when c1 and c2 are met; such images are "borderline"). "not assessable" with a stated reason otherwise.
 * **How high the limit is.** From three references on, the image mean (c1) must lie above the one-sided 95 % prediction limit of the references, computed from the
-  logarithms of their means (column `c1_limit`): 5 % of the images without label do so by chance, whatever the number of references, when image means are log-normal. With one or two references the
+  logarithms of their means (column `c1_limit`): 5 % of the images without label do so by chance, whatever the number of references, when image means are log-normal. This is the mean over many studies, for images of the same kind as the references:
+  in one study, whose images share their references, it can be 0 or 20 %, and it is higher when all references come from one specimen or day and the images from another (section 5 of
+  `INTENSITY_METHODS.md`). With one or two references the
   limit is their maximum, which an unlabelled image exceeds with probability 1/(n + 1) (50 %, 33 %), and the flag is at most "candidate". The column `c1_probability_by_chance` holds the
-  number for each image. c2 and c3 use the control maximum. Up to 1.4.2 c1 did too, with any number of references (known issue 391); the column `alt_bound_control_maximum` shows the
+  number for each image. c2 and c3 use the control maximum, so the ratio of an unlabelled image is above that of its n references in 1 of n + 1 images, and such an image is a
+  "candidate": in made-up studies without label 20 % of the images with 3 references and 10 % with 5, where 3 % were "above control". A "candidate" is an image to look at, not a result. Up to 1.4.2 c1 did too, with any number of references (known issue 391); the column `alt_bound_control_maximum` shows the
   flag under that rule. With `intensity.min_references_above_control` a study asks for more than three references for "above control". A reference that is named twice is one reference,
   and a copy of another usable reference of the list, or an image derived from it, is not counted (since 1.4.1; `references_excluded`).
   A reference that table 04 marks as not assessable is not used either (since 1.4.1).

@@ -579,7 +579,7 @@ def analysis_block(cfg: dict, repo: str) -> tuple:
     this file: with a wrong path, a misspelt key or without the heading 'analysis:' the default parameters were in force and
     no message said so (KNOWN_ISSUES 183)."""
     from .analysis import block_file
-    from .config_values import type_problems
+    from .config_values import background_problems, type_problems
     name = cfg.get("analysis_config")
     if not name or not isinstance(name, str) or _PLACEHOLDER.match(name.strip()):        # another type: value_problems
         return {}, []
@@ -598,7 +598,7 @@ def analysis_block(cfg: dict, repo: str) -> tuple:
     allowed = {"analysis": allowed_keys(repo)["analysis"]}
     problems = [f"'{k}' still holds a template placeholder" for k in placeholders(block)]
     problems += [f"'{k}' is not a known key of this file (misspelt, or not below its heading?)" for k in unknown_keys(block, allowed)]
-    return block["analysis"], [f"{where}: {p}" for p in problems + type_problems(block, allowed)]
+    return block["analysis"], [f"{where}: {p}" for p in problems + type_problems(block, allowed) + background_problems(block)]
 
 
 def _why_not_read(e: Exception) -> str:
@@ -653,6 +653,8 @@ def allowed_keys(repo: str) -> dict:
         tree = yaml.safe_load(fh) or {}
     tree = copy.deepcopy(tree)
     ana = copy.deepcopy(an.DEFAULTS)
+    for background in ana["intensity"]["background"].values():          # both methods for every class of detector: up to 1.4.2 `value` was refused for a camera
+        background.update({k: v for k, v in (("percentile", 1.0), ("value", 0.0)) if k not in background})
     ana["flim"] = copy.deepcopy(fl.DEFAULTS)
     if isinstance(tree.get("analysis"), dict):
         ana.update({k: v for k, v in tree["analysis"].items() if k not in ana})

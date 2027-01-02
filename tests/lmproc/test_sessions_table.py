@@ -86,7 +86,7 @@ class TestSessionsTable(unittest.TestCase):
         for name, made in (("Gr\u00f6\u00dfe", "Groesse"), ("Gro\u0308\u00dfe", "Groesse"), ("\u00dcbersicht \u00c4", "Uebersicht_Ae"), ("L\u00e9a caf\u00e9 na\u00efve", "Lea_cafe_naive"),
                            ("\u00c5rhus S\u00f8ren", "Aarhus_Soeren"), ("\u0141\u00f3d\u017a", "Lodz"), ("10 \u00b5M \u0394atg5", "10_M_atg5"), ("\u5bfe\u7167", ""), ("a-b+c_1.2", "a-b+c_1.2")):
             self.assertEqual(nm.safe(name), made, name)
-        v = nm.vocabulary({"naming": {"organisms": {"Mm": ["M\u00e4use"]}, "description_keep_tokens": ["Bl\u00fcte"]}})
+        v = nm.vocabulary({"naming": {"organisms": {"Mm": ["M\u00e4use", "Bl\u00fcte"]}, "description_keep_tokens": ["Bl\u00fcte"]}})
         self.assertEqual(nm.propose_organism("2021_11_18 M\u00e4use Bl\u00fcte", v)[0], "Mm")
         self.assertEqual(nm.propose_description("2021_11_18 M\u00e4use Bl\u00fcte", "Mm", v), "Bluete")
         # two names that are one now still get two output names

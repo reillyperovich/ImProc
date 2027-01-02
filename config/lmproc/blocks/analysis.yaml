@@ -40,6 +40,8 @@ analysis:
     #   photon_counting  Leica HyD photon counting: 0 (no offset in counting mode)
     #   integrating      PMT / analogue integration: 1st percentile of the MIP
     #   unknown          1st percentile of the MIP
+    # A camera whose offset is known (the mean of a picture taken with the shutter closed):
+    #   camera: {method: 'constant', value: 100}     gives the background-subtracted bleaching ratio, too
     # The 1st percentile of the MIP is always reported too (mip_p1).
     background:
       camera:          {method: 'mip_percentile', percentile: 1.0}

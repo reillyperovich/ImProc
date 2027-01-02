@@ -1923,6 +1923,14 @@ Not corrected; also in 1.4.1 and earlier. The phasor is divided by that of the i
 - Corrected: such an image fails (UPGRADING, entry 404).
 - Up to 1.4.2: no step finds such planes in `.czi`, `.lsm`, `.oib`, `.oif`, `.oir` and `.vsi` files. Look at the images.
 
+#### 599. LmProc: a stated camera offset was refused as a background
+
+Also in 1.4.2 and earlier.
+
+- `analysis.intensity.background.camera: {method: constant, value: 100}` ended every step with exit code 2: `value` "is not a known configuration key". The same held for `integrating` and `unknown`, although the word `constant` was listed as valid and the calculation takes it.
+- Corrected: each class of detector takes `constant` with a `value` and `mip_percentile` with a `percentile`; a method without its number is refused with the reason (UPGRADING, entry 274).
+- Up to 1.4.2: subtract the offset from the means in `<base>__t_profile.csv` yourself.
+
 #### 586. LmProc `convert`: an accepted pixel size stayed after a change back to `refuse`
 
 Also in 1.4.2 and earlier.

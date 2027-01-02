@@ -78,8 +78,9 @@ class DateOfAnNd2(unittest.TestCase):
             self.assertEqual(self.facts(t, text)["acquisition_check"], nf.NO_TEXT)
 
     def test_no_date_is_invented(self):
-        for day in (0.0, float("nan"), -1.0):
-            self.assertEqual(self.facts(day, "4/13/2026  6:49:36 PM")["acquisition_utc"], "")
+        for day in (0.0, float("nan"), -1.0, 2415018.5, nf.UNIX_EPOCH):            # the last two: 30 December 1899 and 1 January 1970, the zero of other clocks
+            got = self.facts(day, "4/13/2026  6:49:36 PM")
+            self.assertEqual((got["acquisition_utc"], got["acquisition_check"]), ("", "the file states no time"), day)
         self.assertEqual(self.facts(2461144.2, "x", legacy=True)["acquisition_utc"], "")
         with mock.patch.dict(sys.modules, nd2=None):
             self.assertIn("could not be read", nf.nd2_facts(__file__)["acquisition_check"])
