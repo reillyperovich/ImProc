@@ -2363,7 +2363,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 ### 447. No Z step for an image of one plane
 
-**What changed.** The value was a setting of the microscope and no measure of the image (known issue 617).
+**What changed.** The value was a setting of the microscope and no measure of the image (known issue 617). In `catalog_series.csv`, rows that are times or planes have no height either (`physical_size_y_um` is empty; known issue 603).
 
 **What you see.** A row `Pixels.PhysicalSizeZ(removed)` in `metadata_corrections.csv`. Images that are converted already keep the value.
 

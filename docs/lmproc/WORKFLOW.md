@@ -189,7 +189,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    none for the photos of the label and of the slide; and, since 1.4.1, for an `.lsm`, X, Y and Z from `VoxelSizeX`, `VoxelSizeY` and `VoxelSizeZ` of the TIFF tag 34412
    (`lmproc.lsm_pixel_size`); for an `.oif` or `.oib`, (`EndPosition` − `StartPosition`) / (`MaxSize` − 1) of the axis that is the X, Y or Z of the image, from the text of the file as Bio-Formats
    passes it on (`lmproc.oif_pixel_size`); for an `.oir`, `imageInfo/phase/group/channel/length` for X and Y and the step of the axis `ZSTACK`, from the last settings in the file, where
-   Bio-Formats takes the first (`lmproc.oir_pixel_size`). An axis that is no length, such as the rows of a line scan, or for which the file states none, is named with the reason (`no_length`). This value fills no OME field; only the cellSens
+   Bio-Formats takes the first (`lmproc.oir_pixel_size`). An axis that is no length, such as the rows of a line scan, or for which the file states none, is named with the reason (`no_length`); rows that are no length have an empty `physical_size_y_um` in the catalogue too (since 1.5). This value fills no OME field; only the cellSens
    entry still fills an empty X and Y as before.
 4. **Channel roles and colours** (`channels.py`), from vendor metadata only; pixel values are never looked at.
    Roles: `TL` (transmitted light, grey), `FL` (fluorescence, pseudocoloured, enters merges), `FLIM_AUX` (Leica

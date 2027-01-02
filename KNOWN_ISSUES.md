@@ -2018,6 +2018,11 @@ Also in 1.4.2 and earlier.
 - `pH3`, `S-phase EdU`, `PH-Halo` and `trans-Golgi` were taken for transmitted light: the channel was grey and missing in `merge_noTL`. `Durchlicht` and `Chlamydia` were drawn as chlorophyll, and `HUVEC` in blue. A transmitted-light detector with a colour in the file was drawn in that colour. Pixels and intensities were right. Also in all earlier releases.
 - Corrected: these words count as words of their own, and the cell cycle, pH and phosphohistone H3 are known. A name that can be both (`PH-GFP`) stays `UNKNOWN`. When the name speaks weakly for transmitted light and the file states a colour, the channel is `UNKNOWN` and a `WARNING` names it. Test: `tests/lmproc/test_channel_names.py`.
 
+#### 603. LmProc `catalog`: the catalogue repeated a height for rows that are times
+
+- For a line scan in an `.oif`, `.oib` or `.lsm`, or an XT scan in a `.lif`, `physical_size_y_um` of `catalog_series.csv` held the value of Bio-Formats, which is the width of a pixel. The same held for an XZ scan whose rows are planes in an `.oif`, `.oib` or `.lsm`. The OME-TIFF and its record have had no such height since 1.4.1 (known issue 148); the scale bar goes by X and was right.
+- Corrected: the cell is empty, and `vendor_pixel_size` in the column `enrich` says why. Test: `tests/lmproc/test_oif_pixel_size.py`.
+
 #### 604. LmProc: a rule with an accented letter did not fit a name that macOS wrote
 
 - An accented letter can be stored as one sign or as a letter and an accent. `exclude_dir_names`, `exclude_paths`, `constructs`, `--match` and the patterns of `duplicates` took the two for different: a folder to be excluded was converted, and an image got the label of the next rule. Also in all earlier releases.

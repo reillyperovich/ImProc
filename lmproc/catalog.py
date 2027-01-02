@@ -1369,6 +1369,10 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                 action = "convert" if dcfg.get("convert", False) else "skip:lasx_derived"
             else:
                 action, sclass = "convert", ""
+            # rows that are times or planes have no height: the catalogue does not repeat the value of Bio-Formats (known issue 603). `convert` compares it from the file
+            none = (enrich.get("vendor_pixel_size") or {}).get("no_length") or {}
+            if "y" in none and "x" not in none:
+                info = {**info, "physical_size_y_um": None}
             series_rows.append(dict(**info, channels=json.dumps(chans), enrich=json.dumps(enrich),
                                     action=action, series_class=sclass, derived_rule=derived_rule,
                                     parent_acquisition=parent_acq, **lif_ids))

@@ -224,6 +224,7 @@ class WithBioFormats(unittest.TestCase):
             main = main_text(order, saved=saved, **axes)
             with open(path, "wb") as fh:
                 fh.write(ini(main))
+            self.catalogue = self.rows_of(path)
             with bf.Source(path) as src:
                 infos, gmd = [src.series_info(s) for s in range(src.series_count)], src.global_metadata()
                 self.times = [(src.pixel_facts(s)["time_increment_s"],
@@ -232,6 +233,12 @@ class WithBioFormats(unittest.TestCase):
             one = [{k: v.replace("\\", "/") for k, v in m.items() if k.startswith("[")} for m in (gmd, metadata(main))]    # Bio-Formats writes paths as the system does
             self.assertEqual(*one)
             return infos, [check_pixel_size(i, v, ".oif") for i, v in zip(infos, oif(path, infos, gmd), strict=True)]
+
+    def rows_of(self, path):
+        """The rows that `catalog` writes for this file."""
+        import pandas as pd
+        from lmproc.catalog import probe_file
+        return probe_file(pd.Series({"path": path, "name": "x.oif", "ext": ".oif", "stem": "x", "reason": ""}), {})[0]
 
     def outcomes(self, check):
         return [check["axes"][ax]["outcome"] for ax in "xyz"]
@@ -247,6 +254,8 @@ class WithBioFormats(unittest.TestCase):
         self.assertEqual(self.outcomes(line), ["ok", "no_length", "not_checked"])
         self.assertEqual(line["axes"]["y"]["bioformats_um"], 0.5)           # a length for rows that are times
         self.assertEqual(self.outcomes(reference), ["ok", "ok", "not_checked"])
+        # the catalogue gives no height to rows that are times (known issue 603), and keeps that of the reference image
+        self.assertEqual([(r["physical_size_x_um"], r["physical_size_y_um"]) for r in self.catalogue], [(0.5, None), (0.5, 0.5)])
 
     def test_time_series(self):
         """The file states the duration of all time points. Bio-Formats divides it by one less (known issue 152); the planes have the right times."""

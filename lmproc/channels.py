@@ -81,7 +81,7 @@ LUT_COLOURS = {
 
 
 # 'pH' and the histone 'pH3', spelled so, and the phases of the cell cycle: no phase contrast
-NO_PHASE = r"\bpH\d?\b|(?i:\b(?:[smg]|g[0-2])[ _-]phase\b)"
+NO_PHASE = r"\bpH\d?\b|\b(?i:(?:[smg]|g[0-2])[ _-]phase)\b"
 # Words that also stand in the names of fluorescence channels: beside a fluorophore they make the channel UNKNOWN
 CAN_BE_BOTH = r"\b(dic|bf|bright ?field|trans(mitted)?|tl|phase|ph\d?|pmt ?trans|trans ?pmt)\b"
 # Names that are transmitted light whatever else they hold. The other words of the first rule ('trans', 'TL', 'phase', 'PH') also stand
