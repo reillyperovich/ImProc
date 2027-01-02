@@ -13,6 +13,7 @@ What is tested (offline, no Java: small OME-TIFFs, conversion records and .lif f
     * a .lif whose wavelengths, and a .czi whose phases, are stored as time points gets no time profile and no bleaching ratio, and is listed;
     * the image panel of a member of a display group has the range of its PNG and says so; when `render` refuses the member,
       the panel says that it has its own range;
+    * the settings of matplotlib on the computer (MATPLOTLIBRC) change no figure (known issue 588, since 1.5.0);
     * such figures of 1.4.0, and figures drawn with other render percentiles, are made again on the next run or named in run.log.
 How to run (repository root, environment-lmproc.yml)
     python -m unittest discover -s tests/lmproc -p test_figures_as_documented.py -v
@@ -372,6 +373,44 @@ class AChannelWithAnotherRoleNow(Panels):
             shown, png = self.shown(name, cfg), self.png_range(name, cfg)[0]
             self.assertEqual((shown["lo"], shown["hi"], shown["range_source"]), (png["lo"], png["hi"], "reference"))
             self.assertEqual(an.analysis_status(self.rows[name], an.settings(cfg, REPO))[0], "ok")
+
+
+class TheSettingsOfTheComputer(unittest.TestCase):
+    """A matplotlibrc of the computer (MATPLOTLIBRC) changed letters, lines and sizes of the figures (known issue 588; since 1.5.0)."""
+
+    OTHER = {"text.hinting": "no_hinting", "font.size": 20, "font.serif": ["DejaVu Serif"], "lines.linewidth": 5, "axes.facecolor": "yellow", "savefig.bbox": "tight",
+             "axes.formatter.use_mathtext": True, "xtick.major.pad": 15}
+
+    def drawn(self, other, look):
+        """The pixels of a small figure that is drawn in one of the two looks, with these settings of the computer before it."""
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from lmproc import flim
+        with matplotlib.rc_context():
+            matplotlib.rcdefaults()
+            matplotlib.rcParams.update(other)
+            if look == "analysis":
+                with an.style():
+                    return self.figure(plt)
+            return self.figure(flim._style({"display": {"font_sizes": [8, 7, 6], "dpi": 100}}))
+
+    @staticmethod
+    def figure(plt):
+        import io
+        fig, ax = plt.subplots(figsize=(3, 2))
+        ax.plot([0, 1e6], [0, 1], label="a line")
+        ax.set_title("Colour-camera histograms")
+        ax.legend()
+        out = io.BytesIO()
+        fig.savefig(out, format="png", dpi=100)
+        plt.close(fig)
+        return out.getvalue()
+
+    def test_they_change_no_figure(self):
+        for look in ("analysis", "flim"):
+            with self.subTest(look=look):
+                self.assertEqual(self.drawn(self.OTHER, look), self.drawn({}, look))
 
 
 if __name__ == "__main__":

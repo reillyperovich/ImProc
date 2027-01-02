@@ -7,12 +7,17 @@ DATE (known issue 203). The metadata of the first picture hold `dTimeAbsolute`, 
 the file. In 12 of 12 public files the text and the Julian day differ by whole or half hours to the second, which fits the time zones of the places. The
 Julian day is used, because the text has no time zone and its order of day and month depends on the computer (04/02/2025 is 4 February in one of these
 files). The text is the check: LmProc says when the two do not fit.
-An older .nd2 (JPEG 2000) and a TIFF file with this ending have no such number.
+In some files of version 2 (NIS-Elements 3 and 4) the milliseconds of the first picture were added to the Julian day as if they were days (known issue 589).
+When the text agrees with the Julian day less these days, that is the time. When the two are further apart than time zones are (UTC-12 to UTC+14), the Julian
+day is not used. The day of the text is then the local date of the recording, if its order of day and month leaves one day only; else there is no date.
+The same holds for a file without such a number: an older .nd2 (JPEG 2000), or one that has lost the times of its frames. A TIFF file with this ending states
+no date here.
 
 COLOUR CAMERA (known issue 456). Bio-Formats gives the three colours of a picture as three channels named Blue, Green and Red. The library nd2 says whether
 they are the samples of one picture.
 
-Usage:   facts = nd2_facts(path)     {"acquisition_utc": ISO 8601 or "", "acquisition_check": words, "colour_camera": True or False}; never raises
+Usage:   facts = nd2_facts(path)     {"acquisition_utc": ISO 8601 or "", "acquisition_local": ISO 8601 or "", "acquisition_check": words, "colour_camera": True or False};
+         at most one of the two times is given; never raises
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -56,25 +61,49 @@ def compared(utc: dt.datetime, text) -> str:
     return f"{DIFFERS}: {str(text).strip()}" if text_dates(text) else NO_TEXT
 
 
+def time_zone_apart(utc: dt.datetime, text) -> bool:
+    """False when no reading of the text lies within 14 hours of `utc`: no time zone explains such a difference. True without a text."""
+    found = text_dates(text)
+    return not found or any(abs((x - utc.replace(tzinfo=None)).total_seconds()) <= 14 * 3600 + 2 for x in found)
+
+
+def local_of_text(text) -> str:
+    """The time of the text, when all its readings lie on one day; else ""."""
+    found = text_dates(text)
+    return found[0].isoformat() if found and len({x.date() for x in found}) == 1 else ""
+
+
+def date_facts(day: float, first_ms: float, text) -> dict:
+    """The entries of a date: `day` the Julian day of the beginning, `first_ms` the time of the first picture after it in ms, and the text of the file."""
+    if not day > UNIX_EPOCH:                              # 0 in a file without a date; also not a number
+        return {"acquisition_local": local_of_text(text), "acquisition_check": "the file states its time as a text only, without a time zone" if text_dates(text) else "the file states no time"}
+    utc = utc_of_julian_day(day)
+    check = compared(utc, text)
+    if check.startswith(DIFFERS) and first_ms and day - first_ms > UNIX_EPOCH and compared(utc_of_julian_day(day - first_ms), text) == AGREES:
+        utc, check = utc_of_julian_day(day - first_ms), AGREES             # the milliseconds had been added as days
+    elif not time_zone_apart(utc, text):
+        return {"acquisition_local": local_of_text(text), "acquisition_check": f"the Julian day of the file ({utc:%Y-%m-%d}) is not used: {check}"}
+    return {"acquisition_utc": utc.strftime("%Y-%m-%dT%H:%M:%S.") + f"{utc.microsecond // 1000:03d}", "acquisition_check": check}
+
+
 def nd2_facts(path: str) -> dict:
     """See the head of this file. "" and False for what the file does not state or cannot be read with nd2; `acquisition_check` then says why."""
-    out = {"acquisition_utc": "", "acquisition_check": "the file states no time", "colour_camera": False}
+    out = {"acquisition_utc": "", "acquisition_local": "", "acquisition_check": "the file states no time", "colour_camera": False}
     from .second_decode import is_tiff
+    text = None
     try:
         if is_tiff(path):
             return {**out, "acquisition_check": "a TIFF file with the ending .nd2"}
         import nd2
         with nd2.ND2File(path) as f:
             out["colour_camera"] = bool(f.is_rgb)
-            if f.is_legacy:
-                return {**out, "acquisition_check": "an older .nd2, whose date is a text without a time zone"}
-            first = f.frame_metadata(0).channels[0].time
-            day = first.absoluteJulianDayNumber - first.relativeTimeMs / 86_400_000          # nd2 adds the time of the frame; this is the beginning
             text = (f.text_info or {}).get("date")
-        if not day > UNIX_EPOCH:                          # 0 in a file without a date; also not a number
-            return out
-        utc = utc_of_julian_day(day)
-        out["acquisition_utc"], out["acquisition_check"] = utc.strftime("%Y-%m-%dT%H:%M:%S.") + f"{utc.microsecond // 1000:03d}", compared(utc, text)
-    except Exception as err:                              # no nd2, a damaged file, a file without metadata of its frames
+            if f.is_legacy:
+                return {**out, **date_facts(0, 0, text)}
+            first = f.frame_metadata(0).channels[0].time
+            # nd2 adds the time of the frame to the Julian day of the file; this is the beginning
+            out.update(date_facts(first.absoluteJulianDayNumber - first.relativeTimeMs / 86_400_000, first.relativeTimeMs, text))
+    except Exception as err:                              # no nd2, a damaged file, a file without metadata or without the times of its frames
         out["acquisition_check"] = f"the date could not be read with nd2: {type(err).__name__}: {err}".replace(str(path), "the file")[:200]
+        out["acquisition_local"] = local_of_text(text)
     return out

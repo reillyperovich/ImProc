@@ -208,8 +208,10 @@ def line_look(colour: str, drawn: list) -> dict:
 
 
 def style():
-    import matplotlib as mpl
-    return mpl.rc_context(STYLE_RC)
+    """The settings of matplotlib for a figure: those of the package and STYLE_RC, never those of the computer. A matplotlibrc of the user or the institute
+    (MATPLOTLIBRC) changed the letters and, by other fonts or line widths, the size of the figures (known issue 588)."""
+    import matplotlib.style
+    return matplotlib.style.context(["default", STYLE_RC])
 
 
 # ---------------------------------------------------------------------------

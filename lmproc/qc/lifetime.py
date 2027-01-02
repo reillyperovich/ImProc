@@ -2080,6 +2080,7 @@ def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
 # ----------------------------------------------------------------------------------------------
 def step_qcplot(qc_dir, out_dir):
     import matplotlib
+    matplotlib.rcdefaults()                              # not the settings of the computer (known issue 588)
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.backends.backend_pdf import PdfPages

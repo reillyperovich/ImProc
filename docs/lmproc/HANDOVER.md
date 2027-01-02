@@ -89,7 +89,7 @@ Read this first. Last updated 2026-12-26.
    | `test_czi_pixel_size` | 7 | since 1.4.1: the pixel size that a `.czi` states for each of its images, PALM images and photos of the label included |
    | `test_display_settings` | 5 | since 1.4.1: `render.max_png_px` and `render.time_mode` do what they say, or say why not |
    | `test_drawn_bars` | 22 | since 1.4.1: every kind of scale bar measured in the pixels of the finished pictures, and its label |
-   | `test_figures_as_documented` | 15 | since 1.4.1: the figures of `analyse` against ANALYSIS_METHODS.md: bins, thresholds, axes, the range of the image panel |
+   | `test_figures_as_documented` | 16 | since 1.4.1: the figures of `analyse` against ANALYSIS_METHODS.md: bins, thresholds, axes, the range of the image panel |
    | `test_light_sources` | 8 | since the version after 1.4.2: the lasers of `.oir`, `.lsm` and `.oib` channels, and the objective of a `.vsi` |
    | `test_left_out` | 16 | since 1.4.1: what `catalog` leaves out is named: folders, links, excluded paths, undated images, unfinished files, pixel files without their first file, paths that are too long |
    | `test_lif_sizes` | 10 | since 1.4.1: no pixel size where a `.lif` states no length; the size of a `.lif` against its length |
@@ -105,6 +105,7 @@ Read this first. Last updated 2026-12-26.
    | `test_vsi_pixel_size` | 14 | since 1.4.1: the images, pixel sizes and stack folders that a `.vsi` lists; missing folders |
    | `qc/test_averages_build` | 24 | since 1.4.1: averaged documents: one for each group, with the reference values, ratios and lifetimes of the flags |
    | `qc/test_marks_copies_and_no_flim` | 31 | since 1.4.1: marked images, copies, and studies without lifetimes, decays or a file of decisions |
+   | `qc/test_qc_small_faults` | 9 | for 1.5.0: lines of `lmproc.qc` in which a small fault went unnoticed by the other tests |
    | `qc/test_published_promises_references` | 3 | since 1.4.1: sentences of the QC documents about references and flags that had no test of their own |
    | `test_published_promises_analysis` | 12 | since 1.4.1: sentences of the documents about `render`, `analyse` and FLIM that had no test of their own |
    | `test_published_promises_sources` | 3 | since 1.4.1: sentences of the documents about source files, `convert` and `verify` that had no test of their own |
@@ -122,7 +123,7 @@ Read this first. Last updated 2026-12-26.
    | `test_second_decoder_small_faults` | 7 | for 1.5.0: lines of the second decoders of `.oir` and `.vsi` in which a small fault changed no result of the other tests |
    | `test_second_readers_small_faults` | 42 | for 1.5.0: the same for the second readers of `.czi`, `.lsm`, `.oif` and `.ims` and for the digests of the planes |
    | `test_small_faults_single_lines` | 3 | for 1.5.0: the same for single lines elsewhere |
-   | `test_what_the_file_states` | 12 | for 1.5.0: date and colour camera of an `.nd2`, display colours of the file, times of an `.ims`, the option `--version` |
+   | `test_what_the_file_states` | 15 | for 1.5.0: date and colour camera of an `.nd2`, display colours of the file, times of an `.ims`, the option `--version` |
    | `test_source_changes_while_read` | 6 | for 1.5.0: a source file that is changed, cut or taken away while `convert` reads it |
    | `test_two_runs` | 7 | for 1.5.0: a second run with the same `work_dir` is refused; a run that was killed blocks nobody |
    | `qc/test_intensity_metrics_planes` | 6 | since 1.4.2: `intensity-metrics` plane by plane gives the numbers of the whole stack |

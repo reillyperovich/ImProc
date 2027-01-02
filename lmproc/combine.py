@@ -171,6 +171,7 @@ def is_up_to_date(combined: str, inputs: list[dict], cover: str | None = None) -
 def _cover_pdf(path: str, meta: dict, toc: list[tuple[int, str, str]]) -> None:
     """One A4 portrait page (vector text) written with matplotlib."""
     import matplotlib
+    matplotlib.rcdefaults()                              # not the settings of the computer (known issue 588)
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.backends.backend_pdf import PdfPages

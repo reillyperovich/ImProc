@@ -1959,6 +1959,23 @@ Also in 1.4.2 and earlier.
 - An `.ims` states the date and time of each time point, and Bio-Formats does not pass them on. The OME-TIFF had no `DeltaT`, and `time_s` in `<base>__t_profile.csv` was empty.
 - Corrected: [docs/UPGRADING.md](docs/UPGRADING.md), entry 412. Times that begin on 2000-01-01 are a placeholder and stay out.
 
+#### 588. Figures of `analyse` depended on the matplotlib settings of the computer
+
+- Affected: LmProc up to 1.4.2, on computers with a `matplotlibrc` or with `MATPLOTLIBRC`. Letters, lines and the size of figures; no number, table or image pixel.
+- Found in public `.vsi` and `.lif` files that were run with and without such a file: titles 16 pixels wider.
+- Corrected: every figure starts from the settings of matplotlib itself (UPGRADING, entry 413). Test: `tests/lmproc/test_figures_as_documented.py`.
+
+#### 589. LmProc, trials of 1.5: a wrong date for some older `.nd2` files
+
+- NIS-Elements 3 and 4 added the milliseconds of the first picture to the Julian day of some files as if they were days. LmProc saw that the text date was another time, said so, and still filed the image under the wrong day. Never in a release: up to 1.4.2 an `.nd2` has no date (known issue 203).
+- A file whose frames have lost their times had no date although its text states one.
+- Corrected: UPGRADING, entry 408. Test: `tests/lmproc/test_what_the_file_states.py`.
+
+#### 590. LmProc, trials of 1.5: which of two equal copies was converted depended on the computer
+
+- Only for copies of an `.oif` or `.vsi` with the same pixels and another pixel size than the first file (known issue 353), when there were two or more of them with the same size: the first in the order of the folder was converted, and the other was called its copy. Pixels and sizes were the same.
+- Corrected: the one with the shortest path, as for other copies. Found by a test that failed on one of three computers. Test: `tests/lmproc/test_cut_copies.py`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

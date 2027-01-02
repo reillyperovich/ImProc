@@ -306,6 +306,7 @@ to 64, and from 170.
   (`intensity.min_references_above_control`; known issue 391; entry 271). The documents no longer call the leave-one-out of the references a specificity (known issue 392; entry 272).
 - LmProc `analyse`: no background-subtracted bleaching ratio without a stated camera offset; for a weak signal it was wrong (known issue 394; entry 274).
 - LmProc `analyse`: a fitted lifetime whose error is above 20 % of it, or not known, is `poor`, not `ok` (`fit.max_relative_se`; known issues 396 and 398; entry 276).
+- LmProc: the settings of matplotlib on the computer (`matplotlibrc`) change no figure any more (known issue 588).
 - `python -m lmproc --version` prints the version, as the other two programs do ([issue 120](https://github.com/reillyperovich/ImProc/issues/120)). Test in `tests/lmproc/test_what_the_file_states.py`.
 - The times of an Imaris time series are written into the OME-TIFF (known issue 457; UPGRADING, entry 412).
 - A picture of a colour camera in an `.nd2` is one colour picture (known issue 456; UPGRADING, entry 411).

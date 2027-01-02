@@ -1044,6 +1044,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 410 | LmProc (`.ims`, `.lsm`, `.czi`, `.oir`, `.nd2`) | [The display colour of the file is used when the name of a channel says nothing](#410-the-display-colour-of-the-file-is-used-when-the-name-of-a-channel-says-nothing) |  | coloured PNGs and merges | channels that were `UNKNOWN` |
 | 411 | LmProc (`.nd2`) | [A picture of a colour camera is one colour picture](#411-a-picture-of-a-colour-camera-is-one-colour-picture) |  | `<base>__rgb.png` in place of three grey PNGs | images of colour cameras |
 | 412 | LmProc (`.ims`) | [The times of an Imaris time series are in the output](#412-the-times-of-an-imaris-time-series-are-in-the-output) |  |  | `DeltaT` and time axes of `.ims` series |
+| 413 | LmProc | [The settings of matplotlib on the computer change no figure](#413-the-settings-of-matplotlib-on-the-computer-change-no-figure) | no | no | figures only where the computer has such settings |
 
 ### 58. Python 3.12
 
@@ -2062,7 +2063,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What changed.** Bio-Formats gives no date for an `.nd2`, so these images were held as undated, or went to a folder `NODATE_...` with `undated.action: convert` (known issue 203). `catalog` now reads the beginning of the recording, a Julian day in UTC, with the library nd2, and converts it to the configured time zone as for other formats. NIS-Elements also writes this time as text in the clock of its computer. In all 12 public files that hold both, the two agree to the second, apart from a time zone of whole or half hours. The OME-TIFF gets the date as `AcquisitionDate`.
 
-**What you see.** `metadata(NIS-Elements, UTC)` in `date_source`; when the text date is another time, `date_source` says so. Every `.nd2` image that has a date gets a folder with this date, and `convert` makes it again there. `catalog` and `convert` name the earlier images, and `earlier_images.csv` lists them. An older `.nd2` (JPEG 2000) and a file without this number stay undated (one of 13 public files).
+**What you see.** `metadata(NIS-Elements, UTC)` in `date_source`; when the text date is another time, `date_source` says so. A Julian day that is further from the text than time zones are is not used, and milliseconds that older versions of NIS-Elements added to it as days are taken off (known issue 589). Every `.nd2` image that has a date gets a folder with this date, and `convert` makes it again there. `catalog` and `convert` name the earlier images, and `earlier_images.csv` lists them. An `.nd2` without a Julian day that can be used is filed under the day of its text, `metadata(NIS-Elements text, local)`, when this can be one day only: not `3/4/2025`, which is 3 April or 4 March. Without such a text it stays undated.
 
 **What to do.** Run all steps with the source files in place. Then delete the earlier `NODATE_...` folders that `earlier_images.csv` says can be deleted. Look at `sessions.csv`: the rows now have a date, and a name that you confirmed for the undated images has to be written again when `catalog` lists the row as `TODO`.
 
@@ -2097,6 +2098,14 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 **What you see.** Numbers in `time_s` of `<base>__t_profile.csv` and a time axis in the figure; `Plane.DeltaT(from TimePoint1, TimePoint2 ... of the file)` in `metadata_corrections.csv`. When the time points are exactly 1 s apart, a `WARNING` of `convert` names the series, because programs also write this when they know no time.
 
 **What to do.** An image that was converted before stays as it is. To add the times, run `convert,analyse,report` with `--force` and `--match '[.]ims$'`.
+
+### 413. The settings of matplotlib on the computer change no figure
+
+**What changed.** `analyse`, `combine` and `lmproc.qc` took settings that they do not set themselves from the computer: a `matplotlibrc` of the user, or the one that `MATPLOTLIBRC` names. The letters of a figure, its lines and its size could then differ from one computer to the next (known issue 588). Now every figure starts from the settings of matplotlib itself. Curves, tables and the images in the figures were the same.
+
+**What you see.** On a computer without such settings nothing changes. Elsewhere, new figures can have other letters.
+
+**What to do.** Nothing. To make figures of earlier runs again, run `analyse` with `--force`.
 
 # From 1.4.1 to 1.4.2
 

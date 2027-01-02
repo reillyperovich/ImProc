@@ -1886,6 +1886,7 @@ OKABE_ITO = ["#000000", "#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "
 
 def _style(fc):
     import matplotlib
+    matplotlib.rcdefaults()                              # not the settings of the computer (known issue 588)
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     b, m, s = fc["display"]["font_sizes"]

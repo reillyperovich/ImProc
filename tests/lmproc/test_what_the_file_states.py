@@ -72,10 +72,40 @@ class DateOfAnNd2(unittest.TestCase):
 
     def test_a_text_that_is_another_time_is_told(self):
         t = julian(dt.datetime(2026, 4, 13, 16, 49, 36, tzinfo=UTC))
-        for text in ("4/13/2026  6:53:10 PM", "4/15/2026  6:49:36 PM"):
-            self.assertEqual(self.facts(t, text)["acquisition_check"], f"{nf.DIFFERS}: {text}")
+        self.assertEqual(self.facts(t, "4/13/2026  6:53:10 PM")["acquisition_check"], f"{nf.DIFFERS}: 4/13/2026  6:53:10 PM")
         for text in (None, "gestern"):
             self.assertEqual(self.facts(t, text)["acquisition_check"], nf.NO_TEXT)
+
+    def test_milliseconds_that_were_added_as_days(self):
+        """Files of version 2 of NIS-Elements 3 and 4: the milliseconds of the first picture stand in the Julian day as days (known issue 589)."""
+        t = dt.datetime(2012, 5, 14, 16, 30, tzinfo=UTC)
+        for ms in (0.4, 212.5, 450.0):
+            got = self.facts(julian(t) + ms, "5/14/2012  9:30:00 AM", ms)
+            self.assertEqual((got["acquisition_utc"], got["acquisition_local"], got["acquisition_check"]), ("2012-05-14T16:30:00.000", "", nf.AGREES), ms)
+
+    def test_a_julian_day_that_no_time_zone_explains_is_not_used(self):
+        t = julian(dt.datetime(2026, 4, 13, 16, 49, 36, tzinfo=UTC))
+        for text, day in (("4/15/2026  6:49:36 PM", "2026-04-15T18:49:36"), ("2025-04-03  10:00:00", "2025-04-03T10:00:00"), ("03/04/2025  10:00:00", ""), ("05/05/2025  10:00:00", "2025-05-05T10:00:00")):
+            got = self.facts(t, text, 15.2)
+            self.assertEqual((got["acquisition_utc"], got["acquisition_local"]), ("", day), text)
+            self.assertIn("is not used", got["acquisition_check"])
+
+    def test_the_text_alone(self):
+        """An older .nd2, and a file that has lost the times of its frames (Zenodo 8161776): the day of the text, when it can be one day only."""
+        for day, text, want in ((0.0, "7/13/2023  3:04:05 PM", "2023-07-13T15:04:05"), (0.0, "7/3/2023  3:04:05 PM", "")):
+            for legacy in (False, True):
+                got = self.facts(day, text, legacy=legacy)
+                self.assertEqual((got["acquisition_utc"], got["acquisition_local"]), ("", want))
+                self.assertIn("text only", got["acquisition_check"])
+        lost = library(1.0, "7/13/2023  3:04:05 PM")
+        lost.ND2File.frame_metadata = lambda self, i: [][i]
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(sys.modules, nd2=lost):
+            p = os.path.join(td, "a.nd2")
+            with open(p, "wb") as fh:
+                fh.write(b"\xda\xce\xbe\x0a" + bytes(100))
+            got = nf.nd2_facts(p)
+        self.assertEqual((got["acquisition_utc"], got["acquisition_local"]), ("", "2023-07-13T15:04:05"))
+        self.assertIn("IndexError", got["acquisition_check"])
 
     def test_no_date_is_invented(self):
         for day in (0.0, float("nan"), -1.0):

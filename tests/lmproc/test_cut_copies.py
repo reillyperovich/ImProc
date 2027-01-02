@@ -126,7 +126,10 @@ class CutCopies(Case):
         self.logs.clear()
         with mock.patch.object(cat, "probe_file", side_effect=probe) as opened:
             self.assertEqual(cat.keep_copies_with_another_size(files.copy(), [], self.cfg, log=self.log), [])        # the other file gave no image
+            back = cat.keep_copies_with_another_size(files[::-1].copy(), rows, self.cfg, log=lambda *x: None)       # a folder that is listed in another order
+            opened.reset_mock()
             out = cat.keep_copies_with_another_size(files, rows, self.cfg, log=self.log)
+        self.assertEqual([(x["path"], x["series"]) for x in back], [(x["path"], x["series"]) for x in out])
         self.assertEqual(sorted(x.args[0].path for x in opened.call_args_list), sorted([b, c, d, e]))
         self.assertEqual([(x["path"], x["series"]) for x in out], [(a, 0), (a, 1), (b, 0), (b, 1)])                   # e is a copy of b
         self.assertEqual((out[2]["file_class"], out[2]["stem"], out[2]["ext"], bool(out[2]["source_stamp"])), ("raw", "bbbb", ".vsi", True))

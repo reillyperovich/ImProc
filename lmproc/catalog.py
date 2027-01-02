@@ -108,7 +108,9 @@ DATES OF NIKON .nd2 FILES (since 1.5)
     Bio-Formats gives none. NIS-Elements stores the beginning of the recording
     as a Julian day in UTC (lmproc.nd2_facts), which is taken as the time of any other format is (date_source
     'metadata(NIS-Elements, UTC)'). When the text date of the file is another
-    time, date_source says so.
+    time, date_source says so. A file whose Julian day is missing or cannot be
+    right is filed under the day of its text, when that can be one day only
+    (date_source 'metadata(NIS-Elements text, local); ...').
 
 SERIES CLASSES (column series_class; a .lif file holds many series)
     lasx_derived   LAS X analysis products stored inside a .lif (LISTED, NOT
@@ -1353,7 +1355,7 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                     if row.ext == ".nd2":          # an empty field, for example the step in Z of a recording of channels first, then planes
                         enrich.update({f"physical_size_{ax}_um": sizes[s][f"{ax}_um"] for ax in "xyz"
                                        if info[f"physical_size_{ax}_um"] is None and sizes[s].get(f"{ax}_um")})
-                        enrich.update({k: nikon[k] for k in ("acquisition_utc", "acquisition_check")} if nikon["acquisition_utc"] and not info["acquisition_date"] else {})
+                        enrich.update({k: nikon[k] for k in ("acquisition_utc", "acquisition_local", "acquisition_check") if nikon[k]} if not info["acquisition_date"] else {})
             if thumbs[s] and not only_thumbs:
                 action, sclass = "skip:thumbnail", "thumbnail"
             elif only_thumbs and row.ext == ".vsi":
@@ -1498,7 +1500,9 @@ def keep_copies_with_another_size(files: pd.DataFrame, srows: list, cfg: dict, l
     another pixel size (known issue 353): it is converted too. Such a copy is opened for this alone. One with the same size and other channels stays
     a duplicate, and is named (known issue 452). One that cannot be opened is named in the column `reason`."""
     out, kept = list(srows), {}
-    for i, r in files[files.duplicate_relation == SAME_PIXELS].iterrows():
+    copies = files[files.duplicate_relation == SAME_PIXELS]
+    for i in sorted(copies.index, key=lambda k: (len(copies.path[k]), copies.path[k])):       # not in the order of the folder, which is another one on each computer
+        r = copies.loc[i]
         group = kept.setdefault(r.canonical_copy, [{int(x["series"]): x for x in srows if x["path"] == r.canonical_copy}])
         if not group[0]:
             continue                                         # the other file gives no image, which is said elsewhere
@@ -2427,7 +2431,8 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
             if d is not None:
                 s.at[i, "acq_local_date"] = d
                 s.at[i, "acq_utc"] = ""
-                s.at[i, "date_source"] = "metadata(FluoView ImageCaputreDate, local)"
+                s.at[i, "date_source"] = (f"metadata(NIS-Elements text, local); {e['acquisition_check']}" if str(r.path).lower().endswith(".nd2")
+                                          else "metadata(FluoView ImageCaputreDate, local)")
         elif has_ome and str(r.path).lower().endswith(".lsm"):
             d = nm.parse_local_date(r.acquisition_date.strip().rstrip("Z"))
             if d is not None:
