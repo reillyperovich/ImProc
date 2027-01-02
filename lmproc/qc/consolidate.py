@@ -178,7 +178,12 @@ def main(argv=None):
         print(f"note: no second round of scores ({second} is not there): the scores of the first round are used")
         V2 = pd.DataFrame(columns=["item_id", "code", "visual_score", "visual_note", "why"], dtype=str)
     V2 = V2[~V2.why.str.startswith("blind repeat")][["item_id", "code", "visual_score", "visual_note"]].assign(visual_round=2)
-    VV = pd.concat([V1, V2], ignore_index=True); assert VV.item_id.is_unique
+    VV = pd.concat([V1, V2], ignore_index=True)
+    if twice := list(VV.item_id[VV.item_id.duplicated()].unique()):                     # up to 1.4.2 an AssertionError without a word (known issue 655)
+        both = [i for i in twice if i in set(V1.item_id) & set(V2.item_id)]
+        print(f"refused: {len(twice)} image(s) have more than one visual score: {', '.join(map(str, twice[:12]))}{', ...' if len(twice) > 12 else ''}. "
+              + ("They are in the scores of round 1 and of round 2: round 1 was drawn again after round 2. Run review-select and review-sheets for round 2 again and have its images scored"
+                 if both else "Leave one row for each image in the table of scores") + ". Nothing was written", file=sys.stderr); return 1
     icol = ["item_id", "item_role", "channels_compared", "flag", "stability", "reason", "inherited_from", "own_flag", "tier", "flag_cap", "n_control", "control_items_used", "signal_units", "c1_mean_above_ctrl",
             "c2_pixel_fraction_above_ctrl", "absolute_criteria_met", "c3_ratio_above_ctrl", "c1_fold_over_ctrl_max", "ratio_n_above_ctrl", "ratio_n_other_channels_tested",
             "alt_without_ratio", "alt_ratio_any", "independent_observation"]
@@ -188,6 +193,7 @@ def main(argv=None):
     T["flim_flag_provisional"] = np.where(T.item_id.isin(prov), "provisional: class depends on analysis settings tuned on these data", np.where(T.flim_flag.notna(), "no", ""))
     T = T.merge(VV.rename(columns={"code": "visual_code"}), on="item_id", how="left", validate="one_to_one")
     T["visual_basis"] = np.where(T.visual_score.notna(), "own image, blinded", "")
+    from lmproc.qc.steps import SCORE_AGAIN
     from lmproc.qc.review_select import image_scored, references_could_be_told, shown_in_another_channel
     replaced, said = image_scored(QC, CA)              # the score of an image that is no longer there says nothing about the one that is (known issue 622)
     m_ = T.item_id.isin(replaced); T.loc[m_, ["visual_score", "visual_note"]] = None
@@ -271,11 +277,11 @@ def main(argv=None):
     print("independent treated:", len(tr), tr.evidence_summary_posthoc.value_counts().to_dict())
     if other:
         print(f"WARNING: {len(other)} image(s) were scored by eye in another channel than the one that their flag rests on, or than the expected one when they have no flag (column visual_basis; review-select of 1.4.0 or earlier "
-              "showed the green channel, or the first of several expected channels). Run review-select and review-sheets again and score them again: "
-              + ", ".join(sorted(other)), file=sys.stderr)
+              "showed the green channel, or the first of several expected channels). "
+              + f"{SCORE_AGAIN}: " + ", ".join(sorted(other)), file=sys.stderr)
     if replaced:
         print(f"WARNING: the scores by eye of {len(replaced)} image(s) are not used, because the image was replaced or converted from another file after it was shown to the scorer: "
-              f"{', '.join(sorted(replaced))}. Run review-select and review-sheets again and have them scored again", file=sys.stderr)
+              f"{', '.join(sorted(replaced))}. {SCORE_AGAIN}", file=sys.stderr)
     for t in said: print(t, file=sys.stderr if t.startswith("WARNING") else sys.stdout)
     told = references_could_be_told(QC)
     if told:

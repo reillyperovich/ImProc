@@ -141,22 +141,32 @@ def draws(qc):
 def two_draws(key, scores) -> str:
     """"" when the scores name for each code the image that the key names; otherwise a text with the codes. The codes of every draw are V001, V002 ..., so
     a score joined to the key of another draw belongs to another image (known issue 634)."""
-    of = dict(zip(key.code.astype(str), key.item_id)); bad = [str(c) for c, i in zip(scores.code, scores.item_id) if of.get(str(c)) != i]
+    of = set(zip(key.code.astype(str), key.item_id))             # pairs: key and scores can both hold two draws, when those of new images were added (known issue 654)
+    bad = [str(c) for c, i in zip(scores.code, scores.item_id) if (str(c), i) not in of]
     return f"{len(bad)} of {len(scores)} codes name another image in the key than in the scores ({', '.join(bad[:8])}{', ...' if len(bad) > 8 else ''}): the two are of different draws" if bad else ""
 
 
 def image_ids(qc, tif_of) -> dict:
-    """{item: what identifies its image}: the SHA-256 of its planes by the conversion record; without one "measured:" and the SHA-256 of the lowest, highest
-    and mean value of each channel that intensity-metrics found; "" without both. tif_of: {item: OME-TIFF}."""
+    """{item: what identifies its image}: the SHA-256 of its planes by the conversion record; without one "measured:" and for each channel
+    that intensity-metrics found its number and the beginning of the SHA-256 of its lowest, highest and mean value; "" without both. Compare two with another_image(). tif_of: {item: OME-TIFF}."""
     from lmproc.qc.averages_thumbnails import image_of
     from lmproc.qc.schema import ID_DTYPES
     p, measured = os.path.join(qc, "intensity", "per_image_channel_metrics.csv"), {}
     if os.path.exists(p):
         m = pd.read_csv(p, low_memory=False, dtype=ID_DTYPES); m = m[m.population == "mip"]
         for i, g in m.groupby("item_id"):
-            rows = sorted([str(c), *(f"{float(v):.9g}" for v in x)] for c, *x in zip(g.channel, g.raw_min, g.raw_max, g.raw_mean))
-            measured[i] = "measured:" + hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+            rows = sorted((str(c), hashlib.sha256(json.dumps([f"{float(v):.9g}" for v in x]).encode()).hexdigest()[:16]) for c, *x in zip(g.channel, g.raw_min, g.raw_max, g.raw_mean))
+            measured[i] = "measured:" + ";".join(f"{c}={sha}" for c, sha in rows)
     return {i: image_of(t) or measured.get(i, "") for i, t in tif_of.items()}
+
+
+def another_image(was, now) -> bool:
+    """Whether two texts of image_ids() are of two images. Only two of the same kind can be compared, and of two "measured:" the channels that both have: a channel that
+    got another class in table 03 is measured, or no longer, and the image is the same (known issue 650)."""
+    if not (isinstance(was, str) and isinstance(now, str) and was and now) or was.startswith("measured:") != now.startswith("measured:"): return False
+    if not was.startswith("measured:"): return was != now
+    a, b = (dict(p.split("=", 1) for p in t[len("measured:"):].split(";") if "=" in p) for t in (was, now))
+    return any(a[c] != b[c] for c in set(a) & set(b))
 
 
 def image_scored(qc, CA) -> tuple:
@@ -169,10 +179,8 @@ def image_scored(qc, CA) -> tuple:
         elif "image_sha256" not in key:
             say.append(f"note: the key of round {n} does not say which images were shown (it was written by 1.4.2 or earlier), so an image that was replaced after the review is not noticed")
         else:
-            shown = dict(zip(key.code.astype(str), key.image_sha256))
-            for c, i in zip(scores.code.astype(str), scores.item_id):
-                was, is_ = str(shown.get(c)), now.get(i, "")           # only two of the same kind can be compared
-                if isinstance(shown.get(c), str) and is_ and was.startswith("measured:") == is_.startswith("measured:") and was != is_: replaced.add(i)
+            shown = dict(zip(zip(key.code.astype(str), key.item_id), key.image_sha256))
+            replaced |= {i for c, i in zip(scores.code.astype(str), scores.item_id) if another_image(shown.get((c, i)), now.get(i, ""))}
     return replaced, say
 
 

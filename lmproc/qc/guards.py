@@ -30,6 +30,7 @@ import os
 import re
 
 from lmproc.qc.config import ConfigError
+from lmproc.qc.steps import run_again
 
 
 def repository_root() -> str:
@@ -127,34 +128,92 @@ def metrics_not_verified(intensity_dir: str):
     return f"{'; '.join(found)} ({p})" if found else None
 
 
+def image_name(path) -> str:
+    """The name of a file without its folder, for a path of Windows as well as for one of Linux."""
+    return re.split(r"[\\/]", str(path))[-1]
+
+
+def no_copies(t) -> list:
+    """Items that dup-apply marked as identical to another image, and whose pixels are not, by the two conversion records: the right file took the place of a
+    wrong copy, and dup-hash was left out (known issue 646). t: table 04."""
+    from lmproc.qc.averages_thumbnails import image_of
+    from lmproc.qc.duplicates import _ROLE
+    if not {"unit_role", "parent_item"} <= set(t):
+        return []
+    tif, out = dict(zip(t["item_id"], t["tif_path"])), []
+    for item, role, parent in zip(t["item_id"], t["unit_role"], t["parent_item"]):
+        if isinstance(role, str) and re.fullmatch(_ROLE, role) and parent in tif:
+            a, b = image_of(tif[item]), image_of(tif[parent])
+            if a and b and a != b:
+                out.append(f"{item} of {parent}")
+    return out
+
+
+def other_settings(qc: str, item: str, measured: dict, acq) -> bool:
+    """Whether a name, an emission class or an exposure time of table 03 (acq: its fluorescence channels) is not the one that intensity-metrics used."""
+    from lmproc.qc.intensity_metrics import of_another_table_03, table_03
+    now = table_03(acq[acq["item_id"] == item])
+    if "table_03" not in measured:                  # 1.3.1 or earlier
+        return of_another_table_03(measured, now, measured["source_identity"]["stats_csv_path"])
+    rows = lambda t: {c: [plain(v or "", "name") for v in cells] for c, cells in t.items()}      # 6 digits: a spreadsheet program can save fewer than were there
+    return rows(measured["table_03"]) != rows(now)
+
+
 def other_images(qc: str, intensity_dir: str) -> str:
-    """A text that begins with "refused" when an image of table 04 is not the one that intensity-metrics measured: it was converted again from another
-    file, or replaced, and intensity-metrics was left out, so its flag would be that of the image before (known issue 623). "" otherwise. Compared are the
-    planes that the conversion record names and those of <intensity>/_cache/<item>.json; for an image without a record, and a cache of an earlier version,
-    the size of the OME-TIFF."""
+    """A text that begins with "refused" when the measurements are not those of tables 03 and 04 as they are now, so that a flag would be that of another image or
+    channel; "" otherwise. (1) The image of table 04 is not the one that intensity-metrics measured: it was converted again from another file, or replaced, or the
+    table names another one (known issues 623 and 645). Compared are the planes that the conversion record names and those of <intensity>/_cache/<item>.json; for an
+    image without a record, and a cache of an earlier version, the size of the OME-TIFF, and its name when the path is another one. An archive that was moved has the
+    same planes, sizes and names. (2) Table 03 has another name, class or exposure for a channel (known issue 644). (3) A copy is no copy (known issue 646)."""
     import pandas as pd
     from lmproc.qc.averages_thumbnails import IMAGE_MEASURED, image_of
-    from lmproc.qc.schema import ID_DTYPES
-    table, other = os.path.join(qc, "04_control_assignment.csv"), []
+    from lmproc.qc.schema import FL_CLASSES, ID_DTYPES
+    table, other, settings = os.path.join(qc, "04_control_assignment.csv"), [], []
     if not os.path.exists(table):
         return ""
     t = pd.read_csv(table, low_memory=False, dtype=ID_DTYPES)
     if not {"item_id", "tif_path"} <= set(t):
         return ""
-    for item, tif in zip(t["item_id"], t["tif_path"]):
+    three, acq = os.path.join(qc, "03_acquisition_settings_per_channel.csv"), None
+    if os.path.exists(three):
+        acq = pd.read_csv(three, low_memory=False, dtype=ID_DTYPES)
+        acq = acq[acq["em_class"].isin(FL_CLASSES)] if "em_class" in acq else None
+    without = t["assessability"].astype(str).str.contains("not converted") if "assessability" in t else [False] * len(t)     # intensity-metrics leaves these out
+    for item, tif, left_out in zip(t["item_id"], t["tif_path"], without):
+        if left_out:
+            continue
         try:
             with open(os.path.join(intensity_dir, "_cache", f"{item}.json"), encoding="utf8") as fh:
                 measured = json.load(fh)
-            if os.path.normcase(str(measured.get("tif_path"))) != os.path.normcase(str(tif)) or not os.path.exists(tif):
-                continue                            # not measured, or the archive was moved: nothing to compare
-            was, now = measured.get(IMAGE_MEASURED), image_of(tif)
             size = measured["source_identity"].get("tif_size")
+            moved = os.path.normcase(str(measured.get("tif_path"))) != os.path.normcase(str(tif))
+            renamed = moved and image_name(measured.get("tif_path")) != image_name(tif)
+            if not os.path.exists(tif):
+                is_other = renamed                  # the archive is not here: only the names can be compared
+            else:
+                was, now = measured.get(IMAGE_MEASURED), image_of(tif)
+                is_other = was != now if was and now else renamed or size not in (None, os.path.getsize(tif))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue                                # not measured: nothing to compare
+        if is_other:
+            other.append(str(item))
+            continue
+        try:
+            if acq is not None and other_settings(qc, item, measured, acq):
+                settings.append(str(item))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
-        if was != now if was and now else size not in (None, os.path.getsize(tif)):
-            other.append(str(item))
-    return "" if not other else (f"refused: {len(other)} image(s) are not those that intensity-metrics measured (converted again, or replaced): {', '.join(other[:12])}"
-                                 f"{', ...' if len(other) > 12 else ''}. Run the step analyse of lmproc, then intensity-metrics and the steps after it again")
+    some = lambda v: f"{', '.join(v[:12])}{', ...' if len(v) > 12 else ''}"
+    if other:
+        return (f"refused: {len(other)} image(s) are not those that intensity-metrics measured (converted again, replaced, or another tif_path in table 04): {some(other)}. "
+                f"{run_again(qc, 'image')}")
+    if settings:
+        return (f"refused: the name, the emission class or the exposure time of a channel in table 03 was changed after intensity-metrics measured {len(settings)} image(s): "
+                f"{some(settings)}. {run_again(qc, 'intensity-metrics')}")
+    if copies := no_copies(t):
+        return (f"refused: table 04 marks image(s) as identical to another one, and their pixels are not (one of the two was replaced): {some(copies)}. "
+                f"{run_again(qc, 'image')}")
+    return ""
 
 
 # What decides the flags, of the two tables that the study writes: {step: {table: columns}}. Names, dates and labels that are only copied are not
@@ -170,6 +229,30 @@ DECIDE = {
         "03_acquisition_settings_per_channel.csv": ("em_class", "excitation", "detector", "acq_date", "band_begin_nm", "band_end_nm", "objective")}}
 
 
+ID_COLUMNS = ("parent_item", "control_items")          # text: 001 is not 1
+
+
+def plain(v, column) -> str:
+    """A cell of a table in one way, however a program has written it: see deciding_cells()."""
+    parts = [p.strip() for p in str(v).split(";")]
+    if column == "control_tier":                # the words behind the code decide nothing
+        return parts[0].split(" ")[0].rstrip(":")
+    if column == "acq_date":                    # 2000-01-01 and the 1/1/2000 or 01.01.2000 of a spreadsheet, where only one day can be meant
+        m = re.fullmatch(r"(\d{4})-(\d\d?)-(\d\d?)(?: 00:00(?::00)?)?", parts[0]) or re.fullmatch(r"(?P<a>\d\d?)[/.](?P<b>\d\d?)[/.](?P<y>\d{4})", parts[0])
+        if m and "y" in m.groupdict():
+            a, b = int(m["a"]), int(m["b"])
+            return f"{m['y']}-{'-'.join(f'{x:02d}' for x in ((a, b) if a == b else (b, a) if a > 12 else (a, b) if b > 12 else (0, 0)))}" if a == b or max(a, b) > 12 else parts[0]
+        return "-".join(f"{int(x):02d}" for x in m.groups()) if m else parts[0]
+    if column not in ID_COLUMNS:
+        for k, p in enumerate(parts):
+            try:
+                x = float(p)
+                parts[k] = f"{x:.12g}" if x.is_integer() else f"{x:.6g}"
+            except ValueError:
+                parts[k] = p.lower() if p.lower() in ("true", "false") else p
+    return ";".join(parts)
+
+
 def deciding_cells(qc: str, step: str) -> dict:
     """{(table, item, channel or "", column): text} of the cells of tables 03 and 04 from which `step` makes its flags. Only filled cells, so
     that an empty column that is added or removed is no change; numbers are written in one way (0, 0.0 and " 0" are the same channel), decimal
@@ -178,26 +261,6 @@ def deciding_cells(qc: str, step: str) -> dict:
     control_items counts: of two copies whose original is not in the list, the first stands for it."""
     import pandas as pd
     from lmproc.qc.schema import ID_DTYPES
-    ids = ("parent_item", "control_items")          # text: 001 is not 1
-
-    def plain(v, column):
-        parts = [p.strip() for p in str(v).split(";")]
-        if column == "control_tier":                # the words behind the code decide nothing
-            return parts[0].split(" ")[0].rstrip(":")
-        if column == "acq_date":                    # 2000-01-01 and the 1/1/2000 or 01.01.2000 of a spreadsheet, where only one day can be meant
-            m = re.fullmatch(r"(\d{4})-(\d\d?)-(\d\d?)(?: 00:00(?::00)?)?", parts[0]) or re.fullmatch(r"(?P<a>\d\d?)[/.](?P<b>\d\d?)[/.](?P<y>\d{4})", parts[0])
-            if m and "y" in m.groupdict():
-                a, b = int(m["a"]), int(m["b"])
-                return f"{m['y']}-{'-'.join(f'{x:02d}' for x in ((a, b) if a == b else (b, a) if a > 12 else (a, b) if b > 12 else (0, 0)))}" if a == b or max(a, b) > 12 else parts[0]
-            return "-".join(f"{int(x):02d}" for x in m.groups()) if m else parts[0]
-        if column not in ids:
-            for k, p in enumerate(parts):
-                try:
-                    x = float(p)
-                    parts[k] = f"{x:.12g}" if x.is_integer() else f"{x:.6g}"
-                except ValueError:
-                    parts[k] = p.lower() if p.lower() in ("true", "false") else p
-        return ";".join(parts)
     out, flim, parents = {}, None, set()
     for table, columns in DECIDE[step].items():
         t = pd.read_csv(os.path.join(qc, table), low_memory=False, dtype={**{c: str for c in columns}, **ID_DTYPES, "channel": str})
@@ -229,10 +292,28 @@ def measured_tables(step: str, folder: str) -> dict:
     return {(t, "", "", "cells"): cells_sha256(os.path.join(folder, t)) for t in MEASURED if step == "intensity-flags"}
 
 
+IMAGE_READ = "image_sha256"
+
+
+def images_read(qc: str, step: str) -> dict:
+    """{(table 04, item, "", IMAGE_READ): SHA-256 of its planes} of the FLIM images whose conversion record says it, for the lifetime flags (known issue 648); {} for
+    those of intensity, of which other_images() asks the measurements."""
+    import pandas as pd
+    from lmproc.qc.averages_thumbnails import image_of
+    from lmproc.qc.schema import ID_DTYPES
+    if step != "flim-flags":
+        return {}
+    t = pd.read_csv(os.path.join(qc, TABLE_04), low_memory=False, dtype=ID_DTYPES)
+    if not {"flim", "tif_path"} <= set(t):
+        return {}
+    t = t[t["flim"] == "y"]
+    return {(TABLE_04, i, "", IMAGE_READ): sha for i, p in zip(t["item_id"], t["tif_path"]) if (sha := image_of(p))}
+
+
 def write_inputs_of_flags(qc: str, step: str, folder: str) -> None:
     """Keep the cells and the measurements from which the flags in `folder` were made, for flags_of_other_tables()."""
     import pandas as pd
-    rows = [(*k, v) for k, v in sorted({**deciding_cells(qc, step), **measured_tables(step, folder)}.items())]
+    rows = [(*k, v) for k, v in sorted({**deciding_cells(qc, step), **measured_tables(step, folder), **images_read(qc, step)}.items())]
     pd.DataFrame(rows, columns=["table", "item_id", "channel", "column", "value"]).to_csv(os.path.join(folder, INPUTS_OF_FLAGS), index=False)
 
 
@@ -249,14 +330,21 @@ def flags_of_other_tables(qc: str, step: str, folder: str):
                       f"after {step}: run {step} and the steps after it again if they were")
     t = pd.read_csv(p, dtype=str, keep_default_na=False)
     was, now = {tuple(r[:4]): r[4] for r in t.itertuples(index=False, name=None)}, deciding_cells(qc, step)
+    seen, there = {k: was.pop(k) for k in list(was) if k[3] == IMAGE_READ}, images_read(qc, step)
+    if other := [k[1] for k, v in seen.items() if there.get(k, v) != v]:       # an archive that is not here, and flags of an earlier version, show nothing
+        return (f"refused: {len(other)} FLIM image(s) are not those that {step} read (converted again, or replaced): {', '.join(other[:12])}"
+                f"{', ...' if len(other) > 12 else ''}. {run_again(qc, 'image')}"), None
     new = [k[0] for k, v in measured_tables(step, folder).items() if was.pop(k, v) != v]       # a file of an earlier version does not hold them
     if new:
-        return (f"refused: {', '.join(new)} changed after {step} made the flags from it: run {step} and the steps after it again"), None
+        return (f"refused: {', '.join(new)} changed after {step} made the flags from it. {run_again(qc, step)}"), None
     changed = [k for k in sorted(set(was) | set(now)) if was.get(k) != now.get(k)]
     new = {k[:3] for k in changed if k[3] == "item_id"}              # a row that is new or gone is named once, not for each of its cells
     changed = [k for k in changed if k[3] == "item_id" or k[:3] not in new]
     if not changed:
         return None, None
+
+    # a new image, and the columns of table 03 on which the measurements depend (intensity_metrics.table_03), need intensity-metrics first (known issue 644)
+    first = "intensity-metrics" if step == "intensity-flags" and any(k[3] in ("item_id", "name", "em_class", "exposure_s") for k in changed) else step
 
     def say(k):
         table, item, channel, column = k
@@ -265,7 +353,7 @@ def flags_of_other_tables(qc: str, step: str, folder: str):
             return f"{where}: {'new' if k in now else 'gone'}"
         return f"{where}, {column}: '{was.get(k, '')}' then, '{now.get(k, '')}' now"
     return (f"refused: {len(changed)} cell(s) that decide the flags were changed after {step} made them: {'; '.join(map(say, changed[:6]))}"
-            f"{'; ...' if len(changed) > 6 else ''}. Run {step} and the steps after it again"), None
+            f"{'; ...' if len(changed) > 6 else ''}. {run_again(qc, first)}"), None
 
 
 # The tables that `consolidate` joins into treatment_flags.csv, and the file in which it keeps their SHA-256 (known issue 577)
@@ -333,13 +421,13 @@ def consolidate_left_out(qc: str) -> str:
                 now = pd.read_csv(f, dtype=str, keep_default_na=False, comment="#")
                 if {"item_id", column} <= set(now) and any(dict(zip(was["item_id"], was[copy])).get(i, "") != v for i, v in zip(now["item_id"], now[column])):
                     other.append(table)
-        return "" if not other else (f"refused: {', '.join(other)} holds other flags than treatment_flags.csv, which an earlier version made. Run consolidate, avg-thumbnails, "
-                                     "avg-build and avg-summary again, in this order")
+        return "" if not other else (f"refused: {', '.join(other)} holds other flags than treatment_flags.csv, which an earlier version made. "
+                                     f"{run_again(qc, 'consolidate')}")
     t = pd.read_csv(p, dtype=str, keep_default_na=False)
     was, now = dict(zip(t["table"], t["sha256_of_cells"])), joined_tables(qc)
     changed = [k for k in (*JOINED, TABLE_04) if k in was and was[k] != now[k]]
     return "" if not changed else (f"refused: {', '.join(changed)} changed after consolidate joined them, so treatment_flags.csv holds the flags, scores or names "
-                                   "of before. Run consolidate, avg-thumbnails, avg-build and avg-summary again, in this order")
+                                   f"of before. {run_again(qc, 'consolidate')}")
 
 
 def intensity_hard_checks(intensity_dir: str):
