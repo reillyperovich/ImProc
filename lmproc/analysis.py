@@ -688,11 +688,15 @@ KEPT_WHY = {".lif": ("the .lif is not there, cannot be opened, is damaged or is 
                      "steps")}
 STATED_BITS = "stated_bits"     # key of "inputs" in <base>__analysis.json: bits_of_the_file, None when none are stated
 BITS_NOT_KNOWN = "the bits that the source file states are not known: its saved metadata could not be read"
-# formats that state the bits of their values where Bio-Formats does not pass them on (KNOWN_ISSUES 100), and the field
+# formats that state the bits of their values where Bio-Formats does not pass them on (KNOWN_ISSUES 100 and 592), and the field
 STATES_BITS = {".lif": "Resolution in the .lif", ".czi": "ComponentBitCount in the .czi",
-               ".vsi": "Camera Actual Bit Depth in the .vsi", ".nd2": "uiBpcSignificant in the .nd2"}
+               ".vsi": "Camera Actual Bit Depth in the .vsi", ".nd2": "uiBpcSignificant in the .nd2",
+               ".ims": "Resolution in the .ims", ".oif": "ValidBitCounts of the reference image in the .oif",
+               ".oib": "ValidBitCounts of the reference image in the .oib"}
 _BIT_KEYS = {".czi": r"Information\|Image\|(Channel\|)?ComponentBitCount( #\d+)?",
-             ".vsi": r"(Microscope )?Camera Actual Bit Depth( #\d+)?", ".nd2": r"uiBpcSignificant( #\d+)?"}
+             ".vsi": r"(Microscope )?Camera Actual Bit Depth( #\d+)?", ".nd2": r"uiBpcSignificant( #\d+)?",
+             ".ims": "Resolution", ".oif": r"\[Reference Image Parameter\] ValidBitCounts",
+             ".oib": r"\[Reference Image Parameter\] ValidBitCounts"}
 
 
 def file_type(row: dict) -> str:
@@ -700,17 +704,22 @@ def file_type(row: dict) -> str:
 
 
 def camera_bits(metadata: dict, ext: str) -> list:
-    """The bits per value that a .czi (ComponentBitCount of the image and of its channels), a .vsi (of the camera) or an .nd2
-    states, from the original metadata that `convert` saves: the different numbers, [] when none is stated. Bio-Formats writes
+    """The bits per value that a .czi (ComponentBitCount of the image and of its channels), a .vsi (of the camera), an .nd2, an
+    .ims or the reference image of an .oif or .oib states, from the original metadata that `convert` saves: the different numbers, [] when none is stated. Bio-Formats writes
     SignificantBits without those of a .czi and a .vsi: 16 for an image of 12 or 14 bits. For an .nd2 it takes them, but not
-    from a TIFF file of the same program with the ending .nd2."""
+    from a TIFF file of the same program with the ending .nd2. An .ims has the number only when Imaris took it over from a .lif:
+    it then stands beside BytesInc and BitInc, the other fields of a channel of a .lif, and Bio-Formats keeps the one of the last
+    channel. A "Resolution" without these two can be a length, and is not taken."""
+    if ext == ".ims" and not any({"Resolution", "BytesInc", "BitInc"} <= set(metadata.get(where) or {}) for where in ("global", "series")):
+        return []
     found = [v for where in ("global", "series") for k, v in (metadata.get(where) or {}).items()
              if re.fullmatch(_BIT_KEYS[ext], k)]
     return sorted({int(b) for b in map(_num, found) if b})
 
 
 def bits_of_the_file(row: dict, n_channels: int):
-    """The bits per value that the source file of this series states (.lif: lif_channels.stated_bits; else camera_bits), from
+    """The bits per value that the source file of this series states (.lif: lif_channels.stated_bits; else camera_bits; for an
+    .oif and .oib only of the reference image, which follows the image itself: Bio-Formats passes those of the image on), from
     the original metadata that `convert` saved beside the OME-TIFF, in every version: one number, None when it states none, or
     a text when the channels differ. Raises OSError or ValueError when the saved metadata cannot be read."""
     from .lif_channels import stated_bits
@@ -719,6 +728,8 @@ def bits_of_the_file(row: dict, n_channels: int):
     if not isinstance(metadata, dict):
         raise ValueError("no JSON object")
     ext = file_type(row)
+    if ext in (".oif", ".oib") and not _num(row.get("series")):
+        return None
     bits = camera_bits(metadata, ext) if ext in _BIT_KEYS else stated_bits(metadata, n_channels)
     if len(bits) > 1:
         return f"{STATES_BITS[ext]} differs between the channels ({', '.join(map(str, bits))})"

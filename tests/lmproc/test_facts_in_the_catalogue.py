@@ -64,7 +64,7 @@ class InTheCatalogue(unittest.TestCase):
         tifffile.imwrite(p, np.arange(3 * 16 * 24, dtype=np.uint16).reshape(3, 16, 24), photometric="minisblack", ome=True,
                          metadata={"axes": "CYX", "Channel": {"Name": ["Blue", "Green", "Red"]}})
         for camera, date, roles in ((True, "2026-04-13T16:49:36.000", {"RGB"}), (False, "", {"UNKNOWN"})):
-            facts = {"acquisition_utc": date, "acquisition_check": AGREES, "colour_camera": camera}
+            facts = {"acquisition_utc": date, "acquisition_local": "", "acquisition_check": AGREES, "colour_camera": camera}
             with self.subTest(camera=camera), mock.patch.object(cat, "nd2_facts", return_value=facts) as asked:
                 row = self.row(p)
                 asked.assert_called_once_with(p)

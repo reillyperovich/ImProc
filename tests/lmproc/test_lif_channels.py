@@ -202,6 +202,19 @@ class TestSaturation(unittest.TestCase):
                            ({camera + " #1": "12", camera + " #2": "16"}, [12, 16])):
             self.assertEqual(an.camera_bits({"global": {}, "series": keys}, ".vsi"), bits, keys)
         self.assertEqual(an.camera_bits({"global": {"uiBpcSignificant": "12", "uiBpcInMemory": "16"}}, ".nd2"), [12])
+        leica = {"BytesInc": "0", "BitInc": "0"}                            # KNOWN_ISSUES 592: an .ims that was made from a .lif
+        for keys, bits in (({"Resolution": "12", **leica}, [12]), ({"Resolution": "12"}, []), (leica, [])):
+            self.assertEqual(an.camera_bits({"global": keys, "series": {}}, ".ims"), bits, keys)
+
+    def test_the_bits_of_the_reference_image_of_an_oif(self):
+        """KNOWN_ISSUES 592: Bio-Formats gives 16 bits for it, the file states 12; for the image itself Bio-Formats passes them on."""
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "a.original_metadata.json"), "w", encoding="utf8") as fh:
+                json.dump({"global": {"[Reference Image Parameter] ValidBitCounts": "12"}, "series": {}}, fh)
+            with mock.patch.object(an, "meta_dir_of", return_value=d):
+                for ext in (".oif", ".oib"):
+                    for series, bits in ((0, None), ("0", None), (1, 12), ("1", 12)):
+                        self.assertEqual(an.bits_of_the_file({"path": "a" + ext, "series": series, "out_base": "a"}, 2), bits)
 
     def test_a_czi_analysed_by_an_earlier_version_is_analysed_again_once(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())

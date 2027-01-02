@@ -1046,6 +1046,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 412 | LmProc (`.ims`) | [The times of an Imaris time series are in the output](#412-the-times-of-an-imaris-time-series-are-in-the-output) |  |  | `DeltaT` and time axes of `.ims` series |
 | 413 | LmProc | [The settings of matplotlib on the computer change no figure](#413-the-settings-of-matplotlib-on-the-computer-change-no-figure) | no | no | figures only where the computer has such settings |
 | 414 | LmProc (`.lif` with FLIM) | [Two FLIM images of one name have their own lifetimes](#414-two-flim-images-of-one-name-have-their-own-lifetimes) |  | new entry `image_place` in `<base>__flim_summary.json` | FLIM results of the second and later images of one name |
+| 415 | LmProc (`.ims`, `.oif`, `.oib`) | [The saturation value of an .ims from a .lif, and of a reference image](#415-the-saturation-value-of-an-ims-from-a-lif-and-of-a-reference-image) |  | none | `saturation_value`, `saturation_rule`, `saturated_n`, `saturated_fraction` of these images |
 
 ### 58. Python 3.12
 
@@ -2115,6 +2116,14 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 **What you see.** `analyse` makes the FLIM results of the second and later images again when the `.lif` is there. A `WARNING` names a PTU export that is not used. `image_place` holds the place of the image among those with its path, from 0, and their number.
 
 **What to do.** If you quoted lifetimes of a `.lif` in which two images have one name, run `analyse,report` and compare. Give each acquisition its own name in LAS X when you want to use PTU exports.
+
+### 415. the saturation value of an .ims from a .lif, and of a reference image
+
+**What changed.** Imaris writes the bits of a `.lif` into the `.ims` that it makes of it (`Resolution`), and Olympus FluoView writes the bits of the reference image of a line scan (`ValidBitCounts`). Bio-Formats passes on neither: it gives 16 bits. LmProc reads both now, as it has done for `.lif`, `.czi`, `.vsi` and `.nd2` since 1.4.0. When the image holds a higher value than these bits allow, the maximum of the storage type stays.
+
+**What you see.** An `.ims` of 12 bits has the saturation value 4095 (before: 65535), and the voxels at 4095 are counted as saturated. `saturation_rule` names the field. Pixels, means and figures of the values stay as they were.
+
+**What to do.** Nothing: `analyse` makes the results of such images again by itself when it runs on an earlier output folder.
 
 # From 1.4.1 to 1.4.2
 

@@ -1990,6 +1990,12 @@ Also in 1.4.2 and earlier.
 - No public file with two such images is known. Found with a made-up file with lifetimes of 2 and 4 ns.
 - Corrected: UPGRADING, entry 414. Test: `tests/lmproc/test_published_promises_analysis.py`.
 
+#### 592. LmProc `analyse`: 12-bit `.ims` files and reference images had the saturation value of 16 bits
+
+- Affected: an `.ims` that Imaris made from a `.lif` of 12 bits, and the reference image of an `.oif` or `.oib` line scan. The saturation value was 65535 in place of 4095, so no voxel was counted as saturated. All versions up to 1.4.2.
+- An `.ims` made from another format, or by another program, states no such number: its saturation value is still the maximum of the storage type. When the channels of an `.ims` state different numbers, the one of the last channel is taken, unless the image holds a higher value: Bio-Formats passes on one only.
+- Corrected: UPGRADING, entry 415. Test: `tests/lmproc/test_lif_channels.py`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1
