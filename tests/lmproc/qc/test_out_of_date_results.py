@@ -95,6 +95,37 @@ class TestWhatFollowsFromWhat(Study):
         self.caches(lambda d: d.pop("image_sha256"))
         self.refused("another tif_path in table 04): IT-04, IT-05", "intensity-flags")
 
+    def test_658_files_of_one_name_in_two_session_folders(self):
+        """Without two SHA-256 only the name was compared, so two exchanged files of one name kept each other's flags."""
+        other = os.path.join(self.root, "S2", "tif", "img_IT-04.ome.tif")
+        self.caches(lambda d: d.update(tif_path=other) if d["item_id"] == "IT-04" else None)
+        self.must("intensity-flags")                                                # the planes are the same: the archive was sorted in another way
+        self.caches(lambda d: d.pop("image_sha256"))                                # measurements of 1.4.2
+        self.refused("another tif_path in table 04): IT-04. ", "intensity-flags", "intensity-report", "consolidate")
+        self.no_records()
+        self.refused("another tif_path in table 04): IT-04. ", "intensity-flags")
+        for a, b, same in ((r"D:\data\S1\tif\x.ome.tif", "/mnt/y/S1/tif/x.ome.tif", True), (r"D:\data\S1\tif\x.ome.tif", "/mnt/y/S2/tif/x.ome.tif", False),
+                           ("S1/tif/x.ome.tif", "/mnt/y/S1/tif/x.ome.tif", True), ("tif/x.ome.tif", "/mnt/y/S1/tif/x.ome.tif", True)):
+            self.assertEqual(guards.same_place(a, b), same, (a, b))
+
+    def test_659_names_that_python_reads_as_one_number(self):
+        """The plant lines 2_11 and 21_1, or the clones 1E3 and 10E2, were one group: a line of the log was lost, and a changed name was no change."""
+        for a, b in (("2_11", "21_1"), ("1E3", "10E2")):
+            with self.subTest(a=a, b=b):
+                self.edit(T04, lambda t: t.assign(treatment=t.treatment.where(~t.item_id.isin(["IT-04", "IT-05"]), t.item_id.map({"IT-04": a, "IT-05": b}))))
+                for step in (*METRICS, "consolidate", "avg-thumbnails", "avg-build"):
+                    self.must(step)
+                self.must("avg-build", "--group", "S1", "SpinSR_SD", a)
+                self.assertEqual({a, b} - set(self.table("averages/avg_build_log.csv").label.astype(str)), set())
+                self.must("avg-summary")
+        for column in ("treatment", "reference_class", "ch_family", "name", "detector"):
+            for a, b in (("2_11", "21_1"), ("1E3", "10E2"), ("1E3", "1000"), ("001", "1"), ("inf", "Infinity")):
+                self.assertNotEqual(guards.plain(a, column), guards.plain(b, column), (column, a, b))
+            self.assertEqual(guards.plain(" 5.0", column), guards.plain("5", column))
+        for a, b in (("0;1", "0.0; 1"), ("0.0123456789", "0.012345679"), ("1E3", "1000")):
+            self.assertEqual(guards.plain(a, "exposure_s"), guards.plain(b, "exposure_s"))
+        self.assertNotEqual(guards.plain("2_1", "expected_channels"), guards.plain("21", "expected_channels"))
+
     def test_645_an_image_that_is_marked_as_not_converted(self):
         """intensity-metrics leaves it out, so its earlier measurements could never be renewed, and the whole study was refused."""
         self.cell(T04, "IT-05", assessability="not converted: file damaged")
@@ -121,7 +152,7 @@ class TestWhatFollowsFromWhat(Study):
             f.write_bytes(data)
         self.refused("then dup-hash, dup-apply, intensity-metrics", "intensity-flags")
         self.must("intensity-metrics")
-        self.refused("table 04 marks image(s) as identical to another one, and their pixels are not (one of the two was replaced): IT-05 of IT-04", "intensity-flags", "intensity-report")
+        self.refused("table 04 marks image(s) as identical to another one, and their pixels are not (one of the two was replaced, or the decision in duplicates/duplicate_sets.csv is wrong): IT-05 of IT-04", "intensity-flags", "intensity-report")
         self.must("dup-hash", "--root", self.root)
         code, said = self.step("dup-apply")                                         # and this one names the decision
         self.assertEqual(code, 1)
@@ -255,6 +286,28 @@ class TestRightStudiesPass(Study):
             os.remove(p)                                                            # so that the cache is not looked at again because it was edited here
         self.assertNotIn("is not as the last run manifest lists it", self.must("intensity-metrics"))
 
+    def test_700_planes_that_an_earlier_version_counted(self):
+        """The result of 1.4.2, with the zeros of planes that are not in the source file, was taken from the cache without a word."""
+        row = self.table(T04).set_index("item_id", drop=False).loc["IT-04"].to_dict()
+        acq, cache = self.table(T03)[lambda t: t.item_id == "IT-04"], os.path.join(self.qc, "intensity", "_cache")
+        get = lambda: intensity_metrics.process_item(row, acq, cache)
+        first = get()
+        self.assertEqual((get(), first["notes"]), (first, []))
+        with mock.patch.object(intensity_metrics, "absent_planes", return_value=frozenset({(0, 1, 0)})):
+            second = get()
+            self.assertEqual(second["notes"][:1], ["1 plane(s) are not in the source file and are left out"])
+            self.assertEqual({v["status"] for v in second["verify"] if v["channel"] in (0, "0")}, {"ok"})
+        p = Path(self.root, "S1", "analysis", "img_IT-04__intensity_stats.csv")
+        self.addCleanup(p.write_bytes, p.read_bytes())
+        pd.read_csv(p).assign(mean=7.0).to_csv(p, index=False)
+        self.assertIn("if they were converted again since, or analysed with 1.4.2 or earlier", self.step("intensity-metrics")[1])
+
+    def test_643_the_text_for_a_paper(self):
+        """INTENSITY_METHODS.md said only that an image with several expected channels takes the highest class."""
+        self.must("intensity-report")
+        text = " ".join(Path(self.qc, "intensity", "INTENSITY_METHODS.md").read_text(encoding="utf8").split())
+        self.assertIn('takes the highest class; when none is "above control" or "candidate" and one could not be judged', text)
+
     def test_651_a_session_that_comes_before_the_others(self):
         """The running number of the groups moved, and the documents of sessions that nobody had touched were 'changed'."""
         self.must("avg-summary")
@@ -346,7 +399,26 @@ class TestScores(Study):
         self.replace("IT-04", 42)
         for step in METRICS:
             self.must(step)
-        self.assertIn("have all images of the new sheets scored, because each draw gives new codes, then the same for round 2", self.must("consolidate"))
+        said = self.must("consolidate")
+        self.assertIn("IT-04. Run review-select and review-sheets again for round 1, then the same for round 2", said)
+        self.assertIn("have all images of the new sheets scored, or, where the new review_key_UNBLINDED.csv has the same code for every item_id as the one before, only the images named here", said)
+
+    def test_650_the_same_images_get_the_same_codes(self):
+        """The WARNING said that each draw gives new codes, and asked for a whole new review also where one picture had changed."""
+        codes = []
+        for _ in range(2):
+            self.must("review-select")
+            codes.append(pd.read_csv(os.path.join(self.work, "review", "review_key_UNBLINDED.csv"), dtype=str)[["code", "item_id"]].values.tolist())
+        self.assertEqual(*codes)
+
+    def test_701_the_other_one_of_two_expected_channels(self):
+        """The flag moved to the channel that could not be judged, and the score of the picture of the other one was 'in another channel'."""
+        two = "ch0 GFP: not above control; ch1 RFP: not assessable"
+        pd.DataFrame(dict(code=["V001", "V002", "V003", "V004"], item_id=["a", "b", "c", "d"], display_channel=[0, 0, 2, 0], expected_channels=["0;1", "0;1", "0;1", "1"],
+                          why="random")).to_csv(os.path.join(self.visual, "review_key_UNBLINDED.csv"), index=False)
+        IF = pd.DataFrame(dict(item_id=["a", "b", "c", "d"], inherited_from=np.nan, expected_channel=1.0, flag=["not assessable", "above control", "not assessable", "not assessable"],
+                               per_expected_channel_flags=[two, two.replace("not assessable", "above control"), two, "ch1 RFP: not assessable"]))
+        self.assertEqual(review_select.shown_in_another_channel(self.qc, IF), {"b": (0, 1), "c": (2, 1), "d": (0, 1)})
 
     def test_654_scores_of_new_images_beside_those_of_before(self):
         """Key and scores hold two draws with the same codes, and every pair of code and image is in both: a right study with an untrue WARNING."""

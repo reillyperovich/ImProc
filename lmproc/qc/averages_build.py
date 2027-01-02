@@ -933,9 +933,10 @@ def row_of(q, r=None) -> dict:
 LOG_KEY = ["session", "family", "label", "is_ref", "sampling_date", "group_organism", "positive_control"]
 
 def key_of(cells) -> tuple:
-    """The cells LOG_KEY of a group, the same for a log that a spreadsheet program saved: FALSE for False, 1/31/2000 for 2000-01-31 (known issue 653)."""
+    """The cells LOG_KEY of a group, the same for a log that a spreadsheet program saved: FALSE for False, 1/31/2000 for 2000-01-31 (known issue 653). The
+    names stay as they are: two that Python reads as one number are two groups (known issue 659)."""
     from lmproc.qc.guards import plain
-    return tuple("" if pd.isna(v) else plain(v, "acq_date" if c == "sampling_date" else c) for c, v in zip(LOG_KEY, cells))
+    return tuple("" if pd.isna(v) else plain(v, "acq_date") if c == "sampling_date" else plain(v, c) if c in ("is_ref", "positive_control") else str(v).strip() for c, v in zip(LOG_KEY, cells))
 
 def log_again(rows) -> None:
     """Put the rows of the groups that avg-build --group built in the place of theirs in avg_build_log.csv, when a whole run has written one."""

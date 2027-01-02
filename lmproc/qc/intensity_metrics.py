@@ -444,9 +444,15 @@ def absent_planes(tif: str) -> frozenset:
     return frozenset(planes_not_recorded(record or {})[0])
 
 
+def _left_out(gone) -> list:
+    """The note of a result without the planes of absent_planes()."""
+    return [f"{len(gone)} plane(s) are not in the source file and are left out"] if gone else []
+
+
 def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool = False, changed=()) -> dict:
     """Compute everything for one item; returns a dict that is also written to the cache. A cached result is
-    returned only when source_identity() and table_03() of the item are unchanged. changed: the files of the cache that are
+    returned only when source_identity() and table_03() of the item are unchanged, and when it was made without the planes that
+    are not in the source file (1.4.2 and earlier counted their zeros, KNOWN_ISSUES 700). changed: the files of the cache that are
     not as the last run manifest lists them; an item with one of them is computed again, and so is one whose cache cannot
     be read."""
     iid = row["item_id"]
@@ -465,7 +471,8 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
         if why:
             print(f"WARNING: {iid}: {'; '.join(why)}: the item is computed again", flush=True)
         elif cached.get("source_identity") == ident and not of_another_table_03(cached, settings, stats_csv) and all(
-                v.get("status") == "ok" for v in cached.get("verify") or ()):     # reuse; a difference is looked at again, by the rules of this version
+                v.get("status") == "ok" for v in cached.get("verify") or ()) and set(_left_out(absent_planes(row["tif_path"]))) <= set(
+                cached.get("notes") or ()):     # reuse; a difference is looked at again, by the rules of this version
             note_kept(cj, [cz])
             return cached
     from .averages_thumbnails import IMAGE_MEASURED, image_of
@@ -482,8 +489,7 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
         npl = st.sz * st.st
         gone = absent_planes(row["tif_path"])
         planes_of = {c: [(t, z) for t in range(st.st) for z in range(st.sz) if (z, c, t) not in gone] for c in range(st.nc)}
-        if gone:
-            res["notes"].append(f"{len(gone)} plane(s) are not in the source file and are left out")
+        res["notes"] += _left_out(gone)
         em = {int(r.channel): r for r in acq_item.itertuples()}        # classified fluorescence channels
         # ---------------- RGB images: verification of the per-sample statistics only -------------
         if st.is_rgb:
@@ -885,7 +891,7 @@ def main(argv=None):
         failed.append(f"{len(errors)} item(s) failed: {', '.join(sorted(map(str, errors)))}")
     if summ["n_mismatch"]:
         failed.append(f"{summ['n_mismatch']} statistic(s) differ from lmproc (MISMATCH) in item(s) "
-                      f"{', '.join(map(str, summ['mismatch_items']))}: run the step analyse of lmproc for them if they were converted again since, then this step")
+                      f"{', '.join(map(str, summ['mismatch_items']))}: run the step analyse of lmproc for them if they were converted again since, or analysed with 1.4.2 or earlier, then this step")
     if summ["other_status"]:
         failed.append(f"rows not compared with lmproc {summ['other_status']} in item(s) "
                       f"{', '.join(map(str, summ['other_status_items']))}")
