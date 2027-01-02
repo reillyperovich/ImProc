@@ -2328,15 +2328,15 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What changed.** An image with several expected channels is "not above control" only when every channel that was compared could be judged. Where one is saturated, or its exposure differs so that a label could be hidden, and no other channel is above the references, the image is "not assessable" (known issue 643). The text on saturation names the tissue mask (known issue 657).
 
-**What you see.** **Flags change** from "not above control" to "not assessable" for these images. `reason` begins with the channel, for example `channel 0: the expected channel of the image is saturated in ...`. Images with one expected channel, and "candidate" and "above control", do not change.
+**What you see.** **Flags change** from "not above control" to "not assessable" for these images. `reason` begins with the channel, for example `channel 0: the expected channel of the image is saturated in ...`. Images with one expected channel, and "candidate" and "above control", do not change. `INTENSITY_METHODS.md` states the rule. Scores by eye stay as they are, also when the picture showed the other expected channel (known issue 701).
 
 **What to do.** Run `intensity-flags` and the steps after it again when images have two or more `expected_channels`. Do not count the changed images as images without signal.
 
 ### 434. The background and the planes of `analyse`
 
-**What changed.** `intensity-metrics` leaves out the planes that `analyse` leaves out, and finds the background by the rule that `background_method` of its table names: a stated offset, or a percentile. Both are still computed from the pixels and compared (known issue 642). An item with a difference is looked at again in each run.
+**What changed.** `intensity-metrics` leaves out the planes that `analyse` leaves out, and finds the background by the rule that `background_method` of its table names: a stated offset, or a percentile. Both are still computed from the pixels and compared (known issue 642). An item with a difference is looked at again in each run, and so is a result of an earlier version with the zeros of planes that are not in the source file (700).
 
-**What you see.** No `MISMATCH` for such images, and a note in `per_image_mask.csv` with the number of planes that were left out. Other images keep their numbers.
+**What you see.** No `MISMATCH` for such images, and a note in `per_image_mask.csv` with the number of planes that were left out. When `analyse` was run with 1.4.2 or earlier, such a stack is a `MISMATCH` until `analyse` is run again. Other images keep their numbers.
 
 **What to do.** Run `analyse`, then `intensity-metrics` and the steps after it again for studies with such images.
 
@@ -2344,7 +2344,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What changed.** The messages take their steps from one list of what each step reads (`lmproc/qc/steps.py`). `intensity-flags`, `intensity-report`, `consolidate` and `review-select` refuse measurements when table 03 has another name, class or exposure (known issue 644), when table 04 names another image (645), and when a marked copy has other pixels than its original (646). `consolidate` refuses lifetime flags of an image that was replaced (648), and `avg-summary` documents with another pixel size (647).
 
-**What you see.** `refused: ...`, exit code 1, and for example `Run intensity-metrics, intensity-flags, intensity-report, consolidate, avg-thumbnails, avg-build and avg-summary again, in this order`. `dup-hash`, `dup-apply` and `flim-flags` are named where the study has duplicates or FLIM images. An archive that was moved is not refused. Without a conversion record a file with another name is.
+**What you see.** `refused: ...`, exit code 1, and for example `Run intensity-metrics, intensity-flags, intensity-report, consolidate, avg-thumbnails, avg-build and avg-summary again, in this order`. `dup-hash`, `dup-apply` and `flim-flags` are named where the study has duplicates or FLIM images. An archive that was moved as a whole is not refused. Without a conversion record, or with measurements of 1.4.2 or earlier, a file with another name or in another session folder is (658).
 
 **What to do.** Do what the message says, in that order. When you put two exchanged images right, or corrected a class in table 03, with an earlier version, run `intensity-metrics` and all steps after it once.
 
@@ -2352,7 +2352,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What changed.** A corrected class in table 03 no longer drops a score (known issue 650). Scores of new images can stand beside the earlier ones (654). An image with a score in both rounds is refused with a sentence (655). The cover of a document says of an image that was replaced that it has no score (649).
 
-**What you see.** The `WARNING` says that all images of new sheets have to be scored, first for round 1, then for round 2.
+**What you see.** The `WARNING` says what to draw and to score again, first for round 1, then for round 2. A new draw can give other codes. When the new `review_key_UNBLINDED.csv` has the same code for every `item_id` as the one before, only the named images need a new score; otherwise all images of the new sheets do.
 
 **What to do.** Nothing. After new sheets for round 1, draw and score round 2 again as well.
 
@@ -2366,7 +2366,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 ### 438. Documents that did not change are accepted
 
-**What changed.** `avg-summary` no longer compares the running number of the comparison groups (known issue 651), and reads an `avg_build_log.csv` that a spreadsheet program saved (653).
+**What changed.** `avg-summary` no longer compares the running number of the comparison groups (known issue 651), and reads an `avg_build_log.csv` that a spreadsheet program saved (653), but for dates whose day and month cannot be told apart, such as `2/1/2000`.
 
 **What you see.** With a log of a trial of 1.5: one refusal that asks for `avg-build`.
 
