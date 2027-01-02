@@ -180,6 +180,9 @@ def vsi_images(path: str) -> dict:
                 if data[:4] in (b"II+\0", b"MM\0*", b"MM\0+"):
                     out["pages"] = _pages(data)
                 raise _Unknown("the file does not begin as a .vsi does")
+            if len(data) < 8 + _HEAD.size:
+                out["cut"] = True
+                raise _Unknown(f"the file ends inside its head: it has {len(data)} bytes")
             has_tree = len(data) >= 8 + _HEAD.size and _HEAD.unpack_from(data, 8)[0] == _HEAD.size
             out["pages"] = _pages(data)
             tree = _Tree(data)
@@ -208,7 +211,7 @@ def vsi_images(path: str) -> dict:
             if not out["images"]:
                 raise _Unknown("it names no image")
     except (_Unknown, struct.error, IndexError, ValueError, OverflowError) as err:
-        out.update(images=[], reason=f"{SOURCE} could not be read: {err}", cut=has_tree and isinstance(err, (struct.error, IndexError)))
+        out.update(images=[], reason=f"{SOURCE} could not be read: {err}", cut=out["cut"] or has_tree and isinstance(err, (struct.error, IndexError)))
     return out
 
 
@@ -294,6 +297,24 @@ def _misfits(ets: list, by_stack: dict) -> dict:
 def pixel_files_of_series(src) -> list:
     """The pixel files of an open lmproc.bf.Source, in the order of its series: series k has its pixels in the k-th one. Later series are pictures inside the .vsi."""
     return [f for f in map(str, src.reader.getUsedFiles(False)) if _is_pixel_file(os.path.basename(f))]
+
+
+def with_own_pixels(path: str, src, infos: list) -> set:
+    """The series of an open .vsi that are images, however small they are, and no small copy of one and no preview of the slide or the sample (known issue 708): those
+    with an .ets file, and, in a .vsi without any, the picture that the list of images names as the pixels of an image (2016, not 2019)."""
+    ets, found = pixel_files_of_series(src), vsi_images(path)
+    if ets:
+        by_stack, own = {e["stack"]: e for e in found["images"] if e["width"]}, set()
+        for f, i in zip(ets, infos):                             # with a damaged .ets file Bio-Formats can give the preview as the first series
+            e, g, size = by_stack.get(stack_number(f)), tile_grid(f), (i["size_x"], i["size_y"])
+            if e and (e["width"], e["height"]) == size or g and (g[5] == size if g[5] else (-(-size[0] // g[0]), -(-size[1] // g[1])) == g[2:4]):
+                own.add(i["series"])
+        return own
+    if any(e["width"] for e in found["images"]):                 # its folder is missing
+        return set()
+    pages = {found["pages"][e["page"]] for e in found["images"] if e["page"] is not None and 0 <= e["page"] < len(found["pages"])}
+    return {i["series"] for i in infos if (i["size_x"], i["size_y"], i["size_c"] if i.get("is_rgb") else 1) in
+            {p[:3] for p in pages if sum(q[:3] == p[:3] for q in found["pages"]) == 1}}
 
 
 def further_axes(path: str, stack: int | None) -> dict:

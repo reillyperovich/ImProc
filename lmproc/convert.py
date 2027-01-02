@@ -852,6 +852,14 @@ def names_of_another_lif_image(record: dict, row: dict) -> bool:
     return [c.get("name") or "" for c in record.get("channels") or []] != [c.get("name") or "" for c in now]
 
 
+def vsi_channels_were_exchanged(record: dict, row: dict) -> bool:
+    """True when the names, wavelengths or exposure times of a .vsi had to be put right (catalogue: enrich["channels_put_right"], lmproc/vsi_channels.py), and the record
+    was made by a version that did not do it: its channels have those of each other."""
+    enrich = row.get("enrich")
+    enrich = json.loads(enrich) if isinstance(enrich, str) and enrich.strip() else enrich if isinstance(enrich, dict) else {}
+    return bool(set(enrich.get("channels_put_right") or []) - set(record.get("enriched") or {}))
+
+
 def lsm_date_was_late(record: dict, row: dict) -> bool:
     """True when the record of an .lsm has a date of acquisition that is 5 hours after the one of the catalogue (lmproc.plane_times.LSM_LATE), or has
     one and the catalogue has none, because the number in the .lsm is no date: the OME-TIFF then holds the wrong one."""
@@ -993,7 +1001,12 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         provenance["channel_name_inheritance"] = name_rec
     service, meta = single_image_metadata(src, s)
     lif_check = (getattr(src, "lif_channels", None) or {}).get(s)     # a .lif: dyes and excitation wavelengths (lmproc/bf.py)
-    filled = enrich_metadata(meta, row, chans, enrich, provenance, lif_check and lif_check["changes"])
+    of_vsi = (getattr(src, "vsi_channels", None) or {}).get(s) or {}     # names, wavelengths and exposure times by the number of the channel (lmproc/vsi_channels.py)
+    by_number = of_vsi.get("changes") or {}
+    if of_vsi.get("emission"):                                       # nothing to conclude from the roles
+        enrich = {k: v for k, v in enrich.items() if k != "vendor_emission_nm"}
+    filled = enrich_metadata(meta, row, chans, enrich, provenance, lif_check["changes"] if lif_check else by_number)
+    filled.update(by_number)
     if getattr(src, "pixel_size_removed", ""):                       # an .ims in the unit "Pixel" (lmproc/bf.py)
         filled["Pixels.PhysicalSize(removed)"] = src.pixel_size_removed
     if lif_check:
@@ -1433,6 +1446,8 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
             return False, f"{RESUME_IN_DOUBT}: {why}"
         if names_of_another_lif_image(r, row):
             return False, RESUME_OTHER_NAMES
+        if vsi_channels_were_exchanged(r, row):
+            return False, RESUME_VSI_CHANNELS
         if lsm_date_was_late(r, row):
             return False, RESUME_LATE_DATE
         if czi_has_no_times(r, row):
@@ -1542,6 +1557,8 @@ RESUME_IN_DOUBT = "version 1.4.0 or earlier did not compare its pixels with the 
 RESUME_OTHER_NAMES = ("an earlier version gave it the channel names of another image that has the same name in the .lif "
                       "(known issue 166), or none from the file, because it did not find the image there (known issue 439, mostly a letter beyond Latin-1 in its "
                       "name; in 1.1.0 and earlier also the tiles of a tile scan)")
+RESUME_VSI_CHANNELS = ("version 1.5.0rc1 or earlier gave channels of this .vsi the name, the wavelength or the exposure time of other channels of the image "
+                       "(known issue 707)")
 RESUME_LATE_DATE = ("version 1.4.0 or earlier gave it a time of acquisition that is 5 hours later than the time in the .lsm, or one where the .lsm has none "
                     "(known issue 164); in a time series the time between two time points, and in a line scan the size in Y, can be wrong, too (known "
                     "issues 152 and 148)")

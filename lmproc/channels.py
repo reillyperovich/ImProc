@@ -22,8 +22,10 @@ COLOURS
     blend of linearly scaled channels (see lmproc.render).
 
 PRECEDENCE (first match wins)
-    cellSens .vsi : vendor 'Channel name #k' (k = 1..C) matched against the
-                    regex table below. Emission wavelengths are NOT used to
+    cellSens .vsi : the name that the file states with the number of the
+                    channel (lmproc/vsi_channels.py); where its list cannot be
+                    read, vendor 'Channel name #k' (k = 1..C); matched against
+                    the regex table below. Emission wavelengths are NOT used to
                     index channels because cellSens lists them only for
                     fluorescence channels (TL omitted), so index k of the
                     wavelength list does not correspond to channel k.
@@ -187,12 +189,13 @@ def vsi_channel_names(series_md: dict, n_channels: int):
     return [series_md.get(f"Channel name #{k}") for k in range(1, n_channels + 1)]
 
 
-def classify_vsi(info: dict, series_md: dict):
-    """Channel table for one cellSens series."""
+def classify_vsi(info: dict, series_md: dict, by_number: bool = False):
+    """Channel table for one cellSens series. by_number: the names in `info` are those that the file gives by the number of the channel, or there are none that
+    can be relied on (lmproc/vsi_channels.py). "Channel name #k" is the k-th name in the file, and not always that of channel k (known issue 707)."""
     if info["is_rgb"]:
         return [dict(index=0, name="RGB", role="RGB", colour=None, rule="rgb-camera")]
-    names = vsi_channel_names(series_md, info["size_c"])
     ome = info.get("ome_channel_names") or []
+    names = [*ome, *[None] * info["size_c"]][:info["size_c"]] if by_number else vsi_channel_names(series_md, info["size_c"])
     out = []
     for c, nm in enumerate(names):
         src = "vendor"

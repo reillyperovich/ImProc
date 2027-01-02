@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.2: read [From 1.4.2 to 1.5.0](#from-142-to-150): its introduction first, then the entries that the table names for your steps (58 to 64, 170 to 185, 190 to 209, 220, 230 to 276, 280 to 348, 360 to 372, 380 to 438, 440 to 452, 460 to 465).
+- From 1.4.2: read [From 1.4.2 to 1.5.0](#from-142-to-150): its introduction first, then the entries that the table names for your steps (58 to 64, 170 to 185, 190 to 209, 220, 230 to 276, 280 to 348, 360 to 372, 380 to 438, 440 to 456, 460 to 465).
 - From 1.4.1: read [From 1.4.1 to 1.4.2](#from-141-to-142) (entries 160 to 169, 210 and 211). Nothing has to be made again, except in an archive of 1.2.0 or earlier (entry 167), and the image of a damaged `.czi` or `.lsm` is set aside (entry 210).
 - From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 159) first. It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
@@ -32,6 +32,8 @@ The numbers of the entries never change.
 The background-subtracted bleaching ratio needs a stated camera offset (274), which is not taken off for laser scanning microscopes and deconvolved images (444, 451).
 
 *Pictures.* Channels named AF488, Alx568 and so on have a colour and are in the merges (182, 409). A channel whose name says nothing has the colour that the file states (410). A `.nd2` of a colour camera is one picture, `<base>__rgb.png` (411).
+
+*Channels of a `.vsi`.* In the rare file in which a channel has no name, or the channels stand in another order, names and colours go to the right channels (454).
 
 *Names and folders.* `earlier_images.csv` lists every image that has another name now, and says which earlier folders can be deleted.
 - `.nd2` images are in a folder with their date in place of `NODATE_...` (408).
@@ -217,6 +219,9 @@ bright pixels in averaged documents (entry 305). An analysis that is done is mad
 | 451 | LmProc `analyse` | [No camera offset for images of laser scanning microscopes](#451-no-camera-offset-for-images-of-laser-scanning-microscopes) |  |  | `background_method` `percentile`, another background-subtracted ratio for such `.czi` and `.nd2` |
 | 452 | LmProc `catalog`, `render`, `report` | [Channel names and colours, second part](#452-channel-names-and-colours-second-part) |  |  | roles and colours of such channels; a TODO in the methods text |
 | 453 | LmProc `convert` | [A cancelled scan in a .vsi is named](#453-a-cancelled-scan-in-a-vsi-is-named) |  |  | a `WARNING` for such an image |
+| 454 | LmProc `catalog`, `convert`, `render`, `analyse` | [Names and colours of the channels of a .vsi](#454-names-and-colours-of-the-channels-of-a-vsi) |  | file names of the pictures of such an image | other names, roles, colours, wavelengths and exposure times of such channels |
+| 455 | LmProc `catalog`, `convert` | [Small colour images in a .vsi are converted](#455-small-colour-images-in-a-vsi-are-converted) | 1 → 0 when it was the only image | a new image; `<base>` of another image in the same file can become `<base>__s00_...` | more images |
+| 456 | LmProc `convert`, `render`, `report`, `check_sources` | [Cut .oib and .oif files and empty files are incomplete](#456-cut-oib-and-oif-files-and-empty-files-are-incomplete) | 0 → 1 for a cut `.oib` or `.oif` that Bio-Formats still opened |  | the image of the whole file stays in use |
 | 190 | SEmProc `catalog` | [The difference of the pixel size check is the real one, and an impossible field width is refused](#190-semproc-the-difference-of-the-pixel-size-check-is-the-real-one-and-an-impossible-field-width-is-refused) | 0 → 1 with `field_width` for a picture with such a field width | | `calibration_rel_diff` and `pixel_size_field_width_nm` of Hitachi pictures without a field of view |
 | 191 | SEmProc `convert`, `render`, `analyse`, `report` | [Steps that are run alone say when their tables or source files do not fit](#191-semproc-steps-that-are-run-alone-say-when-their-tables-or-source-files-do-not-fit) | 0 → 1 after an unfinished `catalog`, or with a table that was cut short | | a `WARNING` for a source file that was replaced |
 | 192 | vEmProc | [A failed step is named in its folder, and later steps do not use its tables](#192-vemproc-a-failed-step-is-named-in-its-folder-and-later-steps-do-not-use-its-tables) | 0 → 1 for `mrc` without an MRC file | | `ERROR` rows in `export_manifest.csv`; `step_status` in the manifest |
@@ -1683,6 +1688,30 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 **What you see.** A `WARNING`: `1 of the 1 planes are not in the file`, and the same in the record of the conversion. The image is written as before.
 
 **What to do.** Look for plain white images of `.vsi` files that are converted already, and leave them out of your numbers. `convert` with `--force` names them.
+
+### 454. Names and colours of the channels of a .vsi
+
+**What changed.** Names, emission wavelengths and exposure times of a `.vsi` with several channels are read by the number of the channel (known issue 707). They were taken by their place in a list, which is another one when a channel has no name or the channels do not stand in order.
+
+**What you see.** Mostly nothing. A file that is concerned is converted again by itself once `catalog` and `convert` run: the log says `gave channels of this .vsi the name, the wavelength or the exposure time of other channels`, `metadata_corrections.csv` has the rows `Channel[c].Name(corrected)`, and the earlier image and pictures go to `_superseded/`.
+
+**What to do.** Run all steps over an archive with `.vsi` files. For an image that is named, replace its merged pictures and the numbers of its channels where you have used them. A channel without a name has the role `UNKNOWN`: it is drawn in grey and is in no merge.
+
+### 455. Small colour images in a .vsi are converted
+
+**What changed.** A colour image of at most 1,024 pixels on its longer side was taken for the preview of the file, also when it is an image of the camera (known issue 708).
+
+**What you see.** New images, and fewer files in `missing_pixel_data.csv`. When such an image is the second one of its file, the first gets a longer name; `earlier_images.csv` lists both names. A small overview or label that a slide scanner saved with pixels of its own is converted, too.
+
+**What to do.** Run all steps. In an archive of an earlier version, look for `skip:thumbnail` in `catalog_series.csv` with a name other than `macro image`.
+
+### 456. Cut .oib and .oif files and empty files are incomplete
+
+**What changed.** LmProc finds that an `.oib` ends before the last data that its own tables name, that the text of an `.oif` ends inside a line, and that a file is empty (known issue 709).
+
+**What you see.** When the source file of a converted image is cut later, the image stays in use, with a `WARNING`. A cut file that was not converted yet has the status `REFUSED_INCOMPLETE_SOURCE`, or is `unreadable` with the reason. Before, Bio-Formats decided, and gave right planes for some `.oib` files that lacked their end.
+
+**What to do.** Copy the file again. If no whole copy exists, `convert.on_incomplete_source: convert` converts what is there, as for the other formats. An image that an earlier version set aside lies in `_superseded/`.
 
 ### 190. SEmProc: the difference of the pixel size check is the real one, and an impossible field width is refused
 
