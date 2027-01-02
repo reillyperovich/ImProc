@@ -186,6 +186,24 @@ def propose_organism(path_text: str, vocab: dict | None = None) -> tuple[str, st
     return "Xx", "no-organism-token"
 
 
+def without_dates(name: str) -> str:
+    """A folder name without its dates: those of DATE_PATTERNS, and six digits alone that are one (YYMMDD or DDMMYY). Up to 1.4.2 any six digits
+    were taken out, so `Patient 204531` and `Patient 204532` shared one output folder (known issue 607)."""
+    def drop(m):
+        a, b, c = (int(m[0][i:i + 2]) for i in (0, 2, 4))
+        for y, d in ((a, c), (c, a)):
+            try:
+                dt.date(2000 + y, b, d)
+                return ""
+            except ValueError:
+                pass
+        return m[0]
+    s = str(name)
+    for rx, _ in DATE_PATTERNS:
+        s = rx.sub("", s)
+    return re.sub(r"(?<![A-Za-z0-9])\d{6}(?![A-Za-z0-9])", drop, s)
+
+
 NO_WORDS = "images"                   # the description of a session folder whose name says nothing about its images
 
 
@@ -194,10 +212,7 @@ def propose_description(session_name: str, organism: str, vocab: dict | None = N
     Tokens in the vocabulary's `description_keep_tokens` are kept."""
     v = vocab or vocabulary(None)
     org_tokens = v["organisms"]
-    s = session_name
-    for rx, _ in DATE_PATTERNS:
-        s = rx.sub("", s)
-    s = re.sub(r"(?<![A-Za-z0-9])\d{6}(?![A-Za-z0-9])", "", s)  # bare YYMMDD/DDMMYY
+    s = without_dates(session_name)
     toks = tokens(s)
     org_words = org_tokens.get(organism, set()) - v["keep"]
     n = len(organism)

@@ -58,7 +58,10 @@ import re
 _AF = r"(?<![a-z])af[ _-]?"         # 'AF488', 'AF 488': the names that ZEN gives to the Alexa Fluor dyes (known issue 286)
 _ALX = r"(?<![a-z])alx[ _-]?"       # 'Alx568', as some laboratories write Alexa Fluor
 NAME_RULES = [
-    (r"\b(dic|bf|bright ?field|trans(mitted)?|tl|phase|ph\d?|pmt ?trans|trans ?pmt)\b", "TL", "grey"),
+    # phase contrast is 'Ph1' to 'Ph3' and 'PhL', as the rings are called, or 'PH' as the whole name; 'PH-Halo' is a protein domain and 'PH3' mostly a
+    # histone. 'S-phase EdU' and 'trans-Golgi' are no transmitted light (known issue 602)
+    (r"\b(dic|bf|bright ?field|transmitted|trans(?![ _-]*golgi)|tl|phase|(?-i:Ph[1-3L]?)|ph[12]|pmt ?trans|trans ?pmt)\b|^\s*ph\s*$", "TL", "grey"),
+    (r"(durchlicht|hellfeld)", "TL", "grey"),      # German: transmitted light, bright field (known issue 603)
     # 'BF_Mono' (cellSens BX53 monochrome brightfield): '_' is a word character,
     # so the \b-delimited rule above does not see 'bf' in it
     (r"(^|[^a-z0-9])bf(_?mono)?([^a-z0-9]|$)", "TL", "grey"),
@@ -67,8 +70,8 @@ NAME_RULES = [
     (r"(yfp|eyfp|venus|citrine)", "FL", "green"),
     (r"(gfp|egfp|stay ?gold|msg\b|mneon|fitc|alexa ?(fluor ?)?488|a488|sgfp|" + _AF + r"488|" + _ALX + r"488)", "FL", "green"),
     (r"(mch|mcherry|rfp|tritc|mscarlet|ms3|tdtomato|dsred|cy3|alexa ?(fluor ?)?5(46|55|68|94)|a5(68|94)|texas|txred|" + _AF + r"5(46|55|68|94)|" + _ALX + r"5(46|55|68|94))", "FL", "red"),
-    (r"(cy5|chl|chloroph|far.?red|alexa ?(fluor ?)?6(33|47|60)|a647|drAQ5|cy5\.5|" + _AF + r"6(33|47|60)|" + _ALX + r"6(33|47|60))", "FL", "magenta"),
-    (r"(dapi|hoechst|bfp|ebfp|uv|calcofluor|alexa ?(fluor ?)?405|\ba405\b|" + _AF + r"405|" + _ALX + r"405)", "FL", "blue"),
+    (r"(cy5|(?<![a-z])chl[ab]?(?![a-z])|chloroph|far.?red|alexa ?(fluor ?)?6(33|47|60)|a647|drAQ5|cy5\.5|" + _AF + r"6(33|47|60)|" + _ALX + r"6(33|47|60))", "FL", "magenta"),
+    (r"(dapi|hoechst|bfp|ebfp|(?<![a-z])uv(?![a-z])|calcofluor|alexa ?(fluor ?)?405|\ba405\b|" + _AF + r"405|" + _ALX + r"405)", "FL", "blue"),
 ]
 
 LUT_COLOURS = {
@@ -77,24 +80,28 @@ LUT_COLOURS = {
 }
 
 
+# 'pH' and the histone 'pH3', spelled so, and the phases of the cell cycle: no phase contrast
+NO_PHASE = r"\bpH\d?\b|(?i:\b(?:[smg]|g[0-2])[ _-]phase\b)"
+# Words that also stand in the names of fluorescence channels: beside a fluorophore they make the channel UNKNOWN
+CAN_BE_BOTH = r"\b(dic|bf|bright ?field|trans(mitted)?|tl|phase|ph\d?|pmt ?trans|trans ?pmt)\b"
 # Names that are transmitted light whatever else they hold. The other words of the first rule ('trans', 'TL', 'phase', 'PH') also stand
 # in names of fluorescence channels: 'GFP trans-Golgi', or 'PH-GFP', the PH domain.
-TL_FOR_SURE = r"\b(dic|bf|bright ?field|transmitted|pmt ?trans|trans ?pmt)\b"
+TL_FOR_SURE = r"\b(dic|bf|bright ?field|transmitted|pmt ?trans|trans ?pmt)\b|durchlicht|hellfeld"
 
 
 def classify_name(name: str | None):
     """Return (role, colour, rule) for a vendor channel name. A name that can be both, transmitted light and a fluorophore, is
-    UNKNOWN: which of the two it is must not be guessed. 'pH', spelled so, is not phase contrast."""
+    UNKNOWN: which of the two it is must not be guessed. 'pH' and 'pH3', spelled so, are not phase contrast."""
     if not name:
         return "UNKNOWN", None, "no-name"
-    text = re.sub(r"\bpH\b", " ", name)
+    text = re.sub(NO_PHASE, " ", name)
     hits = [(pat, role, colour) for pat, role, colour in NAME_RULES if re.search(pat, text, flags=re.I)]
     if not hits:
         return "UNKNOWN", None, "no-rule-matched"
     pat, role, colour = hits[0]
     dye = next((p for p, r, _ in hits if r == "FL"), None)
-    if role == "TL" and dye and not re.search(TL_FOR_SURE, text, flags=re.I) and pat == NAME_RULES[0][0]:
-        return "UNKNOWN", None, f"name~/{pat}/ and /{dye}/;rendered grey only"
+    if dye and re.search(CAN_BE_BOTH, text, flags=re.I) and not re.search(TL_FOR_SURE, text, flags=re.I):
+        return "UNKNOWN", None, f"name~/{CAN_BE_BOTH}/ and /{dye}/;rendered grey only"
     return role, colour, f"name~/{pat}/"
 
 
@@ -113,6 +120,10 @@ def classified_again(chans: list, now=None) -> list:
             role, colour, rule = classify_name(c.get("name"))
             if role != "TL":
                 c = dict(c, role=role, colour=colour, rule=rule)
+        elif c.get("role") == "FL" and str(c.get("rule")).startswith("name~"):        # 'HUVEC' was blue for its 'uv' up to 1.4.2 (known issue 603)
+            role, colour, rule = classify_name(c.get("name"))
+            if role != "FL":
+                c = dict(c, role=role, colour=colour, rule=rule)
         elif c.get("role") == "UNKNOWN" and str(c.get("rule")).startswith("no-rule-matched"):
             role, colour, rule = classify_name(c.get("name"))
             if role in ("FL", "TL"):
@@ -120,6 +131,8 @@ def classified_again(chans: list, now=None) -> list:
         then = now[i] if i < len(now) else {}
         if c.get("role") == "UNKNOWN" and then.get("name") == c.get("name") and (FILE_COLOUR in str(then.get("rule")) or then.get("role") == "RGB"):
             c = dict(c, role=then["role"], colour=then.get("colour"), rule=then["rule"])
+        if c.get("role") == "TL" and then.get("name") == c.get("name") and COLOURED_TL in str(then.get("rule")):
+            c = dict(c, role="UNKNOWN", colour=None, rule=then["rule"])
         out.append(c)
     return out
 
@@ -129,7 +142,9 @@ def classified_again(chans: list, now=None) -> list:
 # ---------------------------------------------------------------------------
 FILE_COLOUR = "display colour of the file"
 # Words of transmitted light that no rule above is sure of ('Brightfield1', 'T-PMT'): a colour in the file must not make such a channel fluorescence
-CAN_BE_TL = r"bright|trans|phase|dic|polari[sz]|t-?pmt|esid|(?<![a-z])(tl|td|bf|ph\d?)(?![a-z])"
+CAN_BE_TL = r"bright|trans(?![ _-]*golgi)|phase|dic|polari[sz]|t[ _-]?pmt|esid|durchlicht|hellfeld|(?<![a-z])(tl|td|bf|ph\d?|chd|dia)(?![a-z])"
+# the rule of a channel whose name holds a word like 'phase' or 'TL', none of TL_FOR_SURE
+COLOURED_TL = "but the file gives this channel a colour, so it may be fluorescence; rendered grey only"
 
 
 def colour_name(red: int, green: int, blue: int) -> str | None:
@@ -145,12 +160,15 @@ def colour_name(red: int, green: int, blue: int) -> str | None:
 def with_file_colours(chans: list, colours: list) -> list:
     """The channels of an image, those whose name says nothing with the display colour that the file states. They are then fluorescence channels in this
     colour, as a channel of a .lif with a colour table and no dye is, and the rule says where the colour comes from. A colour in a file is a choice of the
-    person at the microscope and proves no dye. colours: (red, green, blue) or None for each channel. White and grey change nothing."""
+    person at the microscope and proves no dye. A channel that is transmitted light only for a word like 'phase' or 'TL' and has a colour in the file is
+    UNKNOWN: transmitted light is grey in every program. colours: (red, green, blue) or None for each channel. White and grey change nothing."""
     out = []
     for c, rgb in zip(chans, [*colours, *[None] * len(chans)]):
         known = None if rgb is None else colour_name(*rgb)
-        if c.get("role") == "UNKNOWN" and known and c.get("rule") in ("no-name", "no-rule-matched") and not re.search(CAN_BE_TL, str(c.get("name") or ""), flags=re.I):
+        if c.get("role") == "UNKNOWN" and known and c.get("rule") in ("no-name", "no-rule-matched") and not re.search(CAN_BE_TL, re.sub(NO_PHASE, " ", str(c.get("name") or "")), flags=re.I):
             c = dict(c, role="FL", colour=known, rule=f"{c['rule']};{FILE_COLOUR} #{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}")
+        elif c.get("role") == "TL" and known and c.get("rule") == f"name~/{NAME_RULES[0][0]}/" and not re.search(TL_FOR_SURE, str(c.get("name")), flags=re.I):
+            c = dict(c, role="UNKNOWN", colour=None, rule=f"{c['rule']};{COLOURED_TL}")
         out.append(c)
     return out
 

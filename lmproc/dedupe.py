@@ -68,6 +68,7 @@ import csv
 import hashlib
 import os
 import re
+import unicodedata
 
 import pandas as pd
 
@@ -77,6 +78,13 @@ from improc.provenance import note_finished
 # --------------------------------------------------------------------------
 # (i) exclusion
 # --------------------------------------------------------------------------
+def one_form(text) -> str:
+    """A name with each accented letter as one sign. macOS can store such a letter as two signs, which look the same on the screen: what a person
+    writes in the configuration must fit both (known issue 604). For comparisons with the configuration only: on Linux two folders can have
+    names that differ in nothing else."""
+    return unicodedata.normalize("NFC", str(text))
+
+
 def norm_parts(path: str) -> tuple:
     """Path -> tuple of normalised components (absolute, case-folded on NT)."""
     p = os.path.normcase(os.path.abspath(path))
@@ -100,7 +108,7 @@ def as_in_sources(paths, sources) -> tuple:
         if not p:
             continue
         out.append(p)
-        if any(is_under(p, s) or is_under(s, p) for s in sources):
+        if any(is_under(one_form(p), one_form(s)) or is_under(one_form(s), one_form(p)) for s in sources):
             continue
         real, found = norm_parts(os.path.realpath(p)), False
         for s in sources:
@@ -128,23 +136,23 @@ def make_excluder(exclude_paths=(), exclude_dir_names=(), mode: str = "component
     exclude_paths match whole components (norm_parts: case-folded on Windows only).
     The reason string names the folder as found on disk."""
     paths = [e for e in (exclude_paths or []) if e]
-    names = {n.casefold() for n in (exclude_dir_names or []) if n}
+    names = {one_form(n).casefold() for n in (exclude_dir_names or []) if n}
     if mode not in ("components", "prefix"):
         raise ValueError(f"exclude_match must be 'components' or 'prefix', not {mode!r}")
-    legacy = [os.path.normcase(os.path.abspath(e)) for e in paths]
+    legacy = [one_form(os.path.normcase(os.path.abspath(e))) for e in paths]
 
     def excluded(d: str) -> str:
         name = last_component(d)
-        if name and name.casefold() in names:
+        if name and one_form(name).casefold() in names:
             return f"exclude_dir_names:{name}"
         if mode == "prefix":
-            nd = os.path.normcase(os.path.abspath(d))
+            nd = one_form(os.path.normcase(os.path.abspath(d)))
             for e, raw in zip(legacy, paths):
                 if nd.startswith(e):
                     return f"exclude_paths(prefix):{raw}"
             return ""
         for e in paths:
-            if is_under(d, e):
+            if is_under(one_form(d), one_form(e)):
                 return f"exclude_paths:{e}"
         return ""
     return excluded
@@ -363,10 +371,10 @@ def content_key(path: str, cache: HashCache, lif_include_lifext: bool = True) ->
 def rank_of(path: str, rank_patterns: list) -> tuple:
     """(rank, name) of the first duplicates.rank_patterns entry matching the
     path (separators normalised to '/'); (len(patterns), '') when none."""
-    p = path.replace("\\", "/")
+    p = one_form(path).replace("\\", "/")
     for i, rp in enumerate(rank_patterns or []):
         rx = rp["regex"] if isinstance(rp, dict) else rp
-        if re.search(rx, p):
+        if re.search(one_form(rx), p):
             return i, (rp.get("name", rx) if isinstance(rp, dict) else rx)
     return len(rank_patterns or []), ""
 
@@ -411,18 +419,18 @@ def canonical_order(paths_prio: list, dcfg: dict, incomplete=None) -> list:
     incomplete: is_incomplete, for copies whose files are not the same byte for byte: a copy that was cut short is refused, so the images of
     the whole one were not converted at all when it stood behind (known issue 209)."""
     prefer = [p for p in (dcfg.get("prefer") or []) if p]
-    pats = [re.compile(x) for x in (dcfg.get("backup_patterns") or [])]
+    pats = [re.compile(one_form(x)) for x in (dcfg.get("backup_patterns") or [])]
     ranks = dcfg.get("rank_patterns") or []
 
     def is_backup(p):
-        return any(any(rx.search(c) for rx in pats) for c in re.split(r"[\\/]", p))
+        return any(any(rx.search(c) for rx in pats) for c in re.split(r"[\\/]", one_form(p)))
 
-    depri = [re.compile(x) for x in (dcfg.get("deprioritize_name_patterns") or [])]
+    depri = [re.compile(one_form(x)) for x in (dcfg.get("deprioritize_name_patterns") or [])]
 
     def key(pp):
         p, prio = pp
-        pref = 0 if any(is_under(p, x) for x in prefer) else 1
-        low = 1 if any(rx.search(os.path.basename(p)) for rx in depri) else 0
+        pref = 0 if any(is_under(one_form(p), one_form(x)) for x in prefer) else 1
+        low = 1 if any(rx.search(one_form(os.path.basename(p))) for rx in depri) else 0
         return (1 if p in cut else 0, pref, rank_of(p, ranks)[0], low, 1 if is_backup(p) else 0, len(p), prio, p.lower())
     cut = {p for p, _ in paths_prio if incomplete(p)} if incomplete and len(paths_prio) > 1 else set()
     ordered = sorted(paths_prio, key=key)

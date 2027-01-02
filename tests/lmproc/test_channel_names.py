@@ -42,6 +42,29 @@ class Names(unittest.TestCase):
         self.assertEqual(self.roles(["GFP SD", "mCherry", "Cy5"]),
                          {"GFP SD": ("FL", "green"), "mCherry": ("FL", "red"), "Cy5": ("FL", "magenta")})
 
+    def test_histones_phases_of_the_cell_cycle_and_german_words(self):
+        """Known issues 602 and 603: 'pH3' was transmitted light, 'Durchlicht' (transmitted light) magenta for its 'chl', 'HUVEC' blue for its 'uv'."""
+        unknown = ["pH3", "pH3-Ser10", "PH3", "S-phase EdU", "G1 phase x", "PH-Halo", "trans-Golgi JF549", "HUVEC", "Chlamydia", "ChD"]
+        self.assertEqual(self.roles(unknown), dict.fromkeys(unknown, ("UNKNOWN", None)))
+        tl = ["Durchlicht", "Hellfeld 1", "GFP Durchlicht", "10x Ph2", "Ph3", "PhL", "PH1"]
+        self.assertEqual(self.roles(tl), dict.fromkeys(tl, ("TL", "grey")))
+        for colour, names in (("magenta", ["Chl", "ChlA", "Chl a", "chl_1", "Chlorophyll"]), ("blue", ["UV", "CH1_UV", "UV-LED"])):
+            self.assertEqual(self.roles(names), dict.fromkeys(names, ("FL", colour)))
+
+    def test_a_colour_in_the_file_and_a_word_of_transmitted_light(self):
+        names = ["pH3", "S-phase EdU", "ChD-T1", "T PMT-T1", "DIA", "PH-Halo", "Phase", "TL", "DIC", "Durchlicht"]
+        red = [(255, 0, 0)] * len(names)
+        got = {c["name"]: c for c in ch.with_file_colours(ch.classify_generic({"is_rgb": False, "ome_channel_names": names}), red)}
+        self.assertEqual({n: c["role"] for n, c in got.items()}, {**dict.fromkeys(names[:2], "FL"), **dict.fromkeys(names[2:8], "UNKNOWN"), "DIC": "TL", "Durchlicht": "TL"})
+        self.assertIn(ch.COLOURED_TL, got["Phase"]["rule"])
+        grey = ch.with_file_colours(ch.classify_generic({"is_rgb": False, "ome_channel_names": ["Phase"]}), [(255, 255, 255)])
+        self.assertEqual(grey[0]["role"], "TL")
+        # images that an earlier version converted: blue HUVEC, transmitted Phase with a colour in the catalogue of today
+        old = [dict(index=0, name="HUVEC", role="FL", colour="blue", rule="name~/uv/"), dict(index=1, name="Phase", role="TL", colour="grey", rule="name~/phase/")]
+        now = [dict(index=0, name="HUVEC", role="FL", colour="green", rule=f"no-rule-matched;{ch.FILE_COLOUR} #00FF00"), got["Phase"]]
+        self.assertEqual([(c["role"], c["colour"]) for c in ch.classified_again(old, now)], [("FL", "green"), ("UNKNOWN", None)])
+        self.assertEqual([c["role"] for c in ch.classified_again(old)], ["UNKNOWN", "TL"])
+
     def test_the_names_that_zen_gives_to_alexa_dyes(self):
         """Known issue 286: such a channel was drawn in grey only and was in no merge."""
         for colour, numbers in (("green", (488,)), ("red", (546, 555, 568, 594)), ("magenta", (633, 647, 660)), ("blue", (405,))):

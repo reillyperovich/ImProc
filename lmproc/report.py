@@ -786,9 +786,10 @@ as they were written in sessions.csv.
     shown = "No PNG image was rendered.\n" if not s["png_files"] else f"""For display, PNG images (8-bit RGB; Pillow {v.get('pillow')}) were rendered from
 maximum-intensity projections over Z ({over_t}) with
 a linear display range per channel{' ' + ranges if ranges else ''}; channel colours were assigned by the
-name or the dye of the channel (for example GFP, green; mCherry, red; Cy5, magenta;
-DAPI, blue) or, for a channel without a known name or dye, by the display colour that is
-stored in the file; a channel with neither is grey (the column rule of channel_table.csv says which for each channel). {recorded} PNGs were used only for viewing and figure layout; all measurements are
+name of the channel (for example GFP, green; mCherry, red; Cy5, magenta; DAPI, blue), for
+.lif, .oif and .oib files also by the dye that the file states for it, or, for a channel without
+a known name or dye, by the display colour that is stored in the file; a dye that another format
+states beside the channel is not used; a channel with none of these is grey (the column rule of channel_table.csv says which for each channel). {recorded} PNGs were used only for viewing and figure layout; all measurements are
 made on the OME-TIFFs.{flim_text}
 {bar_text}
 """

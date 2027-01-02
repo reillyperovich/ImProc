@@ -697,8 +697,9 @@ def _searches(values: pd.Series, rx: str) -> pd.Series:
     """True where the case-insensitive regular expression `rx` is found in the value (re.search; a missing value
     never matches). Used instead of Series.str.contains, which warns (pandas UserWarning "has match groups")
     whenever the expression holds a group, such as '(a|b)'; the rows selected are the same."""
-    pattern = re.compile(rx, re.I)
-    return values.map(lambda v: isinstance(v, str) and pattern.search(v) is not None).astype(bool)
+    from .dedupe import one_form
+    pattern = re.compile(one_form(rx), re.I)
+    return values.map(lambda v: isinstance(v, str) and pattern.search(one_form(v)) is not None).astype(bool)
 
 
 def select_todo(todo: pd.DataFrame, match: str | None, match_base: str | None) -> pd.DataFrame:

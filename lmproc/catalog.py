@@ -152,7 +152,8 @@ LEICA .lif IMAGE NAMES AND TILE SCANS (lmproc.naming.resolve_image)
     of several images with the same path), none is taken for any of them: the
     channels are UNKNOWN, and lif_entry is -1 (since 1.4.1). liffile 2026.10.3
     and later finds each of them, and each has its own names; the column
-    lif_images_of_name, which is there when it is above 1, says how many.
+    lif_images_of_name, which is there when it is above 1, says how many. lif_name is the
+    name in the file, where Bio-Formats spells it otherwise (since after 1.4.2).
 
 UNDATED SERIES (never crash, never invent a date)
     1. LIF child image without AcquisitionDate -> date of its parent
@@ -285,7 +286,7 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
     excl = dd.make_excluder(exclude, exclude_dir_names, exclude_match)
     # single FILES excluded in the configuration (exclude_files; whole-path match,
     # case-insensitive on Windows); recorded in excluded_paths.csv like folders
-    xfiles = {dd.norm_parts(f): f for f in (exclude_files or []) if f}
+    xfiles = {dd.norm_parts(dd.one_form(f)): f for f in (exclude_files or []) if f}
 
     def onerr(e: OSError):
         denied.append(dict(path=getattr(e, "filename", "") or "", error=f"{type(e).__name__}: {e.strerror or e}",
@@ -323,8 +324,8 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
                     seen.add(dd.norm_parts(p))
                     if len(seen) == n:
                         continue
-                if xfiles and dd.norm_parts(p) in xfiles:
-                    excluded.append(dict(path=p, rule=f"exclude_files:{xfiles[dd.norm_parts(p)]}"))
+                if xfiles and dd.norm_parts(dd.one_form(p)) in xfiles:
+                    excluded.append(dict(path=p, rule=f"exclude_files:{xfiles[dd.norm_parts(dd.one_form(p))]}"))
                     continue
                 if shown_name(f) != f:
                     if os.path.splitext(f)[1].lower() in VENDOR_EXT | TIF_EXT | {".ets", ".lifext"} or oif_companion_of(p):
@@ -801,6 +802,7 @@ def duplicate_series_csv(series: pd.DataFrame) -> pd.DataFrame:
 
 def _same_place(a: str, b: str) -> bool:
     """Whether two paths are one file or folder, also when one is written with a drive letter and the other with the name of the share."""
+    a, b = dd.one_form(a), dd.one_form(b)
     return dd.norm_parts(a) == dd.norm_parts(b) or dd.norm_parts(os.path.realpath(a)) == dd.norm_parts(os.path.realpath(b))
 
 
@@ -817,7 +819,7 @@ def excluded_table(excluded: list, cfg: dict) -> pd.DataFrame:
             # folder names match case-insensitively (lmproc.dedupe.make_excluder), so does their reason key
             name = rule.split(":", 1)[1]
             why = reasons.get(name, "") or next(
-                (v for kk, v in reasons.items() if str(kk).casefold() == name.casefold()), "")
+                (v for kk, v in reasons.items() if dd.one_form(kk).casefold() == dd.one_form(name).casefold()), "")
         elif rule.startswith("exclude_files:"):
             why = next((v for kk, v in reasons.items() if _same_place(kk, p)), "")
         else:
@@ -1317,6 +1319,8 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                     lif_ids = dict(lif_entry=j, lif_tile=tile)
                     if len(named) > 1:        # liffile 2026.10.3 and later finds each (convert.names_of_another_lif_image)
                         lif_ids["lif_images_of_name"] = len(named)
+                    if nm.name_key(lif_paths[hit[0]]) != key:
+                        lif_ids["lif_name"] = lif_paths[hit[0]]
                     if tile == 0:             # identifiers and LIF duplicate detection stay with tile 1
                         lif_ids.update(lif_uuid=ent.get("uuid", ""), lif_memblock=ent.get("memblock", ""),
                                        lif_block_bytes=ent.get("nbytes", 0), lif_index=j)
@@ -1853,6 +1857,12 @@ def build_catalog(cfg: dict, log=print) -> dict:
     denied, excluded = [], []
     whole = cfg.get("exclude_match", "components") == "components"     # with 'prefix' the text need not be a whole path
     left, outside = dd.as_in_sources(cfg.get("exclude_paths"), cfg["sources"])
+    dup = cfg.get("duplicates") or {}
+    if dup.get("prefer"):                       # the same folder in another spelling, as for exclude_paths (known issue 605)
+        prefer, apart = dd.as_in_sources(dup["prefer"], cfg["sources"])
+        cfg = dict(cfg, duplicates=dict(dup, prefer=prefer))
+        if apart:
+            log("WARNING: duplicates.prefer names what lies in none of the sources, so it prefers nothing: " + ", ".join(apart))
     left_files, outside_files = dd.as_in_sources(cfg.get("exclude_files"), cfg["sources"])
     walked = walk_sources(cfg["sources"], [cfg["output_root"]] + left,
                           exclude_dir_names=cfg.get("exclude_dir_names") or [],
@@ -1865,9 +1875,17 @@ def build_catalog(cfg: dict, log=print) -> dict:
     save_table(pd.DataFrame(denied, columns=["path", "error", "winerror", "errno"]), os.path.join(wd, "access_denied.csv"))
     save_table(excluded_table(excluded, cfg), os.path.join(wd, "excluded_paths.csv"))
     left_out = sources_inside_the_output(cfg, excluded, log)
+    unused = {dd.one_form(n).casefold(): n for n in cfg.get("exclude_dir_names") or [] if n}
+    for e in excluded:
+        if e["rule"].startswith("exclude_dir_names:"):
+            unused.pop(dd.one_form(e["rule"].split(":", 1)[1]).casefold(), None)
+    if unused:
+        log("WARNING: exclude_dir_names names what no folder of the sources is called, so it excludes nothing (misspelt? the whole name of a folder is needed): "
+            + ", ".join(map(str, unused.values())))
     if whole:
+        used = {e["rule"].split(":", 1)[-1] for e in excluded}
         for key in ("exclude_paths", "exclude_files"):
-            gone = [p for p in cfg.get(key) or [] if p and not os.path.lexists(p)]
+            gone = [p for p in cfg.get(key) or [] if p and p not in used and not os.path.lexists(p)]
             if gone:
                 log(f"WARNING: {key} names what is not there, so it excludes nothing (misspelt?): " + ", ".join(gone))
         for key, far, wrong, kind in (("exclude_paths", outside, os.path.isfile, "files (name them in exclude_files)"),
@@ -1961,6 +1979,8 @@ def build_catalog(cfg: dict, log=print) -> dict:
             log(f"  {r.path}: its outputs are named {r.out_base}, because the file name has no letter from A to Z and no digit, "
                 "or is a word that a table gives back as missing (NA, for example)")
     say_lost_signs(series, log)
+    say_shared_folders(series, log)
+    say_coloured_transmitted(series, log)
     files["converted_copy"] = converted_copies(files, set() if series.empty else set(series[series.action == "convert"].path))
     lost = files[(files.file_class == "header_only") & (files.converted_copy == "")]
     if len(lost):
@@ -1987,6 +2007,13 @@ def build_catalog(cfg: dict, log=print) -> dict:
     return dict(files=files, series=series, denied=denied, excluded=excluded, n_unreadable=n_unreadable, n_left_out=left_out)
 
 
+def name_in_the_file(r) -> str:
+    """The name of an image of a .lif as the file states it: Bio-Formats spells a letter beyond Latin-1 as two others, \u0141\u00f3d\u017a as A\u00f3dz (known issue
+    606). Without such a letter, and for every other format, the name that Bio-Formats gives. r: a row of the catalogue (an entry of itertuples() or a Series)."""
+    given = getattr(r, "lif_name", None)
+    return given if isinstance(given, str) and given else r["name"] if isinstance(r, pd.Series) else r.name
+
+
 def say_lost_signs(series: pd.DataFrame, log=print) -> None:
     """A WARNING for the images whose folder or file name holds a sign or letter that says something and that no output name keeps
     (naming.lost_signs): `-Auxin` and `+Auxin`, `10 µM` and `10 M`, or that was cut (known issue 581). The names stay as they are. The
@@ -1995,20 +2022,48 @@ def say_lost_signs(series: pd.DataFrame, log=print) -> None:
         return
     said = {}
     for r in series[series.action == "convert"].itertuples():
-        parts = os.path.splitext(str(r.rel))[0].replace("\\", "/").split("/") + ([str(r.name)] if r.ext == ".lif" and isinstance(r.name, str) else [])
+        parts = os.path.splitext(str(r.rel))[0].replace("\\", "/").split("/") + ([name_in_the_file(r)] if r.ext == ".lif" and isinstance(r.name, str) else [])
         made, whole = f"{r.out_folder}/{r.out_base}", nm.safe(parts[-1].split("/")[-1], 1000)
         lost = {x for p in parts for x in nm.lost_signs(p)} | {x for p in parts for x in "+-" if nm.marks(p, x) > nm.marks(made, x)}
         if r.ext == ".lif":                         # Bio-Formats gives a letter beyond Latin-1 as two others: \u03b1 as \u00b1, \u03b2 as \u00b2
-            lost |= {x for x in parts[-1] if ord(x) > 159 and not x.isalpha()}
+            lost |= {x for x in parts[-1] if ord(x) > 159 and not x.isalpha()} if name_in_the_file(r) == r.name else set()
         if len(whole) > 30 and whole[:30] in str(r.out_base) and whole not in str(r.out_base):
             lost.add(f"its end '{whole[-15:]}'")
         if lost:
-            said[(r.path, r.series)] = (sorted(lost), made, f" image '{r.name}'" if r.ext == ".lif" else "")
+            said[(r.path, r.series)] = (sorted(lost), made, f" image '{name_in_the_file(r)}'" if r.ext == ".lif" else "")
     if said:
         log(f"  WARNING: {len(said)} image(s) have signs or letters in their folder, file or image name that output names cannot hold, or a name that is too long, so the "
             "output name can say less than the source or something else (-Auxin becomes Auxin): "
             + "; ".join(f"{p}{i} -> {m} (without {' '.join(x)})" for (p, _), (x, m, i) in list(said.items())[:10]) + (f"; and {len(said) - 10} more" if len(said) > 10 else "")
             + ". The tables name the source of every image; rename the folders or files if the difference matters")
+
+
+def say_shared_folders(series: pd.DataFrame, log=print) -> None:
+    """A WARNING when session folders with different names give one output folder, such as `L\u00e9a K` and `Lea K` of one day (known issue 607). Names that
+    differ only in their dates, in spaces or in the signs between words are one name here. Names that a person confirmed in sessions.csv are meant so."""
+    if series.empty:
+        return
+    shared = {}
+    for r in series[series.action == "convert"].itertuples():
+        if r.naming_status != "CONFIRMED" and isinstance(r.name_session, str):
+            words = re.sub(r"[\W_]+", " ", dd.one_form(nm.without_dates(r.name_session))).strip().casefold()
+            shared.setdefault(r.out_folder, {}).setdefault(words, r.name_session)
+    shared = {k: list(v.values()) for k, v in shared.items() if len(v) > 1}
+    if shared:
+        log(f"  WARNING: {len(shared)} output folder(s) take the images of source folders with different names: "
+            + "; ".join(f"{k} <- {', '.join(v[:5])}" for k, v in list(shared.items())[:10]) + (f"; and {len(shared) - 10} more" if len(shared) > 10 else "")
+            + ". If they are different samples, write different names into description_confirmed of sessions.csv and run all steps again")
+
+
+def say_coloured_transmitted(series: pd.DataFrame, log=print) -> None:
+    """A WARNING for channels that have a word of transmitted light in their name and a colour in the file (channels.with_file_colours)."""
+    if series.empty:
+        return
+    said = [f"{r.path} ({c.get('name')})" for r in series[series.action == "convert"].itertuples() if ch.COLOURED_TL in str(r.channels)
+            for c in json.loads(r.channels) if ch.COLOURED_TL in str(c.get("rule"))]
+    if said:
+        log(f"  WARNING: {len(said)} channel(s) have a name of transmitted light and a colour in the file, so ImProc does not know which of the two they are. They are drawn in grey "
+            "and are in no merge: " + ", ".join(said[:10]) + (f" and {len(said) - 10} more" if len(said) > 10 else "") + ". Name the channel by its dye if it is fluorescence")
 
 
 def sources_inside_the_output(cfg: dict, excluded: list, log=print) -> int:
@@ -2671,7 +2726,7 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     ccfg = cfg.get("constructs") or {}
     # .lif: the series (image) name is the most specific level (one file = many samples)
     cl = [cons.construct_label(r.rel, r.acq_local_date, ccfg,
-                               image_name=(r.name if r.ext == ".lif" and isinstance(r.name, str) else None))
+                               image_name=(name_in_the_file(r) if r.ext == ".lif" and isinstance(r.name, str) else None))
           if r.action == "convert" else
           dict(construct="", construct_source="", construct_window="", construct_fp_channel="")
           for r in s.itertuples()]
@@ -2696,7 +2751,7 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
             b += ("__DECON" if r.parent_is_decon else "") + "__CSMIP"
         nconv = ((s.path == r.path) & (s.action == "convert")).sum()
         if nconv > 1:
-            b += f"__s{int(r.series):02d}_{nm.safe(r['name'] or '', 40)}"
+            b += f"__s{int(r.series):02d}_{nm.safe(name_in_the_file(r) or '', 40)}"
         return b
     s["out_base"] = s.apply(base, axis=1)
     dup = s[s.action == "convert"].groupby(["out_folder", "out_base"]).path.nunique()
