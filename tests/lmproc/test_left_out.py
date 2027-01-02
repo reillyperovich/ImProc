@@ -244,6 +244,27 @@ class TestFolders(Case):
         self.catalog(exclude_paths=[os.path.join(self.src, "_temp")])
         self.assertEqual(self.said("not there"), [])
 
+    def test_an_excluded_file_in_another_spelling(self):
+        """Known issue 585 (UPGRADING, entry 385): the source is named by its folder, the file by a link to it, as a share and its drive letter on Windows."""
+        a = self.file(self.src, "s1", "a.lif")
+        self.file(self.src, "s1", "b.lif")
+        self.link(self.src, os.path.join(self.tmp, "share"))
+        other = os.path.join(self.tmp, "share", "s1", "a.lif")
+        given, _ = self.catalog(exclude_files=[other], exclude_reasons={other: "a test picture"})
+        self.assertEqual((given, self.said("excludes nothing")), (["b.lif"], []))
+        left = pd.read_csv(os.path.join(self.cfg["work_dir"], "excluded_paths.csv"))
+        self.assertEqual(left[left.path == a].reason.tolist(), ["a test picture"])
+
+    def test_entries_that_exclude_nothing_are_named(self):
+        """Entry 385: one WARNING each for a file in exclude_paths, a folder in exclude_files, and what lies in none of the sources."""
+        a, far = self.file(self.src, "s1", "a.lif"), self.file(self.tmp, "elsewhere", "c.lif")
+        given, _ = self.catalog(exclude_paths=[a, os.path.dirname(far)], exclude_files=[os.path.dirname(a), far])
+        self.assertEqual(given, ["a.lif"])
+        for said in (("exclude_paths names files (name them in exclude_files)", a), ("exclude_files names folders (name them in exclude_paths)", os.path.dirname(a)),
+                     ("exclude_paths names what lies in none of the sources, so it excludes nothing", os.path.dirname(far)),
+                     ("exclude_files names what lies in none of the sources, so it excludes nothing", far)):
+            self.assertEqual(len(self.said("WARNING: " + said[0], said[1])), 1, said)
+
 
 class TestFiles(Case):
     def test_a_microscope_format_that_is_not_read_is_named(self):

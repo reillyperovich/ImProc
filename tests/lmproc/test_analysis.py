@@ -369,6 +369,37 @@ class TestIntensity(unittest.TestCase):
         self.assertEqual(st.n_pixels.tolist(), [1200, 1200, 1200])
         self.assertAlmostEqual(st[st.name == "G"]["mean"].iloc[0], float(d[..., 1].mean()))
 
+    def test_three_channels_of_a_colour_camera_are_one_picture(self):
+        """Known issue 456, entry 411: the red, green and blue channels of a colour camera were three fluorescence channels. They give one
+        colour histogram, each colour from its own channel, also when the file holds them as blue, green, red."""
+        d = np.random.default_rng(4).integers(0, 200, (3, 30, 40)).astype(np.uint16)
+        d += np.array([0, 300, 700], np.uint16)[:, None, None]
+        for base, names in (("rgb3", ("Red", "Green", "Blue")), ("bgr3", ("Blue", "Green", "Red"))):
+            with self.subTest(base=base):
+                r = row_for(self.tmp, base, "raw/img.nd2", chans=[dict(index=i, name=n, role="RGB", colour=None) for i, n in enumerate(names)])
+                write_ome(r["out_tif"], d, "CYX", PhysicalSizeX=1.0, PhysicalSizeY=1.0)
+                kinds = [x["kind"] for x in an.analyse_series(r, self.cfg, VERSIONS, self.acfg)["index"]]
+                self.assertEqual(kinds.count("rgb_histogram"), 1, kinds)
+                self.assertNotIn("intensity", kinds)
+                st = pd.read_csv(os.path.join(an.analysis_dir(r, self.acfg), base + "__intensity_stats.csv"))
+                self.assertEqual(st["name"].tolist(), ["R", "G", "B"])
+                np.testing.assert_allclose(st["mean"], [d[names.index(n)].mean() for n in ("Red", "Green", "Blue")])
+
+    def test_figures_of_a_channel_that_has_another_colour_now(self):
+        """Entry 410: the file can give the display colour. Figures drawn with the colour or the role that the channel had before are not
+        called up to date, and the message names the channel."""
+        d = np.random.default_rng(5).integers(0, 4000, (1, 64, 64)).astype(np.uint16)
+        r = row_for(self.tmp, "recoloured", "raw/img.nd2", chans=[dict(index=0, name="Ch1", role="FL", colour="green")])
+        write_ome(r["out_tif"], d, "CYX", PhysicalSizeX=1.0, PhysicalSizeY=1.0)
+        acfg = an.settings(self.cfg, REPO)
+        self.assertTrue(acfg.get("_render"))
+        an.analyse_series(r, self.cfg, VERSIONS, acfg)
+        said = lambda row: " ".join(str(x) for x in an.analysis_status(row, acfg))
+        self.assertNotIn(" now", said(r))
+        for role, colour in (("FL", "blue"), ("TL", "green")):
+            other = dict(r, channels=json.dumps([dict(index=0, name="Ch1", role=role, colour=colour)]))
+            self.assertIn(f"Ch1 is {role} {colour} now", said(other))
+
     def test_rgb_of_more_than_8_bits(self):
         """Up to 1.4.0 the bins grew in width with the grey value above 1024 grey values, and the curve with them. It gives pixels per
         grey value now. Figures of an earlier version without this are made again; those of an 8-bit image are right and stay."""

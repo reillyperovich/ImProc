@@ -305,6 +305,7 @@ to 64, and from 170.
 - `lmproc.qc intensity-flags`: "above control" asks for three references or more, and for a mean above their 95 % prediction limit, so that 5 % of unlabelled images are flagged by chance, not up to 50 %
   (`intensity.min_references_above_control`; known issue 391; entry 271). The documents no longer call the leave-one-out of the references a specificity (known issue 392; entry 272).
 - LmProc `analyse`: no background-subtracted bleaching ratio without a stated camera offset; for a weak signal it was wrong (known issue 394; entry 274).
+- LmProc: a stated camera offset, `analysis.intensity.background.camera: {method: constant, value: 100}`, is accepted; up to 1.4.2 it was refused (known issue 599; entry 274).
 - LmProc `analyse`: a fitted lifetime whose error is above 20 % of it, or not known, is `poor`, not `ok` (`fit.max_relative_se`; known issues 396 and 398; entry 276).
 - LmProc `analyse`: the second of two FLIM images of one name in a `.lif` has its own lifetimes, no longer those of the first (known issue 591; UPGRADING, entry 414).
 - LmProc: the settings of matplotlib on the computer (`matplotlibrc`) change no figure any more (known issue 588).
