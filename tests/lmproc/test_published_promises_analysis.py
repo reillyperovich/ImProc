@@ -162,7 +162,7 @@ class TestQualityFlags(FolderCase):
               "few photons": decay(4_000, [(1, 2.5)], background=1.0), "no noise": decay(300_000, [(1, 2.5)], seed=None)}
 
     def test_a_refused_model_that_fits_better_is_named(self):
-        """FLIM_METHODS.md, section 3 (known issue 438): in the log, the table and the summary, and the quality stays."""
+        """FLIM_METHODS.md, section 3 (known issue 438): in the log, the table and the summary, and the quality is poor."""
         for z, named in ((1e6, True), (2.0, False)):
             with self.subTest(min_amplitude_z=z):
                 lines = []
@@ -170,6 +170,7 @@ class TestQualityFlags(FolderCase):
                 t = pd.read_csv(stem + "fits.csv").query("fit_type == 'reconvolution'")
                 t = t[t.selected.astype(str) == "True"].iloc[0]
                 self.assertEqual((t.n_exp, "BUT a model that the validity rules refuse fits clearly better: Gaussian IRF, 2-exp" in t.selection_reason), (1, True) if named else (2, False))
+                self.assertEqual("a refused model fits clearly better" in t.quality, named)
                 self.assertEqual([x[:20] for x in lines if "can be wrong" in x], ["WARNING analyse a: t"] * named)
 
     def own_chi2(self, r, counts):

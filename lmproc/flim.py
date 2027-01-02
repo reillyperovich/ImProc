@@ -1267,7 +1267,7 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
 
 
 def quality_flag(res, fc) -> str:
-    """'ok' or 'poor: <reasons>' (photons < min_photons, chi2_red outside
+    """'ok' or 'poor: <reasons>'; fit_all_models adds one reason, a refused model that fits clearly better (photons < min_photons, chi2_red outside
     chi2_red_range, not converged, a lifetime at the end of the range in which it was looked for (the decay does not fix it then),
     SE of the headline lifetime above max_relative_se of it or not known)."""
     why = []
@@ -1426,6 +1426,9 @@ def fit_all_models(counts, t_center_s, step_s, period_s, fc, lasx_irf=None) -> d
     sel, reason = select_model(fits, crit, fc["delta_criterion_min"])
     sel_b, reason_b = select_model(fits, "bic", fc["delta_criterion_min"])
     better = better_refused(fits, sel, crit, fc["delta_criterion_min"])
+    if better:                # up to 1.4.2 only the reason said so, and the quality stayed 'ok': the lifetimes of the selected model can be far off (known issue 438)
+        q = fits[sel]["quality"]
+        fits[sel]["quality"] = ("poor: " if q == "ok" else q + "; ") + "a refused model fits clearly better"
     return {"fits": fits, "selected": sel, "reason": reason + (f"; BUT {better}" if better else ""), "selected_bic": sel_b, "reason_bic": reason_b,
             "satellite_detected": sat, "better_refused": better}
 
@@ -2700,7 +2703,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     warn.append(f"no model of {chname} is valid. The figure and the summary give the lifetimes of the refused model with the lowest AIC: {model_label(sel)}, "
                                 f"tau_amp = {sel['tau_amp_ns']:.4g} ns, refused because {sel['invalid_reason']} (known issue 459)")
                 if fitres["better_refused"]:
-                    warn.append(f"the lifetimes of {chname} can be wrong although the fit has the quality \"{sel['quality']}\": "
+                    warn.append(f"the lifetimes of {chname} can be wrong (quality \"{sel['quality']}\"): "
                                 f"selected is {model_label(sel)} with tau_amp = {sel['tau_amp_ns']:.4g} ns, but {fitres['better_refused']} (known issue 438)")
                 chinfo["fit_selection_bic"] = fitres["reason_bic"]
                 chinfo["tail_fit"] = {k: v for k, v in (tsel or {}).items() if not k.startswith("_")}

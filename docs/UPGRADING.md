@@ -1024,6 +1024,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 274 | LmProc `analyse` | [The background-subtracted bleaching ratio needs a stated camera offset](#274-the-background-subtracted-bleaching-ratio-needs-a-stated-camera-offset) | | | `bleach_ratio_last_first_bg_subtracted` is empty unless the background is a constant; the legend of the figure |
 | 275 | `lmproc.qc intensity-flags` | [A saturated other channel of the image](#275-a-saturated-other-channel-of-the-image) | | | flags and `c3_ratio_above_ctrl` of such images |
 | 276 | LmProc `analyse` | [A lifetime with a large error is not `ok`](#276-a-lifetime-with-a-large-error-is-not-ok) | | | `quality` `poor` instead of `ok` in the table of the fits and in the figure |
+| 402 | LmProc | [A lifetime is poor when a refused model fits clearly better](#402-a-lifetime-is-poor-when-a-refused-model-fits-clearly-better) |  |  | flag, text |
 
 ### 58. Python 3.12
 
@@ -1568,7 +1569,7 @@ of its own from each link, and from a file once more for each source that holds 
 
 **What changed.** A fit of two or three lifetimes whose amplitudes have no standard error is not valid any more (known issue 437). When a model that is not valid fits clearly better than the selected one, the program says so (known issue 438).
 
-**What you see.** In the first case another model is selected, so `tau_amp_ns` and `tau_int_ns` change. In the second case nothing changes but the text: `selection_reason` and the caption end with `BUT a model that the validity rules refuse fits clearly better`, and `run.log` has a `WARNING`.
+**What you see.** In the first case another model is selected, so `tau_amp_ns` and `tau_int_ns` change. In the second case the quality is `poor`, with the reason `a refused model fits clearly better`, where it could be `ok`, and the text changes: `selection_reason` and the caption end with `BUT a model that the validity rules refuse fits clearly better`, and `run.log` has a `WARNING`.
 
 **What to do.** Run `analyse` again for images with FLIM data. Look at the decays that a `WARNING` names before you use their lifetimes.
 
@@ -1984,6 +1985,14 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 **What you see.** `poor: error of the lifetime 1.9 of 2.6 ns > 20 %` where `ok` was. No lifetime, error, chi-square or choice of a model changes.
 
 **What to do.** Nothing for lifetimes that stay `ok`. For the others look at the decay: is there a peak above the background? More signal or less background helps; another limit does not.
+
+### 402. A lifetime is poor when a refused model fits clearly better
+
+**What changed.** When a model with more lifetimes describes a decay clearly better, but is refused, for example because one of its lifetimes lies at the end of its range, LmProc keeps the simpler model and says so (known issue 438). The simpler model then describes the decay wrongly, and its lifetimes can be wrong. Its quality is now `poor`, with the reason `a refused model fits clearly better`; it was `ok`.
+
+**What you see.** More fits with the quality `poor` in `__flim_fits.csv` and the figures. The selected model, its lifetimes and their errors are the same as before.
+
+**What to do.** Look at the residuals and at `selection_reason`, which names the refused model and its lifetimes. Use the amplitude-weighted or intensity-weighted mean with care, and do not report the lifetimes of such a decay as a result.
 
 # From 1.4.1 to 1.4.2
 

@@ -1450,7 +1450,7 @@ Also in 1.4.0 and earlier.
 Also in 1.4.0 and earlier.
 
 - When the best model breaks a validity rule, a simpler one is selected. It can have a χ²_red near 1 and the quality `ok`, and lifetimes that are far off. In made-up decays of 50,000 photons with three lifetimes and a tail in the instrument response, the selected amplitude-weighted lifetime was up to 48 % too long, by 9 to 20 times its standard error. Nothing said so.
-- Corrected: a `WARNING` in `run.log`, the column `selection_reason` and the caption name the better model, by how much its criterion is lower, its lifetimes, and why it was refused. The choice of the model and the quality are the same as before.
+- Corrected: a `WARNING` in `run.log`, the column `selection_reason` and the caption name the better model, by how much its criterion is lower, its lifetimes, and why it was refused, and the quality is `poor`. The choice of the model is the same as before.
 - Up to 1.4.2: in `<base>__flim_fits.csv`, compare the `aic` of the selected fit with those of the fits whose `valid` is False. A difference of 10 or more in favour of the latter is such a case. It was found in one of four public recordings.
 
 #### 439. LmProc: a `.lif` image with a letter beyond Latin-1 in its name had channels without names and colours, and no lifetimes

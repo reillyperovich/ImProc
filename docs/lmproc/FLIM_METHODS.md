@@ -221,7 +221,7 @@ model uses `fit.criterion` (AIC); the BIC choice is reported alongside (`selecte
 has a criterion lower than that of the selected one by `fit.delta_criterion_min` or more, the decay holds more than the
 selected model says, and its lifetimes can be far off although χ²_red is near 1: `selection_reason`, the caption and a
 `WARNING` of `run.log` name that candidate, its τ_amp and τ_int, and why it is not valid (after 1.4.2, known issue 438).
-The quality stays as it is. When no candidate is valid, the one with the lowest AIC is shown with the words `not valid,
+The fit is then **poor**, with the reason `a refused model fits clearly better`. When no candidate is valid, the one with the lowest AIC is shown with the words `not valid,
 lowest AIC` and `[NO VALID MODEL]`, no row has `selected` True, and `run.log` has a `WARNING` (known issue 459);
 `flim_fit_summary.csv` (section 7) then has no lifetime of a reconvolution fit. Fits with fewer than
 `fit.min_photons` photons, with χ²_red outside `fit.chi2_red_range`, not converged, with a lifetime at a bound, or with an
