@@ -1594,7 +1594,7 @@ of its own from each link, and from a file once more for each source that holds 
 
 ### 310. Images of a `.lif` with a letter such as ’ or β in their name have their own channels
 
-**What changed.** LmProc finds such an image in the `.lif` now (known issue 439), as every other image: its detectors, dyes and colours are read, its spectral windows and lifetimes are analysed, and it is compared with the images of other `.lif` files. Images that LAS X calculated from others are left out, unless `lasx_derived: convert` is on.
+**What changed.** LmProc finds such an image in the `.lif` now (known issue 439), as every other image: its detectors, dyes and colours are read, its spectral windows and lifetimes are analysed, and it is compared with the images of other `.lif` files. Images that LAS X calculated from others are left out, unless `lasx_derived.convert: true` is set.
 
 **What you see.** `convert` does not take such an image of an earlier version as done: `NOT ACCEPTED AS DONE` names known issue 439, the image is converted again, and its earlier pictures and tables go to `_superseded/`. Grey PNGs are replaced by coloured ones, with other file names. In files of older LAS AF versions a channel was named by the dye of its setting (`Leica/DAPI`); it is named by its number and colour now, as in every other image of these files. The pixels are the same. All other images are not concerned, but for the tiles of tile scans that 1.1.0 or earlier converted: they had no channel names either and are converted again, too.
 
@@ -1866,7 +1866,7 @@ of its own from each link, and from a file once more for each source that holds 
 
 **What changed.** The excitation wavelength of an `.oir` channel is its laser and no longer the first edge of the detection band (known issue 560). The lasers of an `.lsm` have the wavelength that their name states, and a channel of an `.oib` or `.oif` no longer refers to a laser of another wavelength (known issue 561).
 
-**What to do.** `analyse` makes the tables and figures of `.oir` images again by itself (entry 396). The OME-TIFFs get the right values with `--steps convert` and the same options; do this when a program reads the wavelengths from them.
+**What to do.** `analyse` makes the tables and figures of `.oir` images again by itself (entry 396). The OME-TIFFs get the right values with `--steps convert,render,analyse,report --force --match "[.](oir|lsm|oib|oif)$"`; do this when a program reads the wavelengths from them.
 
 ### 391. Places of a mosaic without a tile are named
 
@@ -1926,7 +1926,7 @@ of its own from each link, and from a file once more for each source that holds 
 
 **What changed.** A channel of an `.oif` or `.oib` has no excitation wavelength when the file says that no laser of this wavelength was on (known issue 593).
 
-**What to do.** `--steps convert,analyse --force --match "[.]oi[fb]$"` makes the OME-TIFFs, tables and figures of these images again. Images whose lasers were on do not change.
+**What to do.** `--steps convert,render,analyse,report --force --match "[.]oi[fb]$"` makes the OME-TIFFs, pictures, tables and figures of these images again. Images whose lasers were on do not change.
 
 ### 401. A PTU export must have as many channels as the acquisition has detectors
 
@@ -1954,10 +1954,10 @@ each day and laser setting; five or more find a difference of twice their spread
 **What changed.** An image was "above control" when its mean was higher than that of its brightest reference. An image without label is brighter than the brightest of n references with probability
 1/(n + 1): 50 %, 33 %, 25 %, 17 % for 1, 2, 3, 5 references (known issue 391). From three references on, the mean must now lie above the one-sided 95 % prediction limit, computed from the logarithms of the
 reference means. 5 % of the images without label do so by chance, whatever the number of references, when image means are log-normal. With one or two references the flag is at most "candidate".
-The criteria for the bright pixels and for the channel ratios are the same as before.
+The criteria for the bright pixels and for the channel ratios are the same as before, so an image without label still becomes "candidate" by its ratio alone in about 1 of n + 1 cases.
 
-**What you see.** Fewer images "above control", most of all with one to five references: they become "candidate", or "not above control". With about 20 references or more an image can also be above the limit
-and below the brightest reference. In `intensity_flags.csv` and `thresholds.csv`, `c1_limit` holds the limit and `c1_limit_kind` its kind; `c1_probability_by_chance` stands beside each flag that rests on an absolute comparison, and
+**What you see.** Fewer images "above control", most of all with one to five references: they become "candidate", or "not above control". With seven references or more an image can also be above the limit
+and below the brightest reference (the limit lies below it in 6 of 10 studies with 20 references). In `intensity_flags.csv` and `thresholds.csv`, `c1_limit` holds the limit and `c1_limit_kind` its kind; `c1_probability_by_chance` stands beside each flag that rests on an absolute comparison, and
 `alt_bound_control_maximum` is the flag under the old limit. `c1_fold_over_ctrl_max` is still the ratio to the brightest reference. `stability_extended` counts one more alternative definition.
 
 **What to do.** Run `intensity-flags`, `intensity-report` and the later steps again, and compare the flags. Record at least three references for each setting, better five: when images differ by 30 %, the limit of three references lies at about 2.8 times
@@ -1977,7 +1977,7 @@ their mean, and that of five at 2.0 times. With `intensity.min_references_above_
 exposure was shorter, and was "candidate" (known issue 393). A reference is now divided by the shorter of the two exposures; in a ratio the reference gets the longer one for the other channel. An image is above a
 reference only when it is above in counts and in counts per second. Between the two bounds, above per second but by less than the factor between the exposures, it is "not assessable": a label weaker than that factor cannot be told from noise.
 
-**What you see.** Fewer "candidate" flags in the tiers `A-`, `B-`, `C-` and `D`. In made-up images without label and with half the exposure, 97 to 100 % were flagged before and 15 to 28 % now, as many as with equal exposures and four references; the others are "not assessable", and `reason` states the factor. A label is found when it is stronger than that factor, in this
+**What you see.** Fewer "candidate" flags in the tiers `A-`, `B-`, `C-` and `D`. In made-up images without any light and with half the exposure, 97 to 100 % were flagged before and 15 to 28 % now, as many as with equal exposures and four references; the others are "not assessable", and `reason` states the factor. A label is found when it is stronger than that factor, in this
 example twice the tissue at half the exposure and four times at a quarter; a weaker one is "not assessable", not "not above control". Images with the exposure of their references are not concerned.
 
 **What to do.** Run `intensity-flags` and the steps after it again. Record references with the exposure of the images.
@@ -1989,7 +1989,7 @@ example twice the tissue at half the exposure and four times at a quarter; a wea
 
 **What you see.** The column is empty, and `notes` in `<base>__t_profile.json` and the figure say why. For photon counting (background 0) nothing changes. The raw ratio is as before; it holds the offset and lies nearer to 1 than the bleaching.
 
-**What to do.** Take a picture with the shutter closed, and set its mean, for example `analysis.intensity.background.camera: {method: constant, value: 100}`. This constant is then the background of the other results of `analyse`, too. Do not quote the column of an earlier version
+**What to do.** Take a picture with the shutter closed, and set its mean, for example `analysis.intensity.background.camera: {method: constant, value: 100}`. Versions up to 1.4.2 refuse this setting for a camera. Images that are analysed already need `--steps analyse,report --force` after it. This constant is then the background of the other results of `analyse`, too. Do not quote the column of an earlier version
 for a weak signal; the means in the same table are right.
 
 ### 275. A saturated other channel of the image
@@ -2096,7 +2096,7 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 
 **What you see.** Numbers in `time_s` of `<base>__t_profile.csv` and a time axis in the figure; `Plane.DeltaT(from TimePoint1, TimePoint2 ... of the file)` in `metadata_corrections.csv`. When the time points are exactly 1 s apart, a `WARNING` of `convert` names the series, because programs also write this when they know no time.
 
-**What to do.** An image that was converted before stays as it is. To add the times, run `convert,analyse,report` with `--force` and `--match '[.]ims$'`.
+**What to do.** An image that was converted before stays as it is. To add the times, run `--steps convert,render,analyse,report` with `--force` and `--match '[.]ims$'`.
 
 # From 1.4.1 to 1.4.2
 

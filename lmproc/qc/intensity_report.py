@@ -534,7 +534,10 @@ definition; the column `absolute_criteria_met` and the alternative `alt_without_
 "borderline". With several expected channels ({n_multi} items) each is evaluated and the item takes the highest class.
 
 **n_control.** With 3 references or more, 5 % of the images without label meet c1 by chance (column `c1_probability_by_chance`: 0.05). This holds for every n when
-the image means of unlabelled tissue are log-normal; with one outlier in ten it is 5 to 6 %. Few references give a high limit, so a weak label is missed more often, but no
+the image means of unlabelled tissue are log-normal; when one image in ten scatters three times as widely it is 5 to 6 %, and when one in ten is three times as
+bright it is 8 %. It is the mean over many studies: all images of one study share their references, so with 3 references 1 study in 12 has more than 20 %. It holds for
+images of the same kind as the references. When all references come from one specimen or day and the image from another, it is 10 to 16 % if specimens differ as
+much as images of one specimen do, and more references do not help: take them from several. Few references give a high limit, so a weak label is missed more often, but no
 more false ones are called. With 1 or 2 references the bound is the control maximum, which an unlabelled image exceeds with probability 1/(n + 1) (0.5, 0.33),
 and the flag is at most "candidate". A study can ask for more references with `intensity.min_references_above_control` (default 3). `bound_note` and
 `c1_limit_kind` state for every assessed item which bound was used. c2 and c3 use the control maximum. Up to version 1.4.2 c1 did too, with any number of references;

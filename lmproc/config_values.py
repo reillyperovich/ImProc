@@ -252,6 +252,31 @@ def rank_problems(patterns) -> list:
     return out
 
 
+def background_problems(cfg: dict) -> list:
+    """analysis.intensity.background: a method without the number that it needs, and a number that is none of its kind."""
+    at = cfg
+    for key in ("analysis", "intensity", "background"):
+        at = at.get(key) if isinstance(at, dict) else None
+    out = []
+    for name, d in (at if isinstance(at, dict) else {}).items():
+        if not isinstance(d, dict):
+            continue
+        where = f"'analysis.intensity.background.{name}'"
+        given = "photon_counting" if name == "photon_counting" else "the others"           # the number of its own method has a default
+        for method, key, has, what in (("constant", "value", "photon_counting", "the offset of the camera, for example the mean of a picture taken with the shutter closed"),
+                                       ("mip_percentile", "percentile", "the others", "for example 1.0")):
+            if d.get("method") == method and (d.get(key) is None if key in d else given != has) and not (cfg.get("analysis_config") and key not in d):
+                out.append(f"{where} has the method {method} and no {key}; give it ({what})")
+        value, percentile = d.get("value"), d.get("percentile")
+        if _number(value) and not math.isfinite(value):
+            out.append(f"{where}: value is {value!r}; it must be a finite number")
+        if _number(percentile) and not 0 <= percentile <= 100:
+            out.append(f"{where}: percentile is {percentile!r}; percentiles lie between 0 and 100")
+        if value is not None and d.get("method") != "constant" and not cfg.get("analysis_config") and name != "photon_counting":
+            out.append(f"{where} has a value, which only the method constant uses; write method: constant beside it")
+    return out
+
+
 def value_problems(cfg: dict, allowed: dict) -> list:
     def sub(section, key):
         return cfg[section].get(key) if isinstance(cfg.get(section), dict) else None
@@ -296,6 +321,7 @@ def value_problems(cfg: dict, allowed: dict) -> list:
             out.append(f"'render.scale_bar.{k}' is {bar[k]!r}; it must be three whole numbers from 0 to 255 (red, green, blue)")
     if isinstance(bar.get("font_path"), str) and bar["font_path"] and not os.path.isfile(bar["font_path"]):
         out.append(f"'render.scale_bar.font_path' is {bar['font_path']!r}, and no such file is there")
+    out += background_problems(cfg)
     if cfg.get("flim"):                           # read by no step: `analyse` takes the FLIM settings under analysis.flim
         out.append("'flim' has no effect at this place; put it under 'analysis' (analysis: {flim: {...}})")
     return out
