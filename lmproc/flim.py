@@ -1815,8 +1815,30 @@ def accumulate_raw(src: HistogramSource, fc_all: dict) -> dict:
 OF_A_PTU_EXPORT = "raw per-pixel histograms"      # how `decay_source` of such fits begins
 
 
+class RawImage(str):
+    """The path of a raw FLIM image in a .lif, and which one it is of the raw images with this path: two acquisitions can have the same name (known issue 591).
+    place: from 0; of: their number. A plain text in its place means the only image of the path."""
+    def __new__(cls, path, place: int = 0, of: int = 1):
+        x = super().__new__(cls, path)
+        x.place, x.of = place, of
+        return x
+
+
+def image_of_a_summary(summary: dict) -> RawImage:
+    """The raw image that <base>__flim_summary.json is about. One of an earlier version does not say which of several images of a name it was."""
+    return RawImage(str(summary["image_path"]), *(summary.get(IMAGE_PLACE) or ()))
+
+
+def ptu_of_several(image_path) -> str:
+    """Why no PTU export is taken for an image whose path several images have; "" for any other."""
+    n = getattr(image_path, "of", 1)
+    return f"{n} raw FLIM images of the .lif are named {str(image_path)!r}, and the name of a PTU export does not say which of them it is" if n > 1 else ""
+
+
 def find_ptu_export(lif_path, image_path, fc_all) -> str | None:
-    """Locate a LAS X PTU export of this acquisition by fc['ptu'] rules."""
+    """Locate a LAS X PTU export of this acquisition by fc['ptu'] rules. None as well when several images have the path: ptu_of_several says so."""
+    if ptu_of_several(image_path):
+        return None
     safe = re.sub(r"[^A-Za-z0-9._-]+", "_", image_path)
     stem = os.path.splitext(os.path.basename(lif_path))[0]
     name = fc_all["ptu"]["name_pattern"].format(image_path_safe=safe, lif_stem=stem)
@@ -1827,6 +1849,7 @@ def find_ptu_export(lif_path, image_path, fc_all) -> str | None:
     return None
 
 
+IMAGE_PLACE = "image_place"      # key of <base>__flim_summary.json (since 1.5.0): RawImage.place and .of
 EXPORT_USED = "ptu_export"       # key of <base>__flim_summary.json (since 1.5.0): export_there
 
 
@@ -2300,7 +2323,10 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
         flim = [im for im in lif.images if isinstance(im, liffile.LifFlimImage) and im.path == image_path]
         if not flim:
             raise ValueError(f"{image_path!r} is not a LifFlimImage in {lif_path}")
-        flim = flim[0]
+        place, of = getattr(image_path, "place", 0), getattr(image_path, "of", 1)
+        if len(flim) != of:
+            raise ValueError(f"{len(flim)} raw FLIM images of {lif_path} are named {str(image_path)!r}: which one is meant has to be stated (RawImage)")
+        flim = flim[place]
         by_el, ancestor = _image_tree(lif)
         kids = [im for im in lif.images if ancestor(im.xml_element) is flim]
         ra = flim.attrs["RawData"]
@@ -2354,7 +2380,11 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
             export = None                         # so the next run looks at it again
         if fc["fit"]["source"] in ("auto", "ptu"):
             pth = find_ptu_export(lif_path, image_path, fc)
-            if pth:
+            unclear = ptu_of_several(image_path)
+            if unclear and find_ptu_export(lif_path, str(image_path), fc):
+                raw_note = f"PTU export is not used: {unclear}"
+                warn.append(raw_note)
+            elif pth:
                 try:
                     raw_src = PtuHistogramSource(pth, max(map(n_planes, [flim] + kids)), nch)
                     raw_acc = accumulate_raw(raw_src, fc)
@@ -2374,7 +2404,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                         "per-channel whole-image decay histogram stored by LAS X in the acquisition XML "
                         "(no pixel mask applied by lmproc; LAS X thresholds as stored)")
 
-        summary = {"lif_path": lif_path, "image_path": image_path, "base": base, "calibration_um_per_px": cal,
+        summary = {"lif_path": lif_path, "image_path": str(image_path), IMAGE_PLACE: [place, of], "base": base, "calibration_um_per_px": cal,
                    "calibration_source": cal_src, "frequency_hz": freq_hz, "tcspc_resolution_s": flim.tcspc_resolution,
                    "raw_format": ra.get("Format"), "decay_source_note": raw_note, "detectors": dets,
                    EXPORT_USED: export, "detection_windows_nm": windows, "recorded_laser_lines": lasers, "lasx_phasor_settings": ph_set,

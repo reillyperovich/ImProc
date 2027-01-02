@@ -849,7 +849,8 @@ def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
     could not be read then (BITS_NOT_KNOWN) and can be now. Or whether 1.4.0 or earlier drew its scale bars and can have drawn
     them, or their labels, outside the pictures (KNOWN_ISSUES 129), or labels that lost strokes in the figure (237), or too long bars on
     the maps of LAS X (149), or replaced the files of one FLIM image by those of another (153). Or whether 1.4.2 or earlier took the
-    excitation of a .czi or .oir from the OME metadata (_light_of_the_metadata). record: <base>__analysis.json."""
+    excitation of a .czi or .oir from the OME metadata (_light_of_the_metadata), or gave the second FLIM image of a name the lifetimes of the first
+    (KNOWN_ISSUES 591). record: <base>__analysis.json."""
     inputs = record.get("inputs") or {}
     listed = listed_outputs(record) or []
     if SCALE_BARS_COUNTED not in record and (len(set(listed)) < len(listed) or                      # see flim_stems
@@ -859,6 +860,8 @@ def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
         return True
     fits = _table_of(row, acfg, "flim_fits") if file_type(row) == ".lif" else None
     if fits is not None and "other_solution" not in fits:
+        return True
+    if fits is not None and (_f(row.get("lif_entry")) or 0) >= 1 and _of_the_first_of_its_name(row, acfg):
         return True
     if file_type(row) in (".czi", ".oir") and _light_of_the_metadata(row, acfg):
         return True
@@ -881,6 +884,16 @@ def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
         return value in STORAGE_LIMITS
     # "not": a table that has lost its values (NaN) shows nothing, and its figures have the wrong value too
     return bits is not None and bits < 16 and not value <= max(255, 2 ** bits - 1) and not highest > 2 ** bits - 1
+
+
+def _of_the_first_of_its_name(row: dict, acfg: dict) -> bool:
+    """Whether the lifetimes of this image, which is not the first of its name in the .lif, can be those of the first: its summary does not say which one was read."""
+    from . import flim
+    try:
+        with open(os.path.join(analysis_dir(row, acfg), f"{row['out_base']}__flim_summary.json"), encoding="utf8") as fh:
+            return flim.IMAGE_PLACE not in json.load(fh)
+    except (OSError, ValueError, TypeError):      # gone or damaged: other rules look at that
+        return False
 
 
 # the saturation values of whole numbers of 16 and 32 bits when nothing smaller is known
@@ -954,7 +967,7 @@ def _export_can_be_read(row: dict, acfg: dict) -> bool:
     fc = flim.settings(acfg.get("flim") or {})
     try:
         with open(base + "__flim_summary.json", encoding="utf8") as fh:
-            image_path = str(json.load(fh)["image_path"])
+            image_path = flim.image_of_a_summary(json.load(fh))
     except FileNotFoundError:
         return True                               # as for every image of which a file is gone: it is analysed again
     except OSError:
@@ -1268,7 +1281,7 @@ def another_export(row: dict, acfg: dict, record: dict) -> str:
             continue
         was = summary[flim.EXPORT_USED]
         try:
-            now = flim.export_there(str(row["path"]), str(summary["image_path"]), flim.settings(acfg.get("flim") or {}), was)
+            now = flim.export_there(str(row["path"]), flim.image_of_a_summary(summary), flim.settings(acfg.get("flim") or {}), was)
         except (OSError, KeyError):                   # it cannot be read at this moment
             continue
         if now and now["sha256"] != (was or {}).get("sha256"):
@@ -1891,7 +1904,8 @@ def flim_images_of(lif_path: str, name: str, occurrence: int = 0) -> list:
     lmproc.naming.NotFound when that image does not exist: it is never replaced
     by another image of the same name. LAS X stores the
     raw FLIM data of acquisition 'X' as child element 'X/FLIM'; Bio-Formats
-    exposes only 'X'. Nesting is decided on the XML tree itself (the FLIM
+    exposes only 'X'. Each path knows which of the raw images with this path it is
+    (lmproc.flim.RawImage). Nesting is decided on the XML tree itself (the FLIM
     Element is a descendant of X's Element; lmproc.catalog.xml_image_parents,
     the same rule the catalogue uses), NOT on liffile's parent_image:
     liffile 2026.2.16 resolves the parent by a case-insensitive path lookup, so
@@ -1899,6 +1913,7 @@ def flim_images_of(lif_path: str, name: str, occurrence: int = 0) -> list:
     import liffile
     from . import naming as nm
     from .catalog import xml_image_parents        # exact, case-sensitive XML nesting
+    from .flim import RawImage
     out = []
     with liffile.LifFile(lif_path) as lf:
         images = list(lf.images)
@@ -1916,7 +1931,8 @@ def flim_images_of(lif_path: str, name: str, occurrence: int = 0) -> list:
             while node is not None and node is not me:
                 node = parents.get(id(node))
             if node is me:
-                out.append(im.path)
+                twins = [x for x in images if type(x).__name__ == "LifFlimImage" and x.path == im.path]
+                out.append(RawImage(im.path, next(k for k, x in enumerate(twins) if x is im), len(twins)))
     return out
 
 
@@ -1963,7 +1979,7 @@ def run_flim_hook(row, out_dir, base, acfg, um_per_px, occurrence=0, log=print, 
     errors = []
     for i, (p, stem) in enumerate(zip(imgs, flim_stems(base, imgs))):
         try:
-            if p in imgs[:i]:                     # analyse_lif_flim takes the first image of a path
+            if (p, getattr(p, "place", 0)) in [(q, getattr(q, "place", 0)) for q in imgs[:i]]:          # nothing says which of the two is meant
                 raise ValueError("two raw FLIM images of this series have the same name: only the first is analysed")
             if len(imgs) > 1:                     # the real one replaces it at the end: the files of an analysis that stops before that are known by it (lmproc.combine.is_product)
                 os.makedirs(out_dir, exist_ok=True)

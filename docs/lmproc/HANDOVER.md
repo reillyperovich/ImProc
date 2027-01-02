@@ -107,7 +107,7 @@ Read this first. Last updated 2026-12-26.
    | `qc/test_marks_copies_and_no_flim` | 31 | since 1.4.1: marked images, copies, and studies without lifetimes, decays or a file of decisions |
    | `qc/test_qc_small_faults` | 9 | for 1.5.0: lines of `lmproc.qc` in which a small fault went unnoticed by the other tests |
    | `qc/test_published_promises_references` | 3 | since 1.4.1: sentences of the QC documents about references and flags that had no test of their own |
-   | `test_published_promises_analysis` | 12 | since 1.4.1: sentences of the documents about `render`, `analyse` and FLIM that had no test of their own |
+   | `test_published_promises_analysis` | 15 | since 1.4.1: sentences of the documents about `render`, `analyse` and FLIM that had no test of their own |
    | `test_published_promises_sources` | 3 | since 1.4.1: sentences of the documents about source files, `convert` and `verify` that had no test of their own |
    | `test_published_promises_metadata` | 10 | for 1.5.0: sentences of the documents about metadata, dates, channel names, the display range, folders that cannot be read and the network that had no test of their own |
    | `test_published_promises_runs` | 14 | for 1.5.0: every setting of the FLIM analysis shows in an output, two source folders, names, a source that changes while it is read, percentiles, burned-in labels, repeated runs, `METHODS.md` of the report |

@@ -1976,6 +1976,12 @@ Also in 1.4.2 and earlier.
 - Only for copies of an `.oif` or `.vsi` with the same pixels and another pixel size than the first file (known issue 353), when there were two or more of them with the same size: the first in the order of the folder was converted, and the other was called its copy. Pixels and sizes were the same.
 - Corrected: the one with the shortest path, as for other copies. Found by a test that failed on one of three computers. Test: `tests/lmproc/test_cut_copies.py`.
 
+#### 591. LmProc `analyse`: the second of two FLIM images of one name got the lifetimes of the first
+
+- Two acquisitions of a `.lif` with the same name, each with FLIM data: `analyse` read the first of them for both, and nothing said so. Maps, phasors and decays too. Affected are 1.4.1 and 1.4.2 when installed with pip and liffile 2026.10.3 or later, by their code, and trials of 1.5. With liffile 2026.2.16, which the conda environment of these releases pins, such images were not told apart and got no FLIM results.
+- No public file with two such images is known. Found with a made-up file with lifetimes of 2 and 4 ns.
+- Corrected: UPGRADING, entry 414. Test: `tests/lmproc/test_published_promises_analysis.py`.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

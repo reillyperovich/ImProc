@@ -1045,6 +1045,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 411 | LmProc (`.nd2`) | [A picture of a colour camera is one colour picture](#411-a-picture-of-a-colour-camera-is-one-colour-picture) |  | `<base>__rgb.png` in place of three grey PNGs | images of colour cameras |
 | 412 | LmProc (`.ims`) | [The times of an Imaris time series are in the output](#412-the-times-of-an-imaris-time-series-are-in-the-output) |  |  | `DeltaT` and time axes of `.ims` series |
 | 413 | LmProc | [The settings of matplotlib on the computer change no figure](#413-the-settings-of-matplotlib-on-the-computer-change-no-figure) | no | no | figures only where the computer has such settings |
+| 414 | LmProc (`.lif` with FLIM) | [Two FLIM images of one name have their own lifetimes](#414-two-flim-images-of-one-name-have-their-own-lifetimes) |  | new entry `image_place` in `<base>__flim_summary.json` | FLIM results of the second and later images of one name |
 
 ### 58. Python 3.12
 
@@ -2106,6 +2107,14 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 **What you see.** On a computer without such settings nothing changes. Elsewhere, new figures can have other letters.
 
 **What to do.** Nothing. To make figures of earlier runs again, run `analyse` with `--force`.
+
+### 414. Two FLIM images of one name have their own lifetimes
+
+**What changed.** In a `.lif` with two FLIM acquisitions of the same name, the second one got the lifetimes, maps and phasors of the first when liffile was 2026.10.3 or later (known issue 591). Each image is now read by its place in the file. A PTU export is not used for such images, because its name does not say to which of them it belongs.
+
+**What you see.** `analyse` makes the FLIM results of the second and later images again when the `.lif` is there. A `WARNING` names a PTU export that is not used. `image_place` holds the place of the image among those with its path, from 0, and their number.
+
+**What to do.** If you quoted lifetimes of a `.lif` in which two images have one name, run `analyse,report` and compare. Give each acquisition its own name in LAS X when you want to use PTU exports.
 
 # From 1.4.1 to 1.4.2
 

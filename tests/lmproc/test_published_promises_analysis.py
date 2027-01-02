@@ -19,6 +19,7 @@ How to run (repository root, environment-lmproc.yml)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import contextlib
+import json
 import os
 import re
 import struct
@@ -609,6 +610,63 @@ class TestTableOfEachFigure(FolderCase):
         self.assertGreater(len(bins), 50)
         self.assertEqual(table[table.G.notna()].series.tolist(), ["phasor_summed_decay", "phasor_fitted_tau1"])
         self.compare(drawn, ["lifetimes"] * 3 + ["fit", "phasor"])
+
+
+class TwoFlimImagesOfOneName(unittest.TestCase):
+    """Each gets its own lifetimes (known issue 591; since 1.5.0): the second one had those of the first."""
+    TAU = (2.0, 4.0)
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.d, self.lif = d.name, os.path.join(d.name, "a.lif")
+        write_lif(self.lif, [lif.image("twin", ("Blue", "Green"), lif.setting({k: ("", "Blue") for k in (1, 3)}, {405: 7}),
+                                       properties=[dict(DetectorName=lif.NAMES[k - 1]) for k in (1, 3)]) for _ in self.TAU],
+                  {k: flim_image([decay(300_000, [(1, tau)])], tp.STEP * 1e9, tp.FREQ, tp.STEP * 1e9, 1e9 / tp.FREQ) for k, tau in enumerate(self.TAU)})
+
+    def run_image(self, k, said, **flim_settings):
+        from lmproc import analysis
+        folder = os.path.join(self.d, str(k), "analysis")
+        os.makedirs(folder, exist_ok=True)
+        got = analysis.run_flim_hook(dict(path=self.lif, name="twin"), folder, "twin", {"flim": {"fit": FAST, **flim_settings}}, 0.1, k, log=said.append)
+        self.assertEqual(got["errors"], [])
+        return pd.read_csv(os.path.join(folder, "twin__flim_fits.csv")), folder
+
+    def test_each_has_its_own_lifetimes(self):
+        from lmproc import analysis
+        for k, tau in enumerate(self.TAU):
+            fits, folder = self.run_image(k, [])
+            np.testing.assert_allclose(fits.tau1_ns, tau, rtol=0.03)
+            path = os.path.join(folder, "twin__flim_summary.json")
+            with open(path, encoding="utf-8") as fh:
+                summary = json.load(fh)
+            self.assertEqual(summary[F.IMAGE_PLACE], [k, 2])
+            again = F.image_of_a_summary(summary)
+            self.assertEqual((again, again.place, again.of), ("twin/FLIM", k, 2))
+            # an archive of an earlier version: only the second one is made again
+            row = dict(path=self.lif, name="twin", out_base="twin", lif_entry=float(k))
+            with mock.patch.object(analysis, "analysis_dir", return_value=folder):
+                self.assertFalse(analysis.of_an_earlier_reading(row, {}, {"inputs": {"stated_bits": 8}, analysis.SCALE_BARS_COUNTED: 1}))
+                del summary[F.IMAGE_PLACE]
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(summary, fh)
+                self.assertEqual(analysis.of_an_earlier_reading(row, {}, {"inputs": {"stated_bits": 8}, analysis.SCALE_BARS_COUNTED: 1}), k == 1)
+
+    def test_a_ptu_export_that_can_be_of_either_is_not_used(self):
+        name = F.settings({})["ptu"]["name_pattern"].format(image_path_safe="twin_FLIM", lif_stem="a")
+        with open(os.path.join(self.d, name), "wb") as fh:
+            fh.write(b"x")
+        for k, tau in enumerate(self.TAU):
+            said = []
+            fits, _ = self.run_image(k, said, ptu={"search_dirs": [self.d]})
+            np.testing.assert_allclose(fits.tau1_ns, tau, rtol=0.03)
+            self.assertEqual(len([x for x in said if "PTU export is not used: 2 raw FLIM images of the .lif are named 'twin/FLIM'" in x]), 1, said)
+            self.assertIsNone(F.export_there(self.lif, F.RawImage("twin/FLIM", k, 2), F.settings({"ptu": {"search_dirs": [self.d]}})))
+        self.assertIsNotNone(F.find_ptu_export(self.lif, "twin/FLIM", F.settings({"ptu": {"search_dirs": [self.d]}})))      # the only image of its name
+
+    def test_which_one_has_to_be_stated(self):
+        with self.assertRaisesRegex(ValueError, "2 raw FLIM images .* which one is meant"):
+            F.analyse_lif_flim(self.lif, "twin/FLIM", self.d, "x", {"flim": {"fit": FAST}}, 0.1)
 
 
 if __name__ == "__main__":
