@@ -121,7 +121,7 @@ class MethodsText(unittest.TestCase):
                                           dict(png="5.png", role=None, percentiles=None, range_source="native values (colour camera)")])
         text = self.text()
         for words in ("1.0th-99.99th (1 PNGs) or 30.0th-60.0th (1 PNGs) percentile for fluorescence and for channels whose kind is not known", "in 1 PNGs to that of the reference "
-                      "image of their display group", "in 1 PNGs to the fixed grey values", "in 1 PNGs of colour cameras to all grey values"):
+                      "image of their display group", "in 1 PNGs to the fixed grey values", "in 1 PNGs of colour pictures (of a colour camera, or snapshots of the microscope software) to all grey values"):
             self.assertIn(words, text)
 
     def test_a_sentence_stands_only_where_it_was_done(self):

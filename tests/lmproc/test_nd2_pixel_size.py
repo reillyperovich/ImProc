@@ -74,7 +74,7 @@ class Nd2PixelSize(unittest.TestCase):
         """CZ.nd2 of Zenodo record 24363428: every plane of one channel, then the next channel. Bio-Formats 8.0.0 gives no step."""
         from lmproc import catalog
         for more, filled in (({"physical_size_z_um": None}, {"physical_size_z_um": 0.3}), ({}, {}), ({"physical_size_z_um": None, "size_z": 1}, {})):
-            i = {**INFO, "series": 0, "name": "a", "size_c": 1, "size_t": 1, "image_count": 5, "is_rgb": False, "rgb_channel_count": 1, "pixel_type": "uint16",
+            i = {**INFO, "series": 0, "name": "a", "size_c": 1, "size_t": 1, "image_count": 5, "is_rgb": False, "rgb_channel_count": 1, "pixel_type": "uint16", "acquisition_date": "2026-01-01T00:00:00",
                  **more}
             src = mock.MagicMock(series_count=1)
             src.series_info.return_value, src.series_metadata.return_value, src.global_metadata.return_value = i, {}, {}

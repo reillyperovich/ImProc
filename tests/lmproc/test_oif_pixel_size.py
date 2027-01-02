@@ -244,9 +244,9 @@ class WithBioFormats(unittest.TestCase):
     def test_line_scan(self):
         infos, (line, reference) = self.read("XTC", {"C001": (6, 5)}, (8, 8), X=(5, 0.0, 2.0), Y=(1, 0.0, 0.0), C=(1, 1.0, 1.0), T=(6, 0.0, 10.0))
         self.assertEqual((infos[0]["size_x"], infos[0]["size_y"], infos[0]["size_t"]), (5, 6, 1))
-        self.assertEqual(self.outcomes(line), ["ok", "no_length", "no_length"])
+        self.assertEqual(self.outcomes(line), ["ok", "no_length", "not_checked"])
         self.assertEqual(line["axes"]["y"]["bioformats_um"], 0.5)           # a length for rows that are times
-        self.assertEqual(self.outcomes(reference), ["ok", "ok", "no_length"])
+        self.assertEqual(self.outcomes(reference), ["ok", "ok", "not_checked"])
 
     def test_time_series(self):
         """The file states the duration of all time points. Bio-Formats divides it by one less (known issue 152); the planes have the right times."""
@@ -276,12 +276,12 @@ class WithBioFormats(unittest.TestCase):
 
     def test_line_of_another_pixel_size(self):
         _, (line, reference) = self.read("XTC", {"C001": (6, 5)}, (8, 8), X=(5, 0.0, 0.4), Y=(1, 0.0, 0.0), C=(1, 1.0, 1.0), T=(6, 0.0, 10.0))
-        self.assertEqual(self.outcomes(line), ["mismatch", "no_length", "no_length"])
+        self.assertEqual(self.outcomes(line), ["mismatch", "no_length", "not_checked"])
         self.assertEqual(reference["outcome"], "ok")
 
     def test_xz_scan(self):
         _, (check,) = self.read("XZC", {"C001": (6, 8)}, X=(8, 0.0, 3.5), Y=(1, 0.0, 0.0), C=(1, 1.0, 1.0), Z=(6, 0.0, 10000.0))
-        self.assertEqual(self.outcomes(check), ["ok", "no_length", "no_length"])
+        self.assertEqual(self.outcomes(check), ["ok", "no_length", "not_checked"])
         self.assertEqual(check["axes"]["y"]["bioformats_um"], 0.5)           # the planes are 2 um apart
 
 

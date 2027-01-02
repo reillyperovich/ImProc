@@ -2096,7 +2096,7 @@ Also in 1.4.2 and earlier.
 #### 619. SEmProc: a work folder that 1.5, then 1.4.2 and then 1.5 had used was taken for one of 1.5
 
 - 1.4.2 leaves `settings.csv` and `made_by.csv` and writes other tables. 1.5 then used pixel sizes that it refuses itself. Only in trials of this version.
-- Corrected: `made_by.csv` holds the SHA-256 of the main table of its step. Another table counts as one of a version before 1.5, and the later steps stop. Test: `tests/emproc/sem/test_sem_repeated_runs.py`.
+- Corrected: `made_by.csv` holds the SHA-256 of the rows of the main table of its step. Another table counts as one of a version before 1.5, and the later steps stop. Test: `tests/emproc/sem/test_sem_repeated_runs.py`.
 
 #### 660. SEmProc: a picture whose end was never written was `ok`
 

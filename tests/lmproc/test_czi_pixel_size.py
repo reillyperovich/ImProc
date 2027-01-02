@@ -115,7 +115,7 @@ class PixelSize(unittest.TestCase):
         version, *images = self.with_bioformats(path)
         self.assertEqual([i[0] for i in images], [38, 56, 92, 60, 60])
         for _, sizes, outcome, changes, expected, again, rows in images[:3]:
-            self.assertEqual((sizes, outcome, expected, again, rows), ([0.25, 0.5, 1.0], "ok", [0.25, 0.5, 1.0], "ok", []))
+            self.assertEqual((sizes, outcome, expected, again, rows), ([0.25, 0.5, None], "ok", [0.25, 0.5, None], "ok", []))
         for _, sizes, outcome, changes, expected, again, rows in images[3:]:
             self.assertEqual((sizes, outcome, expected, again), ([None] * 3, "not_checked", [None] * 3, "not_checked"))
             self.assertIn("a picture of the label or of the whole slide", changes["Pixels.PhysicalSize(removed)"])
@@ -137,7 +137,7 @@ class PixelSize(unittest.TestCase):
             with self.subTest(tiles):
                 blocks = [b for s, n in enumerate(tiles) for b in scene(s, n, smaller=False)]
                 version, *images = self.with_bioformats(self.put(f"{len(tiles)}{tiles[0]}.czi", blocks, before=size))
-                self.assertEqual([(i[1], i[2]) for i in images], [([0.25, 0.5, 1.0], "ok")] * len(tiles))
+                self.assertEqual([(i[1], i[2]) for i in images], [([0.25, 0.5, None], "ok")] * len(tiles))
                 was = {k: float(i[3]["Pixels.PhysicalSizeX(corrected)"].split()[0]) for k, i in enumerate(images) if i[3]}
                 self.assertEqual(set(was), set(wrong) if version == "9.0.0" else set())
                 for k in was:
@@ -152,7 +152,7 @@ class PixelSize(unittest.TestCase):
         size = scaling(X="1E-07", Y="1E-07", Z="1E-06")
         path = self.put(name, blocks, before=xml + size, **kw)
         _, *images = self.with_bioformats(path)
-        self.assertEqual([i[2] for i in images], ["ok"] * len(images))
+        self.assertEqual([i[2] for i in images], ["ok" if any(i[1]) else "not_checked" for i in images])          # without any size there is nothing to check
         self.assertEqual([i[1] for i in images], [i[4] for i in images])
         return [[i[0], [v if v is None else round(v, 9) for v in i[1]], i[3]] for i in images]
 
@@ -161,7 +161,7 @@ class PixelSize(unittest.TestCase):
         only when the metadata say PALM and there are at most two blocks, and repeats the pixel size of the camera for it."""
         def palm(**at):
             return picture(1, (72, 40)), {**at, "X": (0, 20), "Y": (0, 24)}, 0
-        right, camera = [0.05, 0.033333333, 1.0], [0.1, 0.1, 1.0]                    # 20 / 40 and 24 / 72 of the stated size
+        right, camera = [0.05, 0.033333333, None], [0.1, 0.1, None]                  # 20 / 40 and 24 / 72 of the stated size
         for name, xml in (("setting", self.PALM), ("tag", self.LSM)):
             with self.subTest(name):
                 (*first, changes), (*second, none) = self.seen("palm.czi", [palm(C=0), (picture(2), {"C": 1}, 0)], xml)
@@ -179,7 +179,7 @@ class PixelSize(unittest.TestCase):
 
     def test_an_enlarged_image_of_which_the_file_does_not_tell_the_size(self):
         palm, camera = (picture(1, (72, 40)), {"C": 0, "X": (0, 20), "Y": (0, 24)}, 0), (picture(2, (72, 40)), {"C": 1}, 0)
-        none = [None, None, 1.0]                                                     # the distance of the planes is as the file states it
+        none = [None, None, None]                                                    # one plane has no distance to another (known issue 617)
         # both are stored with one size, and Bio-Formats makes one image of them
         [[*image, changes]] = self.seen("same.czi", [palm, camera], self.PALM)
         self.assertEqual((image, list(changes)), ([40, none], ["Pixels.PhysicalSize(removed)"]))

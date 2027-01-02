@@ -120,11 +120,11 @@ class CatalogueOfOtherSettings(Case):
         self.assertEqual(self.steps()[0], 0)
         # 1.4.2 used after 1.5 in one folder leaves settings.csv and made_by.csv and writes other tables (known issue 619)
         table = self.work / "catalog" / "micrographs.csv"
-        table.write_bytes(table.read_bytes() + b"\r\n")
+        table.write_bytes(table.read_bytes().replace(b",ok,", b",okay,"))
         self.refused("written by a version before 1.5, which checked the pixel sizes less closely")
         self.assertEqual(self.steps()[0], 0)
         table = self.work / "analyse" / "image_quality.csv"
-        table.write_bytes(table.read_bytes() + b"\r\n")
+        table.write_bytes(table.read_bytes().replace(b",ok,", b",okay,"))
         code, text = self.steps("report")
         self.assertEqual(code, 1, text)
         self.assertIn("the files of the step analyse were made by another version of emproc.sem (before 1.5)", self.text("report/errors.csv") if (self.work / "report/errors.csv").is_file() else text)

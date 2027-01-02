@@ -1359,7 +1359,7 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                     if row.ext == ".nd2":          # an empty field, for example the step in Z of a recording of channels first, then planes
                         enrich.update({f"physical_size_{ax}_um": sizes[s][f"{ax}_um"] for ax in "xyz"
                                        if info[f"physical_size_{ax}_um"] is None and sizes[s].get(f"{ax}_um")})
-                        enrich.update({k: nikon[k] for k in ("acquisition_utc", "acquisition_local", "acquisition_check") if nikon[k]} if not info["acquisition_date"] else {})
+                        enrich.update({k: nikon[k] for k in ("acquisition_utc", "acquisition_local", "acquisition_check") if nikon[k]} if not info.get("acquisition_date") else {})
             if thumbs[s] and not only_thumbs:
                 action, sclass = "skip:thumbnail", "thumbnail"
             elif only_thumbs and row.ext == ".vsi":

@@ -559,6 +559,7 @@ class ReportOfAnotherRun(Case):
         rows = read_csv(table)
         columns = [c for c in rows[0] if c != "sidecar_sha256"]
         _common.write_csv(table, [{c: r[c] for c in columns} for r in rows], columns)
+        _common.note_version(table.parent)                               # the version itself is not looked at here
         synth.write_sidecar(made["sidecar"], synth.sidecar_text("im.tif", {"SampleName": "right again"}))
         self.assertEqual(self.steps("catalog,report")[0], 0)
 

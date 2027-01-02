@@ -234,8 +234,8 @@ class WithTheReaders(Files):
         self.assertEqual((g["outcome"], g["axes"]["y"]["outcome"], g["axes"]["z"]["outcome"]), ("ok", "no_length", "not_checked"))
         (i,), (g,) = self.read(scan=2, y=1, t=30, rows=30, pages=1, voxel=(1e-7, 2e-7, NONE))
         self.assertEqual((i["size_y"], i["size_t"], i["physical_size_y_um"]), (30, 1, 2e-7 * 1e6))
-        self.assertEqual((g["outcome"], g["axes"]["y"]["outcome"], g["axes"]["z"]["outcome"]), ("ok", "no_length", "no_length"))
-        self.assertAlmostEqual(i["physical_size_z_um"], 1e-13, delta=1e-16)
+        self.assertEqual((g["outcome"], g["axes"]["y"]["outcome"], g["axes"]["z"]["outcome"]), ("ok", "no_length", "not_checked"))
+        self.assertIsNone(i["physical_size_z_um"])
         _, (g,) = self.read(info=settings((0.2, 0.2, 1.0)))                                           # two sizes in one file
         self.assertEqual([g["axes"][ax]["outcome"] for ax in "xy"], ["no_length"] * 2)
         (i,), (g,) = self.read(z=2, rotations=3, pages=6)

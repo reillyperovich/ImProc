@@ -275,7 +275,7 @@ class TestWholeRun(WithBioFormats):
 
 class TestChannels(WithBioFormats):
     # two names that the table holds, and names that it does not: other languages, and short names of somebody's own
-    NAMES = {"EGFP": ("FL", "green"), "mCherry": ("FL", "red"), "Hellfeld": ("UNKNOWN", ""), "Kanal 7": ("UNKNOWN", ""), "champ clair": ("UNKNOWN", ""), "marker_x": ("UNKNOWN", "")}
+    NAMES = {"EGFP": ("FL", "green"), "mCherry": ("FL", "red"), "Lichtbild": ("UNKNOWN", ""), "Kanal 7": ("UNKNOWN", ""), "champ clair": ("UNKNOWN", ""), "marker_x": ("UNKNOWN", "")}
 
     def write(self, f, pixels):
         """A .czi with these names, and a .lif with three dyes. pixels(shape) gives the pixels of one channel."""

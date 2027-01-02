@@ -15,6 +15,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -84,11 +85,17 @@ def other_settings(cfg, rows: list[dict] | None) -> str:
             + "; ".join(f"{k} was {was.get(k, 'not written down')}, is {now[k]}" for k in changed) + ". Nothing is made from it: run all steps again (--steps all)")
 
 
+def fingerprint(table: Path) -> str:
+    """SHA-256 of the rows of a table. Without the SHA-256 of the OME-TIFFs, which hold the time of the run."""
+    rows = [{k: v for k, v in r.items() if k != "out_sha256"} for r in read_csv(table)]
+    return hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode("utf-8", "surrogatepass")).hexdigest()
+
+
 def note_version(folder) -> None:
-    """Write down which version made the files of a step; the methods text names it (known issue 542). With the SHA-256 of the main table of the step: a version
+    """Write down which version made the files of a step; the methods text names it (known issue 542). With the fingerprint of the main table of the step: a version
     before 1.5 that runs later in the same folder writes other tables and leaves this file (known issue 619)."""
     table = MAIN_TABLE[Path(folder).name]
-    write_csv(Path(folder) / MADE_BY, [{"tool": "emproc.sem", "version": __version__, "table": table, "sha256": file_sha256(Path(folder) / table)}],
+    write_csv(Path(folder) / MADE_BY, [{"tool": "emproc.sem", "version": __version__, "table": table, "sha256": fingerprint(Path(folder) / table)}],
               ["tool", "version", "table", "sha256"])
 
 
@@ -98,7 +105,7 @@ def made_by(cfg, step: str) -> str:
     if not rows:
         return NOT_KNOWN
     table = cfg.step_dir(step) / MAIN_TABLE[step]
-    return rows[0]["version"] if not rows[0].get("sha256") or table.is_file() and file_sha256(table) == rows[0]["sha256"] else NOT_KNOWN
+    return rows[0]["version"] if not rows[0].get("sha256") or table.is_file() and fingerprint(table) == rows[0]["sha256"] else NOT_KNOWN
 
 
 def _alike(key: str, value: str | None):
