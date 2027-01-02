@@ -306,6 +306,7 @@ to 64, and from 170.
   (`intensity.min_references_above_control`; known issue 391; entry 271). The documents no longer call the leave-one-out of the references a specificity (known issue 392; entry 272).
 - LmProc `analyse`: no background-subtracted bleaching ratio without a stated camera offset; for a weak signal it was wrong (known issue 394; entry 274).
 - LmProc `analyse`: a fitted lifetime whose error is above 20 % of it, or not known, is `poor`, not `ok` (`fit.max_relative_se`; known issues 396 and 398; entry 276).
+- LmProc `catalog`: two files with equal pixels and different pixel sizes are both converted, with a `WARNING`; one of them was left out (known issues 269 and 353; UPGRADING, entry 403).
 - LmProc `analyse`: a lifetime is `poor` when a refused model fits the decay clearly better (known issue 438; UPGRADING, entry 402).
 - `improc.provenance.embed_tiff` leaves an OME-TIFF that is cut short as it is (known issue 390). It wrote the record where the missing pixels
   belong, so that the file could be read again, with wrong pixels.

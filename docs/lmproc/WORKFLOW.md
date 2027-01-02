@@ -164,7 +164,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    planes in another container (`decoded_series`). A LAS X image that has a possible copy in another
    `.lif` and whose memory block, or that of the copy, cannot be hashed is not compared: it is kept, and
    `duplicate_check` in `catalog_series.csv` and a row `duplicate-check-not-done (kept)` in `<work_dir>/duplicates.csv`
-   say why (since 1.4.0). Copies that state another pixel size stay copies; both sizes are in `duplicate_check` and in a `WARNING` (since 1.4.2, known issue 269). So it is with tile 2 to N of a LAS X tile scan: only tile 1 is compared. Canonical copy: one that is
+   say why (since 1.4.0). Files with the same pixels and another pixel size are no copies: both are converted, and both sizes are in `duplicate_check` and in a `WARNING` (after 1.4.2, known issue 269; in 1.4.2 one of them was left out). So it is with tile 2 to N of a LAS X tile scan: only tile 1 is compared. Canonical copy: one that is
    complete before one that was cut short (since 1.4.1, known issue 209), then a `duplicates.prefer` path, then `rank_patterns`, then a name not matching `deprioritize_name_patterns`, then a path
    without a `backup_patterns` component, then the shortest path, then source-root order. Hashes are cached in
    `<work_dir>/content_hashes.csv` (key: path, bytes, mtime_ns); `hash_seed_manifest` can pre-fill the cache.

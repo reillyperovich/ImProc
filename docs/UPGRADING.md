@@ -1025,6 +1025,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 275 | `lmproc.qc intensity-flags` | [A saturated other channel of the image](#275-a-saturated-other-channel-of-the-image) | | | flags and `c3_ratio_above_ctrl` of such images |
 | 276 | LmProc `analyse` | [A lifetime with a large error is not `ok`](#276-a-lifetime-with-a-large-error-is-not-ok) | | | `quality` `poor` instead of `ok` in the table of the fits and in the figure |
 | 402 | LmProc | [A lifetime is poor when a refused model fits clearly better](#402-a-lifetime-is-poor-when-a-refused-model-fits-clearly-better) |  |  | flag, text |
+| 403 | LmProc `catalog` | [Equal pixels with two pixel sizes: both files are converted](#403-equal-pixels-with-two-pixel-sizes-both-files-are-converted) |  |  | more images; a WARNING |
 
 ### 58. Python 3.12
 
@@ -1361,11 +1362,11 @@ and the combined PDF of the earlier image to `_superseded/`. Up to 1.4.2 this wa
 
 ### 233. Copies with the same pixel files and another pixel size are named
 
-**What changed.** A `.vsi` or `.oif` that is a duplicate because its pixel files are those of another one is opened, and its pixel size is compared (known issue 353). Entry 168 did this for all other duplicates.
+**What changed.** A `.vsi` or `.oif` whose pixel files are those of another one is opened, and its pixel size is compared (known issue 353). Entry 168 did this for all other duplicates. When the sizes differ, both files are converted (entry 403).
 
-**What you see.** `WARNING <file> series N is not converted: same pixels, but another pixel size than <other file> series N, which is converted: X 1.988 um here, 0.994 um there`. `catalog` takes a little longer when there are such copies.
+**What you see.** The `WARNING` of entry 403. `catalog` takes a little longer when there are such copies.
 
-**What to do.** Find out which size is right. When it is that of the file that was not converted, add the other one to `exclude_files` and run `--steps catalog,convert`, then the other steps.
+**What to do.** See entry 403.
 
 ### 234. The display range of signed colour pictures
 
@@ -1998,6 +1999,14 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 **What you see.** More fits with the quality `poor` in `__flim_fits.csv` and the figures. The selected model, its lifetimes and their errors are the same as before.
 
 **What to do.** Look at the residuals and at `selection_reason`, which names the refused model and its lifetimes. Use the amplitude-weighted or intensity-weighted mean with care, and do not report the lifetimes of such a decay as a result.
+
+### 403. Equal pixels with two pixel sizes: both files are converted
+
+**What changed.** Two files can hold the same pixels and state different pixel sizes, for example when a copy was calibrated again. They counted as copies, and only one was converted, with its own size (known issues 269 and 353). Nothing in the files tells which size is right, so the right one could be left out. Both are now converted, each with its own size and scale bar. Of several copies with one and the same size, one is converted. Copies that differ only in channel names, dyes or colours are still converted once.
+
+**What you see.** `WARNING <file> series N: same pixels, but another pixel size than <other file> series N: X 0.082 um here, 0.041 um there. Both are converted ...`. `duplicates.csv` has the relation `same-pixels-OTHER-PIXEL-SIZE (kept)`. `convert` then also names the two images as a group with exactly the same pixels. An image that was converted before keeps its name and its folder, unless both files lie in folders that give the same output name.
+
+**What to do.** Find out which size is right, add the other file to `exclude_files`, and run `--steps catalog,convert`, then the other steps. Until then count the recording once.
 
 # From 1.4.1 to 1.4.2
 

@@ -1235,7 +1235,7 @@ given.
 #### 353. LmProc `catalog`: a `.vsi` or `.oif` with the same pixel files and another pixel size was left out without a word
 
 - When two of these files have equal pixel files and different headers, one is converted and the other is a duplicate. `catalog` did not open the duplicate, so nothing said that it states another pixel size, for example after a new calibration. The exit code was 0. The same fault for the other formats is known issue 269.
-- Corrected: such a copy is opened, and a `WARNING` gives both sizes, also in the column `reason` of `catalog_files.csv` and in `duplicates.csv`. Which file is converted has not changed.
+- Corrected: such a copy is opened, and when its size is another one both files are converted; a `WARNING` gives both sizes, also in the column `reason` of `catalog_files.csv` and in `duplicates.csv` (UPGRADING, entry 403).
 - Shown with two copies of a public Olympus image, one with twice the pixel size.
 - Up to 1.4.2: compare the sizes yourself for the rows with the relation `same-pixels-different-header` in `duplicates.csv`.
 
@@ -1972,8 +1972,8 @@ because of them. Images can be concerned by 265 (a long `.oir` with an incomplet
 - **268.** vEmProc `session-index`: `nx`, `ny` and `nz` are the size of the box divided by the voxel size, rounded. When the box is no whole number of voxels, a `WARNING` says so now (entry 166).
 - **269.** LmProc `catalog`, in all earlier releases: when two files hold the same pixels and state different pixel sizes, for example because a copy was calibrated again in the program of the microscope, one of them was converted, with its own size, and
   nothing said that the other one states another size. Which one it is rests on `duplicates:` in the configuration, and at last on the length of the path. A `WARNING` gives both sizes now, also in the column `duplicate_check` of `catalog_series.csv` and in
-  `duplicates.csv` (entry 168). Shown with two copies of a public `.lif`. Which one is converted has not changed. Still open in 1.4.2 and corrected after it (entry 353): for files that `catalog` does not open, because their pixel files are equal and only the header differs (relation
-  `same-pixels-different-header` in `duplicates.csv`; `.vsi` and `.oif`), the sizes are not compared.
+  `duplicates.csv` (entry 168). Shown with two copies of a public `.lif`. Which one is converted has not changed in 1.4.2. Still open in 1.4.2 and corrected after it (entry 353): for files that `catalog` does not open, because their pixel files are equal and only the header differs (relation
+  `same-pixels-different-header` in `duplicates.csv`; `.vsi` and `.oif`), the sizes are not compared. After 1.4.2 both files are converted, each with its own size (entry 403).
 - **336.** LmProc `convert`, in all earlier releases: a `.czi` or an uncompressed `.lsm` that had lost some bytes in the middle of its pixels could be converted with the status `ok`, and the pixels behind the gap were read from the wrong place. In a `.czi` this could happen when the bytes were missing in the last tile and only
   attachments (a small preview and others) stand behind it; in an `.lsm` when no more than 48 bytes were missing, because many of these files end with 48 bytes that are no pixels. Shown with public files from which bytes were taken on purpose; no file that lost bytes in this way is known. A copy that stops early loses its end, and that was
   found before. Such a file is refused as incomplete now ([docs/UPGRADING.md](docs/UPGRADING.md), entry 210). Entry 360 gives the tests and what is still not found.

@@ -58,6 +58,8 @@ FILE CLASSES
                    whose copy differs in content but sits at the same session
                    path is KEPT and flagged 'same-session-path-different-
                    content' (or '...-incomplete-copy' when it lacks pixels).
+                   So is one with the same pixels and another pixel size
+                   ('same-pixels-OTHER-PIXEL-SIZE (kept)').
     Series-level duplicates (action 'skip:duplicate-series', column
                    duplicate_of): images of a LAS X project present in another
                    .lif (pixel memory block SHA-256) and cellSens/FluoView
@@ -634,8 +636,7 @@ def converted_copies(files: pd.DataFrame, converted: set) -> list:
 
 
 def duplicates_csv(files: pd.DataFrame) -> pd.DataFrame:
-    """Every non-canonical copy (file_class 'duplicate') plus every
-    same-session-path-different-content copy (kept, flagged)."""
+    """Every non-canonical copy (file_class 'duplicate'), and every copy that is kept and flagged: same-session-path-different-content, and SAME_PIXELS_OTHER_SIZE."""
     keep = ["duplicate_relation", "path", "canonical_copy", "bytes", "payload_bytes", "content_sha256",
             "session", "session_container", "rel_in_session", "reason", "converted_copy"]
     d = files[(files.file_class == "duplicate") | (files.duplicate_relation.fillna("") != "")]
@@ -781,6 +782,7 @@ def duplicate_series_csv(series: pd.DataFrame) -> pd.DataFrame:
     d = d[(d.duplicate_of.fillna("").str.len() > 0) | (d.reason != "")].copy()
     d["duplicate_relation"] = ["duplicate-check-not-done (kept)" if not x else
                                "same-series-key-DIFFERENT-pixels (kept)" if x.startswith("DIFFERENT") else
+                               SAME_PIXELS_OTHER_SIZE if x.startswith(OTHER_SIZE) else
                                "same-series-pixels-other-container"
                                for x in d.duplicate_of.fillna("")]
     d["canonical_copy"] = d.duplicate_of
@@ -1449,50 +1451,98 @@ def _other_channels(here, there) -> str:
     return "; ".join(f"channel {k} is {words(x)} here, {words(y)} there" for k, (x, y) in enumerate(zip(a, b)) if x != y)
 
 
-WHICH_SIZE = ("The scale bar is that of the converted file: make sure that its size is the right one. If it is not, leave that file out (exclude_files) and run "
-              "--steps catalog,convert, then the other steps")
-WHICH_CHANNELS = WHICH_SIZE.replace("The scale bar is that of the converted file: make sure that its size is the right one", "The names and colours of the channels are "
-                                    "those of the converted file: make sure that they are the right ones").replace("If it is not", "If they are not")
+BOTH_KEPT = ("Both are converted, each with its own size and scale bar, and only one can be right: find out which, leave the other file out (exclude_files), and run "
+             "--steps catalog,convert, then the other steps. Count the recording once")
+WHICH_CHANNELS = ("The names and colours of the channels are those of the converted file: make sure that they are the right ones. If they are not, leave that file out (exclude_files) "
+                  "and run --steps catalog,convert, then the other steps")
+OTHER_SIZE = "SAME-PIXELS-OTHER-SIZE"                 # duplicate_of of a series that is kept because its pixel size is another one
+SAME_PIXELS_OTHER_SIZE = "same-pixels-OTHER-PIXEL-SIZE (kept)"      # duplicate_relation
 
 
-def _what_differs(here, there, other: str) -> list:
-    """[(what, advice)] of two series with the same pixels: another pixel size, other channels. other: the path and number of the series that is converted."""
-    size, channels = _other_sizes(here, there), _other_channels(here, there)
-    return ([(f"same pixels, but another pixel size than {other}, which is converted: {size}", WHICH_SIZE)] if size else []) + (
-        [(f"same pixels, but other channels than {other}, which is converted: {channels}", WHICH_CHANNELS)] if channels else [])
+def _series_name(r) -> str:
+    return f"{r['path']} series {int(r.get('series', 0))}"
 
 
-def say_other_sizes_of_copies(files: pd.DataFrame, series: pd.DataFrame, cfg: dict, log=print) -> None:
-    """As say_other_pixel_sizes, for a .vsi or .oif that was left out because its pixel files are those of another one (dedupe.find_pixel_duplicates): its header
-    can state another pixel size (known issue 353) or other channels (known issue 452). Such a copy is opened for this alone. One that cannot be opened is named in the column `reason`."""
+def _other_channels_text(here, there) -> str:
+    """Two series with the same pixels and the same size, whose channels differ: the text for the one that is not converted, or ""."""
+    channels = _other_channels(here, there)
+    return f"same pixels, but other channels than {_series_name(there)}, which is converted: {channels}" if channels else ""
+
+
+def copy_of(here, kept: list):
+    """(the series of `kept` that `here` is a copy of, or None; the text on pixel sizes). kept: series with the same pixels that are converted, the canonical one first.
+    Images with the same pixels and another pixel size are no copies of each other (UPGRADING, entry 403): nothing here can tell which size is right, and the one
+    that was left out could be the right one (known issues 269 and 353)."""
+    for there in kept:
+        if not _other_sizes(here, there):
+            return there, ""
+    return None, f"same pixels, but another pixel size than {_series_name(kept[0])}: {_other_sizes(here, kept[0])}"
+
+
+def keep_copies_with_another_size(files: pd.DataFrame, srows: list, cfg: dict, log=print) -> list:
+    """srows, with the series of every .vsi or .oif that was left out because its pixel files are those of another one (dedupe.find_pixel_duplicates) although it states
+    another pixel size (known issue 353): it is converted too. Such a copy is opened for this alone. One with the same size and other channels stays
+    a duplicate, and is named (known issue 452). One that cannot be opened is named in the column `reason`."""
+    out, kept = list(srows), {}
     for i, r in files[files.duplicate_relation == SAME_PIXELS].iterrows():
-        its = {int(x["series"]): x for _, x in series[series.path == r.canonical_copy].iterrows()} if len(series) else {}
-        if not its:
+        group = kept.setdefault(r.canonical_copy, [{int(x["series"]): x for x in srows if x["path"] == r.canonical_copy}])
+        if not group[0]:
             continue                                         # the other file gives no image, which is said elsewhere
         try:
+            seen = stamp(r.path)
             with named_when_slow(r.path, log):
-                rows, _ = probe_file(r, cfg)
+                rows, facts = probe_file(r, cfg)
         except Exception as e:                               # recorded, never fatal: nothing of this file is converted
             stop_if_jvm_gone()
             files.at[i, "reason"] += f"; whether it states the same pixel size and channels is not known: it cannot be opened ({repr(e)[:150]})"
             continue
-        for x in rows:
-            k = int(x["series"])
-            for text, advice in _what_differs(x, its[k], f"{r.canonical_copy} series {k}") if k in its else ():
-                files.at[i, "reason"] += f"; series {k}: {text}"
-                log(f"WARNING {r.path} series {k} is not converted: {text}. {advice}")
+        rows = [dict(x, path=r.path) for x in rows]
+        mine = {int(x["series"]): x for x in rows}
+        same = next((g for g in group if not any(_other_sizes(x, g[k]) for k, x in mine.items() if k in g)), None)
+        if same is not None:                                 # a copy; of another one than the first, when that has its size
+            files.at[i, "canonical_copy"] = next(iter(same.values()))["path"]
+            for k, x in mine.items():
+                text = _other_channels_text(x, same[k]) if k in same else ""
+                if text:
+                    files.at[i, "reason"] += f"; series {k}: {text}"
+                    log(f"WARNING {r.path} series {k} is not converted: {text}. {WHICH_CHANNELS}")
+            continue
+        group.append(mine)
+        for k_, v in facts.items():
+            files.at[i, k_] = v
+        files.at[i, "file_class"] = r["file_class"] = container_class(os.path.splitext(r["name"])[0], r.ext, cfg)
+        files.at[i, "duplicate_relation"], files.at[i, "reason"] = SAME_PIXELS_OTHER_SIZE, f"same PIXEL files as {r.canonical_copy}, but another pixel size: both kept"
+        for k, x in mine.items():
+            size = _other_sizes(x, group[0][k]) if k in group[0] else ""
+            if size:
+                text = f"same pixels, but another pixel size than {_series_name(group[0][k])}: {size}"
+                files.at[i, "reason"] += f"; series {k}: {size}"
+                log(f"WARNING {r.path} series {k}: {text}. {BOTH_KEPT}")
+        out += series_rows(rows, i, r, seen)
+    return out
 
 
-def say_other_pixel_sizes(s: pd.DataFrame, pairs: list, log=print) -> None:
-    """A copy with the same pixels and another pixel size (a file that was calibrated again, for example) is a duplicate all the same: one of the two is
-    converted, with its own size. Nothing here can tell which size is right, so both are named, in run.log and in the column duplicate_check (row of the
-    copy, also in duplicates.csv). Up to 1.4.1 nothing said so (KNOWN_ISSUES 269). So is a copy whose channels have other
-    names, dyes or colours, as after a correction in the program of the microscope (known issue 452). pairs: (index of the skipped series, index of the one that is converted)."""
+def settle_copies(s: pd.DataFrame, pairs: list, log=print) -> None:
+    """Of series with the same pixels, those that are not converted. pairs: (index, index of the canonical one). A series with another pixel size is converted too, with its own
+    size, and named in run.log and in the column duplicate_check (also in duplicates.csv); up to 1.4.2 it was left out (known issue 269). One with the same size is a
+    duplicate; when its channels have other names, dyes or colours, as after a correction in the program of the microscope, it is named (known issue 452)."""
+    kept = {}
     for i, k in pairs:
-        found = _what_differs(s.loc[i], s.loc[k], f"{s.at[k, 'path']} series {int(s.loc[k].get('series', 0))}")
-        s.at[i, "duplicate_check"] = "; ".join(text for text, _ in found)
-        for text, advice in found:
-            log(f"WARNING {s.at[i, 'path']} series {int(s.at[i, 'series'])} is not converted: {text}. {advice}")
+        group = kept.setdefault(k, [k])
+        there, text = copy_of(s.loc[i], [s.loc[j] for j in group])
+        if there is None:
+            s.at[i, "duplicate_of"] = f"{OTHER_SIZE}: same pixels as {s.at[i, 'duplicate_of']} (kept)"
+            group.append(i)
+            s.at[i, "duplicate_check"] = text
+            log(f"WARNING {_series_name(s.loc[i])}: {text}. {BOTH_KEPT}")
+            continue
+        s.at[i, "action"] = "skip:duplicate-series"
+        if there.name != k:
+            s.at[i, "duplicate_of"] = f"{there['path']}::" + (str(there["name"]) if there["ext"] == ".lif" else f"s{int(there['series'])}")
+        text = _other_channels_text(s.loc[i], there)
+        if text:
+            s.at[i, "duplicate_check"] = text
+            log(f"WARNING {_series_name(s.loc[i])} is not converted: {text}. {WHICH_CHANNELS}")
 
 
 def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, log=print) -> pd.DataFrame:
@@ -1509,8 +1559,8 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
     Equal keys with DIFFERENT pixel hashes are kept and flagged
     (duplicate_of 'DIFFERENT-PIXELS:...'), never dropped. A series that could not be compared, because its block or
     that of the canonical image cannot be hashed, is kept too, with the reason in column duplicate_check. So is
-    tile 2 to N of a tile scan: only tile 1 is compared (NOT_COMPARED). A skipped series with another pixel size than the
-    canonical one is named (say_other_pixel_sizes).
+    tile 2 to N of a tile scan: only tile 1 is compared (NOT_COMPARED). So is a series with another pixel size than the
+    canonical one (settle_copies).
     """
     s = series.copy()
     for c in ("duplicate_of", "series_pixel_sha256", "duplicate_check"):
@@ -1527,7 +1577,7 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
         lif.lif_uuid.fillna(""), lif["name"].fillna(""), lif.size_x, lif.size_y, lif.size_z, lif.size_c,
         lif.size_t, lif.pixel_type, lif.acquisition_date.fillna(""))]
     prio, cut = dict(zip(files.path, files.root_priority)), functools.lru_cache(None)(dd.is_incomplete)
-    n_hashed, skipped = 0, []
+    n_hashed, copies = 0, []
     for key, g in lif.groupby("skey"):
         if g.path.nunique() < 2:
             continue
@@ -1563,8 +1613,7 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
             if hashes[i] == ch_:
                 s.at[i, "duplicate_of"] = f"{canon_path}::{g.at[i, 'name']}"
                 if s.at[i, "action"] == "convert":
-                    s.at[i, "action"] = "skip:duplicate-series"
-                    skipped.append((i, canon[0]))
+                    copies.append((i, canon[0]))
             else:
                 s.at[i, "duplicate_of"] = f"DIFFERENT-PIXELS: same key as {canon_path}::{g.at[i, 'name']} (kept)"
     log(f"  lif series dedupe: {n_hashed} series pixel blocks hashed; "
@@ -1577,7 +1626,7 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
     if n_open:
         log(f"  duplicate check NOT done for {n_open} series of .lif files whose pixels could not be hashed (kept; reason "
             "in catalog_series.csv, column duplicate_check, and in duplicates.csv)")
-    say_other_pixel_sizes(s, skipped, log)
+    settle_copies(s, copies, log)
     return s
 
 
@@ -1656,7 +1705,8 @@ def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: di
     with the same (acquisition time, image name, X, Y, Z, C, T, pixel type)
     are compared by decoded_series_sha256; identical -> the series of the
     non-canonical container (lmproc.dedupe.canonical_order) gets action
-    'skip:duplicate-series' and duplicate_of '<canonical>::s<series>';
+    'skip:duplicate-series' and duplicate_of '<canonical>::s<series>', unless
+    it states another pixel size (settle_copies);
     different -> kept, duplicate_of 'DIFFERENT-PIXELS: ...'. Series without
     an acquisition time are never matched (no candidate key).
 
@@ -1719,7 +1769,7 @@ def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: di
                     f"beside other series and was read again alone")
     finally:
         _plane_gate = _NO_GATE
-    n_h, skipped = len(all_h), []
+    n_h, copies = len(all_h), []
     for g in groups:
         hashes = {i: all_h[i] for i in g.index if i in all_h}
         for i, hsh in hashes.items():
@@ -1734,15 +1784,24 @@ def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: di
                 continue
             if hashes[i] == hashes[ci[0]]:
                 s.at[i, "duplicate_of"] = f"{canon_path}::s{int(g.at[ci[0], 'series'])}"
-                s.at[i, "action"] = "skip:duplicate-series"
-                skipped.append((i, ci[0]))
+                copies.append((i, ci[0]))
             else:
                 s.at[i, "duplicate_of"] = (f"DIFFERENT-PIXELS: same key as {canon_path}::s"
                                            f"{int(g.at[ci[0], 'series'])} (kept)")
+    settle_copies(s, copies, log)
     log(f"  decoded series dedupe: {n_h} series decoded and hashed; "
         f"{int((s.action == 'skip:duplicate-series').sum())} series now skip:duplicate-series in total")
-    say_other_pixel_sizes(s, skipped, log)
     return s
+
+
+def series_rows(rows: list, i, r, seen: str) -> list:
+    """The rows of probe_file for the container in row `r` (index i) of the file table, with what every series row holds of its container. seen: source_change.stamp."""
+    for x in rows:
+        x.update(file_index=i, path=r.path, rel=r.rel, root=r.root, session=r.session, session_container=r.get("session_container", ""),
+                 rel_in_session=r.get("rel_in_session", ""), file_class=r.file_class, stem=os.path.splitext(r["name"])[0], ext=r.ext,
+                 payload_bytes=r.payload_bytes, source_stamp=seen)
+        x["series_class"] = x["series_class"] or r.file_class
+    return rows
 
 
 def mark_duplicate_containers(files: pd.DataFrame, series: pd.DataFrame) -> pd.DataFrame:
@@ -1856,14 +1915,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
                 files.at[i, "reason"] = "pixel data embedded in the .vsi (no .ets folder)"
                 r = r.copy()
                 r["file_class"] = cls
-            for x in rows:
-                x.update(file_index=i, path=r.path, rel=r.rel, root=r.root, session=r.session,
-                         session_container=r.get("session_container", ""),
-                         rel_in_session=r.get("rel_in_session", ""),
-                         file_class=r.file_class, stem=os.path.splitext(r["name"])[0], ext=r.ext,
-                         payload_bytes=r.payload_bytes, source_stamp=seen)
-                x["series_class"] = x["series_class"] or r.file_class
-                srows.append(x)
+            srows += series_rows(rows, i, r, seen)
         except Exception as e:  # recorded, never fatal
             stop_if_jvm_gone()                    # Ctrl+C: the file is not at fault
             if r.file_class == "header_only" and r.ext == ".oif":
@@ -1881,8 +1933,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
                 n_unreadable += 1
         if n % 25 == 0:
             log(f"  probed {n}/{max(n, n_todo)}")
-    series = pd.DataFrame(srows)
-    say_other_sizes_of_copies(files, series, cfg, log=log)
+    series = pd.DataFrame(keep_copies_with_another_size(files, srows, cfg, log=log))
     series = lif_series_duplicates(series, files, cfg, log=log)
     series = decoded_series_duplicates(series, files, cfg, log=log)
     files = mark_duplicate_containers(files, series)

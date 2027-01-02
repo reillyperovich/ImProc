@@ -489,8 +489,8 @@ class TestDedupeE(unittest.TestCase):
         self.assertEqual(f2.loc[b, "canonical_copy"], a)
         self.assertEqual(f2.loc[c, "file_class"], "raw")
 
-    def test_a_copy_with_another_pixel_size_is_named(self):
-        """Same pixels, but a copy was calibrated again: one is converted, and up to 1.4.1 nothing said that the sizes differ (KNOWN_ISSUES 269)."""
+    def test_a_copy_with_another_pixel_size_is_converted_too(self):
+        """Same pixels, but a copy was calibrated again: both are converted and named. Up to 1.4.2 one was left out, and up to 1.4.1 without a word (KNOWN_ISSUES 269)."""
         both = {".vsi": (cat.decoded_series_duplicates, "decoded_series_sha256"), ".lif": (cat.lif_series_duplicates, "lif_block_sha256")}
         for ext, (find, digest) in both.items():
             a, b = (os.path.join(self.R1, d, "c_01" + ext) for d in ("x", "y_longer"))
@@ -504,15 +504,29 @@ class TestDedupeE(unittest.TestCase):
                 logs = []
                 with self.subTest(ext=ext, here=here, there=there), mock.patch.object(cat, digest, return_value="same"):
                     out = find(pd.DataFrame(rows), files, self.cfg, log=logs.append)
-                    self.assertEqual(list(out.action), ["convert", "skip:duplicate-series"])        # as before
+                    self.assertEqual(list(out.action), ["convert", "convert" if said else "skip:duplicate-series"])
                     warned = [x for x in logs if x.startswith("WARNING")]
                     self.assertEqual(len(warned), bool(said), logs)
+                    self.assertEqual(out.duplicate_of[1].startswith("SAME-PIXELS-OTHER-SIZE: same pixels as " + a), bool(said))
                     self.assertEqual(out.duplicate_check[0], "")
                     self.assertEqual(out.duplicate_check[1].endswith(": " + said) if said else out.duplicate_check[1] == "", True, out.duplicate_check[1])
                     if said:
-                        self.assertIn(f"{b} series 0 is not converted: same pixels, but another pixel size than {a} series 0, which is converted: {said}.", warned[0])
+                        self.assertIn(f"{b} series 0: same pixels, but another pixel size than {a} series 0: {said}. Both are converted", warned[0])
                         row = cat.duplicate_series_csv(out).iloc[0]
-                        self.assertEqual((row.duplicate_relation, row.reason), ("same-series-pixels-other-container", out.duplicate_check[1]))
+                        self.assertEqual((row.duplicate_relation, row.reason), ("same-pixels-OTHER-PIXEL-SIZE (kept)", out.duplicate_check[1]))
+                        kept = cat.mark_duplicate_containers(files.assign(file_class="raw", reason="", duplicate_relation="", canonical_copy=""), out)
+                        self.assertEqual(list(kept.file_class), ["raw", "raw"])
+
+    def test_of_four_copies_with_two_sizes_two_are_converted(self):
+        """a 0.1, b 0.2, c 0.2, d 0.1 um: a and b are converted; c is a copy of b, and d of a."""
+        for ext, find, digest, end in ((".vsi", cat.decoded_series_duplicates, "decoded_series_sha256", "::s0"), (".lif", cat.lif_series_duplicates, "lif_block_sha256", "::n")):
+            paths = [os.path.join(self.R1, d, "c_01" + ext) for d in ("x", "y_longer", "z_much_longer", "z_the_longest_one")]
+            rows = [dict(path=p, name="n", ext=ext, file_class="raw", action="convert", series=0, size_x=8, size_y=8, size_z=2, size_c=1, size_t=1, lif_uuid="u", lif_index=0,
+                         pixel_type="uint16", acquisition_date="2029-09-22T19:16:56", physical_size_x_um=um) for p, um in zip(paths, (.1, .2, .2, .1))]
+            with self.subTest(ext=ext), mock.patch.object(cat, digest, return_value="same"):
+                out = find(pd.DataFrame(rows), pd.DataFrame(dict(path=paths, root_priority=0)), self.cfg, log=lambda *x: None)
+                self.assertEqual(list(out.action), ["convert", "convert", "skip:duplicate-series", "skip:duplicate-series"])
+                self.assertEqual(list(out.duplicate_of[2:]), [paths[1] + end, paths[0] + end])
 
     def test_a_copy_with_other_channels_is_named(self):
         """Same pixels, but the dye was corrected in one of the files: nothing said that names and colours differ (known issue 452)."""
@@ -524,7 +538,7 @@ class TestDedupeE(unittest.TestCase):
         for here, there, um, said in ((channels(green), channels(green), 0.1, []), (None, channels(green), 0.1, []),
                                       (channels(red), channels(green), 0.1, ["channel 0 is AF647, Alexa Fluor 647, magenta here, AF488, Alexa Fluor 488, green there"]),
                                       (channels(green, red), channels(green, ("AF647", None, None)), 0.1, ["channel 1 is AF647, Alexa Fluor 647, magenta here, AF647 there"]),
-                                      (channels(red), channels((None, None, None)), 0.2, ["X 0.2 um here, 0.1 um there", "magenta here, no name there"])):
+                                      (channels(red), channels((None, None, None)), 0.1, ["magenta here, no name there"])):
             rows = [dict(path=p, name="n", ext=".lif", file_class="raw", action="convert", series=0, size_x=8, size_y=8, size_z=2, size_c=1, size_t=1, lif_uuid="u", lif_index=0,
                          pixel_type="uint16", acquisition_date="2029-09-22T19:16:56", physical_size_x_um=x, channels=c) for p, x, c in ((a, 0.1, there), (b, um, here))]
             logs = []
