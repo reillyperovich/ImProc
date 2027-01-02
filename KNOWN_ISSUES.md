@@ -2317,7 +2317,7 @@ Also in 1.4.2 and earlier.
 
 #### 650. LmProc `lmproc.qc consolidate`, trials of 1.5: scores were dropped after a corrected class
 
-- In archives without a SHA-256 in the conversion record (1.2.0 or earlier, or no record), one channel more or less in the measurements was taken for another image. The `WARNING` for images that were replaced did not say that a new draw gives every image a new code, so that all of them have to be scored.
+- In archives without a SHA-256 in the conversion record (1.2.0 or earlier, or no record), one channel more or less in the measurements was taken for another image. The `WARNING` for images that were replaced did not say that a new draw can give the images other codes, so that all of them have to be scored unless the codes are the same.
 - Corrected: UPGRADING, entry 436. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
 
 #### 651. LmProc `lmproc.qc avg-summary`, trials of 1.5: a new session made the documents of the others "changed"
@@ -2333,6 +2333,7 @@ Also in 1.4.2 and earlier.
 #### 653. LmProc `lmproc.qc avg-summary`, trials of 1.5: a log that a spreadsheet program saved
 
 - `FALSE` in place of `False` in `avg_build_log.csv` was enough for "no longer there" and "without a document" for every group.
+- Limit: a date that the spreadsheet program wrote so that day and month cannot be told apart, such as `2/1/2000`, is still refused. Run `avg-build` again.
 - Corrected: UPGRADING, entry 438. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
 
 #### 654. LmProc `lmproc.qc consolidate`, trials of 1.5: scores of new images beside the earlier ones
@@ -2354,6 +2355,26 @@ Also in 1.4.2 and earlier.
 
 - The share of saturated pixels in `reason` is that of the tissue mask, and the text said "of the pixels". METHODS gave 20 % and 10 % for "candidate" by chance with 3 and 5 references; right are about 21 % and 14 %.
 - Corrected: UPGRADING, entry 433. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 658. LmProc `lmproc.qc`: two exchanged images with files of one name kept each other's flags
+
+- Neighbour of 645. Without the SHA-256 of both images (measurements of 1.4.2 or earlier, or no conversion record) another `tif_path` was compared by the name of the file and its size. Two session folders can hold files of one name and size. Also in 1.4.2.
+- Corrected: session folder and name are compared. UPGRADING, entry 435. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 659. LmProc `lmproc.qc`, trials of 1.5: two names that Python reads as one number were one
+
+- The plant lines `2_11` and `21_1`, or the clones `1E3` and `10E2`, were one group in `avg_build_log.csv`: `avg-build --group` removed the line of the other one, and `avg-summary` accepted its document of before. A treatment, class or channel name that was changed from one to the other was no change for `intensity-flags`, `flim-flags` and the steps after them. The flags and the documents themselves were not mixed.
+- Corrected: names are compared as text; only channels, exposure times and band limits are read as numbers. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 700. LmProc `lmproc.qc intensity-metrics`: a result with the zeros of missing planes was kept
+
+- Neighbour of 642. When 1.4.2 had measured a stack with planes that are not in the source file, the step took that result from its cache and ended with 0: in a made-up stack a mean of 179.99 in place of 239.98. Without the cache it refused, and named a second conversion as the only cause.
+- Corrected: such an item is measured again, and the message names `analyse` of 1.4.2 or earlier as a cause. UPGRADING, entry 434. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
+
+#### 701. LmProc `lmproc.qc consolidate`, trials of 1.5: a right score was "in another channel"
+
+- Neighbour of 643. Where the flag of an image with two expected channels moved to the one that could not be judged, its score, made on a picture of the other one, was called wrong, and the whole review was asked for again.
+- Corrected: for an image that is "not assessable", a picture of each channel that was compared is a right one. UPGRADING, entry 433. Test: `tests/lmproc/qc/test_out_of_date_results.py`.
 
 #### 660. SEmProc: a picture whose end was never written was `ok`
 
