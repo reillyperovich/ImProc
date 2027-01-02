@@ -91,7 +91,8 @@ def zero_hole(path: str | os.PathLike) -> tuple[int, int] | None:
     zero (a value has two bytes in a picture of 16 bits, and one of them is often zero). Black areas of a picture do not end at such places: no such
     part in 2,831 public pictures. Left out because a picture can hold them: black rows whose ends fall on
     the blocks, and a part that comes again one row further on (a black half of rows that are whole blocks long). Zeros up to the end of the file are
-    not reported: a black data bar ends so, too."""
+    reported as well when they begin at such a place inside a row of the picture (since 1.5, known issue 660): a copy that was stopped ends so. A black
+    data bar begins with a row."""
     row = start = 0
     width = 1                                                               # bytes of one value
     if kind(path) == "TIFF":
@@ -110,6 +111,11 @@ def zero_hole(path: str | os.PathLike) -> tuple[int, int] | None:
     holes = {(int(a), int(b - a)) for a, b in zip(ends[::2], ends[1::2]) if a and data[a - width:a].any() and data[b:b + width].any()}
     if row:
         holes = {(a, size) for a, size in holes if ((a - start) % row or size % row) and not {(a - row, size), (a + row, size)} & holes}
+    filled = np.flatnonzero(data[n * BLOCK:]) if data.size % BLOCK else np.zeros(0)
+    if not holes and n and empty[-1] and not filled.size:
+        a = int(ends[-2])                                                   # the last blocks are empty, and the rest behind them
+        if a and data[a - width:a].any() and not (row and (a - start) % row == 0):
+            holes = {(a, int(data.size - a))}
     return min(holes, default=None)
 
 

@@ -29,6 +29,8 @@ from emproc.sem.tables import file_sha256, read_csv, write_csv
 from emproc.outputs import move_aside, unfinished
 
 MADE_BY = "made_by.csv"
+MAIN_TABLE = {"catalog": "micrographs.csv", "convert": "conversion.csv", "render": "display_ranges.csv", "analyse": "image_quality.csv"}
+NOT_KNOWN = "before 1.5"                         # made_by: there is no made_by.csv, or it is not that of the table that is there
 ERROR_COLUMNS = ["step", "file", "id", "severity", "message"]
 
 
@@ -47,7 +49,7 @@ def need_table(cfg, step: str, name: str) -> list[dict]:
         old = old_catalogue_text(rows)
         if old:                                   # its pixel sizes may be wrong ones: no picture, no OME-TIFF, no report
             raise StepInputError(old)
-        other = other_settings(cfg, optional_table(cfg, "catalog", "settings.csv"))
+        other = other_settings(cfg, None if made_by(cfg, "catalog") == NOT_KNOWN else optional_table(cfg, "catalog", "settings.csv"))
         if other:
             raise StepInputError(other)
     return rows
@@ -83,14 +85,20 @@ def other_settings(cfg, rows: list[dict] | None) -> str:
 
 
 def note_version(folder) -> None:
-    """Write down which version made the files of convert, render or analyse; the methods text names it (known issue 542)."""
-    write_csv(Path(folder) / MADE_BY, [{"tool": "emproc.sem", "version": __version__}], ["tool", "version"])
+    """Write down which version made the files of a step; the methods text names it (known issue 542). With the SHA-256 of the main table of the step: a version
+    before 1.5 that runs later in the same folder writes other tables and leaves this file (known issue 619)."""
+    table = MAIN_TABLE[Path(folder).name]
+    write_csv(Path(folder) / MADE_BY, [{"tool": "emproc.sem", "version": __version__, "table": table, "sha256": file_sha256(Path(folder) / table)}],
+              ["tool", "version", "table", "sha256"])
 
 
 def made_by(cfg, step: str) -> str:
     """The version that made the files of a step."""
     rows = optional_table(cfg, step, MADE_BY)
-    return rows[0]["version"] if rows else "before 1.5"
+    if not rows:
+        return NOT_KNOWN
+    table = cfg.step_dir(step) / MAIN_TABLE[step]
+    return rows[0]["version"] if not rows[0].get("sha256") or table.is_file() and file_sha256(table) == rows[0]["sha256"] else NOT_KNOWN
 
 
 def _alike(key: str, value: str | None):

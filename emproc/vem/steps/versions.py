@@ -176,6 +176,8 @@ def run(cfg) -> int:
     if backup and len(files) and not files.in_backup.any():
         print(f"WARNING: no session file lies in a folder whose path contains versions.backup_marker {backup!r} (upper and lower case count), so every "
               "copy is counted as one outside the backup folders")
+    if damaged and len(files) and not files.in_corrupt.any():
+        print(f"WARNING: no session file lies in a folder whose path contains versions.damaged_marker {damaged!r} (upper and lower case count), so none is marked as damaged")
     if len(errors) > len(bad_roots):
         print(f"WARNING: {len(errors) - len(bad_roots)} folder(s) or file(s) below the roots were not read, so versions can be "
               "missing: versions_errors.csv")

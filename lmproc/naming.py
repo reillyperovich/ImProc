@@ -281,9 +281,18 @@ def marks(text: str, sign: str) -> int:
 READ_AS_MISSING = frozenset(("", "NA", "NULL", "NaN", "None", "nan", "null"))
 
 
+# names that Windows keeps for devices, also with an ending behind them: nul.ome.tif cannot be made there (known issue 666)
+DEVICES = frozenset(("con", "prn", "aux", "nul", "conin$", "conout$", *(f"{d}{k}" for d in ("com", "lpt") for k in range(10))))
+
+
+def no_name(base: str) -> bool:
+    """Whether an image cannot have this output name (stand_in)."""
+    return base in READ_AS_MISSING or str(base).split(".")[0].lower() in DEVICES
+
+
 def stand_in(stem: str) -> str:
     """The output base name of an image when safe() keeps nothing of its file name (one in Greek or Chinese letters, for
-    example), or a text of READ_AS_MISSING: `image_` and the first 8 hex digits of the SHA-1 of the file name without its
+    example), or a text of READ_AS_MISSING or DEVICES: `image_` and the first 8 hex digits of the SHA-1 of the file name without its
     ending, or that text. It depends on the file name only."""
     return "image_" + (safe(stem) or hashlib.sha1(unicodedata.normalize("NFC", stem).encode("utf8", "surrogatepass")).hexdigest()[:8])
 

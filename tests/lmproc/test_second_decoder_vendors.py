@@ -418,9 +418,13 @@ class OifWithStandIn(Case):
         """Known issue 612: no plane gave a data type, so nothing was said of the damage, and the image was `ok`."""
         folder = self.write(compression="lzw") + ".files"
         for tif in [f for f in os.listdir(folder) if f.endswith(".tif") and "-R" not in f]:
+            import tifffile
+            with tifffile.TiffFile(os.path.join(folder, tif)) as tf:
+                where = [(at, n) for page in tf.pages for at, n in zip(page.dataoffsets, page.databytecounts)]
             with open(os.path.join(folder, tif), "r+b") as fh:
-                fh.seek(-300, os.SEEK_END)
-                fh.write(bytes(300))
+                for at, n in where:
+                    fh.seek(at)
+                    fh.write(bytes(n))
         rec = self.not_compared("12 of the 12 planes cannot be decoded by oiffile, their data are damaged", self.path("a.oif"), self.a)
         self.assertEqual((rec["planes"], rec["planes_unreadable"]), (0, 12))
 

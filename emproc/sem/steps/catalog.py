@@ -80,7 +80,14 @@ def _walk(cfg, errors: Errors) -> list[dict]:
     """Every file of every source (sorted), minus exclude_globs. A linked folder below a source is not entered (links can
     form a loop): it gets a warning."""
     is_junction = getattr(os.path, "isjunction", lambda _p: False)       # Python 3.12, whose os.walk leaves them out, too
-    out, listed, again = [], set(), 0
+    out, listed, again, fits = [], set(), 0, set()
+
+    def left_out(rel):
+        """Whether a pattern of exclude_globs fits this path; the patterns that fit something are kept."""
+        found = {g for g in cfg.exclude_globs if fnmatch.fnmatchcase(rel, g)}
+        fits.update(found)
+        return bool(found)
+
     for si, src in enumerate(cfg.sources):
         root = Path(os.path.abspath(src))
 
@@ -89,16 +96,20 @@ def _walk(cfg, errors: Errors) -> list[dict]:
 
         for dirpath, dirnames, filenames in os.walk(root, onerror=onerror):
             dirnames.sort()
+            links = []
             for dn in dirnames:
                 p = Path(dirpath) / dn
                 rel = p.relative_to(root).as_posix() + "/"
-                if (p.is_symlink() or is_junction(p)) and not any(fnmatch.fnmatchcase(rel, g) for g in cfg.exclude_globs):
-                    errors.add(p, "linked folder: not scanned. To read it, give the folder that it points to under sources",
-                               "warning")
+                if p.is_symlink() or is_junction(p):
+                    links.append(dn)
+                    if not left_out(rel):
+                        errors.add(p, "linked folder: not scanned. To read it, give the folder that it points to under sources",
+                                   "warning")
+            dirnames[:] = [dn for dn in dirnames if dn not in links]         # os.walk of older Pythons follows a junction of Windows
             for fn in sorted(filenames):
                 p = Path(dirpath) / fn
                 rel = p.relative_to(root).as_posix()
-                if any(fnmatch.fnmatchcase(rel, g) for g in cfg.exclude_globs):
+                if left_out(rel):
                     continue
                 if printable(p) != str(p):              # up to 1.4.1 one such name stopped the step, also of a file that is no image
                     errors.add(printable(p), NOT_UTF8, "error" if p.suffix.lower() in PICTURE_EXT | SIDECAR_EXT else "warning")
@@ -116,6 +127,10 @@ def _walk(cfg, errors: Errors) -> list[dict]:
                     size = None
                 out.append({"key": key,"source_index": si, "relpath": rel, "file": str(p), "size_bytes": size,
                             "kind": "other", "vendor": "", "sha256": "", "id": "", "role": "", "note": ""})
+    unused = [g for g in cfg.exclude_globs if g not in fits]
+    if unused:                                       # known issue 663
+        print(f"WARNING: {len(unused)} pattern(s) of exclude_globs fit no file, so they leave nothing out: {', '.join(map(repr, unused[:10]))}. They are compared with the whole path below the "
+              "source folder, with / between the folders, and upper and lower case count")
     if again:
         print(f"catalog: the source folders lie inside each other: {again} file(s) that an earlier source holds are listed once, there")
     return out
@@ -610,8 +625,8 @@ def run(cfg) -> int:
                                   "microscope is known to write it: a program that saved the picture again may have changed the grey values", "warning", id_=rid)
         hole = pictures.zero_hole(r["file"])
         if hole:
-            errors.add(r["file"], (f"{hole[1]} bytes of the file from byte {hole[0]} on are zero, and they begin and end at multiples of {pictures.BLOCK} "
-                                   "bytes: a copy that was stopped or a bad part of a disk leaves such a hole. The grey values in it are probably not "
+            errors.add(r["file"], (f"{hole[1]} bytes of the file from byte {hole[0]} on are zero, and they begin{' and end' if hole[0] + hole[1] < os.path.getsize(r['file']) else ''} at "
+                                   f"multiples of {pictures.BLOCK} bytes: a copy that was stopped or a bad part of a disk leaves such a hole. The grey values in it are probably not "
                                    "those of the picture. Compare the file with the original before measuring"), "warning", id_=rid)
         unchecked = fields.unchecked_text(row)
         if unchecked:

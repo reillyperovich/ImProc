@@ -51,6 +51,7 @@ import pandas as pd
 from improc.provenance import written_whole
 
 from . import naming as nm
+from .catalog import other_zone
 from .channels import classified_again
 from .complete import COMPLETE, INCOMPLETE, NOT_CHECKED, TO_LOOK_AT
 from .czi_names import MOVED
@@ -382,7 +383,8 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         sess["status"] = ["CONFIRMED" if o.strip() else "TODO: organism not confirmed by owner"
                           for o in sess.organism_confirmed]
     save_table(sess, os.path.join(rd, "sessions_status.csv"))
-    n_todo = int((sess.status != "CONFIRMED").sum()) if not sess.empty else 0
+    here = sess if sess.empty or "in_current_catalogue" not in sess else sess[sess.in_current_catalogue.astype(str).str.lower() != "false"]     # known issue 665
+    n_todo = int((here.status != "CONFIRMED").sum()) if not here.empty else 0
 
     # PNG manifest pieces written by render step; catalogue lists
     converted = series[series.action == "convert"]
@@ -470,6 +472,7 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         "csmip_channel_names": {k: int(v) for k, v in pd.Series([x["status"] for x in csn], dtype=object).value_counts().items()},
         "versions": versions, "versions_of_conversions": _conversion_versions(reps),
         "config": {k: cfg.get(k) for k in ("timezone", "tiff", "render", "constructs")},
+        "timezone_of_the_catalogue": other_zone(series, cfg) or cfg.get("timezone"),
     }
     with written_whole(os.path.join(rd, "summary.json"), []) as tmp, open(tmp, "w", encoding="utf8") as fh:
         json.dump(summary, fh, indent=1, default=str)
@@ -629,7 +632,7 @@ percentile for transmitted light""")
     if d.get("fixed"):
         out.append(f"in {d['fixed']} PNGs to\nthe fixed grey values of their display group")
     if d.get("colour_camera"):
-        out.append(f"in {d['colour_camera']} PNGs of\ncolour cameras to all grey values that the image can hold")
+        out.append(f"in {d['colour_camera']} PNGs of\ncolour pictures (of a colour camera, or snapshots of the microscope software) to all grey values that the image can hold")
     return "set " + ", or ".join(out)
 
 
@@ -744,7 +747,7 @@ Bio-Formats assigned with a one-channel offset when a transmitted-light
 channel was present, were re-assigned to the fluorescence channels""" if s.get("images_with_cellsens_emission_moved", of_vsi) else ""
     # these formats state the clock of the microscope's computer, which is not converted to a time zone (catalog, step 1a)
     clock = [format_name(x) for x in (".lsm", ".oib", ".oif") if x in (kinds or ())]
-    zone = f"in local time ({cfg['timezone']})"
+    zone = f"in local time ({s.get('timezone_of_the_catalogue') or cfg['timezone']})"
     day_text = zone if not clock else (f"({zone + ';' if len(kinds) > len(clock) else ''}\nfor {' and '.join(clock)} the day of the\n"
                                        "clock of the microscope's computer, which the file states)").replace("(\n", "(")
     lsm_text = """. The date and time of
@@ -757,7 +760,7 @@ time) were preserved in the OME-TIFFs but excluded from intensity merges.""" if 
                 "or earlier. The dye names and excitation wavelengths inside them can be those of another channel (known "
                 "issue 101): convert these files again before you use these values.\n" if n_lif else "")
     n_t = s.get("projections_of_time_series") or {}
-    over_t = (f"for images with several time points (T; the steps of a wavelength scan of a .lif count as such), {n_t['over_t']} PNGs also over T and {n_t['first']} of the first time point"
+    over_t = (f"for images with several time points (T; the steps of a wavelength scan of a .lif and the detector phases of a .czi count as such), {n_t['over_t']} PNGs also over T and {n_t['first']} of the first time point"
               if n_t.get("over_t") and n_t.get("first") else
               "for time series, of the first time point" if n_t.get("first") or not n_t.get("over_t") and r.get("time_mode") == "first" else "and, for time series, also over T")
     made = "" if not s["series_converted_ok"] else f"""Raw light-microscopy files ({formats}) were converted to

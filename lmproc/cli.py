@@ -771,6 +771,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
         n_unc = 0                                 # a catalogue without series may not have written the table
         if n_series or os.path.isfile(sessions_csv):
             unconfirmed = read_sessions(sessions_csv)
+            if "in_current_catalogue" in unconfirmed:            # not of a folder that is gone (known issue 665)
+                unconfirmed = unconfirmed[unconfirmed.in_current_catalogue.astype(str).str.lower() != "false"]
             n_unc = int((unconfirmed.organism_confirmed == "").sum())
         if n_unc:
             log(f"TODO: {n_unc} session rows lack organism_confirmed in {cfg['config_dir']}/sessions.csv "
@@ -779,6 +781,11 @@ def run_steps(a, cfg, wd, steps, versions, log):
     from .report import read_catalog_csv         # text columns stay text (all-digit session or image names)
     try:
         series = read_catalog_csv(os.path.join(wd, "catalog_series.csv"))
+        from .catalog import other_zone
+        zone = other_zone(series, cfg)
+        if zone:
+            log(f"WARNING: timezone is {cfg.get('timezone')} now, and the catalogue gave the images their days and folders by {zone}. Without the step "
+                "catalog nothing of that changes, and the methods text names the zone of the catalogue. Run the steps again with catalog to use the new one")
     except FileNotFoundError:                     # only when catalog is not among the steps
         log(f"STOPPED: there is no catalogue in {wd} (catalog_series.csv), and the step(s) {', '.join(steps)} need one. Nothing was done. "
             "Run --steps catalog,convert first, or look whether work_dir is the folder of the earlier run")

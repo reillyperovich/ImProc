@@ -112,6 +112,8 @@ def run(cfg) -> int:
     compared (see Result); raises ValueError if the title, label or unit cannot be resolved, or the label or the surface is empty."""
     session = cfg.session_path
     out = cfg.out_dir("mesh")
+    from emproc.vem.steps.session_read import say_order_not_confirmed
+    say_order_not_confirmed(cfg)
     path = out / f"mesh_vs_voxels{cfg.table_suffix}.csv"
     move_aside(path)
     title, label_name = cfg.require("mesh", "multiroi_title"), cfg.require("mesh", "label_name")

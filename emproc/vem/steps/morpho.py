@@ -190,6 +190,8 @@ def run(cfg) -> int:
     title = cfg.get("morpho", "multiroi_title", "")
     max_objects = cfg.require("morpho", "max_objects")
     out_dir = cfg.out_dir("morpho")
+    from emproc.vem.steps.session_read import say_order_not_confirmed
+    say_order_not_confirmed(cfg)
 
     _idx, records, objs = caifz.load_session(session)
     rows, comp = [], []

@@ -373,7 +373,8 @@ def ome_windows(st, chans: list, light=None, no_light: str = "") -> dict:
                 missing.append(dict(channel=k, field="excitation", reason=f"{no_light or 'LmProc finds no light source of the channel in the source file'}; its ExcitationWavelength "
                                     f"({oc['excitation_nm']:g} nm) can be the best wavelength of the dye and is not shown as the light"))
             elif not nm_:
-                missing.append(dict(channel=k, field="excitation", reason="no OME ExcitationWavelength"))
+                missing.append(dict(channel=k, field="excitation", reason="no OME ExcitationWavelength" if light is None else
+                                    no_light or "the source file names no laser that was on for the channel, or not its wavelength"))
         out.append(rec)
     return dict(channels=out, lasers=lasers, meta=dict(source="OME-XML only"), missing=missing)
 

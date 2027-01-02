@@ -281,6 +281,21 @@ def joined(runs: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.nd
     return begin[new], end[np.r_[new[1:] - 1, len(end) - 1]]
 
 
+def say_order_not_confirmed(cfg) -> None:
+    """One WARNING of a later step (morpho, traced, mesh) when the last session-read of this session did not end well: shapes, areas and numbers of objects rest on
+    the order of x and y that it tests (known issue 664). Silent when session-read was not run: its documents say that it comes first."""
+    try:
+        table = pd.read_csv(Path(cfg.work_dir) / "session_read" / f"reader_validation_{cfg.session_tag}.csv")
+        order = table[table["check"].astype(str).str.contains("vs swapped") & (table["kind"] == "control")]
+        failed = table[~table["passed"].astype(str).str.lower().eq("true")]
+    except (OSError, ValueError, KeyError):
+        return
+    if len(failed) or not len(order):
+        why = (f"{len(failed)} of its checks failed ({str(failed['check'].iloc[0])[:120]})" if len(failed) else
+               "no control showed that the order of x and y is right (NOT DECIDED)")
+        print(f"WARNING: session-read of this session did not end ok: {why}. The results of this step rest on the order of x and y and can be wrong; look at reader_validation_{cfg.session_tag}.csv first")
+
+
 def load_macro(cfg):
     """Import the Dragonfly export macro as a module, to reuse its TIFF writer (one file layout).
     Default: macros/emproc/dragonfly_export_session.py of the repository, else the copy installed with the
@@ -443,6 +458,7 @@ def run(cfg) -> int:
         def swapped_is_better(assumed, swapped, chance, alike):
             return abs(swapped) > max(chance, abs(assumed) + alike)
 
+        passed = bool(passed) and abs(assumed) > chance          # not a value that noise alone gives beside a smaller one (known issue 661)
         better, by_lines = swapped_is_better(assumed, swapped, chance, alike), False
         if not passed and abs(swapped) > abs(assumed) and levelled is not None:
             flat = levelled()
@@ -450,7 +466,7 @@ def run(cfg) -> int:
                 by_lines = not swapped_is_better(*flat) and abs(flat[1]) < LEFT_BY_LINES * abs(swapped)
             else:                                           # an edge or shading also hides a wrong order
                 better = swapped_is_better(*flat) and abs(flat[1]) > HIDDEN * flat[2]
-        least, largest = shape() if shape is not None and not passed else (1.0, 1.0)
+        least, largest = shape() if shape is not None else (1.0, 1.0)       # also of a control that has passed: that can be luck (known issue 661)
         by_shape = by_shape or largest < 1 / STRIPS
         if least > STRIPS:
             check(name, "control", text.format(assumed, swapped), expected, False, f"{note + ': ' if note else ''}read in the assumed order of x and y it falls into "
@@ -458,6 +474,9 @@ def run(cfg) -> int:
         elif by_lines:
             check(name, "not applicable", text.format(assumed, swapped), "n/a", True, f"{note + ': ' if note else ''}not decisive: the swapped order fits "
                   "better only because whole rows or columns of the image differ (an edge, shading or scan lines); without them it does not")
+        elif better and not passed and largest < 1 / STRIPS:              # known issue 662: padding on two sides of an aligned stack
+            check(name, "not applicable", text.format(assumed, swapped), "n/a", True, f"{note + ': ' if note else ''}not decisive: the grey values fit the swapped order "
+                  f"better, but read in that order the outlines fall into strips ({1 / largest:.3g} times the borders of the assumed order)")
         elif passed or better:
             check(name, "control", text.format(assumed, swapped), expected, passed, note)
         else:
@@ -739,8 +758,8 @@ def run(cfg) -> int:
     if undecided_order:
         print("WARNING: no layout control could be made on this session, or none was decisive (rows 'not applicable' of the validation table say why): "
               "that x and y are read in the right order was not tested on it")
-    elif (tried or full) and not by_shape and not any(c["kind"] == "control" for c in checks[first_label:]):       # known issue 544
-        print("WARNING: no layout control of a region or label image was decisive (rows 'not applicable' of the validation table say why): that x and y of the "
+    elif any(not caifz.is_undo_buffer(o) for o in rois + multis) and not by_shape and not any(c["kind"] == "control" for c in checks[first_label:]):       # known issue 544
+        print("WARNING: no layout control of a region or label image was decisive (rows 'not applicable' of the validation table say why), or none could be made: that x and y of the "
               "regions are read in the right order was tested on the image only")
 
     # ------------------------------------------------------------------ optional local export

@@ -1983,7 +1983,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
     files = mark_duplicate_containers(files, series)
     series = assign_dates_and_names(series, cfg, all_sessions=sorted(set(files.session.fillna("")) - {""}), files=files, log=log)
     for r in series[series.action == "convert"].itertuples() if not series.empty else ():
-        if nm.safe(r.stem) in nm.READ_AS_MISSING and r.out_base.startswith(nm.stand_in(r.stem)):
+        if nm.no_name(nm.safe(r.stem)) and r.out_base.startswith(nm.stand_in(r.stem)):
             log(f"  {r.path}: its outputs are named {r.out_base}, because the file name has no letter from A to Z and no digit, "
                 "or is a word that a table gives back as missing (NA, for example)")
     say_lost_signs(series, log)
@@ -2453,6 +2453,16 @@ def some_rows(rows: dict, n: int = 10) -> str:
             + (f"; and {len(rows) - n} more (all are in the table)" if len(rows) > n else ""))
 
 
+ZONE = "timezone"                                 # column of catalog_series.csv
+
+
+def other_zone(series: pd.DataFrame, cfg: dict) -> str:
+    """The time zone by which this catalogue gave the images their day, when it is not that of the configuration; '' otherwise, and for a catalogue
+    of a version before 1.5, which did not write it down."""
+    found = [z for z in series[ZONE].dropna().astype(str).unique() if z] if ZONE in series else []
+    return " and ".join(found) if found and found != [cfg.get("timezone")] else ""
+
+
 def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), files: pd.DataFrame | None = None, log=print) -> pd.DataFrame:
     """Dates, output folders and names of the series. files: the table of all files, in which ParentImages finds the copies."""
     tz, sfx = cfg["timezone"], cfg["deconvolved_suffixes"]
@@ -2477,6 +2487,7 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     s["acq_utc"] = s.apply(acq, axis=1)
     s["acq_local_date"] = s.acq_utc.map(lambda t: nm.local_date(nm.parse_utc(t), tz))
     s["acq_local_date"] = s["acq_local_date"].astype(object)
+    s[ZONE] = tz                                  # the folder names rest on it; the setting can be changed later (known issue 667)
     # the tiles of a .lif tile scan stay together, also when it was recorded over midnight: each has its own time (known issue 566)
     if "lif_uuid" in s:
         for _, tiles in s[(s.path.astype(str).str.lower().str.endswith(".lif")) & s.lif_uuid.astype("string").str.len().gt(0)].groupby(["path", "lif_uuid", "name"]):
@@ -2777,7 +2788,7 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
             tag = r.session_container if isinstance(r.get("session_container", ""), str) and \
                 r.get("session_container", "") else os.path.basename(str(r.root))
             s.at[i, "out_base"] = r.out_base + "__" + nm.safe(tag, 30)
-    for i in s.index[(s.action == "convert") & s.out_base.isin(nm.READ_AS_MISSING)]:
+    for i in s.index[(s.action == "convert") & s.out_base.map(nm.no_name)]:
         s.at[i, "out_base"] = nm.stand_in(s.at[i, "stem"])
     s = unique_out_bases(s)
     s["out_tif"] = s.apply(lambda r: os.path.join(out_root, r.out_folder, "tif", r.out_base + ".ome.tif")

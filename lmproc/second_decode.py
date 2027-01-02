@@ -437,7 +437,7 @@ def _compare(reader, rec: dict, bf_hashes: list, max_listed: int) -> dict:
         return _some((_name(zct[i]) + text(i) for i in sorted(planes)[:LISTED]), len(planes)) + " (counted from 0)"
     empty = reader.empty or ("zeros" if reader.fill_byte == 0 else "white")
     if absent:
-        rec["planes_not_recorded"] = len(absent)
+        rec["planes_not_recorded"], rec["planes_not_recorded_list"] = len(absent), sorted(absent)
         reader.warnings.append(f"{len(absent):,} of the {len(zct):,} planes are not in the file: {named(absent)}"
                                + ("" if any(i in bad for i in absent) else f". They are {empty} in the output"))
     if beside:                                     # converted, as `catalog` and `source_check_note` say of such a file, too

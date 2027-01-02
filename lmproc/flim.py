@@ -1251,6 +1251,8 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
     _add_se(res, names, p, se, cov, model, n_exp)
     at_bound = [nm for nm, v, l, h in zip(names, p, lo, hi)
                 if (nm.startswith("tau") or nm.startswith("sigma")) and (v <= l * (1 + fc["bound_rtol"]) or v >= h * (1 - fc["bound_rtol"]))]
+    if satellite is not None and p[names.index("t1_ns")] >= tt[-1] - step:          # moved out of the window: the decay has no peak there (known issue 618)
+        at_bound.append("t1_ns")
     res["at_bound"] = ";".join(at_bound)
     res["other_solution"] = ""
     if other is not None:
@@ -1370,6 +1372,16 @@ def better_refused(fits, sel, crit, delta) -> str:
             f"tau_amp = {r['tau_amp_ns']:.4g} ns, tau_int = {r['tau_int_ns']:.4g} ns; refused because {r['invalid_reason']}")
 
 
+def _say_better(fits, sel, crit, delta) -> str:
+    """better_refused; the quality of the selected fit then says so. Up to 1.4.2 only the reason did, and the quality stayed 'ok': the lifetimes of the
+    selected model can be far off (known issue 438; of the tail fits, known issue 616)."""
+    better = better_refused(fits, sel, crit, delta)
+    if better:
+        q = fits[sel]["quality"]
+        fits[sel]["quality"] = ("poor: " if q == "ok" else q + "; ") + "a refused model fits clearly better"
+    return better
+
+
 def _end_with_the_run():
     """A worker of the fit ends when the run does. Ctrl+C ends a program in which a JVM runs at once, so nothing closes the
     pool, and a worker would wait for its next fit for ever."""
@@ -1425,10 +1437,7 @@ def fit_all_models(counts, t_center_s, step_s, period_s, fc, lasx_irf=None) -> d
     crit = fc["criterion"].lower()
     sel, reason = select_model(fits, crit, fc["delta_criterion_min"])
     sel_b, reason_b = select_model(fits, "bic", fc["delta_criterion_min"])
-    better = better_refused(fits, sel, crit, fc["delta_criterion_min"])
-    if better:                # up to 1.4.2 only the reason said so, and the quality stayed 'ok': the lifetimes of the selected model can be far off (known issue 438)
-        q = fits[sel]["quality"]
-        fits[sel]["quality"] = ("poor: " if q == "ok" else q + "; ") + "a refused model fits clearly better"
+    better = _say_better(fits, sel, crit, fc["delta_criterion_min"])
     return {"fits": fits, "selected": sel, "reason": reason + (f"; BUT {better}" if better else ""), "selected_bic": sel_b, "reason_bic": reason_b,
             "satellite_detected": sat, "better_refused": better}
 
@@ -1579,8 +1588,10 @@ def fit_tail_all(counts, t_center_s, step_s, period_s, fc, sel_fit) -> dict:
         r = fit_tail(counts, t_center_s, step_s, period_s, int(n), fc, sel_fit, mask)
         r["tail_window"] = desc
         fits.append(_validate(r, fc))
-    sel, reason = select_model(fits, fc["criterion"].lower(), fc["delta_criterion_min"]) if fits else (None, "tail window too short")
-    return {"fits": fits, "selected": sel, "reason": reason, "window": desc}
+    crit = fc["criterion"].lower()
+    sel, reason = select_model(fits, crit, fc["delta_criterion_min"]) if fits else (None, "tail window too short")
+    better = _say_better(fits, sel, crit, fc["delta_criterion_min"])
+    return {"fits": fits, "selected": sel, "reason": reason + (f"; BUT {better}" if better else ""), "better_refused": better, "window": desc}
 
 
 # ---------------------------------------------------------------------------

@@ -175,6 +175,8 @@ def run(cfg) -> int:
     counted, named on the console and in the validation table (they do not change the exit code)."""
     session = cfg.session_path
     out_dir = cfg.out_dir("traced")
+    from emproc.vem.steps.session_read import say_order_not_confirmed
+    say_order_not_confirmed(cfg)
     session_name = Path(session).name
     prefixes = tuple(cfg.require("traced", "object_roi_prefixes"))
     rim_yes, rim_uncertain = cfg.require("traced", "rim_yes"), cfg.require("traced", "rim_uncertain")

@@ -1719,7 +1719,7 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
         if absent:
             n_absent = sum(len(by_key[key]) for key in absent)
             names = [f"T {t} C {c}" for t, c in absent]
-            rec.update(planes_not_recorded=n_absent, warning=(
+            rec.update(planes_not_recorded=n_absent, planes_not_recorded_list=sorted(i for key in absent for _, i in by_key[key]), warning=(
                 f"{n_absent:,} of the {len(zct):,} planes were never recorded: the .ims has no data for "
                 + ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")
                 + " (counted from 0). They are zeros in the output"))

@@ -622,6 +622,13 @@ class Source:
             self.czi_pixel_sizes = CziPixelSizes(self)           # corrects self.meta
         from .pixel_size_corrections import correct_pixel_sizes
         self.pixel_size_corrections = correct_pixel_sizes(self)  # of an .ims or .nd2; corrects self.meta
+        for s in [] if str(path).lower().endswith((".tif", ".tiff")) else range(self.series_count):          # known issue 617
+            z = length_um(self.meta.getPixelsPhysicalSizeZ(s))
+            self.reader.setSeries(s)
+            if z is not None and int(self.reader.getSizeZ()) == 1:
+                self.meta.setPixelsPhysicalSizeZ(None, s)
+                self.pixel_size_corrections.setdefault(s, {})["Pixels.PhysicalSizeZ(removed)"] = f"{z:g} um: the image has one plane, so no Z step was made; the value is a setting"
+        self.reader.setSeries(0)
         self.times_corrected = {}
         if str(path).lower().endswith((".czi", ".lif", ".oif", ".oib", ".oir", ".lsm", ".nd2", ".ims")):
             from .plane_times import correct_times

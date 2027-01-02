@@ -4,7 +4,7 @@ The light in the OME metadata of an .oir, .lsm, .oib or .oif, and the objective 
 .oir  Bio-Formats writes the two edges of the detection band of a channel as its excitation and its emission wavelength: 430 and 470 nm for a
       channel that was excited at 405 nm and detected from 430 to 470 nm (known issue 560). The file names the laser of each channel
       (imageInfo/phase/channel/laserDataId, "LD405_..."; its wavelength is in the list of lasers) and how much of each one passed
-      (mainLaser/transmissivity): one that was off is not taken. The laser is taken as ExcitationWavelength, and the
+      (mainLaser/transmissivity), and which ones were switched off (imagingMainLaser enable="false"): one that was off is not taken. The laser is taken as ExcitationWavelength, and the
       EmissionWavelength is taken out: a band is no single wavelength. When the channels of the file cannot be matched with those of the image,
       both are taken out.
 .lsm  Bio-Formats gives the wavelengths of the light that was used to the lasers of the microscope in turn, so that a laser named "Diode 405-30"
@@ -41,11 +41,13 @@ def oir_channels(path: str) -> list:
         root = ET.fromstring(settings(str(path)))
         lines = {int(v) for e in every(root, "wavelength") if (v := number(e.text)) and v == int(v)}
         on = {e.get("laserDataId") for e in every(root, "mainLaser") if (number(values(e).get("transmissivity")) or 0) > 0}
+        # a laser that is switched off keeps its percentage (known issue 615)
+        on -= {e.get("id") for e in every(root, "imagingMainLaser") if e.get("enable") == "false" or values(e).get("forcedOff") == "true"}
         out = []
         for phase in every(first(root, "imageInfo"), "phase"):
             for c in every(phase, "channel"):
                 stated = {k: v for e in c.iter() for k, v in values(e).items() if v}
-                named = {v for e in c.iter() for k, v in values(e).items() if k == "laserDataId"} & on          # a channel can name several
+                named = {(e.text or "").strip() for e in every(c, "laserDataId")} & on          # a channel can name several, side by side
                 numbers = {int(m[1]) for v in named if (m := re.match(r"LD(\d{3,4})_", v))}
                 out.append(dict(name=stated.get("name", ""), begin_nm=number(stated.get("startWavelength")), end_nm=number(stated.get("endWavelength")),
                                 lasers_nm=[float(x) for x in sorted(numbers & lines)]))
@@ -60,6 +62,8 @@ def oir_light(path: str, n: int) -> tuple:
         rows = oir_channels(path)
     except (OSError, ValueError) as e:
         return [], f"the source file cannot be read ({e})"
+    if len(rows) == 1:                                          # a wavelength scan: every channel of the image is the one channel of the file
+        rows = rows * n
     if len(rows) != n:
         return [], f"the source file names {len(rows)} channel(s) and the image has {n}"
     return [(r["lasers_nm"], FROM) for r in rows], ""

@@ -69,7 +69,7 @@ RANGES = ("render.fl_percentiles", "render.tl_percentiles", "analysis.flim.displ
           "analysis.flim.fit.tau_bounds_ns", "analysis.flim.fit.sigma_bounds_ns", "analysis.flim.fit.tau_irf_bounds_ns",
           "analysis.flim.fit.chi2_red_range",
           "render.scale_bar.plausible_um_per_px", "analysis.spectral.axis_nm")                  # [low, high]
-REQUIRED = ("sources", "timezone", "deconvolved_suffixes")          # no step has a default for them
+REQUIRED = ("sources", "timezone", "deconvolved_suffixes", "tiff", "render")          # no step has a default for them
 NOT_EMPTY = ("tiff", "render")                                      # sections that the steps read without a default
 WINDOW_KEYS = ("name", "start", "end", "label", "fp_channel", "rules", "no_match_label", "no_match_fp_channel")
 RULE_KEYS = ("match", "label", "fp_channel")
@@ -147,7 +147,7 @@ def type_problems(cfg: dict, allowed: dict, where: str = "") -> list:
             elif v is not None:
                 out.append(f"'{key}' is {v!r}; it must be a section with keys of its own (key: value)")
             elif key in NOT_EMPTY or key.startswith("analysis.") and key != "analysis.flim":
-                out.append(f"'{key}' is empty; leave the key out, or give its keys")
+                out.append(f"'{key}' is empty; " + ("give its keys, as in the example configuration" if key in NOT_EMPTY else "leave the key out, or give its keys"))
         elif isinstance(default, list):
             if isinstance(v, list):
                 out += _list_problems(key, v, default)

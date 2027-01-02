@@ -1734,6 +1734,10 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                    "background count them as measured")
             log(f"WARNING analyse {row['out_folder']}/{base}: {why}. See {NO_TILE} in its intensity_stats.csv")
             skipped.append(dict(series=base, kind="intensity: places without a tile", channel="", reason=why))
+        gone, gone_text = planes_not_recorded(recorded_conversion(row)[1])
+        if gone_text:                             # known issue 613
+            log(f"WARNING analyse {row['out_folder']}/{base}: {gone_text}")
+            skipped.append(dict(series=base, kind="intensity: planes that are not in the file", channel="", reason=gone_text))
         nC = st.nc
         if len(chans) < nC:                       # catalogue without channel table: neutral records
             chans = chans + [{"index": c, "name": (st.channels[c]["name"] if c < len(st.channels) else None),
@@ -1758,12 +1762,19 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                                     reason=f"channel type {ch.get('channel_type')} (unit {ch.get('unit', 's')}) is "
                                            "not an intensity; analysed by the FLIM track"))
                 continue
+            if gone and all((z, c, t) in gone for z in range(st.sz) for t in range(st.st)):
+                skipped.append(dict(series=base, kind="intensity", channel=c, reason="none of the planes of this channel is in the source file"))
+                continue
             h = Hist(st.dtype)
             mip0 = mipall = None
             zprof, tprof = [], []
             for t in range(st.st):
                 tsum, tn = 0.0, 0
                 for z in range(st.sz):
+                    if (z, c, t) in gone:         # zeros in the OME-TIFF that nobody measured
+                        if t == 0:
+                            zprof.append(dict(z_index=z, mean=float("nan"), p_hi=float("nan"), n_pixels=0))
+                        continue
                     a = st.plane(z, c, t)
                     h.add(a)
                     af = finite(a).astype(np.float64)
@@ -1779,7 +1790,8 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                 dtv = [v for v in dtv if v is not None]
                 tprof.append(dict(t_index=t, mean=tsum / tn if tn else float("nan"), n_pixels=tn,
                                   time_s=min(dtv) if dtv else (t * st.time_increment_s if st.time_increment_s else None),
-                                  from_increment=not dtv))
+                                  from_increment=not dtv, planes_missing=sum((z, c, t) in gone for z in range(st.sz))))
+            mip0 = np.zeros_like(mipall) if mip0 is None else mip0          # no plane of the first time point is in the file
             mip = mipall if (icfg["projection"] == "z_and_t" and timeseries) else mip0
             per_ch[c] = dict(hist=h, mip=mip, zprof=zprof, tprof=tprof)
 
@@ -1797,7 +1809,7 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
             idx += res["index"]
             stats_rows += res["stats"]
             skipped.append(dict(series=base, kind="spectral", channel="",
-                                reason="colour-camera (RGB) brightfield image: no fluorescence detection bands"))
+                                reason="colour picture (RGB; of a colour camera, or a snapshot of the microscope software): no fluorescence detection bands"))
         else:
             for c in sorted(per_ch):
                 ch = chans[c]
@@ -1806,13 +1818,18 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                 bgc = icfg["background"].get(dc, icfg["background"]["unknown"])
                 mip = d["mip"]
                 p1_mip = percentile_exact(mip, 1.0)
+                deconvolved = row.get("series_class") == "deconvolved" or str(row.get("parent_is_decon")) == "True"
+                no_offset = ""
+                if deconvolved and bgc["method"] == "constant":          # the offset of the camera is not in them any more (known issue 614)
+                    bgc = {"method": "percentile", "percentile": icfg["background"]["unknown"].get("percentile", 1.0)}
+                    no_offset = ": the stated offset of the camera is not taken for it"
                 if bgc["method"] == "constant":
                     bg, bg_txt = float(bgc["value"]), f"constant {bgc['value']} ({dc})"
                 else:
                     bg = percentile_exact(mip, bgc["percentile"])
                     bg_txt = f"{bgc['percentile']}th percentile of the MIP ({dc})"
-                if row.get("series_class") == "deconvolved" or str(row.get("parent_is_decon")) == "True":
-                    bg_txt += "; deconvolved data: an intensity floor, not a camera offset"
+                if deconvolved:
+                    bg_txt += "; deconvolved data: an intensity floor, not a camera offset" + no_offset
                 thr = otsu_threshold(mip, icfg["float_bins"])
                 mask = (mip > thr) & np.isfinite(mip)        # an infinite value is above every threshold, and no number
                 nmask = int(mask.sum())
@@ -1866,6 +1883,8 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
         if stats_rows:
             if no_tile:
                 stats_rows = [{**r, NO_TILE: no_tile} for r in stats_rows]
+            if gone:
+                stats_rows = [{**r, PLANES_LEFT_OUT: sum(c == r["channel"] for _, c, _ in gone)} for r in stats_rows]
             fp = os.path.join(out_dir, f"{base}__intensity_stats.csv")
             write_csv(pd.DataFrame(stats_rows), fp)
             idx.append(dict(series=base, file=fp, kind="intensity_stats", channel="all", scale_bar_um="",
@@ -2231,8 +2250,13 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
                 x = [r["time_s"] if calib else r["t_index"] for r in pr]
                 m = [r["mean"] for r in pr]
                 b = bgs.get(c) or 0.0
-                ratio_raw = m[-1] / m[0] if m[0] else None
-                ratio_bg = (m[-1] - b) / (m[0] - b) if c in stated and (m[0] - b) > 0 else None
+                whole = not pr[0].get("planes_missing") and not pr[-1].get("planes_missing")
+                ratio_raw = m[-1] / m[0] if m[0] and whole else None
+                ratio_bg = (m[-1] - b) / (m[0] - b) if c in stated and (m[0] - b) > 0 and whole else None
+                if not whole:
+                    notes.append(f"ch{c:02d}: no bleaching ratio, because planes of the first or the last time point are not in the source file")
+                elif c in stated and ratio_bg is None:
+                    notes.append(f"ch{c:02d}: no background-subtracted bleaching ratio, because the first mean ({m[0]:.4g}) is not above the stated camera offset ({b:g})")
                 if c not in stated:
                     notes.append(f"ch{c:02d}: no background-subtracted bleaching ratio, because the background is an estimate and not a stated camera offset "
                                  "(intensity.background: method constant)")
@@ -2257,7 +2281,10 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
             a.margins(0.04)
         axs[0].legend(loc="upper left", bbox_to_anchor=(0.0, 0.0), borderaxespad=4.6, fontsize=6, ncol=1 if axis == "t" else 1 + (len(axs[0].lines) > 4))   # not on the lines
         n_pix = st.sx * st.sy
-        n_not = sum(n_pix * (1 if axis == "z" else st.sz) - r["n_pixels"] for r in rows)       # NaN and infinite ones have no part in a mean
+        n_gone = n_pix * sum((r["n_pixels"] == 0 and math.isnan(r["mean"])) if axis == "z" else r.get("planes_missing", 0) for d in per_ch.values() for r in d.get(f"{axis}prof", ()))
+        if n_gone:
+            notes.append("planes that are not in the source file are left out")
+        n_not = sum(n_pix * (1 if axis == "z" else st.sz) - r["n_pixels"] for r in rows) - n_gone       # NaN and infinite ones have no part in a mean
         if n_not:
             notes.append(f"{n_not} pixels of all planes and channels hold no finite number and are left out (column n_pixels of the table)")
         desc = (f"{base}: {'z' if axis == 'z' else 't'}-profile per channel, n = {n_pix} pixels per plane. "
@@ -2272,6 +2299,25 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
                stem + ".json")
     return [dict(series=base, file=files[1], kind=f"{axis}_profile", channel="all", scale_bar_um="",
                  notes="line plot (no image panel)" + ("; " + "; ".join(notes) if notes else ""))]
+
+
+PLANES_LEFT_OUT = "planes_not_in_the_file"        # column of <base>__intensity_stats.csv, only for an image with such planes
+
+
+def planes_not_recorded(record: dict) -> tuple:
+    """({(Z, C, T)} of the planes that the source file does not hold, what to say of them). Bio-Formats gives zeros for them, and up to 1.4.2 the statistics counted
+    them as measured (known issue 613). `convert` notes them (second_decode, verify.second_decode_ims). A record of 1.4.2 or earlier has only their number:
+    then nothing can be left out, and the text says so. record: <base>.conversion.json."""
+    facts = (record.get("verification") or {}).get("second_decoder") or {}
+    n, listed, zct = int(facts.get("planes_not_recorded") or 0), facts.get("planes_not_recorded_list"), record.get("plane_zct") or []
+    if not n:
+        return frozenset(), ""
+    if not isinstance(listed, list) or not all(isinstance(i, int) and 0 <= i < len(zct) for i in listed):
+        return frozenset(), (f"{n:,} planes are not in the source file. Bio-Formats fills them with zeros, and the statistics, histograms and profiles count them as measured, because an "
+                             "earlier version converted the image and did not note which ones they are. Convert it again (--steps catalog,convert --force), then analyse")
+    return frozenset(tuple(int(v) for v in zct[i]) for i in listed), (
+        f"{n:,} of the {len(zct):,} planes are not in the source file, and the OME-TIFF has zeros there. They are left out of the statistics, histograms, profiles and "
+        f"bleaching ratios ({PLANES_LEFT_OUT} in intensity_stats.csv)")
 
 
 NO_TILE = "pixels_in_no_tile_per_plane"          # column of <base>__intensity_stats.csv, only for a mosaic with such places
