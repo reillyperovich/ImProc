@@ -376,7 +376,7 @@ to 64, and from 170.
 - FLIM: a fit of two or three lifetimes whose amplitudes have no standard error is not valid any more (known issue 437, UPGRADING entry 309). Test in `tests/lmproc/test_flim.py`.
 - FLIM: a `WARNING` names a decay for which a model that the validity rules refuse fits clearly better than the selected one (known issue 438, UPGRADING entry 309). Tests: `tests/lmproc/test_flim.py`, `tests/lmproc/test_published_promises_analysis.py`.
 
-## 1.4.2 - unreleased
+## 1.4.2 - 2026-12-31
 
 No pixel size, scale bar, measured value or file name differs from 1.4.1. Images are made again only in an archive of 1.2.0 or earlier (known issue 267), and one can be added for a long `.oir` (known issue 265). A `.czi` or `.lsm` that lost bytes among its pixels is refused (known issue 336).
 
