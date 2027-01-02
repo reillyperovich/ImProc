@@ -162,9 +162,11 @@ def poor_fits(items=None):
 def scored_in_another_channel(g):
     """A sentence on the images whose visual score was made on another channel than that of the flag (column visual_basis of
     consolidate); "" when there are none."""
-    i = g.item_id[g.visual_basis.astype(str).str.contains("to be scored again")] if "visual_basis" in g else []
+    i = g.item_id[g.visual_basis.astype(str).str.contains("was shown and", regex=False)] if "visual_basis" in g else []          # not of an image that was replaced (known issue 649)
     no_flag = " (without a flag: than the expected one)" if len(i) and g.visual_basis.astype(str).str.contains("the label is expected in").any() else ""
-    return f"The visual score of {len(i)} image(s) was made on another channel than that of the flag{no_flag} and has to be made again: {', '.join(i)}." if len(i) else ""
+    gone = g.item_id[g.visual_basis.astype(str).str.startswith("not used: the image was replaced")] if "visual_basis" in g else []
+    return " ".join([f"The visual score of {len(i)} image(s) was made on another channel than that of the flag{no_flag} and has to be made again: {', '.join(i)}."] * bool(len(i))
+                    + [f"{len(gone)} image(s) have no visual score, because the image was replaced after it was scored: {', '.join(gone)}."] * bool(len(gone)))
 
 def fnum(x):
     """Number for running text: one decimal from 10 to 1000, whole numbers from 1000 on, below 10 three significant figures."""
@@ -393,15 +395,20 @@ def images_of(session, family, label, is_ref=False, acq_date=None, organism=None
 def made_of(q) -> str:
     """SHA-256 of what the tables say about the images of a group of all_groups() and about their references: the rows of treatment_flags.csv and of
     intensity_flags.csv, and for references also the flags that used them. avg-summary compares it with that in avg_build_log.csv: up to 1.4.2 it
-    joined the numbers of documents of before to the counts of now when avg-build was left out (known issue 621)."""
+    joined the numbers of documents of before to the counts of now when avg-build was left out (known issue 621). Also what the thumbnails were made from, with
+    the pixel size of the scale bar (known issue 647). group_id is a running number, which moves when a new session comes before the others: in its place stand
+    the reference channels of the group (known issue 651)."""
+    from lmproc.qc.averages_thumbnails import thumbnail_source
     g = images_of(*q); items = list(g.item_id)
     used = D.ifl.control_items_used.reindex(items) if not q[3] else ()
     refs = {r for s_ in used if isinstance(s_, str) for r in s_.split(";")}
     with_ = D.ifl[D.ifl.control_items_used.map(lambda s_: isinstance(s_, str) and not set(items).isdisjoint(s_.split(";")))] if q[3] else D.ifl[:0]
-    with_ = with_[[c for c in ("group_id", "control_items_used", "population_reference", "inherited_from") if c in with_]]
-    parts = [D.tf[D.tf.item_id.isin([*items, *refs])].sort_values("item_id"), D.ifl[D.ifl.index.isin([*items, *refs])].reset_index().sort_values("item_id"), with_.reset_index().sort_values("item_id")]
+    channels = lambda t: t.assign(group_id=[json.dumps(D.refch.get(v, {}), sort_keys=True) for v in t.group_id]) if "group_id" in t else t
+    with_ = channels(with_)[[c for c in ("group_id", "control_items_used", "population_reference", "inherited_from") if c in with_]]
+    parts = [D.tf[D.tf.item_id.isin([*items, *refs])].sort_values("item_id"), channels(D.ifl[D.ifl.index.isin([*items, *refs])]).reset_index().sort_values("item_id"), with_.reset_index().sort_values("item_id")]
     cells = [[[c, re.sub(r"^(-?[0-9]+)[.]0$", r"\1", str(v))] for c, v in zip(t.columns, row) if pd.notna(v)] for t in parts for row in t.itertuples(index=False, name=None)]
-    return hashlib.sha256(json.dumps([items, cells]).encode()).hexdigest()
+    pictures = [[i, thumbnail_source(os.path.join(QC, "averages", "_thumbs", i + ".npz"))] for i in sorted({*items, *refs})]
+    return hashlib.sha256(json.dumps([items, cells, pictures]).encode()).hexdigest()
 
 def build(session, family, label, is_ref=False, acq_date=None, organism=None, file=None, positive=None):
     """One document (PDF and CSV). acq_date, organism, file (the name without its ending) and positive as all_groups() gives them; acq_date
@@ -925,13 +932,18 @@ def row_of(q, r=None) -> dict:
 
 LOG_KEY = ["session", "family", "label", "is_ref", "sampling_date", "group_organism", "positive_control"]
 
+def key_of(cells) -> tuple:
+    """The cells LOG_KEY of a group, the same for a log that a spreadsheet program saved: FALSE for False, 1/31/2000 for 2000-01-31 (known issue 653)."""
+    from lmproc.qc.guards import plain
+    return tuple("" if pd.isna(v) else plain(v, "acq_date" if c == "sampling_date" else c) for c, v in zip(LOG_KEY, cells))
+
 def log_again(rows) -> None:
     """Put the rows of the groups that avg-build --group built in the place of theirs in avg_build_log.csv, when a whole run has written one."""
     p = os.path.join(QC, "averages", "avg_build_log.csv")
     if not rows or not os.path.exists(p): return
     L = pd.read_csv(p, dtype=object)
     if not {*LOG_KEY, "made_of"} <= set(L): return                          # of an earlier version: avg-summary asks for a whole run
-    new = pd.DataFrame(rows).assign(credit=CREDIT); of = lambda t: list(zip(*(t[c].astype(str) for c in LOG_KEY)))
+    new = pd.DataFrame(rows).assign(credit=CREDIT); of = lambda t: [key_of(r) for r in t[LOG_KEY].itertuples(index=False, name=None)]
     L = L[[k not in set(of(new)) for k in of(L)]]
     pd.concat([L, new.astype(object)], ignore_index=True).to_csv(p, index=False)
 
@@ -944,7 +956,7 @@ def documents_left_out() -> str:
     L = pd.read_csv(p, dtype=object)
     if "made_of" not in L or not set(LOG_KEY) <= set(L):
         print("note: avg_build_log.csv was written by 1.4.2 or earlier, so it cannot be seen whether the documents are of these tables"); return ""
-    of = lambda t: " / ".join(map(str, t)); L = L[L.session != "(not recorded)"]
+    of = lambda t: " / ".join(key_of(t)); L = L[L.session != "(not recorded)"]
     was = {of(k): v for *k, v in L[[*LOG_KEY, "made_of"]].itertuples(index=False, name=None)}     # a group that was not built (ERROR) has none: it is named elsewhere
     now = {of([row_of(q)[c] for c in LOG_KEY]): made_of(q) for q in all_groups().itertuples(index=False)}
     short = lambda k: " / ".join(k.split(" / ")[:3])

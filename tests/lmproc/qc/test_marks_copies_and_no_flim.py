@@ -94,6 +94,8 @@ class TestMessages(tables.Base):
         t.loc[(t.item_id == "IT-04") & (t.channel == 0), "em_class"] = "transmitted"
         t.to_csv(os.path.join(self.qc, schema.T03), index=False)
         self.assertIn("IT-04 (channel 0, em_class transmitted)", self.steps("validate", rc=1))
+        self.assertIn("Run intensity-metrics, intensity-flags", self.steps("intensity-flags", rc=1))      # known issue 644
+        self.steps("intensity-metrics")
         txt = self.steps("intensity-flags", rc=1)                      # up to 1.4.0 KeyError: 0
         self.assertIn("expected_channels of IT-04", txt)
         self.assertNotIn("Traceback", txt)

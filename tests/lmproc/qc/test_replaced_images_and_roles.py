@@ -141,7 +141,7 @@ class TestReplacedImages(Study):
         for step in ("intensity-flags", "intensity-report", "consolidate", "review-select"):
             code, said = self.step(step)
             self.assertEqual(code, 1, step)
-            self.assertIn("1 image(s) are not those that intensity-metrics measured (converted again, or replaced): IT-04", said, step)
+            self.assertIn("1 image(s) are not those that intensity-metrics measured (converted again, replaced, or another tif_path in table 04): IT-04", said, step)
         for step in ("intensity-metrics", "intensity-flags", "intensity-report", "consolidate"):
             self.must(step)
         self.assertEqual(self.flags().intensity_flag["IT-04"], "not above control")
@@ -163,7 +163,7 @@ class TestReplacedImages(Study):
             code, said = self.step(step)
             self.assertEqual(code, 1, step)
             self.assertIn("per_image_channel_metrics.csv", said, step)
-        self.assertIn("changed after intensity-flags made the flags from it: run intensity-flags and the steps after it again", self.step("intensity-report")[1])
+        self.assertIn("changed after intensity-flags made the flags from it. Run intensity-flags, intensity-report, consolidate, avg-thumbnails, avg-build and avg-summary again, in this order", self.step("intensity-report")[1])
         p = os.path.join(self.qc, "intensity", "inputs_of_flags.csv")           # flags of an earlier version, which did not write this down
         pd.read_csv(p, dtype=str)[lambda t: ~t.iloc[:, 0].isin(guards.MEASURED)].to_csv(p, index=False)
         self.assertEqual(guards.flags_of_other_tables(self.qc, "intensity-flags", os.path.join(self.qc, "intensity"))[0], None)
@@ -466,6 +466,9 @@ class TestLifetimes(unittest.TestCase):
 class TestLaserLines(Study):
     def test_628_a_further_stain_is_not_compared(self):
         """A third channel of the image that no criterion used made a comparison with matched settings 'uninformative'."""
+        unmeasured = mock.patch.object(guards, "other_settings", return_value=False)       # the made-up image does not hold the third channel
+        unmeasured.start()
+        self.addCleanup(unmeasured.stop)
         third = dict(channel=2, name="DAPI", em_class="blue", sig_strict="sig-blue", sig_relaxed="rel-blue", excitation=json.dumps([{"nm": 405.0, "pct": 5.0}]))
         self.edit(T03, lambda t: pd.concat([t, t[(t.item_id == "IT-04") & (t.channel == 1)].assign(**third)]))
         guards.write_inputs_of_flags(self.qc, "intensity-flags", os.path.join(self.qc, "intensity"))       # the flags do not rest on that channel

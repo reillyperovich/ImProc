@@ -118,6 +118,7 @@ def steps_left_out(QC) -> str:
     channel table, and one of the steps before them was left out. Compared is what both sides hold: a thumbnail of 1.3.1 or earlier, and an image
     without a conversion record, show nothing."""
     from lmproc.qc.guards import pixel_size_for_bar
+    from lmproc.qc.steps import run_again
     try: items, ca, chs, px = _tables(QC)
     except FileNotFoundError: return ""                         # the step itself says which table it needs
     old = {"avg-thumbnails": [], "intensity-metrics": []}
@@ -138,8 +139,7 @@ def steps_left_out(QC) -> str:
         if sha != image if sha else size not in (None, os.path.getsize(tif)): old["intensity-metrics"].append(it)
     said = [f"{step} has not run since these images were converted again or their tables 01, 03 or 04 changed: " + ", ".join(names[:20]) + (f", and {len(names) - 20} more" if len(names) > 20 else "")
             for step, names in old.items() if names]
-    return "" if not said else ("refused: the document would hold pictures or numbers of an earlier image. " + ". ".join(said) + ". Run "
-        "the step analyse of lmproc, then intensity-metrics, intensity-flags, intensity-report, consolidate and avg-thumbnails, then this step again")
+    return "" if not said else ("refused: the document would hold pictures or numbers of an earlier image. " + ". ".join(said) + ". " + run_again(QC, "image"))
 
 IMAGE_MEASURED = "image_sha256"      # key of <qc>/intensity/_cache/<item>.json (since 1.5.0): image_of
 

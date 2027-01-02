@@ -172,8 +172,10 @@ def against_the_hashes(ds: pd.DataFrame, qc) -> tuple:
     if os.path.exists(raw):
         named = set(ds.item_id[ds.action.notna()])
         for _, s in pd.read_csv(raw, dtype=ID_DTYPES).groupby("dup_set").item_id:
-            if len(s) > 1 and not set(s) & set(copies) and not set(s) <= named:
-                open_.append(" = ".join(s))
+            if len(s) < 2 or set(s) <= named: continue
+            if not set(s) & set(copies): open_.append(" = ".join(s))
+            elif new := [i for i in s if i not in named and i not in copies.values()]:       # one more beside a pair that was decided (known issue 652)
+                open_.append(f"{', '.join(new)} (identical to {', '.join(i for i in s if i not in new)})")
     return wrong, open_, unknown
 
 
@@ -189,7 +191,11 @@ def resolved(ca: pd.DataFrame, ds: pd.DataFrame, told: list = None) -> tuple:
         if c in ca.columns:
             ca[c] = ca[c].astype(object)
     marked = [i for i in dup.item_id if i in ca.index]
-    for _, r in dup[dup.item_id.isin(marked)].iterrows():
+    def steps_to_end(item):                                               # a copy of a copy takes the labels after that one has got them, in any order of rows (known issue 656)
+        n, seen = 0, set()
+        while item in kept and item not in seen: seen.add(item); item = kept[item]; n += 1
+        return n
+    for _, r in sorted(dup[dup.item_id.isin(marked)].iterrows(), key=lambda q: steps_to_end(q[1].item_id)):
         i, k = r.item_id, r.keep_item
         if "relabelled" in r.action:
             for c in RELABEL_COLS:
@@ -212,7 +218,7 @@ def resolved(ca: pd.DataFrame, ds: pd.DataFrame, told: list = None) -> tuple:
                 keep.append(k)
                 said.append(f"{item}: {k} in place of its copy {x}")
             else:
-                said.append(f"{item}: {x} taken out" + (f" ({k} is no reference of its class)" if k not in named and k != item else ""))
+                said.append(f"{item}: {x} taken out" + (f" ({k} is no reference of its class)" if k not in named and k not in keep and k != item else ""))
         return ";".join(keep) if keep else float("nan")
     said = told if told is not None else []
     before = ca.control_items.copy(); ca["control_items"] = [strip(i, s) for i, s in zip(ca.index, ca.control_items)]
