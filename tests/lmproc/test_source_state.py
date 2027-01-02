@@ -40,7 +40,10 @@ sys.path.insert(0, HERE)
 from improc import provenance as pv  # noqa: E402
 from lmproc import cli  # noqa: E402
 from lmproc import convert as cv  # noqa: E402
+from lmproc import dedupe as dd  # noqa: E402
 from lmproc import jobs  # noqa: E402
+from lmproc import report  # noqa: E402
+from lmproc import source_change as sc  # noqa: E402
 import test_complete as tc  # noqa: E402
 import test_convert_jobs as cj  # noqa: E402
 import test_core_failure_reporting as core  # noqa: E402
@@ -69,12 +72,13 @@ class SourceCase(cj.JobsCase):
         self.day += 1
         os.utime(self.src(name), (1.9e9 + 86400 * self.day,) * 2)
 
-    def run_convert(self, name="out", n_jobs=1, policy=None, suspect=None, rows=None, reader=cj.worker_setup, **opts):
+    def run_convert(self, name="out", n_jobs=1, policy=None, suspect=None, rows=None, reader=cj.worker_setup, second=False, **opts):
         root = os.path.join(self.tmp, name)
         wd = os.path.join(root, "_pipeline")
         core.write_catalog(wd, rows or self.rows(root))
         logs = []
-        cfg = dict(core.CONVERT_CFG, output_root=root)
+        # the files hold no image that czifile could decode; the tests of the second decode replace it
+        cfg = dict(core.CONVERT_CFG, output_root=root, second_decoder={"enabled": second})
         if policy:
             cfg["convert"] = {"on_incomplete_source": policy}
         if suspect:
@@ -83,7 +87,7 @@ class SourceCase(cj.JobsCase):
         with mock.patch.object(jobs, "worker_init", reader), reader():
             failed = cli.run_steps(core.ns(jobs=n_jobs, **opts), cfg, wd, ["convert"], core.VERSIONS,
                                    lambda *x, at=None: logs.append(cj.TAG.sub("", " ".join(str(i) for i in x))))
-        return failed["convert"], logs, root
+        return failed["convert"], cj.without_sizes(logs), root
 
     @staticmethod
     def tif(root, base):
@@ -151,10 +155,14 @@ class TestIncompleteSource(SourceCase):
             with open(os.path.join(root, FOLDER, "meta", base + ".conversion.json"), "w", encoding="utf8") as fh:
                 json.dump(r, fh)
         before = core.read_bytes(self.tif(root, "b_01"))
-        failed, logs, _ = self.run_convert()
+        pictures = []
+        with mock.patch.object(cv, "set_aside_pictures", lambda r, cfg: (pictures.append(r["out_base"]) or 3, [])):
+            failed, logs, _ = self.run_convert()
         self.assertEqual(failed, 2, logs)
         self.assertIn("ok 0, failed 2, already done 1", self.summary(logs))
         self.assertEqual(len(self.lines(logs, f"SET ASIDE {FOLDER}/b_0")), 2, logs)
+        self.assertEqual(pictures, ["b_01", "b_02"])                          # what was drawn of these files goes with them (1.4.1)
+        self.assertEqual(sum("6 picture(s) and table(s) of the earlier conversion of 2 image(s) are moved to _superseded/" in x for x in logs), 1, logs)
         self.assertFalse(os.path.exists(self.tif(root, "b_01")))
         self.assertEqual([core.read_bytes(p) for p in self.aside(root, "b_01")], [before])    # moved, not deleted
         self.assertEqual(self.record(root, "b_01")["output_set_aside"], self.aside(root, "b_01")[0])
@@ -264,7 +272,7 @@ class TestIncompleteSource(SourceCase):
             self.assertEqual(len(said), 1, logs)
             self.assertIn("bytes of the file are zero", said[0])
             self.assertTrue(logs[-1].startswith("convert: LOOK AT 2 series of 1 source file(s) with the check "
-                                                "'ends in zeros': the last planes can be missing"), logs)
+                                                "'ends in zeros': planes, mostly the last ones, can be missing"), logs)
             r = self.record(root, "b_02")["source_check"]
             self.assertEqual((r["outcome"], r["zero_bytes_at_end"]), ("ends in zeros", 9000))
             t = pd.read_csv(os.path.join(root, "_pipeline", "source_checks.csv"))
@@ -335,6 +343,7 @@ class TestSuspectSource(SourceCase):
         said = self.lines(logs, f"SET ASIDE {FOLDER}/b_01: ")
         self.assertEqual(len(said), 1, logs)
         self.assertIn("this output is not the file that was verified", said[0])
+        self.assertTrue(said[0].endswith("it is now in _superseded/"), said[0])      # known issue 448: "PNGs ... are still in png/", and then they were moved
         self.assertEqual(self.record(root, "b_01")["status"], cv.STATUS_REFUSED_SUSPECT)
         self.assertEqual(len(self.aside(root, "b_01")), 1)
         self.assertEqual(self.record(root, "b_02")["status"], "ok")
@@ -358,11 +367,11 @@ class TestSuspectSource(SourceCase):
 class TestSecondDecoderThatCannotRead(SourceCase):
     def test_the_reason_is_in_the_log_and_the_series_passes(self):
         why = {"status": "not compared", "passed": None, "reason": "liffile cannot decode this image: cut", "exception": "cut"}
-        other = {"status": "not compared", "passed": None, "reason": "no second decoder for .czi"}
+        other = {"status": "not compared", "passed": None, "reason": "no second decoder for .vsi"}
         for got, n in ((why, 3), (other, 0)):
             with mock.patch.object(cv, "second_decoder_check", return_value=got):
                 failed, logs, _ = self.run_convert(name=f"out{n}")
-            said = self.lines(logs, "WARNING ")
+            said = [x for x in self.lines(logs, "WARNING ") if "were decoded by Bio-Formats alone" not in x]     # one line for all of them at the end
             self.assertEqual((failed, len(said)), (0, n), logs)
             if n:
                 self.assertEqual(said[0], f"WARNING {FOLDER}/a_01: not compared by the second decoder: {why['reason']}")
@@ -377,6 +386,89 @@ class TestSecondDecoderThatCannotRead(SourceCase):
         self.assertEqual((failed, len(said)), (0, 3), logs)
         self.assertEqual(said[0], f"WARNING {FOLDER}/a_01: 4 of the 90 blocks are not stored")
         self.assertEqual(rp._second_decoder_note(self.record(root, "a_01")), got["warning"])
+
+    def test_a_warning_is_said_for_a_series_that_fails_too(self):
+        """It can tell why the readers disagree."""
+        from lmproc import report as rp
+        got = {"status": "MISMATCH", "passed": False, "reason": "1 of 2 differ", "warning": "a block of pixels is missing"}
+        with mock.patch.object(cv, "second_decoder_check", return_value=got):
+            failed, logs, root = self.run_convert()
+        self.assertEqual((failed, self.lines(logs, "WARNING ")[0]), (3, f"WARNING {FOLDER}/a_01: a block of pixels is missing"), logs)
+        self.assertEqual(rp._second_decoder_note(self.record(root, "a_01")), "1 of 2 differ; a block of pixels is missing")
+
+    def test_the_reason_why_a_series_was_not_compared_is_a_note(self):
+        """For the formats of Zeiss and Olympus. A package that is missing is said once, at the end."""
+        for reason, n in (("a picture of the label", 3), ("czifile is not installed", 0), ("switched off by the configuration", 0)):
+            got = {"status": "not compared", "passed": None, "reason": reason}
+            with mock.patch.object(cv, "second_decoder_check", return_value=got):
+                failed, logs, _ = self.run_convert(name=f"note{n}{len(reason)}")
+            said = self.lines(logs, "note: ")
+            self.assertEqual((failed, len(said)), (0, n), logs)
+            self.assertTrue(not n or said[0] == f"note: {FOLDER}/a_01: not compared by the second decoder: {reason}", said)
+        got = {"status": "not compared", "passed": None, "reason": "compression 121", "warning": "look at the image"}
+        with mock.patch.object(cv, "second_decoder_check", return_value=got):              # a warning does not take its place
+            failed, logs, _ = self.run_convert(name="note_and_warning")
+        self.assertEqual((failed, len(self.lines(logs, "note: ")), len(self.lines(logs, "WARNING "))), (0, 3, 4), logs)     # the 4th: KNOWN_ISSUES 184
+
+    def test_a_package_that_cannot_be_loaded_does_not_end_the_run(self):
+        import sys
+        from lmproc import cli
+
+        class Broken:
+            def find_spec(self, name, path=None, target=None):
+                if name == "oiffile":
+                    raise ValueError("numpy.dtype size changed")
+        kept, finder = sys.modules.pop("oiffile", None), Broken()
+        sys.meta_path.insert(0, finder)
+        try:
+            with mock.patch.object(cli, "git_tree_sha", return_value="a"), \
+                    mock.patch.object(cli, "git_commit_state", return_value=dict(git_commit=None, git_check="", log="")):
+                self.assertEqual(cli.collect_versions(self.tmp)["oiffile"], "cannot be loaded (ValueError)")
+        finally:
+            sys.meta_path.remove(finder)
+            if kept:
+                sys.modules["oiffile"] = kept
+
+    def test_a_package_that_is_missing_is_said_at_the_end(self):
+        """Also on later runs, whose series are already done; and an output of an earlier version is told apart."""
+        old = {"status": "not compared", "passed": None, "reason": "no second decoder for .czi"}
+        lacks = dict(old, reason="czifile is not installed; to compare the planes of a .czi: pip install czifile")
+        equal = {"status": "identical", "passed": True, "reason": ""}
+        run = '--steps convert --match "[.](czi)$" --force'
+        for name, got, start in (("lacks", lacks, "WARNING convert: 2 file(s) (.czi) are ok without the second decode, because czifile was"),
+                                 ("old", old, "convert: note: 2 file(s) (.czi) are ok without the second decode, because an earlier version"),
+                                 ("equal", equal, None)):
+            with self.subTest(name), mock.patch.object(cv, "second_decoder_check", return_value=got):
+                for _ in range(2):
+                    _, logs, _ = self.run_convert(name=name, second=True)
+                    said = [x for x in logs if "without the second decode" in x]
+                    self.assertEqual(len(said), 1 if start else 0, logs)
+                    self.assertTrue(not start or said[0].startswith(start) and run in said[0], said)
+                self.assertFalse([x for x in self.run_convert(name=name)[1] if "without the second decode" in x])     # switched off
+
+    def test_an_image_made_from_another_file_is_not_said_to_lack_the_second_decode(self):
+        """Its source file is refused now (known issue 107), so the advice to convert it again would never help."""
+        old = {"status": "not compared", "passed": None, "reason": "no second decoder for .czi"}
+        with mock.patch.object(cv, "second_decoder_check", return_value=old):
+            self.run_convert(name="named", second=True)
+        for named, files in (({"a_01"}, 1), ({"a_01", "b_01"}, 1), ({"a_01", "b_01", "b_02"}, 0)):
+            with self.subTest(named), mock.patch.object(cv, "czi_of_other_files", lambda r: r["out_base"] in named):
+                _, logs, _ = self.run_convert(name="named", second=True)
+                self.assertEqual(len(self.lines(logs, f"WARNING convert: {len(named)} .czi image(s) were made from other files too")), 1, logs)
+                said = self.lines(logs, "convert: note: ")
+                self.assertEqual([x.split(" are ok")[0] for x in said], [f"convert: note: {files} file(s) (.czi)"] if files else [], logs)
+
+    def test_a_file_of_one_tile_is_not_said_to_lack_the_second_decode(self):
+        """It is refused now (known issue 110), with the pictures of its label and overview, which the warning does not name."""
+        old = {"status": "not compared", "passed": None, "reason": "no second decoder for .czi"}
+        with mock.patch.object(cv, "second_decoder_check", return_value=old):
+            self.run_convert(name="tile", second=True)
+        for named, files in (({"a_01"}, 1), ({"a_01", "b_01"}, 0)):                          # b_02 stands for a picture of the label
+            with self.subTest(named), mock.patch.object(cv, "czi_of_one_tile", lambda rows, _: [r for r in rows if r["out_base"] in named]):
+                _, logs, _ = self.run_convert(name="tile", second=True)
+                self.assertEqual(len(self.lines(logs, f"WARNING convert: {len(named)} .czi image(s) hold one tile only of a mosaic")), 1, logs)
+                said = self.lines(logs, "convert: note: ")
+                self.assertEqual([x.split(" are ok")[0] for x in said], [f"convert: note: {files} file(s) (.czi)"] if files else [], logs)
 
 
 class TestReplacedSource(SourceCase):
@@ -412,6 +504,28 @@ class TestReplacedSource(SourceCase):
         self.put("b.czi", tc.czi(3))
         failed, logs, _ = self.run_convert(n_jobs=2)
         self.assertIn("ok 2, failed 0, already done 1", self.summary(logs))
+
+    def test_a_replaced_file_while_the_table_of_the_hashes_is_locked(self):
+        """source_hashes.csv is open in another program or write-protected. Up to 1.4.0 the replaced file counted as the one that was
+        converted: "already done", new pictures of the earlier image, exit code 0, and no word about it."""
+        locked = mock.patch.object(dd, "add_hash_row", side_effect=PermissionError(13, "Permission denied"))
+        _, _, root = self.run_convert()
+        old = self.record(root, "b_01")["source_used_files_sha256"]
+        self.put("a.czi", self.whole["a.czi"])                       # a new time of change, the same content
+        self.put("b.czi", tc.czi(3))
+        with locked:
+            found = sc.replaced_sources(self.rows(root), os.path.join(root, "_pipeline"), (said := []).append)
+        self.assertEqual(sorted(found), [(FOLDER, "b_01"), (FOLDER, "b_02")])
+        self.assertEqual(len([x for x in said if "source_hashes.csv cannot be written" in x]), 1, said)
+        for n_jobs in (1, 2):
+            with self.subTest(n_jobs=n_jobs):
+                self.put("b.czi", tc.czi(3))                         # another content each time
+                with locked:
+                    failed, logs, _ = self.run_convert(n_jobs=n_jobs)
+                self.assertEqual(failed, 0, logs)
+                self.assertIn("ok 2, failed 0, already done 1", self.summary(logs))
+                self.assertEqual(len([x for x in logs if x.startswith("WARNING: ") and "source_hashes.csv cannot be written" in x]), 1, logs)
+        self.assertNotEqual(self.record(root, "b_01")["source_used_files_sha256"], old)
 
     def test_an_unchanged_source_is_not_read(self):
         self.run_convert()
@@ -495,6 +609,31 @@ class TestReplacedSource(SourceCase):
         self.assertIn("ok 1, failed 0, already done 2", self.summary(logs))
         self.assertIn(cv.RESUME_SOURCE_CHANGED, self.lines(logs, f"NOT ACCEPTED AS DONE {FOLDER}/a_01")[0])
 
+    def test_another_file_with_the_same_output_name(self):
+        """Two runs, each with a catalogue of its own, and one output_root: the second image replaced the first without a WARNING (known issue 462)."""
+        root = os.path.join(self.tmp, "one")
+        rows = [dict(r, root=os.path.join(self.tmp, "src"), rel=os.path.basename(r["path"])) for r in self.rows(root)]
+        self.assertEqual(self.run_convert(name="one", rows=rows)[0], 0)
+        first, second = self.src("a.czi"), os.path.join(self.tmp, "src", "disk2", "a.czi")
+        self.put(os.path.join("disk2", "a.czi"), tc.czi(7))
+        other = [dict(r, path=second) if r["path"] == first else r for r in rows]
+        _, logs, _ = self.run_convert(name="one", rows=other)
+        self.assertIn(f"{cv.TWO_SOURCES}: {first};", self.lines(logs, f"NOT ACCEPTED AS DONE {FOLDER}/a_01")[0])
+        said = self.lines(logs, "WARNING ")
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn(f"two source files have this output name, {first} and {second}. The image", said[0])
+        os.remove(second)          # the first file is away: it can be another image, or the same file, moved and saved again (known issue 674)
+        self.put(os.path.join("disk2", "a.czi"), tc.czi(8))
+        os.remove(first)
+        r = self.record(root, "a_01")
+        r["source"], r["source_used_files_sha256"] = first, {first: "0" * 64}
+        with open(os.path.join(root, FOLDER, "meta", "a_01.conversion.json"), "w", encoding="utf8") as fh:
+            json.dump(r, fh)
+        _, logs, _ = self.run_convert(name="one", rows=other)
+        said = self.lines(logs, "WARNING ")
+        self.assertEqual((len(self.lines(logs, "NOT ACCEPTED")), len(said)), (1, 1), logs)
+        self.assertIn(f"was made of {first}; converted again" if "; converted again" in said[0] else f"was made of {first}, which is not there now", said[0])
+
     def test_a_record_of_windows_and_a_source_that_was_cut_short(self):
         self.put("a.czi", self.whole["a.czi"][:-30])                                  # as 1.3.0 converted it
         root, rows = self.windows_archive()
@@ -570,6 +709,188 @@ class TestReplacedSource(SourceCase):
         state, why = cv.source_state(row, lambda *a: None, cv.file_sha256)
         self.assertEqual(state, "not compared")
         self.assertIn(os.path.join("stack1", "frame_t_0.ets"), why)
+
+
+class TestSourceChangedBetweenSteps(SourceCase):
+    """lmproc/source_change.py (since 1.4.1): catalog, convert and the later steps belong to one state of a source file."""
+
+    def stamped(self, root):
+        rows = self.rows(root)
+        for r in rows:
+            r["source_stamp"] = sc.stamp(r["path"])
+        return rows
+
+    def test_a_file_changed_after_catalog_is_not_converted(self):
+        for n_jobs in (1, 2):
+            with self.subTest(jobs=n_jobs):
+                self.put("b.czi", self.whole["b.czi"])
+                rows = self.stamped(os.path.join(self.tmp, f"o{n_jobs}"))
+                self.put("b.czi", tc.czi(3))                          # one day later, the same size
+                failed, logs, root = self.run_convert(f"o{n_jobs}", rows=rows, n_jobs=n_jobs)
+                self.assertIn("ok 1, failed 2, already done 0", self.summary(logs))
+                self.assertEqual(failed, 2)
+                self.assertTrue(any("changed after the step catalog read it" in x and "2 series not converted" in x for x in logs), logs)
+                self.assertFalse(os.path.exists(self.tif(root, "b_01")))
+                self.assertEqual(self.record(root, "b_01")["status"], cv.STATUS_FAILED_NOT_CONVERTED)
+                failed, logs, _ = self.run_convert(f"o{n_jobs}", rows=self.stamped(root), n_jobs=n_jobs)      # catalog has run again
+                self.assertIn("ok 2, failed 0, already done 1", self.summary(logs))
+
+    def test_the_earlier_image_is_kept_aside_and_a_file_that_did_not_change_is_done(self):
+        rows = self.stamped(os.path.join(self.tmp, "out"))
+        _, _, root = self.run_convert(rows=rows)
+        before = core.read_bytes(self.tif(root, "b_01"))
+        self.put("b.czi", tc.czi(3))
+        failed, logs, _ = self.run_convert(rows=rows)
+        self.assertIn("ok 0, failed 2, already done 1", self.summary(logs))
+        self.assertEqual([core.read_bytes(p) for p in self.aside(root, "b_01")], [before])
+        self.assertEqual(self.record(root, "b_01")["status"], cv.STATUS_FAILED_NOT_CONVERTED)
+        failed, logs, _ = self.run_convert(rows=self.stamped(root))
+        self.assertIn("ok 2, failed 0, already done 1", self.summary(logs))
+        self.assertEqual(len(self.aside(root, "b_01")), 1)
+
+    def test_what_counts_as_changed(self):
+        p, t = self.src("a.czi"), 1_900_000_000 * 10 ** 9
+        os.utime(p, ns=(t, t))
+        seen = sc.stamp(p)
+        self.assertEqual(sc.changed_since_catalog(p, seen), "")
+        for seconds, changed in ((1, False), (2, False), (5, True), (3600, False), (-3600, False), (3601, False), (1800, True), (7200, True)):
+            with self.subTest(seconds=seconds):
+                os.utime(p, ns=(t, t + seconds * 10 ** 9))
+                self.assertEqual(bool(sc.changed_since_catalog(p, seen)), changed)
+        os.utime(p, ns=(t, t))
+        for then in (None, float("nan"), "", "of another kind"):              # a catalogue of 1.4.0 or earlier has no stamp
+            self.assertEqual(sc.changed_since_catalog(p, then), "")
+        with open(p, "ab") as fh:
+            fh.write(b"0")
+        os.utime(p, ns=(t, t))
+        self.assertIn("run catalog", sc.changed_since_catalog(p, seen))
+        self.assertEqual(sc.stamp(p + ".gone"), "")
+
+    def test_the_further_files_of_a_long_oir_count_too(self):
+        """KNOWN_ISSUES 265: up to 1.4.1 a file `long_00001` that was changed, added or taken away between `catalog` and `convert` was not noticed."""
+        p, part = self.src("long.oir"), self.src("long_00001")
+        for x in (p, part):
+            with open(x, "wb") as fh:
+                fh.write(b"abc")
+        seen, old = sc.stamp(p), sc.stamp(p).split("+")[0]
+        self.assertTrue(seen.startswith(old + "+1:3@"), seen)
+        self.assertEqual(sc.changed_since_catalog(p, seen), "")
+        with open(part, "ab") as fh:
+            fh.write(b"d")
+        self.assertIn("run catalog", sc.changed_since_catalog(p, seen))
+        self.assertEqual(sc.changed_since_catalog(p, old), "")            # the catalogue of 1.4.1 says nothing of them
+        os.remove(part)
+        self.assertIn("run catalog", sc.changed_since_catalog(p, seen))
+        alone = sc.stamp(p)
+        self.assertTrue(alone.endswith("+0:0@0"), alone)
+        with open(part, "wb") as fh:                                      # one that came after `catalog`
+            fh.write(b"abc")
+        self.assertIn("run catalog", sc.changed_since_catalog(p, alone))
+        self.assertEqual(sc.changed_since_catalog(p + ".gone", seen), "")
+
+    def test_the_pixel_files_of_a_vsi_count(self):
+        self.put("v.vsi", b"v" * 50)
+        names = [os.path.join("_v_", f"stack{k}", "frame_t_0.ets") for k in (1, 2)]
+        for n in names:
+            self.put(n, tc.ets())
+        seen = sc.stamp(self.src("v.vsi"))
+        self.assertEqual(sc.changed_since_catalog(self.src("v.vsi"), seen), "")
+        self.put(names[0], tc.ets())
+        self.assertIn("run catalog", sc.changed_since_catalog(self.src("v.vsi"), seen))
+        seen = sc.stamp(self.src("v.vsi"))
+        os.unlink(self.src(names[1]))
+        self.assertIn("run catalog", sc.changed_since_catalog(self.src("v.vsi"), seen))
+
+    def test_another_image_under_the_number(self):
+        row = dict(series=1, name="Series002", size_x=64, size_y=48, size_z=1, size_c=3, size_t=1)
+        info = {k: v for k, v in row.items() if k != "series"}
+        self.assertEqual(sc.other_image(info, row), "")
+        self.assertEqual(sc.other_image(dict(info, name="Series002 "), row), "")
+        self.assertEqual(sc.other_image(info, dict(row, name=float("nan"))), "")                          # no name in one of them
+        self.assertEqual(sc.other_image({"name": "Series002"}, row), "")                                  # no sizes known
+        for kw in (dict(name="Series001"), dict(size_x=65), dict(size_c=2), dict(size_t=4)):
+            with self.subTest(**kw):
+                self.assertIn("run catalog", sc.other_image(dict(info, **kw), row))
+
+    def test_a_replaced_file_is_found_before_the_later_steps(self):
+        _, _, root = self.run_convert()
+        wd, rows, logs = os.path.join(root, "_pipeline"), self.rows(root), []
+        self.assertEqual(sc.replaced_sources(rows, wd, logs.append), {})
+        self.assertEqual(logs, [])                                             # nothing is read when nothing is new
+        self.put("b.czi", self.whole["b.czi"])                                 # a new time, the same content
+        self.assertEqual(sc.replaced_sources(rows, wd, logs.append), {})
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(sc.replaced_sources(rows, wd, logs.append), {})
+        self.assertEqual(len(logs), 1)                                         # its SHA-256 is known from now on
+        self.put("b.czi", self.whole["b.czi"][:-40])                           # cut short: convert keeps the image of the whole file
+        self.assertEqual(sc.replaced_sources(rows, wd, logs.append), {})
+        self.put("b.czi", tc.czi(3))
+        self.assertEqual(sorted(sc.replaced_sources(rows, wd, logs.append)), [(FOLDER, "b_01"), (FOLDER, "b_02")])
+        os.unlink(self.src("b.czi"))                                           # an archive without its source files stays in use
+        self.assertEqual(sc.replaced_sources(rows, wd, logs.append), {})
+
+    def test_a_source_that_cannot_be_read_or_is_incomplete_now_is_named(self):
+        """Known issue 280: the image of the earlier conversion was drawn, with exit code 0 and without a word."""
+        _, _, root = self.run_convert()
+        wd, rows, real = os.path.join(root, "_pipeline"), self.rows(root), cv.file_sha256
+        self.put("a.czi", tc.czi(4))
+        self.put("b.czi", self.whole["b.czi"][:-40])
+
+        def held(path, *a):
+            if path == self.src("a.czi"):
+                raise PermissionError(13, "Permission denied", path)
+            return real(path, *a)
+        with mock.patch.object(cv, "file_sha256", held):
+            self.assertEqual(sc.replaced_sources(rows, wd, (said := []).append), {})
+            found = [x for x in said if x.startswith("WARNING")]
+            self.assertEqual(len(found), 2, said)
+            self.assertRegex(found[0], r"a source file is there but cannot be read: .*1 image\(s\).*: \S+/a_01$")
+            for its, n in (({"a_01"}, 0), ({"b_01", "b_02"}, 1)):              # `convert` has named the first; it never saw the second, which --match left out
+                sc.replaced_sources(rows, wd, (said_now := []).append, read={}, said={(str(r["out_folder"]), str(r["out_base"])) for r in rows if r["out_base"] in its})
+                self.assertEqual(sum("cannot be read" in x for x in said_now), n, said_now)
+            self.assertRegex(found[1], r"the source file of 2 image\(s\) is another file now, and an incomplete one.*: \S+/b_01, \S+/b_02$")
+            os.unlink(self.src("a.czi"))                                      # not there: an archive that was put away, as before
+            sc.replaced_sources(rows, wd, (said := []).append)
+            self.assertNotIn("cannot be read", " ".join(said))
+
+    def test_a_file_of_the_same_relative_path_in_another_source_folder(self):
+        """Up to 1.4.0 render, analyse and report took the image of src/b.czi for that of second/b.czi: the relative path was the same."""
+        def rows(folder):
+            out = self.rows(os.path.join(self.tmp, "out"))
+            for r in out:
+                r.update(root=os.path.join(self.tmp, folder), rel=os.path.basename(r["path"]), channels=channels)
+                r["path"] = os.path.join(r["root"], r["rel"])
+            return out
+        channels = json.dumps([dict(index=c, name=f"c{c}", role="FL", colour="green") for c in range(2)])
+        failed, _, root = self.run_convert(rows=rows("src"))
+        self.assertEqual(failed, 0)
+        wd, second = os.path.join(root, "_pipeline"), os.path.join(self.tmp, "second")
+        shutil.copytree(os.path.join(self.tmp, "src"), second)                 # with the times of the files
+        self.assertEqual(sc.replaced_sources(rows("second"), wd, self.fail), {})
+        with open(os.path.join(second, "b.czi"), "wb") as fh:
+            fh.write(tc.czi(3))                                                # the same name and size, another image
+        core.write_catalog(wd, rows("second"))
+        cfg, logs = dict(core.template_cfg(self.tmp), output_root=root, work_dir=wd), []
+        cli.run_steps(core.ns(), cfg, wd, ["render"], core.VERSIONS, lambda *x, at=None: logs.append(" ".join(str(i) for i in x)))
+        said = [x for x in logs if x.startswith("WARNING: the source file of 2 image(s) is not the file that was converted")]
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn(f"{FOLDER}/b_01, {FOLDER}/b_02", said[0])
+        self.assertEqual({f[:4] for f in os.listdir(os.path.join(root, FOLDER, "png")) if f.endswith(".png")}, {"a_01"})
+
+    def test_the_report_does_not_show_the_image_of_the_earlier_file(self):
+        _, _, root = self.run_convert()
+        wd = os.path.join(root, "_pipeline")
+        self.put("b.czi", tc.czi(3))
+        logs = []
+        with mock.patch("lmproc.report.build_reports", return_value={"series_failed": 0}) as build:
+            cli.run_steps(core.ns(), dict(core.CONVERT_CFG, output_root=root, config_dir=root), wd, ["report"], core.VERSIONS,
+                          lambda *x, at=None: logs.append(" ".join(str(i) for i in x)))
+        said = [x for x in logs if x.startswith("WARNING: the source file of 2 image(s)")]
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn(f"{FOLDER}/b_01, {FOLDER}/b_02", said[0])
+        table = sc.mark(report.read_catalog_csv(os.path.join(wd, "catalog_series.csv")), build.call_args.kwargs["replaced"])
+        self.assertEqual({d["_row"]["out_base"]: d["status"] for d in report._load_reports(table)},
+                         {"a_01": "ok", "b_01": cv.STATUS_RECORD_OF_ANOTHER, "b_02": cv.STATUS_RECORD_OF_ANOTHER})
 
 
 class TestMovedAsideInTheSameSecond(unittest.TestCase):
@@ -751,7 +1072,7 @@ class TestReportColumns(unittest.TestCase):
             core.write_record(rows[4], **ok)                                 # records of 1.3.0; "old" was looked at again
             core.write_record(rows[5], **ok)
             for k in (0, 1, 2, 4, 5):                                        # only a series whose OME-TIFF is there
-                open(rows[k]["out_tif"], "wb").close()                       # counts as converted ok
+                core.stand_in(rows[k], 1)                                # counts as converted ok
             os.makedirs(cfg["work_dir"], exist_ok=True)
             cli.write_source_checks(os.path.join(cfg["work_dir"], "source_checks.csv"),
                                     [dict(path=rows[k]["path"], outcome="ends in zeros", reason="3", warning="zeros now")
@@ -767,8 +1088,12 @@ class TestReportColumns(unittest.TestCase):
                               "not_recorded": 1})
             with open(os.path.join(cfg["work_dir"], "reports", "METHODS_batch_conversion.md"), encoding="utf-8") as fh:
                 self.assertIn("TODO: 3 of the 5 verified OME-TIFFs come from source files that end in zeros (2), were not "
-                              "closed by the program that recorded them (0) or are incomplete (1).", fh.read())
-            self.assertNotIn("end in zeros", rp.methods_text({**s, "source_check_of_series_converted_ok": {"complete": 5}}, cfg))
+                              "closed by the program that recorded them (0) or are incomplete or cannot be read as they are (1).", fh.read())
+            whole = rp.methods_text({**s, "source_check_of_series_converted_ok": {"complete": 5}}, cfg)
+            self.assertNotIn("end in zeros", whole)
+            self.assertNotIn("was not checked for", whole)
+            self.assertIn("Note: whether the source file is complete was not checked for 3 of the 5 verified OME-TIFFs",            # since 1.4.2
+                          rp.methods_text({**s, "source_check_of_series_converted_ok": {"complete": 2, "not_checked": 2, "not_recorded": 1}}, cfg))
             t = pd.read_csv(os.path.join(cfg["work_dir"], "reports", "conversion_log.csv"), keep_default_na=False)
             self.assertEqual({r.image: (r.source_check, r.source_check_note) for r in t.itertuples()},
                              {"whole": ("complete", ""), "part": ("incomplete", "30 bytes missing"),

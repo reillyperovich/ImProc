@@ -148,7 +148,7 @@ hdf5plugin==7.1.0
 ImageIO==2.39.0
 joblib==1.6.0
 lazy-loader==0.6
-liffile==2026.2.16
+liffile==2026.12.12
 locket==1.0.0
 narwhals==2.31.0
 nd2==0.12.1

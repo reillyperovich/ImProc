@@ -14,12 +14,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
+
+import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path[:0] = [ROOT, HERE]
 from lmproc.convert import czi_of_one_tile                              # noqa: E402
-from lmproc.czi_tiles import tiles_left_out                             # noqa: E402
+from lmproc.czi_tiles import numbered_otherwise, tiles_left_out         # noqa: E402
 from test_czi_names import picture, segment, write_czi                  # noqa: E402
 
 
@@ -85,6 +88,8 @@ class Tiles(unittest.TestCase):
         files = [self.put("a.czi", blocks[::2]), self.put("a (1).czi", blocks[1::2])]
         self.assertIn("one tile", tiles_left_out(files[0], files, [(20, 24)] * 2))
         self.assertEqual(tiles_left_out(files[0], files[:1], [(20, 24)] * 2), "")          # one tile in a scene
+        alone = self.put("b.czi", mosaic(1, 2)[:1], elsewhere=mosaic(1, 2)[1:])
+        self.assertEqual(tiles_left_out(alone, [alone], [(20, 24)]), "")                   # the other tile is in a file that is not there
 
     def converted(self, p, sizes, **of_record):
         """Rows of the catalogue for the images of a file, and the records of their conversion."""
@@ -143,6 +148,61 @@ class Tiles(unittest.TestCase):
         for line in said[:3] + said[7:]:
             self.assertIn("20 x 24 pixels, which is one tile", line)
         self.assertEqual(said[3:7], ["READ 2 56", "READ 3 38", "READ 2 38", "READ 1 38"])
+
+    # {axis: numbers in the file}: the planes that Bio-Formats 8.0.0 gives, block k as k + 1 and a black plane as 0
+    NUMBERED = [({"T": (4, 5, 6)}, [0, 0, 1]), ({"T": (1, 2)}, [0, 1]), ({"Z": (2, 3, 4)}, [0, 0, 1, 2, 3]), ({"Z": (0, 2)}, [1, 0, 2]), ({"Z": (2,)}, [0, 0, 1]),
+                ({"C": (1,)}, [0, 1]), ({"C": (1, 2), "Z": (0, 1)}, [0, 1, 3, 0, 2, 4]), ({"T": (4, 5, 6), "Z": (0, 1)}, [0, 0, 0, 0, 1, 2]),
+                ({"T": (0, 1, 2)}, [1, 2, 3]), ({"T": (4,)}, [1]), ({"T": (0, 2)}, [1, 2]), ({"T": (4,), "Z": (0, 1)}, [1, 2]), ({}, [1]),
+                ({"C": (0, 1), "Z": (0, 1)}, [1, 3, 2, 4])]                  # the last six are read rightly
+
+    def test_planes_that_are_not_numbered_from_0(self):
+        """Known issue 195: refused when, and only when, Bio-Formats gives black planes or leaves some out. The planes that it gives without the rule
+        are read here too, so that a Bio-Formats that does it otherwise is noticed."""
+        paths = []
+        for k, (axes, _) in enumerate(self.NUMBERED):
+            blocks = [(np.full((24, 20), n + 1, "uint16"), dict(zip(axes, at)), 0) for n, at in enumerate(itertools.product(*axes.values()))]
+            paths.append(self.put(f"n{k}.czi", blocks))
+        for k, (axes, planes) in enumerate(self.NUMBERED):
+            with self.subTest(axes):
+                said, right = numbered_otherwise(paths[k], [paths[k]]), sorted(planes) == list(range(1, len(planes) + 1))
+                self.assertEqual(bool(said), not right, said)
+        self.assertIn("the numbers of the Z planes in the file are 2, 3, 4, and do not run from 0", numbered_otherwise(paths[2], [paths[2]]))
+        self.assertIn("leaves out planes that are there", numbered_otherwise(paths[0], [paths[0]]))
+        self.assertIn(". Export the image from ZEN, or save it there as a new file, and see that the new one has 3 Z planes", numbered_otherwise(paths[2], [paths[2]]))
+        said = ". The metadata state {} {}, so a file of the recording can be missing: copy it beside the others. If none is missing, export the image from ZEN"
+        listed = "<Dimensions><Channels><Channel/><Channel/></Channels></Dimensions>"                  # as after a processing that left one out
+        for axis, name, there, size, more in (("T", "time points", (0, 1, 4, 5), 6, ""), ("C", "channels", (0, 2), 3, ""), ("C", "channels", (0, 2), 3, listed)):
+            files = [self.put(n, [(picture(k), {axis: k}, 0) for k in its], info=f"<Image><Size{axis}>{size}</Size{axis}>{more}</Image>")
+                     for n, its in (("Exp.czi", there[:len(there) // 2]), ("Exp (2).czi", there[len(there) // 2:]))]
+            why = numbered_otherwise(files[0], files)
+            self.assertIn(f"see that the new one has {len(there)} {name}", why)
+            self.assertEqual(said.format(size, name) in why, not more, why)
+        row = {"path": paths[2], "series": 0, "name": "", "size_x": 20, "size_y": 24, "size_z": 5}
+        with mock.patch("lmproc.convert.recorded_conversion", return_value=("ok", {})):                 # an image of an earlier version
+            self.assertEqual(czi_of_one_tile([{**row, "out_tif": "x"}], [{**row, "out_tif": "x"}]), [{**row, "out_tif": "x"}])
+        try:
+            import jpype                                          # noqa: F401
+            from lmproc import bf
+            bf.find_bioformats_jar()
+        except Exception as e:
+            self.skipTest(f"no Bio-Formats here: {e}")
+        code = "\n".join((
+            "import sys; sys.path.insert(0, sys.argv[1])",
+            "from lmproc import bf, czi_planes, czi_tiles",
+            "keep = czi_tiles.numbered_otherwise",
+            "czi_planes.wrongly_read = lambda reader, used: ''",               # a later rule, for some of these files
+            "for p in sys.argv[2:]:",
+            "    for czi_tiles.numbered_otherwise in (keep, lambda path, used: ''):",
+            "        try:",
+            "            with bf.Source(p) as s:",
+            "                i = s.series_info(0)",
+            "                print('READ', [int(s.read_plane(0, k).max()) for k in range(i['size_z'] * i['size_c'] * i['size_t'])])",
+            "        except bf.OtherRecording as e: print('REFUSED', e)"))
+        r = subprocess.run([sys.executable, "-c", code, ROOT, *paths], capture_output=True, text=True)
+        said = [x for x in r.stdout.splitlines() if x.startswith(("READ", "REFUSED"))]
+        self.assertEqual(len(said), 2 * len(paths), r.stdout + r.stderr[-2000:])
+        self.assertEqual([x.split()[0] for x in said[::2]], ["REFUSED"] * 8 + ["READ"] * 6)
+        self.assertEqual(said[1::2], [f"READ {planes}" for _, planes in self.NUMBERED])
 
 
 if __name__ == "__main__":

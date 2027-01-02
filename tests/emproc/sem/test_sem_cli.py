@@ -90,6 +90,7 @@ class TestCli(unittest.TestCase):
         self.assert_refused(self.cfg(convert={"write_original_metadata": "yes"}), "true or false")
         self.assert_refused(self.cfg(exclude_globs=["<pattern>"]), "placeholder")
         self.assert_refused(self.cfg(sources=["<data-root>"]), "placeholder")
+        self.assert_refused(self.cfg(catalog={"on_calibration_mismatch_of": {"<path of a picture>": "pixel_size"}}), "placeholder")
         p = self.base / "nosrc.yaml"
         p.write_text(yaml.safe_dump({"work_dir": str(self.base / "w")}), encoding="utf-8")
         self.assert_refused(p, "missing required key 'sources'")

@@ -17,6 +17,9 @@ intensity:
   # channel families (column ch_family) whose absolute signal is never exposure-normalised (photon counting):
   # in tiers A-, B-, C- they get the ratio criterion only
   families_without_exposure_normalisation: ["LASX"]
+  # Fewest reference images for "above control"; with fewer the flag is at most "candidate". 3 is the smallest value allowed. From 3 on an image must lie
+  # above the 95 % prediction limit of its references (5 % of unlabelled images do so by chance). More references make the limit lower, not the chance.
+  min_references_above_control: 3
 
 review:
   seed_round1: null                   # REQUIRED by review-select --round 1 (integer)
@@ -44,6 +47,7 @@ flim:
   #   "<treatment 1>": {mode: direct, exact: "<fluorophore row>", label: "<text carried into the flags>"}
   #   "<treatment 2>": {mode: substitute, prefix: "<start of fluorophore rows>", label: "<text>"}
   #   "<treatment 3>": {mode: none, context_prefix: "<start of rows shown as context only>", context_name: "<text>"}
+  # An unknown key or mode, a missing exact / prefix / context_name and a <placeholder> that is still there are refused.
   # A treatment without a rule gets "not assessable: no published reference lifetime retrieved".
   reference_rules: {}
   class_substitute: "consistent with substitute reference range (parent dye in solution; low confidence)"
@@ -53,9 +57,11 @@ flim:
 averages:
   seed: null                          # REQUIRED by avg-build and avg-summary (integer; group seed = [seed, CRC-32 of the group])
   organism_names: {}                  # organism code -> name on the cover page, e.g. {orgA: "<species name>"}
-  family_names: {LASX: "Leica Stellaris 8, LAS X (multiphoton / confocal)", SpinSR_SD: "Evident SpinSR, spinning disk",
-                 SpinSR_SR: "Evident SpinSR, super-resolution mode", widefield_filterset: "widefield, filter sets", RGB: "colour camera (BX53)"}
-  family_short_names: {LASX: "Stellaris", SpinSR_SD: "SpinSR disk", SpinSR_SR: "SpinSR SR", widefield_filterset: "widefield"}
+  # what the documents print for a ch_family of table 04: write the names of your own instruments here (until 1.4.0 this template
+  # named particular microscopes: a copy of it still does)
+  family_names: {LASX: "LAS X (Leica)", SpinSR_SD: "spinning disk",
+                 SpinSR_SR: "super-resolution mode", widefield_filterset: "widefield, filter sets", RGB: "colour camera"}
+  family_short_names: {LASX: "LAS X", SpinSR_SD: "spinning disk", SpinSR_SR: "super-resolution", widefield_filterset: "widefield"}
   visual_score_note: "Visual scores are blinded scores on down-sampled renders (S = clear structured signal), not an expert annotation."
   flim_page_note: ""                  # extra line under the lifetime page of every group document
   footer_note: "unpublished data"     # printed in the footer of every page ("" = none)
@@ -68,5 +74,5 @@ summary:
   open_items:                         # printed on the open-items page after the computed 'not evaluable' item
     - "Lifetime references: a measurement of each fluorophore expressed alone (or the purified protein) on the same instrument would replace missing published values."
     - "Visual scores: the images with evidence, and a sample of those without, should be confirmed by a second observer; the review sheets are stored with the analysis."
-    - "Replication: plant and field identifiers are needed for a per-plant analysis; statements are per image."
+    - "Replication: identifiers of the biological replicates and of the fields are needed for an analysis per replicate; statements are per image."
     - "Intensity rule: the pre-specified rule requires the expected channel to exceed the references relative to every other channel; bright expression that also raises a neighbouring channel fails this criterion. The rule is kept as the primary column and the two absolute criteria are reported beside it."

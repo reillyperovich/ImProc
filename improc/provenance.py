@@ -107,8 +107,10 @@ AUTHOR = "Reilly J. Perovich"
 ORCID = "0009-0002-2767-9060"
 REPOSITORY = "https://github.com/reillyperovich/ImProc"
 LICENSE = "Apache-2.0"
+DOI = "10.5281/zenodo.24947971"               # of all versions; the citation of CITATION.cff, README.md and NOTICE
 CITATION = (f"Perovich, R. J. (2026). ImProc: checked, repeatable processing of light- and "
-            f"electron-microscopy image data (Version {__version__}) [Computer software]. {REPOSITORY}")
+            f"electron-microscopy image data (Version {__version__}) [Computer software]. Zenodo. "
+            f"https://doi.org/{DOI}")
 # The embedded record (schema improc-provenance/2, the schema of 1.2.0): RECORD_KEYS, the same in every run of
 # one version; then conversion_id for a conversion; then, unless the run asked for identical bytes, RUN_KEYS, which
 # differ between runs (always in the manifest's run block). Readers read improc-provenance/1 (1.0 and 1.1, run
@@ -126,9 +128,14 @@ DATA, RUN_RECORD = "data", "run-record"
 RUN_RECORD_PATTERNS = {
     "run.log": "the run log: clock times; appended by every later command in the same folder",
     "*.log": "a log: clock times and durations",
-    "*_log.csv": "a log table: run times per item, and paths of the run (lmproc conversion_log.csv; "
-                 "lmproc.qc render_log.csv, avg_build_log.csv, _log.csv, intensity_metrics_log.csv)",
-    "*_log_*.csv": "a log table: run times per item (lmproc.qc render_log_round2.csv)",
+    # these by their whole names: an image or a session can be called "phase_log_2", and its tables are data (known issue 140)
+    "conversion_log.csv": "lmproc report: run times per item, and paths of the run",
+    "render_log.csv": "lmproc.qc review-sheets: run times per item",
+    "render_log_round2.csv": "lmproc.qc review-sheets: run times per item",
+    "avg_build_log.csv": "lmproc.qc avg-build: run times per item",
+    "_log.csv": "lmproc.qc avg-thumbnails: run times per item",
+    "intensity_metrics_log.csv": "lmproc.qc intensity-metrics: run times per item",
+    "retrieval_log.csv": "lmproc.qc references: how each document was obtained",
     "*.conversion.json": "lmproc convert: conversion time, run times and the paths of source and output",
     "*.verify.json": "lmproc verify: the start time of the step, run times and the paths of the files checked",
     "run_config.used.yaml": "lmproc: the configuration and the command line of the run; differs when a setting "
@@ -138,6 +145,11 @@ RUN_RECORD_PATTERNS = {
     "_cache/*.json": "lmproc.qc intensity-metrics: the resumable per-item cache; holds the run time of the item",
     "*/_cache/*.json": "lmproc.qc intensity-metrics (cache below the QC folder): as _cache/*.json",
 }
+# The run records that a later command changes without a new entry in a manifest: only these are "expected to differ" from their
+# own manifest. Every other run record is listed again by the run that writes it again, so one that is not as listed was damaged
+# or edited (up to 1.4.0 an emptied <base>.conversion.json, the only record of the checks of an image, was "expected": known
+# issue 189).
+RUN_RECORDS_REWRITTEN = ("*.log", "source_hashes.csv", "run_config.used.yaml")
 
 PNG_KEYWORD = "improc-provenance"          # PNG iTXt keyword (1-79 Latin-1 characters)
 PDF_INFO_KEY = "/ImProcProvenance"         # PDF document information key
@@ -397,6 +409,29 @@ def start_run(config=None) -> dict:
         return dict(_run)
 
 
+def note_settings(*settings) -> None:
+    """Keep the SHA-256 of all settings of this run for the run block of its manifests (settings_sha256, since 1.4.1): the
+    configuration as the run uses it, with its default values and the files that it names, and the options of the command line.
+    config_sha256 is that of the one file given with --config, so it did not change when a file named in it did. A function
+    among the settings is called; when one cannot be read, no hash is kept: the step itself says what is wrong."""
+    current_run()
+    try:
+        found = {str(i): s() if callable(s) else s for i, s in enumerate(settings)}
+        digest = config_sha256(found)
+    except Exception as err:
+        log.info("no hash of the settings of this run: %s: %s", type(err).__name__, err)
+        return
+    with _lock:
+        _run["settings_sha256"] = digest
+
+
+def run_block() -> dict:
+    """The run block of the manifests of the current run: run_record(), settings_sha256 when the command line gave its settings
+    (note_settings), and identical_bytes."""
+    more = {k: v for k, v in current_run().items() if k == "settings_sha256"}
+    return {**run_record(), **more, "identical_bytes": identical_bytes()}
+
+
 def current_run() -> dict:
     """The run of this process: the one started by start_run(), else one inherited from the
     parent process (environment), else a new one created now and kept for the process."""
@@ -594,6 +629,13 @@ def _note(path, fmt: str, status: str, detail: str = "") -> str:
     return status
 
 
+def _reason(err) -> str:
+    """What went wrong, for the manifest: an error on a file without its names, which hold the folders of the user."""
+    if isinstance(err, OSError) and err.filename is not None:
+        return f"{type(err).__name__}: [Errno {err.errno}] {err.strerror}"
+    return f"{type(err).__name__}: {err}"
+
+
 def _resolve(rec, arm, step) -> dict:
     return rec if rec is not None else record(arm or "unknown", step or "unknown")
 
@@ -627,18 +669,19 @@ def _itxt_keyword(payload: bytes) -> bytes:
     return payload.split(b"\0", 1)[0]
 
 
-def embed_png(path, arm: str | None = None, step: str | None = None, rec: dict | None = None) -> str:
+def embed_png(path, arm: str | None = None, step: str | None = None, rec: dict | None = None, name=None) -> str:
     """Add the record to a PNG as an uncompressed iTXt chunk (keyword "improc-provenance") placed
     before IEND. IHDR, PLTE, IDAT and every other chunk are copied unchanged, so the decoded image
     is identical by construction. Atomic replace. Returns the status that was logged
-    ("embedded", "disabled" or "skipped")."""
+    ("embedded", "disabled" or "skipped"). name: the name that the file takes afterwards, for the manifest."""
+    name = name or path
     if not embedding_enabled():
-        return _note(path, "png", "disabled")
+        return _note(name, "png", "disabled")
     try:
         data = Path(path).read_bytes()
         chunks = list(_png_chunks(data))
         if any(t == b"iTXt" and _itxt_keyword(p) == PNG_KEYWORD.encode("latin-1") for t, p, _a, _b in chunks):
-            return _note(path, "png", "skipped", "record already present")
+            return _note(name, "png", "skipped", "record already present")
         text = record_json(_resolve(rec, arm, step)).encode("utf-8")
         # keyword NUL, compression flag 0, method 0, empty language tag NUL, empty translation NUL, text
         payload = PNG_KEYWORD.encode("latin-1") + b"\0" + b"\0\0" + b"\0" + b"\0" + text
@@ -646,9 +689,9 @@ def embed_png(path, arm: str | None = None, step: str | None = None, rec: dict |
                  + struct.pack(">I", zlib.crc32(b"iTXt" + payload) & 0xFFFFFFFF))
         iend_start = chunks[-1][2]
         _atomic_write(path, data[:iend_start] + chunk + data[iend_start:])
-        return _note(path, "png", "embedded", "iTXt")
+        return _note(name, "png", "embedded", "iTXt")
     except Exception as err:                         # never stop a run; the manifest still covers the file
-        return _note(path, "png", "skipped", f"{type(err).__name__}: {err}")
+        return _note(name, "png", "skipped", _reason(err))
 
 
 def read_png(path) -> dict | None:
@@ -736,7 +779,7 @@ def embed_ome_xml(xml, rec: dict, validate=None):
         if validate is not None and not validate(out):
             raise ValueError("validator refused the XML with the record")
     except Exception as err:
-        _note("<ome-xml>", "ome-xml", "skipped", f"{type(err).__name__}: {err}")
+        _note("<ome-xml>", "ome-xml", "skipped", _reason(err))
         return xml
     _note("<ome-xml>", "ome-xml", "embedded", "MapAnnotation")
     return out
@@ -765,7 +808,8 @@ def embed_tiff(path, arm: str | None = None, step: str | None = None, rec: dict 
     The tag value is rewritten in place by tifffile.tiffcomment (a longer value is written at the end
     of the file and the tag offset updated; the old value is zeroed); image strips and tiles are not
     read or rewritten. A TIFF whose first ImageDescription is absent or not OME-XML is skipped:
-    adding or replacing another tool's description could change how that tool reads the file.
+    adding or replacing another tool's description could change how that tool reads the file. So is a file that
+    is cut short.
     Writers that build OME-XML themselves call embed_ome_xml() before writing instead."""
     if not embedding_enabled():
         return _note(path, "tiff", "disabled")
@@ -775,6 +819,14 @@ def embed_tiff(path, arm: str | None = None, step: str | None = None, rec: dict 
             tag = tif.pages.first.tags.get(270)
             if tag is None:
                 return _note(path, "tiff", "skipped", "no ImageDescription; not OME-TIFF")
+            # A longer description is written at the end of the file. In a file whose end is missing that would be the place of
+            # the missing pixels, which could then be read, wrongly and without an error (known issue 390).
+            size = os.path.getsize(path)
+            pages = list(tif.pages)
+            for page in pages:
+                pages.extend(page.pages or ())          # smaller copies, which a page can hold (SubIFDs)
+                if any(n and start + n > size for start, n in zip(page.dataoffsets, page.databytecounts)):
+                    return _note(path, "tiff", "skipped", "pixel data end after the end of the file; the file is cut short")
             raw = tag.value if isinstance(tag.value, bytes) else str(tag.value).encode("utf-8")
         raw = raw.rstrip(b"\0")
         if b"<OME" not in raw[:4000]:
@@ -788,7 +840,7 @@ def embed_tiff(path, arm: str | None = None, step: str | None = None, rec: dict 
         tifffile.tiffcomment(path, comment=new)
         return _note(path, "tiff", "embedded", "OME MapAnnotation")
     except Exception as err:
-        return _note(path, "tiff", "skipped", f"{type(err).__name__}: {err}")
+        return _note(path, "tiff", "skipped", _reason(err))
 
 
 def read_tiff(path) -> dict | None:
@@ -862,7 +914,7 @@ def embed_pdf(path, arm: str | None = None, step: str | None = None, rec: dict |
         _atomic_write(path, new)
         return _note(name, "pdf", "embedded", how)
     except Exception as err:
-        return _note(name, "pdf", "skipped", f"{type(err).__name__}: {err}")
+        return _note(name, "pdf", "skipped", _reason(err))
 
 
 def read_pdf(path) -> dict | None:
@@ -1054,7 +1106,7 @@ def _add_notes(root, entries: list, setting: dict) -> None:
             os.makedirs(long_path(folder), exist_ok=True)
             with open(long_path(mine["path"]), "a", encoding="utf-8", newline="\n") as fh:
                 lines = [] if mine["head"] and fh.tell() else [
-                    {"record": record(setting["arm"], setting["step"]), "run": {**run_record(), "identical_bytes": identical_bytes()}}]
+                    {"record": record(setting["arm"], setting["step"]), "run": run_block()}]
                 fh.writelines("\n" + json.dumps(line, ensure_ascii=False) for line in [*lines, *mine["waiting"]])
                 fh.flush()
                 if time.monotonic() - _synced[0] > 1:        # after a power cut the notes show which output did not
@@ -1065,11 +1117,11 @@ def _add_notes(root, entries: list, setting: dict) -> None:
         mine["waiting"].clear()
 
 
-def _notes_in(folder) -> list:
+def _notes_in(folder, ending=".jsonl") -> list:
     """The names of the files with notes in the folder `_unfinished/` of an output folder."""
     try:
         return sorted(e.name for e in os.scandir(long_path(os.path.join(folder, NOTES_DIR)))
-                      if e.name.endswith(".jsonl") and e.is_file())
+                      if e.name.endswith(ending) and e.is_file())
     except OSError:
         return []
 
@@ -1336,7 +1388,7 @@ CLASS_TEXT = {DATA: "must match this manifest; the same bytes in two runs of thi
                           "differ between runs, and may be rewritten by a later command in the same folder"}
 
 
-def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=(), earlier=None, as_noted=None) -> Path:
+def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=(), earlier=None, as_noted=None, step_status=None) -> Path:
     """Write <output_dir>/improc_manifest.json: the record, the run block (run_record() and identical_bytes,
     whether the run asked for identical bytes; `run` given: that) and, for every file, its path relative to
     output_dir (posix separators), size in bytes, SHA-256 of the bytes on disk now, class (output_class) and
@@ -1345,7 +1397,7 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=
     second time: its entry holds that digest. "moved_aside" lists the files that the run moved to `_superseded/`
     (`moved`: (path, new path)), in the order of the moves: such a file is no longer where an earlier manifest lists it.
     "from_earlier_runs" names those of the files that this run did not write (`earlier`: {path: (size, SHA-256)};
-    note_kept). as_noted: {file: (size, SHA-256)} of files that are listed with these values and not as they are now.
+    note_kept). as_noted: {file: (size, SHA-256)} of files that are listed with these values and not as they are now. step_status: how the steps ended ("step_status").
 
     Files outside output_dir are refused (ValueError): an absolute path could carry a user name. A
     previous manifest is moved to <output_dir>/_superseded/<UTC>_<random>__improc_manifest.json
@@ -1375,7 +1427,8 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=
         if any(os.path.commonpath([os.path.normcase(os.path.abspath(p)), base]) != base for p in pair):
             raise ValueError(f"{pair[0]} or the place it was moved to is not inside {output_dir}")
         aside.append(dict(zip(("path", "to"), (Path(os.path.relpath(p, out)).as_posix() for p in pair))))
-    return _put_manifest(out, entries, rec, run if run is not None else run_record(), aside, not_mine)
+    return _put_manifest(out, entries, rec, run if run is not None else run_block(), aside, not_mine,
+                         **({"step_status": step_status} if step_status else {}))
 
 
 def _put_manifest(out, entries: list, rec: dict, run: dict, aside=(), not_mine=(), **more) -> Path:
@@ -1388,7 +1441,8 @@ def _put_manifest(out, entries: list, rec: dict, run: dict, aside=(), not_mine=(
                   "The record embedded in files carries the run keys of 'run' here; a file is also tied to this "
                   "run by its SHA-256."))
     doc = {"manifest_schema": MANIFEST_SCHEMA, "record": {k: rec.get(k) for k in _keys(rec)},
-           "run": {**{k: run.get(k) for k in RUN_KEYS}, "identical_bytes": bool(same)}, **more,
+           "run": {**{k: run.get(k) for k in RUN_KEYS}, **{k: run[k] for k in ("settings_sha256",) if run.get(k)},
+                   "identical_bytes": bool(same)}, **more,
            "hash_algorithm": "sha256", "n_files": len(entries),
            "classes": dict(CLASS_TEXT), "files": entries, "moved_aside": list(aside),
            "from_earlier_runs": sorted(not_mine),
@@ -1396,13 +1450,34 @@ def _put_manifest(out, entries: list, rec: dict, run: dict, aside=(), not_mine=(
            "statement": statement}
     out = Path(out)
     target = out / MANIFEST_NAME
+    doc["replaces"] = _newest_superseded(out)     # a step can have moved the last one there itself
     if target.exists():
         sup = out / "_superseded"
         sup.mkdir(exist_ok=True)
         old = sup / f"{_dt.datetime.now(_dt.timezone.utc):%Y%m%dT%H%M%SZ}_{uuid.uuid4().hex[:6]}__{MANIFEST_NAME}"
         again(lambda: os.replace(long_path(target), long_path(old)))
+        doc["replaces"] = f"_superseded/{old.name}"
     _atomic_write(target, (json.dumps(doc, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
     return target
+
+
+def _newest_superseded(out: Path) -> str:
+    """The manifest before the present one in the folder `out`, as `_superseded/...` ("" when there is none): the names of the files
+    and folders in `_superseded/` begin with the UTC time at which a run moved them there."""
+    names = [m.relative_to(out).as_posix() for m in manifests_below(out / "_superseded") if manifest_base(m) == out]
+    return max(names, key=lambda n: (n.split("/")[1][:16], n), default="")
+
+
+def manifests_gone(manifests) -> list[Path]:
+    """The manifests of earlier runs that these manifests name as the one that they replaced ("replaces", since 1.4.1) and that are not
+    there: `_superseded/` was deleted, or not copied with the folder. What only they list cannot be checked."""
+    gone = []
+    for m in manifests:
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            name = json.loads(Path(long_path(m)).read_text(encoding="utf-8")).get("replaces")
+            if name and not os.path.isfile(long_path(p := manifest_base(m) / name)):
+                gone.append(p)
+    return sorted(set(gone))
 
 
 def manifests_below(folder, strict: bool = False) -> list[Path]:
@@ -1420,11 +1495,13 @@ def manifests_below(folder, strict: bool = False) -> list[Path]:
     return sorted(found)
 
 
-def files_in_no_manifest(folder, manifests, notes=None) -> list[Path]:
+def files_in_no_manifest(folder, manifests, notes=None, marks=None, links=None) -> list[Path]:
     """The files below `folder` that none of these manifests lists: what a run made that was stopped, or what somebody put
     there. Not looked at: manifests, the folders SKIP_DIRS and temporary files, which no manifest lists, and the files that
     Windows and macOS put into a folder to show it. None for a folder inside `_superseded/`. notes: a list that gets the
-    folders in which a run left notes (note_finished)."""
+    folders in which a run left notes (note_finished). marks: a list that gets (folder, step) of each step of vEmProc or SEmProc that
+    began there and did not finish (emproc.outputs.begin; since 1.5). links: a list that gets the links to folders: they are not
+    followed, so what lies behind one is in no list (known issue 472)."""
     def key(f):
         return os.path.normcase(os.path.abspath(f))
     listed = {key(os.path.join(manifest_base(m), e["path"])) for m in manifests for e in manifest_entries(m)[1]}
@@ -1440,8 +1517,13 @@ def files_in_no_manifest(folder, manifests, notes=None) -> list[Path]:
                 if e.is_dir(follow_symlinks=False):
                     if e.name not in SKIP_DIRS:
                         todo.append(p)
-                    elif e.name == NOTES_DIR and notes is not None and _notes_in(here):
-                        notes.append(Path(here))
+                    elif e.name == NOTES_DIR:
+                        if notes is not None and _notes_in(here):
+                            notes.append(Path(here))
+                        if marks is not None:
+                            marks += [(Path(here), name[:-len(".txt")]) for name in _notes_in(here, ".txt")]
+                elif links is not None and e.is_symlink() and e.is_dir():
+                    links.append(Path(p))
                 elif not (_skipped((e.name,)) or e.name.lower() in SYSTEM_FILES or key(p) in listed) and e.is_file():
                     out.append(Path(p))
     return sorted(out)
@@ -1456,15 +1538,16 @@ def manifest_base(path) -> Path:
     `_superseded/<UTC>/improc_manifest.json`). For such a file the base is the folder that holds `_superseded`,
     not the folder the file now lies in."""
     path = Path(path)
-    for parent in (path.parent, path.parent.parent):
-        if parent.name == "_superseded":
-            return parent.parent
+    if path.parent.name == "_superseded":
+        return path.parent.parent
+    if path.parent.parent.name == "_superseded" and re.match(r"\d{8}T\d{6}Z", path.parent.name):       # <UTC>, and not an output folder that somebody put there
+        return path.parent.parent.parent
     return path.parent
 
 
 def check_manifest(path, base=None) -> list[dict]:
-    """Every file listed in a manifest, re-hashed: [{"path", "class", "status"}], status "same", "changed" or
-    "missing". class is the one recorded in the manifest; a manifest written before 1.2.0 has none, and
+    """Every file listed in a manifest, re-hashed: [{"path", "class", "status", "expected"}], status "same", "changed" or
+    "missing"; expected is True for a changed file of RUN_RECORDS_REWRITTEN that is not empty. class is the one recorded in the manifest; a manifest written before 1.2.0 has none, and
     output_class() of the path is used.
 
     base: the folder the listed paths are relative to; None = manifest_base(path), which also resolves a
@@ -1481,7 +1564,7 @@ def check_manifest(path, base=None) -> list[dict]:
     with 0 files checked."""
     path = Path(path)
     root = Path(base) if base is not None else manifest_base(path)
-    archived = path.parent if base is None and path.parent.parent.name == "_superseded" else None
+    archived = path.parent if base is None and path.parent.parent.name == "_superseded" and root != path.parent else None
     out = []
     for e in manifest_entries(path)[1]:
         p = root / e["path"]
@@ -1505,7 +1588,9 @@ def manifest_entries(path) -> tuple[dict, list]:
 
 
 def check_entry(file, entry: dict) -> dict:
-    """One manifest entry compared with `file`: {"path", "class", "status"} as in check_manifest()."""
+    """One manifest entry compared with `file`: {"path", "class", "status", "expected"} as in check_manifest(). A file is a
+    run-record only when its path says so to this version too: up to 1.4.0 a manifest gave that class to the tables of an image or a session with "_log_"
+    in its name, and a changed one was not counted (known issue 140)."""
     p = long_path(file)                           # the folder can have been copied to a longer place
     if not os.path.isfile(p):
         st = "missing"
@@ -1513,18 +1598,23 @@ def check_entry(file, entry: dict) -> dict:
         st = "changed"
     else:
         st = "same"
-    return {"path": entry["path"], "class": entry.get("class") or output_class(entry["path"]), "status": st}
+    kind = output_class(entry["path"])
+    kind = DATA if kind == DATA else entry.get("class") or kind
+    name = Path(str(entry["path"])).name
+    expected = (st == "changed" and kind == RUN_RECORD and os.path.getsize(p) > 0          # no command empties a file
+                and any(fnmatch.fnmatchcase(name, pat) for pat in RUN_RECORDS_REWRITTEN))
+    return {"path": entry["path"], "class": kind, "status": st, "expected": expected}
 
 
 def verify_manifest(path, base=None) -> list[str]:
     """Problems found when re-hashing the files listed in a manifest ([] = every file matches), as
     "<path>: missing" or "<path>: changed" (see check_manifest).
 
-    A changed file of class "run-record" (a log, a file with a clock time; see RUN_RECORD_PATTERNS) is not a
-    problem: such files are expected to differ, and some are rewritten by a later command in the same folder
-    (run.log). check_manifest() lists them. A missing file is a problem whatever its class."""
+    A changed run.log, source_hashes.csv or run_config.used.yaml (RUN_RECORDS_REWRITTEN) is not a problem: a later command in
+    the same folder adds to it or writes it again. check_manifest() lists it. Every other changed file is one (since 1.4.1 also
+    of class "run-record", such as <base>.conversion.json), and so is a missing or emptied file whatever its class."""
     return [f"{e['path']}: {e['status']}" for e in check_manifest(path, base)
-            if e["status"] == "missing" or (e["status"] == "changed" and e["class"] != RUN_RECORD)]
+            if e["status"] == "missing" or (e["status"] == "changed" and not e["expected"])]
 
 
 def _innermost_first(roots) -> dict:
@@ -1687,6 +1777,16 @@ def changed_since_listed(paths, *folders) -> list:
     return [p for p, found in last if all(check_entry(p, e)["status"] == "changed" for e in found)]
 
 
+def unreadable_manifest(folder) -> str:
+    """Why a manifest of this output folder, present or superseded, cannot be read (the first one), or "". changed_since_listed
+    passes such a manifest over, so that what only it lists cannot be compared: the caller says so."""
+    try:
+        _listed_as_files(folder, strict=True)
+    except (OSError, ValueError) as err:
+        return str(err)
+    return ""
+
+
 def listed_beginning(path, folder) -> int | None:
     """For a file to which rows are only added: its size in the last manifest in `folder` that lists it, when it is longer now
     and still begins with the very bytes that were listed; else None. What follows them, no manifest lists."""
@@ -1812,7 +1912,7 @@ def _is(path, entry: dict) -> bool:
         return False
 
 
-def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None) -> ManifestRun:
+def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None, status=None) -> ManifestRun:
     """Write one manifest per output root, listing the files the run created or changed there.
 
     roots: folders; before: snapshot_roots(roots) taken when the run started. A root that does not
@@ -1830,11 +1930,15 @@ def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None)
     that this run does not write, or that it notes or moves aside whenever it does. Every other file whose size or time
     changed during the run is listed as it is at the end. Below a root another command can have its output folder, with its own
     manifests (`lmproc.qc avg-build` in every session folder): a file that is listed only there, as one of another step, and has
-    the bytes that are listed, is not listed here too."""
+    the bytes that are listed, is not listed here too.
+
+    status: {root: how the steps ended, a word or {step: word}}, for "step_status" of the manifest (since 1.5): the tables of a step that
+    FAILED can be those of an earlier run, or hold only a part."""
     rec = record(arm, step)
-    run = run_record()
+    run = run_block()
     with _lock:
         all_moved, all_absent, all_kept = list(_moved), list(_absent), list(_kept)
+    statuses = {os.path.normcase(os.path.abspath(r)): s for r, s in (status or {}).items()}
     os.environ.pop(ENV_RUN_NOTES, None)           # nothing is finished after this
     _long_setting.clear()
     written, failed, earlier, read, resolved, lists, spellings = [], [], {}, {}, {}, {}, _spellings(roots)
@@ -1900,7 +2004,8 @@ def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None)
                       + ("after this run had finished it" if f in as_noted else "while this run went on")
                       + f"; `improc verify` gives it as {'MISSING' if f in gone else 'CHANGED'}", file=sys.stderr)
             if files or moved or left:
-                written.append(write_manifest(root, files, rec, run, moved, left, {**right, **as_noted}))
+                written.append(write_manifest(root, files, rec, run, moved, left, {**right, **as_noted},
+                                              statuses.get(k)))
                 if left:
                     earlier[written[-1]] = len(left)
             _delete_notes(root, run["run_id"])
@@ -1929,7 +2034,8 @@ These values are the same in two runs of one version:
   repository     "{REPOSITORY}"
   license        "{LICENSE}"
   schema         "{SCHEMA}"
-  conversion_id  (conversions only) SHA-256 of the source's SHA-256, the series and the version
+  conversion_id  (conversions only) SHA-256 of the source's SHA-256 (of every file of a source made of several,
+                 such as a Hitachi micrograph with its text file), the series and the version
 
 Recorded in the run block of every manifest and, by default, also at the end of the embedded record:
   run_id         random UUID4, new for every command-line run
@@ -1939,7 +2045,9 @@ Recorded in the run block of every manifest and, by default, also at the end of 
   config_sha256  SHA-256 of the configuration file bytes (null if none)
 With --identical-bytes (or {ENV_IDENTICAL_BYTES}=1) these four are left out of the embedded record (kept in the
 manifest), so that two runs on the same source with the same settings write the same bytes. The manifest's run
-block also says whether the run asked for identical bytes (identical_bytes).
+block also says whether the run asked for identical bytes (identical_bytes), and holds settings_sha256: the
+SHA-256 of all settings of the run (the configuration as used, with its default values and the analysis
+settings of the file that it names, and the options of the command line; since 1.4.1).
 
 Where it is written:
   {MANIFEST_NAME} in each output folder of a run: the record, the run block, and path (relative),
@@ -1948,6 +2056,12 @@ Where it is written:
   tied to its run by its SHA-256. A run that was stopped leaves notes of the files that it had finished
   (folder {NOTES_DIR}/); the next run writes its manifest from them ("stopped": true). Finished files of an
   earlier run that no manifest lists are listed too when the run takes them as done (from_earlier_runs).
+  Also in the manifest: manifest_schema ("{MANIFEST_SCHEMA}"), record, run, hash_algorithm (sha256),
+  n_files (how many files are listed), classes (what "data" and "run-record" mean), files, and for each file
+  embedded (whether the record is in the file, or why not); embedding_enabled (whether embedding was on),
+  statement (the above in two sentences), replaces (the manifest of the run before, now in _superseded/; since 1.4.1),
+  of vEmProc and SEmProc step_status (how each step of the run ended; since 1.5: the tables of a step that failed or did
+  not finish can be incomplete) and, of a stopped run, listed_utc (when its manifest was written).
   PNG: iTXt chunk "{PNG_KEYWORD}". OME-TIFF: OME-XML MapAnnotation, Namespace "{SCHEMA}".
   PDF: document information key {PDF_INFO_KEY} and XMP (incremental update).
   Check a delivered folder: python -m improc verify <manifest or folder>

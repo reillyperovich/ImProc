@@ -124,6 +124,12 @@ def write_record(row, **rec):
     return p
 
 
+def stand_in(row, size=100):
+    """An OME-TIFF with the number of bytes that its record says: `report` takes another size for another file."""
+    with open(row["out_tif"], "wb") as fh:
+        fh.truncate(size)
+
+
 def read_bytes(path):
     with open(path, "rb") as fh:
         return fh.read()
@@ -131,7 +137,8 @@ def read_bytes(path):
 
 def write_catalog(wd, rows):
     os.makedirs(wd, exist_ok=True)
-    pd.DataFrame(rows).to_csv(os.path.join(wd, "catalog_series.csv"), index=False)
+    # the column of 1.4.1 and later: without it `render` and `analyse` stop (cli.earlier_catalogue, tested in test_confirmed_pixel_sizes.py)
+    pd.DataFrame([{"catalog_version": "1.4.1", **r} for r in rows]).to_csv(os.path.join(wd, "catalog_series.csv"), index=False)
 
 
 def java_missing() -> str:
@@ -199,6 +206,8 @@ class TestOutputNames(unittest.TestCase):
                 fh.write(b"x" * 10)
             write_record(row, status="ok", output_bytes=10, output_sha256=hashlib.sha256(b"x" * 10).hexdigest(),
                          source="a.vsi", source_series=0)
+            self.assertFalse(already_done(row))                               # the projection that `render` draws from is not there (known issue 530)
+            open(os.path.join(tmp, row["out_folder"], "meta", row["out_base"] + ".proj.npz"), "wb").close()
             self.assertTrue(already_done(row))
             self.assertTrue(already_done(dict(row, series=np.int64(0))))
             self.assertFalse(already_done(dict(row, path="b.vsi")))           # another file's record
@@ -416,7 +425,7 @@ class TestAnalysisStatus(unittest.TestCase):
             return an.analyse_series(self.lif, self.cfg, VERSIONS, self.acfg, log=lambda *x: None)
 
     def test_flim_failures_are_not_ok(self):
-        def raises(*a):
+        def raises(*a, **k):
             raise RuntimeError("fit diverged")
         for name, images, fn in (("LIF structure unreadable", dict(side_effect=OSError("truncated")), raises),
                                  ("FLIM module unavailable", dict(return_value=["img/FLIM"]), None),
@@ -426,7 +435,7 @@ class TestAnalysisStatus(unittest.TestCase):
             self.assertNotEqual(self.status_of(self.lif), "ok", name)
 
     def test_flim_skips_by_design_stay_ok(self):
-        def skipped(*a):
+        def skipped(*a, **k):
             return [dict(file="", kind="flim_decay_fit+phasor", channel=1, skipped="no decay histogram stored")]
         for name, images in (("not a FLIM acquisition", dict(return_value=[])),
                              ("product not makeable", dict(return_value=["img/FLIM"]))):
@@ -536,6 +545,16 @@ class TestCrosscheckLif(unittest.TestCase):
         self.versions = {"bioformats": "8.0.0", "bioformats_jar": "x.jar", "bioformats_jar_sha256": "0" * 64}
         self.run_tool(["good.lif"])                                      # it judges a decoder: it says which one
         self.assertIn("crosscheck_lif: WARNING: this run reads the files with Bio-Formats 8.0.0 (x.jar)", self.said.getvalue())
+
+    def test_without_java_it_says_so_and_ends_with_2(self):
+        """Known issue 263: a traceback and exit code 1, which stands for images that are not identical."""
+        from lmproc.tools import crosscheck_lif as cc
+        out, said = os.path.join(self.tmp, "x.csv"), io.StringIO()
+        with mock.patch.object(cc, "start_jvm", side_effect=FileNotFoundError("no Java here")), mock.patch.dict(sys.modules, {"liffile": self.fake_liffile}), \
+                contextlib.redirect_stderr(said):
+            self.assertEqual(cc.main(["--catalog", self.catalog(["good.lif"]), "--out", out]), 2)
+        self.assertEqual(said.getvalue(), "crosscheck_lif: no Java here\n")
+        self.assertFalse(os.path.exists(out))
 
     def test_every_other_status_is_1_and_every_file_is_checked(self):
         code, df, text = self.run_tool(["bad.lif", "good.lif", "mismatch.lif", "nomatch.lif"])
@@ -860,7 +879,8 @@ class TestSecondDecodeCounted(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.tmp = d.name
-        self.row = two_channel_row(self.tmp)                             # a .vsi: no second decoder
+        self.row = two_channel_row(self.tmp)
+        self.row.update(path="source.scn")                               # no second decoder reads it
         self.rep = fake_convert(self.row)
         self.record_path = os.path.join(self.tmp, self.row["out_folder"], "meta", "img.conversion.json")
 
@@ -911,6 +931,23 @@ class TestSecondDecodeCounted(unittest.TestCase):
                 self.assertEqual(failed["convert"], 0)
                 self.assertTrue([x for x in logs if "already done 1" in x], logs)
                 self.assertTrue(self.counts(logs).endswith(": " + want), logs)
+
+    def test_the_run_names_the_images_that_were_not_compared(self):
+        """Known issue 184: up to 1.4.0 the log gave only the number of the images that rest on Bio-Formats alone."""
+        def said(logs):
+            return [x for x in logs if x.startswith("WARNING convert:") and "decoded by Bio-Formats alone" in x]
+        self.assertEqual(said(self.run_convert_step(force=True)[1]), [])          # a .scn: there is no second decoder for it
+        self.row.update(path="source.nd2", ext=".nd2")
+        with mock.patch("lmproc.verify._open_nd2", side_effect=OSError("not an nd2 file")):
+            runs = [self.run_convert_step(force=True), self.run_convert_step()]   # converted now, and already done
+        self.assertEqual([calls for _, _, calls in runs], [["img"], []])
+        for failed, logs, _ in runs:
+            self.assertEqual(failed["convert"], 0, logs)
+            self.assertEqual(len(said(logs)), 1, logs)
+            self.assertIn("WARNING convert: 1 image(s) were decoded by Bio-Formats alone", said(logs)[0])
+            self.assertTrue(said(logs)[0].endswith(f": {self.row['out_folder']}/img"), said(logs))
+        self.set_second_decoder("identical")
+        self.assertEqual(said(self.run_convert_step()[1]), [])
 
     def test_failed_series_is_in_neither_count(self):
         wd = os.path.join(self.tmp, "_pipeline")
@@ -1006,6 +1043,22 @@ class TestRecordWithoutDigestAndRunManifest(TestResumeChecksTheOutput):
         # from now on the record itself is the evidence, with or without the manifest
         self.assertEqual(resume_state(self.row)[0], True)
         self.assertFalse(resume_state(self.row)[1].startswith(RESUME_ADOPTED))
+
+    def test_an_output_that_this_version_calls_wrong_is_not_done_in_the_first_run_either(self):
+        """KNOWN_ISSUES 267: up to 1.4.1 the first run took it as done, and only the second one asked these questions."""
+        self.write_manifest()
+        for question, answer in (("projection_of_an_earlier_version", "why"), ("lif_not_compared_and_in_doubt", "why"),
+                                 ("nd2_not_compared_and_in_doubt", "why"), ("values_not_compared_and_in_doubt", "why"),
+                                 ("names_of_another_lif_image", True), ("lsm_date_was_late", True), ("czi_has_no_times", True)):
+            with self.subTest(question=question), mock.patch("lmproc.convert." + question, return_value=answer):
+                with open(self.record_path, "wb") as fh:                 # as 1.2.0 wrote it: each time a first run
+                    fh.write(self.old_record)
+                first, second = self.state(), self.state()
+                self.assertFalse(first[0], first)
+                self.assertEqual(first, second)
+        with open(self.record_path, "wb") as fh:
+            fh.write(self.old_record)
+        self.assertTrue(self.state()[0])                                 # no question says no: done
 
     def test_without_the_output_root_or_without_a_manifest_it_is_not_done(self):
         from lmproc.convert import RESUME_NO_HASH, resume_state
@@ -1424,6 +1477,15 @@ class TestSourceOmeXmlSerialisedOnce(unittest.TestCase):
 class TestRenderMissingFile(unittest.TestCase):
     """B4. A converted series (record 'ok') without its projection is a render failure."""
 
+    def test_without_a_catalogue(self):
+        """A step after `catalog` in a new work_dir: one line that says what to run, and no Python error."""
+        with tempfile.TemporaryDirectory() as wd:
+            for step in ("convert", "render", "analyse", "report"):
+                logs = []
+                failed = cli.run_steps(ns(), dict(template_cfg(wd), work_dir=wd, output_root=wd), wd, [step], VERSIONS, lambda *x, at=None: logs.append(str(x[0])))
+                self.assertEqual(failed, {"no_catalogue": 1}, step)
+                self.assertTrue(logs[-1].startswith("STOPPED: there is no catalogue"), logs)
+
     def test_missing_projection_of_a_converted_series_is_failed(self):
         with tempfile.TemporaryDirectory() as tmp:
             wd = os.path.join(tmp, "_pipeline")
@@ -1526,7 +1588,7 @@ class TestCatalogFailures(unittest.TestCase):
             cfg = template_cfg(tmp)
             files = pd.DataFrame([dict(root="R", path=os.path.join("R", n), rel=n, name=n,
                                        ext=os.path.splitext(n)[1], bytes=b, payload_bytes=p, session="",
-                                       session_container="", rel_in_session=n, file_class="raw", reason="")
+                                       session_container="", rel_in_session=n, file_class="raw", reason="", canonical_copy="", duplicate_relation="")
                                   for n, b, p in (("bad.lif", 900, 900), ("stub.lif", 1000, 1000),
                                                   ("header.vsi", 50, 50))])
 
@@ -1585,6 +1647,7 @@ class TestCatalogFailures(unittest.TestCase):
                 self.assertEqual(len([x for x in logs if x.startswith("INCOMPLETE ") and name in x]), 1, logs)
             lost = pd.read_csv(os.path.join(cfg["work_dir"], "missing_pixel_data.csv"))
             self.assertEqual([os.path.basename(p) for p in lost.path], ["lone.oif"])
+            self.assertEqual(len([x for x in logs if "WARNING: 1 .vsi or .oif file(s) hold no pixels" in x and "lone.oif" in x]), 1, logs)      # known issue 474
 
     def test_catalog_failures_reach_the_exit_code(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1661,7 +1724,7 @@ class TestReport(unittest.TestCase):
                 rows.append(r)
             write_record(rows[0], status="ok", output=rows[0]["out_tif"], output_bytes=100, uncompressed_bytes=200,
                          verification={"second_decoder": {"status": "not compared"}})
-            open(rows[0]["out_tif"], "wb").close()             # only a series whose OME-TIFF is there counts as ok
+            stand_in(rows[0])             # only a series whose OME-TIFF is there counts as ok
             write_record(rows[1], status="FAILED_VERIFICATION", output_bytes=100, uncompressed_bytes=200,
                          output=os.path.join(os.path.dirname(rows[1]["out_tif"]), "_failed", "failed_img.ome.tif"))
             write_catalog(wd, rows)
@@ -1714,7 +1777,7 @@ class TestReport(unittest.TestCase):
                 written = {"physical_size_written": {ax: dict(um=size[b], source="x") for ax in "xyz"}} if b in size else {}
                 write_record(r, status="ok", output=r["out_tif"], output_bytes=100, uncompressed_bytes=200,
                              verification={}, **written)
-                open(r["out_tif"], "wb").close()
+                stand_in(r)
             write_catalog(cfg["work_dir"], rows)
             pd.DataFrame([dict(path=r["path"], file_class="raw", bytes=1, payload_bytes=1, reason="",
                                converted_copy="") for r in rows]).to_csv(
@@ -1750,7 +1813,9 @@ class TestReport(unittest.TestCase):
                              pixel_type="uint16", ext=".lif", series_class="raw")
                     write_record(r, status=st, output=r["out_tif"], output_bytes=1, uncompressed_bytes=2,
                                  **({} if v is None else {"versions": v}))
-                    open(r["out_tif"], "wb").close()
+                    stand_in(r, 1)
+                    os.makedirs(r["out_png_dir"], exist_ok=True)             # without a PNG there is no sentence about Pillow (186)
+                    open(os.path.join(r["out_png_dir"], f"img_{i}__ch00_GFP_grey.png"), "wb").close()
                     rows.append(r)
                 write_catalog(wd, rows)
                 pd.DataFrame([dict(path=rows[0]["path"], file_class="raw", bytes=1, payload_bytes=1, reason="",
@@ -1789,7 +1854,7 @@ class TestReport(unittest.TestCase):
                 write_record(r, status="FAILED_VERIFICATION" if name == "failed.nd2" else "ok", output=r["out_tif"],
                              output_bytes=100, uncompressed_bytes=200)
                 if name != "failed.nd2":
-                    open(r["out_tif"], "wb").close()           # only a series whose OME-TIFF is there counts as ok
+                    stand_in(r)           # only a series whose OME-TIFF is there counts as ok
                 rows.append(r)
             write_catalog(wd, rows)
             pd.DataFrame([dict(path=p, file_class="raw", bytes=1, payload_bytes=1, reason="", converted_copy="")

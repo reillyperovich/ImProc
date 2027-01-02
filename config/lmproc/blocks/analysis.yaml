@@ -1,6 +1,6 @@
 # lmproc analysis block (STEP 'analyse'; lmproc/analysis.py, lmproc/spectral.py,
 # lmproc/flim.py). Loaded by `python -m lmproc ... --steps analyse` from
-#   cfg['analysis_config'] (path relative to the repo) or, by default, this file;
+#   cfg['analysis_config'] (the whole path of a file) or, by default, this file;
 # keys under `analysis:` in the run config override keys here (deep merge).
 # Every value below is copied into each figure's JSON sidecar.
 # Default location (lmproc.analysis.settings): config/lmproc/blocks/analysis.yaml of this repository.
@@ -35,11 +35,13 @@ analysis:
     histogram_max_bins: 1024
     float_bins: 256           # float images: histogram/Otsu bins
     # Background per detector class (lmproc.analysis.detector_class):
-    #   camera           cellSens .vsi (sCMOS ORCA-Fusion): camera offset estimated
+    #   camera           .vsi, .nd2 and .czi, not colour and not of a laser scanning microscope: offset estimated
     #                    as the 1st percentile of the channel MIP
     #   photon_counting  Leica HyD photon counting: 0 (no offset in counting mode)
     #   integrating      PMT / analogue integration: 1st percentile of the MIP
     #   unknown          1st percentile of the MIP
+    # A camera whose offset is known (the mean of a picture taken with the shutter closed):
+    #   camera: {method: 'constant', value: 100}     gives the background-subtracted bleaching ratio, too
     # The 1st percentile of the MIP is always reported too (mip_p1).
     background:
       camera:          {method: 'mip_percentile', percentile: 1.0}

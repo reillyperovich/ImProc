@@ -73,7 +73,7 @@ def _vendor(cell):
 
 def measure(cat: pd.DataFrame) -> pd.DataFrame:
     """One row per catalogue series with the comparison of lmproc.verify.check_pixel_size at the format's
-    tolerance (X and Y; Z is never compared, see check_pixel_size)."""
+    tolerance (X and Y; the Z of an .ims or a .czi, which `convert` compares too, is left out here)."""
     rows = []
     for r in cat.itertuples(index=False):
         ext = str(r.ext).lower() if isinstance(r.ext, str) else ""
@@ -81,7 +81,7 @@ def measure(cat: pd.DataFrame) -> pd.DataFrame:
         info["physical_size_z_um"] = None
         chk = V.check_pixel_size(info, _vendor(r.enrich), ext)
         axes = {a: chk["axes"][a] for a in AXES}
-        compared = [a for a in AXES if axes[a]["relative_difference"] is not None]
+        compared = [a for a in AXES if axes[a]["outcome"] in ("ok", "mismatch")]
         row = {"path": r.path, "series": r.series, "name": getattr(r, "name", ""), "format": ext,
                "action": r.action, "series_class": getattr(r, "series_class", ""),
                "group": "to convert" if r.action == "convert" else "not converted",
@@ -187,7 +187,10 @@ def main(argv=None):
         print(f"MISMATCH: {n_bad} series to convert differ by more than their format's tolerance "
               f"(details stay in {csv_path})")
         return 1
-    print("AGREE: every series to convert with an axis compared is within its format's tolerance")
+    n = int((conv.outcome != "not_checked").sum())
+    print(f"AGREE: the {n} series to convert with an axis compared are within their format's tolerance"
+          + (f"; the other {len(conv) - n} of {len(conv)} are NOT COMPARED: their file has no second reading of the size, or an earlier "
+             "version wrote the catalogue (then run --steps catalog)" if n < len(conv) else ""))
     return 0
 
 

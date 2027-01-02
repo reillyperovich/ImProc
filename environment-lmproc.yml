@@ -5,7 +5,7 @@
 #           It fetches Bio-Formats 9.0.0 (one file, bioformats_package.jar, 52 MB) from its release page, checks its
 #           SHA-256 against the one fixed in lmproc/bf.py and puts it into this environment, on Windows, Linux and macOS.
 # Use     : from the repository root,   python -m unittest discover -s tests/lmproc
-# Notes   : Bio-Formats is not in this file because no conda channel holds a release after 8.1.1; up to ImProc 1.4.0 the
+# Notes   : Bio-Formats is not in this file because no conda channel holds a release after 8.1.1; up to ImProc 1.4.2 the
 #           package bftools 8.0.0 (bioconda) brought it. The Bio-Formats release decides how vendor files are decoded: it
 #           is fixed in lmproc/bf.py (BIOFORMATS); change it only deliberately and record why in CHANGELOG.md. openjdk
 #           supplies the JVM that JPype starts in-process. Packages under "pip" are not on conda-forge at these versions.
@@ -15,8 +15,9 @@
 #           convert) is on conda-forge only at 0.12.0; pip installs 0.12.1 with the packages it requires (dask,
 #           ome-types, pydantic and theirs). h5py is the second decoder of Imaris .ims sources; its
 #           wheel holds its own HDF5 library, and hdf5plugin adds the compression filters that HDF5 lacks (LZ4 in some .ims).
-#           czifile, oiffile and oirfile (the same author as tifffile and liffile) read Zeiss .czi and Olympus/Evident
-#           .oif, .oib and .oir without Bio-Formats. They need Python 3.12, and they set the lowest versions of tifffile
+#           czifile and oiffile (the same author as tifffile and liffile) are the second decoders of Zeiss .czi and of
+#           Olympus .oib and .oif sources; oirfile (.oir) is used by a test only, which compares the reader of .oir in lmproc
+#           with it. They need Python 3.12, and they set the lowest versions of tifffile
 #           and imagecodecs. The full list of packages and builds of the environments in which the
 #           tests were last run is environment-lmproc.lock.txt (Windows, 64-bit) and environment-lmproc.linux-64.lock.txt.
 #           This file pins the DIRECT dependencies only. Transitive packages are resolved when the environment is
@@ -40,7 +41,7 @@ dependencies:
   - requests=2.34.2
   - pip
   - pip:
-      - liffile==2026.2.16
+      - liffile==2026.12.12
       - nd2==0.12.1
       - h5py==3.16.0
       - hdf5plugin==7.1.0

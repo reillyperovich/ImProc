@@ -116,8 +116,9 @@ class EndToEndTests(CliTestCase):
         console = done.stdout + done.stderr
         # the data folder holds truncated.mrc on purpose, so mrc fails and the run's exit code is 1
         self.assertEqual(done.returncode, 1, console[-3000:])
-        expected = ", ".join(f"{s} {'FAILED' if s == 'mrc' else 'ok'}" for s in ALL_STEPS_CLI.split(","))
-        self.assertIn("summary: " + expected, console)
+        # and the export folder holds files of the reader itself, which verify nothing
+        end = {"mrc": "FAILED", "export-compare": "NOT VERIFIED"}
+        self.assertIn("summary: " + ", ".join(f"{s} {end.get(s, 'ok')}" for s in ALL_STEPS_CLI.split(",")), console)
         for step, files in EXPECTED_OUTPUTS.items():
             for name in files:
                 self.assertTrue((work / step / name).is_file(), f"{step}/{name} missing")
@@ -128,7 +129,7 @@ class EndToEndTests(CliTestCase):
         checks = pd.read_csv(work / "session_read" / "reader_validation_synthetic.csv")
         self.assertTrue(checks[checks.kind == "hard"].passed.all())
         compared = pd.read_csv(work / "export_compare" / "reader_vs_export_dragonfly_export.csv")
-        self.assertTrue(compared.identical.all())
+        self.assertEqual(set(compared.result), {"written by this reader (not compared)", "not in the export (not compared)"})
 
     def test_all_steps_in_this_process(self):
         config, work = self.config("inprocess")
@@ -149,15 +150,19 @@ class EndToEndTests(CliTestCase):
                 self.assertTrue((work / step / name).is_file(), f"{step}/{name} missing")
 
     def test_older_session_format_is_one_line_not_a_traceback(self):
-        """A pre-CAIFZ (ORSZ) session gives one clear line and a failed step, not a Python traceback."""
+        """A file that is no session, or a damaged one of the older format ORSZ, gives one clear line and a failed step, not a Python
+        traceback. (Whole ORSZ and ORSD files are read since 1.5: test_older_sessions.py.)"""
         config, work = self.config("orsz")
         orsz = self.dataset["data"] / "session_other_format.ORSSession"
-        code, console = run_cli(["--config", config, "--steps", "session-index", "--session", orsz, "--tag", "old"])
-        self.assertEqual(code, 1, console)
-        self.assertNotIn("Traceback", console)
-        self.assertIn("error: not a CAIFZ container", console)
-        self.assertIn("ORSZ container", console)
-        self.assertIn("summary: session-index FAILED", console)
+        other = work.parent / "other.ORSSession"
+        other.write_bytes(b"ABCD" + b"\0" * 40)
+        for file, words in ((orsz, "error: " + str(orsz) + ": the header of this ORSZ container"), (other, "error: not a CAIFZ container")):
+            with self.subTest(file=file.name):
+                code, console = run_cli(["--config", config, "--steps", "session-index", "--session", file, "--tag", file.stem])
+                self.assertEqual(code, 1, console)
+                self.assertNotIn("Traceback", console)
+                self.assertIn(words, console)
+                self.assertIn("summary: session-index FAILED", console)
 
     def test_step_with_missing_section_is_skipped(self):
         # export_compare is dropped too: with it present but no export to compare, the step is
@@ -189,7 +194,7 @@ class EndToEndTests(CliTestCase):
         self.assertEqual(code, 1, console)
         self.assertIn("session-read FAILED, session-index ok", console)
         self.assertTrue((work / "session_read" / "reader_validation_overlap.csv").is_file())  # tag from the file name
-        self.assertTrue((work / "session_index" / "session_index_classes.csv").is_file())
+        self.assertTrue((work / "session_index" / "session_index_classes_overlap.csv").is_file())       # since 1.4.1 with the tag
 
     def test_exception_in_a_step_is_reported_as_failure(self):
         config, _work = self.config("exception", mutate=lambda c: c["mesh"].update(label_name="absent"))
@@ -237,14 +242,22 @@ class CommandLineErrorTests(CliTestCase):
         self.assert_config_error(["--config", config, "--steps", "inventory,polish"], "unknown step(s) ['polish']", "session-index")
 
     def test_missing_required_key_names_section_and_key(self):
-        config, work = self.config("missing_key", mutate=lambda c: c["morpho"].pop("multiroi_title"))
+        config, work = self.config("missing_key", mutate=lambda c: c["morpho"].pop("max_objects"))
         self.assert_config_error(["--config", config, "--steps", "inventory,morpho"],
-                                 "section 'morpho' is missing the required key 'multiroi_title'")
+                                 "section 'morpho' is missing the required key 'max_objects'")
         self.assertFalse(work.exists())                     # nothing ran: problems are reported before the first step
 
     def test_wrong_type(self):
         config, _ = self.config("wrong_type", mutate=lambda c: c["inventory"].update(roots="one folder"))
-        self.assert_config_error(["--config", config, "--steps", "inventory"], "'inventory.roots' must be a list of text values")
+        self.assert_config_error(["--config", config, "--steps", "inventory"], "'inventory.roots' must be a list with at least one folder")
+        config, _ = self.config("empty_roots", mutate=lambda c: c["versions"].update(roots=[]))
+        self.assert_config_error(["--config", config, "--steps", "versions"], "'versions.roots' must be a list with at least one folder")
+        config, _ = self.config("yaml_tag", mutate=lambda c: c["session"].update(tag="5/12"))
+        self.assert_config_error(["--config", config, "--steps", "session-read"], "'session.tag' '5/12' cannot be a part of a file name")
+        config, _ = self.config("yaml_tag2", mutate=lambda c: c["export_compare"].update(tag="a:b"))
+        self.assert_config_error(["--config", config, "--steps", "export-compare"], "'export_compare.tag' 'a:b' cannot be a part")
+        config, _ = self.config("long_tag")
+        self.assert_config_error(["--config", config, "--steps", "session-read", "--tag", "x" * 101], "--tag is longer than 100 characters")
         config, _ = self.config("wrong_type2", mutate=lambda c: c["traced"].update(rim_yes="high"))
         self.assert_config_error(["--config", config, "--steps", "traced"], "'traced.rim_yes' must be a number")
 
@@ -257,6 +270,8 @@ class CommandLineErrorTests(CliTestCase):
     def test_placeholder_value_is_refused(self):
         config, _ = self.config("placeholder", mutate=lambda c: c["mesh"].update(stl="<path to a binary .stl exported from Dragonfly>"))
         self.assert_config_error(["--config", config, "--steps", "mesh"], "'mesh.stl' still holds a template placeholder")
+        config, _ = self.config("placeholder_name", mutate=lambda c: c["morpho"].update(compare_roi_to_label={"<title of an ROI>": "class_b"}))
+        self.assert_config_error(["--config", config, "--steps", "morpho"], "'morpho.compare_roi_to_label' still holds a template placeholder")
 
     def test_missing_session_section(self):
         config, _ = self.config("no_session", drop=("session",))

@@ -25,6 +25,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -61,7 +62,7 @@ TWO = [dict(index=0, name="a", role="FL", colour="green"), dict(index=1, name="b
 class Case(tj.JobsCase):
     """`convert` with the stand-in reader, then the steps after it on what it left."""
 
-    FILES = (("a.vsi", 2), ("b.vsi", 1))
+    FILES = (("a.scn", 2), ("b.scn", 1))
 
     def rows(self, root):
         out = super().rows(root)
@@ -104,7 +105,7 @@ class TestNameOfAnotherSource(Case):
         self.assertEqual(self.failed["convert"], 0)
 
     def test_render_makes_no_png_of_the_other_image(self):
-        failed, logs = self.steps(self.root, self.given_to(self.root, "new.vsi"), ["render"])
+        failed, logs = self.steps(self.root, self.given_to(self.root, "new.scn"), ["render"])
         self.assertEqual([f for f in self.names(self.root, "png") if f.startswith("b_01")], [])
         self.assertTrue([f for f in self.names(self.root, "png") if f.startswith("a_01")])
         self.assertIn("render: 1 series NOT rendered because their conversion is not verified (png_skipped.csv)", logs)
@@ -115,16 +116,16 @@ class TestNameOfAnotherSource(Case):
         self.steps(self.root, self.rows(self.root), ["render"])
         before = [f for f in self.names(self.root, "png") if f.startswith("b_01")]
         self.assertTrue(before)
-        _, logs = self.steps(self.root, self.given_to(self.root, "new.vsi"), ["render"])
+        _, logs = self.steps(self.root, self.given_to(self.root, "new.scn"), ["render"])
         self.assertEqual([f for f in self.names(self.root, "png") if f.startswith("b_01")], [])
         aside = [f.partition("__")[2] for f in self.names(self.root, "png", "_superseded")]
         self.assertEqual(sorted(f for f in aside if f.startswith("b_01")), before)
         self.assertTrue([x for x in logs if x.startswith(f"render: {len(before)} earlier PNG(s)")], logs)
 
     def test_the_tables_do_not_call_it_converted(self):
-        st = self.statuses(self.given_to(self.root, "new.vsi"))
+        st = self.statuses(self.given_to(self.root, "new.scn"))
         self.assertEqual(st, {"a_01": "ok", "a_02": "ok", "b_01": cv.STATUS_RECORD_OF_ANOTHER})
-        got = [r for r in report._load_reports(pd.DataFrame(self.given_to(self.root, "new.vsi")))
+        got = [r for r in report._load_reports(pd.DataFrame(self.given_to(self.root, "new.scn")))
                if r["_row"]["out_base"] == "b_01"][0]
         self.assertEqual(sorted(got), ["_row", "reason", "status"])          # no value of the other image
         self.assertIn("run convert", got["reason"])
@@ -139,7 +140,7 @@ class TestNameOfAnotherSource(Case):
     def test_analyse_and_combine_leave_it_out(self):
         with mock.patch.object(an, "analyse_series", return_value=dict(index=[], skipped=[], spectral_missing=[],
                                                                       status="ok", errors=[])) as run:
-            self.steps(self.root, self.given_to(self.root, "new.vsi"), ["analyse"])
+            self.steps(self.root, self.given_to(self.root, "new.scn"), ["analyse"])
         self.assertEqual([c.args[0]["out_base"] for c in run.call_args_list], ["a_01", "a_02"])
         rep = os.path.join(self.root, "_pipeline", "reports")
         why = pd.read_csv(os.path.join(rep, "analysis_skipped.csv"))
@@ -147,10 +148,10 @@ class TestNameOfAnotherSource(Case):
                          ["conversion not verified (status RECORD_OF_ANOTHER_SOURCE)"])
         pdfs = pd.read_csv(os.path.join(rep, "qa_combined_pdfs.csv")).set_index("item")
         self.assertEqual(pdfs.status["b_01"], "not-verified")
-        self.assertIsNone(an.input_identity(self.given_to(self.root, "new.vsi")[-1])["plane_sha256_digest"])
+        self.assertIsNone(an.input_identity(self.given_to(self.root, "new.scn")[-1])["plane_sha256_digest"])
 
     def test_qa_full_run_names_it(self):
-        rows = self.given_to(self.root, "new.vsi")
+        rows = self.given_to(self.root, "new.scn")
         self.steps(self.root, rows, ["render", "analyse"])
         cfg = os.path.join(self.tmp, "run.yaml")
         with open(cfg, "w", encoding="utf8") as fh:
@@ -161,11 +162,11 @@ class TestNameOfAnotherSource(Case):
         self.assertEqual((code, st.conversion["b_01"], st.conversion["a_01"]), (1, cv.STATUS_RECORD_OF_ANOTHER, "ok"))
 
     def test_convert_replaces_it_and_all_is_well_again(self):
-        with open(os.path.join(self.tmp, "src", "new.vsi"), "wb") as fh:
+        with open(os.path.join(self.tmp, "src", "new.scn"), "wb") as fh:
             fh.write(b"new" * 50)
-        failed, logs, _ = self.run_convert("o", 1, rows=lambda root: self.given_to(root, "new.vsi"))
+        failed, logs, _ = self.run_convert("o", 1, rows=lambda root: self.given_to(root, "new.scn"))
         self.assertEqual(failed["convert"], 0, logs)
-        self.assertEqual(set(self.statuses(self.given_to(self.root, "new.vsi")).values()), {"ok"})
+        self.assertEqual(set(self.statuses(self.given_to(self.root, "new.scn")).values()), {"ok"})
 
     def test_an_archive_that_was_moved_is_the_same_source(self):
         rows = self.rows(self.root)
@@ -222,7 +223,7 @@ class TestForce(Case):
         _, _, root = self.run_convert(name, 1)
         row = self.rows(root)[-1]
         change(row)
-        os.environ[tj.BAD] = "b.vsi"
+        os.environ[tj.BAD] = "b.scn"
         try:
             failed, logs, _ = self.run_convert(name, n_jobs, force=True)
         finally:
@@ -235,7 +236,7 @@ class TestForce(Case):
     def of_another_source(row):
         with open(cv.record_path(row), encoding="utf8") as fh:
             rec = json.load(fh)
-        rec["source"] = os.path.join(os.path.dirname(row["path"]), "gone.vsi")
+        rec["source"] = os.path.join(os.path.dirname(row["path"]), "gone.scn")
         with open(cv.record_path(row), "w", encoding="utf8") as fh:
             json.dump(rec, fh)
 
@@ -287,7 +288,7 @@ class TestProjectionRecordBefore100(Case):
             rec = json.load(fh)
         rec.pop("channel_name_inheritance", None)
         for source, why in ((row["path"], "converted before the channel-name rule"),
-                            (os.path.join(self.tmp, "src", "gone.vsi"), cv.RESUME_OTHER_SERIES)):
+                            (os.path.join(self.tmp, "src", "gone.scn"), cv.RESUME_OTHER_SERIES)):
             with open(cv.record_path(row), "w", encoding="utf8") as fh:
                 json.dump(dict(rec, source=source), fh)
             done, said = cv.resume_state(row)
@@ -490,6 +491,28 @@ class TestEarlierFigures(unittest.TestCase):
         self.assertNotIn("x__ch02_intensity.pdf", self.figures("analysis"))
         self.assertTrue([f for f in self.figures("analysis", "_superseded") if f.endswith("x__ch02_intensity.pdf")])
 
+    def test_a_decay_for_each_plane_is_not_made_and_the_run_says_so(self):
+        """Known issue 364: analysis.flim.fit.z_mode: per_z gave the same tables as sum_all_z, byte for byte, without a word."""
+        row = self.image(2)
+        for fit, n in (({}, 0), ({"z_mode": "per_z"}, 1), ({"z_mode": "per_z", "source": "lasx_stored_decay"}, 0)):
+            self.cfg["analysis"] = dict(self.cfg.get("analysis") or {}, flim={"fit": fit})
+            failed, logs, _ = self.step(row)
+            self.assertEqual((failed["analyse"], len([x for x in logs if x.startswith("WARNING analyse: analysis.flim.fit.z_mode: per_z does nothing")])), (0, n), logs)
+
+    def test_figures_in_a_former_folder_are_named(self):
+        """Known issue 283: after a change of analysis.output_root the earlier figures stayed under good names, and nothing said so."""
+        row, words = self.image(2), "from an earlier run lie in 1 other folder(s)"
+        beside, away = os.path.join(self.tmp, FOLDER, "analysis"), os.path.join(self.tmp, "elsewhere")
+        _, logs, _ = self.step(row)
+        self.assertNotIn(words, " ".join(logs))
+        for root, former, times in ((away, beside, 2), (None, os.path.join(away, FOLDER, "analysis"), 1)):
+            self.cfg["analysis"] = dict(self.cfg.get("analysis") or {}, output_root=root)
+            for n in range(2):                                   # the folder beside the OME-TIFF is always looked at; another one is known from the table
+                failed, logs, _ = self.step(row)
+                said = [x for x in logs if words in x]
+                self.assertEqual((failed["analyse"], len(said)), (0, int(n < times)), logs)
+                self.assertTrue(all(x.startswith("WARNING analyse: figures and tables of 1 series") and x.endswith(": " + former) for x in said), said)
+
     def leftover(self, *names):
         """Figures that 1.3.1 left beside those of the last analysis: no <base>__analysis.json lists them."""
         for n in names:
@@ -626,6 +649,16 @@ class TestEarlierFigures(unittest.TestCase):
             self.assertTrue([x for x in logs if "its .lif was changed since" in x and x.endswith("analysed again")], logs)
             self.assertEqual(pdfs.status, "ok", logs)
             self.assertTrue([x for x in self.step(row)[1] if "already analysed 1;" in x])
+
+    def test_zeros_that_count_are_named_in_every_run(self):
+        """Known issue 672: the WARNING came only when the tables were made again."""
+        row = self.image(2)
+        self.step(row)
+        for text, n in (("2 planes are not in the source file, and the statistics count them as measured", 1), ("They are left out of the statistics", 0), ("", 0)):
+            with mock.patch.object(an, "planes_not_recorded", return_value=(frozenset(), text)):
+                logs = self.step(row)[1]
+            self.assertTrue([x for x in logs if "already analysed 1;" in x], logs)
+            self.assertEqual(len([x for x in logs if "1 series that are analysed already have planes of zeros" in x and "x" in x]), n, logs)
 
     def test_the_catalogue_of_another_place(self):
         """A copy of an archive without a new `catalog`: its steps worked in the original, whose files they changed."""
@@ -854,7 +887,8 @@ class TestEarlierFigures(unittest.TestCase):
                                                          "y.csv": os.path.join(aside, "20300101T000000Z__y.csv")})
 
     def test_a_table_that_is_lost_is_not_taken_for_moved(self):
-        """An earlier one lies in `_superseded/`, with other or even the same bytes; no run moved the one that is gone."""
+        """An earlier one lies in `_superseded/`, with other or even the same bytes; no run moved the one that is gone.
+        So `improc verify` names it as missing until `analyse` has made it again."""
         row, lost = self.image(1), os.path.join(self.tmp, FOLDER, "analysis", "x__ch00_intensity.csv")
         for same in (False, True):
             self.recorded_step(row)
@@ -864,12 +898,10 @@ class TestEarlierFigures(unittest.TestCase):
             to = cv.superseded_names(os.path.dirname(lost))["x__ch00_intensity.csv"]
             self.assertEqual(core.read_bytes(to) == core.read_bytes(lost), same)
             os.remove(lost)
-            for _ in range(2):
-                self.recorded_step(row)
-                code, said = self.verify()
-                self.assertEqual((code, "x__ch00_intensity.csv" in said), (1, True), said)
-            self.recorded_step(row, force=True)
-            self.assertEqual(self.verify()[0], 0)
+            code, said = self.verify()
+            self.assertEqual((code, "x__ch00_intensity.csv" in said), (1, True), said)
+            self.recorded_step(row)                                          # makes it again (known issue 333)
+            self.assertEqual((os.path.exists(lost), self.verify()[0]), (True, 0))
 
     def test_a_record_that_another_program_holds_stays_with_its_figures(self):
         row = self.image(2)
@@ -959,7 +991,7 @@ class TestEarlierFigures(unittest.TestCase):
         self.step(row)
         lost = os.path.join(self.tmp, FOLDER, "analysis", "x__ch01_intensity.png")
         self.assertIn(lost, self.table("index").file.tolist())
-        for gone in (lost, lost[:-4] + ".pdf"):                              # the combined PDF is made of the PDFs
+        for gone in (lost, lost[:-4] + ".pdf", lost[:-4] + ".csv", lost[:-4] + ".json"):      # the combined PDF is made of the PDFs; known issue 333
             os.remove(gone)
             failed, _, pdfs = self.step(row, combine=True)
             self.assertEqual((failed["combine"], pdfs.status), (1, "not-verified"))
@@ -993,6 +1025,13 @@ class TestEarlierFigures(unittest.TestCase):
                     v.value if isinstance(v, ast.Constant) else "ch3" for v in k.values)))      # {chl} is ch<n>
         self.assertGreater(len(kinds), 20)
         self.assertEqual([k for k in kinds if not cb.is_product(k)], [])
+        images = ["x/FLIM Compressed", "x/FLIM_1", "x/" + "a long name " * 9, "x/" + "a long name " * 9, "x/\u03b1", "x/2.5% (b)"]                # of a series with several
+        for stem in an.flim_stems("a", images):
+            for k in sorted(k for k in kinds if k.startswith("flim_")):
+                of_one = f"{stem}__{k}"[len("a__"):]
+                self.assertTrue(cb.is_product(of_one), of_one)
+                self.assertEqual(cb.group_of(of_one), cb.group_of(k))
+                self.assertFalse(k == "flim_fits" and cb.is_product(f"{stem}__my_{k}"[len("a__"):]))
         for k in ("notes", "flim_notes", "flim_ch1", "flim_fit_ch1_my crop", "flim_summary_2", "flim_figure", "ch0"):
             self.assertFalse(cb.is_product(k), k)
 
@@ -1063,6 +1102,62 @@ class TestEarlierFigures(unittest.TestCase):
         failed, logs, pdfs = self.step(row)                                  # the next run analyses it again
         self.assertEqual((failed["analyse"], pdfs.status), (0, "ok"), logs)
         self.assertLessEqual({"x__notes.pdf", "x__flim_notes.pdf"}, set(self.figures("analysis")))
+
+    def test_a_file_that_is_named_as_one_of_a_flim_image(self):
+        """The files of a person stay, whatever their names are: only a flim_summary.json beside them says that a name before flim_ is that of a FLIM image."""
+        row = self.image(2)
+        self.step(row)
+        folder = os.path.join(self.tmp, FOLDER, "analysis")
+        self.leftover("x__old__flim_fit_ch1.pdf", "x__FLIM_1__flim_fit_ch1.pdf", "x__FLIM_1__flim_phasor_ch1.pdf", "x__FLIM_2__flim_fit_ch1.pdf")
+        for name in ("x__FLIM_1__flim_summary.json", "x__FLIM_2__flim_summary.json", "x__SPCImage__flim_fits.csv"):
+            open(os.path.join(folder, name), "w").close()
+        moved, move = [], cv.move_aside
+        with mock.patch.object(cv, "move_aside", side_effect=lambda path: moved.append(os.path.basename(path)) or move(path)):
+            failed, logs, pdfs = self.step(row, force=True)
+        self.assertEqual((failed["analyse"], pdfs.status, "x__old__flim_fit_ch1.pdf" in pdfs.inputs, "FLIM_" in pdfs.inputs), (0, "ok", True, False), logs)
+        self.assertEqual(sorted(f for f in os.listdir(folder) if "flim" in f), ["x__SPCImage__flim_fits.csv", "x__old__flim_fit_ch1.pdf"])
+        flim = [f for f in moved if "__flim_" in f]                          # the summaries last: a run that is stopped here leaves them beside the figures
+        self.assertEqual((len(flim), flim[-2:]), (5, ["x__FLIM_1__flim_summary.json", "x__FLIM_2__flim_summary.json"]))
+        there = os.path.join(self.tmp, "folder")
+        os.makedirs(os.path.join(there, "analysis", "_superseded"))
+        for name, text, alone in (("x__FLIM_1__flim_summary.json", '{"image_path": "x/FLIM_1"}', True), ("x__FLIM_1__flim_fits.csv", "", True),
+                                  ("x__FLIM_1__flim_summary.json", '{"status": "begun", "flim_image": "x/FLIM_1"}', True),
+                                  ("x__FLIM_1__flim_summary.json", '{"image_path": "x/FLIM_1", "base": "x"}', False),            # a copy that a person keeps under another name
+                                  ("x__FLIM_1__flim_summary.json", '{"software": "SPCImage"}', False), ("x__FLIM_1__flim_summary.json", "", False),
+                                  ("x__FLIM_1__flim_summary.json", '{"image_path": "x/FLIM_1", "base": "x__FLIM_1"}', True), ("_superseded/20261227T000000Z__x__FLIM_1__flim_fits.csv", "", False)):
+            with open(os.path.join(there, "analysis", name), "w") as fh:
+                fh.write(text)
+            self.assertEqual(cv._holds_only(there, {"x"}), alone, (name, text))
+
+    def test_figures_of_a_flim_image_that_stay_behind(self):
+        """Those of an analysis that stopped before its end, and those that another program held open, are known as figures of a FLIM image in the next run, also when the
+        series has no FLIM image of this name any more."""
+        def analyse(lif, image, out_dir, stem, *args, **kwargs):             # in place of lmproc.flim.analyse_lif_flim: a figure, and the summary at the end
+            figure = os.path.join(out_dir, stem + "__flim_fit_ch1.pdf")
+            Image.new("L", (9, 9)).save(figure)
+            if image in broken:
+                raise RuntimeError("the disk is full")
+            an.write_json(dict(image_path=image), os.path.join(out_dir, stem + "__flim_summary.json"))
+            return [dict(file=figure)]
+
+        def run(*images, move=cv.move_aside):
+            with mock.patch.object(an, "flim_images_of", return_value=[f"x/{n}" for n in images]), \
+                    mock.patch("lmproc.spectral.analyse_spectral", return_value=dict(index=[], skipped=[], missing=[])), \
+                    mock.patch("lmproc.flim.analyse_lif_flim", side_effect=analyse), mock.patch.object(cv, "move_aside", side_effect=move):
+                failed, logs, pdfs = self.step(dict(self.image(2), path="raw/x.lif"), force=True)
+            flim = sorted(f[len("x__"):] for f in os.listdir(os.path.join(self.tmp, FOLDER, "analysis")) if "__flim_" in f)
+            return failed["analyse"], flim, sorted(re.findall(r"x__(\w+)__flim_fit_ch1.pdf", str(pdfs.inputs)))
+
+        def held(path):
+            if path.endswith("x__B__flim_fit_ch1.pdf"):
+                raise PermissionError(13, "held open", path)
+            return move(path)
+        move, broken = cv.move_aside, ["x/A"]
+        of = lambda *images: [f"{n}__flim_{k}" for n in images for k in ("fit_ch1.pdf", "summary.json")]
+        self.assertEqual(run("A", "B")[:2], (1, of("A", "B")))
+        self.assertEqual(run("B", "C"), (0, of("B", "C"), ["B", "C"]))       # A has another name now
+        self.assertEqual(run("C", "D", move=held)[:2], (1, of("B")))
+        self.assertEqual(run("C", "D"), (0, of("C", "D"), ["C", "D"]))
 
     def test_figures_of_an_image_that_is_not_verified_are_moved_aside(self):
         self.step(self.image(2))

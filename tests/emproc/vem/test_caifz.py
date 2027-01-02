@@ -30,6 +30,7 @@ for _p in (str(ROOT), str(Path(__file__).resolve().parent)):
 
 import synth  # noqa: E402
 from emproc.vem import caifz  # noqa: E402
+from emproc.vem.steps.versions import read_header  # noqa: E402
 
 SHAPE = (synth.NZ, synth.NY, synth.NX)
 
@@ -58,15 +59,16 @@ class ContainerTests(unittest.TestCase):
         self.assertIn("<XVision_Objects", self.idx["xml"])
 
     def test_format_version_is_read_not_assumed(self):
-        for version in ("1627", "2063"):
+        for version in ("1627", "2063", "12473"):                       # known issue 498: five digits were read as "2473"
             scene = synth.write_session(self.dir / f"v{version}.ORSSession", version=version)
             idx, records, objects = caifz.load_session(scene["path"])
             self.assertEqual(idx["version"], version)
+            self.assertEqual(read_header(scene["path"]), ("CAIFZ", version))
             self.assertEqual(len(records), scene["n_records"])
 
     def test_not_a_container(self):
         other = self.dir / "other.ORSSession"
-        other.write_bytes(b"ORSZ" + b"\x00" * 40)
+        other.write_bytes(b"ORSY" + b"\x00" * 40)
         with self.assertRaisesRegex(ValueError, "not a CAIFZ container"):
             caifz.read_caifz_index(other)
 
@@ -77,7 +79,7 @@ class ContainerTests(unittest.TestCase):
         self.assertEqual(recs[-1]["end"], self.idx["file_bytes"])       # consumed to the last byte
         for a, b in zip(recs[:-1], recs[1:]):
             self.assertEqual(a["end"], b["offset"])                     # back to back
-        self.assertEqual(sum(r["raw_len"] == 0 for r in recs), 10)      # the empty multi-ROI: 7 + 3 records
+        self.assertEqual(sum(r["raw_len"] == 0 for r in recs), 12)      # the empty multi-ROI: 7 + 3 records and the 2 of its lists
         self.assertTrue(all(not r["segs"] for r in recs if r["raw_len"] == 0))
         self.assertGreater(max(len(r["segs"]) for r in recs), 5)        # one frame flushed in many segments
         self.assertEqual(max(len(r["frames"]) for r in recs), 3)        # the name slot: one frame per label
@@ -197,8 +199,11 @@ class RunHelperTests(unittest.TestCase):
         self.assertEqual(caifz.runs_to_volume(b, e, 1, (2, 3, 4)).sum(), 8)
         self.assertEqual(caifz.runs_to_volume(b, e, np.array([1, 300, 2]), (2, 3, 4)).dtype, np.uint16)
         self.assertEqual(caifz.runs_to_volume(np.zeros(0, np.int64), np.zeros(0, np.int64), 1, (2, 3, 4)).sum(), 0)
-        with self.assertRaises(ValueError):
-            caifz.runs_to_volume(b, e, 40000, (2, 3, 4))
+        for top in (40000, 65535, 70000, 2 ** 31 - 1):                  # refused above 32767 up to 1.4.2 (known issue 373)
+            vol = caifz.runs_to_volume(b, e, np.array([1, top, 2]), (2, 3, 4))
+            self.assertEqual(vol.ravel().tolist(), [1, 1, 1, 0, 0, top] + [0] * 14 + [2, 2, 2, 2])
+        with self.assertRaises(ValueError):                             # more than the 32-bit sums can hold
+            caifz.runs_to_volume(b, e, 2 ** 31, (2, 3, 4))
 
     def test_merge_touching_runs(self):
         b, e = np.array([0, 4, 10, 12]), np.array([3, 6, 11, 15])

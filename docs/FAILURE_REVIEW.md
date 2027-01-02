@@ -44,7 +44,7 @@ Exit code, message and output are given as the user sees them in 1.1.0 (column "
 | C1 | `emproc.vem.caifz.read_caifz_label_names` | A label-name frame whose decoded length differs from the declared length, a frame shorter than its 8-byte label number, a label number that occurs twice | Read without a check; a repeated number replaced the earlier name without a word | `ValueError` naming the frame and the numbers; the step ends with exit code 1 | Fixed; `tests/emproc/vem/test_failure_review.py` |
 | T1 | `emproc.vem.steps.traced.run` | An entry of `traced.object_roi_prefixes` that matches no named ROI (for example a typing error) | No rows for it; exit 0 | The validation table lists the entry; the step writes its tables and ends with exit code 1 (`FAILED: ...`) | Fixed; same test file; `docs/emproc/vem/WORKFLOW.md` |
 | T2 | same | A single-slice multi-ROI that cannot be placed on the full grid (empty, no z origin, origin not on the grid, no image channel giving the grid) | Skipped without a word | Counted on the console with title and reason, and in the validation table; exit code unchanged (the ROI is not evidence) | Fixed; same test file |
-| T3 | `emproc.vem.steps.morpho` (outside the list) | An entry of `morpho.object_roi_prefixes` that matches no ROI | No rows for it; exit 0 | Unchanged | KI 21 |
+| T3 | `emproc.vem.steps.morpho` (outside the list) | An entry of `morpho.object_roi_prefixes` that matches no ROI | No rows for it; exit 0 | Since 1.4.1 the step fails (exit code 1) and names the entry; before, unchanged | KI 21 |
 | D1 | `lmproc.dedupe.find_content_duplicates`, `find_pixel_duplicates` | A pixel-bearing file that cannot be hashed | A log line; the container is kept and converted (safe), but no table says that its duplicate check was not done | `catalog_files.csv` gives the reason in column `reason`; the catalogue prints the number of such containers | Fixed (`unhashed` argument; `lmproc.catalog.classify_files`); `tests/lmproc/test_failure_review.py` |
 | D2 | `lmproc.catalog.lif_series_duplicates` (outside the list) | A LIF image whose memory block cannot be hashed | A log line; the image is kept; no table says why | Since 1.4.0: the image is in `<work_dir>/duplicates.csv` and `catalog_series.csv` (`duplicate_check`) with the reason | KI 22, fixed |
 | S1 | `lmproc.spectral.lif_windows` | In a sequential acquisition, a channel whose `SequentialSettingIndex` has no sequence definition | Detector, band and excitation taken from the master setting, `band_confidence` `exact`, no row in the table of missing metadata | A missing-metadata row (field `sequence_setting`), `band_confidence` `master_setting_only`, the band source says so | Fixed; same test file |
@@ -53,12 +53,12 @@ Exit code, message and output are given as the user sees them in 1.1.0 (column "
 | L3 | `lmproc.qc.lifetime.step_shift`, `step_reference` | An expected channel that no FLIM detector recorded | `shift` wrote no row for it; `reference` stopped with `IndexError` | Both write a row that names the channel and says it was not recorded by a FLIM detector | Fixed; same test file |
 | L4 | `lmproc.qc.lifetime.step_shift` | No reference subgroup large enough for the leave-one-out check | Stopped with `KeyError 'layer'` | The table is written with its columns and no rows; the log says why | Fixed; same test file |
 | L5 | `lmproc.qc.lifetime.step_evidence`, `step_shift` | No row holds a value of a lifetime column (no `__flim_fits.csv` in the run); no value compared with a baseline (a run without reference acquisitions) | `baseline`, `shift` and `reference` stopped with `KeyError` | The columns are written as NA (logged); every row of `flim_shift_vs_baseline.csv` says why in `status` | Fixed; same test file |
-| F1 | `lmproc.flim.analyse_lif_flim` | `fit.source: ptu` ("require a PTU export") without a usable PTU export | The decay LAS X stored in the XML is fitted instead; `decay_source` of `__flim_fits.csv` and `decay_source_note` of `__flim_summary.json` say so; no row in `analysis_skipped.csv`; exit 0 | Fixed since 1.4.0: nothing is fitted, and each channel is in `analysis_skipped.csv` with the reason (`tests/lmproc/test_flim.py`, `TestPtuRequired`, which runs `analyse_lif_flim` on a stand-in for the `.lif`) | KI 23 |
+| F1 | `lmproc.flim.analyse_lif_flim` | `fit.source: ptu` ("require a PTU export") without a usable PTU export | The decay LAS X stored in the XML is fitted instead; `decay_source` of `__flim_fits.csv` and `decay_source_note` of `__flim_summary.json` say so; no row in `analysis_skipped.csv`; exit 0 | Fixed since 1.4.0: nothing is fitted, and each channel is in `analysis_skipped.csv` with the reason (`tests/lmproc/test_flim.py`, `test_without_an_export_nothing_is_fitted_and_the_channel_is_listed`, which runs `analyse_lif_flim` on a stand-in for the `.lif`) | KI 23 |
 
 ## Read, with no finding
 
-- `emproc/sem/zeiss.py`: `has_cz_sem` returns `False` on any error, but only the tests call it; the catalogue
-  classifies files itself and records an error row. A tag shorter than declared is dropped by tifffile before
+- `emproc/sem/zeiss.py`: `has_cz_sem` returns `False` on any error. The catalogue classifies files itself and records
+  an error row; since 1.5 it asks `has_cz_sem` only about a TIFF whose name has another ending, which it then leaves out with a warning. A tag shorter than declared is dropped by tifffile before
   `read_tag_bytes` runs (see H1b).
 - `emproc/sem/hitachi.py`: anomalies go to `reader_notes.csv`; a sidecar without its image is a warning; a key
   that occurs twice keeps its first value and the anomaly says so.
@@ -75,7 +75,8 @@ Exit code, message and output are given as the user sees them in 1.1.0 (column "
   into each record.
 - `lmproc/dedupe.py` (apart from D1): `payload_bytes` counts a member it cannot size as 0 bytes, documented;
   such a member can then not take part in a size collision, with the same outcome as D1 (the container is kept).
-  A damaged hash cache stops the catalogue.
+  A damaged hash cache stopped the catalogue; now a row that is not complete is passed over and its file is read again
+  (KI 78).
 - `lmproc/spectral.py` (apart from S1): for cellSens and OME sources, every value not found is a row of the table
   of missing metadata; `emission_profile` refusals are skipped rows with a reason.
 - `lmproc/qc/references.py`: an anchor not found ends with exit code 1 (or is marked `unverified` with
@@ -96,8 +97,9 @@ Exit code, message and output are given as the user sees them in 1.1.0 (column "
 
 ## Noticed, not a failure path
 
-`lmproc/qc/lifetime.py` cites `FLIM_FLAG_METHODS.md` in the header of `flim_evidence_per_channel.csv`; no file
-of that name exists (the methods are in `docs/lmproc/qc/METHODS.md`). Not changed here.
+`lmproc/qc/lifetime.py` cites `FLIM_FLAG_METHODS.md` in the description of `step_sensitivity`; no file of that name
+exists (the methods are in `docs/lmproc/qc/METHODS.md`). Up to its correction the header of
+`flim_evidence_per_channel.csv` cited it, too.
 
 ## Not checked
 

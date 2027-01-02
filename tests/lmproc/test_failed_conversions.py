@@ -54,7 +54,7 @@ def series_row(root, base="img_01", folder="2030_01_01_Ab_test"):
         os.makedirs(os.path.join(sess, d), exist_ok=True)
     return dict(series=0, out_base=base, out_folder=folder, path="source.lif", name="img",
                 out_tif=os.path.join(sess, "tif", base + ".ome.tif"),
-                out_png_dir=os.path.join(sess, "png"), enrich=float("nan"), construct="")
+                out_png_dir=os.path.join(sess, "png"), enrich=float("nan"), construct="", catalog_version="1.4.1")
 
 
 def write_record(row, status):
@@ -389,6 +389,7 @@ class TestAlreadyDoneAfterMove(unittest.TestCase):
         with open(os.path.join(meta, row["out_base"] + ".conversion.json"), "w", encoding="utf8") as fh:
             json.dump({"status": "ok", "output_bytes": 10, "source": source, "source_series": series,
                        "output_sha256": hashlib.sha256(b"0123456789").hexdigest()}, fh)
+        open(os.path.join(meta, row["out_base"] + ".proj.npz"), "wb").close()         # an image without its projection is not done (known issue 530)
 
     def test_same_relative_path_under_another_root_is_done(self):
         from lmproc.convert import already_done

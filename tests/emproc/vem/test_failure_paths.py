@@ -246,7 +246,7 @@ class ExportErrorRows(FailureTestCase):
         config = synth.write_config(cls.dataset, cls.work, cls.base / "config_export.yaml", export=True)
         code, console = run_cli(["--config", config, "--steps", "session-read"])
         assert code == 0, console
-        cls.export = cls.work / "session_read" / "export_synthetic"
+        cls.export = synth.as_dragonfly(cls.work / "session_read" / "export_synthetic")
 
     def export_with_error_row(self, name: str) -> Path:
         folder = self.base / name

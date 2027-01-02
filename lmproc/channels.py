@@ -43,25 +43,35 @@ PRECEDENCE (first match wins)
                     'Lifetime Contrast' -> FLIM_AUX; otherwise FL, coloured from
                     the dye setting (DyeName) when one is recorded, and from
                     the acquisition LUT (LUTName) only as a fallback.
-    other         OME channel name against the same regex table.
+    other         OME channel name against the same regex table. When the name
+                  says nothing: the display colour that an .ims, .lsm, .czi,
+                  .oir or .nd2 states for the channel (since 1.5). The three
+                  channels of a colour camera in an .nd2 are RGB.
 """
 from __future__ import annotations
 
+import json
 import re
 
 # Ordered (pattern, role, colour). Patterns are matched case-insensitively
 # against the full vendor channel name, e.g. 'GFP SD', 'mCh SD', 'DIC SD'.
+_AF = r"(?<![a-z])af[ _-]?"         # 'AF488', 'AF 488': the names that ZEN gives to the Alexa Fluor dyes (known issue 286)
+_ALX = r"(?<![a-z])alx[ _-]?"       # 'Alx568', as some laboratories write Alexa Fluor
 NAME_RULES = [
-    (r"\b(dic|bf|bright ?field|trans(mitted)?|tl|phase|ph\d?|pmt ?trans|trans ?pmt)\b", "TL", "grey"),
+    # phase contrast is 'Ph1' to 'Ph3' and 'PhL', as the rings are called, or 'PH' as the whole name; 'PH-Halo' is a protein domain and 'PH3' mostly a
+    # histone. 'S-phase EdU' and 'trans-Golgi' are no transmitted light (known issue 602)
+    (r"\b(dic|bf|bright ?field|transmitted|trans(?![ _-]*golgi)|tl|phase|(?-i:Ph[1-3L]?)|ph[12]|pmt ?trans|trans ?pmt)\b|^\s*ph\s*$", "TL", "grey"),
+    (r"(durchlicht|hellfeld)", "TL", "grey"),      # German: transmitted light, bright field (known issue 602)
     # 'BF_Mono' (cellSens BX53 monochrome brightfield): '_' is a word character,
     # so the \b-delimited rule above does not see 'bf' in it
     (r"(^|[^a-z0-9])bf(_?mono)?([^a-z0-9]|$)", "TL", "grey"),
+    (r"^\s*td\d*\s*$", "TL", "grey"),      # the transmitted detector of Nikon and Olympus confocals, as the whole name only
     (r"(cfp|ecfp|mturq|cerulean)", "FL", "cyan"),
     (r"(yfp|eyfp|venus|citrine)", "FL", "green"),
-    (r"(gfp|egfp|stay ?gold|msg\b|mneon|fitc|alexa ?(fluor ?)?488|a488|sgfp)", "FL", "green"),
-    (r"(mch|mcherry|rfp|tritc|mscarlet|ms3|tdtomato|dsred|cy3|alexa ?(fluor ?)?5(46|55|68|94)|a5(68|94)|texas|txred)", "FL", "red"),
-    (r"(cy5|chl|chloroph|far.?red|alexa ?(fluor ?)?6(33|47|60)|a647|drAQ5|cy5\.5)", "FL", "magenta"),
-    (r"(dapi|hoechst|bfp|ebfp|uv|calcofluor|alexa ?(fluor ?)?405|\ba405\b)", "FL", "blue"),
+    (r"(gfp|egfp|stay ?gold|msg\b|mneon|fitc|alexa ?(fluor ?)?488|a488|sgfp|" + _AF + r"488|" + _ALX + r"488)", "FL", "green"),
+    (r"(mch|mcherry|rfp|tritc|mscarlet|ms3|tdtomato|dsred|cy3|alexa ?(fluor ?)?5(46|55|68|94)|a5(68|94)|texas|txred|" + _AF + r"5(46|55|68|94)|" + _ALX + r"5(46|55|68|94))", "FL", "red"),
+    (r"(cy5|(?<![a-z])chl[ab]?(?![a-z])|chloroph|chloropl|chlorofi|clorof[iy]|cloropl|(?<![a-z])chloro(?![a-z])|(?<![a-z])auto[ _-]?chl(?!am)|far.?red|alexa ?(fluor ?)?6(33|47|60)|a647|drAQ5|cy5\.5|" + _AF + r"6(33|47|60)|" + _ALX + r"6(33|47|60))", "FL", "magenta"),
+    (r"(dapi|hoechst|bfp|ebfp|(?<![a-z])uv(?![a-z])|calcofluor|alexa ?(fluor ?)?405|\ba405\b|" + _AF + r"405|" + _ALX + r"405)", "FL", "blue"),
 ]
 
 LUT_COLOURS = {
@@ -70,14 +80,106 @@ LUT_COLOURS = {
 }
 
 
+# 'pH' and the histone 'pH3', spelled so, and the phases of the cell cycle: no phase contrast
+NO_PHASE = r"\bpH\d?\b|\b(?i:(?:[smg]|g[0-2])[ _-]phase)\b"
+NO_LIGHT = NO_PHASE + r"|(?i:RNA[ _-]?interference|\bpc(?=[ _-]*(?:auto[ _-]?)?fluor|\W*phyco))"          # nor are these words for transmitted light: 'PC autofluorescence' is phycocyanin
+# Words that also stand in the names of fluorescence channels: beside a fluorophore they make the channel UNKNOWN
+CAN_BE_BOTH = r"\b(dic|bf|bright ?field|trans(mitted)?|tl|phase|ph\d?|pmt ?trans|trans ?pmt)\b"
+# Names that are transmitted light whatever else they hold. The other words of the first rule ('trans', 'TL', 'phase', 'PH') also stand
+# in names of fluorescence channels: 'GFP trans-Golgi', or 'PH-GFP', the PH domain.
+TL_FOR_SURE = r"\b(dic|bf|bright ?field|transmitted|pmt ?trans|trans ?pmt)\b|durchlicht|hellfeld"
+
+
 def classify_name(name: str | None):
-    """Return (role, colour, rule) for a vendor channel name."""
+    """Return (role, colour, rule) for a vendor channel name. A name that can be both, transmitted light and a fluorophore, is
+    UNKNOWN: which of the two it is must not be guessed. 'pH' and 'pH3', spelled so, are not phase contrast."""
     if not name:
         return "UNKNOWN", None, "no-name"
-    for pat, role, colour in NAME_RULES:
-        if re.search(pat, name, flags=re.I):
-            return role, colour, f"name~/{pat}/"
-    return "UNKNOWN", None, "no-rule-matched"
+    text = re.sub(NO_PHASE, " ", name)
+    hits = [(pat, role, colour) for pat, role, colour in NAME_RULES if re.search(pat, text, flags=re.I)]
+    if not hits:
+        return "UNKNOWN", None, "no-rule-matched"
+    pat, role, colour = hits[0]
+    dye = next((p for p, r, _ in hits if r == "FL"), None)
+    if dye and re.search(CAN_BE_BOTH, text, flags=re.I) and not re.search(TL_FOR_SURE, text, flags=re.I):
+        return "UNKNOWN", None, f"name~/{CAN_BE_BOTH}/ and /{dye}/;rendered grey only"
+    return role, colour, f"name~/{pat}/"
+
+
+def classified_again(chans: list, now=None) -> list:
+    """The channels of a conversion record: one whose role came from its name, or that no rule knew then, gets the role and the colour that
+    classify_name() gives now. So its PNGs come out right without a new conversion, and a study has one colour for a name.
+    now: the channels of the present catalogue (a list, or the text of its column). A channel of the same name that has the display colour of its file there,
+    or is a colour of a colour camera, has it here, too."""
+    try:
+        now = json.loads(now) if isinstance(now, str) else now or []
+    except ValueError:
+        now = []
+    out, now = [], now if isinstance(now, list) and len(now) == len(chans) else []
+    for i, c in enumerate(chans):
+        if str(c.get("rule")).startswith(("name~", "no-rule-matched")) and not any(x in str(c.get("rule")) for x in (FILE_COLOUR, COLOURED_TL)):
+            role, colour, rule = classify_name(c.get("name"))        # 'HUVEC' was blue for its 'uv', 'pH3-GFP' grey up to 1.4.2 (known issue 602)
+            if (role, colour) != (c.get("role"), c.get("colour")) and (role, c.get("role")) != ("UNKNOWN", "UNKNOWN"):
+                c = dict(c, role=role, colour=colour, rule=rule)
+        then = now[i] if i < len(now) else {}
+        if c.get("role") == "UNKNOWN" and then.get("name") == c.get("name") and (FILE_COLOUR in str(then.get("rule")) or then.get("role") == "RGB"):
+            c = dict(c, role=then["role"], colour=then.get("colour"), rule=then["rule"])
+        if c.get("role") == "TL" and then.get("name") == c.get("name") and COLOURED_TL in str(then.get("rule")):
+            c = dict(c, role="UNKNOWN", colour=None, rule=then["rule"])
+        out.append(c)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# what the file says of a channel whose name says nothing (since 1.5)
+# ---------------------------------------------------------------------------
+FILE_COLOUR = "display colour of the file"
+# Words of transmitted light that no rule above is sure of ('Brightfield1', 'T-PMT'): a colour in the file must not make such a channel fluorescence
+CAN_BE_TL = r"bright|nomarski|hoffman|contrast|kontrast|interferen[czt]|champ[ _-]?clair|campo[ _-]?claro|campo[ _-]?chiaro|jasne[ _-]?pole|helderveld|lysfelt|ljusf|明視野|明视野|位相差|相差|微分干渉|微分干涉|trans(?![ _-]*golgi)|phase|dic|polari[sz]|t[ _-]?pmt|esid|durchlicht|hellfeld|(?<![a-z])(tl|td|bf|ph\d?|chd|dia|pc|pgc|dgc|tlbf)(?![a-z])"
+# the rule of a channel whose name holds a word like 'phase' or 'TL', none of TL_FOR_SURE
+COLOURED_TL = "but the file gives this channel a colour, so it may be fluorescence; rendered grey only"
+
+
+def colour_name(red: int, green: int, blue: int) -> str | None:
+    """The one of the six display colours that is nearest in hue to a colour of the file; None for black, white and grey."""
+    import colorsys
+    hue, saturation, value = colorsys.rgb_to_hsv(red / 255, green / 255, blue / 255)
+    if saturation < 0.25 or value < 0.1:
+        return None
+    hue *= 360
+    return next((name for end, name in ((45, "red"), (75, "yellow"), (155, "green"), (200, "cyan"), (280, "blue"), (330, "magenta")) if hue < end), "red")
+
+
+def with_file_colours(chans: list, colours: list) -> list:
+    """The channels of an image, those whose name says nothing with the display colour that the file states. They are then fluorescence channels in this
+    colour, as a channel of a .lif with a colour table and no dye is, and the rule says where the colour comes from. A colour in a file is a choice of the
+    person at the microscope and proves no dye. A channel that is transmitted light only for a word like 'phase' or 'TL' and has a colour in the file is
+    UNKNOWN: transmitted light is grey in every program. colours: (red, green, blue) or None for each channel. White and grey change nothing."""
+    out = []
+    for c, rgb in zip(chans, [*colours, *[None] * len(chans)]):
+        known = None if rgb is None else colour_name(*rgb)
+        if c.get("role") == "UNKNOWN" and known and c.get("rule") in ("no-name", "no-rule-matched"):
+            if re.search(CAN_BE_TL, re.sub(NO_LIGHT, " ", str(c.get("name") or "")), flags=re.I):       # 'PH-Halo': grey, and named in a WARNING of catalog
+                c = dict(c, rule=f"{c['rule']};{COLOURED_TL}")
+            else:
+                c = dict(c, role="FL", colour=known, rule=f"{c['rule']};{FILE_COLOUR} #{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}")
+        elif c.get("role") == "TL" and known and c.get("rule") == f"name~/{NAME_RULES[0][0]}/" and not re.search(TL_FOR_SURE, str(c.get("name")), flags=re.I):
+            c = dict(c, role="UNKNOWN", colour=None, rule=f"{c['rule']};{COLOURED_TL}")
+        out.append(c)
+    return out
+
+
+def of_a_colour_camera(chans: list) -> list:
+    """The channels Blue, Green and Red that Bio-Formats makes of one picture of a colour camera (.nd2): role RGB (known issue 456). Others stay."""
+    if sorted(str(c.get("name")) for c in chans) != ["Blue", "Green", "Red"]:
+        return chans
+    return [dict(c, role="RGB", colour=None, rule="rgb-camera;three channels of one colour picture") for c in chans]
+
+
+def colour_samples(chans: list) -> list | None:
+    """The indices of the channels that hold red, green and blue when three channels of one sample are one colour picture (of_a_colour_camera), else None."""
+    at = {c.get("name"): i for i, c in enumerate(chans) if c.get("role") == "RGB"}
+    return [at[k] for k in ("Red", "Green", "Blue")] if len(chans) == 3 and set(at) == {"Red", "Green", "Blue"} else None
 
 
 def vsi_channel_names(series_md: dict, n_channels: int):
@@ -140,10 +242,11 @@ def classify_lif(lif_channel_props: list):
                     rule += f" (acquisition LUT was {lut})"
             else:
                 colour = LUT_COLOURS.get(lut)
+                why = f"dye not in the table: {dye}" if dye else "no-dye"               # known issue 447
                 if colour in (None, "grey"):
-                    role, rule, colour = "UNKNOWN", f"lif:LUT={lut or 'none'};no-dye", None
+                    role, rule, colour = "UNKNOWN", f"lif:LUT={lut or 'none'};{why}", None
                 else:
-                    role, rule = "FL", f"lif:LUT={lut};no-dye"
+                    role, rule = "FL", f"lif:LUT={lut};{why}"
             label += " Intensity" if gate else ""
         out.append(dict(index=c, name=label, role=role, colour=colour, rule=rule,
                         detector=det, channel_type=ctype, gating=gate, lut=lut, dye=dye))

@@ -107,6 +107,22 @@ class TestCombine(unittest.TestCase):
         with self.assertRaises(ValueError):
             cb.combined_dir_of(self.d, "analysis")
 
+    def test_figures_of_several_flim_images(self):
+        """A figure of an earlier analysis is left out, as with one FLIM image, and the order of the groups is the same. A file that a person put there is an input,
+        whatever its name is: no flim_summary.json says that "mine" is a FLIM image."""
+        from lmproc import combine as cb
+        kinds = ["A__flim_phasor_ch1", "A__flim_fit_ch1", "A__flim_fastflim_ch1", "A__flim_lasx_meantau_ch1", "B__flim_fit_ch1", "A__notes", "mine__flim_fit_ch1"]
+        for kind in kinds:
+            _pdf(os.path.join(self.d, f"{self.base}__{kind}.pdf"))
+        for image in "AB":
+            open(os.path.join(self.d, f"{self.base}__{image}__flim_summary.json"), "w").close()      # `analyse` writes one for each
+        listed = [f"{self.base}__{k}.pdf" for k in ("ch00_intensity", "ch01_intensity", "spectral_windows", "flim_phasor_ch1", *kinds[:4])]
+        q = cb.combine_item(self.d, self.base, {}, cb.item_bases(self.d), listed=listed)
+        self.assertEqual((q["status"], q["detail"]), ("ok", f"not of the last analysis, left out: {self.base}__B__flim_fit_ch1.pdf"))
+        self.assertEqual([f.split("__", 2)[2][:-4] for f in q["inputs"].split("; ")],
+                         ["ch00_intensity", "ch01_intensity", "spectral_windows", "A__flim_lasx_meantau_ch1", "A__flim_fit_ch1",
+                          "mine__flim_fit_ch1", "A__flim_phasor_ch1", "flim_phasor_ch1", "A__flim_fastflim_ch1", "A__notes"])
+
     def test_a_cover_that_would_say_something_else_is_made_again(self):
         """KNOWN_ISSUES 118: after a construct or an organism was corrected, the PDF stayed `up-to-date` with the earlier one."""
         from pypdf import PdfReader, PdfWriter

@@ -125,8 +125,10 @@ class Commands(unittest.TestCase):
         self.assertIn("WARNING: both folders hold the results of one and the same", self.call("compare", old, old)[1])
         self.write("old", "b.czi.json", result(jar_sha256="f"))
         self.write("new", "b.czi.json", result(bioformats="2"))
-        with self.assertRaisesRegex(SystemExit, "old holds results of more than one file"):
+        with self.assertRaises(SystemExit) as end, contextlib.redirect_stderr(io.StringIO()) as said:
             self.call("compare", old, new)
+        self.assertEqual(end.exception.code, 2)
+        self.assertIn("old holds results of more than one file", said.getvalue())
 
     def test_wrong_use(self):
         for argv in (["compare", self.root, os.path.join(self.root, "none")],
@@ -135,7 +137,16 @@ class Commands(unittest.TestCase):
                      ["read", str(TOOL), self.root, self.root, "--part", "4/3"]):
             with self.assertRaises(SystemExit, msg=argv) as end, contextlib.redirect_stderr(io.StringIO()):
                 cb.main(argv)
-            self.assertNotIn(end.exception.code, (0, None))
+            self.assertEqual(end.exception.code, 2, argv)                    # as the head of the tool says (known issue 472)
+
+    def test_two_folders_without_a_result_are_not_the_same(self):
+        empty = [os.path.join(self.root, d) for d in ("one", "two")]
+        for d in empty:
+            os.mkdir(d)
+        with self.assertRaises(SystemExit) as end, contextlib.redirect_stderr(io.StringIO()) as said:
+            cb.main(["compare", *empty])
+        self.assertEqual(end.exception.code, 2)
+        self.assertIn("no result (*.json) of `read`", said.getvalue())
 
     def test_the_files_of_a_folder(self):
         for name, size in (("d/a.LIF", 5), ("d/e/a.lif", 9), ("d/g/a.lif", 8), ("d/notes.txt", 1), ("f.tif", 7)):

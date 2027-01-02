@@ -15,18 +15,33 @@ What is checked
                 some .lif files are filled with zeros up to a multiple of 4096;
          .lsm   the chain of image file directories, and the offset and length of every strip or tile; of a
                 compressed strip (LZW, Deflate) only that it begins inside the file and not with zeros: a file cut
-                inside its last compressed strip is NOT found;
+                inside its last compressed strip is NOT found; and, since 1.4.2, that a file whose pixels are not compressed did
+                not lose some of them: the 48 bytes with which ZEN ends many files begin where the pixels end;
          .czi   the positions of the subblock directory and of the metadata in the file header, the position of every
-                subblock in the directory, and the lengths of those that stand last in the file;
+                subblock in the directory, and the lengths of those that stand last in the file; since 1.4.2 the positions of
+                its attachments, which stand behind the last pixels in most files and are moved when bytes are lost before them; since 1.4.1 also whether
+                the other files of a recording that was divided into several are there (lmproc/czi_names.py, missing_parts), and
+                the same check of each of them: Bio-Formats fills one image from all, so the worst result stands for each file;
          .nd2   the signature and the position of the chunk map (the index) in the last 40 bytes; without them, the
-                chain of chunks from the first byte to the index or to the last byte;
+                chain of chunks from the first byte to the index or to the last byte; an .nd2 that is a TIFF file as .lsm;
          .ims   an Imaris file is an HDF5 file: its head (the superblock) gives the position where the data of the
                 file end;
+         .oir   the size of the file and the position of its block index, which its head gives (since 1.4.1), for the file
+                and, after 1.4.2, for each of the files in which a long recording goes on (name_00001, name_00002 ...,
+                without an extension); "warning" says when the numbers of these have a gap. The head of a file that the program did
+                not finish gives no numbers: its blocks are followed instead, and the file is "not closed";
          .vsi   for every .ets file with its pixels: the table of its tiles, their offsets and lengths. The folders of
                 the image stacks that hold no .ets file are counted: with none at all the .vsi is "not checked", and
-                when some have one, "warning" says how many have not (the outcome stays that of the .ets files).
+                when some have one, "warning" says how many have not (the outcome stays that of the .ets files). Since
+                1.4.1 the list of images in the .vsi itself is read (lmproc/vsi_pixel_size.py): when the folder of one
+                of them is missing, or the folders are others than the list names, the outcome is "incomplete", because
+                Bio-Formats then gives images the size and the pixel size of others, without an error. So it is when there
+                is no .ets file and the .vsi holds several pictures in itself that Bio-Formats would mix up or leave out;
+         .oif   since 1.4.1, every .tif file of its folder <name>.oif.files as .lsm: Bio-Formats fills what such a file lacks
+                with zeros, without an error. A .tif that is missing altogether is refused by Bio-Formats.
        A file that is shorter than its own numbers say, or that has no block where it names one, is "incomplete". An
-       .nd2 whose chunks are all whole but that has no index is "not closed": the recording program did not finish it
+       .nd2 whose chunks are all whole but that has no index is "not closed", as long as the chunk with the width, the
+       height and the channels of its images (ImageAttributesLV) is there: the recording program did not finish it
        (tried: Bio-Formats gave every image of such a file), and nothing in it says whether images are missing.
     2. The bytes at the end of the file, for every format: a long run of zeros (ZERO_RUN bytes or more) is what a copy
        leaves that reserved the whole size and then stopped. The outcome is then "ends in zeros", with a warning,
@@ -35,13 +50,16 @@ What is checked
        attachments, do not count.
 
 What is not checked
-    Damage in the middle of a file, and pixel values. .oib, .oir and .oif have no check of kind 1: Bio-Formats
-    refused every damaged .oib in the tests or gave the right planes.
+    Damage in the middle of a file, and pixel values. .oib has no check of kind 1: Bio-Formats refused every damaged .oib in
+    the tests of 1.3.1 or gave the right planes, and the second decode of `convert` (after 1.4.2, lmproc/second_decode.py)
+    names planes and rows that an .oib, .oif or .oir does not hold.
     A structure that this module does not know gives "not checked", never "incomplete": an unknown file is not refused.
 
 Result (check)
     {"outcome": "complete" | "ends in zeros" | "not closed" | "incomplete" | "not checked", "reason": text (of
      check 1), "missing_bytes": int or None, "zero_bytes_at_end": int, "warning": text or ""}
+    For an .oif and a .vsi, whose pixels lie in other files, the text begins with the name of the file that it is about, and says how many
+    others have the same outcome.
     Only "incomplete" is refused. TO_LOOK_AT are the outcomes with which a series is converted and gets the status
     "ok" although planes can be missing; the log, the tables and the summary name them.
 
@@ -50,17 +68,23 @@ Inputs, outputs, dependencies
 
 Layouts
     .lif, .czi (ZISRAW), .nd2 (chunk map) and .ets as read by liffile, czifile, nd2 and Bio-Formats; TIFF 6.0 for .lsm;
-    the HDF5 File Format Specification, version 3.0, section II.A (superblock) for .ims.
+    the HDF5 File Format Specification, version 3.0, section II.A (superblock) for .ims. The head of an .oir is not
+    described in public: the numbers used here agree in 251 of 252 public files; the other one was not closed.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import functools
 import os
 import re
 import struct
 
+from .czi_names import missing_parts
+from .vsi_pixel_size import ANOTHER_COPY, stacks_fault
+
 ZERO_RUN = 4096                       # bytes: a run of zeros at the end of a file from which on it is reported
 ZERO_LIMIT = 64 * 2 ** 20             # bytes: the run is counted up to here
+LSM_END = 48, b"\x2c\0\0\0\xffRAW"  # .lsm: the length and the first bytes of what stands behind the pixels of many files (13 of 20 public ones)
 LAST_BLOCKS = 32                      # .czi: subblocks at the end of the file whose own header is read
 ZERO_START = 16                       # .lsm: a compressed strip that begins with this many zero bytes was not filled
 ZERO_START_IN = (5, 8, 32946)         # ... for these TIFF compressions (LZW, Deflate)
@@ -164,39 +188,56 @@ def check_lif(f, size: int) -> tuple:
     return f"{n} blocks, the last one ends at the end of the file", size
 
 
-def check_lsm(f, size: int) -> tuple:
+def check_lsm(f, size: int, order: str = "<") -> tuple:
     """Zeiss .lsm (a classic little-endian TIFF): every image file directory of the chain, and every strip or tile that
-    they name. The lengths of compressed strips are not used: .lsm files hold the lengths before compression there.
+    they name. order: ">" for a big-endian file (check_nd2). The lengths of compressed strips are not used: .lsm files hold the lengths before compression there.
     Of a compressed strip only two things can be told without decoding it: that its first byte is in the file, and
-    that it does not begin with ZERO_START zero bytes, which neither LZW nor Deflate data do (an unfilled place)."""
-    if size >= 2 ** 32:
-        raise Unknown("4 GiB or larger: a .lsm holds its positions in 32 bits")
-    if _read(f, 0, 4, size, "the TIFF header") != b"II*\0":
-        raise Unknown("not a classic little-endian TIFF")
+    that it does not begin with ZERO_START zero bytes, which neither LZW nor Deflate data do (an unfilled place).
+    From 4 GiB on the positions of the strips are cut to 32 bits. What can be told of such a file (after 1.4.2) is that its
+    pixels, when they are not compressed, are not longer than the file; it is "not checked" otherwise."""
+    large = size >= 2 ** 32
+    try:
+        text, end, total = _lsm_directories(f, size, large, order)
+    except Incomplete as e:
+        if large:
+            raise Unknown(f"4 GiB or larger, and a .lsm holds its positions in 32 bits: {e}") from None
+        raise
+    if total > size:
+        raise Incomplete(f"the pixel data are {total:,} bytes, and the file has {size:,}", total - size)
+    if large:
+        raise Unknown("4 GiB or larger: a .lsm holds its positions in 32 bits; the pixel data are not longer than the file")
+    return text, end
+
+
+def _lsm_directories(f, size: int, large: bool, order: str) -> tuple:
+    """(text, end of the last data, bytes of all uncompressed pixel data) of the directories of a .lsm. large: the positions of the
+    pixels, which are cut to 32 bits, are not checked."""
+    if _read(f, 0, 4, size, "the TIFF header") != (b"II*\0" if order == "<" else b"MM\0*"):
+        raise Unknown("not a classic TIFF of this byte order")
     head = _read(f, 0, 8, size, "the TIFF header")
-    at, n, seen, end = struct.unpack("<I", head[4:])[0], 0, set(), 0
+    at, n, seen, end, total = struct.unpack(order + "I", head[4:])[0], 0, set(), 0, 0
     kinds = {3: ("H", 2), 4: ("I", 4)}
     packed, marks = [], set()                    # compressed strips (position, image); where anything known begins
 
     def values(entry):
-        typ, count = struct.unpack("<HI", entry[2:8])
+        typ, count = struct.unpack(order + "HI", entry[2:8])
         if typ not in kinds:
             raise Unknown(f"a strip table of TIFF type {typ}")
         code, width = kinds[typ]
         raw = entry[8:8 + width * count] if width * count <= 4 else \
-            _read(f, struct.unpack("<I", entry[8:])[0], width * count, size, f"a strip table of image {n + 1}")
-        return struct.unpack(f"<{count}{code}", raw)
+            _read(f, struct.unpack(order + "I", entry[8:])[0], width * count, size, f"a strip table of image {n + 1}")
+        return struct.unpack(f"{order}{count}{code}", raw)
 
     while at:
         if at in seen:
             raise Unknown("the image file directories form a loop")
         seen.add(at)
         marks.add(at)
-        k = struct.unpack("<H", _read(f, at, 2, size, f"image file directory {n + 1}"))[0]
+        k = struct.unpack(order + "H", _read(f, at, 2, size, f"image file directory {n + 1}"))[0]
         if k == 0:
             raise Incomplete(f"image file directory {n + 1} at byte {at:,} is empty")
         b = _read(f, at + 2, 12 * k + 4, size, f"image file directory {n + 1}")
-        tags = {struct.unpack("<H", b[12 * i:12 * i + 2])[0]: b[12 * i:12 * i + 12] for i in range(k)}
+        tags = {struct.unpack(order + "H", b[12 * i:12 * i + 2])[0]: b[12 * i:12 * i + 12] for i in range(k)}
         compression = values(tags[259])[0] if 259 in tags else 1
         for offsets, lengths in ((273, 279), (324, 325)):
             if offsets not in tags:
@@ -204,26 +245,31 @@ def check_lsm(f, size: int) -> tuple:
             pos = values(tags[offsets])
             cnt = values(tags[lengths]) if lengths in tags and compression == 1 else (1,) * len(pos)
             for p, c in zip(pos, cnt):
-                if p + c > size:
+                total += c if p and compression == 1 else 0
+                if p + c > size and not large:
                     raise Incomplete(f"the pixel data of image {n + 1} end at byte {p + c:,}, the file has {size:,} bytes",
                                      p + c - size)
                 end = max(end, p + c)
                 marks.add(p)
                 if compression in ZERO_START_IN:
                     packed.append((p, n + 1))
-        at = struct.unpack("<I", b[-4:])[0]
+        at = struct.unpack(order + "I", b[-4:])[0]
         n += 1
-    for p, image in packed:
+    for p, image in () if large else packed:             # large: these are not the positions
         if size - p >= ZERO_START and not any(_read(f, p, ZERO_START, size, f"the pixel data of image {image}")):
             raise Incomplete(f"the compressed pixel data of image {image} at byte {p:,} begin with {ZERO_START} zero bytes: "
                              "this place of the file was not filled")
+    room, mark = LSM_END
+    if not packed and not large and 0 <= size - end < room and _read(f, size - room, len(mark), size, "the end of the file") == mark:
+        raise Incomplete(f"the pixel data end at byte {end:,}, {size - end} bytes before the end of the file, and {room} bytes should follow them: {room - size + end} "
+                         "bytes of the file are missing, and every pixel behind the gap is moved", room - size + end)
     if packed:
         # where the last compressed strip ends is not known: up to the next thing that is known, or the end of the
         # file, so that zeros there are reported (check 2)
         last = max(p for p, _ in packed)
         end = max(end, min((m for m in marks if m > last), default=size))
     return f"{n} images, the last pixel data {'end' if not packed else 'begin'} at byte " \
-           f"{end if not packed else max(p for p, _ in packed):,}", end
+           f"{end if not packed else max(p for p, _ in packed):,}", end, total
 
 
 def check_czi(f, size: int) -> tuple:
@@ -234,7 +280,7 @@ def check_czi(f, size: int) -> tuple:
     head = _read(f, 0, 32 + 80, size, "the file header")
     # major, minor, 2 reserved (int32), primary GUID, file GUID (16 bytes each), file part (int32), directory (int64),
     # metadata (int64), update pending (int32), attachment directory (int64)
-    part, directory, metadata = struct.unpack("<iqq", head[32 + 48:32 + 68])
+    part, directory, metadata, _, attached = struct.unpack("<iqqiq", head[32 + 48:32 + 80])
 
     def segment(pos, name, what):
         b = _read(f, pos, 32, size, what)
@@ -254,6 +300,14 @@ def check_czi(f, size: int) -> tuple:
         end = metadata + 32 + 256 + struct.unpack("<i", _read(f, metadata + 32, 4, size, "the metadata"))[0]
         if end > size:
             raise Incomplete(f"the metadata end at byte {end:,}, the file has {size:,} bytes", end - size)
+    if attached:                                       # they can be all that stands behind the last pixels (59 of 96 public files): bytes that are lost there move them
+        length = segment(attached, b"ZISRAWATTDIR", "the list of the attachments")
+        n = struct.unpack("<i", _read(f, attached + 32, 4, size, "the list of the attachments"))[0]
+        for i in range(n if 0 < n <= (length - 256) // 128 else 0):        # 128 bytes each: "A1", 10 bytes, position (int64), file part (int32) ...
+            entry = _read(f, attached + 32 + 256 + 128 * i, 24, size, "the list of the attachments")
+            place, file_part = struct.unpack("<qi", entry[12:])
+            if entry[:2] == b"A1" and file_part == part:
+                segment(place, b"ZISRAWATTACH", f"attachment {i + 1} of {n}")
     count = struct.unpack("<i", _read(f, directory + 32, 4, size, "the subblock directory"))[0]
     if count < 0 or used < 128:
         raise Unknown("a subblock directory that is not known")
@@ -279,8 +333,14 @@ def check_czi(f, size: int) -> tuple:
 def check_nd2(f, size: int) -> tuple:
     """Nikon .nd2 (since NIS-Elements 3): the last 40 bytes are a signature of 32 bytes and the position of the chunk
     map, a chunk like any other (int32 0x0ABECEDA, ...) and the last one. When something else stands at the end, the
-    chunks are followed from the first one (nd2_chain). Older .nd2 files (JPEG 2000) are built differently."""
-    if _read(f, 0, 4, size, "the file header") != b"\xda\xce\xbe\x0a":
+    chunks are followed from the first one (nd2_chain). Older .nd2 files (JPEG 2000) are built differently. Some .nd2 files
+    are TIFF files: they are checked as a .lsm is."""
+    head = _read(f, 0, 4, size, "the file header")
+    if head in (b"II*\0", b"MM\0*"):
+        return check_lsm(f, size, "<" if head == b"II*\0" else ">")
+    if head in (b"II+\0", b"MM\0+"):
+        raise Unknown("a BigTIFF file under the name of an .nd2; its directories are followed by the second decoder only")
+    if head != b"\xda\xce\xbe\x0a":
         raise Unknown("an older .nd2 (JPEG 2000) or another kind of file")
     end = _read(f, size - 40, 40, size, "the chunk map signature")
     if not end.startswith(b"ND2 CHUNK MAP SIGNATURE"):
@@ -300,8 +360,10 @@ def nd2_chain(f, size: int) -> tuple:
     """Follow the chunks of an .nd2 from the first one: int32 0x0ABECEDA, int32 length of the name, int64 length of the
     data, name, data; the next chunk follows at once or at the next multiple of 4096. Return the number of images and
     the position at which the index (chunk map) ends, 0 without an index. Incomplete: the file ends inside a chunk,
-    there is none where the next should begin, or the index does not end with its signature and its own position."""
-    at, n, images = 0, 0, 0
+    there is none where the next should begin, or the index does not end with its signature and its own position; also
+    when there is no index and no chunk ImageAttributesLV (ImageAttributes in older files): it holds the width, the height
+    and the channels of the images and can stand behind them, and without it Bio-Formats gives images of another shape."""
+    at, n, images, described = 0, 0, 0, False
     while at < size:
         b = _read(f, at, min(48, size - at), size, f"chunk {n + 1}")
         if b[:4] != b"\xda\xce\xbe\x0a" and at % 4096 and (len(b) == 48 or not any(b)):
@@ -323,10 +385,14 @@ def nd2_chain(f, size: int) -> tuple:
                 raise Incomplete("the index of the file (chunk map) is damaged")
             return images, at
         images += b[16:].startswith(b"ImageDataSeq|")
+        described = described or b[16:].startswith(b"ImageAttributes")
         if n > MOST_CHUNKS:
             raise Unknown(f"no index (chunk map), and more than {MOST_CHUNKS:,} chunks")
     if not images:
         raise Incomplete("the file ends before its first image")
+    if not described:
+        raise Incomplete("the file ends before its index (chunk map), and the chunk with the width, the height and the channels of "
+                         "its images (ImageAttributesLV) is missing")
     return images, 0
 
 
@@ -383,10 +449,43 @@ def check_ims(f, size: int) -> tuple:
     return f"HDF5, the last data end at byte {end:,}", end
 
 
+def check_oir(f, size: int) -> tuple:
+    """Olympus .oir: the head gives the size of the file and the position and length of the index of its blocks, which
+    ends the file and begins with FF FF FF FF. Bio-Formats reads a file that was cut short without a word: the planes
+    that are lost are missing or black. The three numbers are FF ... FF when the program did not finish the file; its blocks
+    (u32 length, u32 type 0 to 5, data) are then followed from the head to the end."""
+    head = _read(f, 0, 96, size, "the head") if size >= 96 else b""
+    if not head.startswith(b"OLYMPUSRAWFORMAT"):
+        raise Unknown("the file does not begin as an .oir file")
+    stated, index, n = struct.unpack_from("<QQQ", head, 32)
+    if head[32:56] == b"\xff" * 24:
+        at, k = 96, 0
+        while at < size:
+            length, kind = struct.unpack("<II", _read(f, at, 8, size, f"block {k + 1}"))
+            if kind > 5:
+                raise Unknown(f"no block stands at byte {at:,}, in a file whose head was not completed")
+            if not length and kind != 5:                 # only type 5 is empty: these are zeros, as of a file that was not filled
+                break
+            at, k = at + 8 + length, k + 1
+        if at > size:
+            raise Incomplete(f"block {k} ends at byte {at:,}, the file has {size:,} bytes, and its head was not completed", at - size)
+        raise NotClosed(f"the program that recorded the file did not finish it: the head gives no size, and no index stands behind the {k:,} "
+                        "blocks. The last planes can be missing")
+    if index < 56 or stated != index + 4 + 8 * n:           # first: a head whose three numbers do not agree is not known, and nothing is refused for it
+        raise Unknown(f"an .oir header that is not known ({stated:,} bytes, index of {n:,} blocks at byte {index:,})")
+    if stated > size:
+        raise Incomplete(f"the file header gives {stated:,} bytes, the file has {size:,}", stated - size)
+    if _read(f, index, 4, size, "the index of the blocks") != b"\xff" * 4:
+        raise Incomplete(f"no index of the blocks stands at byte {index:,}, where the file names it")
+    if n and _read(f, index + 4 * (2 * n - 1), 8, size, "the last entry of the index") == b"\0" * 8:
+        raise Incomplete("the index of the blocks ends in zeros")
+    return f"the size of the file and the place of its index of {n:,} blocks agree with its head", stated
+
+
 # extension -> check(open file, size): returns (text for "reason", position at which the last data end that the file
 # names), or raises Incomplete or Unknown
 CHECKS = {".lif": check_lif, ".lsm": check_lsm, ".czi": check_czi, ".nd2": check_nd2, ".ets": check_ets,
-          ".ims": check_ims}
+          ".ims": check_ims, ".oir": check_oir}
 
 
 def zero_run(f, size: int, limit: int = ZERO_LIMIT) -> int:
@@ -428,12 +527,27 @@ def check_open(f, size: int, ext: str) -> dict:
     return rec
 
 
+@functools.lru_cache(maxsize=4096)
+def _check_part(path: str, size: int, changed: int) -> dict:
+    """check_open for one file of a divided .czi. Kept, because each file of the recording asks for all the others."""
+    with open(path, "rb") as f:
+        return check_open(f, size, ".czi")
+
+
 def pixel_files(path: str, not_listed: list) -> list:
-    """The .ets files of a .vsi: every file below the folder _<name>_ whose name ends in .ets, in small or capital
+    """The .tif files in the folder <name>.oif.files of an .oif; and the .ets files of a .vsi: every file below the folder _<name>_ whose name ends in .ets, in small or capital
     letters and at any depth (as lmproc.dedupe takes them); [] for every other file. A folder that is a link is looked
     into, once. A name that begins with a dot is left out, as Bio-Formats does: "._frame_t_0.ets" is what macOS writes
     beside a file on some disks, and holds no pixels. The error of a folder that cannot be listed goes to `not_listed`."""
     stem, ext = os.path.splitext(os.path.basename(path))
+    if ext.lower() == ".oif":
+        d = path + ".files"
+        try:
+            names = os.listdir(d) if os.path.isdir(d) else []
+        except OSError as e:
+            not_listed.append(e)
+            names = []
+        return sorted(os.path.join(d, n) for n in names if n.lower().endswith((".tif", ".tiff")) and not n.startswith("."))
     d = os.path.join(os.path.dirname(path), f"_{stem}_")
     if ext.lower() != ".vsi" or not os.path.isdir(d):
         return []
@@ -449,6 +563,16 @@ def pixel_files(path: str, not_listed: list) -> list:
     return sorted(found)
 
 
+def oir_parts(path: str) -> list:
+    """The files <name>_00001, <name>_00002 ... (without an extension) in which a long .oir goes on, sorted; [] for other
+    files."""
+    folder, name = os.path.split(os.path.splitext(os.path.abspath(path))[0])
+    if os.path.splitext(path)[1].lower() != ".oir":
+        return []
+    return sorted(os.path.join(folder, f) for f in os.listdir(folder)
+                  if f.startswith(name) and re.fullmatch(r"_[0-9]{5}", f[len(name):]))
+
+
 def stack_folders(path: str) -> list:
     """The folders of the image stacks of a .vsi: the folders `stack<number>` directly in _<name>_; [] for other files."""
     stem, ext = os.path.splitext(os.path.basename(path))
@@ -459,23 +583,35 @@ def stack_folders(path: str) -> list:
                   and os.path.isdir(os.path.join(d, n)))
 
 
+def why_not(reason: str) -> str:
+    """The words before the reason of a source file with the outcome "incomplete"; another choice where the file is whole and Bio-Formats cannot read it rightly."""
+    return f"the source file {'cannot be converted as it is' if ANOTHER_COPY in reason else 'is incomplete'}: {reason}"
+
+
 def check(path: str) -> dict:
-    """Check the source file `path` (for a .vsi: its .ets files). See the module text for the result; "file" names the
-    file that the result is about. OSError when a file cannot be read or a folder of .ets files cannot be listed,
-    unless another .ets file is incomplete: that is enough to say that the source is."""
+    """Check the source file `path` (for a .vsi its .ets files, for an .oif its .tif files, for an .oir also the files in which it goes on).
+    See the module text for the result; "file" names the file that the result is about. OSError when a file cannot be read or a folder of
+    .ets files cannot be listed, unless another file is incomplete: that is enough to say that the source is."""
     results, errors = [], []
-    ets = pixel_files(path, errors)
-    for p in ets or [path]:
+    ets, parts = pixel_files(path, errors), oir_parts(path)
+    tiff = ".lsm" if path.lower().endswith(".oif") else ""       # the .tif files of an .oif are read as an .lsm is
+    for p in ets or [path, *parts]:
         try:
             size = os.path.getsize(p)
             with open(p, "rb") as f:
-                results.append(dict(check_open(f, size, os.path.splitext(p)[1].lower()), file=p))
+                kind = tiff if tiff and p in ets else ".oir" if p in parts else os.path.splitext(p)[1].lower()
+                results.append(dict(check_open(f, size, kind), file=p))
         except OSError as e:
             errors.append(e)
     order = (INCOMPLETE, *TO_LOOK_AT, NOT_CHECKED, COMPLETE)     # the worst result stands for the source
     worst = min(results, key=lambda r: order.index(r["outcome"]), default=None)
     if errors and (worst is None or worst["outcome"] != INCOMPLETE):
         raise errors[0]
+    if ets:                                                      # the .oif or .vsi itself is a small file, and not the one to look at
+        n = sum(r["outcome"] == worst["outcome"] for r in results) - 1
+        which = os.path.relpath(worst["file"], os.path.dirname(path)) + (
+            f" (and {n} other file{'s' * (n > 1)} with the outcome '{worst['outcome']}')" if n else "")
+        worst.update({k: f"{which}: {worst[k]}" for k in ("reason", "warning") if worst[k]})
     stacks = stack_folders(path)                                 # of a .vsi
     empty = [os.path.basename(s) for s in stacks if not any(p.startswith(s + os.sep) for p in ets)]
     if stacks and not ets:
@@ -484,5 +620,27 @@ def check(path: str) -> dict:
     elif empty and worst["outcome"] != INCOMPLETE:
         text = (f"{len(empty)} of the {len(stacks)} stack folders of the .vsi hold no .ets file ({', '.join(empty[:5])}"
                 f"{', ...' if len(empty) > 5 else ''}): images can be missing")
+        worst["warning"] = f"{worst['warning']}. {text}" if worst["warning"] else text
+    fault = stacks_fault(path) if worst["outcome"] != INCOMPLETE else ""
+    if path.lower().endswith(".czi") and worst["outcome"] not in (INCOMPLETE, NOT_CHECKED):
+        others, said = [], []                                    # the other files of a recording that ZEN divided into several
+        fault, text = missing_parts(path, others)
+        for p in others if not fault else ():
+            try:
+                found = _check_part(p, os.path.getsize(p), os.stat(p).st_mtime_ns)
+            except OSError:
+                continue                                         # opening the recording names it (lmproc.czi_names.other_recording)
+            if found["outcome"] == INCOMPLETE:
+                fault = f"{os.path.basename(p)}, another file of the same recording, is incomplete: {found['reason']}"
+                break
+            if found["outcome"] in TO_LOOK_AT:
+                said.append(f"{os.path.basename(p)}, another file of the same recording: {found['warning']}")
+                worst["outcome"] = found["outcome"] if worst["outcome"] == COMPLETE else worst["outcome"]
+        worst["warning"] = ". ".join(filter(None, [worst["warning"], *said, text]))
+    if fault:
+        worst.update(outcome=INCOMPLETE, reason=fault, file=path)
+    if parts and worst["outcome"] != INCOMPLETE and int(parts[-1][-5:]) != len(parts):
+        text = (f"the file goes on in {len(parts)} other file(s), the last of them {os.path.basename(parts[-1])}: at least one "
+                "is missing")
         worst["warning"] = f"{worst['warning']}. {text}" if worst["warning"] else text
     return worst

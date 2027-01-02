@@ -173,7 +173,7 @@ class TestConvert(tj.JobsCase):
                 with self.subTest(n_jobs=n_jobs, notes=notes):
                     name = f"o{n_jobs}{notes}"
                     self.go(name, n_jobs)
-                    with mock.patch.dict(os.environ, {tj.OTHER: "a.vsi;b.vsi"}):
+                    with mock.patch.dict(os.environ, {tj.OTHER: "a.scn;b.scn"}):
                         self.go(name, n_jobs, stop_after=3, force=True, notes=notes)
                     root = os.path.join(self.tmp, name)
                     code, said = verify(root)

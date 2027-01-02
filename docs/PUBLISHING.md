@@ -27,9 +27,12 @@ The job "build" of `publish.yml` runs on Linux with Python 3.12 and stops the ru
 4. The wheel installs with `[all]` into a new virtual environment, `pip check` finds no conflict, and
    `tools/check_install.py --repo` passes from outside the clone (every command of INSTALL.md "Check the
    installation", the templates byte-identical to the tag).
-5. Every test suite passes with the dependencies that pip resolved from the wheel's metadata. Without
-   Bio-Formats the LmProc tests that start it are skipped. The pinned conda environments are tested
-   separately on Windows and Linux by `tests.yml`.
+5. Every test suite passes with the dependencies that pip resolved from the wheel's metadata, and with the
+   Bio-Formats that `python -m lmproc.tools.get_bioformats` fetches and the Java that `environment-lmproc.yml` names, which pip does not install. The pinned conda
+   environments are tested separately on Windows and on Linux by `tests.yml`.
+
+A pull request that changes the version in `pyproject.toml`, or the workflow, runs the same job, without any
+upload. Merge a release only when it has passed: a tag cannot be corrected afterwards.
 
 The SHA-256 of both files is written to the run summary, and the files are kept as the artifact `dist` for
 90 days. The upload jobs only download that artifact: what was checked is what is uploaded. Each upload also
@@ -86,8 +89,10 @@ token: nothing secret is stored in GitHub. PyPI and TestPyPI are separate sites 
 
 ### A new version
 
-1. Merge the release commit (version in `pyproject.toml`, `lmproc`, `lmproc.qc`, `emproc` and `improc`,
-   CITATION.cff, CHANGELOG.md, and the version in the links of README.md and `pyproject.toml`).
+1. Merge the release commit. It carries the version in `pyproject.toml`, `lmproc`, `lmproc.qc`, `emproc`, `improc`, CITATION.cff and
+   CHANGELOG.md; in the links of README.md and `pyproject.toml`; in the commands and sentences of README.md, INSTALL.md and
+   `pyproject.toml` that say which version to install or to cite; and at the head of the READMEs and handovers of the arms.
+   `python -m unittest discover -s tests/tools -t .` fails where one of these places names another version (CHANGELOG.md is not tested).
 2. Optional dry run: the workflow by hand with ref `main` and index `testpypi`. TestPyPI, like PyPI, accepts
    each version only once.
 3. Create the tag `v<version>` and publish the GitHub release (not as a pre-release). Publishing the release
@@ -120,6 +125,6 @@ it is on PyPI.
   core like `pip install improc-microscopy`; the extras and Java are installed alongside it, and
   `python -m lmproc.tools.get_bioformats` fetches Bio-Formats, as INSTALL.md shows. The pinned environment files remain the
   route for full functionality.
-* **A new lowest version of Python.** `requires-python` in `pyproject.toml` is 3.12 after 1.4.0: the recipe must say so too.
+* **A new lowest version of Python.** `requires-python` in `pyproject.toml` is 3.12 after 1.4.2: the recipe must say so too.
 
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060

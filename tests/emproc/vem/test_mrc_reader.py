@@ -28,6 +28,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 import contextlib
 import importlib.util
 import io
+import json
 import struct
 import sys
 import tempfile
@@ -38,6 +39,7 @@ from unittest import mock
 
 import numpy as np
 import pandas as pd
+from scipy import ndimage as ndi
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -46,7 +48,7 @@ if str(HERE) not in sys.path:
 import synth  # noqa: E402
 from emproc.vem import mrc  # noqa: E402
 from emproc.vem.config import Config, ConfigError  # noqa: E402
-from emproc.vem.steps import load_step, session_read  # noqa: E402
+from emproc.vem.steps import NOT_DECIDED, load_step, session_read  # noqa: E402
 
 SHAPE = (3, 4, 5)                      # (nz, ny, nx); nx != ny
 VOXEL_NM = (1.5, 2.0, 2.5)             # x, y, z
@@ -261,6 +263,50 @@ class CrossCheck(unittest.TestCase):
         sha = compared[compared.field == "voxel_sha256"].set_index("file")
         self.assertEqual(sha.loc["le_mode0.mrc", "improc"], mrc.array_sha256(volume(0)))
 
+    def test_a_stack_of_volumes_is_named(self):
+        """Known issue 471: space group 401 and 2 slices per volume: the depth is that of 2 slices, not of all sections."""
+        def with_group(group: int, mz: int) -> bytes:
+            data = bytearray(mrc_bytes(0))
+            struct.pack_into("<i", data, 88, group)
+            struct.pack_into("<i", data, 36, mz)
+            data[208:212] = b"MAP "
+            return bytes(data)
+
+        nz = SHAPE[0]
+        code, console, hd = run_mrc_step(self.dir, {"stack.mrc": with_group(401, 2), "one.mrc": with_group(401, nz), "volume.mrc": with_group(1, 2)})
+        self.assertEqual(code, 0, console)
+        named = {n for n, t in hd.voxel_size_note.fillna("").items() if "stack of volumes" in t}
+        self.assertEqual(named, {"stack.mrc"}, console)
+        self.assertIn(f"{nz} sections are {nz / 2:g} volumes of 2 slices", hd.voxel_size_note["stack.mrc"])
+
+    def test_a_size_that_is_no_size_is_no_difference(self):
+        """A header with -10 Angstrom per voxel (a public file has it): the size is left empty and named; the second reader gives the
+        stored -1 nm. Both read the same header, so the step must not say that they differ. A real size against none does differ."""
+        def with_x(cell_x: float) -> bytes:
+            data = bytearray(mrc_bytes(0))
+            struct.pack_into("<f", data, 40, cell_x)
+            return bytes(data)
+
+        nx = SHAPE[2]
+        with mock.patch.object(mrc, "second_reader", return_value=StandInReader()):
+            code, console, hd = run_mrc_step(self.dir, {"minus.mrc": with_x(-10.0 * nx), "zero.mrc": with_x(0.0)}, crosscheck=True)
+        self.assertEqual(code, 0, console)
+        self.assertTrue(hd.voxel_x_nm.isna().all())
+        self.assertIn("no voxel size stored for X", hd.voxel_size_note["minus.mrc"])
+        cc = self.table()
+        self.assertEqual(set(cc.result), {"agree"}, cc.to_string())
+        self.assertEqual(float(cc[(cc.file == "minus.mrc") & (cc.field == "voxel_x_nm")].second_reader.iloc[0]), -1.0)
+
+        class OtherSize(StandInReader):
+            def mmap(self, *args, **kwargs):
+                opened = super().mmap(*args, **kwargs)
+                opened.enter_result.voxel_size.x = 10.0
+                return opened
+        path = self.dir / "one.mrc"
+        path.write_bytes(with_x(0.0))
+        rows = {r["field"]: r["result"] for r in mrc.crosscheck_mrc(path, OtherSize())}
+        self.assertEqual(rows["voxel_x_nm"], "DIFFER")
+
     def test_differing_reader_fails_the_step(self):
         for alter, field in (("nz", "nz"), ("voxel", "voxel_sha256")):
             with self.subTest(alter=alter):
@@ -297,6 +343,140 @@ class CrossCheck(unittest.TestCase):
         code, console, _hd = run_mrc_step(self.dir, {"a.mrc": mrc_bytes(0)})
         self.assertEqual(code, 0, console)
         self.assertFalse((self.dir / "work" / "mrc" / "mrc_crosscheck.csv").exists())
+
+    def test_the_sign_of_8_bit_voxels_is_named_as_not_checked(self):
+        """The two readers return different numbers above 127 and the bytes are compared: the row must say so (since 1.4.1)."""
+        with mock.patch.object(mrc, "second_reader", return_value=StandInReader()):
+            run_mrc_step(self.dir, {k: v for k, v in self.files.items() if k != "cut.mrc"}, crosscheck=True)
+        cc = self.table().fillna("")
+        note = cc[cc.field == "voxel_sha256"].set_index("file").note
+        self.assertIn("whether they are signed is not checked", note["le_mode0.mrc"])
+        self.assertNotIn("signed", note["be_mode1.mrc"])
+
+    def test_cross_check_of_an_earlier_run_is_moved_aside(self):
+        """Without crosscheck: true the table describes the volumes as they were then: not beside new headers (since 1.4.1)."""
+        with mock.patch.object(mrc, "second_reader", return_value=StandInReader()):
+            run_mrc_step(self.dir, {"a.mrc": mrc_bytes(0)}, crosscheck=True)
+        out = self.dir / "work" / "mrc"
+        old = (out / "mrc_crosscheck.csv").read_bytes()
+        cfg = Config({"work_dir": str(self.dir / "work"), "mrc": {}})
+        code, console = run_quiet(load_step("mrc").run, cfg)
+        self.assertEqual(code, 0, console)
+        self.assertFalse((out / "mrc_crosscheck.csv").exists())
+        moved = list((out / "_superseded").glob("*__mrc_crosscheck.csv"))
+        self.assertEqual([p.read_bytes() for p in moved], [old])
+        self.assertIn("does not belong to these headers", console)
+        self.assertEqual(run_quiet(load_step("mrc").run, cfg)[0], 0)              # nothing left to move
+
+    def test_the_cross_check_that_was_moved_aside_is_not_missing(self):
+        """python -m improc verify: the run that moved the table says so in its manifest, so nothing is lost."""
+        from emproc.vem import cli as vem_cli
+        from improc import cli as improc_cli
+        data, work = self.dir / "data", self.dir / "work"
+        data.mkdir()
+        (data / "a.mrc").write_bytes(mrc_bytes(0))
+        config = self.dir / "p.yaml"
+
+        def runs(crosscheck):
+            config.write_text(json.dumps({"work_dir": str(work), "inventory": {"roots": [str(data)]}, "mrc": {"crosscheck": crosscheck}}))
+            code, console = run_quiet(vem_cli.main, ["--config", str(config), "--steps", "inventory,mrc"])
+            self.assertEqual(code, 0, console)
+            return run_quiet(improc_cli.main, ["verify", str(work)])
+        with mock.patch.object(mrc, "second_reader", return_value=StandInReader()):
+            self.assertEqual(runs(True)[0], 0)
+            for _ in range(2):                                              # the run that moves it, and one after that
+                code, text = runs(False)
+                self.assertEqual(code, 0, text)
+        table = next((work / "mrc" / "_superseded").glob("*__mrc_crosscheck.csv"))
+        table.rename(work / "mrc" / "mrc_crosscheck.csv")
+        self.assertEqual(run_quiet(improc_cli.main, ["verify", str(work)])[0], 0)
+        (work / "mrc" / "mrc_headers.csv").unlink()                         # a table that is really gone is still missing
+        self.assertEqual(run_quiet(improc_cli.main, ["verify", str(work)])[0], 1)
+
+    def test_bytes_that_the_header_calls_signed_are_read_signed(self):
+        for order in "<>":
+            with self.subTest(order=order):
+                raw = bytearray(mrc_bytes(0, order))
+                raw[1024:1026] = b"\xc4\x05"                        # -60 and 5, or 196 and 5
+                endian = {"<": "little", ">": "big"}[order]            # a file of its own each time: Windows writes to none that is still open
+                path = self.dir / f"plain_{endian}.mrc"
+                path.write_bytes(raw)
+                self.assertEqual(mrc.open_mrc(path)[0, 0, :2].tolist(), [196, 5])
+                struct.pack_into(order + "2i", raw, 152, 1146047817, 1)     # the stamp of IMOD and its flag "bytes are signed"
+                path = self.dir / f"signed_{endian}.mrc"
+                path.write_bytes(raw)
+                self.assertEqual(mrc.open_mrc(path)[0, 0, :2].tolist(), [-60, 5])
+                self.assertEqual(mrc.read_mrc_header(path)["voxel_mode"], "8-bit, signed (IMOD flag)")
+                vol = mrc.open_mrc_uint8(path)                       # for truez: value + 128
+                self.assertEqual((vol[0, 0, :2].tolist(), vol.shape, vol.dtype), ([68, 133], SHAPE, np.uint8))
+                self.assertTrue(np.array_equal(vol[1:], (mrc.open_mrc(path)[1:].astype(int) + 128)))
+
+    def test_a_minimum_below_zero_shows_signed_bytes(self):
+        """Known issue 371. The library mrcfile writes signed bytes under mode 0, without the stamp of IMOD, and the statistics of the voxels."""
+        signed = "8-bit, signed (the header gives a minimum below 0)"
+        for i, (order, stats, imod, first) in enumerate((
+                ("<", (-105, 94, 5.4), None, -60), (">", (-105, 94, 5.4), None, -60),
+                ("<", (0, 255, 99.5), None, 196), ("<", (0, 0, 0), None, 196),                      # unsigned, or never filled in
+                ("<", (0, -1, -2), None, 196), ("<", (-1, -2, -3), None, 196),                       # "not known" in MRC2014
+                ("<", (-105, 255, 9), None, 196), ("<", (-1e9, 1e9, 0), None, 196), ("<", (-0.5, 94, 5), None, 196), ("<", (float("nan"),) * 3, None, 196),
+                ("<", (-105, 94, 5.4), 0, 196))):                                                    # IMOD says that they are unsigned
+            with self.subTest(order=order, stats=stats, imod=imod):
+                raw = bytearray(mrc_bytes(0, order))
+                raw[1024:1026] = b"\xc4\x05"
+                struct.pack_into(order + "3f", raw, 76, *stats)
+                if imod is not None:
+                    struct.pack_into(order + "2i", raw, 152, 1146047817, imod)
+                path = self.dir / f"minimum_{i}.mrc"
+                path.write_bytes(raw)
+                self.assertEqual(mrc.open_mrc(path)[0, 0, :2].tolist(), [first, 5])
+                self.assertEqual(mrc.read_mrc_header(path)["voxel_mode"] == signed, first < 0)
+                self.assertEqual(mrc.open_mrc_uint8(path)[0, 0, 0], 68 if first < 0 else 196)
+
+    def test_statistics_that_are_not_those_of_the_voxels_do_not_make_them_signed(self):
+        """Left-over or placeholder statistics below 0 in the header of unsigned voxels, in the first, the middle or the last slice."""
+        one = int(np.prod(SHAPE[1:]))
+        files = {}
+        for name, stats, where in (("leftover", (-90, 120, 3), 0), ("middle", (-90, 120, 3), SHAPE[0] // 2), ("last", (-90, 120, 3), SHAPE[0] - 1),
+                                   ("ones", (-1, -1, -1), 0), ("zeros", (-1, 0, 0), 0), ("type", (-128, 127, 0), 0)):
+            raw = bytearray(mrc_bytes(0, "<"))
+            raw[1024:] = bytes(len(raw) - 1024)
+            raw[1024 + where * one] = 130                                           # -126 as a signed byte
+            struct.pack_into("<3f", raw, 76, *stats)
+            files[f"{name}.mrc"] = bytes(raw)
+        code, console, table = run_mrc_step(self.dir, files)
+        self.assertEqual(code, 0)
+        self.assertEqual(set(table.voxel_mode), {mrc.UNFIT_MINIMUM})
+        self.assertEqual(console.count("If the program that wrote it writes signed bytes"), len(files))
+        for path in table.path:
+            self.assertEqual(int(mrc.open_mrc(path)[:].max()), 130, path)
+
+    def test_a_volume_whose_last_slices_were_never_copied_is_named(self):
+        whole = mrc_bytes(1, ">")
+        one = int(np.prod(SHAPE[1:])) * 2                                           # bytes of one slice
+        code, console, table = run_mrc_step(self.dir, {"half.mrc": whole[:-2 * one] + bytes(2 * one), "whole.mrc": whole})
+        self.assertEqual(code, 0)
+        self.assertEqual({Path(p).name: n for p, n in zip(table.path, table.zero_slices_at_end)}, {"half.mrc": 2, "whole.mrc": 0})
+        self.assertRegex(console, r"WARNING: .*half.mrc: the last 2 of 3 slices hold only zeros")
+        self.assertNotRegex(console, r"whole.mrc: the last")
+
+    def test_the_console_names_the_reason_of_a_refused_file(self):
+        code, console, _table = run_mrc_step(self.dir, {"zeros.mrc": bytes(3000), "cut.mrc": self.files["cut.mrc"]})
+        self.assertEqual(code, 1)
+        self.assertRegex(console, "zeros.mrc: byte order unknown")
+        self.assertRegex(console, r"cut.mrc: \d+ bytes, the header promises \d+")
+
+    def test_folder_names_are_text(self):
+        """A folder called 20260101 or NA was read back as a number or as a missing value (up to 1.4.0): TypeError."""
+        for name in ("20260101", "001", "NA", "1e5"):
+            with self.subTest(folder=name):
+                src, work = self.dir / name / "source", self.dir / name / "work"
+                (src / name).mkdir(parents=True)
+                (src / name / "v.mrc").write_bytes(mrc_bytes(0))
+                cfg = Config({"work_dir": str(work), "inventory": {"roots": [str(src)]}, "mrc": {}})
+                self.assertEqual(run_quiet(load_step("inventory").run, cfg)[0], 0)
+                code, console = run_quiet(load_step("mrc").run, cfg)
+                self.assertEqual(code, 0, console)
+                self.assertEqual(pd.read_csv(work / "mrc" / "mrc_headers.csv").path.tolist(), [str(src / name / "v.mrc")])
 
     def test_setting_must_be_true_or_false(self):
         cfg = Config({"work_dir": str(self.dir / "work"), "mrc": {"crosscheck": "yes"}})
@@ -355,6 +535,123 @@ class SessionReadControls(unittest.TestCase):
         self.check_table(checks)
         self.assertEqual(code, 0, console)
         self.assertIn("reported only (session_read.controls: report)", console)
+
+    def regions(self, name: str, contrast: float, exchanged: bool = False, seed: int = 0, scale: int = 1, cells: int = 3) -> tuple[int, str, pd.DataFrame]:
+        """One run on a textured image with round regions of radius 10 x scale, whose grey values are `contrast` standard deviations above it."""
+        rng = np.random.default_rng(seed)
+        ny, nx, r = 100 * scale, 140 * scale, 10 * scale
+        z, y, x = np.mgrid[:12, :ny, :nx]
+        grey = ndi.gaussian_filter(rng.normal(size=z.shape), (0, 1.5, 1.5))
+        grey /= grey.std()
+        texture = grey
+        masks = [(z - 6) ** 2 * 9 * scale ** 2 + (y - rng.integers(r + 1, ny - r - 1)) ** 2 + (x - rng.integers(r + 1, nx - r - 1)) ** 2 <= r * r for _ in range(cells)]
+        for m in masks:
+            grey = np.where(m, texture + contrast, grey)
+        if exchanged:                                      # as a reader would see them that takes x for y
+            masks = [m.transpose(0, 2, 1).reshape(m.shape) for m in masks]
+        path = synth.write_objects(self.base / f"{name}.ORSSession", channels=[("day 0", np.clip(120 + 25 * grey, 0, 255).astype(np.uint8))],
+                                   rois=[(f"cell {i}", m) for i, m in enumerate(masks)])
+        cfg = Config({"work_dir": str(self.base / f"work_{name}"), "session": {"path": str(path), "tag": "t"}, "session_read": {}})
+        code, console = run_quiet(session_read.run, cfg)
+        table = pd.read_csv(self.base / f"work_{name}" / "session_read" / "reader_validation_t.csv")
+        return code, console, table[table.check.str.contains("ROI")]
+
+    def test_regions_without_a_grey_level_of_their_own_fail_no_right_session(self):
+        """Known issue 507: 0.05 standard deviations were taken for more than chance, whatever the size of the region and the texture."""
+        for seed in range(12):
+            with self.subTest(seed=seed):
+                code, console, rows = self.regions(f"none_{seed}", 0.0, seed=seed)
+                self.assertEqual((code, rows.check.str.contains("ROI 'cell").sum()), (0, 3), console)
+                rows = rows[rows.check.str.contains("ROI '|ROIs together")]
+                self.assertTrue(rows.note.str.contains("in image 'day 0'").all(), rows.note.tolist())
+
+    def test_exchanged_regions_that_stand_out_still_fail(self):
+        for seed in range(6):
+            for contrast in (0.6, 3.0):
+                with self.subTest(seed=seed, contrast=contrast):
+                    self.assertEqual(self.regions(f"wrong_{seed}", contrast, exchanged=True, seed=seed)[0], 1)
+                    self.assertEqual(self.regions(f"right_{seed}", contrast, seed=seed)[0], 0)
+
+    def edges(self, name, image, rois=(), multis=(), exchanged=False):
+        """Exit code and layout controls of a session with these uint8 arrays."""
+        turn = (lambda m: np.ascontiguousarray(m.transpose(0, 2, 1)).reshape(m.shape)) if exchanged else (lambda m: m)
+        path = synth.write_objects(self.base / f"{name}.ORSSession", channels=[("em", np.clip(image, 1, 255).astype(np.uint8))],
+                                   rois=[(n, turn(m)) for n, m in rois], multis=[(n, turn(m), t) for n, m, t in multis])
+        code, console = run_quiet(session_read.run, Config({"work_dir": str(self.base / name), "session": {"path": str(path), "tag": "t"}, "session_read": {}}))
+        return code, console
+
+    def test_an_edge_shading_or_scan_lines_fail_no_right_session(self):
+        """Known issue 541: with x and y exchanged a row becomes a column, and lies on the bright edge."""
+        z, y, x = np.mgrid[:4, :150, :200]
+        for seed in range(4):
+            rng = np.random.default_rng(seed)
+            tissue = ndi.gaussian_filter(rng.normal(size=z.shape), (1, 3, 3))
+            tissue = 128 + 20 * tissue / tissue.std() + rng.normal(0, 6, z.shape)
+            cells = [(f"cell {i}", (y - cy) ** 2 + (x - cx) ** 2 <= 400) for i, (cy, cx) in enumerate([(75, 100), (60, 45), (90, 150)])]
+            standing_out = tissue + 40 * np.any([m for _n, m in cells], axis=0)
+            low = [(f"v{i}", (y - 145) ** 2 + (x - rng.integers(6, 175)) ** 2 <= 16) for i in range(20)]
+            wall = np.where(y < 75, 1, 2).astype(np.uint8)
+            lines = 128 + rng.normal(0, 20, z.shape) + rng.normal(0, 10, (4, 150, 1))
+            for name, image, more in (("resin", np.where(x >= 184, 235, tissue), dict(rois=[("layer", y >= 140)])),
+                                      ("padding", np.where(x >= 190, 1, tissue), dict(rois=[("layer", y >= 140)])),
+                                      ("many", np.where(x >= 186, 235, tissue + 20 * np.any([m for _n, m in cells], axis=0)), dict(rois=cells + low)),
+                                      ("shading", tissue + 40 * x / 200, dict(multis=[("L", wall, {1: "a", 2: "b"})])),
+                                      ("lines", lines, {})):
+                with self.subTest(seed=seed, name=name):
+                    code, console = self.edges(f"{name}_{seed}", image, **more)
+                    self.assertIn(code, (0, NOT_DECIDED), console)
+            code, console = self.edges(f"told_{seed}", np.where(x >= 184, 235, tissue), rois=[("layer", y >= 140)])
+            self.assertIn("WARNING: no layout control of a region or label image was decisive", console)      # known issue 544
+            code, console = self.edges(f"decided_{seed}", standing_out, rois=cells)
+            self.assertNotIn("was decisive", console)
+            for name, more in (("wrong_layer", dict(rois=[("layer", y >= 75)])), ("wrong_labels", dict(multis=[("L", wall, {1: "a", 2: "b"})]))):
+                with self.subTest(seed=seed, name=name):                       # known issue 545: a layer across the image has no grey value left without the rows
+                    code, console = self.edges(f"{name}_{seed}", tissue + 40 * (y >= 75), exchanged=True, **more)
+                    self.assertEqual(code, 1, console)
+                    self.assertIn("it falls into strips", console)
+                    self.assertEqual(self.edges(f"{name}_{seed}_right", tissue + 40 * (y >= 75), **more)[0], 0)
+            for name, image in (("wrong", standing_out), ("wrong_resin", np.where(x >= 184, 235, standing_out))):
+                with self.subTest(seed=seed, name=name):
+                    self.assertEqual(self.edges(f"{name}_{seed}", image, rois=cells, exchanged=True)[0], 1)
+
+    def test_the_borders_of_a_right_region_never_speak_for_the_wrong_order(self):
+        for ny, nx in ((60, 90), (150, 200), (100, 400), (300, 200), (400, 50)):
+            y, x = np.mgrid[:ny, :nx]
+            for name, m in dict(layer=y > ny // 3, column=x > nx // 3, box=(abs(y - ny / 2) < 9) & (abs(x - nx / 2) < 7), disc=(y - ny / 2) ** 2 + (x - nx / 2) ** 2 < 150,
+                                line=y == 7, wavy=y > ny / 2 + 6 * np.sin(x / 9), wedge=y * nx > x * ny).items():
+                with self.subTest(shape=(ny, nx), name=name):
+                    begin, end, _lab = synth.volume_to_runs(np.stack([m, m]).astype(np.uint8))
+                    self.assertLess(session_read.shape_of_region((2, ny, nx), begin, end)[0], session_read.STRIPS)
+
+    def test_the_second_look_takes_32_slices_at_most(self):
+        z, y, x = np.mgrid[:70, :60, :90]
+        image = np.where(x >= 82, 235, 120 + np.random.default_rng(0).normal(0, 9, z.shape))
+        seen, real = [], session_read.Levelled.__getitem__
+        with mock.patch.object(session_read.Levelled, "__getitem__", lambda self, k: seen.append(k) or real(self, k)):
+            code, console = self.edges("deep", image, rois=[("layer", y >= 56)], multis=[("L", np.where(y < 30, 1, 2).astype(np.uint8), {1: "a", 2: "b"})])
+        self.assertEqual(code, 0, console)
+        self.assertTrue(seen)
+        self.assertLessEqual(len(seen), 32 * 9)
+
+    def test_exchanged_regions_in_an_image_of_more_than_256_columns_fail(self):
+        """The limit is calculated on a reduced image: a first version gave a larger one, and hardly any wrong order failed."""
+        for exchanged in (True, False):
+            self.assertEqual(self.regions("large", 2.0, exchanged=exchanged, scale=3)[0], int(exchanged))
+        rng = np.random.default_rng(3)
+        image = ndi.gaussian_filter(rng.normal(size=(2, 300, 520)), (0, 6, 6))
+        z, y, x = np.mgrid[:2, :520, :300]                                  # laid out with x and y exchanged
+        begin, end, _label = synth.volume_to_runs(((y - 200) ** 2 + (x - 90) ** 2 <= 900).astype(np.uint8))
+        full, reduced = (session_read.chance_contrast(image, begin, end, side=side) for side in (520, 128))
+        self.assertLess(abs(reduced / full - 1), 0.1)
+
+    def test_one_of_many_like_cells_is_judged_with_the_others(self):
+        """Exchanged, one of many like cells stands out no more than any other place does; all of them together do."""
+        found = 0
+        for seed in range(6):
+            found += self.regions(f"many_wrong_{seed}", 2.0, exchanged=True, seed=seed, cells=25)[0]
+            code, console, rows = self.regions(f"many_right_{seed}", 2.0, seed=seed, cells=25)
+            self.assertEqual(code, 0, console)
+        self.assertEqual(found, 6)
 
     def test_other_values_are_refused(self):
         cfg = Config({"work_dir": str(self.base / "work_x"), "session": {"path": "s.ORSSession"},

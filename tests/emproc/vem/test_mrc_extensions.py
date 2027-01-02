@@ -68,6 +68,8 @@ class MrcExtensions(unittest.TestCase):
         for r in hd.values():
             self.assertEqual((r["nx"], r["ny"], r["nz"], r["voxel_x_nm"]), (4, 3, 2, 1.5))
             self.assertTrue(bool(r["complete"]))
+        for name, r in hd.items():                                      # known issue 501: only .st, .ali and .preali were named
+            self.assertEqual("an image stack by its ending" in str(r["voxel_size_note"]), name == "c.mrcs", name)
 
     def test_map_of_another_format_is_listed_as_skipped_and_is_no_failure(self):
         code, hd, skipped = self.run_steps({"a.mrc": mrc_bytes(), "other.map": b"not an MRC file at all" * 100,
@@ -82,6 +84,39 @@ class MrcExtensions(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(sorted(hd), ["old.mrc"])
         self.assertFalse(bool(hd["old.mrc"]["has_map_stamp"]))
+
+    def test_files_of_imod_are_read(self):
+        """Known issue 320: .rec, .st, .ali and .preali were not listed at all."""
+        def imod(order):
+            h = bytearray(mrc_bytes(stamp=False))
+            struct.pack_into(order + "i", h, 152, 1146047817)
+            return bytes(h)
+        code, hd, skipped = self.run_steps({"a.rec": mrc_bytes(), "b.st": imod("<"), "c.ali": mrc_bytes(), "d.preali": imod(">"), "e.rec": b"a recording" * 200,
+                                            "f.st": mrc_bytes(stamp=False), "g.mrc": mrc_bytes()})
+        self.assertEqual(code, 0)
+        self.assertEqual((sorted(hd), sorted(skipped)), (["a.rec", "b.st", "c.ali", "d.preali", "g.mrc"], ["e.rec", "f.st"]))
+        for name, r in hd.items():
+            self.assertEqual("a tilt series by its ending" in str(r["voxel_size_note"]), name not in ("a.rec", "g.mrc"), name)
+
+    def test_the_second_pixel_size_of_the_extended_header(self):
+        """Known issue 321. It confirms or contradicts, and never replaces the size of the header."""
+        def with_record(kind, metres, size=768):
+            h = bytearray(mrc_bytes())
+            struct.pack_into("<i", h, 92, size)
+            h[104:108] = kind
+            record = bytearray(size)
+            if metres:
+                struct.pack_into("<2d", record, 156, *metres)
+            return bytes(h[:1024]) + bytes(record) + bytes(h[1024:])
+        code, hd, _skipped = self.run_steps({
+            "same.mrc": with_record(b"FEI1", (1.5e-9, 1.5e-9)), "other.mrc": with_record(b"FEI2", (3e-9, 3e-9)),
+            "y.mrc": with_record(b"FEI2", (1.5e-9, 1.6e-9)), "empty.mrc": with_record(b"FEI2", None),
+            "short.mrc": with_record(b"FEI2", None, size=100), "another.mrc": with_record(b"SERI", (3e-9, 3e-9)), "none.mrc": mrc_bytes()})
+        self.assertEqual(code, 0)
+        self.assertEqual({r["voxel_x_nm"] for r in hd.values()}, {1.5})
+        second = {n: r["second_pixel_size_nm"] for n, r in hd.items() if r["second_pixel_size_nm"] == r["second_pixel_size_nm"]}
+        self.assertEqual(second, {"same.mrc": 1.5, "other.mrc": 3.0, "y.mrc": 1.5})
+        self.assertEqual({n for n, r in hd.items() if "holds another pixel size" in str(r["voxel_size_note"])}, {"other.mrc", "y.mrc"})
 
     def test_truncated_map_fails_the_step(self):
         code, hd, _skipped = self.run_steps({"cut.map": mrc_bytes(cut=5)})

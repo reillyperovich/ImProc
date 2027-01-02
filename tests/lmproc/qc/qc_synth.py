@@ -85,7 +85,7 @@ def make_archive(base):
         name = f"img_{iid}"
         tif = os.path.join(sess, "tif", name + ".ome.tif")
         img = _image(level, rng)
-        tifffile.imwrite(tif, img, photometric="minisblack", metadata={"axes": "CYX"}, ome=True)
+        tifffile.imwrite(tif, img, photometric="minisblack", metadata={"axes": "CYX", "PhysicalSizeX": 0.5, "PhysicalSizeXUnit": "\u00b5m", "PhysicalSizeY": 0.5, "PhysicalSizeYUnit": "\u00b5m"}, ome=True)
         rows = [dict(channel=c, population=pop, role="FL", detector_class="camera", name=nm, background_method="1.0th percentile of the MIP",
                      **lmproc_stats(img[c]))
                 for c, nm in ((0, "GFP"), (1, "RFP")) for pop in ("all_voxels", "mip")]
@@ -130,3 +130,11 @@ def make_archive(base):
     dd = os.path.join(qc, "duplicates"); os.makedirs(dd, exist_ok=True)
     pd.DataFrame(columns=["dup_set", "item_id", "keep_item", "action", "basis"]).to_csv(os.path.join(dd, "duplicate_sets.csv"), index=False)
     return root, qc
+
+
+def same_draw(qc):
+    """Give the scores of round 1 the codes of the stored key, as when they are joined to it: review-select and consolidate compare the two."""
+    vr = os.path.join(qc, "visual_review")
+    p = os.path.join(vr, "visual_review_unblinded.csv")
+    key, scores = (pd.read_csv(f, dtype={"item_id": str}) for f in (os.path.join(vr, "review_key_UNBLINDED.csv"), p))
+    scores.assign(code=scores.item_id.map(dict(zip(key.item_id, key.code)))).to_csv(p, index=False)

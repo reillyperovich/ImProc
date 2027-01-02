@@ -127,6 +127,9 @@ def fake_source(infos):
 
         def series_metadata(self, s):
             return {}
+
+        def channel_colours(self, s):
+            return []
     return Source
 
 
@@ -162,6 +165,8 @@ class TestNameResolver(unittest.TestCase):
         # tile counts that do not add up to the series of that name are not used: one series per image
         self.assertEqual(nm.resolve_image(paths, "A", 1, spans, n_series=2), (2, 0))
         self.assertIn("occurrence 3 not found", nm.not_found_reason("A", 2, 2))
+        unknown = nm.not_found_reason("A", -1, 1, "in t.lif")          # `catalog` could not tell which of them it is
+        self.assertTrue("holds several images of the name 'A'" in unknown and "occurrence" not in unknown, unknown)
 
 
 class TestTileScan(unittest.TestCase):
@@ -403,8 +408,10 @@ class TestIntensityReportTables(unittest.TestCase):
         return code, problems, err.getvalue() + buf.getvalue()
 
     def edit(self, name, fn):
+        from lmproc.qc import guards
         p = os.path.join(self.out, name)
         fn(pd.read_csv(p, dtype=str)).to_csv(p, index=False)
+        guards.write_inputs_of_flags(self.qc, "intensity-flags", self.out)      # else the report says only that the table changed after the flags
 
     def test_clean_tables_pass(self):
         code, problems, text = self.report()

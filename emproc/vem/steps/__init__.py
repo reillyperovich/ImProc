@@ -6,7 +6,8 @@ emproc.vem.steps -- the processing steps of the vEmProc command line, one module
 Purpose
     Registry of the steps in their natural order. Each module exposes
         run(cfg) -> int      0 = success, 1 = the step ran and found a failure it reports,
-                             NOT_VERIFIED (3) = a checking step that had nothing to check
+                             NOT_VERIFIED (3) = a checking step that had nothing to check,
+                             NOT_DECIDED (4) = session-read, when nothing shows the order of x and y
     takes every data-specific value from the section of the configuration that carries the
     module's name, and writes only into <work_dir>/<module name>/.
     On the command line the names are written with hyphens (session-index); underscores are
@@ -23,6 +24,13 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import importlib
 
+from emproc.outputs import move_aside  # noqa: F401  (used by the steps)
+
+class UnfinishedInventory(RuntimeError):
+    """The last run of the step inventory did not finish, so its table can list files that are not there any more."""
+
+
+NOT_DECIDED = 4      # return value of session-read when nothing showed in which order x and y are stored: no error was found, and no proof
 NOT_VERIFIED = 3     # return value of a checking step that compared nothing: never reported as success
 
 STEP_ORDER = ["inventory", "mrc", "truez", "session_index", "session_read", "export_compare",

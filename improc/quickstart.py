@@ -122,7 +122,8 @@ def run_sem(folder: Path) -> dict:
 def synthetic_lm_source(path):
     """Write a TZCYX uint16 OME-TIFF (2 x 3 x 2 x 64 x 80, numpy seed 7, a brighter block in channel 0, 0.25 um
     pixels, 1 um steps, channels GFP and mCh) to `path`; returns the array. tests/lmproc/test_identical_bytes.py
-    takes its source from here."""
+    takes its source from here. The UUID is fixed: tifffile writes another one into every file (up to 1.4.0, two quick starts
+    with --identical-bytes gave another OME-TIFF, because their sources differed)."""
     import numpy as np
     import tifffile
     rng = np.random.default_rng(7)
@@ -131,7 +132,8 @@ def synthetic_lm_source(path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tifffile.imwrite(path, data, metadata={"axes": "TZCYX", "PhysicalSizeX": 0.25, "PhysicalSizeY": 0.25,
-                                           "PhysicalSizeZ": 1.0, "Channel": {"Name": ["GFP", "mCh"]}})
+                                           "PhysicalSizeZ": 1.0, "Channel": {"Name": ["GFP", "mCh"]},
+                                           "UUID": "6f1c0f0e-3b7a-5d52-9c1e-1f2a4b7c8d90"})
     return data
 
 

@@ -118,8 +118,9 @@ class TestVemTwoRuns(Isolated):
         first = self.tmp / "work_first"
         os.replace(self.work, first)
         second_codes = self.run_all("--identical-bytes")
-        # the synthetic data folder holds a deliberately truncated volume, so mrc fails by design (tests/emproc/vem)
-        self.assertEqual(first_codes, {s: (1 if s == "mrc" else 0) for s in VEM_STEPS})
+        # the synthetic data folder holds a deliberately truncated volume, so mrc fails by design (tests/emproc/vem), and
+        # export-compare gets files of the reader itself, which verify nothing (since 1.4.1)
+        self.assertEqual(first_codes, {s: (1 if s in ("mrc", "export-compare") else 0) for s in VEM_STEPS})
         self.assertEqual(first_codes, second_codes)
         a, b = manifests(first), manifests(self.work)
         self.assertEqual(sorted(a), sorted(b))
@@ -214,6 +215,7 @@ class TestSem(Isolated):
         self.assertEqual(code, 0, out + err)
         doc = json.loads((self.work / pv.MANIFEST_NAME).read_text(encoding="utf-8"))
         self.assertIs(doc["run"]["identical_bytes"], identical)
+        self.assertRegex(doc["run"]["settings_sha256"], "^[0-9a-f]{64}$")
         steps = doc["record"]["step"].split(",")
         same = {k: v for k, v in doc["record"].items() if k != "step"}
         tifs = sorted((self.work / "convert" / "tif").glob("*.ome.tif"))

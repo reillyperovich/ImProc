@@ -155,7 +155,7 @@ class TestNotAcceptedOutputIsNotShownAsConverted(Case):
                 _, _, root = self.run_convert(name)
                 good = core.read_bytes(self.row(root, "b_01")["out_tif"])
                 changed = self.change_output(root)
-                os.environ[tj.BAD] = "b.vsi"
+                os.environ[tj.BAD] = "b.scn"
                 failed, logs, root = self.run_convert(name, n_jobs)
                 self.check_failed(failed, logs, root, changed, "could not be opened")
                 del os.environ[tj.BAD]
@@ -175,7 +175,7 @@ class TestNotAcceptedOutputIsNotShownAsConverted(Case):
                 good = core.read_bytes(row["out_tif"])
                 old = {k: v for k, v in self.record(root, "b_01").items() if k != "output_sha256"}
                 write(cv.record_path(row), json.dumps(old).encode())
-                os.environ[tj.BAD] = "b.vsi"
+                os.environ[tj.BAD] = "b.scn"
                 failed, logs, root = self.run_convert(name, n_jobs)
                 del os.environ[tj.BAD]
                 self.assertEqual(failed["convert"], 1, logs)
@@ -185,7 +185,7 @@ class TestNotAcceptedOutputIsNotShownAsConverted(Case):
                 said = [x for x in logs if "NOT ACCEPTED AS DONE" in x]
                 self.assertEqual(len(said), 1, logs)
                 self.assertIn(cv.RESUME_NO_HASH, said[0])
-                self.assertIn("stay as they are", said[0])
+                self.assertIn("the present file stays as it is", said[0])
                 with mock.patch.object(cv, "convert_series", side_effect=RuntimeError("the reader failed")):
                     failed, logs, root = self.run_convert(name)              # it can be opened, the conversion fails
                 self.check_failed(failed, logs, root, good, "the reader failed", cv.RESUME_NO_HASH)
@@ -245,8 +245,8 @@ class TestNotAcceptedOutputIsNotShownAsConverted(Case):
     def test_a_replaced_source_whose_conversion_fails_is_not_shown_as_converted(self):
         _, _, root = self.run_convert("o")
         good = core.read_bytes(self.row(root, "b_01")["out_tif"])
-        write(self.src("b.vsi"), b"another acquisition " * 40)
-        later(self.src("b.vsi"))
+        write(self.src("b.scn"), b"another acquisition " * 40)
+        later(self.src("b.scn"))
         with mock.patch.object(cv, "convert_series", side_effect=RuntimeError("the reader failed")):
             failed, logs, root = self.run_convert("o")
         self.check_failed(failed, logs, root, good, "the reader failed", cv.RESUME_SOURCE_CHANGED)
@@ -261,10 +261,10 @@ class TestNotAcceptedOutputIsNotShownAsConverted(Case):
 
         def other_source(root):
             out = self.rows(root)
-            [r for r in out if r["out_base"] == "a_01"][0]["path"] = self.src("n.vsi")
+            [r for r in out if r["out_base"] == "a_01"][0]["path"] = self.src("n.scn")
             return out
 
-        write(self.src("n.vsi"), b"another file " * 40)
+        write(self.src("n.scn"), b"another file " * 40)
         for name, rows, others in (("s", other_series, 4), ("f", other_source, 5)):
             with self.subTest(case=rows.__name__):
                 _, _, root = self.run_convert(name)
@@ -330,8 +330,8 @@ class TestVerifyOfAFolderWithANotAcceptedOutput(Case):
                     code, text = self.verify(root)
                     self.assertEqual((code, self.lines(text)), (1, ["CHANGED 2030_01_01_Ab_test/tif/b_01.ome.tif"]), text)
                 else:
-                    write(self.src("b.vsi"), b"another acquisition " * 40)
-                    later(self.src("b.vsi"))
+                    write(self.src("b.scn"), b"another acquisition " * 40)
+                    later(self.src("b.scn"))
                     self.assertEqual(self.verify(root)[0], 0)                # the source is not in the manifest
                 with mock.patch.object(cv, "convert_series", side_effect=RuntimeError("the reader failed")):
                     failed, _, _ = self.run_as_the_command_line(name)
@@ -379,7 +379,7 @@ class TestNothingToReadEndsWithAMessage(unittest.TestCase):
 
     def test_catalog_of_a_source_without_a_file(self):
         failed, logs, cfg = self.catalog([])
-        self.assertEqual(failed, {"catalog": 0, "catalog_no_series": 1})
+        self.assertEqual(failed, {"catalog": 1, "catalog_no_series": 1})
         said = [x for x in logs if "no image series was found" in x]
         self.assertEqual(len(said), 1, logs)
         self.assertIn("No file was found", said[0])

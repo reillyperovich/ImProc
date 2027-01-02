@@ -4,7 +4,7 @@
 lmproc.tools.get_bioformats -- fetch the release of Bio-Formats that this version of ImProc was tested with.
 
 Purpose
-    LmProc reads vendor files with Bio-Formats, a Java library in one file, bioformats_package.jar. Up to ImProc 1.4.0 the
+    LmProc reads vendor files with Bio-Formats, a Java library in one file, bioformats_package.jar. Up to ImProc 1.4.2 the
     conda package `bftools` brought it. The conda channels hold no release after 8.1.1, so this command fetches the file that
     the Open Microscopy Environment publishes, checks it, and puts it where LmProc looks first. It works in the same way on
     Windows, Linux and macOS, in a conda environment and in a Python virtual environment.
@@ -222,6 +222,14 @@ def main(argv=None) -> int:
         if a.to:
             ap.error("--to is not used with --check")
         return check()
+    if a.to:                                             # as every other output folder (known issue 449)
+        from ..qc.config import ConfigError
+        from ..qc.guards import refuse_inside_repository
+        try:
+            refuse_inside_repository({"--to": a.to})
+        except ConfigError as err:
+            print(f"get_bioformats: {err}", file=sys.stderr)
+            return 2
     target = os.path.join(os.path.abspath(a.to), JAR_NAME) if a.to else bioformats_jar_target()
     if is_tested(target):
         say(f"OK: {target} is there already, the tested file (Bio-Formats {BIOFORMATS['version']})")

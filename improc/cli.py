@@ -39,13 +39,15 @@ Exit code
     Every command: 2 for a value of IMPROC_IDENTICAL_BYTES other than 1, 0 or empty (nothing is done).
     provenance, templates: 0 done; 1 reset not confirmed; 2 wrong command line or a template copy refused
     (nothing written).
-    verify: 0 every listed file of class "data" matches and no listed file is missing; 1 a data file differs
-    or a listed file is missing; 2 wrong command line, no manifest found, or a manifest (current or, for a
+    verify: 0 every listed file of class "data" matches and no listed file is missing; 1 a data file differs,
+    a listed file is missing, or (since 1.5) a step of vEmProc or SEmProc did not end well, as the manifests or its
+    mark say, although the files match; 2 wrong command line, no manifest found, or a manifest (current or, for a
     folder, superseded) that cannot be read or lists no file.
     A file of class "run-record" (a log, a file with a clock time; docs/PROVENANCE.md) that differs is
     printed with its class and does not change the exit code. A folder: a line NOT CHECKED gives the number of
     files that no manifest lists (made by a run that was stopped or by a tool that writes no manifest, or put there
-    by somebody), and a line NOTE names a folder in which a run was stopped, or goes on; the exit code stays.
+    by somebody), and a line NOTE names a folder in which a run was stopped, or goes on; the exit code stays. When the
+    manifest of an earlier run is gone too (_superseded/ was deleted or not copied), it is a missing file: 1.
     quickstart: 0 converted and verified; 1 a conversion or the verification failed; 2 wrong command line, a
     folder that is not new or empty or lies inside the code folder, or no arm can run here (improc.quickstart).
     check-update: 0 up to date; 1 a newer release exists; 2 the check could not be made (no connection, a
@@ -57,6 +59,7 @@ Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as _dt
 import json
 import os
@@ -206,7 +209,9 @@ _STAMP = re.compile(r"^(\d{8}T\d{6}Z)")
 # that passed tif/<base>.ome.tif
 _FAILED_DIR, _FAILED, _GOOD = "_failed", ".FAILED.ome.tif", ".ome.tif"
 _EARLIEST = _dt.datetime.min.replace(tzinfo=_dt.timezone.utc)
-_HASH_TABLES = ("content_hashes.csv", "source_hashes.csv")       # of LmProc, in the output folder itself
+# Tables in the output folder itself that a later run moves aside without a new one: the hashes of LmProc and, since 1.4.1, the
+# cross-check of the vEmProc step mrc and the images under an earlier name of LmProc
+_NOT_MADE_AGAIN = ("content_hashes.csv", "source_hashes.csv", "mrc_crosscheck.csv", "earlier_images.csv")
 
 
 class UnreadableManifest(ValueError):
@@ -315,8 +320,11 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
         of its entry (moved_aside; 1.3.1 and earlier did not list what they moved).
     A PNG, a figure or a table that is gone from its place is left out too when a newer manifest says that its run moved it
     aside: LmProc `render` and `analyse` do that with what they do not make again, and a table of hashes that was changed is
-    not made again when no file needs a hash. A run that was stopped writes no manifest,
-    so what it moved and did not write again is still found missing. The OME-TIFF and its record are always looked for.
+    not made again when no file needs a hash. So is a TIFF in export_<tag>/ of the vEmProc step `session-read` that the run after it did
+    not export (known issue 488; only when the same bytes lie in `_superseded/`). So is mrc_crosscheck.csv of the vEmProc step `mrc`, which is not made without
+    `crosscheck: true`, and earlier_images.csv of LmProc when no image has an earlier name any more. A run that was stopped writes no manifest,
+    so what it moved and did not write again is still found missing. The OME-TIFF of LmProc and its record are always looked for; an OME-TIFF of SEmProc (convert/tif/, since
+    1.5) is left out only when a newer manifest says that its run moved it aside, and the same bytes lie in `_superseded/`.
     In every other case the entry is returned, so a file that is lost is still found missing.
 
     Raises UnreadableManifest for a manifest that cannot be read, is not a manifest or lists no file."""
@@ -360,7 +368,12 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
             name, name_of_1_3_0 = name[:-len(_FAILED)], True
         else:
             session, kind = os.path.split(folder)
-            return bool(session or rel in _HASH_TABLES) and kind not in ("tif", "meta", _FAILED_DIR) and key in gone
+            if not session and kind.startswith("export_") and name.endswith(".tif"):       # session-read of vEmProc with other export_titles
+                return key in gone and moved_aside(base, entry, copies) is not None
+            if rel.startswith("convert/tif/") and name.endswith(_GOOD) and _path_key(
+                    base, f"convert/meta/{name[:-len(_GOOD)]}.conversion.json") not in listed:       # of SEmProc: LmProc lists such a record
+                return key in gone and moved_aside(base, entry, copies) is not None
+            return bool(session or rel in _NOT_MADE_AGAIN) and kind not in ("tif", "meta", _FAILED_DIR) and key in gone
         stem = os.path.join(folder, name)                                   # <folder>/tif/<base>
         record = os.path.join(os.path.dirname(folder), "meta", name)       # <folder>/meta/<base>
         if (_path_key(base, record + ".conversion.json") not in listed
@@ -380,10 +393,89 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
     return out
 
 
+def as_last_written(folder: Path) -> set:
+    """The keys of the run records below `folder` that are as the last run that wrote them left them, by the manifests that the default check uses."""
+    now = find_manifests(folder, False)[0]
+    earlier = earlier_entries(now, [m for m in find_manifests(folder, True)[0] if m not in now])      # UnreadableManifest, also for one of now
+    last = {**{m: pv.manifest_entries(m)[1] for m in now}, **earlier}
+    found = {}
+    for m, files in last.items():
+        for e in files:
+            if pv.output_class(e["path"]) == pv.RUN_RECORD:
+                with contextlib.suppress(OSError):             # verify() names the file that cannot be read
+                    found.setdefault(_path_key(pv.manifest_base(m), e["path"]), set()).add(pv.check_entry(pv.manifest_base(m) / e["path"], e)["status"])
+    return {key for key, said in found.items() if said == {"same"}}
+
+
+def steps_without_folder(target, manifests) -> tuple[list[str], list[str]]:
+    """(step folders of vEmProc with a manifest below target, step folders that the same runs were asked for and that are not there).
+
+    vEmProc writes one manifest into each step folder and none above them, so a step folder that is gone takes its manifest with it.
+    What is left to see is the list of steps in the manifests beside it ("step" of the record). A step whose section the configuration
+    does not have is in that list too, and has no folder: so this is a hint, and no difference (known issue 472)."""
+    here, asked = set(), set()
+    for m in manifests:
+        record = pv.manifest_entries(m)[0].get("record") or {}
+        base = pv.manifest_base(m)
+        if record.get("arm") == "vem" and base != Path(target):         # a step folder that is given alone says nothing about others
+            here.add(base)
+            asked |= {base.parent / s.strip().replace("-", "_") for s in str(record.get("step") or "").split(",") if s.strip()}
+
+    def names(folders):
+        return sorted(f.relative_to(target).as_posix() for f in folders)
+    return names(here), names({f for f in asked - here if not f.is_dir()})
+
+
+_STEP_WORDS = {"FAILED": "the step, or one of the files that it read, ended with an error: outputs can be missing, cut short or of an earlier run",
+               "NOT VERIFIED": "it compared nothing, so its files prove nothing",
+               "NOT RUN": "an earlier step had failed: its files, if there are any, are of an earlier run",
+               "NOT FINISHED": "it was stopped, ended with an error or goes on: its files can be missing, cut short or of an earlier run"}
+
+
+def steps_not_ok(current: list[Path], superseded: list[Path], marks=()) -> list:
+    """[(folder, step, word)] of the steps that did not end well (since 1.5), sorted. The hashes of such a step match: they were taken from what it
+    left. A manifest without "step_status" (LmProc, and every version before 1.5) says nothing about it.
+
+    SEmProc has one manifest for all steps, {step: word}: the newest run that names a step decides. vEmProc has one per step, a word: the
+    current manifest decides, and an earlier one that did not end with ok counts as long as files are there that no newer manifest lists, for
+    example those of another session. marks: (folder, step) of the steps that began and did not finish; such a step may have written no
+    manifest at all."""
+    read = []
+    for m in [*current, *superseded]:
+        doc = pv.manifest_entries(m)[0]
+        created, stamp = _superseded_times(m, doc)
+        # two runs within one second: the time of the file decides, as in earlier_entries
+        read.append((m in current, created or stamp or _EARLIEST, stamp or _EARLIEST, os.stat(pv.long_path(m)).st_mtime_ns, m.as_posix(), m, doc))
+    words, still = {}, None
+    for is_current, *_when, m, doc in sorted(read, key=lambda r: r[:5]):
+        base, status = pv.manifest_base(m), doc.get("step_status")
+        if isinstance(status, dict):
+            words.update({(base, step): word for step, word in status.items()})
+        elif isinstance(status, str):
+            if not is_current and status != "ok":
+                if still is None:                      # read once, and only when it is needed
+                    still = earlier_entries(current, superseded)
+                if not still.get(m):
+                    continue
+                words[base, base.name] = status
+            elif is_current and (status != "ok" or (base, base.name) not in words):
+                words[base, base.name] = status
+        elif not doc.get("stopped"):                   # a later run of an older version made the step again: it says nothing
+            record = doc.get("record")
+            for step in [base.name, *str(record.get("step") if isinstance(record, dict) else "").split(",")]:
+                words.pop((base, step), None)
+    bad = {k: w for k, w in words.items() if w != "ok"}
+    for folder, step in marks:                         # of vEmProc and of SEmProc: said once, with the word of the manifest
+        if (folder, folder.name) not in bad and (folder.parent, step) not in bad:
+            bad[folder, step] = "NOT FINISHED"
+    return sorted((folder, step, str(word)) for (folder, step), word in bad.items())
+
+
 def verify(args) -> int:
-    """`python -m improc verify`: 0 all data files match and none is missing; 1 a difference; 2 nothing to check
-    (no manifest, or a manifest that lists no file) or an unreadable manifest. One line per file that differs,
-    then a summary. Paths are printed relative to the folder given (or to the manifest's folder), so the output
+    """`python -m improc verify`: 0 all files match (but for run.log, source_hashes.csv and run_config.used.yaml, which a
+    later command may change: improc.provenance.RUN_RECORDS_REWRITTEN) and none is missing; 1 a difference; 2 nothing to check
+    (no manifest, or a manifest that lists no file) or an unreadable manifest. One line per file that differs and per step
+    that did not end well (steps_not_ok; 1 too), then a summary. Paths are printed relative to the folder given (or to the manifest's folder), so the output
     can be shared without the account name.
 
     A folder without --include-superseded: every current manifest is checked in full, and a file that only
@@ -411,17 +503,25 @@ def verify(args) -> int:
             left_out -= len(earlier)
         if not manifests and not earlier:
             print(f"python -m improc verify: no {pv.MANIFEST_NAME} below {display_path(target)}", file=sys.stderr)
-            pv.files_in_no_manifest(target, [], notes := [])
+            pv.files_in_no_manifest(target, [], notes := [], marks := [])
             for folder in notes:
                 print(f"NOTE: a run in {display_path(folder)} was stopped, or goes on. The next run there writes the manifest of "
                       "what it had finished")
+            for folder, step in marks:                  # of vEmProc and SEmProc (known issue 489)
+                print(f"NOTE: the step {step} in {display_path(folder)} was stopped, ended with an error or goes on: run it again")
             return 2
     elif os.path.isfile(pv.long_path(str(target))):
         manifests, left_out, shown_base = [target], 0, target.parent
     else:
         print(f"python -m improc verify: {display_path(target)} does not exist", file=sys.stderr)
         return 2
-    counts = {"files": 0, "data_bad": 0, "record_changed": 0, "missing": 0, "earlier": 0}
+    try:
+        rewritten = as_last_written(pv.manifest_base(target / pv.MANIFEST_NAME if os.path.isdir(pv.long_path(str(target))) else target)) \
+            if args.include_superseded or "_superseded" in (target.name, target.parent.name, target.parent.parent.name) else set()
+    except UnreadableManifest as err:
+        print(f"python -m improc verify: cannot read {display_path(err.manifest)}: {type(err.reason).__name__}: {err.reason}", file=sys.stderr)
+        return 2
+    counts = {"files": 0, "data_bad": 0, "record_bad": 0, "record_changed": 0, "missing": 0, "earlier": 0}
 
     def shown(m: Path) -> str:
         return m.relative_to(shown_base).as_posix() if m.is_relative_to(shown_base) else m.name
@@ -444,9 +544,15 @@ def verify(args) -> int:
                 aside = moved_aside(base, entries[r["path"]], copies)
                 print(f"  MISSING  {r['class']:<10s} {r['path']}"
                       + (f"  (a later run moved it to {aside.relative_to(base).as_posix()})" if aside else ""))
-            elif r["class"] == pv.RUN_RECORD:
+            elif r["expected"]:
                 counts["record_changed"] += 1
                 print(f"  changed  {r['class']:<10s} {r['path']}  (run record: expected to differ; not counted)")
+            elif r["class"] == pv.RUN_RECORD and _path_key(base, r["path"]) in rewritten and not os.path.isfile(pv.long_path(m.parent / r["path"])):
+                counts["record_changed"] += 1
+                print(f"  changed  {r['class']:<10s} {r['path']}  (a later run wrote it again, and it is as that run left it; not counted)")
+            elif r["class"] == pv.RUN_RECORD:
+                counts["record_bad"] += 1
+                print(f"  CHANGED  {r['class']:<10s} {r['path']}  (not as the last run that wrote it left it)")
             else:
                 counts["data_bad"] += 1
                 print(f"  CHANGED  {r['class']:<10s} {r['path']}")
@@ -476,25 +582,51 @@ def verify(args) -> int:
     if not counts["files"]:                        # manifests of runs that only moved files: nothing was checked
         print("python -m improc verify: the manifest(s) list no file: nothing to check", file=sys.stderr)
         return 2
+    alone, marks, every = [], [], manifests
     if os.path.isdir(pv.long_path(str(target))):   # no manifest, nothing to compare with: said, and no difference
         notes: list = []
-        alone = pv.files_in_no_manifest(target, find_manifests(target, True)[0], notes)
+        every = find_manifests(target, True)[0]
+        alone = pv.files_in_no_manifest(target, every, notes, marks, links := [])
+        steps, gone = steps_without_folder(target, every)
+        if steps:
+            print(f"NOTE: vEmProc writes one manifest into each step folder. Checked here: {', '.join(steps)}. A step folder that is not there "
+                  "takes its manifest with it, so compare these names with the steps that you ran"
+                  + (f". The same runs were asked for {', '.join(gone)}, too, which {'are' if len(gone) > 1 else 'is'} not here: "
+                     "gone, or skipped because the configuration has no such section" if gone else ""))
+        if links:
+            print(f"NOT CHECKED: {len(links)} link(s) to folders, which are not followed: "
+                  + ", ".join(f.relative_to(target).as_posix() for f in links[:3]) + (", ..." if len(links) > 3 else ""))
         for folder in notes:
             print(f"NOTE: a run in {display_path(folder)} was stopped, or goes on. Until the same steps have run again there, to "
                   "their end, files that it made again can be given above as CHANGED or MISSING")
         if alone:
             names = [f.relative_to(target).as_posix() for f in alone[:3]]
+            for m in pv.manifests_gone(every):         # only when files are left over: else nothing depends on it
+                n = sum(f.is_relative_to(pv.manifest_base(m)) for f in alone)
+                if n:
+                    counts["missing"] += 1
+                    print(f"  MISSING  manifest   {m.relative_to(target).as_posix()}  (of an earlier run; it can list some of the {n} files "
+                          "below that are not checked. Put the folder _superseded/ back, or copy it again with the archive; or run all "
+                          "steps again with --force, then qa_full_run if it was used)")
             print(f"NOT CHECKED: {len(alone)} file(s) that no manifest below this folder lists: " + ", ".join(names)
                   + (", ..." if len(alone) > 3 else "") + " (made by a run that was stopped or by a tool that writes no "
-                  "manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one)")
-    bad = counts["data_bad"] + counts["missing"]
+                  "manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one; or the "
+                  "folder _superseded/ is not there, which holds the manifests of earlier runs)")
+    current = [m for m in every if "_superseded" not in m.relative_to(shown_base).parts] or every
+    steps = steps_not_ok(current, [m for m in every if m not in current], marks)
+    for folder, step, word in steps:
+        where = folder.relative_to(shown_base).as_posix() if folder.is_relative_to(shown_base) else folder.name
+        print(f"  STEP     {word:<12s} {step}  (in {where}/: {_STEP_WORDS.get(word, 'it did not end with ok')}. Read its messages, and run it again)")
+    bad = counts["data_bad"] + counts["record_bad"] + counts["missing"]
     print(f"verify: {len(manifests) + len(earlier)} manifest(s), {counts['files']} files; "
           f"{counts['data_bad']} data file(s) changed, "
+          + (f"{counts['record_bad']} run-record file(s) damaged or edited, " if counts["record_bad"] else "") +
           f"{counts['missing']} missing; {counts['record_changed']} run-record file(s) changed (not counted)"
           + (f"; {counts['earlier']} file(s) checked against an earlier run's manifest" if counts["earlier"] else "")
           + (f"; {left_out} superseded manifest(s) not checked (--include-superseded)" if left_out else "")
-          + (": OK" if not bad else ": DIFFERENCES FOUND"))
-    return 1 if bad else 0
+          + (f"; {len(steps)} step(s) did not end well" if steps else "")
+          + (": DIFFERENCES FOUND" if bad else ": the files match their manifests, but NOT EVERY STEP ENDED WELL" if steps else f": OK for the files checked; {len(alone)} file(s) NOT CHECKED" if alone else ": OK"))
+    return 1 if bad or steps else 0
 
 
 def main(argv: list[str] | None = None) -> int:

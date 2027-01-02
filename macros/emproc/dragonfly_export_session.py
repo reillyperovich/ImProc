@@ -58,7 +58,11 @@ Parameters (edit the block "USER SETTINGS" below)
     TITLE_MUST_CONTAIN         "" exports everything; otherwise only titles containing this text,
                                or any one of several texts if a tuple is given
     COMPRESS_LABELS            True writes ROI / multi-ROI TIFFs with lossless zlib compression
-    SKIP_EXISTING              True leaves files that already exist untouched (safe to re-run)
+    SKIP_EXISTING              True leaves a file untouched when the manifest of the run before has the same object with the
+                               same grid, voxel size, voxel count of every label and names, and an image also the same values
+                               (safe to re-run); any other file is written again
+                               (since 1.5; before, every existing file was left, also with a former voxel size).
+                               Whatever this says, a file that holds an object under a former name goes to _superseded/
 
 How to run
     See the README next to this file (step by step, with what to send back if it fails).
@@ -171,26 +175,136 @@ def write_tiff(path, array, spacing_xyz, extra_metadata, compress):
                    description=description, metadata=None)
     if sx > 0 and sy > 0:
         options.update(resolution=(0.01 / sx, 0.01 / sy), resolutionunit="CENTIMETER")
-    if compress:
+    # Under another name until it is whole: a file cut short by a full disk, or because Dragonfly was closed, would be left
+    # as it is by the next run (SKIP_EXISTING).
+    part = path + ".part"
+    try:
         try:
-            tifffile.imwrite(path, array, compression="zlib", **options)
-            return os.path.getsize(path)
+            tifffile.imwrite(part, array, **(dict(options, compression="zlib") if compress else options))
         except Exception:                       # compression codec unavailable: fall back to uncompressed
-            pass
-    tifffile.imwrite(path, array, **options)
+            if not compress:
+                raise
+            tifffile.imwrite(part, array, **options)
+        os.replace(part, path)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
     return os.path.getsize(path)
+
+
+def set_former_names_aside(out_dir, rows, log):
+    """Move the TIFFs of an earlier run that hold an object of this run under another name to _superseded/, and return their number. The name holds
+    the place of the object in the list and its title, and both change when an object is loaded, removed or renamed: the former file, perhaps with a
+    former voxel size, stayed beside the new one up to 1.4.2 (known issue 497). Files without a row are named and left."""
+    now = {r["output_file"] for r in rows if r["output_file"]}
+    here = {(r["kind"], str(r["guid"])[:8]) for r in rows if r["status"] in ("exported", "skipped (file exists)")}
+    moved, others = [], []
+    for name in sorted(os.listdir(out_dir)):
+        made = re.fullmatch(r"(channel|roi|multiroi)_\d{3,}_.*_([^_]{1,8})\.tif", name)
+        if not made or name in now:
+            continue
+        if (made[1], made[2]) not in here:
+            others.append(name)
+            continue
+        aside = os.path.join(out_dir, "_superseded", time.strftime("%Y%m%dT%H%M%S__") + name)
+        os.makedirs(os.path.dirname(aside), exist_ok=True)
+        try:
+            os.replace(os.path.join(out_dir, name), aside)
+            moved.append(name)
+        except OSError as err:                      # open in another program
+            log(f"WARNING: {name} is of an earlier run and could not be moved to _superseded/ ({err}): do not use it")
+    if moved:
+        log(f"{len(moved)} file(s) of an earlier run hold objects of this run under another name; they are now in _superseded/: {', '.join(moved)}")
+    if others:
+        log(f"WARNING: {len(others)} TIFF(s) in the folder are in no row of {MANIFEST_NAME}: this run could not tell that they hold an object as it is now. Look what they are before you use them: {', '.join(others)}")
+    return len(moved)
 
 
 def write_manifest(path, rows):
     """Write the manifest CSV (rewritten after every object so that a crash loses nothing)."""
-    with open(path, "w", newline="", encoding="utf-8") as fh:
+    with open(path + ".part", "w", newline="", encoding="utf-8") as fh:       # the former one stays whole until the new one is
         writer = csv.DictWriter(fh, fieldnames=MANIFEST_COLUMNS, extrasaction="ignore")
         writer.writeheader()
         for row in rows:
             writer.writerow(row)
+    os.replace(path + ".part", path)
 
 
-# ---------------------------------------------------------------------------- 3. Dragonfly object model (NEVER RUN)
+def read_manifest(path):
+    """{(kind, guid): row} of the run before in the same folder, {} if there is none or it cannot be read."""
+    limit = csv.field_size_limit(2 ** 31 - 1)    # a cell holds the names of all labels, with some thousand labels more than the 131072 characters
+    try:                                         # that Python reads: the manifest then counted as missing (known issue 506)
+        with open(path, newline="", encoding="utf-8") as fh:
+            return {(r["kind"], r["guid"]): r for r in csv.DictReader(fh)}
+    except (OSError, KeyError, ValueError, csv.Error):
+        return {}
+    finally:
+        csv.field_size_limit(limit)
+
+
+SAME_GRID = ("title", "output_file", "nx", "ny", "nz", "nt", "spacing_x", "spacing_y", "spacing_z")
+CHECKED = ("dtype", "array_route", "file_bytes")            # empty in a manifest whose counts were lost by a second run before 1.5
+
+
+def same_values(path, array):
+    """True when the TIFF at `path` holds exactly this (z, y, x) array; read plane by plane, so that a large image is not in memory twice."""
+    try:
+        with tifffile.TiffFile(path) as tif:
+            if len(tif.pages) != len(array):
+                return False
+            for page, plane in zip(tif.pages, array):
+                stored = page.asarray()
+                if (stored.dtype, stored.shape) != (plane.dtype, plane.shape) or stored.tobytes() != plane.tobytes():      # bytes: NaN equals NaN
+                    return False
+        return True
+    except Exception:                           # not a whole TIFF: it is written again
+        return False
+
+
+def still_valid(before, row, path, obj):
+    """True when the file at `path` was written for this object as it is now: the run before says so, and the size on disk is the one it wrote.
+    The values of an image are compared with those in the file. Of a label image only the sizes are, so that an
+    interrupted export is resumed quickly: a change that keeps the number of voxels of every label, such as an object that was moved, is not seen."""
+    if not before or before["status"] not in ("exported", "skipped (file exists)") or not all(before.get(k) for k in CHECKED):
+        return False
+    if before["file_bytes"] != str(os.path.getsize(path)) or any(before[k] != ("" if row[k] is None else str(row[k])) for k in SAME_GRID):
+        return False
+    if row["kind"] == "channel":
+        return (before["value_slope"], before["value_offset"]) == (str(obj.getSlope()), str(obj.getOffset())) \
+            and same_values(path, _as_zyx(obj.getNDArray(0), row))
+    if before["total_voxel_count_dragonfly"] != str(obj.getTotalVoxelCount()):
+        return False
+    if row["kind"] != "multiroi":
+        return True
+    numbers = json.loads(before["label_numbers"])
+    return (before["label_count"] == str(obj.getLabelCount())
+            and json.loads(before["label_names"]) == {str(n): obj.getLabelName(n) for n in numbers}
+            and json.loads(before["label_sizes_dragonfly"]) == {str(n): int(obj.getLabelSize(n)) for n in numbers})
+
+
+def take_over(before, row):
+    """Fill the row of a file that is left as it is with the counts and names of the run that wrote it."""
+    row.update({k: v for k, v in before.items() if k in row and row[k] == "" and k != "error"})
+    row["counts_match"] = {"True": True, "False": False}.get(row["counts_match"], "")
+    row["status"] = "skipped (file exists)"
+
+
+def keep_other_part(before, row, out_dir, obj):
+    """For an object that the settings of this run leave out: when an earlier run exported it into the same folder and it has not changed since,
+    its row stays in the manifest, and this returns True. So does the row of an error. Up to 1.4.2 an export in parts deleted the rows of the parts before (known issue 506)."""
+    if (before or {}).get("status") == "ERROR":                # the export as a whole is not complete, whatever this part does
+        row.update(status="ERROR", error=before["error"])
+        return True
+    name = (before or {}).get("output_file")
+    path = os.path.join(out_dir, name or "")
+    if not name or not os.path.isfile(path) or not still_valid(before, dict(row, output_file=name), path, obj):
+        return False
+    row["output_file"] = name
+    take_over(before, row)
+    return True
+
+
+# ---------------------------------------------------------------------------- 3. Dragonfly object model (run inside version 2027.1.0.2243 only)
 def _load_object_model():
     """Return Dragonfly's `ors` module (ORSModel.ors). Only available inside Dragonfly."""
     try:
@@ -301,24 +415,27 @@ def run():
     os.makedirs(out_dir, exist_ok=True)
     log = Log(os.path.join(out_dir, LOG_NAME))
     log(f"export started; output folder {out_dir}; numpy {np.__version__}; tifffile {tifffile.__version__}")
-    jobs = []
-    if EXPORT_CHANNELS:
-        jobs.append(("channel", ors.Channel, export_channel))
-    if EXPORT_ROIS:
-        jobs.append(("roi", ors.ROI, export_roi))
-    if EXPORT_MULTIROIS:
-        jobs.append(("multiroi", ors.MultiROI, export_multiroi))
+    jobs = [(EXPORT_CHANNELS, "channel", ors.Channel, export_channel), (EXPORT_ROIS, "roi", ors.ROI, export_roi),
+            (EXPORT_MULTIROIS, "multiroi", ors.MultiROI, export_multiroi)]
+    manifest = os.path.join(out_dir, MANIFEST_NAME)
+    earlier = read_manifest(manifest)            # of the run before: its counts are kept for the files that are left as they are
     rows = []
-    for kind, cls, exporter in jobs:
+    for wanted, kind, cls, exporter in jobs:
+        if not wanted and not any(k == kind for k, _guid in earlier):
+            continue
         objects = list(cls.getAllInstances())
-        log(f"{kind}: {len(objects)} object(s) found")
+        if wanted:
+            log(f"{kind}: {len(objects)} object(s) found")
         for index, obj in enumerate(objects):
             row = dict.fromkeys(MANIFEST_COLUMNS, "")
             row.update(kind=kind, index=index)
             started = time.time()
             try:
                 row.update(_common_fields(obj))
-                if not row["is_representable"] and not INCLUDE_NON_REPRESENTABLE:
+                if not wanted:                                             # only what an earlier part of the export wrote
+                    if not keep_other_part(earlier.get((kind, str(row["guid"]))), row, out_dir, obj):
+                        continue
+                elif not row["is_representable"] and not INCLUDE_NON_REPRESENTABLE:
                     row["status"] = "skipped (not representable)"
                 elif SKIP_TITLE_PREFIXES and (row["title"] or "").startswith(tuple(SKIP_TITLE_PREFIXES)):
                     row["status"] = "skipped (title prefix)"
@@ -332,24 +449,36 @@ def run():
                     name = f"{kind}_{index:03d}_{safe_name(row['title'])}_{row['guid'][:8]}.tif"
                     path = os.path.join(out_dir, name)
                     row["output_file"] = name
-                    if SKIP_EXISTING and os.path.exists(path):
-                        row["status"] = "skipped (file exists)"
+                    before = earlier.get((kind, str(row["guid"])))
+                    if SKIP_EXISTING and os.path.exists(path) and still_valid(before, row, path, obj):
+                        take_over(before, row)
                     else:
+                        if SKIP_EXISTING and os.path.exists(path):
+                            log(f"   {name}: written again, because the manifest does not say that the file holds the object as it is now")
                         exporter(obj, row, path, log)
                         row["status"] = "exported"
+                if row["status"].startswith(("skipped (title ", "skipped (not representable")):
+                    keep_other_part(earlier.get((kind, str(row["guid"]))), row, out_dir, obj)
             except Exception as err:
+                if not wanted:
+                    continue
                 row["status"] = "ERROR"
                 row["error"] = f"{type(err).__name__}: {err}"
                 log(f"ERROR on {kind} #{index} ({row.get('title')!r}); traceback follows\n" + traceback.format_exc())
             row["seconds"] = round(time.time() - started, 1)
             rows.append(row)
-            write_manifest(os.path.join(out_dir, MANIFEST_NAME), rows)     # rewritten after every object
+            done = {(r["kind"], str(r["guid"])) for r in rows}             # rewritten after every object; what this run has not reached keeps its former row
+            write_manifest(manifest, rows + [r for k, r in earlier.items() if k not in done])
             log(f"   {kind} #{index} {row.get('title')!r}: {row['status']}"
                 + (f", counts_match={row['counts_match']}" if row.get("counts_match") != "" else ""))
+    write_manifest(manifest, rows)                                         # the objects of this session only
+    set_former_names_aside(out_dir, rows, log)
     n_err = sum(r["status"] == "ERROR" for r in rows)
+    n_kept = sum(r["status"] == "skipped (file exists)" for r in rows)
     n_exp = sum(r["status"] == "exported" for r in rows)
     n_bad = sum(r.get("counts_match") is False for r in rows)
     log(f"export finished: {n_exp} exported, {n_err} error(s), {n_bad} voxel-count mismatch(es), "
+        + (f"{n_kept} file(s) of an earlier run left as they are, " if n_kept else "") +
         f"{len(rows)} object(s) listed in {MANIFEST_NAME}")
     return rows
 

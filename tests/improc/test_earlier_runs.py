@@ -23,7 +23,8 @@ Covered (offline, synthetic files written by the tests; standard library + numpy
     * `improc verify` says how many files no manifest lists, and that a run was stopped, with its exit code unchanged; not
       counted: `_superseded/`, `_staging/`, `_unfinished/`, manifests, temporary files and the files that Windows and macOS put
       into a folder;
-    * savez leaves no file that was cut short.
+    * savez leaves no file that was cut short;
+    * `improc verify` names the step folders of vEmProc that it found, the steps without one, and links to folders (KNOWN_ISSUES 472).
 How to run (repository root; either environment)
     python -m unittest discover -s tests/improc -t . -v
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
@@ -116,7 +117,7 @@ class TestNotes(Case):
 
     def changed(self):
         code, said = self.verify()
-        return code, sorted(x.split()[-1] for x in said.splitlines() if x.startswith(("  CHANGED", "  MISSING")))
+        return code, sorted(x.split()[2] for x in said.splitlines() if x.startswith(("  CHANGED", "  MISSING")))
 
     def test_the_next_run_writes_its_manifest(self):
         self.run_of(self.FILES, stop=True, notes=True)
@@ -148,8 +149,8 @@ class TestNotes(Case):
                     self.assertEqual(self.changed(), (0, []) if when == "after" else (1, [IMAGE]))
                     if when != "before":
                         self.damage(RECORD if when == "both" else IMAGE)
-                    for _ in range(2):
-                        self.assertEqual(self.changed(), (1, [IMAGE]))        # the record is a run-record: named, not counted
+                    for _ in range(2):                                        # a damaged record counts too (known issue 189)
+                        self.assertEqual(self.changed(), (1, [RECORD, IMAGE] if when == "both" else [IMAGE]))
                         self.assertEqual(self.run_of(kept=[(RECORD, [IMAGE])], notes=True), [])
 
     def test_a_stopped_run_that_made_files_again(self):
@@ -658,23 +659,34 @@ class TestNotes(Case):
         self.assertEqual(self.notes(), [])
 
     def test_a_run_that_notes_more_while_another_one_starts(self):
-        """The other one read its notes and deleted them unread, with what had been added in between."""
-        self.run_of({"a": b"a"}, stop=True, notes=True)
-        setting, run, real = os.environ[pv.ENV_RUN_NOTES], pv.current_run(), pv._put_manifest
+        """The other one read its notes and deleted them unread, with what had been added in between. A start time is in whole
+        seconds: when the other one began later, it is the newer one that lists what came while it went on."""
+        top = self.out
+        for seconds, listed in ((0, ["a", "b"]), (1, ["a"])):
+            self.out = top / str(seconds)
+            self.out.mkdir()
+            with self.subTest(seconds=seconds):
+                with mock.patch.object(pv, "_utc_now", return_value="2030-01-01T00:00:00+00:00"):
+                    self.run_of({"a": b"a"}, stop=True, notes=True)
+                setting, run, real = os.environ[pv.ENV_RUN_NOTES], pv.current_run(), pv._put_manifest
 
-        def put(*a, **k):
-            now = dict(pv._run)
-            with mock.patch.dict(os.environ, {pv.ENV_RUN_NOTES: setting}), mock.patch.dict(pv._run, run):
-                self.write(self.out, {"b": b"b"})
-                pv.note_finished([self.out / "b"])
-            self.assertEqual(pv._run, now)
-            return real(*a, **k)
-        with mock.patch.object(pv, "_put_manifest", put):
-            self.run_of()
-        self.assertEqual(len(self.notes()), 1)
-        self.run_of()
-        self.assertEqual(([e["path"] for e in self.doc(self.out)["files"]], self.notes(), self.verify()[0]), (["a", "b"], [], 0))
-        self.assertNotIn("NOT CHECKED", self.verify()[1])
+                def put(*a, **k):
+                    now = dict(pv._run)
+                    with mock.patch.dict(os.environ, {pv.ENV_RUN_NOTES: setting}), mock.patch.dict(pv._run, run):
+                        self.write(self.out, {"b": b"b"})
+                        pv.note_finished([self.out / "b"])
+                    self.assertEqual(pv._run, now)
+                    return real(*a, **k)
+                with mock.patch.object(pv, "_utc_now", return_value=f"2030-01-01T00:00:0{seconds}+00:00"):
+                    with mock.patch.object(pv, "_put_manifest", put):
+                        self.run_of()
+                    self.assertEqual(len(self.notes()), 1)
+                    self.run_of()
+                self.assertEqual(([e["path"] for e in self.doc(self.out)["files"]], self.notes(), self.verify()[0]), (listed, [], 0))
+                self.assertNotIn("NOT CHECKED", self.verify()[1])
+                for name in "ab":                                  # both are in a manifest that counts
+                    self.damage(name)
+                self.assertEqual(self.changed(), (1, ["a", "b"]))
 
     def test_an_output_folder_inside_another(self):
         """A file is noted in the innermost one, as in the manifests. A run in the outer folder writes both; one in the inner
@@ -1073,7 +1085,9 @@ class TestFolders(Case):
         self.run_of({"t.csv": b"t", IMAGE: b"image", RECORD: b"record"})
         self.assertEqual([e["path"] for e in self.doc(self.out)["files"]], ["t.csv"])
         self.assertEqual(self.run_of(kept=[(RECORD, [IMAGE])]), [])
-        self.assertNotIn("NOT CHECKED", self.verify()[1])
+        said = self.verify()[1]                     # since known issue 472: the link is named, and no file behind it is counted
+        self.assertIn("NOT CHECKED: 1 link(s) to folders, which are not followed: s\n", said)
+        self.assertNotIn("file(s) that no manifest", said)
 
     def test_a_file_outside_every_output_folder(self):
         (self.dir / "a.json").write_bytes(b"a")
@@ -1108,6 +1122,7 @@ class TestVerifyCountsThem(Case):
         self.assertIn(f"NOT CHECKED: 4 file(s) that no manifest below this folder lists: s/a, s/b, {RECORD}, ... (made by a run that was "
                       "stopped or by a tool that writes no manifest, or put there by somebody;", said)
         self.assertTrue(said.splitlines()[-1].startswith("verify: "), said)    # the line that ends the output stays the last
+        self.assertTrue(said.rstrip().endswith(": OK for the files checked; 4 file(s) NOT CHECKED"), said)
         (self.out / "t.csv").write_bytes(b"T")
         self.assertEqual(self.verify()[0], 1)
         self.assertNotIn("NOT CHECKED", self.verify(self.out / pv.MANIFEST_NAME)[1])      # one manifest was asked for
@@ -1169,6 +1184,62 @@ class TestSavez(Case):
                     self.assertEqual(z["a"].tolist(), [1])
             else:
                 pv.savez(p, a=np.array([1]))
+
+
+class WhatNoManifestCanTell(Case):
+    """A step folder of vEmProc that is gone with its manifest, and links to folders (known issue 472)."""
+
+    def vem_run(self, steps: str, folders) -> None:
+        roots = [self.out / f for f in folders]
+        pv.start_run(None)
+        before = pv.snapshot_roots(roots)
+        for r in roots:
+            self.write(r, {"t.csv": steps.encode()})
+        self.assertEqual(len(pv.write_run_manifests(roots, before, "vem", steps)), len(roots))
+
+    def verify(self, target=None):
+        with contextlib.redirect_stdout(io.StringIO()) as said, contextlib.redirect_stderr(said):
+            code = icli.main(["verify", str(target or self.out)])
+        return code, said.getvalue()
+
+    def test_a_step_folder_that_is_gone(self):
+        self.vem_run("inventory,session-read,morpho", ["inventory", "session_read"])          # morpho: not in the configuration
+        self.vem_run("mrc", ["mrc"])
+        code, said = self.verify()
+        self.assertEqual(code, 0, said)
+        self.assertIn("Checked here: inventory, mrc, session_read. ", said)
+        self.assertIn("asked for morpho, too, which is not here", said)
+        shutil.rmtree(self.out / "session_read")
+        code, said = self.verify()
+        self.assertEqual(code, 0, said)
+        self.assertIn("Checked here: inventory, mrc. ", said)
+        self.assertIn("asked for morpho, session_read, too, which are not here", said)
+        self.assertNotIn("NOTE", self.verify(self.out / "mrc")[1])                            # one step folder alone
+
+    def test_a_first_run_that_was_stopped(self):
+        """Known issue 489: there is no manifest yet, and the mark of the step was not mentioned."""
+        self.write(self.out / "morpho", {"_unfinished/morpho.txt": b"", "t.csv": b"t"})
+        code, said = self.verify()
+        self.assertEqual(code, 2, said)
+        self.assertRegex(said, "NOTE: the step morpho in .*morpho was stopped, ended with an error or goes on")
+
+    def test_other_commands_have_no_such_note(self):
+        pv.start_run(None)
+        before = pv.snapshot_roots([self.out])
+        self.write(self.out, {IMAGE: b"image"})
+        pv.write_run_manifests([self.out], before, "lmproc", "convert,render")
+        self.assertEqual((self.verify()[0], "NOTE" in self.verify()[1]), (0, False))
+
+    def test_a_link_to_a_folder_is_named(self):
+        self.vem_run("mrc", ["mrc"])
+        self.write(self.dir / "elsewhere", {"x.csv": b"x"})
+        try:
+            os.symlink(self.dir / "elsewhere", self.out / "mrc" / "linked", target_is_directory=True)
+        except OSError as err:
+            self.skipTest(f"no links here: {err}")
+        code, said = self.verify()
+        self.assertEqual(code, 0, said)
+        self.assertIn("NOT CHECKED: 1 link(s) to folders, which are not followed: mrc/linked", said)
 
 
 if __name__ == "__main__":

@@ -49,7 +49,8 @@ work_dir: '<output-root>/_pipeline'
 config_dir: '<folder for sessions.csv>'
 
 # Time zone of the site where the instruments run (IANA tz-database name, for example 'Etc/UTC').
-# Instruments store acquisition times in UTC; the acquisition date is taken in this zone.
+# Most formats store the acquisition time in UTC; the acquisition date is taken in this zone. Zeiss .lsm and Olympus .oif and
+# .oib store the clock of the microscope's computer, which is used as it is: for them this zone changes nothing.
 # Required: there is no default; the command line refuses the file while this placeholder is left.
 timezone: '<iana-time-zone>'
 
@@ -57,6 +58,7 @@ timezone: '<iana-time-zone>'
 # File classes that are converted (see lmproc/catalog.py).
 include_classes: [raw, deconvolved, cs_projection]
 # Stem suffixes written by cellSens deconvolution ("5 Adv. MLE" etc.); longest first is safest.
+# Required: write [] when there are none.
 deconvolved_suffixes: ['_5ADVMLE', '_deconvo', '_deconv', '_decon', '_CI', '_ADVMLE']
 
 # Java heap for Bio-Formats. convert builds the metadata of each series from the OME-XML of the whole source
@@ -68,37 +70,42 @@ deconvolved_suffixes: ['_5ADVMLE', '_deconvo', '_deconv', '_decon', '_CI', '_ADV
 # the memory of the computer.
 jvm_heap: '1g'
 
+# How the OME-TIFF files are written.
 tiff:
-  compression: 'zlib'   # lossless (Deflate). Never JPEG.
+  compression: 'zlib'   # lossless (Deflate), the only value. Never JPEG.
   zlib_level: 6         # 1 (fast) .. 9 (small); lossless at every level
   threads: 8            # parallel Deflate encoding of strips/tiles
   tile: 512             # tiled when a plane is larger than tile_above px
   tile_above: 2048
   bigtiff_above_gb: 3.5 # BigTIFF when the uncompressed series exceeds this
 
-# Second decode of the source during convert: for a Leica .lif, liffile, for a Nikon .nd2, nd2, and for an Imaris .ims,
-# h5py (none has code in common with Bio-Formats) decodes every plane again and each must give the SHA-256 that Bio-Formats
-# gave; a difference fails the conversion. Other formats are recorded as "not compared". false switches it off;
-# every conversion record then says so.
+# Second decode of the source during convert: another reader than Bio-Formats decodes every plane again, and each must give
+# the SHA-256 that Bio-Formats gave; a difference fails the conversion. Leica .lif: liffile; Nikon .nd2: nd2; Imaris .ims:
+# h5py; after 1.4.2 also Zeiss .czi: czifile, .lsm: tifffile, Olympus .oib and .oif: oiffile, .oir and .vsi: ImProc itself (what each
+# has in common with Bio-Formats: docs/lmproc/WORKFLOW.md, section 3.2). Other formats, and files that the second reader
+# cannot decode, are recorded as "not compared". false switches it off; every conversion record then says so.
+# An .ims of which every plane is zeros is refused also with false.
 second_decoder:
   enabled: true
 
-# Check of the pixel size against the vendor metadata during convert: the Bio-Formats value of X and Y is compared
-# with the value the catalogue read from the vendor metadata (.lif: LAS X dimension description, length / (N - 1);
-# .vsi: the cellSens Calibration entry, as Bio-Formats reads it). Relative tolerance 1e-9 for both, measured
-# (lmproc.verify.pixel_size_tolerance). After 1.3.1 also X, Y and Z of every series of an .ims, with the length of the image
-# that the file states / the number of pixels; tolerance 0.05, because the length is stored as text with six digits.
+# Check of the pixel size during convert: the value of Bio-Formats is compared with a second reading of the file, which the
+# catalogue holds, for every format that LmProc converts (since 1.4.1; KNOWN_ISSUES 5). The relative tolerance is a very small number
+# (1e-9 for most formats, 1e-6 for .ims, which keeps the length as text; lmproc.verify.pixel_size_tolerance).
+# An image for which the file gives no second value is converted and named NOT COMPARED in run.log, the tables and its PNGs.
 # On a mismatch:
 #   refuse  the series is converted and its pixels verified, but the result is not verified: the file goes to
 #           tif/_failed/ and the run ends with exit code 1 (default)
 #   ome     the Bio-Formats value stays in the OME-XML and the scale bar (you state that it holds)
 #   vendor  the vendor value is written into the OME-XML and used for the scale bar (you state that it holds)
+# A change reaches the images that were converted before, also back to refuse: they are then not verified any more, or have no size (since 1.5).
 # Every conversion record lists both values, their relative difference and the outcome (pixel_size_check).
 convert:
   on_pixel_size_mismatch: refuse
   # A source file that is shorter than its own tables say (a copy or a download that stopped; .lif, .lsm, .czi, .nd2,
-  # .ims and the .ets files of a .vsi are checked, lmproc/complete.py):
-  #   refuse   none of its series is converted and the run ends with exit code 1 (default)
+  # .ims, .oir, the .ets files of a .vsi and the .tif files of an .oif are checked, lmproc/complete.py), or a .vsi of
+  # which Bio-Formats would mix images or leave some out; also an image of which the second decoder finds planes whose data are damaged:
+  #   refuse   none of its series is converted and the run ends with exit code 1 (default). Of a file with damaged planes only the
+  #            images that hold them are refused: they go to tif/_failed/
   #   convert  they are converted as Bio-Formats reads them, with a WARNING in run.log and in the record: planes can be
   #            black, scrambled or missing. For a file of which no complete copy exists
   on_incomplete_source: refuse
@@ -119,14 +126,16 @@ render:
   # Linear display range per channel from percentiles of the 2-D image that is rendered
   # (Z max-projection). Recorded per PNG in display_ranges.csv and in the PNG text chunks.
   # PNGs are for viewing; analysis uses the OME-TIFF. FL 1/99.99: the camera offset / noise
-  # floor maps near black and sparse bright structures are not clipped.
+  # floor maps near black, and bright structures that cover more than 0.01 % of the image are not clipped.
   fl_percentiles: [1.0, 99.99]
   tl_percentiles: [0.5, 99.5]
-  # Time series: render the first time point and the maximum over time.
+  # Time series: 'first_and_max' renders the first time point and the maximum over time, 'first' the first time point only.
   time_mode: 'first_and_max'
-  # Planes larger than this (longest side, px) are block-averaged for PNG only.
+  # Planes larger than this (longest side, px) are block-averaged for PNG only. `convert` does it: after a change of this value,
+  # images that are converted already get PNGs of the new size with `--steps convert,render --force`.
   max_png_px: 8192
-  # Named merges. Each lists display colours; every FL channel of a listed colour is included.
+  # Merges. Only these six names are known: delete those that you do not want, or change their colours. Each lists display colours;
+  # every FL channel of a listed colour is included.
   # A merge is skipped (and the reason recorded) if any listed colour is absent.
   merges:
     merge_all:        {colours: ['*', 'TL']}      # every FL channel + TL
@@ -197,8 +206,8 @@ naming:
 # specific level wins). Annotates reports, channel tables, PNG text and the OME provenance comment;
 # it NEVER changes pixels or channel colours. Empty `windows` = no annotation.
 constructs:
-  undated_label: 'TODO: no acquisition date - construct not assigned'
-  outside_label: 'TODO: date outside every construct window'
+  undated_label: 'TODO: no acquisition date - construct not assigned'   # written for an image without a date
+  outside_label: 'TODO: date outside every construct window'            # written for a date in none of the `windows`
   # Labels starting with one of these prefixes are PRIMARY labels: two different primary labels at
   # one level -> 'AMBIGUOUS: ...'; channel_table.csv column carries_fusion is filled for them.
   primary_label_prefixes: []
@@ -231,8 +240,9 @@ constructs:
 # grey single-channel PNGs only, unless inherited under the proof of lmproc/csmip.py.
 cs_projection:
   enabled: true
-  suffix_regex: '(?i)_Maximum_Z$'
-  inherit_channel_names: true
+  suffix_regex: '(?i)_Maximum_Z$'    # a .vsi whose name without its extension matches is such a projection
+  inherit_channel_names: true        # take the names of the channels from the parent; false: the channels stay without a name
+  # That proof: at least this part of the pixels of each channel is equal to those of the maximum over Z that is made from the parent.
   inherit_min_equal_fraction: 0.999
 
 # --- LAS X analysis products inside .lif projects: LISTED, NOT CONVERTED -------------------------
@@ -241,25 +251,26 @@ cs_projection:
 # derived_not_reprocessed.csv with the parent acquisition.
 lasx_derived:
   enabled: true
-  child_of_image: true
+  child_of_image: true             # an image below another image is such a product; false: only name_patterns counts
   name_patterns: ['(?i)\s+separated(\s+\d+)?$']   # 'X separated', 'X separated 2'
   convert: false
 
-# Olympus FluoView .oif with its '<name>.oif.files' companion folder.
+# Olympus FluoView .oif with its '<name>.oif.files' companion folder. false: they are left out (.oib files are not).
 olympus_oif:
   enabled: true
 
 # Undated series (no acquisition timestamp): inherit the parent acquisition's date (LIF children)
 # or the single date of the container file; otherwise 'hold' = do not convert, list as NODATE in
-# folder_date_issues.csv.
+# folder_date_issues.csv. LmProc reads no date from an .ims of Imaris 5.5, also when the file holds one
+# (from a Nikon .nd2 it does since 1.5): for these write action: 'convert' (the folders are then called NODATE_...).
 undated:
   inherit_container_date: true
   action: 'hold'
 
 # --- duplicate detection by CONTENT (lmproc/dedupe.py) -------------------------------------------
 # SHA-256 of every pixel-bearing file (.vsi + all .ets, or .lif); only containers whose size
-# collides are hashed. Canonical copy: `prefer` prefixes, then rank_patterns, then
-# deprioritize_name_patterns, then non-backup path, then shortest path.
+# collides are hashed. Canonical copy: one that is not cut short, then `prefer` prefixes, then
+# rank_patterns, then deprioritize_name_patterns, then non-backup path, then shortest path.
 duplicates:
   by_content: true
   by_pixels: true              # same pixel files, different header (.ets / .oif planes)
@@ -268,7 +279,7 @@ duplicates:
   # series read at the same time; the planes held at one moment are kept within a quarter of jvm_heap
   decode_threads: 8
   lif_include_lifext: true     # .lifext belongs to the content of its .lif
-  backup_patterns: ['(?i)backup']
+  backup_patterns: ['(?i)backup']   # regular expressions; a path in which one is found is a backup
   prefer: []                   # path prefixes that always win
   # [{name: <text>, regex: <regex on the path with '/' separators>}]; first match = rank
   # EXAMPLE: [{name: 'dated session folder', regex: '(?i)/\d{1,2}_\d{1,2}_20\d{2}[^/]*/'}]
@@ -282,7 +293,8 @@ missing_pixel_note: ''
 
 # --- analysis (STEP 'analyse') -------------------------------------------------------------------
 # Block file with every analysis parameter; null = config/lmproc/blocks/analysis.yaml of the
-# repository. Keys given under `analysis:` below override the block file (deep merge); FLIM
+# repository. Write the whole path of your own file; it holds the heading `analysis:` and its keys. A file that
+# is not there or has an unknown key is refused. Keys given under `analysis:` below override it (deep merge); FLIM
 # parameters go under analysis.flim (template: config/lmproc/blocks/flim.yaml).
 analysis_config: null
 analysis:

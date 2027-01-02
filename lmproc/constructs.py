@@ -63,13 +63,15 @@ Example with invented names (see config/lmproc/pipeline.example.yaml):
             - {match: '(?i)(ctrl|control)', label: 'control (no fusion)', fp_channel: ''}
 
 Not a command-line script; used by lmproc.catalog and lmproc.report.
-Requires: Python standard library only.
+Requires: Python standard library; lmproc.dedupe (pandas).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
 import datetime as dt
 import re
+
+from .dedupe import one_form
 
 LEGACY_AFTER_LABEL = "not set - see construct register"
 
@@ -87,7 +89,7 @@ def windows(cc: dict) -> list:
     if not cc:
         return []
     if "windows" in cc:
-        return [dict(w, start=_d(w.get("start")), end=_d(w.get("end"))) for w in cc["windows"]]
+        return [dict(w, start=_d(w.get("start")), end=_d(w.get("end"))) for w in cc["windows"] or []]      # windows: with nothing below it
     # legacy: {before, rules}
     b = _d(cc.get("before"))
     return [dict(name="before-cutoff", start=None, end=b, rules=cc.get("rules", [])),
@@ -130,7 +132,7 @@ def match_rules(rel: str, rules: list, image_name: str | None = None, primary_pr
     if image_name:
         levels = [("image", str(image_name))] + levels
     for lvl, text in levels:
-        hits = [ru for ru in rules if re.search(ru["match"], text)]
+        hits = [ru for ru in rules if re.search(one_form(ru["match"]), one_form(text))]
         pt = sorted({h["label"] for h in hits if _is_primary(h["label"], primary_prefixes)})
         if len(pt) > 1:
             return "AMBIGUOUS: " + " / ".join(pt), "", lvl

@@ -31,6 +31,8 @@ Passes (lmproc.catalog.classify_files / build_catalog):
                  folder (FluoView per-plane .tif + .pty/.roi/.lut/.bmp)
         .lif  -> the .lif + '<stem>.lifext' when present (LAS X extension
                  file; config duplicates.lif_include_lifext, default true)
+        .oir  -> the .oir + the files <stem>_00001, _00002 ... in which a long
+                 recording goes on (since 1.4.2; lmproc/complete.py, oir_parts)
         other single-file formats -> the file itself
     content key = SHA-256 over the sorted list of (path relative to the
     container, size, SHA-256 of the file). Two containers are duplicates
@@ -42,6 +44,8 @@ Passes (lmproc.catalog.classify_files / build_catalog):
     raw integrity manifest path,size,mtime_ns,sha256) pre-fills the cache.
 
     Canonical copy of each duplicate group (the one converted):
+        0. a copy that is complete (lmproc/complete.py) wins over one that was cut
+           short: that one is refused (since 1.4.1, known issue 209)
         1. a path listed in `duplicates.prefer` (path prefix, components) wins
         1b. `duplicates.rank_patterns` (list of {name, regex}): the first regex
            that matches the path ('/' separators) gives its rank; lower rank
@@ -64,6 +68,7 @@ import csv
 import hashlib
 import os
 import re
+import unicodedata
 
 import pandas as pd
 
@@ -73,6 +78,13 @@ from improc.provenance import note_finished
 # --------------------------------------------------------------------------
 # (i) exclusion
 # --------------------------------------------------------------------------
+def one_form(text) -> str:
+    """A name with each accented letter as one sign. macOS can store such a letter as two signs, which look the same on the screen: what a person
+    writes in the configuration must fit both (known issue 604). For comparisons with the configuration only: on Linux two folders can have
+    names that differ in nothing else."""
+    return unicodedata.normalize("NFC", str(text))
+
+
 def norm_parts(path: str) -> tuple:
     """Path -> tuple of normalised components (absolute, case-folded on NT)."""
     p = os.path.normcase(os.path.abspath(path))
@@ -84,6 +96,29 @@ def is_under(path: str, prefix: str) -> bool:
     """True when `path` equals `prefix` or lies below it (whole components)."""
     a, b = norm_parts(path), norm_parts(prefix)
     return len(a) >= len(b) and a[: len(b)] == b
+
+
+def as_in_sources(paths, sources) -> tuple:
+    """(the exclude paths written as `sources` writes the same folders, those that lie in no source). The scan compares the text of paths: up to
+    1.4.2 `exclude_paths: \\\\server\\share\\old` excluded nothing beside `sources` with the drive letter of the same share, without a word (known issue 580). An entry
+    stays in the list as it is, and its other form is added, but only where its text lies in no source: a link inside one source is left out as
+    a link, and the folder to which it points stays, because it can be another source that nobody wanted to leave out."""
+    out, outside = [], []
+    for p in paths or []:
+        if not p:
+            continue
+        out.append(p)
+        if any(is_under(one_form(p), one_form(s)) or is_under(one_form(s), one_form(p)) for s in sources):
+            continue
+        real, found = norm_parts(os.path.realpath(p)), False
+        for s in sources:
+            of = norm_parts(os.path.realpath(s))
+            if real[:len(of)] == of:
+                found = True
+                out.append(os.path.join(s, os.path.relpath(os.path.realpath(p), os.path.realpath(s))))
+        if not found:
+            outside.append(p)
+    return list(dict.fromkeys(out)), outside
 
 
 def last_component(path: str) -> str:
@@ -101,23 +136,23 @@ def make_excluder(exclude_paths=(), exclude_dir_names=(), mode: str = "component
     exclude_paths match whole components (norm_parts: case-folded on Windows only).
     The reason string names the folder as found on disk."""
     paths = [e for e in (exclude_paths or []) if e]
-    names = {n.casefold() for n in (exclude_dir_names or []) if n}
+    names = {one_form(n).casefold() for n in (exclude_dir_names or []) if n}
     if mode not in ("components", "prefix"):
         raise ValueError(f"exclude_match must be 'components' or 'prefix', not {mode!r}")
-    legacy = [os.path.normcase(os.path.abspath(e)) for e in paths]
+    legacy = [one_form(os.path.normcase(os.path.abspath(e))) for e in paths]
 
     def excluded(d: str) -> str:
         name = last_component(d)
-        if name and name.casefold() in names:
+        if name and one_form(name).casefold() in names:
             return f"exclude_dir_names:{name}"
         if mode == "prefix":
-            nd = os.path.normcase(os.path.abspath(d))
+            nd = one_form(os.path.normcase(os.path.abspath(d)))
             for e, raw in zip(legacy, paths):
                 if nd.startswith(e):
                     return f"exclude_paths(prefix):{raw}"
             return ""
         for e in paths:
-            if is_under(d, e):
+            if is_under(one_form(d), one_form(e)):
                 return f"exclude_paths:{e}"
         return ""
     return excluded
@@ -145,6 +180,10 @@ def pixel_files(path: str, lif_include_lifext: bool = True) -> list:
         ext = os.path.splitext(path)[0] + ".lifext"
         if os.path.isfile(ext):
             out.append(ext)
+    elif low.endswith(".oir"):
+        from .complete import oir_parts
+        with contextlib.suppress(OSError):                 # no such folder: the .oir itself is missing, too
+            out += oir_parts(path)
     return out
 
 
@@ -202,13 +241,21 @@ def file_sha256(path: str, chunk: int = 16 << 20) -> str:
     return h.hexdigest()
 
 
-def hash_rows(csv_path: str, key: tuple) -> dict:
+def hash_rows(csv_path: str, key: tuple, log=None) -> dict:
     """{(path, bytes, time): SHA-256} of a table to which rows are only added (content_hashes.csv, source_hashes.csv); key:
     the column of the time and its type. A row that is not complete is passed over: a full disk or a power cut can leave a
-    part of one."""
+    part of one. log: a table that cannot be read (closed to this user, locked) is named and counts as empty, because it only
+    saves reading the files again; without log it is an OSError."""
     out, (column, kind) = {}, key
     if not os.path.exists(csv_path):
         return out
+    if log is not None:
+        try:
+            return hash_rows(csv_path, key)
+        except OSError as e:
+            log(f"WARNING: {csv_path} cannot be read ({type(e).__name__}: {e.strerror or e}). If it is open in another program, close it there. "
+                "This run reads the source files again to compare them")
+            return out
     with open(csv_path, encoding="utf-8", errors="replace", newline="") as fh, contextlib.suppress(csv.Error):
         for r in csv.DictReader(fh):
             with contextlib.suppress(TypeError, ValueError):
@@ -241,6 +288,20 @@ def add_hash_row(csv_path: str, row: dict) -> None:
     note_finished([csv_path])
 
 
+def keep_hash_row(csv_path: str, row: dict, log, refused: list) -> None:
+    """add_hash_row for a table that can be locked (open in another program, write-protected, full disk). The file was read and its hash
+    is known, so the run goes on with it. Up to 1.4.0 the error went on to source_state, which took it for a source file that cannot be
+    read: a replaced file counted as the one that was converted. refused: the tables that took no row, so that a step says it once."""
+    try:
+        add_hash_row(csv_path, row)
+    except OSError as e:
+        if csv_path not in refused:
+            refused.append(csv_path)
+            with contextlib.suppress(OSError):     # run.log on the same full disk: its error must not be taken for one of the source file
+                log(f"WARNING: {csv_path} cannot be written ({type(e).__name__}: {e.strerror or e}). If it is open in another program, close it there. "
+                    "This run compares the source files all the same; a later run reads them again")
+
+
 class HashCache:
     """(path, bytes, mtime_ns) -> sha256, persisted as CSV (append-only).
 
@@ -250,12 +311,13 @@ class HashCache:
     `seed(csv)` adds rows of an integrity manifest (columns path, size,
     mtime_ns, sha256; e.g. <work_dir>/pre_run_raw_manifest.csv) so files
     hashed there are not read again; a row is only used while the file's
-    size and mtime_ns are unchanged.
+    size and mtime_ns are unchanged. A hash that cannot be written into the table (keep_hash_row) is used all the same:
+    up to 1.4.1 its file counted as one that cannot be read, and two equal files were converted twice (KNOWN_ISSUES 261).
     """
 
-    def __init__(self, csv_path: str | None, seed_csv: str | None = None):
-        self.csv = csv_path
-        self.d = hash_rows(csv_path, ("mtime_ns", int)) if csv_path else {}
+    def __init__(self, csv_path: str | None, seed_csv: str | None = None, log=print):
+        self.csv, self.log, self.refused = csv_path, log, []           # refused: the table, when it takes no row (keep_hash_row)
+        self.d = hash_rows(csv_path, ("mtime_ns", int), log) if csv_path else {}
         self.n_seeded = 0
         if seed_csv:
             self.seed(seed_csv)
@@ -275,7 +337,7 @@ class HashCache:
         if k not in self.d:
             self.d[k] = file_sha256(path)
             if self.csv:
-                add_hash_row(self.csv, dict(path=k[0], bytes=k[1], mtime_ns=str(k[2]), sha256=self.d[k]))
+                keep_hash_row(self.csv, dict(path=k[0], bytes=k[1], mtime_ns=str(k[2]), sha256=self.d[k]), self.log, self.refused)
         return self.d[k]
 
 
@@ -283,8 +345,8 @@ def content_key(path: str, cache: HashCache, lif_include_lifext: bool = True) ->
     """SHA-256 over (relative name, size, sha256) of every pixel-bearing file.
     The container's own name is replaced by '<container>', the cellSens
     pixel folder _<stem>_ by '_<stem>_', the FluoView companion folder
-    '<name>.oif.files' by '<container>.files' and the LAS X '<stem>.lifext'
-    by '<container>ext', so a renamed copy with identical bytes is still
+    '<name>.oif.files' by '<container>.files', the LAS X '<stem>.lifext'
+    by '<container>ext' and '<stem>_00001' of a long .oir by '<container>_00001', so a renamed copy with identical bytes is still
     recognised as the same content."""
     base = os.path.dirname(path)
     name = os.path.basename(path)
@@ -300,6 +362,8 @@ def content_key(path: str, cache: HashCache, lif_include_lifext: bool = True) ->
             rel = "<container>.files/" + rel[len(name) + 7:]
         elif rel.lower() == (stem + ".lifext").lower():
             rel = "<container>ext"
+        elif name.lower().endswith(".oir"):                # one of its further files (pixel_files)
+            rel = "<container>" + rel[len(stem):]
         items.append(f"{rel.lower()}\t{os.path.getsize(f)}\t{cache.get(f)}")
     return hashlib.sha256("\n".join(sorted(items)).encode()).hexdigest()
 
@@ -307,34 +371,70 @@ def content_key(path: str, cache: HashCache, lif_include_lifext: bool = True) ->
 def rank_of(path: str, rank_patterns: list) -> tuple:
     """(rank, name) of the first duplicates.rank_patterns entry matching the
     path (separators normalised to '/'); (len(patterns), '') when none."""
-    p = path.replace("\\", "/")
+    p = one_form(path).replace("\\", "/")
     for i, rp in enumerate(rank_patterns or []):
         rx = rp["regex"] if isinstance(rp, dict) else rp
-        if re.search(rx, p):
+        if re.search(one_form(rx), p):
             return i, (rp.get("name", rx) if isinstance(rp, dict) else rx)
     return len(rank_patterns or []), ""
 
 
-def canonical_order(paths_prio: list, dcfg: dict) -> list:
+CUT_COPY = "this copy is incomplete"               # rule_text of canonical_order
+
+
+def is_incomplete(path: str) -> bool:
+    """True when the file itself shows that a part of it is missing (lmproc/complete.py): `convert` then refuses it."""
+    from . import complete
+    try:
+        return complete.check(path)["outcome"] == complete.INCOMPLETE
+    except OSError:
+        return False
+
+
+def same_file(a: str, b: str) -> bool:
+    """Whether two paths lead to one file, by a link of any kind: device and number of the file, or, on a drive that gives no numbers, the resolved path."""
+    try:
+        x, y = os.stat(a), os.stat(b)
+    except OSError:
+        return False
+    if x.st_ino and y.st_ino:
+        return (x.st_dev, x.st_ino) == (y.st_dev, y.st_ino)
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def linked_files(a: str, b: str) -> tuple:
+    """(how many files of the container a are files of the container b, how many a has): when all are, a is no second copy of the data, and deleting
+    b would delete a too (known issue 366)."""
+    its, other = pixel_files(a), {}
+    for f in pixel_files(b):
+        other.setdefault(os.path.basename(f), []).append(f)
+    others = [f for fs in other.values() for f in fs]
+    return sum(any(same_file(f, g) for g in (other.get(os.path.basename(f)) or others)) for f in its), len(its)
+
+
+def canonical_order(paths_prio: list, dcfg: dict, incomplete=None) -> list:
     """Sort [(path, root_priority)] so that element 0 is the canonical copy.
     Returns [(path, rule_text)] in that order; rule_text names the FIRST
-    criterion that separates the canonical copy from the runner-up."""
+    criterion that separates the canonical copy from the runner-up.
+    incomplete: is_incomplete, for copies whose files are not the same byte for byte: a copy that was cut short is refused, so the images of
+    the whole one were not converted at all when it stood behind (known issue 209)."""
     prefer = [p for p in (dcfg.get("prefer") or []) if p]
-    pats = [re.compile(x) for x in (dcfg.get("backup_patterns") or [])]
+    pats = [re.compile(one_form(x)) for x in (dcfg.get("backup_patterns") or [])]
     ranks = dcfg.get("rank_patterns") or []
 
     def is_backup(p):
-        return any(any(rx.search(c) for rx in pats) for c in re.split(r"[\\/]", p))
+        return any(any(rx.search(c) for rx in pats) for c in re.split(r"[\\/]", one_form(p)))
 
-    depri = [re.compile(x) for x in (dcfg.get("deprioritize_name_patterns") or [])]
+    depri = [re.compile(one_form(x)) for x in (dcfg.get("deprioritize_name_patterns") or [])]
 
     def key(pp):
         p, prio = pp
-        pref = 0 if any(is_under(p, x) for x in prefer) else 1
-        low = 1 if any(rx.search(os.path.basename(p)) for rx in depri) else 0
-        return (pref, rank_of(p, ranks)[0], low, 1 if is_backup(p) else 0, len(p), prio, p.lower())
+        pref = 0 if any(is_under(one_form(p), one_form(x)) for x in prefer) else 1
+        low = 1 if any(rx.search(one_form(os.path.basename(p))) for rx in depri) else 0
+        return (1 if p in cut else 0, pref, rank_of(p, ranks)[0], low, 1 if is_backup(p) else 0, len(p), prio, p.lower())
+    cut = {p for p, _ in paths_prio if incomplete(p)} if incomplete and len(paths_prio) > 1 else set()
     ordered = sorted(paths_prio, key=key)
-    names = ["duplicates.prefer", "rank", "deprioritize_name_patterns (processing-output name)",
+    names = [CUT_COPY, "duplicates.prefer", "rank", "deprioritize_name_patterns (processing-output name)",
              "non-backup path preferred", "shortest path", "source-root order", "path text"]
     k0 = key(ordered[0])
 
@@ -368,7 +468,7 @@ def find_content_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_cs
     cand = df[df.file_class.isin(classes) & (df.payload_bytes > 0)]
     sizes = cand.payload_bytes.value_counts()
     coll = cand[cand.payload_bytes.isin(sizes[sizes > 1].index)]
-    cache = HashCache(cache_csv, dcfg.get("hash_seed_manifest"))
+    cache = HashCache(cache_csv, dcfg.get("hash_seed_manifest"), log)
     if cache.n_seeded:
         log(f"  content dedupe: {cache.n_seeded} file hashes seeded from {dcfg.get('hash_seed_manifest')}")
     log(f"  content dedupe: {len(coll)} of {len(cand)} containers share a payload size -> hashing")
@@ -412,12 +512,14 @@ def find_pixel_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_csv:
     sizes = {}
     for r in cand.itertuples():
         fs = pixel_only_files(r.path)
-        if fs:
-            sizes[r.path] = sum(os.path.getsize(f) for f in fs)
+        try:
+            sizes.update({r.path: sum(os.path.getsize(f) for f in fs)} if fs else {})
+        except OSError as e:                       # a path that is too long for Windows (known issue 572): the image is refused by the catalogue
+            log(f"  pixel dedupe: {r.path}: a pixel file cannot be opened: {e!r}"[:300])
     ser = pd.Series(sizes, dtype="int64")
     vc = ser.value_counts()
     coll = ser[ser.isin(vc[vc > 1].index)]
-    cache = HashCache(cache_csv, dcfg.get("hash_seed_manifest"))
+    cache = HashCache(cache_csv, dcfg.get("hash_seed_manifest"), log)
     log(f"  pixel dedupe: {len(coll)} of {len(ser)} containers share a pixel-file size -> hashing")
     keys = {}
     for p in coll.index:
@@ -437,7 +539,7 @@ def find_pixel_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_csv:
     for k, ps in by_key.items():
         if len(ps) < 2:
             continue
-        order = canonical_order([(p, prio.get(p, 0)) for p in ps], dcfg)
+        order = canonical_order([(p, prio.get(p, 0)) for p in ps], dcfg, is_incomplete)
         canon = order[0][0]
         for p, rule in order[1:]:
             rows.append(dict(path=p, canonical=canon, pixel_sha256=k, payload_bytes=int(sizes[p]),

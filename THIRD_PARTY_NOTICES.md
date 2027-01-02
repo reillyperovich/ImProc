@@ -31,7 +31,7 @@ established from these sources is marked **not verified**.
 * **What it is.** Bio-Formats 9.0.0 is the Java library that reads vendor light-microscopy formats (Leica `.lif`,
   Evident/Olympus cellSens `.vsi`/`.ets`, and others) and supplies the OME-XML model. ImProc uses the file
   `bioformats_package.jar` of its release page, <https://github.com/ome/bioformats/releases/tag/v9.0.0> (52,385,751 bytes,
-  SHA-256 `3bcb9913d433d1afe7c5b4954ab709d2f323f2f605982d30987d017e73a6e4fb`). Up to ImProc 1.4.0 it was the file of the
+  SHA-256 `3bcb9913d433d1afe7c5b4954ab709d2f323f2f605982d30987d017e73a6e4fb`). Up to ImProc 1.4.2 it was the file of the
   conda package bftools 8.0.0 (bioconda).
 * **Licence: GPL-2.0-or-later.** Verified as follows. (X) `bioformats_package.jar` (jar manifest Implementation-Version
   9.0.0, build 8683f316a394f145f567bf7078de9f5c6309c894) bundles the GPL `formats-gpl` component. The readers ImProc relies on
@@ -57,7 +57,7 @@ established from these sources is marked **not verified**.
   * Not needed by: `lmproc.qc` (all 14 quality-control steps), `lmproc.tools.qa_full_run`, `emproc.vem`,
     `emproc.sem`, or the Dragonfly macro. The emproc environment does not contain Bio-Formats. One emproc test
     (`tests/emproc/sem/test_sem_ometiff.py`) optionally cross-reads output with Bio-Formats' `showinf` and is
-    skipped unless `EMPROC_SEM_SHOWINF` is set. The lmproc tests that need Java or Bio-Formats skip when these are
+    skipped unless `EMPROC_SEM_SHOWINF` is set. Of the lmproc tests that need Java or Bio-Formats, a part skips and others fail when these are
     absent.
   * In short: Bio-Formats is an optional, separately installed dependency of ImProc as a whole, but a required one
     for the lmproc pipeline.
@@ -100,11 +100,13 @@ Both are pinned in `environment-lmproc.yml` and installed by conda from conda-fo
 | pillow | 13.0.0 / - | PNG output, scale bars, contact sheets | MIT-CMU (P) / HPND (C), the same historical-permission licence family | P, C |
 | PyYAML | 6.0.3 / 6.0.3 | configuration files | MIT | P, C |
 | matplotlib | 3.11.2 / 3.11.2 (`matplotlib-base`) | figures; in the emproc environment only for the figure scripts in `docs/` | Matplotlib licence (PSF-based): PSF-2.0 (C) | P, C |
-| liffile | 2026.2.16 / - | second decoder of Leica `.lif` sources (no code in common with Bio-Formats) | BSD-3-Clause | P |
+| liffile | 2026.12.12 / - | second decoder of Leica `.lif` sources (no code in common with Bio-Formats) | BSD-3-Clause | P |
 | nd2 | 0.12.1 / - | second decoder of Nikon `.nd2` sources (no code in common with Bio-Formats; since 1.2.0) | BSD-3-Clause (P: `BSD 3-Clause License`, licence file in dist-info) | P (Linux) |
 | h5py | 3.16.0 / - | second decoder of Imaris `.ims` sources (no HDF5 code in common with Bio-Formats; since 1.4.0) | BSD-3-Clause; the wheel holds the HDF5 library (2.0.0) and libaec, and the licences of HDF5 and of the code that h5py took over in `licenses/` of its dist-info | P (Linux) |
+| czifile | 2026.12.12 / - | second decoder of Zeiss `.czi` sources (no code in common with Bio-Formats; JPEG and JPEG XR are decoded with the same libraries by both; after 1.4.2) | BSD-3-Clause | P (Linux) |
+| oiffile | 2026.10.15 / - | second decoder of Olympus `.oib` and `.oif` sources (no code in common with Bio-Formats; after 1.4.2) | BSD-3-Clause | P (Linux) |
 | hdf5plugin | 7.1.0 / - | compression filters that HDF5 itself lacks, for Imaris `.ims` sources that are compressed with LZ4 | MIT for its own code; each filter library that it bundles keeps its own licence (`doc/information.rst` of its source) | P (Linux) |
-| czifile, oiffile, oirfile | 2026.12.12, 2026.10.15, 2026.12.16 / - | readers of Zeiss `.czi` and of Olympus/Evident `.oif`, `.oib` and `.oir` files (no code in common with Bio-Formats) | BSD-3-Clause | P (Linux) |
+| oirfile | 2026.12.16 / - | reader of Olympus/Evident `.oir` files, used by a test only, which compares ImProc's own reader with it (no code in common with Bio-Formats; after 1.4.2) | BSD-3-Clause | P (Linux) |
 | zarr | 3.1.6 / - | tiled read-back of OME-TIFF in `convert` | MIT | P |
 | phasorpy | 0.7 / - | FLIM phasor analysis | MIT | P |
 | pypdf | 7.1.0 / - | combined PDF per micrograph | BSD-3-Clause (P metadata; LICENSE text is a three-clause BSD with "The name of the author may not be used") | P |
@@ -112,7 +114,7 @@ Both are pinned in `environment-lmproc.yml` and installed by conda from conda-fo
 | tzdata (Python package) | 2026.6 / - | IANA time zones for `zoneinfo` on Windows | Apache-2.0 (P); the conda `tzdata` package (IANA database) is public domain (C) | P, C |
 | jpype1 | 1.7.1 / - | in-process Java bridge to Bio-Formats | Apache-2.0 | P, C |
 | zstandard | - / 0.25.0 | Dragonfly session container decoding | BSD-3-Clause | P, C |
-| scikit-image | 0.26.0 / 0.25.2 | lmproc: one test (Otsu cross-check); emproc: `morpho` | BSD-3-Clause (C; P: BSD licence text) | P, C |
+| scikit-image | 0.26.0 / 0.25.2 | lmproc: one test (Otsu cross-check); emproc: `morpho`, `mesh` | BSD-3-Clause (C; P: BSD licence text) | P, C |
 | xarray | 2026.9.0 / - | required by phasorpy (not imported by ImProc) | Apache-2.0 | P |
 | scikit-learn | 1.9.1 / - | required by phasorpy (not imported by ImProc) | BSD-3-Clause | P |
 | ptufile | not pinned | optional: PicoQuant PTU FLIM exports (`lmproc/flim.py`) | BSD-3-Clause (Y, latest 2026.11.18; not installed in the tested environment) | Y |
@@ -325,7 +327,7 @@ the Windows environment has the same packages and `colorama`.
 | ImageIO | 2.39.0 | BSD-2-Clause |
 | joblib | 1.6.0 | BSD-3-Clause |
 | lazy-loader | 0.6 | BSD-3-Clause |
-| liffile | 2026.2.16 | BSD-3-Clause |
+| liffile | 2026.12.12 | BSD-3-Clause |
 | locket | 1.0.0 | BSD-2-Clause |
 | narwhals | 2.31.0 | MIT |
 | nd2 | 0.12.1 | BSD-3-Clause |

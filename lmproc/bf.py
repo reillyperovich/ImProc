@@ -112,7 +112,7 @@ GET_BIOFORMATS = "python -m lmproc.tools.get_bioformats"
 # the first), relative to its prefix, tried in this order; the first that exists is used. Each is a fixed path or a wildcard
 # within one folder name; none is recursive ('**' is never used).
 # Jar: first the place where lmproc.tools.get_bioformats puts the tested release, on every system. Then those of an
-# environment made for ImProc 1.4.0 or earlier: every build of bioconda's `bftools` (noarch, 5.7.1 to 8.0.0) installs
+# environment made for ImProc 1.4.2 or earlier: every build of bioconda's `bftools` (noarch, 5.7.1 to 8.0.0) installs
 # bin/bioformats_package.jar, on Windows too; Library/bin/ and share/bftools*/ are kept from the search of 1.2.0 for a
 # jar placed there by hand. A jar found there is another release than the tested one, and the run says so.
 # JVM: conda-forge's `openjdk` installs the JDK under Library/lib/jvm (Windows) or lib/jvm (Linux, macOS), and its
@@ -387,12 +387,24 @@ def end_process(code: int) -> None:
     os._exit(code)
 
 
+# http and https go to a proxy that is not there. ftp gets no proxy of its own, because Java then connects directly when the
+# proxy refuses; it goes with every other connection to a SOCKS proxy that is not there either. The list of computers is an
+# empty file, so that no name of a computer is asked for in the network.
+NO_NETWORK = [f"-D{p}.{k}" for p in ("http", "https") for k in ("proxyHost=127.0.0.1", "proxyPort=9", "nonProxyHosts=")]
+NO_NETWORK += ["-DsocksProxyHost=127.0.0.1", "-DsocksProxyPort=9", "-DsocksNonProxyHosts=", "-Dftp.nonProxyHosts=", f"-Djdk.net.hosts.file={os.devnull}"]
+
+
 def start_jvm(max_heap: str = "1g") -> None:
     """Start the JVM once per process with Bio-Formats on the classpath.
 
     -Xrs: Java leaves Ctrl+C and the signals to end a process to Python and to the system. Its own handler ended the process
     at any moment through exit() of the C library: then HDF5 cleans up and calls h5py, which waits for the lock that the main
-    thread of Python can hold, and the run never ended (KNOWN_ISSUES 74). See ends_after_ctrl_c."""
+    thread of Python can hold, and the run never ended (KNOWN_ISSUES 74). See ends_after_ctrl_c.
+    NO_NETWORK: the XML of an image file can name an address (<!DOCTYPE ... SYSTEM "http://...">), and the XML parser of
+    Bio-Formats asks for it. ImProc makes no network connection: Java is told to go through a proxy at a port of this computer
+    where nothing listens, and to look up no name of a computer, so that no request leaves it (since 1.4.1). This does not cover
+    file:// with the name of another computer, a shared folder that Windows itself opens. The parser of Bio-Formats 9.0.0 asks for no
+    address at all; that of 8.0.0 does (KNOWN_ISSUES 197)."""
     global _JVM_STARTED
     import jpype
     import jpype.imports  # noqa: F401  (enables `from loci... import ...`)
@@ -404,7 +416,7 @@ def start_jvm(max_heap: str = "1g") -> None:
     notice = outside_jvm_notice(jvm, found_by)
     if notice:                            # once per process: the JVM starts once
         print(notice, file=sys.stderr, flush=True)
-    jpype.startJVM(jvm, "-Xrs", f"-Xmx{max_heap}", "-Djava.awt.headless=true", classpath=[jar])
+    jpype.startJVM(jvm, "-Xrs", f"-Xmx{max_heap}", "-Djava.awt.headless=true", *NO_NETWORK, classpath=[jar])
     _JVM_STARTED = True                   # from here on a JVM that does not run was ended (jvm_gone)
     _JVM_PATH, _JAR_PATH, _JVM_FOUND_BY = jvm, jar, found_by
     try:
@@ -556,8 +568,8 @@ def imaris_cache_off(reader) -> str:
 
 
 class OtherRecording(Exception):
-    """Bio-Formats reads another file than the one that was asked for, or one of its tiles only
-    (lmproc/czi_names.py, lmproc/czi_tiles.py)."""
+    """Bio-Formats reads another file than the one that was asked for, one of its tiles only, or blocks of it at the wrong place
+    (lmproc/czi_names.py, lmproc/czi_tiles.py, lmproc/czi_planes.py)."""
 
 
 class Source:
@@ -583,22 +595,53 @@ class Source:
         self.reader.setId(path)
         if str(path).lower().endswith(".czi"):
             from .czi_names import other_recording
-            from .czi_tiles import tiles_left_out
+            from .czi_planes import wrongly_read
+            from .czi_tiles import numbered_otherwise, stored_in_another_size, tiles_left_out
             used, sizes = self.used_files(), []
             for i in range(int(self.reader.getSeriesCount())):
                 self.reader.setSeries(i)
                 if not self.reader.isThumbnailSeries():               # a picture of the label or of the whole slide
                     sizes.append((int(self.reader.getSizeX()), int(self.reader.getSizeY())))
             self.reader.setSeries(0)
-            other = other_recording(str(path), used) or tiles_left_out(str(path), used, sizes)
+            other = (other_recording(str(path), used) or tiles_left_out(str(path), used, sizes)
+                     or stored_in_another_size(str(path), used, int(self.reader.getImageCount()))
+                     or numbered_otherwise(str(path), used) or wrongly_read(self.reader, used))
             if other:
                 self.close()
                 raise OtherRecording(other)
         self.series_count = int(self.reader.getSeriesCount())
+        self._second_decode_facts = None
         ims = str(path).lower().endswith(".ims")
         self.imaris_cache = imaris_cache_off(self.reader) if ims else None      # before any plane is read
+        self.pixel_sizes_removed = {}                        # {series: {"x": micrometres, ...}} of an .ims whose unit is no length
         self.pixel_size_removed = self._remove_pixel_size() if ims else ""
         self.lif_channels = self._correct_lif_channels() if str(path).lower().endswith(".lif") else {}
+        self.czi_pixel_sizes = None
+        if str(path).lower().endswith(".czi"):
+            from .czi_pixel_size import CziPixelSizes
+            self.czi_pixel_sizes = CziPixelSizes(self)           # corrects self.meta
+        from .pixel_size_corrections import correct_pixel_sizes
+        self.pixel_size_corrections = correct_pixel_sizes(self)  # of an .ims or .nd2; corrects self.meta
+        for s in [] if str(path).lower().endswith((".tif", ".tiff")) else range(self.series_count):          # known issue 617
+            z = length_um(self.meta.getPixelsPhysicalSizeZ(s))
+            self.reader.setSeries(s)
+            if z is not None and int(self.reader.getSizeZ()) == 1:
+                self.meta.setPixelsPhysicalSizeZ(None, s)
+                self.pixel_size_corrections.setdefault(s, {})["Pixels.PhysicalSizeZ(removed)"] = f"{z:g} um: the image has one plane, and a distance between planes does not apply"
+        self.reader.setSeries(0)
+        self.times_corrected = {}
+        if str(path).lower().endswith((".czi", ".lif", ".oif", ".oib", ".oir", ".lsm", ".nd2", ".ims")):
+            from .plane_times import correct_times
+            self.times_corrected = correct_times(self)           # corrects self.meta
+        self.light_corrected = {}
+        if str(path).lower().endswith((".oir", ".lsm", ".oib", ".oif", ".vsi")):
+            from .light_sources import correct_light
+            self.light_corrected = correct_light(self)           # corrects self.meta
+
+    def channel_colours(self, s: int) -> list:
+        """The display colour that the file states for each channel of series s, (red, green, blue), or None."""
+        given = [self.meta.getChannelColor(s, c) for c in range(int(self.meta.getChannelCount(s)))]
+        return [None if k is None else (int(k.getRed()), int(k.getGreen()), int(k.getBlue())) for k in given]
 
     def _remove_pixel_size(self) -> str:
         """Bio-Formats (8.0.0 and 9.0.0) does not look at the unit of an Imaris .ims and gives the size of its pixels in micrometres.
@@ -611,6 +654,9 @@ class Source:
             return ""
         for s in range(int(self.meta.getImageCount())):
             for ax in "XYZ":
+                size = getattr(self.meta, f"getPixelsPhysicalSize{ax}")(s)
+                if size is not None:
+                    self.pixel_sizes_removed.setdefault(s, {})[ax.lower()] = length_um(size)
                 getattr(self.meta, f"setPixelsPhysicalSize{ax}")(None, s)
         return found["reason"]
 
@@ -632,7 +678,7 @@ class Source:
                     held[key] = held.get(key, 0) + lif_tiles(image)
                 for s in range(self.series_count):
                     name, (k, n) = jstr(self.meta.getImageName(s)), lif_series_occurrence(self, s)
-                    image, _, why = lif_image_for_series(images, {"name": name}, None, k, n, spelling=nm.as_bioformats_spells)
+                    image, _, why = lif_image_for_series(images, {"name": name}, None, k, n)
                     if image is not None and held[nm.name_key(name)] != n:       # liffile keeps one image of a path
                         image, why = None, (f"liffile finds {held[nm.name_key(name)]} image(s) or tile(s) of the name {name!r}, "
                                             f"Bio-Formats {n}")
@@ -701,6 +747,14 @@ class Source:
     def used_files(self) -> list:
         """Every file on disk the reader needed (e.g. .vsi + all .ets)."""
         return sorted(str(f) for f in self.reader.getUsedFiles(False))
+
+    def second_decode_facts(self) -> dict:
+        """What the second decode of an .oir or a .czi needs beside the planes (lmproc.second_decode.source_facts), read once:
+        a file can have hundreds of series."""
+        if self._second_decode_facts is None:
+            from .second_decode import source_facts
+            self._second_decode_facts = source_facts(self, os.path.splitext(str(self.path))[1])
+        return self._second_decode_facts
 
     def global_metadata(self) -> dict:
         return {str(k): str(v) for k, v in dict(self.reader.getGlobalMetadata()).items()}

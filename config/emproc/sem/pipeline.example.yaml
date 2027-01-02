@@ -9,6 +9,7 @@
 # Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 
 # Folders scanned recursively for SEM micrographs. They are opened read-only.
+# A folder below them that is a link is not scanned; it gets a warning in catalog/errors.csv.
 sources:
   - <data-root>
 
@@ -28,9 +29,13 @@ catalog:
   calibration_tolerance: 0.005
   # A micrograph whose pixel size and stored field width disagree by more than calibration_tolerance:
   #   refuse       treated as uncalibrated: no physical pixel size, no scale bar, exit code 1 (default)
-  #   field_width  the pixel size implied by the stored field width is used (you state that the width holds)
+  #   field_width  the pixel size implied by the stored field width is used (you state that the width holds);
+  #                refused as above when the file stores none and only the magnification contradicts the pixel size
   #   pixel_size   the pixel size of the header key is used, as before 1.1.0 (you state that the key holds)
   on_calibration_mismatch: refuse
+  # The same choice for single files: {path below the source folder, as in the column relpath of micrographs.csv, or a pattern: value}.
+  # The first pattern that fits counts. For example {"session 2/crop_*.tif": pixel_size}. Read the label in each of these pictures first.
+  on_calibration_mismatch_of: {}
 
 databar:
   method: auto                                  # auto = detect burned-in bars (WORKFLOW.md); none = do not detect

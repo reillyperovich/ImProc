@@ -60,6 +60,7 @@ CHECK_COMMANDS = [
     "lmproc --help",
     "vemproc --help",
     "semproc --help",
+    "lmproc --version",
     "vemproc --version",
     "semproc --version",
     "{py} -m lmproc --help",
@@ -158,6 +159,8 @@ def quickstart_check(c: Checker, cwd: str, env: dict, timeout: int = 1800) -> li
         ok = r.returncode == 0 and bool(last) and last[0].endswith(": OK")
         c.report(ok, f"python -m improc quickstart <new folder> --arm {arm}: converted and verified (exit 0)",
                  "" if ok else f"exit {r.returncode}: {(r.stderr or r.stdout).strip()[-300:]}")
+        for line in dict.fromkeys(ln.strip() for ln in (r.stdout + "\n" + r.stderr).splitlines() if "WARNING" in ln):       # another Bio-Formats, for example
+            print(f"      {line}")
         ran.append(arm)
     if not ran:
         c.report(False, "python -m improc quickstart: at least one arm can run in this installation",

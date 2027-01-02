@@ -114,7 +114,7 @@ class HeapCase(cj.JobsCase):
             os.environ.pop(v, None)
 
     def order(self, name, **orders):
-        """The error for <name>.vsi from now on, counted from zero."""
+        """The error for <name>.scn from now on, counted from zero."""
         marks = os.path.join(self.tmp, f"marks_{len(os.listdir(self.tmp))}")
         os.makedirs(marks)
         for v in ORDERS:
@@ -134,7 +134,7 @@ class HeapCase(cj.JobsCase):
         pv.start_run(None)
         with mock.patch.object(jobs, "worker_init", worker_setup), worker_setup():
             failed = cli.run_steps(core.ns(jobs=n_jobs, force=force), cfg, wd, ["convert"], core.VERSIONS, log)
-        return failed, logs, root
+        return failed, cj.without_sizes(logs), root
 
     @staticmethod
     def delivered(root):
@@ -190,7 +190,7 @@ def body(lines, root):
 class TestRetryOnce(HeapCase):
     def check_passed_on_retry(self, n_jobs, step, **orders):
         clean_logs, clean_root = self.clean()
-        self.order("c.vsi", **orders)
+        self.order("c.scn", **orders)
         os.environ[cj.TRACE] = os.path.join(self.tmp, "trace.txt")
         failed, logs, root = self.run_convert("retry", n_jobs)
         self.assertEqual(failed["convert"], 0, logs)
@@ -212,8 +212,8 @@ class TestRetryOnce(HeapCase):
         left = [k for k in self.outputs(root) if "_staging/" in k.replace(os.sep, "/")]
         self.assertEqual(len([x for x in logs if x.startswith(LEFT)]), len(left), logs)      # said when there is one
         with open(os.environ[cj.TRACE], encoding="utf8") as fh:
-            trace = [x for x in fh.read().split("\n") if x.endswith(" c.vsi")]
-        self.assertEqual(trace, ["open c.vsi", "close c.vsi", "open c.vsi", "close c.vsi"])
+            trace = [x for x in fh.read().split("\n") if x.endswith(" c.scn")]
+        self.assertEqual(trace, ["open c.scn", "close c.scn", "open c.scn", "close c.scn"])
         return root
 
     def test_plane_read_out_of_heap_once_is_retried_and_gives_the_same_bytes(self):
@@ -238,7 +238,7 @@ class TestRetryOnce(HeapCase):
 class TestFailsAgain(HeapCase):
     def check_failed_twice(self, n_jobs):
         _, clean_root = self.clean()
-        self.order("c.vsi", **{TIMES: 5, XML: f"c.vsi={LONG}"})
+        self.order("c.scn", **{TIMES: 5, XML: f"c.scn={LONG}"})
         failed, logs, root = self.run_convert("twice", n_jobs)
         self.assertEqual(failed["convert"], 1, logs)
         self.assertEqual(raised(), 2)                                 # converted twice, not more often
@@ -263,7 +263,7 @@ class TestFailsAgain(HeapCase):
         self.assertEqual((rec["step"], rec["jvm_heap"], rec["jvm_max_heap_bytes"]), ("reading planes", "2g", 1024 << 20))
         self.assertEqual(rec["ome_xml_characters"], LONG)
         self.assertEqual(rec["source_series"], 1)
-        self.assertTrue(rec["source"].endswith("c.vsi"))
+        self.assertTrue(rec["source"].endswith("c.scn"))
         self.assertNotIn("output", rec)
         return clean_root
 
@@ -288,7 +288,7 @@ class TestFailsAgain(HeapCase):
         failed, _, root = self.run_convert("again", 1)
         self.assertEqual(failed["convert"], 0)
         before = self.delivered(root), self.placed_records(root)
-        self.order("c.vsi", **{TIMES: 5, XML: f"c.vsi={LONG}"})
+        self.order("c.scn", **{TIMES: 5, XML: f"c.scn={LONG}"})
         failed, logs, root = self.run_convert("again", 1, force=True)
         self.assertEqual(failed["convert"], 1, logs)
         errors = [x for x in logs if x.startswith("ERROR ")]
@@ -301,7 +301,7 @@ class TestFailsAgain(HeapCase):
                          {k: v for k, v in before[0].items() if "c_02" in k})
 
     def test_the_largest_heap_is_not_invented_when_no_jvm_reports_it(self):
-        self.order("c.vsi", **{TIMES: 5})
+        self.order("c.scn", **{TIMES: 5})
         with mock.patch.dict(LARGEST_HEAP, {"bytes": 0}):             # as bf.jvm_max_heap() without a JVM
             failed, logs, _ = self.run_convert("zero", 1, jvm_heap="1g")
         self.assertEqual(failed["convert"], 1)
@@ -310,7 +310,7 @@ class TestFailsAgain(HeapCase):
         self.assertTrue(error.endswith(" Raise jvm_heap in the configuration and run again; " + jobs.HEAP_JOBS), error)
 
     def test_a_heap_above_the_rule_and_a_length_that_is_not_known_give_the_advice_without_a_value(self):
-        self.order("c.vsi", **{TIMES: 5, XML: "c.vsi=x"})
+        self.order("c.scn", **{TIMES: 5, XML: "c.scn=x"})
         failed, logs, root = self.run_convert("unknown", 1)
         self.assertEqual(failed["convert"], 1)
         error = [x for x in logs if x.startswith("ERROR ")][0]
@@ -324,13 +324,13 @@ class TestWarning(HeapCase):
     def check_warned(self, n_jobs):
         clean_logs, clean_root = self.clean()
         self.assertFalse([x for x in clean_logs if "WARNING" in x], clean_logs)      # small files: no line
-        self.order("c.vsi", **{TIMES: 0, XML: f"c.vsi={LONG}"})
+        self.order("c.scn", **{TIMES: 0, XML: f"c.scn={LONG}"})
         failed, logs, root = self.run_convert("warned", n_jobs)
         self.assertEqual(failed["convert"], 0, logs)                  # the run goes on
         self.assert_same_outputs(root, clean_root)
         plain = [cj.TAG.sub("", x) for x in logs]
         warned = [x for x in plain if x.startswith("WARNING ")]
-        self.assertEqual(warned, [WARNING.format(os.path.join(self.tmp, "src", "c.vsi"))])     # one line, for this file only
+        self.assertEqual(warned, [WARNING.format(os.path.join(self.tmp, "src", "c.scn"))])     # one line, for this file only
         ok = [x for x in plain if x.startswith("OK  ")]
         self.assertLess(plain.index(warned[0]), plain.index([x for x in ok if "/c_" in x][0]))   # before its series
         self.assertEqual([x for x in cj.untagged(logs, root) if not x.startswith("WARNING ")],
@@ -343,22 +343,22 @@ class TestWarning(HeapCase):
         self.check_warned(2)
 
     def test_each_such_file_has_its_own_line_and_a_heap_that_is_large_enough_has_none(self):
-        self.order("c.vsi", **{TIMES: 0, XML: f"a.vsi={LONG_2},c.vsi={LONG}"})
+        self.order("c.scn", **{TIMES: 0, XML: f"a.scn={LONG_2},c.scn={LONG}"})
         failed, logs, root = self.run_convert("two", 1)
         self.assertEqual(failed["convert"], 0, logs)
         warned = [x for x in logs if x.startswith("WARNING ")]
         self.assertEqual(len(warned), 2, logs)
-        self.assertIn("a.vsi: the OME-XML of this file has 18,400,000 characters", warned[0])
+        self.assertIn("a.scn: the OME-XML of this file has 18,400,000 characters", warned[0])
         self.assertIn("up to about 1755 MiB", warned[0])
         self.assertIn("Set jvm_heap to at least 4g ", warned[0])
-        self.assertIn("c.vsi: the OME-XML of this file has 21,100,000 characters", warned[1])
+        self.assertIn("c.scn: the OME-XML of this file has 21,100,000 characters", warned[1])
         with mock.patch.dict(LARGEST_HEAP, {"bytes": 8 << 30}):       # as with jvm_heap: 8g
             failed, logs, _ = self.run_convert("two_8g", 1, jvm_heap="8g")
         self.assertEqual(failed["convert"], 0, logs)
         self.assertFalse([x for x in logs if "WARNING" in x], logs)
 
     def test_a_length_that_cannot_be_had_gives_no_line_and_does_not_stop_the_file(self):
-        self.order("c.vsi", **{TIMES: 0, XML: "c.vsi=x"})
+        self.order("c.scn", **{TIMES: 0, XML: "c.scn=x"})
         failed, logs, root = self.run_convert("nolength", 1)
         self.assertEqual(failed["convert"], 0, logs)
         self.assertFalse([x for x in logs if "WARNING" in x], logs)
@@ -385,7 +385,7 @@ class TestWarning(HeapCase):
 
 class TestNotRetried(HeapCase):
     def test_another_error_is_not_retried(self):
-        self.order("c.vsi", **{TIMES: 5, KIND: "other"})
+        self.order("c.scn", **{TIMES: 5, KIND: "other"})
         failed, logs, _ = self.run_convert("other", 1)
         self.assertEqual(failed["convert"], 1)
         self.assertEqual(raised(), 1)
@@ -393,13 +393,13 @@ class TestNotRetried(HeapCase):
         self.assertEqual([x for x in logs if x.startswith("ERROR ")], ["ERROR c_02: RuntimeError('the reader failed')"])
 
     def test_a_source_that_cannot_be_opened_again_fails_the_series_left_once_each(self):
-        self.order("c.vsi", **{SERIES: 0, NO_REOPEN: "c.vsi"})
+        self.order("c.scn", **{SERIES: 0, NO_REOPEN: "c.scn"})
         failed, logs, root = self.run_convert("closed", 1)
         self.assertEqual(failed["convert"], 2, logs)
         self.assertEqual(len([x for x in logs if x.startswith("RETRY ")]), 1)
         errors = [x for x in logs if x.startswith("ERROR ")]
         self.assertEqual(len(errors), 1)
-        self.assertIn("c.vsi again: OSError('this file cannot be opened again') (2 series not converted)", errors[0])
+        self.assertIn("c.scn again: OSError('this file cannot be opened again') (2 series not converted)", errors[0])
         self.assertTrue(logs[-2].startswith("convert: ok 4, failed 2, already done 0, "), logs[-2])
         self.assertEqual(len(self.delivered(root)), 8)
 

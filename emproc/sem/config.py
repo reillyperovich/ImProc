@@ -19,7 +19,8 @@ Structure (template with comments: config/emproc/sem/pipeline.example.yaml)
     exclude_globs  glob patterns matched against the source-relative path (/)   (optional, [])
     catalog        hash: sha256 ; sidecar_encodings: subset of [utf-16, utf-8, cp1252] ;
                    on_calibration_mismatch: refuse | field_width | pixel_size ;
-                   calibration_tolerance: number, 0 < value < 1 (relative; default 0.005 = 0.5 %)
+                   on_calibration_mismatch_of: the same for single files, {pattern of the source-relative path: value} ;
+                   calibration_tolerance: number, 0 < value <= 0.1 (relative; default 0.005 = 0.5 %)
     databar        method: auto | none
     convert        compression: zlib | none ; write_original_metadata: true | false
     render         max_px: int >= 64 ; scale_bar_fraction: [min, max] with 0 < min < max < 1 ;
@@ -39,6 +40,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 import copy
+import fnmatch
 import os
 import re
 from pathlib import Path
@@ -52,7 +54,7 @@ class ConfigError(ValueError):
 
 DEFAULTS: dict[str, dict] = {
     "catalog": {"hash": "sha256", "sidecar_encodings": ["utf-16", "utf-8", "cp1252"],
-                "on_calibration_mismatch": "refuse", "calibration_tolerance": 0.005},
+                "on_calibration_mismatch": "refuse", "on_calibration_mismatch_of": {}, "calibration_tolerance": 0.005},
     "databar": {"method": "auto"},
     "convert": {"compression": "zlib", "write_original_metadata": True},
     "render": {"max_px": 2048, "scale_bar_fraction": [0.10, 0.25], "series": [1, 2, 5]},
@@ -80,8 +82,11 @@ CHECKS = {
                               and all(x in ("utf-16", "utf-8", "cp1252") for x in v),
                               "a non-empty list drawn from [utf-16, utf-8, cp1252]"),
         "on_calibration_mismatch": _choice("refuse", "field_width", "pixel_size"),
-        "calibration_tolerance": (lambda v: _is_num(v) and 0 < v < 1,
-                                  "a number between 0 and 1 (a fraction: 0.005 = 0.5 %)"),
+        "on_calibration_mismatch_of": (lambda v: isinstance(v, dict) and all(isinstance(k, str) and k and x in (
+                                           "refuse", "field_width", "pixel_size") for k, x in v.items()),
+                                       "a mapping {path of a file or pattern: refuse | field_width | pixel_size}"),
+        "calibration_tolerance": (lambda v: _is_num(v) and 0 < v <= 0.1,         # up to 1.4.0 below 1: 0.5 let a factor of 2 pass
+                                  "a number between 0 and 0.1 (a fraction: 0.005 = 0.5 %)"),
     },
     "databar": {"method": _choice("auto", "none")},
     "convert": {"compression": _choice("zlib", "none"),
@@ -100,10 +105,12 @@ CHECKS = {
 
 
 def find_placeholders(obj, path: str = "") -> list[str]:
-    """Dotted paths of every string value that is a template placeholder such as "<data-root>"."""
+    """Dotted paths of every string value, or name in a mapping, that is a template placeholder such as "<data-root>"."""
     out = []
     if isinstance(obj, dict):
         for k, v in obj.items():
+            if isinstance(k, str) and _PLACEHOLDER.match(k.strip()):      # the name of a file in a mapping (since 1.5)
+                out.append(f"{path}.{k}" if path else k)
             out += find_placeholders(v, f"{path}.{k}" if path else str(k))
     elif isinstance(obj, list):
         for i, v in enumerate(obj):
@@ -177,6 +184,14 @@ class Config:
     def get(self, section: str, key: str):
         """Value of a key of a section (configuration value, or the default)."""
         return self.sections[section][key]
+
+    def mismatch_policy(self, relpath: str) -> tuple[str, str | None]:
+        """(what to do with a contradicted pixel size of this file, the pattern that says so). The first pattern of
+        catalog.on_calibration_mismatch_of that fits the source-relative path counts, else catalog.on_calibration_mismatch."""
+        for pattern, value in self.get("catalog", "on_calibration_mismatch_of").items():
+            if relpath == pattern or fnmatch.fnmatchcase(relpath, pattern):       # a name with [ ] is no pattern of itself
+                return value, pattern
+        return self.get("catalog", "on_calibration_mismatch"), None
 
     def out_dir(self, step: str) -> Path:
         """Create and return <work_dir>/<step>, the only folder a step writes into."""

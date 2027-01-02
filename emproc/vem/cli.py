@@ -33,19 +33,20 @@ Behaviour
       missing section or key is reported at once and not after a long run.
     * Every step writes only into <work_dir>/<step name with underscores>/.
     * If a step fails (it returns 1 or raises), the failure is reported and the remaining steps
-      still run; the exit code is then 1. A session file that is not a CAIFZ container (for
-      example an older ORSZ container) is reported in one line, not with a traceback.
+      still run; the exit code is then 1. A session file that is no container of
+      Dragonfly, or one without its index, is reported in one line, not with a traceback.
     * A checking step that had nothing to check (export-compare without an export manifest)
-      is reported as NOT VERIFIED, never as ok, and also makes the exit code 1.
+      is reported as NOT VERIFIED, never as ok, and also makes the exit code 1. So is session-read as
+      NOT DECIDED when nothing in the session shows that x and y are read in the right order (since 1.5).
     * After each step the elapsed time and the peak memory of the process so far are printed
       (measured, not estimated).
 Exit code
     0  every step that ran succeeded (steps skipped under --steps all do not count) and at
        least one step ran
-    1  at least one step failed or verified nothing (NOT VERIFIED), or no step ran, or a run manifest
+    1  at least one step failed, verified nothing (NOT VERIFIED) or could not decide (NOT DECIDED), or no step ran, or a run manifest
        (improc_manifest.json) could not be written (since 1.2.0)
     2  wrong command line or configuration, including a step named in --steps without its section, or a
-       value of IMPROC_IDENTICAL_BYTES other than 0 or 1
+       value of IMPROC_IDENTICAL_BYTES other than 0 or 1; or another run is writing the tables of one of the steps (since 1.5)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -57,9 +58,10 @@ import time
 import traceback
 
 from emproc import __version__
-from emproc.vem.config import ConfigError, load_config
+from emproc.vem.config import STEP_KEYS, ConfigError, load_config
 from emproc.vem.caifz import UnsupportedSessionFormat
-from emproc.vem.steps import NOT_VERIFIED, STEP_ORDER, cli_name, load_step
+from emproc.vem.steps import NOT_DECIDED, NOT_VERIFIED, UnfinishedInventory, STEP_ORDER, cli_name, load_step
+from emproc.outputs import InUse, begin, finish, hold, release, unfinished
 from improc import provenance as _prov   # disclosed provenance manifest (docs/PROVENANCE.md)
 
 
@@ -171,15 +173,49 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             cfg.check_step(name)                 # all problems are reported before anything runs
             todo.append((name, True))
+        of_session = [name for name, present in todo if present and STEP_KEYS[name]["session"]]
+        if of_session:
+            cfg.check_tag(of_session)            # refused when the tag stands for another session (since 1.4.1)
     except (ConfigError, ValueError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
 
+    # A second run of the same step mixed its tables with this one (up to 1.4.2). Runs of other steps, or of sessions with other tags, do not meet.
+    try:
+        held = hold([(cfg.work_dir / name, mark_of(cfg, name)) for name, present in todo if present])
+    except InUse as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+    try:
+        return run_steps(args, cfg, steps, todo)
+    finally:
+        release(held)
+
+
+def mark_of(cfg, name: str) -> str:
+    """The name under which a step marks its tables as unfinished: with the tag of the session when they have it, too."""
+    return name + cfg.table_suffix if STEP_KEYS[name]["session"] else name
+
+
+def file_state(path) -> tuple | None:
+    """Size and time of the last change of a file; None when it cannot be seen."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
+def run_steps(args, cfg, steps: list[str], todo: list) -> int:
+    """Run the steps of a checked configuration, (name, in the configuration) each; returns the exit code."""
     # provenance: <work_dir>/<step>/improc_manifest.json per step that ran (work_dir holds step folders only)
     prov_roots = [cfg.work_dir / name for name, present in todo if present]
     _prov.start_run(args.config)
+    _prov.note_settings(cfg.data, steps, args.session, args.tag)
     prov_before = _prov.snapshot_roots(prov_roots)
     results: list[tuple[str, str]] = []
+    reads_session = any(present and STEP_KEYS[name]["session"] for name, present in todo)
+    before = file_state(cfg.session_path) if reads_session else None
     for name, present in todo:
         shown = cli_name(name)
         if not present:
@@ -188,28 +224,45 @@ def main(argv: list[str] | None = None) -> int:
             continue
         print(f"\n=== step {shown} ===")
         t0 = time.time()
+        mark = mark_of(cfg, name)
+        marked = unfinished(cfg.work_dir / name, mark)
         try:
+            begin(cfg.work_dir / name, mark)     # stays when the step ends with an error or is stopped (since 1.5)
             code = load_step(name).run(cfg)
-        except UnsupportedSessionFormat as err:  # a known limitation: one line, no traceback
+            finish(cfg.work_dir / name, mark)
+        except (UnsupportedSessionFormat, UnfinishedInventory) as err:  # a known limitation: one line, no traceback
             print(f"error: {err}")
             code = 1
+            if isinstance(err, UnfinishedInventory) and not marked:      # refused before anything was written (known issue 505)
+                finish(cfg.work_dir / name, mark)
         except Exception:                        # report, then go on with the remaining steps
             traceback.print_exc()
             code = 1
-        status = "ok" if code == 0 else "NOT VERIFIED" if code == NOT_VERIFIED else "FAILED"
+        status = {0: "ok", NOT_VERIFIED: "NOT VERIFIED", NOT_DECIDED: "NOT DECIDED"}.get(code, "FAILED")
         peak = peak_memory_gib()
         print(f"--- step {shown}: {status}; elapsed {time.time() - t0:.1f} s; peak memory so far "
               + (f"{peak:.2f} GiB" if peak is not None else "NOT MEASURED"))
         results.append((shown, status))
+    changed = reads_session and file_state(cfg.session_path) != before
+    if changed:                                  # Dragonfly saved it meanwhile: the steps read different states (since 1.5)
+        print(f"\nFAILED: the session file {cfg.session_path} was changed while this run read it, so its tables can describe two states of the session: "
+              "run the steps again when nobody saves it")
+    elif reads_session and (older := cfg.tables_of_earlier_saves()):
+        print(f"\nWARNING: the session was saved again after the tables of {', '.join(cli_name(s) for s in older)} had been made. They describe the earlier "
+              f"state, and those of this run the present one: run --steps {','.join(cli_name(s) for s in older)} again before you compare them")
     print("\nsummary: " + ", ".join(f"{n} {r}" for n, r in results))
-    manifests = _prov.write_run_manifests(prov_roots, prov_before, "vem", ",".join(cli_name(n) for n, _p in todo))
+    manifests = _prov.write_run_manifests(prov_roots, prov_before, "vem", ",".join(cli_name(n) for n, _p in todo),
+                                          status={cfg.work_dir / n: "FAILED" if changed and r == "ok" and STEP_KEYS[n]["session"] else r
+                                                  for (n, _p), (_s, r) in zip(todo, results)})     # its tables describe two states of the session
     if manifests.failed:                         # since 1.2.0: a run without its manifest is not a complete run
         print(f"FAILED: {len(manifests.failed)} run manifest(s) not written (reason above); exit code 1")
+        return 1
+    if changed:
         return 1
     if not any(present for _n, present in todo):
         print("NOT VERIFIED: no step ran (the configuration has none of the step sections), so nothing was checked")
         return 1
-    return 1 if any(r in ("FAILED", "NOT VERIFIED") for _n, r in results) else 0
+    return 1 if any(r in ("FAILED", "NOT VERIFIED", "NOT DECIDED") for _n, r in results) else 0
 
 
 if __name__ == "__main__":

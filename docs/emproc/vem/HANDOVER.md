@@ -4,24 +4,28 @@ Read this first. Last updated 2026-12-23.
 
 ## State
 
-1. vEmProc (`emproc.vem`, emproc 1.4.0): ten steps (see `WORKFLOW.md`), run as `python -m emproc.vem`; the former
+1. vEmProc (`emproc.vem`, emproc 1.5.0rc1): ten steps (see `WORKFLOW.md`), run as `python -m emproc.vem`; the former
    command `python -m emproc` is kept as a deprecated alias. Readers for MRC, the depth-resampling sidecar,
    the Dragonfly session container and binary STL.
-2. Tests: 171 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the
+2. Tests: 357 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the
    pinned environment: session container and run tables (`test_caifz`, 24), command line and configuration checks
-   (`test_cli`, 25), MRC, depth-resampling sidecar, noise and STL readers (`test_readers`, 15), the `session-read` step
-   with its hard checks and layout controls (`test_session_read`, 9), the other steps (`test_steps`, 32), the
+   (`test_cli`, 25), MRC, depth-resampling sidecar, noise and STL readers (`test_readers`, 17), the `session-read` step
+   with its hard checks and layout controls (`test_session_read`, 17), the other steps (`test_steps`, 35), the
    export macro outside Dragonfly, against a stand-in object model, with `export-compare` on its output
-   (`test_macro`, 12), and the failure paths: a truncated or unreadable volume, a missing or wrong-length sidecar, an
+   (`test_macro`, 21), and the failure paths: a truncated or unreadable volume, a missing or wrong-length sidecar, an
    unrequested session and a zero-filled resampled volume each end a run with exit code 1
    (`test_failure_paths`, 19), the export macro found in an installed package (`test_installed_macro`, 3), and which
-   files the `mrc` step reads: `.map` and `.mrcs` with the MRC2014 stamp, others listed as skipped (`test_mrc_extensions`, 4).
+   files the `mrc` step reads: `.map` and `.mrcs` with the MRC2014 stamp, others listed as skipped (`test_mrc_extensions`, 6).
    Added after 1.1.0: a `work_dir` inside a source folder is refused (`test_output_folders`, 2); the MRC reader in
    both byte orders and four voxel modes, modes it does not read refused, the cross-check with a second reader
    (against a stand-in; the test with the library `mrcfile` itself is skipped where it is not installed) and
-   `session_read.controls` under `enforce` and `report` (`test_mrc_reader`, 18, one of them skipped without
+   `session_read.controls` under `enforce` and `report` (`test_mrc_reader`, 36, one of them skipped without
    `mrcfile`); findings of the failure-path review (`docs/FAILURE_REVIEW.md`, `test_failure_review`, 8).
-   The tests of the repository tools are in `tests/tools` (66).
+   Added for 1.4.1: the second reading of the voxel size in a session, and objects whose two sizes differ
+   (`test_dragonfly_voxel_size`, 22); voxel sizes of MRC headers that are zero, negative, missing or contradicted by the
+   sidecar (`test_voxel_size_checks`, 4); and what a step has to name or refuse instead of passing over it, with the tags
+   of the sessions, the surfaces of `mesh` and the layout controls (`test_nothing_left_out`, 68).
+   The tests of the repository tools are in `tests/tools` (85).
 3. Validation on real data is done outside this repository. What may be said here: before 1.0.0, all steps except
    `export-compare` were run on real acquisition files and sessions, and their tables were identical to those of the
    earlier implementation from which this package was ported, apart from intended changes (file names, generic
@@ -46,8 +50,9 @@ Read this first. Last updated 2026-12-23.
 ## Known gaps
 
 - The Dragonfly export macro (`macros/emproc`) has been run inside one Dragonfly version (2027.1.0.2243) only.
-- Session reader: image channels other than unsigned 8-bit, rotated objects and time series are not handled; the older
-  container type (`ORSZ`) is not read (the steps say so in one line).
+- Session reader: image channels other than unsigned 8-bit, unsigned 16-bit and 32-bit float, rotated objects and time series are not handled. The older
+  containers `ORSZ` and `ORSD` (read since 1.5) were compared with no export of the Dragonfly versions that wrote them; `ORSD` was, with the `CAIFZ`
+  session of the same scan.
 - MRC reader (since 1.2.0): big-endian files and modes 1, 2 and 6 are tested on files written by the tests
   only; no real big-endian or 16-bit volume has been read. The cross-check with `mrcfile` (`mrc.crosscheck`) has not
   been run against the library itself, which is not in the environment files (adding it waits for the maintainer's
@@ -56,7 +61,7 @@ Read this first. Last updated 2026-12-23.
   real labels they were 0.03 % below to 2.2 % above Dragonfly's printed values (the classic case table reproduces the
   two largest differences), and 18 % above for one label whose printed value excluded an enclosed label. Volumes and
   voxel counts agree exactly.
-- Memory: about 14.3 GiB peak on a session whose label images have about 0.66 billion voxels (`session-read`,
+- Memory: up to 1.4.2 about 14.3 GiB peak (less since 1.5) on a session whose label images have about 0.66 billion voxels (`session-read`,
   `morpho`, `traced`).
 - `morpho` does not yet take a mesh as a second surface estimate; `mesh` compares enclosed volume and bounding box only.
 - `pip install .` builds the package (`pyproject.toml`, distribution `improc-microscopy`) with the configuration

@@ -12,8 +12,8 @@ Purpose
     disagreement fails and names the plane with both digests, also when it is found before a decode error; that
     each compressed chunk is read once whatever order the planes are listed in; that chunks the file never
     stored are counted (HDF5 gives them as zeros without an error, so two readers agree there); and that a file
-    the two readers cut differently, another data type, a missing h5py, a missing compression filter and a file
-    h5py cannot open are recorded as "not compared" (never as passed). Since after 1.4.0 also: a smaller resolution level
+    the two readers cut differently, a missing h5py, a missing compression filter and a file
+    h5py cannot open are recorded as "not compared" (never as passed). Since after 1.4.2 also: a smaller resolution level
     that Bio-Formats gives as a series of its own is compared; planes of zeros that no second reader confirmed fail; and with
     the pinned Bio-Formats, whose cache gives such planes, a file in blocks one plane deep is converted right, because ImProc
     switches the cache off (lmproc.bf.imaris_cache_off; needs Java).
@@ -171,6 +171,55 @@ class SecondDecodeIms(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    @unittest.skipIf(hdf5plugin is None, "hdf5plugin is not installed")
+    def test_a_lost_block_of_lz4_is_damage(self):
+        """Known issue 611: LZ4 has no checksum, and both readers give the same wrong pixels for it."""
+        rng = np.random.default_rng(5)
+        smooth = (np.hypot(*np.mgrid[-256:256, -256:256]) * 9 + rng.integers(0, 60, (3, 512, 512))).astype(np.uint16)          # noise in the low byte: about 400 KiB a plane
+        info, zct = info_of(3, 1, 1, 512, 512), [(z, 0, 0) for z in range(3)]
+
+        def write(data, hole=None, **how):
+            write_ims(self.path, data[None, None], pad=(0, 0, 0), chunks=(1, *data.shape[1:]), extra_level=False)
+            with h5py.File(self.path, "r+") as f:
+                group = f["DataSet/ResolutionLevel 0/TimePoint 0/Channel 0"]
+                del group["Data"]
+                at = group.create_dataset("Data", data=data, chunks=(1, *data.shape[1:]), **how).id.get_chunk_info(1).byte_offset
+            if hole:
+                with open(self.path, "r+b") as fh:
+                    fh.seek(at + hole)
+                    fh.write(bytes(4096))
+        lz4 = dict(hdf5plugin.LZ4(), shuffle=True)
+        for name, hole, damaged in (("whole", None, 0), ("in the literals", 40_000, 1)):
+            with self.subTest(name):
+                write(smooth, hole, **lz4)
+                with h5py.File(self.path) as f:
+                    try:
+                        now = f["DataSet/ResolutionLevel 0/TimePoint 0/Channel 0/Data"][:]
+                    except OSError:
+                        self.skipTest("this hole stops the decoder, so nothing wrong passes")
+                self.assertEqual(bool((now != smooth).any()), bool(damaged))
+                rec = V.second_decode_ims(self.path, info, zct, [sha(x) for x in now])
+                self.assertEqual((rec["status"], rec.get("planes_unreadable", 0)), ("not compared" if damaged else "identical", damaged), rec)
+                if damaged:
+                    self.assertIn("their data are damaged: Z 1 C 0 T 0", rec["reason"])
+                    self.assertIsNone(V.ims_not_confirmed(rec, info, [sha(x) for x in now], None, True)["passed"])
+        # noise beside black, which LZ4 cannot make smaller and stores as it is, and black planes: thousands of zeros, and no damage
+        noise = rng.integers(0, 256, (3, 1024, 1024), dtype=np.uint8)
+        noise[1, 500, :] = 0
+        for data in (noise, np.zeros_like(noise), np.where(np.mgrid[:3, :1024, :1024][1] < 500, noise, 0).astype(np.uint8)):
+            write(data, **hdf5plugin.LZ4())
+            self.assertEqual(V.second_decode_ims(self.path, info_of(3, 1, 1, 1024, 1024, "uint8"), zct, [sha(x) for x in data])["status"], "identical")
+
+    def test_zeros_in_a_block_of_lz4(self):
+        def chunk(*blocks, size=100_000, block=50_000):
+            return size.to_bytes(8, "big") + block.to_bytes(4, "big") + b"".join(len(b).to_bytes(4, "big") + b for b in blocks)
+        good, hole = b"\1" * 9000, b"\1" * 99 + bytes(4096) + b"\1" * 99
+        self.assertEqual(V.zeros_in_lz4(chunk(good, good)), "")
+        self.assertIn("from byte 9,119 ", V.zeros_in_lz4(chunk(good, hole)))
+        self.assertEqual(V.zeros_in_lz4(chunk(good, hole + b"\1" * (50_000 - len(hole)))), "")                  # stored as it is
+        for odd in (b"", bytes(5000), chunk(good)[:20] + bytes(5000), chunk(block=0) + bytes(5000)):
+            V.zeros_in_lz4(odd)
+
     def test_agreement_passes_and_is_recorded_with_the_decoder_versions(self):
         write_ims(self.path, self.data)
         rec = V.second_decode_ims(self.path, self.info, self.zct, self.bf)
@@ -262,12 +311,19 @@ class SecondDecodeIms(unittest.TestCase):
             self.assertEqual(V.ims_chunks_not_stored(d, (5, 6, 7)), (3 * 2 * 2 - 1, 3 * 2 * 2))
             self.assertEqual(V.ims_chunks_not_stored(d, (1, 4, 4)), (0, 1))
 
-    def test_another_data_type_is_not_paired(self):
-        write_ims(self.path, self.data.astype(np.uint8))
+    def test_another_data_type_is_compared_by_its_values(self):
+        """Known issue 196: passed as "not compared" up to 1.4.0, also when -500 came out as 65036."""
+        write_ims(self.path, self.data.astype(np.int32))
         rec = V.second_decode_ims(self.path, self.info, self.zct, self.bf)
-        self.assertEqual(rec["status"], "not compared")
-        self.assertIsNone(rec["passed"])
-        self.assertIn("other data types", rec["reason"])
+        self.assertEqual((rec["status"], rec["data_types"]), ("identical", "h5py int32, Bio-Formats uint16: the values are compared"))
+        low = self.data.astype(np.int16)
+        low[0, 0, 0, 0, :2] = -500, -1
+        write_ims(self.path, low)
+        same_bytes = [hashlib.sha256(low[t, c, z].tobytes()).hexdigest() for z, c, t in self.zct]
+        rec = V.second_decode_ims(self.path, self.info, self.zct, same_bytes)
+        self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False))
+        self.assertIn("2 value(s) of the file are others in the output: it holds int16 by h5py, and Bio-Formats gives uint16", rec["reason"])
+        self.assertNotIn("not compared", rec["reason"])
 
     def test_an_image_of_another_size_than_the_file_states_fails(self):
         # Bio-Formats 8.0.0 takes X and Y from the last attribute of the file with these names: a second, smaller data
@@ -446,7 +502,7 @@ class SecondDecodeIms(unittest.TestCase):
             self.assertNotIn("warning", rec)
         rec = V.second_decoder_check(self.path, ".ims", self.info, self.zct, self.bf, enabled=False)
         self.assertEqual((rec["status"], rec["passed"], rec["decoder"]), ("not compared", None, "h5py"))
-        self.assertIn(".ims: h5py", V.second_decoder_check("a.vsi", ".vsi", self.info, self.zct, self.bf)["reason"])
+        self.assertIn(".ims: h5py", V.second_decoder_check("a.scn", ".scn", self.info, self.zct, self.bf)["reason"])
 
     def test_blocks_that_were_never_stored_give_a_warning(self):
         """Both readers give zeros for them, so the comparison passes: the record must say that the data are not there."""
@@ -491,13 +547,25 @@ class PlanesOfZerosThatNobodyConfirmed(unittest.TestCase):
         self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
         self.assertEqual(rec["bioformats_imaris_cache"], bf.IMARIS_CACHE_OFF)
         self.assertNotIn("zero_planes_not_confirmed", rec)
-        self.assertEqual(self.check([self.zero] * 3, ext=".vsi")["passed"], None)             # another format: no rule
+        self.assertEqual(self.check([self.zero] * 3, ext=".scn")["passed"], None)             # another format: no rule
 
     def test_switched_off_on_purpose_is_a_warning(self):
         rec = self.check([self.zero, *self.good[:2]], enabled=False, imaris_cache=bf.IMARIS_CACHE_OFF)
         self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
         self.assertIn("1 of the 3 planes are all zeros", rec["warning"])
         self.assertNotIn("warning", self.check(self.good, enabled=False))
+
+    def test_nothing_but_zeros_fails_also_when_switched_off(self):
+        for release, warned in ((V.TESTED_BIOFORMATS, False), ("8.5.0", True)):
+            rec = self.check([self.zero] * 3, enabled=False, imaris_cache=bf.IMARIS_CACHE_OFF, bioformats=release)
+            self.assertEqual((rec["status"], rec["passed"], rec["zero_planes_not_confirmed"]), ("not compared", False, 3))
+            for words in ("switched off by the configuration", "3 of the 3 planes are all zeros", "Set second_decoder.enabled to true",
+                          "needs h5py, and hdf5plugin for LZ4"):
+                self.assertIn(words, rec["reason"])
+            self.assertEqual("warning" in rec, warned)                                        # the other release is still named
+            self.assertNotIn("all zeros", rec.get("warning", ""))
+        self.assertNotIn("second_decoder.enabled", self.check([self.zero] * 3)["reason"])     # it is on: no advice to switch it on
+        self.assertEqual(self.check([self.zero] * 3, ext=".scn", enabled=False)["passed"], None)    # another format: no rule
 
     def test_a_cache_that_could_not_be_switched_off_fails(self):
         for enabled in (True, False):
@@ -600,7 +668,7 @@ class PixelSizeOfAnIms(unittest.TestCase):
     can give it the size of another level or another image of the file, and does not look at the unit."""
 
     FULL = (0.4, 0.4, 0.5)                                         # of an image of 7 x 6 x 5 pixels (X, Y, Z)
-    LEVEL = (2.8 / 3, 0.8, 1.25)                                   # and of its smaller level of 3 x 3 x 2
+    LEVEL = (0.8, 0.8, 1.0)                                        # and of its smaller level of 3 x 3 x 2: each half the pixels
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -609,9 +677,11 @@ class PixelSizeOfAnIms(unittest.TestCase):
         write_ims(self.path, np.ones((2, 3, 5, 6, 7), dtype=np.uint16))
         self.state(((-1, 1.8), (0, 2.4), (10, 12.5)))
 
-    def state(self, corners=(), unit=None):
+    def state(self, corners=(), unit=None, planes=None):
         with h5py.File(self.path, "r+") as f:
             a = f["DataSetInfo/Image"].attrs
+            if planes is not None:
+                a["Z"] = text_attr(planes)
             for i, (lo, hi) in enumerate(corners):
                 a[f"ExtMin{i}"], a[f"ExtMax{i}"] = text_attr(lo), text_attr(hi)
             if unit is not None:
@@ -635,12 +705,13 @@ class PixelSizeOfAnIms(unittest.TestCase):
         full, level = self.checks(level=self.FULL)
         self.assertEqual((full["outcome"], level["outcome"]), ("ok", "mismatch"))
         self.assertEqual({ax: (a["outcome"], round(a["vendor_um"], 4)) for ax, a in level["axes"].items()},
-                         {"x": ("mismatch", 0.9333), "y": ("mismatch", 0.8), "z": ("mismatch", 1.25)})
+                         {"x": ("mismatch", 0.8), "y": ("mismatch", 0.8), "z": ("mismatch", 1.0)})
 
     def test_the_image_itself_with_the_size_of_another_image(self):
         self.assertEqual(self.outcomes(full=(0.8, 0.8, 0.5)), ("mismatch", "ok"))
-        self.assertEqual(self.outcomes(full=(0.43, 0.43, 0.5)), ("mismatch", "ok"))                    # 7.5 % too large
-        self.assertEqual(self.outcomes(full=(0.402, 0.399, 0.5)), ("ok", "ok"))
+        self.assertEqual(self.outcomes(full=(0.402, 0.4, 0.5)), ("mismatch", "ok"))                    # 0.5 % too large; 1.4.0 accepted 5 %
+        self.assertEqual(self.outcomes(level=(0.804, 0.8, 1.0)), ("ok", "mismatch"))
+        self.assertEqual(self.outcomes(full=(0.4 * (1 + 1e-9), 0.4, 0.5)), ("ok", "ok"))
 
     def test_a_mirrored_axis_is_compared_too(self):
         self.state(((1.8, -1), (0, 2.4), (10, 12.5)))
@@ -664,6 +735,7 @@ class PixelSizeOfAnIms(unittest.TestCase):
 
     def test_the_thickness_of_a_single_plane(self):
         """In um it is what Bio-Formats gives and is not compared; in another unit it is wrong by that unit."""
+        self.state(planes=1)
         self.assertEqual(self.checks(planes=(1, 1))[0]["axes"]["z"]["reason"], "a single plane")
         self.state(unit=b"nm")
         z = self.checks(planes=(1, 1))[0]["axes"]["z"]
@@ -679,9 +751,13 @@ class PixelSizeOfAnIms(unittest.TestCase):
             self.assertEqual((full["outcome"], level["outcome"]), ("not_checked", "not_checked"), unit)
             self.assertIn("no unit of length that ImProc knows", full["axes"]["x"]["reason"])
             src = Source.__new__(Source)
-            src.path, src.meta = self.path, mock.Mock(**{"getImageCount.return_value": 2})
-            self.assertIn(unit.decode(), src._remove_pixel_size())
-            self.assertEqual([c for c in src.meta.mock_calls if c != mock.call.getImageCount()],
+            src.path, src.meta, src.pixel_sizes_removed = self.path, mock.Mock(**{"getImageCount.return_value": 2}), {}
+            src.meta.getPixelsPhysicalSizeX.return_value = src.meta.getPixelsPhysicalSizeY.return_value = "1.002 um"
+            src.meta.getPixelsPhysicalSizeZ.return_value = None
+            with mock.patch("lmproc.bf.length_um", side_effect=lambda size: float(size.split()[0])):
+                self.assertIn(unit.decode(), src._remove_pixel_size())
+            self.assertEqual(src.pixel_sizes_removed, {0: {"x": 1.002, "y": 1.002}, 1: {"x": 1.002, "y": 1.002}})       # for `verify`
+            self.assertEqual([c for c in src.meta.mock_calls if not c[0].startswith("get")],
                              [getattr(mock.call, f"setPixelsPhysicalSize{ax}")(None, s) for s in range(2) for ax in "XYZ"])
         self.state(unit=b"nm")
         src.meta = mock.Mock(**{"getImageCount.return_value": 2})
@@ -694,7 +770,7 @@ class PixelSizeOfAnIms(unittest.TestCase):
             self.assertEqual((full["outcome"], level["outcome"]), ("not_checked", "mismatch"))
             self.assertIn("h5py is not installed", full["axes"]["x"]["reason"])
             self.assertIn("series 0", level["vendor_source"])
-            self.assertEqual(self.outcomes(), ("not_checked", "ok"))
+            self.assertEqual(self.outcomes(), ("not_checked", "not_checked"))                # both are values of Bio-Formats: nothing is confirmed
         self.state((("", ""), (0, 2.4), (0, "nan")))                                       # one axis is stated
         full, level = self.checks(level=self.FULL)
         self.assertEqual([full["axes"][ax]["outcome"] for ax in "xyz"], ["not_checked", "ok", "not_checked"])
@@ -702,12 +778,15 @@ class PixelSizeOfAnIms(unittest.TestCase):
         self.assertIn("reason", V.ims_extent(os.path.join(self.tmp.name, "none.ims")))
 
     def test_a_length_between_the_centres_of_the_first_and_last_pixel(self):
-        """Two planes 1 um apart can have a stated length of 1 um; Bio-Formats is then right with 1 um."""
-        self.state(((0, 2.8), (0, 2.4), (0, 1)))
-        full, _ = self.checks(full=(0.4, 0.4, 1.0), planes=(2, 2))
-        self.assertEqual((full["outcome"], full["axes"]["z"]["vendor_um"]), ("ok", 1.0))
-        self.assertIn("centres", full["convention"])
-        self.assertEqual(self.outcomes(full=(0.4, 0.4, 2.0), planes=(2, 2))[0], "mismatch")
+        """Two planes with a stated length of 1 um: 1 um apart only where the file says so in another place too (Andor Fusion). A size of n / (n - 1)
+        times the length / the pixels was accepted by 1.4.0, also in X and Y, and can be that of another image in the file."""
+        self.state(((0, 2.8), (0, 2.4), (0, 1)), planes=2)
+        self.assertEqual(self.outcomes(full=(0.4, 0.4, 0.5), level=(0.8, 0.8, 0.5), planes=(2, 2)), ("ok", "ok"))
+        self.assertEqual(self.outcomes(full=(0.4, 0.4, 1.0), planes=(2, 2))[0], "mismatch")
+        self.assertEqual(self.outcomes(full=(2.8 / 6, 2.4 / 5, 0.5), planes=(2, 2))[0], "mismatch")
+        with h5py.File(self.path, "r+") as f:
+            f.create_group("DataSetInfo/CustomData").attrs["PSF Settings Configuration V2"] = text_attr('{"ResolutionZ": 1.0}')
+        self.assertEqual(self.outcomes(full=(0.4, 0.4, 1.0), level=(0.8, 0.8, 1.0), planes=(2, 2)), ("ok", "ok"))
 
     def test_the_axis_that_fails_is_named(self):
         """A level of which only the distance of the planes is wrong: the reason in the record and the columns say so."""
@@ -716,10 +795,12 @@ class PixelSizeOfAnIms(unittest.TestCase):
         check = self.checks(level=(*self.LEVEL[:2], 0.5))[1]
         self.assertEqual([check["axes"][ax]["outcome"] for ax in "xyz"], ["ok", "ok", "mismatch"])
         said = failure_reason({"pixel_size_check": dict(check, refused=True)})
-        self.assertRegex(said, r"^pixel size Z: Bio-Formats 0\.5 um, vendor metadata 1\.25 um \(Imaris")
+        self.assertRegex(said, r"^pixel size Z: Bio-Formats 0\.5 um, vendor metadata 1 um \(Imaris")
         self.assertNotIn("X:", said)
+        self.assertNotIn("catalogue", said)
+        self.assertIn("run --steps catalog,convert", failure_reason({"pixel_size_check": dict(check, refused=True)}, True))      # the size in a catalogue of 1.4.0
         row = _pixel_size_check_columns(check)
-        self.assertEqual((row["pixel_size_z_bioformats_um"], row["pixel_size_z_vendor_um"]), (0.5, 1.25))
+        self.assertEqual((row["pixel_size_z_bioformats_um"], row["pixel_size_z_vendor_um"]), (0.5, 1.0))
         self.assertEqual(row["pixel_size_z_relative_difference"], check["axes"]["z"]["relative_difference"])
         self.assertEqual(list(_pixel_size_check_columns(None)), list(row))
 
@@ -745,15 +826,31 @@ class PixelSizeOfAnIms(unittest.TestCase):
         from lmproc import verify_cli as VC
         first = dict(info_of(5, 3, 2, 6, 7), **{f"physical_size_{ax}_um": v for ax, v in zip("xyz", self.FULL)})
         level = dict(info_of(2, 3, 2, 3, 3, series=1), **{f"physical_size_{ax}_um": v for ax, v in zip("xyz", self.FULL)})
-        src = mock.Mock(**{"series_info.return_value": first})
+        from lmproc import catalog as cat
+        stated = [cat.ims_pixel_size(info, V.ims_extent(self.path), first) for info in (first, level)] + [None]
+        src, reader = mock.Mock(), mock.patch.object(cat, "stated_pixel_size", side_effect=stated)
+        reader.start()
+        self.addCleanup(reader.stop)
         sizes, check, rows = VC.expected_pixel_sizes(self.path, src, first)
         self.assertEqual((check["outcome"], rows, {v["source"] for v in sizes.values()}), ("ok", [], {"bioformats"}))
         sizes, check, rows = VC.expected_pixel_sizes(self.path, src, level)
-        self.assertEqual({ax: round(v["um"], 4) for ax, v in sizes.items()}, {"x": 0.9333, "y": 0.8, "z": 1.25})
+        self.assertEqual({ax: round(v["um"], 4) for ax, v in sizes.items()}, {"x": 0.8, "y": 0.8, "z": 1.0})
         self.assertEqual((check["outcome"], len(rows)), ("mismatch", 3))
         self.assertTrue(all(r["outcome"].startswith("not compared: Bio-Formats gives 0.") for r in rows), rows)
-        sizes, check, rows = VC.expected_pixel_sizes("x.czi", src, level)              # any other format: Bio-Formats
-        self.assertEqual(([v["um"] for v in sizes.values()], check, rows), (list(self.FULL), None, []))
+        # the number that Bio-Formats makes of an image without a calibration is no size, also when another converter wrote it
+        axis = dict(vendor_um=None, bioformats_um=None, outcome="not_checked", reason="unit Pixel")
+        src.czi_pixel_sizes, src.pixel_size_removed, src.pixel_sizes_removed = None, "the unit is Pixel", {0: {"x": 1.002}}
+        for um, said in ((1.002, 1), (0.5, 0)):
+            rows = VC.rows_of_sizes_not_given(src, first, {"axes": {"x": axis}, "tolerance_relative": 1e-6},
+                                              {"checks": {"physical_size_um": {"x": {"read_back_um": um, "expected_um": None}}}})
+            self.assertEqual([r["outcome"] for r in rows], ["FAIL: the unit is Pixel"] * said)
+        src.pixel_size_removed, axis = "", dict(axis, vendor_um=0.2)       # stated in the source, and only there
+        for um, said in ((0.2, "pass"), (0.4, "FAIL"), (None, "not compared: Bio-Formats gives none, and the file has none")):
+            rows = VC.rows_of_sizes_not_given(src, first, {"axes": {"x": axis}, "tolerance_relative": 1e-6},
+                                              {"checks": {"physical_size_um": {"x": {"read_back_um": um, "expected_um": None}}}})
+            self.assertEqual([(r["outcome"], r["source_value"]) for r in rows], [(said, "0.2")])
+        sizes, check, rows = VC.expected_pixel_sizes("x.tif", src, level)              # no second reading: Bio-Formats
+        self.assertEqual(([v["um"] for v in sizes.values()], check["outcome"], rows), (list(self.FULL), "not_checked", []))
 
 
 @unittest.skipIf(h5py is None, "h5py is not installed")
@@ -788,7 +885,7 @@ class ConvertAnIms(unittest.TestCase):
             for k, v in dict(FileTimePoints=1, DatasetTimePoints=1, TimePoint1="2030-01-01 10:00:00.000").items():
                 times[k] = text_attr(v)
 
-    def run_steps(self, units, policy="refuse", without=(), release=V.TESTED_BIOFORMATS):
+    def run_steps(self, units, policy="refuse", without=(), release=V.TESTED_BIOFORMATS, second_on=True):
         """Convert one file per unit, as with the given release of Bio-Formats; returns (failed, lines of the log, conversion records, conversion_log.csv, OME-XML)."""
         import test_analysis as ta
         import test_core_failure_reporting as core
@@ -804,6 +901,7 @@ class ConvertAnIms(unittest.TestCase):
         cfg = ta.base_cfg(out)
         cfg.update(sources=[os.path.join(tmp, "src")], config_dir=os.path.join(tmp, "cfg"))
         cfg["convert"]["on_pixel_size_mismatch"], cfg["undated"]["action"] = policy, "convert"
+        cfg["second_decoder"] = dict(enabled=second_on)
 
         def again(*steps, without=(), **opts):
             logs = []
@@ -811,11 +909,12 @@ class ConvertAnIms(unittest.TestCase):
                 failed = cli.run_steps(core.ns(**opts), cfg, cfg["work_dir"], list(steps), dict(core.VERSIONS, bioformats=release),
                                        lambda *x, at=None: logs.append(" ".join(map(str, x))))
             return failed, logs
-        self.again = again
+        self.again, self.src, self.work_dir = again, src, cfg["work_dir"]
         failed, logs = again("catalog", "convert", "render", "report", without=without)
         records, xml = {}, {}
         for unit in units:
-            hit = [os.path.join(r, f) for r, _, fs in os.walk(out) for f in fs if f.startswith(unit) and "_superseded" not in r]
+            # sorted: the order of a folder listing differs between computers, and the first level is the one meant
+            hit = sorted(os.path.join(r, f) for r, _, fs in os.walk(out) for f in fs if f.startswith(unit) and "_superseded" not in r)
             with open(next(f for f in hit if f.endswith(".conversion.json")), encoding="utf8") as fh:
                 records[unit] = json.load(fh)
             with tifffile.TiffFile(next(f for f in hit if f.endswith(".ome.tif"))) as tf:
@@ -840,15 +939,15 @@ class ConvertAnIms(unittest.TestCase):
         self.assertIn('PhysicalSizeX="0.1"', xml["um"])
         self.assertEqual(set(self.bars.base), {"um"})
 
-    def one_file(self, layout, cache_on=False, without=(), data=None):
+    def one_file(self, layout, cache_on=False, without=(), data=None, second_on=True):
         """The conversion record and the planes of one .ims that is stored as `layout` says; `cache_on`: with the cache of
-        Bio-Formats' reader as it is."""
+        Bio-Formats' reader as it is; `second_on`: second_decoder.enabled."""
         made = self.whole_ims
         data = (np.random.default_rng(4).random((1, 1, 5, 32, 40)) * 200 + 1).astype(np.uint16) if data is None else data
         off = (lambda reader: bf.IMARIS_CACHE_OFF) if cache_on else bf.imaris_cache_off         # it says so and does nothing
         with mock.patch.object(self, "whole_ims", lambda path, unit, px: made(path, unit, px, data=data, **layout)), \
                 mock.patch.object(bf, "imaris_cache_off", off):
-            failed, logs, records, _, _ = self.run_steps({"um": 0.1}, without=without)
+            failed, logs, records, _, _ = self.run_steps({"um": 0.1}, without=without, second_on=second_on)
         with tifffile.TiffFile(records["um"]["output"]) as tf:
             return records["um"], np.array_equal(tf.asarray().reshape(data.shape), data), logs
 
@@ -868,10 +967,12 @@ class ConvertAnIms(unittest.TestCase):
                 self.assertEqual(second["bioformats_imaris_cache"], bf.IMARIS_CACHE_OFF)
 
     def test_with_the_cache_the_planes_of_zeros_are_refused_with_and_without_h5py(self):
-        """When this test finds the planes right, the pinned Bio-Formats no longer has the fault (KNOWN_ISSUES 90)."""
+        """Also with second_decoder.enabled: false, because every plane is zeros. When this test finds the planes right, the pinned
+        Bio-Formats no longer has the fault (KNOWN_ISSUES 90)."""
         layout = dict(chunks=(1, 16, 16), pad=(0, 0, 0))
-        for without, words in (((), "5 of 5 plane(s) decode differently"), (["h5py"], "5 of the 5 planes are all zeros")):
-            rec, right, logs = self.one_file(layout, cache_on=True, without=without)
+        for without, on, words in (((), True, "5 of 5 plane(s) decode differently"), (["h5py"], True, "5 of the 5 planes are all zeros"),
+                                   ((), False, "5 of the 5 planes are all zeros")):
+            rec, right, logs = self.one_file(layout, cache_on=True, without=without, second_on=on)
             self.assertEqual((rec["status"], right), ("FAILED_VERIFICATION", False), logs)
             self.assertIn(words, rec["reason"])
 
@@ -886,12 +987,70 @@ class ConvertAnIms(unittest.TestCase):
         rec, right, logs = self.one_file(dict(compression=hdf5plugin.LZ4(), **pad), data=data)
         self.assertEqual((rec["status"], right), ("ok", True), logs)
         done = verify_cli.verify_file(rec["source"], 0, rec["output"])
-        self.assertEqual((done["status"], done["expected"]["source_second_decoder"]["status"]), ("verified", "identical"))
+        self.assertEqual((done["status"], done["source_second_decoder"]["status"]), ("verified", "identical"))
         rec, right, logs = self.one_file(dict(compression=hdf5plugin.LZ4(nbytes=256), **pad), data=data)     # a block has 512 bytes
         self.assertEqual((rec["status"], right), ("FAILED_VERIFICATION", False), logs)
         self.assertIn("5 of 5 plane(s) decode differently", rec["reason"])
         with self.assertRaisesRegex(verify_cli.Refused, "not confirmed.*decode differently"):
             verify_cli.verify_file(rec["source"], 0, rec["output"])
+
+    def test_an_image_without_calibration_that_an_earlier_version_converted(self):
+        """1.3.1 took the numbers of an .ims in the unit "Pixel" for micrometres. 1.4.1 kept that at first, and drew a scale bar again."""
+        from lmproc import bf, catalog
+        with mock.patch.object(bf.Source, "_remove_pixel_size", return_value=""), \
+                mock.patch.object(catalog, "ims_pixel_size", return_value={"source": "", "convention": "", "not_checked": dict.fromkeys("xyz", "as in 1.3.1")}):
+            _, logs, rec, _, xml = self.run_steps({"Pixel": 1.25})
+        self.assertEqual((rec["Pixel"]["status"], 'PhysicalSizeX="1.25"' in xml["Pixel"], set(self.bars.base)), ("ok", True, {"Pixel"}), logs)
+        failed, logs = self.again("catalog", "convert", "render")
+        self.assertEqual(sum(failed.values()), 0, logs)
+        self.assertTrue([x for x in logs if "NOT ACCEPTED AS DONE" in x and "is no unit of length" in x], logs)
+        self.assertEqual(len(pd.read_csv(os.path.join(self.work_dir, "scale_bars.csv"))), 0)               # no PNG has a bar
+        self.assertTrue([x for x in logs if x.startswith("convert: ok 1")], logs)
+        failed, logs = self.again("catalog", "convert", "render")                                       # and the new one stays
+        self.assertTrue([x for x in logs if x.startswith("convert: ok 0, failed 0, already done 1")], logs)
+
+    def test_a_new_file_in_a_finished_folder(self):
+        """`convert` adds the SHA-256 of the new file to source_hashes.csv. The steps after it in the same run must take this row as their own:
+        1.4.1 said at first that a run was stopped, threw the row away and read the new file a second time."""
+        from improc import provenance as pv
+        self.run_steps({"um": 0.1})
+        table = os.path.join(self.work_dir, "source_hashes.csv")
+        for new in ((), ("nm",)):                                            # the first of the two runs writes the manifest
+            for name in new:
+                self.whole_ims(os.path.join(self.src, name + ".ims"), "nm", 100)
+                self.whole_ims(os.path.join(self.src, name + "2.ims"), "um", 0.2)
+            before = pv.snapshot_roots([self.work_dir])
+            failed, logs = self.again("catalog", "convert", "render")
+            self.assertEqual([x for x in logs if "was stopped" in x or "are read once" in x], [])
+            self.assertEqual(pv.write_run_manifests([self.work_dir], before, "lmproc", "all").failed, [])
+            self.assertEqual(len(pd.read_csv(table)), 3 if new else 1, logs)
+        self.assertFalse(os.path.isdir(os.path.join(self.work_dir, "_superseded")) and
+                         [f for f in os.listdir(os.path.join(self.work_dir, "_superseded")) if "source_hashes" in f])
+
+    def test_a_stack_of_andor_fusion_with_a_smaller_level(self):
+        """41 x 32 pixels of 0.1 um and 5 planes 0.2 um apart, first and last focus position 0.8 um apart, and a level of 20 x 16 x 2: Bio-Formats
+        divides 0.8 um by 5 planes, and 4.1 um by the 20 pixels of the level. The right sizes are written, and are confirmed (KNOWN_ISSUES 155, 156)."""
+        whole = ConvertAnIms.whole_ims
+
+        def stack(path, _, __):
+            whole(path, "um", 0.1)
+            with h5py.File(path, "r+") as f:
+                del f["DataSet"]
+                for level, (z, y, x) in enumerate(((5, 32, 41), (2, 16, 20))):
+                    g = f.create_group(f"DataSet/ResolutionLevel {level}/TimePoint 0/Channel 0")
+                    g.create_dataset("Data", data=np.arange(z * y * x, dtype=np.uint16).reshape(z, y, x), chunks=True)
+                    g.attrs["ImageSizeX"], g.attrs["ImageSizeY"], g.attrs["ImageSizeZ"] = text_attr(x), text_attr(y), text_attr(z)
+                img = f["DataSetInfo/Image"].attrs
+                img["X"], img["Z"], img["ExtMax0"], img["ExtMin2"], img["ExtMax2"] = map(text_attr, ("41", "5", "4.1", "100.2", "101"))
+                f.create_group("DataSetInfo/CustomData").attrs["PSF Settings Configuration V2"] = text_attr('{"ResolutionZ": 0.2}')
+        with mock.patch.object(ConvertAnIms, "whole_ims", staticmethod(stack)):
+            failed, logs, rec, table, xml = self.run_steps({"fusion": 0})
+        self.assertEqual(failed["convert"], 0, logs)
+        written = [[round(v, 9) for v in row] for row in table[[f"pixel_size_{ax}_bioformats_um" for ax in "xyz"]].values.tolist()]
+        self.assertEqual(written, [[0.1, 0.1, 0.2], [0.2, 0.2, 0.4]])
+        self.assertEqual(set(table.pixel_size_x_check), {V.SIZE_CONFIRMED})
+        self.assertIn("Pixels.PhysicalSizeZ(corrected)", json.dumps(rec["fusion"]))
+        self.assertIn('PhysicalSizeZ="0.2"', xml["fusion"])
 
     def test_the_commands_of_the_documents(self):
         """One folder of vendor files from a settings file: a copy of the template with its placeholders filled in, then the command
@@ -904,7 +1063,7 @@ class ConvertAnIms(unittest.TestCase):
             with open(os.path.join(REPO, "config", "lmproc", "pipeline.example.yaml"), encoding="utf8") as fh:
                 text = fh.read()
             for a, b in (("'<data-root>'", f"'{tmp}/data'"), ("'<output-root>", f"'{out}"), ("'<folder for sessions.csv>'", f"'{tmp}/sessions'"),
-                         ("'<iana-time-zone>'", "'America/Vancouver'"), ("action: 'hold'", "action: 'convert'")):     # Bio-Formats gives no
+                         ("'<iana-time-zone>'", "'Etc/UTC'"), ("action: 'hold'", "action: 'convert'")):     # Bio-Formats gives no
                 self.assertIn(a, text)                                                                   # date for an .ims
                 text = text.replace(a, b)
             with open(settings, "w", encoding="utf8") as fh:
@@ -935,7 +1094,7 @@ class ConvertAnIms(unittest.TestCase):
     def test_without_h5py_a_warning_says_what_is_not_checked(self):
         """It goes by the records: what it says to do helps, and no part of it does not help without a word."""
         def warned(logs):
-            hits = [x for x in logs if x.startswith("WARNING convert: ")]
+            hits = [x for x in logs if x.startswith("WARNING convert: ") and "hold exactly the same pixels" not in x]       # both files hold one picture
             for x in hits:
                 self.assertIn("2 .ims file(s) are ok without the second decode or the check of the pixel size", x)
                 self.assertIn('--steps catalog,convert --match "[.]ims$" --force', x)
@@ -988,8 +1147,13 @@ class ConvertAnIms(unittest.TestCase):
             row = dict(path="a.ims", series=0, out_base="a", out_tif=os.path.join(tmp, "tif", "a.ome.tif"))
             os.makedirs(os.path.dirname(cv.record_path(row)))
             checked = dict(vendor_source="Imaris", axes={"z": dict(outcome="not_checked", reason="a single plane")})
+            off = dict(status="not compared", passed=None, reason="switched off by the configuration (second_decoder.enabled: false)")
             for change, says in (({}, True), (dict(status="FAILED_VERIFICATION"), False),
-                                 (dict(verification=dict(pixel_size_check=checked)), False)):
+                                 (dict(verification=dict(pixel_size_check=checked)), False),
+                                 *((dict(versions=dict(bioformats=release), verification=dict(pixel_size_check=checked, second_decoder=second)), says)
+                                   for release, second, says in (                       # 1.4.0, with the size checked:
+                                       ("8.0.0", off, False), ("9.0.0", off, True), ("9.0.0", dict(status="identical", passed=True), False),
+                                       ("9.0.0", dict(off, bioformats_imaris_cache=bf.IMARIS_CACHE_OFF), False)))):       # and a later one
                 with open(cv.record_path(row), "w", encoding="utf8") as fh:
                     json.dump({**rec, **change}, fh)
                 self.assertEqual(cv.ims_not_compared(row), says, change)

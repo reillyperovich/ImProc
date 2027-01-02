@@ -2,10 +2,10 @@
 # Copyright 2026 Reilly J. Perovich
 """lmproc/complete.py: is a source file complete?
 
-What is tested, on small files that this test builds byte by byte (.lif, .czi, .nd2, .ets, .ims) or with tifffile (.lsm):
+What is tested, on small files that this test builds byte by byte (.lif, .czi, .nd2, .ets, .ims, .oir) or with tifffile (.lsm):
   - a complete file is "complete", without a warning; also a compressed .lsm, whose strip lengths are those before
     compression, a .czi that names subblocks of another file part, and a .vsi with its .ets files; a .vsi with a stack
-    folder that holds no .ets file gets a warning;
+    folder that holds no .ets file gets a warning; an .oir is checked with the files in which it goes on;
   - the same file cut at EVERY length is never "complete", raises nothing, and the outcome names the missing bytes
     where the file tells them;
   - the same file with its last bytes set to zero: "incomplete" where a structure stood there, otherwise a warning
@@ -35,7 +35,9 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+sys.path.insert(0, HERE)
 from lmproc import complete as co  # noqa: E402
+import vendor_files as vf  # noqa: E402
 
 RNG = np.random.default_rng(5)
 
@@ -85,12 +87,16 @@ def nd2_chunk(name: bytes, data: bytes, room=48) -> bytes:
     return struct.pack("<IIq", 0x0ABECEDA, room, len(data)) + name.ljust(room, b"\0") + data
 
 
-def nd2(images=2, closed=True) -> bytes:
+def nd2(images=2, closed=True, behind=False) -> bytes:
     """An .nd2 file: a first chunk and one chunk per image, each at a multiple of 4096 or straight after the one
-    before; then the chunk map, whose data end with its signature and its position."""
+    before; then the chunk map, whose data end with its signature and its position. The chunk with the width, height and
+    channels of the images stands before them, or behind them (behind=True): both are found in real files."""
     out = nd2_chunk(b"ND2 FILE SIGNATURE CHUNK NAME01!", pixels(64), 32)
+    size = nd2_chunk(b"ImageAttributesLV!", pixels(40))
+    out += b"" if behind else size
     for i in range(images):
         out += b"\0" * (-len(out) % 4096 if i % 2 == 0 else 0) + nd2_chunk(b"ImageDataSeq|%d!" % i, pixels(700))
+    out += size if behind else b""
     if closed:
         end = b"ND2 CHUNK MAP SIGNATURE 0000001!" + struct.pack("<q", len(out))
         out += nd2_chunk(b"ND2 FILEMAP SIGNATURE NAME 0001!", pixels(96) + end, 32)
@@ -124,23 +130,34 @@ def ims(version=2, n=600, user=0) -> bytes:
     return bytes(user) + head + struct.pack("<QQQ", user, 2 ** 64 - 1, end) + b"\x11" * behind + pixels(n)
 
 
-def lsm(compression=None, pages=3, shape=(24, 30)) -> bytes:
-    """A classic TIFF as an .lsm file is one."""
+def lsm(compression=None, pages=3, shape=(24, 30), order="<") -> bytes:
+    """A classic TIFF as an .lsm file is one, and some .nd2 files (order ">": big-endian)."""
     import tifffile
     b = io.BytesIO()
-    with tifffile.TiffWriter(b, bigtiff=False, byteorder="<") as tw:
+    with tifffile.TiffWriter(b, bigtiff=False, byteorder=order) as tw:
         for i in range(pages):
             tw.write(RNG.integers(1, 255, size=shape, dtype=np.uint8), rowsperstrip=8, compression=compression,
                      metadata=None, contiguous=False)
     return b.getvalue()
 
 
+def oir(planes=3, closed=True) -> bytes:
+    """An .oir file: head, settings, blocks of pixels, index."""
+    with tempfile.TemporaryDirectory() as d:
+        a = vf.image((planes, 12, 10))
+        vf.write_oir(os.path.join(d, "a.oir"), vf.oir_blocks([(f"z{k + 1:03d}", 0, a[k]) for k in range(planes)], 5), (12, 10),
+                     axes=[("ZSTACK", planes)], closed=closed)
+        with open(os.path.join(d, "a.oir"), "rb") as fh:
+            return fh.read()
+
+
 def look(data: bytes, ext: str) -> dict:
     return co.check_open(io.BytesIO(data), len(data), ext)
 
 
-WHOLE = {"lif": (".lif", lif()), "old lif": (".lif", lif(old=True)), "czi": (".czi", czi()), "nd2": (".nd2", nd2()),
-         "ets": (".ets", ets()), "lsm": (".lsm", lsm()), "ims": (".ims", ims()), "old ims": (".ims", ims(0))}
+WHOLE = {"lif": (".lif", lif()), "old lif": (".lif", lif(old=True)), "czi": (".czi", czi()), "nd2": (".nd2", nd2()), "nd2, size behind the images": (".nd2", nd2(behind=True)),
+         "ets": (".ets", ets()), "lsm": (".lsm", lsm()), "ims": (".ims", ims()), "old ims": (".ims", ims(0)),
+         "oir": (".oir", oir()), "nd2, a TIFF": (".nd2", lsm()), "nd2, a big-endian TIFF": (".nd2", lsm(order=">"))}
 
 
 class TestCompleteFiles(unittest.TestCase):
@@ -164,6 +181,84 @@ class TestCompleteFiles(unittest.TestCase):
             code = {3: "H", 4: "I"}[int(kind)]
             data[at:at + struct.calcsize(code) * count] = struct.pack(f"<{count}{code}", *[60000] * count)
         self.assertEqual(look(bytes(data), ".lsm")["outcome"], "complete")
+
+    def test_an_lsm_whose_pixels_are_longer_than_the_file(self):
+        """No strip ends behind the file, and together they need more than it has: what a file of 4 GiB or more, whose positions are
+        cut to 32 bits, looks like when a part of it is missing."""
+        import tifffile
+        data = bytearray(lsm(pages=3))
+        with tifffile.TiffFile(io.BytesIO(bytes(data))) as tf:
+            tag, at, total = tf.pages[0].tags[279], tf.pages[0].dataoffsets[0], sum(sum(p.databytecounts) for p in tf.pages)
+            one = tf.pages[0].databytecounts[0]
+        longer = len(data) - at
+        struct.pack_into({3: "<H", 4: "<I"}[int(tag.dtype)], data, tag.valueoffset, longer)
+        r = look(bytes(data), ".lsm")
+        self.assertEqual((r["outcome"], r["missing_bytes"]), ("incomplete", total - one + longer - len(data)), r)
+
+    def test_bytes_that_are_lost_among_the_pixels(self):
+        """Known issues 336 and 360: bytes behind the pixels hid that some of them were gone, and the rest of the picture was moved."""
+        import tifffile
+        end = b"\x2c\0\0\0\xffRAW" + bytes(range(40))
+        whole = lsm() + end
+        with tifffile.TiffFile(io.BytesIO(whole)) as tf:
+            at = max(tf.pages[-1].dataoffsets) + 100
+        self.assertEqual(look(whole, ".lsm")["outcome"], "complete")
+        self.assertEqual(look(lsm() + b"\1" * 48, ".lsm")["outcome"], "complete")                  # another end says nothing
+        for lost in (1, 2, 16, 47, 48, 49, 200):
+            r = look(whole[:at] + whole[at + lost:], ".lsm")
+            self.assertEqual(r["outcome"], "incomplete", lost)
+            self.assertIn(f"{lost} bytes of the file are missing" if lost <= 48 else "the file has", r["reason"])
+
+        def with_list(data, place):                              # the position of the list stands at byte 104
+            return data[:104] + struct.pack("<q", place) + data[112:] + segment(b"ZISRAWATTDIR", b"\0" * 9000)
+        data = czi()
+        whole = with_list(data, len(data))
+        self.assertEqual(look(whole, ".czi")["outcome"], "complete")
+        for place in (len(data) + 2, len(data) + 256, len(data) - 16, len(whole) + 5):
+            r = look(with_list(data, place), ".czi")
+            self.assertEqual(r["outcome"], "incomplete", place)
+            self.assertIn("the list of the attachments", r["reason"])
+        # the usual case: the lists and the metadata before the pixels, and an attachment behind them
+        entry = (b"A1".ljust(12, b"\0") + struct.pack("<qi", len(data) + 32 + 256 + 128, 0)).ljust(128, b"\0")
+        whole = data[:104] + struct.pack("<q", len(data)) + data[112:] + segment(b"ZISRAWATTDIR", struct.pack("<i", 1).ljust(256, b"\0") + entry)
+        self.assertEqual(look(whole + segment(b"ZISRAWATTACH", b"\5" * 300), ".czi")["outcome"], "complete")
+        self.assertIn("3 subblocks", look(whole + segment(b"ZISRAWATTACH", b"\5" * 300), ".czi")["reason"])
+        r = look(whole + segment(b"ZISRAWATTACH", b"\5" * 300)[2:], ".czi")
+        self.assertEqual(r["outcome"], "incomplete")
+        self.assertIn("attachment 1 of 1", r["reason"])
+
+    def test_an_lsm_of_4_gib_and_more(self):
+        data, size = lsm(pages=3), 2 ** 32 + 5
+        _, _, total = co._lsm_directories(io.BytesIO(data), len(data), False, "<")
+        self.assertEqual(total, 3 * 24 * 30)
+        with self.assertRaisesRegex(co.Unknown, "the pixel data are not longer than the file"):
+            co.check_lsm(io.BytesIO(data), size)
+        with mock.patch.object(co, "_lsm_directories", return_value=("", 0, size + 9)), self.assertRaises(co.Incomplete) as e:
+            co.check_lsm(io.BytesIO(data), size)
+        self.assertEqual(e.exception.missing, 9)
+        with mock.patch.object(co, "_lsm_directories", side_effect=co.Incomplete("a table lies behind the end")), \
+                self.assertRaisesRegex(co.Unknown, "32 bits: a table lies behind the end"):
+            co.check_lsm(io.BytesIO(data), size)
+        self.assertEqual(co._lsm_directories(io.BytesIO(data), len(data), True, "<")[2], total)
+
+    def test_an_oir_that_was_not_closed(self):
+        """The program broke off: the head gives no numbers, and there is no index."""
+        data = oir(closed=False)
+        r = look(data, ".oir")
+        self.assertEqual(r["outcome"], "not closed", r)
+        self.assertIn("The last planes can be missing", r["warning"])
+        ends = 0
+        for n in range(96, len(data)):
+            r = look(data[:n], ".oir")
+            self.assertIn(r["outcome"], ("not closed", "incomplete"), n)
+            ends += r["outcome"] == "not closed"
+        self.assertLess(ends, 30)                                # only where a block ends
+        self.assertEqual(look(data + b"\1" * 50, ".oir")["outcome"], "not checked")
+        with self.assertRaises(co.NotClosed) as zeros:           # a place that was never filled is no row of blocks of 8 bytes
+            co.check_oir(io.BytesIO(data + bytes(8000)), len(data) + 8000)
+        with self.assertRaises(co.NotClosed) as none:
+            co.check_oir(io.BytesIO(data), len(data))
+        self.assertEqual(str(zeros.exception), str(none.exception))
 
     def test_black_pixels_at_the_end_are_a_warning_and_no_refusal(self):
         n = co.ZERO_RUN + 5                                                  # and the last byte of the block's name
@@ -230,7 +325,7 @@ class TestDamagedFiles(unittest.TestCase):
             for n in (1, 100, len(data) // 2):
                 with self.subTest(name, zeros=n):
                     r = look(data[:-n] + b"\0" * n, ext)
-                    if ext in (".czi", ".nd2", ".ets") and n >= 100:
+                    if ext in (".czi", ".nd2", ".ets", ".oir") and "TIFF" not in name and n >= 100:
                         self.assertEqual(r["outcome"], "incomplete", r)       # the structure at the end is gone
                     else:
                         self.assertNotEqual(r["outcome"], "not checked", r)
@@ -238,6 +333,19 @@ class TestDamagedFiles(unittest.TestCase):
         r = look(big[:-2 * co.ZERO_RUN] + b"\0" * 2 * co.ZERO_RUN, ".lif")
         self.assertEqual((r["outcome"], r["zero_bytes_at_end"]), ("ends in zeros", 2 * co.ZERO_RUN))
         self.assertIn("unfilled end of a copy that stopped", r["warning"])
+
+    def test_an_oir_shorter_than_its_header_says(self):
+        """Bio-Formats gives fewer planes, or black ones, for such a file, and no error."""
+        data = oir()
+        r = look(data[:900], ".oir")
+        self.assertEqual((r["outcome"], r["missing_bytes"]), ("incomplete", len(data) - 900), r)
+        self.assertIn(f"the file header gives {len(data):,} bytes, the file has 900", r["reason"])
+        r = look(data[:900] + bytes(len(data) - 900), ".oir")                # full size, not filled
+        self.assertEqual(r["outcome"], "incomplete", r)
+        self.assertIn(f"no index of the blocks stands at byte {struct.unpack_from('<q', data, 40)[0]:,}", r["reason"])
+        for at in (32, 40, 48):                                              # a head of another kind is not refused
+            other = data[:at] + struct.pack("<q", 10 ** 6) + data[at + 8:]
+            self.assertEqual(look(other, ".oir")["outcome"], "not checked", at)
 
     def test_an_nd2_without_its_index(self):
         """Not closed by the recording program: every chunk is whole, so nothing is refused, but a warning is given."""
@@ -248,7 +356,7 @@ class TestDamagedFiles(unittest.TestCase):
         self.assertIn(r["outcome"], co.TO_LOOK_AT)
         r = look(data[:-30], ".nd2")
         self.assertEqual((r["outcome"], r["missing_bytes"]), ("incomplete", 30), r)
-        self.assertIn("ImageDataSeq|2 (chunk 4) ends at byte", r["reason"])
+        self.assertIn("ImageDataSeq|2 (chunk 5) ends at byte", r["reason"])
         r = look(data[:4096] + b"\0" * 5000, ".nd2")                          # full size, not filled
         self.assertEqual(r["outcome"], "incomplete", r)
         self.assertIn("no chunk stands at byte 4,096", r["reason"])
@@ -258,6 +366,19 @@ class TestDamagedFiles(unittest.TestCase):
             self.assertEqual(look(data, ".nd2")["outcome"], "not checked")
         for name, n in ((b"ImageDataSeq|9!", 5000), (b"ImageDataSeq|9!", 9000)):   # whole chunks, the last one black
             self.assertEqual(look(data + nd2_chunk(name, b"\0" * n), ".nd2")["outcome"], "ends in zeros")
+
+    def test_an_nd2_cut_behind_its_images(self):
+        """The chunk with the width, height and channels of the images can stand behind them. A copy that stopped before it
+        is refused: without it Bio-Formats gave one image of 3840 x 3840 in the place of three channels of 1920 x 2560."""
+        whole = nd2(3, behind=True)
+        self.assertEqual(look(whole, ".nd2")["outcome"], "complete")
+        size, index = whole.index(b"ImageAttributesLV!") - 16, whole.index(b"ND2 FILEMAP") - 16
+        for at in (size, size - 700 - 64):                                    # behind the last image, and before it
+            r = look(whole[:at], ".nd2")
+            self.assertEqual(r["outcome"], "incomplete", (at, r))
+            self.assertIn("ImageAttributesLV) is missing", r["reason"])
+        r = look(whole[:index], ".nd2")                                       # only the index is missing: no image is
+        self.assertEqual(r["outcome"], "not closed", r)
 
     def test_an_nd2_whose_unfilled_end_is_short(self):
         """A limit: zeros from the end of a whole chunk to the end of the file, less than up to the next multiple of
@@ -360,14 +481,14 @@ class TestUnknownFiles(unittest.TestCase):
             for other in (pixels(5000), b"a note of 32 characters: see DOI", b"PK\x03\x04" + pixels(5000), b"plain text " * 400):
                 self.assertEqual(look(other, ext)["outcome"], "not checked", ext)
             for name, (kind, data) in WHOLE.items():
-                if kind != ext:
+                if kind != ext and (kind, ext) != (".lsm", ".nd2") and "TIFF" not in name:
                     self.assertEqual(look(data, ext)["outcome"], "not checked", (ext, name))
 
     def test_short_files_and_formats_without_a_check(self):
         for ext in co.CHECKS:
             for n in range(0, 120):
                 self.assertIn(look(b"\0" * n, ext)["outcome"], ("incomplete", "not checked"))
-        for ext in (".oib", ".oir", ".oif", ".vsi", ""):
+        for ext in (".oib", ".oif", ".vsi", ""):
             self.assertEqual(look(pixels(50), ext)["outcome"], "not checked")
             r = look(b"x" + b"\0" * co.ZERO_RUN, ext)
             self.assertEqual((r["outcome"], r["warning"] != ""), ("ends in zeros", True), ext)
@@ -379,6 +500,9 @@ class PathCase(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.tmp = d.name
 
+    def path(self, name):
+        return os.path.join(self.tmp, name)
+
     def put(self, name, data):
         p = os.path.join(self.tmp, *name.split("/"))
         os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -388,6 +512,24 @@ class PathCase(unittest.TestCase):
 
 
 class TestPaths(PathCase):
+    def test_an_oir_is_checked_with_the_files_in_which_it_goes_on(self):
+        whole = oir()
+        p = self.put("a [1].oir", whole)
+        for name in ("a [1]_00001", "a [1]_00002", "a [1]_0001", "a [1]_00001.txt", "b_00001"):
+            self.put(name, whole)
+        self.assertEqual([os.path.basename(x) for x in co.oir_parts(p)], ["a [1]_00001", "a [1]_00002"])
+        self.assertEqual(co.oir_parts(self.path("a [1]_00001")), [])
+        r = co.check(p)
+        self.assertEqual((r["outcome"], r["warning"], r["file"]), ("complete", "", p))
+        second = self.put("a [1]_00002", whole[:-30])
+        r = co.check(p)
+        self.assertEqual((r["outcome"], r["file"], r["missing_bytes"]), ("incomplete", second, 30))
+        os.remove(self.path("a [1]_00001"))
+        self.put("a [1]_00002", whole)
+        r = co.check(p)
+        self.assertEqual(r["outcome"], "complete")
+        self.assertIn("goes on in 1 other file(s), the last of them a [1]_00002: at least one is missing", r["warning"])
+
     def test_extension_in_capitals(self):
         p = self.put("A.LIF", lif()[:-10])
         r = co.check(p)
@@ -450,6 +592,46 @@ class TestPaths(PathCase):
                    target_is_directory=True)                                 # a link to a folder above it: no endless walk
         self.assertEqual(co.check(v)["outcome"], "complete")
         self.assertEqual(len(co.pixel_files(v, [])), 2)
+
+    def test_the_tif_files_of_an_oif_are_checked(self):
+        """Bio-Formats writes zeros for the rows that a .tif of an .oif lacks, without an error: the .oif is incomplete then."""
+        v = self.put("a.oif", "[Version Info]\r\n".encode("utf-16"))
+        self.assertEqual(co.check(v)["outcome"], "not checked")                 # without its folder: Bio-Formats refuses it
+        self.put("a.oif.files/s_C001.pty", b"\xff\xfe")
+        self.put("a.oif.files/._s_C001.tif", b"\0\5\x16\7")                     # a side file of macOS
+        for name in ("s_C001Z001.tif", "s_C001Z002.TIF"):
+            self.put("a.oif.files/" + name, lsm(pages=1))
+        r = co.check(v)
+        self.assertEqual((r["outcome"], r["warning"]), ("complete", ""))
+        for cut in (0, 4, 60, len(lsm(pages=1)) - 1):
+            bad = self.put("a.oif.files/s_C001Z002.TIF", lsm(pages=1)[:cut])
+            r = co.check(v)
+            self.assertEqual((r["outcome"], r["file"]), ("incomplete", bad), cut)
+        self.put("a.oif.files/s_C001Z002.TIF", b"no TIFF, but as long as one" * 9)
+        self.assertEqual(co.check(v)["outcome"], "not checked")
+
+    def test_the_text_names_the_file_that_it_is_about(self):
+        """1.4.1 said "the last 411,649 bytes of the file are zero" of a public .oif of 63,728 bytes: they are in one of its .tif files, and two more are so."""
+        tif, tile = lsm(pages=1), ets()
+        for ext, data, folder in ((".oif", tif, "a.oif.files"), (".vsi", tile, "_a_/stack1")):
+            source = self.put("a" + ext, b"x" * 40)
+            for n in "123":
+                self.put(f"{folder}/f_{n}{'.tif' if ext == '.oif' else '.ets'}", data)
+            name = {n: f"{folder}/f_{n}{'.tif' if ext == '.oif' else '.ets'}" for n in "123"}
+            said = lambda key: co.check(source)[key].replace(os.sep, "/")
+            with self.subTest(ext):
+                self.assertEqual(said("warning"), "")
+                self.put(name["2"], data[:-9])
+                self.assertTrue(said("reason").startswith(name["2"] + ": "), said("reason"))
+                self.put(name["3"], data[:-9])
+                self.assertTrue(said("reason").startswith(name["2"] + " (and 1 other file with the outcome 'incomplete'): "), said("reason"))
+                for n in "123":
+                    self.put(name[n], b"no known kind of file" + b"\0" * (co.ZERO_RUN + int(n)))
+                self.assertTrue(said("warning").startswith(name["1"] + " (and 2 other files with the outcome 'ends in zeros'): the last "
+                                                           f"{co.ZERO_RUN + 1:,} bytes of the file are zero"), said("warning"))
+        alone = self.put("a.lif", b"no known kind of file" + b"\0" * co.ZERO_RUN)               # a file by itself: as before
+        self.assertTrue(co.check(alone)["warning"].startswith(f"the last {co.ZERO_RUN:,} bytes of the file are zero"))
+        self.assertTrue(co.check(self.put("b.lif", lif()[:-10]))["reason"].startswith("the pixel data of "))
 
     def test_the_side_files_of_macos_are_no_ets_files(self):
         v = self.put("a.vsi", b"II*\0" + pixels(300))
@@ -523,6 +705,43 @@ class TestCheckSourcesTool(PathCase):
         code, out, _ = self.run_tool(src, "--counts", "--out", table)
         self.assertEqual((code, self.tmp in out, "d.lif" in out), (1, False, False), out)
         self.assertEqual(len(os.listdir(os.path.join(self.tmp, "o", "_superseded"))), 1)      # the earlier table
+
+    def test_a_link_that_is_not_followed_is_named(self):
+        """Known issue 368: the files behind it were left out without a word, exit code 0."""
+        src, far = os.path.join(self.tmp, "src"), os.path.join(self.tmp, "far")
+        self.put("src/a.czi", czi())
+        self.put("far/b.lif", lif()[:-10])
+        self.put("src/p.vsi", b"II*\0" + pixels(300))
+        self.put("pix/stack1/frame_t_0.ets", ets())
+        try:
+            os.symlink(os.path.join(self.tmp, "pix"), os.path.join(src, "_p_"), target_is_directory=True)      # read with its .vsi: not named
+            os.symlink(src, os.path.join(src, "back"), target_is_directory=True)                               # looked at anyway: not named
+            self.assertEqual(self.run_tool(src)[0], 0)
+            os.symlink(far, os.path.join(src, "old"), target_is_directory=True)
+        except OSError as e:                                                 # Windows without the privilege
+            self.skipTest(f"a symbolic link cannot be made here: {e}")
+        code, out, _ = self.run_tool(src)
+        self.assertEqual((code, [ln for ln in out.splitlines() if "NOT CHECKED" in ln]),
+                         (1, [f"NOT CHECKED {os.path.join(src, 'old')}: a link to {os.path.realpath(far)}, which is not followed: name that folder too"]))
+        code, out, _ = self.run_tool(src, "--counts")
+        self.assertEqual((code, self.tmp in out, "a link that is not followed" in out), (1, False, True), out)
+        code, out, _ = self.run_tool(src, far)
+        self.assertEqual((code, "NOT CHECKED" in out, "INCOMPLETE" in out), (1, False, True), out)
+        os.rename(far, far + "_2")
+        code, out, _ = self.run_tool(src)
+        self.assertEqual(code, 1)
+        self.assertIn("old: a link to", out)
+        self.assertIn("which is not there", out)
+
+    def test_the_table_is_never_written_beside_the_sources(self):
+        """Up to 1.4.0 it was, and a table of the user with that name was moved into a new folder _superseded there."""
+        whole, notes = self.put("src/deep/a.czi", czi()), self.put("src/deep/notes.csv", b"of the user")
+        for paths in ([os.path.join(self.tmp, "src")], [whole]):
+            code, out, err = self.run_tool(*paths, "--out", notes)
+            self.assertEqual((code, out, "nothing is ever written there" in err), (2, "", True), err)
+        self.assertEqual(sorted(os.listdir(os.path.dirname(whole))), ["a.czi", "notes.csv"])
+        with open(notes, "rb") as fh:
+            self.assertEqual(fh.read(), b"of the user")
 
     def test_a_vsi_without_pixels_is_named(self):
         for name in ("a", "b"):

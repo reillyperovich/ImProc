@@ -251,7 +251,7 @@ class NothingPrivateInTheSummary(Base):
             self.assertIn(g["family"], ("zeiss", "hitachi"))
             self.assertIn(g["pixel_size_source_key"], ("ap_pixel_size", "ap_image_pixel_size", "PixelSize"))
             self.assertLess(g["largest_relative_difference"], 1)
-        self.assertIn("one public 512-column micrograph", doc["scaled_value_rests_on"])
+        self.assertIn("398 public SmartSEM headers", doc["scaled_value_rests_on"])
 
 
 class Superseded(Base):

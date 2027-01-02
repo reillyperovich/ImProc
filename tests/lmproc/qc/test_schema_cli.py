@@ -97,7 +97,7 @@ class TestValidator(unittest.TestCase):
         qc = self.copy(); self.edit(qc, schema.T04, lambda d: d.assign(expected_channels=d.expected_channels.where(d.expected_channels.isna(), "5")))
         self.assertTrue(any("expected_channels" in m for _, m in self.errors(qc)))
         qc = self.copy(); self.edit(qc, schema.T04, lambda d: d.assign(flim="yes"))
-        self.assertTrue(any("flim must be" in m for _, m in self.errors(qc)))
+        self.assertTrue(any("column flim" in m for _, m in self.errors(qc)))
         rc, out = quiet(schema.main, ["--qc", qc])
         self.assertEqual(rc, 1)
 

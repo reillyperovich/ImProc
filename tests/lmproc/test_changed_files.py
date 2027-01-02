@@ -22,6 +22,8 @@ How to run
     python -m unittest discover -s tests/lmproc -p test_changed_files.py -v    (repository root, environment lmproc)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -51,10 +53,31 @@ class Changed(tn.Case):
         failed, _, self.root = self.run_convert("o", 1)
         self.assertEqual(failed["convert"], 0)
         self.a, self.b = self.rows(self.root)
+        pd.DataFrame([dict(path=r["path"], file_class="raw", bytes=1, payload_bytes=1, reason="", converted_copy="") for r in (self.a, self.b)]) \
+            .to_csv(os.path.join(self.root, "_pipeline", "catalog_files.csv"), index=False)      # `report` reads it
+
+    def rows(self, root):
+        """With the columns that `report` reads."""
+        return [dict(dict(enrich="{}", physical_size_x_um=0.5, physical_size_z_um=float("nan"), acq_local_date="2030-01-01", date_source="metadata", root="R",
+                          session="s", construct_window="", naming_status="CONFIRMED", size_x=8, size_y=8, size_z=1, size_c=1, size_t=1, pixel_type="uint16",
+                          ext=".vsi", series_class="raw"), **r) for r in super().rows(root)]
 
     def run_steps(self, *steps, **opts):
         pv.start_run(None)                         # a run of the command line keeps no digest of an earlier one
         return self.steps(self.root, self.rows(self.root), list(steps), **opts)
+
+    def qa(self, code, **cfg):
+        """What qa_full_run says, and its two tables."""
+        import yaml
+        from lmproc.tools import qa_full_run
+        path, out, wd = os.path.join(self.tmp, "run.yaml"), io.StringIO(), os.path.join(self.root, "_pipeline")
+        with open(path, "w", encoding="utf8") as fh:
+            yaml.safe_dump(dict(dict(work_dir=wd, output_root=self.root), **cfg), fh)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            self.assertEqual(qa_full_run.main(["--config", path]), code, out.getvalue())
+        rep = os.path.join(wd, "reports")
+        return out.getvalue(), pd.read_csv(os.path.join(rep, "qa_series_status.csv")).set_index("series"), \
+            pd.read_csv(os.path.join(rep, "qa_scale_bars.csv"))
 
     def convert_again(self):
         return self.run_convert("o", 1)
@@ -257,8 +280,11 @@ class TestAnOmeTiffChangedAfterConvert(Changed):
                 log = self.run_convert("o", 1, force=how == "force")[1]
                 failed, logs = self.run_steps("analyse")
                 self.assertEqual(failed["analyse"], 0, logs)
-                self.assertTrue([x for x in logs if f"{FOLDER}/a_01: its figures can be those of a changed OME-TIFF that convert "
-                                                    "has made again since" in x], (log, logs))
+                if how == "cut record":          # which OME-TIFF its figures show is not known: convert moves them away (1.4.1)
+                    self.assertTrue([x for x in log if "picture(s) and table(s) of the earlier conversion of" in x], (log, logs))
+                else:                            # the OME-TIFF is the same, byte for byte
+                    self.assertTrue([x for x in logs if f"{FOLDER}/a_01: its figures can be those of a changed OME-TIFF that "
+                                                        "convert has made again since" in x], (log, logs))
                 n = 2 if how == "force" else 1                           # --force made both images again
                 self.assertTrue([x for x in logs if f"ok {n}, failed 0, already analysed {2 - n}" in x], logs)
                 self.assertTrue([x for x in self.run_steps("analyse")[1] if "already analysed 2" in x])
@@ -315,6 +341,70 @@ class TestAnOmeTiffChangedAfterConvert(Changed):
         self.assertTrue([x for x in logs if "already analysed 2" in x], logs)
         self.assertTrue([x for x in logs if x.startswith("analyse: 1 OME-TIFF(s) could not be compared")], logs)
 
+    def test_the_quality_check_does_not_call_it_ok(self):
+        """qa_full_run said ok, with exit code 0, for an image that `analyse` had just refused, for files of 0 bytes and after a `render` that ended
+        with an error."""
+        steps = ("render", "analyse", "report")
+        self.run_steps(*steps)
+        said, st, _ = self.qa(0)
+        self.assertEqual((set(st.conversion), set(st.analysis)), ({"ok"}, {"ok"}), said)
+        log = os.path.join(self.root, "_pipeline", "reports", "conversion_log.csv")
+        self.change_pixels(self.a)                                                   # the same number of bytes
+        self.assertEqual(self.run_steps("analyse", force=True)[0]["analyse"], 1)
+        said, st, _ = self.qa(1)
+        self.assertEqual((st.analysis["a_01"], st.analysis["b_01"]), ("ANALYSIS_REFUSED", "ok"), said)
+        self.assertIn("run convert", st.reason["a_01"])
+        with open(self.a["out_tif"], "wb"):                                          # as a copy that was stopped leaves it
+            pass
+        failed, logs = self.run_steps("report")
+        self.assertEqual((sum(failed.values()) > 0, pd.read_csv(log).set_index("image").status["a_01"]), (True, "OUTPUT_CHANGED"), logs)
+        self.assertEqual(self.qa(1)[1].conversion["a_01"], "OUTPUT_CHANGED")
+        self.convert_again()
+        self.assertEqual(sum(sum(self.run_steps(s)[0].values()) for s in steps), 0)
+        self.qa(0)
+        png = [os.path.join(d, f) for d, _, fs in os.walk(self.root) for f in fs if f.startswith("b_01") and os.path.basename(d) == "png"][0]
+        figure = [os.path.join(d, f) for d, _, fs in os.walk(self.root) for f in fs
+                  if f.startswith("b_01") and f.endswith(".png") and os.path.basename(d) == "analysis"][0]
+        for path, table in ((png, "png"), (figure, "analysis:")):
+            with open(path, "rb") as fh:
+                was = fh.read()
+            with open(path, "wb"):
+                pass
+            said, st, bars = self.qa(1)
+            row, = [r for r in bars.to_dict("records") if os.path.basename(r["file"]) == os.path.basename(path)]
+            self.assertEqual((row["kind"].startswith(table), row["has_bar"], row["reason"]), (True, False, "THE FILE IS EMPTY (0 bytes)"))
+            with open(path, "wb") as fh:
+                fh.write(was)
+        self.qa(0)
+        with mock.patch("lmproc.render.render_series", side_effect=OSError("the disk is full")):
+            self.assertEqual(self.run_steps("render", force=True)[0]["render"], 2)
+        self.assertIn("2 series whose pictures `render` could not make", self.qa(1)[0])
+        shutil.copy(png if os.path.exists(png) else figure, os.path.join(os.path.dirname(png), "b_01__unknown.png"))
+        self.run_steps("render", "analyse")
+        shutil.copy(figure, os.path.join(os.path.dirname(png), "b_01__unknown.png"))
+        self.assertIn("1 PNG(s) in png/ that no table of `render` names", self.qa(1)[0])
+
+    def test_a_copy_of_the_archive_is_not_checked_in_the_place_of_the_original(self):
+        """`report` and qa_full_run looked at the files of the original, and called a damaged copy right."""
+        self.run_steps("render", "analyse", "report")
+        self.qa(0)
+        new = os.path.join(self.tmp, "copy")
+        shutil.copytree(self.root, new)
+        shutil.rmtree(os.path.join(new, FOLDER))
+        wd = os.path.join(new, "_pipeline")
+        log = os.path.join(wd, "reports", "conversion_log.csv")
+        os.remove(log)
+        said, _, _ = self.qa(1, work_dir=wd, output_root=new)
+        self.assertIn("NOT VERIFIED: the catalogue in ", said)
+        self.assertIn("Nothing was checked", said)
+        old, self.root = self.root, new
+        try:
+            rows = [dict(r, out_tif=r["out_tif"].replace(new, old), out_png_dir=r["out_png_dir"].replace(new, old)) for r in self.rows(new)]
+            failed, logs = self.steps(new, rows, ["report"])
+        finally:
+            self.root = old
+        self.assertEqual((failed, os.path.exists(log)), ({"catalogue_of_another_place": 2}, False), logs)
+
 
 class TestAProjectionChangedAfterConvert(Changed):
     def pngs(self, base):
@@ -367,6 +457,7 @@ class TestAProjectionChangedAfterConvert(Changed):
     def test_nothing_is_said_of_unchanged_files(self):
         failed, logs = self.run_steps("render", "analyse")
         self.assertEqual((failed["render"], failed["analyse"]), (0, 0), logs)
+        logs = [x for x in logs if "a second reading of the file" not in x]                  # on the pixel size of these made-up files, not on a change
         self.assertFalse([x for x in logs if "compared" in x or "ERROR" in x or "WARNING" in x], logs)
         self.assertFalse([x for x in self.convert_again()[1] if "NOT ACCEPTED" in x])
 

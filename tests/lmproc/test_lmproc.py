@@ -52,6 +52,9 @@ class TestNaming(unittest.TestCase):
         d = nm.local_date(nm.parse_utc("2030-03-07T04:52:27"), "Etc/GMT+8")
         self.assertEqual(d, dt.date(2030, 3, 6))
         self.assertIsNone(nm.parse_utc(float("nan")))
+        for placeholder in ("0001-01-01T00:00:00Z", "0001-01-01T00:00:00", "9999-12-31T23:59:59"):           # one such file ended the catalogue with an OverflowError
+            self.assertIsNone(nm.local_date(nm.parse_utc(placeholder), "Etc/GMT+8"))
+            self.assertIsNone(nm.parse_local_date(placeholder.rstrip("Z")))
 
     def test_organism_and_description(self):
         v = nm.vocabulary({"naming": {"organisms": {"Ab": ["ab", "alphaplant", "leaf"], "Cd": ["cd", "betaplant"]},
@@ -99,6 +102,13 @@ class TestChannels(unittest.TestCase):
         self.assertEqual([x["role"] for x in t], ["TL", "FL", "FLIM_AUX", "FLIM_AUX", "FL"])
         self.assertEqual(t[1]["colour"], "magenta")          # dye Cy5 wins over LUT Red
         self.assertEqual(t[4]["colour"], "cyan")             # no dye -> LUT fallback
+        self.assertEqual(t[4]["rule"], "lif:LUT=cyan;no-dye")
+
+    def test_a_dye_that_the_table_does_not_know_is_no_missing_dye(self):
+        """Known issue 447."""
+        t = ch.classify_lif([dict(LUTName=lut, DetectorName="HyD S 1", ChannelType="PhotonCounting", DyeName="Leica/Zzyx") for lut in ("Red", "Gray")])
+        self.assertEqual([(x["role"], x["colour"], x["rule"]) for x in t],
+                         [("FL", "red", "lif:LUT=red;dye not in the table: Leica/Zzyx"), ("UNKNOWN", None, "lif:LUT=gray;dye not in the table: Leica/Zzyx")])
 
 
 class TestRender(unittest.TestCase):
@@ -107,11 +117,42 @@ class TestRender(unittest.TestCase):
         out = rd.compose([(a, "green"), (a * 0.5, "magenta")])
         self.assertEqual(out[0, 0].tolist(), [128, 255, 128])
 
+    def test_compose_of_colours_that_share_a_primary(self):
+        """0.25 of each, times 255, plus 0.5: 64; twice that, in the primary that both have: 128, not the brighter of the two. No sum is above 255."""
+        a = np.full((2, 2), .25, np.float32)
+        for one, other, want in (("cyan", "magenta", [64, 64, 128]), ("yellow", "cyan", [64, 128, 64]), ("yellow", "magenta", [128, 64, 64]), ("grey", "grey", [128] * 3)):
+            self.assertEqual(rd.compose([(a, one), (a, other)])[0, 0].tolist(), want, (one, other))
+        self.assertEqual(rd.compose([(a * 3, "cyan"), (a * 3, "magenta")])[0, 0].tolist(), [191, 191, 255])
+
     def test_display_range(self):
         x = np.arange(10001, dtype=np.float32)
         lo, hi = rd.display_range(x, (1, 99))
         self.assertAlmostEqual(lo, 100.0)
         self.assertAlmostEqual(hi, 9900.0)
+
+
+    def test_projection_of_a_line_scan(self):
+        # up to 1.4.0 the projection of an image with fewer rows than the averaging factor had no pixels, and render had an IndexError
+        from lmproc.convert import Projector
+        for (ny, nx), f, shape in (((1, 200), 1, (1, 200)), ((2, 200), 2, (1, 100)), ((200, 1), 1, (200, 1)), ((8, 200), 4, (2, 50)),
+                                   ((40, 200), 4, (10, 50)), ((40, 50), 1, (40, 50))):
+            with self.subTest(size=(ny, nx)):
+                a = np.arange(ny * nx, dtype=np.uint16).reshape(ny, nx)
+                p = Projector(dict(size_x=nx, size_y=ny, rgb_channel_count=1, size_c=1, size_t=1), 50)
+                for y in range(0, ny, p.f):
+                    p.add_band(a[y:y + p.f], y, 0, 0)
+                self.assertEqual((p.f, p.t0[0].shape), (f, shape))
+                np.testing.assert_allclose(p.t0[0], a.reshape(shape[0], f, shape[1], f).mean(axis=(1, 3)))
+
+    def test_an_empty_projection_of_an_earlier_version_says_what_to_do(self):
+        from test_display_groups import render_cfg, write_series
+        with tempfile.TemporaryDirectory() as tmp:
+            row = write_series(tmp, "line", 1000.0)
+            path = os.path.join(os.path.dirname(row["out_png_dir"]), "meta", "line.proj.npz")
+            d = dict(np.load(path))
+            np.savez(path, **dict(d, t0=d["t0"][:, :0], bin=np.int32(3)))
+            with self.assertRaisesRegex(ValueError, "--force"):
+                rd.render_series(row, render_cfg(), {"lmproc": "test"})
 
 
 def heavy_deps_missing() -> str:

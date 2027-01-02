@@ -17,8 +17,9 @@ What this step can and cannot show
 Purpose
     For every object listed as "exported" in export_manifest.csv:
       1. find the same object in the session (by GUID; else by class + title + grid if unique),
-      2. decode it with emproc.vem.caifz (channel -> uint8 volume; ROI -> 0/1; multi-ROI -> label image),
-      3. load the TIFF and compare shape and every voxel.
+      2. decode it with emproc.vem.caifz (channel -> volume; ROI -> 0/1; multi-ROI -> label image),
+      3. load the TIFF and compare shape and every voxel, and for a multi-ROI the names of the labels
+         (column label_names of the manifest; since 1.5).
     If an object differs, simple explanations are tested and named in the `diagnosis` column:
       channel   a flip along z, y or x; Dragonfly having applied ValueSlope / ValueOffset
       labels    a flip along z, y or x; same foreground but different label numbers
@@ -45,7 +46,12 @@ Outputs (<work_dir>/export_compare/)
                                  shape_export, shape_reader, dtype_export, dtype_reader, voxels,
                                  voxels_different, identical, diagnosis, result
                                  (result: identical | different | not matched |
-                                 runtime-only (not compared) | export failed (not compared))
+                                 runtime-only (not compared) | export failed (not compared) |
+                                 written by this reader (not compared): files of session_read.export_titles, since 1.4.1 |
+                                 not in the export (not compared): objects of the session without a file, since 1.5),
+                                 tag, source_session (the session that was read; since 1.4.1)
+                                 With --session or --tag on the command line the name ends in _<tag> of the
+                                 session too (since 1.4.1; before, a second session replaced the table of the first)
 Return value
     0  at least one object was compared, every compared object is voxel-identical and no
        object failed to export
@@ -58,12 +64,14 @@ Runtime: every exported object is decoded and its TIFF read once. Memory: about 
     volume of the largest object while it is compared.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import json
 import re
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from emproc import readback
 from emproc.vem import caifz
 from emproc.vem.steps import NOT_VERIFIED
 
@@ -75,6 +83,8 @@ RESULT_COLUMNS = ["kind", "title", "guid", "matched_by", "shape_export", "shape_
                   "dtype_reader", "voxels", "voxels_different", "identical", "diagnosis", "result"]
 RUNTIME_ONLY = "runtime-only (not compared)"
 EXPORT_FAILED = "export failed (not compared)"
+OWN_EXPORT = "written by this reader (not compared)"
+NOT_EXPORTED = "not in the export (not compared)"
 
 
 def is_false(text) -> bool:
@@ -101,19 +111,47 @@ def decode(session, records, entry, kind):
 
 def diagnose(kind, exported, reader, entry) -> str:
     """Name the first simple transformation of the reader's array that reproduces the export."""
+    holes = exported.dtype.kind == "f"                      # NaN equals NaN here
     for name, axes in FLIPS.items():
-        if np.array_equal(exported, np.flip(reader, axis=axes)):
+        if np.array_equal(exported, np.flip(reader, axis=axes), equal_nan=holes):
             return name
     if kind == "channel":
         slope = float(entry["obj"].findtext("ValueSlope") or 1.0)
         offset = float(entry["obj"].findtext("ValueOffset") or 0.0)
         scaled = reader.astype(np.float64) * slope + offset
-        if np.allclose(exported.astype(np.float64), scaled, atol=0.5):
-            return f"export == reader * ValueSlope ({slope:.6g}) + ValueOffset ({offset:.6g}) within 0.5"
+        whole = exported.dtype.kind in "iub"            # rounding to whole numbers costs up to 0.5, to 32-bit floats next to nothing
+        if np.allclose(exported.astype(np.float64), scaled, rtol=0 if whole else 1e-5, atol=0.5 if whole else 0, equal_nan=True):
+            return f"export == reader * ValueSlope ({slope:.6g}) + ValueOffset ({offset:.6g}) within " + ("0.5" if whole else "1e-5 of the value")
         return "unexplained"
     if np.array_equal(exported != 0, reader != 0):
         return "same foreground, different label numbers"
     return "unexplained"
+
+
+def names_differ(text: str, names: dict[int, str]) -> tuple[str, int]:
+    """(the labels that Dragonfly and the session give different names, or ''; number of labels whose two names were compared). text: label_names of the
+    manifest, a JSON object {label: name}. A label without a name on one side is not compared: Dragonfly may show a name of its own for it."""
+    try:
+        said = {int(k): str(v).strip() for k, v in json.loads(text or "{}").items()}
+    except (ValueError, AttributeError):
+        return "", 0
+    both = [k for k in sorted(said) if said[k] and (names.get(k) or "").strip()]
+    other = [k for k in both if said[k] != names[k].strip()]
+    return "; ".join(f"label {k} is {said[k]!r} in the export and {names[k]!r} in the session" for k in other[:5]) + (
+        f"; and {len(other) - 5} more" if len(other) > 5 else ""), len(both)
+
+
+def tiff_spacing(path) -> list[float] | None:
+    """The voxel size (x, y, z) in nm that the macro wrote into the TIFF itself, or None when it holds none. The manifest is rewritten by every
+    run of the macro, and up to 1.4.2 a second run left the file as it was (known issue 484)."""
+    import tifffile
+
+    try:
+        with tifffile.TiffFile(path) as tif:
+            told = json.loads(tif.pages.first.description)
+        return [float(told[f"spacing_{a}"]) * 1e9 for a in "xyz"]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 def run(cfg) -> int:
@@ -130,12 +168,15 @@ def run(cfg) -> int:
         return NOT_VERIFIED
     import tifffile
 
-    man = pd.read_csv(manifest, dtype=str).fillna("")
-    exported = man[man.status == "exported"]
+    man = pd.read_csv(manifest, dtype=str, keep_default_na=False)      # a title can be "NA"
+    # "skipped (file exists)": the macro was run again into the same folder and left the file of its first run as it was. Up to
+    # 1.4.0 these files were passed over, and the step ended ok with the objects of the last run only.
+    exported = man[man.status.isin(["exported", "skipped (file exists)"])]
     export_errors = man[man.status == "ERROR"]          # objects the macro failed to export: listed, never compared
-    print(f"manifest: {len(man)} objects listed, {len(exported)} exported; statuses {man.status.value_counts().to_dict()}")
+    print(f"manifest: {len(man)} objects listed, {len(exported)} with a file; statuses {man.status.value_counts().to_dict()}")
     _idx, records, all_objs = caifz.load_session(session)
-    objs = [o for o in all_objs if o["cls"] in KIND_CLASS.values()]
+    objs = [o for o in all_objs if o["cls"] in KIND_CLASS.values() and not caifz.geometry_error(o)]
+    print("\n".join(caifz.voxel_size_lines([o for o in all_objs if o["cls"] in KIND_CLASS.values()])))
     by_guid = {o["guid"]: o for o in objs}
 
     rows, used = [], set()
@@ -143,6 +184,10 @@ def run(cfg) -> int:
         row = dict(kind=r.kind, title=r.title, guid=r.guid, matched_by="", shape_export="", shape_reader="",
                    dtype_export="", dtype_reader="", voxels="", voxels_different="", identical=False, diagnosis="",
                    result="")
+        if r.get("array_route", "") == readback.OWN_READER:     # up to 1.4.0 "identical", and the step ended ok
+            rows.append(dict(row, result=OWN_EXPORT, diagnosis="written by session-read (session_read.export_titles), not by "
+                             "Dragonfly: comparing the reader with itself verifies nothing"))
+            continue
         entry = by_guid.get(norm_guid(r.guid))
         if entry is not None and entry["cls"] == KIND_CLASS.get(r.kind):
             row["matched_by"] = "guid"
@@ -164,7 +209,13 @@ def run(cfg) -> int:
             continue
         used.add(entry["guid"])
         reader = decode(session, records, entry, r.kind)
-        tif = tifffile.imread(exp / r.output_file)
+        try:
+            tif = tifffile.imread(exp / r.output_file)
+        except Exception as err:                        # cut short when Dragonfly was stopped, or gone: this object fails
+            row.update(diagnosis=f"the exported file cannot be read: {type(err).__name__}: {err}"[:300], result="different")
+            rows.append(row)
+            print(f"  {r.kind:<8s} {r.title[:50]:<50s} DIFFERENT: {row['diagnosis']}")
+            continue
         row.update(shape_export="x".join(map(str, tif.shape)), shape_reader="x".join(map(str, reader.shape)),
                    dtype_export=str(tif.dtype), dtype_reader=str(reader.dtype), voxels=int(reader.size))
         if tif.size != reader.size:
@@ -173,13 +224,50 @@ def run(cfg) -> int:
             rows.append(row)
             print(f"  {r.kind:<8s} {r.title[:50]:<50s} DIFFERENT: {row['diagnosis']}")
             continue
+        # Since 1.4.1 the order of the axes and the voxel size are compared too: an export with x and y swapped, or with
+        # other proportions of the voxel in its manifest, was "identical" before. The macro assumes that Dragonfly returns
+        # metres; a common factor on all axes may be another unit, so it is a warning and not a difference.
+        sizes = [float(v) * 1e9 if v else None for v in (r.get("spacing_x"), r.get("spacing_y"), r.get("spacing_z"))]
+        wrong = ""
+        if [n for n in tif.shape if n > 1] != [n for n in reader.shape if n > 1]:
+            wrong = f"axes in another order: {row['shape_export']} in the export, {row['shape_reader']} in the session"
+        elif None not in sizes:
+            ratio = np.array(sizes) / np.array(entry["geom"]["spacing_nm"])
+            if entry["geom"]["n"][2] == 1:                  # one slice: what the macro writes as its thickness is not known
+                ratio = ratio[:2]
+            text = (f"voxel size of the export {[float(f'{v:.6g}') for v in sizes]} nm, of the session "
+                    f"{[float(f'{v:.6g}') for v in entry['geom']['spacing_nm']]} nm")
+            if not np.allclose(ratio, ratio[0], rtol=1e-6, atol=0) or not ratio[0] > 0:
+                wrong = text
+            elif not np.isclose(ratio[0], 1, rtol=1e-6, atol=0):
+                print(f"  WARNING: {r.title!r}: {text}, the same factor on every axis: another unit, or another size")
+        inside = tiff_spacing(exp / r.output_file)
+        if not wrong and inside and None not in sizes and not np.allclose(inside, sizes, rtol=1e-6, atol=0):
+            wrong = (f"the TIFF says {[float(f'{v:.6g}') for v in inside]} nm and the manifest {[float(f'{v:.6g}') for v in sizes]} nm for a voxel: the file is of an "
+                     "earlier run of the macro, before the size was changed in Dragonfly. Delete it and run the macro again")
+        if wrong:
+            row.update(diagnosis=wrong, result="different")
+            rows.append(row)
+            print(f"  {r.kind:<8s} {r.title[:50]:<50s} DIFFERENT: {wrong}")
+            continue
         tif = tif.reshape(reader.shape)                 # a single-slice TIFF is read back as 2-D
         if r.kind == "roi":
             tif = (tif != 0).astype(np.uint8)
-        ndiff = int(np.count_nonzero(tif != reader))
+        differ = tif != reader
+        if differ.any() and tif.dtype.kind == reader.dtype.kind == "f":
+            differ &= ~(np.isnan(tif) & np.isnan(reader))       # "no value" in both is no difference
+        ndiff = int(np.count_nonzero(differ))
         row.update(voxels_different=ndiff, identical=ndiff == 0)
         row["diagnosis"] = "identical" if ndiff == 0 else diagnose(r.kind, tif, reader, entry)
         row["result"] = "identical" if ndiff == 0 else "different"
+        if r.kind == "multiroi":                        # since 1.5: with exchanged names every volume would stand under a wrong class
+            other, n_names = names_differ(r.get("label_names", ""), caifz.read_caifz_label_names(session, records, entry))
+            if other:
+                row.update(result="different", diagnosis=(f"the names of the labels differ: {other}" + ("; the voxels are identical" if ndiff == 0 else f"; {row['diagnosis']}"))[:1000])
+                rows.append(row)
+                print(f"  {r.kind:<8s} {r.title[:50]:<50s} DIFFERENT: {row['diagnosis']}")
+                continue
+            print(f"  {r.kind:<8s} {r.title[:50]:<50s} {n_names} label name(s) compared, the same")
         rows.append(row)
         print(f"  {r.kind:<8s} {r.title[:50]:<50s} {'IDENTICAL' if ndiff == 0 else f'{ndiff} voxels differ; ' + row['diagnosis']}")
     for _, r in export_errors.iterrows():
@@ -190,24 +278,39 @@ def run(cfg) -> int:
                          result=EXPORT_FAILED))
         print(f"  {r.kind:<8s} {r.title[:50]:<50s} EXPORT FAILED: {r.get('error', '')}")
 
+    # Objects of the session that no file was compared with: one row each since 1.5; before, only the first ten were named, on the screen.
+    status = {norm_guid(r.guid): r.status for _, r in man.iterrows()}
+    listed = {norm_guid(r["guid"]) for r in rows}
+    absent = [o for o in objs if o["guid"] not in used]
+    kind_of = {c: k for k, c in KIND_CLASS.items()}
+    for o in absent:
+        if o["guid"] not in listed:
+            why = f"status in the manifest: {status[o['guid']]}" if o["guid"] in status else "no row in the manifest"
+            rows.append(dict.fromkeys(RESULT_COLUMNS, "") | dict(
+                kind=kind_of[o["cls"]], title=o["title"], guid=o["guid"], shape_reader="x".join(map(str, o["geom"]["n"][::-1])), identical=False,
+                diagnosis=why + ("; hidden undo buffer" if caifz.is_undo_buffer(o) else ""), result=NOT_EXPORTED))
+
     out = pd.DataFrame(rows, columns=RESULT_COLUMNS)
     out_dir = cfg.out_dir("export_compare")
-    out.to_csv(out_dir / f"reader_vs_export_{tag}.csv", index=False)
-    absent = [o for o in objs if o["guid"] not in used]
+    out.assign(**cfg.session_columns).to_csv(out_dir / f"reader_vs_export_{tag}{cfg.table_suffix}.csv", index=False)
     counts = out.result.value_counts().to_dict() if len(out) else {}
     n_ok, n_runtime = counts.get("identical", 0), counts.get(RUNTIME_ONLY, 0)
-    n_export_failed = counts.get(EXPORT_FAILED, 0)
+    n_export_failed, n_own = counts.get(EXPORT_FAILED, 0), counts.get(OWN_EXPORT, 0)
     n_compared = n_ok + counts.get("different", 0)
-    n_bad = len(out) - n_ok - n_runtime - n_export_failed
+    n_bad = len(out) - n_ok - n_runtime - n_export_failed - n_own - counts.get(NOT_EXPORTED, 0)
     print(f"compared {n_compared} exported objects: {n_ok} voxel-identical, {n_compared - n_ok} not; "
           f"not matched in the session: {counts.get('not matched', 0)}; runtime-only, not compared: {n_runtime}; "
-          f"export failed, not compared: {n_export_failed}")
-    for _, b in out[~out.result.isin(["identical", RUNTIME_ONLY, EXPORT_FAILED])].iterrows():
+          f"export failed, not compared: {n_export_failed}" + (f"; written by this reader itself, not compared: {n_own}" if n_own else ""))
+    for _, b in out[~out.result.isin(["identical", RUNTIME_ONLY, EXPORT_FAILED, OWN_EXPORT, NOT_EXPORTED])].iterrows():
         print(f"    NOT IDENTICAL  {b.kind}  {b.title!r}  matched_by={b.matched_by}  diagnosis: {b.diagnosis}")
     print(f"session objects (channels, ROIs, multi-ROIs) not in the export: {len(absent)} of {len(objs)}")
     for o in absent[:10]:
         print(f"    {o['cls']}  {o['title']!r}  representable={o['obj'].attrib.get('isRepresentable')}")
-    print("wrote", out_dir / f"reader_vs_export_{tag}.csv")
+    seen = [o for o in absent if not caifz.is_undo_buffer(o) and not is_false(o["obj"].attrib.get("isRepresentable"))]
+    if seen:
+        print(f"WARNING: {len(seen)} object(s) of the session were not compared with an export, so the reader is not verified for them: "
+              f"result '{NOT_EXPORTED}' in the table")
+    print("wrote", out_dir / f"reader_vs_export_{tag}{cfg.table_suffix}.csv")
     if n_bad:
         return 1
     if n_export_failed:

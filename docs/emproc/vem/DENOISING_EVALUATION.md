@@ -1,6 +1,6 @@
 # Denoising evaluation protocol
 
-Status: a general protocol, written before any method was run with it. A study that adopts it fixes the numbers in section 3
+Status: a general protocol, written before any method was run with it. A study that adopts it fixes the numbers in sections 3 and 4
 (crops, segments, sites) and its own answers to section 8 in its own repository, before running any candidate, and records
 later changes with the reason. vEmProc (`emproc.vem`) does not yet contain the steps that execute this protocol (see `HANDOVER.md`).
 
@@ -18,7 +18,8 @@ Scores that need no reference are used instead, each with a stated weakness.
 
 - Input: the physical slices of the acquisition, registered, **before** any resampling onto a regular depth grid. A resampled
   volume blends neighbouring physical slices, so its noise level changes from slice to slice and neighbouring slices share noise;
-  the step `truez` of vEmProc measures this for a given stack.
+  the step `truez` of vEmProc measures the noise level of each slice of a given stack and compares it with the blend weights. It does
+  not measure the correlation between slices.
 - Candidates: (a) none; (b) Gaussian, sigma tuned; (c) non-local means; (d) BM3D per slice; (e) BM4D; (f) the CLAHE + mean-shift
   preprocessing already used for the existing segmentation, if any; (g) Noise2Void / N2V2; (h) Noise2Noise trained on adjacent physical slice pairs.
 - Evaluation crops: 24 crops of 512 x 512 pixels x 32 physical slices, drawn with a recorded seed, stratified by content
@@ -73,7 +74,7 @@ unless the row says otherwise: the 17 references cited with a DOI were confirmed
 
 | Protocol element | What the literature supports | Source | Check | Departure from the source |
 |---|---|---|---|---|
-| Train self-supervised denoisers on physical slices, not the resampled volume | Noise2Void assumes the noise is pixel-wise independent given the signal, and the authors show that structured noise breaks it | Krull et al. 2019, doi:10.1109/cvpr.2019.00223 (arXiv:1811.10980) | text | None. The dependence between neighbouring resampled slices is measured per stack by the step `truez` |
+| Train self-supervised denoisers on physical slices, not the resampled volume | Noise2Void assumes the noise is pixel-wise independent given the signal, and the authors show that structured noise breaks it | Krull et al. 2019, doi:10.1109/cvpr.2019.00223 (arXiv:1811.10980) | text | None. The step `truez` tests per stack whether the noise level follows the blend weights; the dependence between neighbouring resampled slices follows from the shared physical slice and is not measured |
 | Candidate (h): train on neighbouring slices | Noise2Stack extends Noise2Noise to stacks by learning from spatially neighbouring planes (shown on MRI and multiplane light microscopy; the same idea is cited there for cryo-EM tomograms split into even and odd planes) | Papkov et al. 2021, doi:10.1007/978-3-030-88552-6_10; Noise2Noise: Lehtinen et al. 2018, arXiv:1803.04189; Buchholz et al. 2019, doi:10.1109/isbi.2019.8759519 | text (Papkov); record in Crossref (Buchholz); record in arXiv only, not in Crossref (Lehtinen) | Slice spacing in slice-and-view data is irregular, so pairs are restricted to neighbours closer than a spacing limit fixed on the tuning crops; not tested in the source |
 | Candidates (g): Noise2Void / N2V2 | Blind-spot training on single noisy images; N2V2 changes sampling and architecture to remove checkerboard artefacts | Krull et al. 2019, doi:10.1109/cvpr.2019.00223; Höck et al. 2023, doi:10.1007/978-3-031-25069-9_33 | text (Krull), record (Höck) | None |
 | New candidate (i), conditional: structured-noise blind spot | Masking along the direction of noise correlation when noise is not pixel-independent | Broaddus et al. 2020, doi:10.1109/isbi45749.2020.9098336 | record | Used only if the resin autocorrelation (M2a) shows line-correlated noise |

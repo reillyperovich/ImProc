@@ -4,7 +4,7 @@ What the readers of ImProc expect from each instrument family, its acquisition s
 The code was written and tested against files from the instrument models named below; other models of the same
 vendor software usually write the same formats, but this is not guaranteed. Per-acquisition settings (objective,
 laser power, dwell time, pixel or voxel size) always come from each file's own metadata, never from this page or
-from a default. Unconfirmed items are marked `TODO`.
+from a default. An unconfirmed item is marked `TODO`; at present there is none.
 
 ## 1. Electron microscopy
 
@@ -15,7 +15,8 @@ from a default. Unconfirmed items are marked `TODO`.
 
 **Volumes (read by vEmProc, `emproc/vem/`).** Atlas 5 writes one image per slice (TIFF) plus run metadata; aligned
 volumes are often exchanged as MRC (`.mrc`), optionally with a depth-resampling sidecar. Segmentation done in
-Dragonfly is stored in `.ORSSession` session files.
+Dragonfly is stored in `.ORSSession` session files. vEmProc reads the aligned MRC volume, its sidecar and the session file, not the
+single slice images.
 
 **Single SEM micrographs (SmartSEM TIFF; read by SEmProc, `emproc/sem/`).** SmartSEM stores its metadata in the
 private TIFF tag 34118 (`CZ_SEM`): a numeric header, then about 800 `label = value unit` parameters (latin-1 text).
@@ -29,7 +30,7 @@ actual temperature) in the same tag. Bio-Formats 8.0.0 (LEOReader) was seen to r
 
 ### Hitachi SU8700 FE-SEM (Hitachi SEM software)
 
-**Formats (read by SEmProc).** Each image (TIFF; BMP/JPEG exports are possible but not yet read) has a sidecar text
+**Formats (read by SEmProc).** Each image (TIFF; since 1.5 also BMP and JPEG) has a sidecar text
 file of the same stem, UTF-16 with a byte-order mark, starting `[SemImageFile]`, about 85 `Key=Value` lines. Parse it
 line by line and split at the first `=`. `PixelSize` is in nm, `MicronMarker` is the scale-bar length in nm, `FOV`
 is the field width with its unit, `Vacuum` is the chamber pressure without a unit (Pa assumed; empty in high vacuum).
@@ -64,5 +65,6 @@ excitation lines active in each acquisition are read from its own LAS X settings
 
 ### Other light-microscopy formats
 
-LmProc reads any other format that Bio-Formats reads, including Olympus FluoView `.oif` with its `.oif.files`
-companion folder.
+LmProc also reads, through Bio-Formats: Olympus FluoView `.oif` with its `.oif.files` companion folder, `.oib` and `.oir`; Zeiss
+`.czi` and `.lsm`; Nikon `.nd2`; and Imaris `.ims`. Files of other formats are not converted, also when Bio-Formats can read them
+(`.lof`, `.dv`, `.zvi`, `.svs` and others); `catalog` names them.

@@ -369,14 +369,14 @@ class RealConversionUsesOnePixelSize(unittest.TestCase):
 class RenderNamesThePixelSizeSource(unittest.TestCase):
     """render_series: the PNG text and the scale-bar tables name where the pixel size came from (no Java)."""
 
-    def render(self, base, px, source):
+    def render(self, base, px, source, py=None):
         from PIL import Image
         from lmproc import render as rd
         tmp = tempfile.mkdtemp(prefix="lmproc_test_")
         row = series_row(tmp, base=base)
         meta = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
         pm = dict(channels=[dict(index=0, name="GFP", role="FL", colour="green")], bin=1, size_t=1, size_z=1,
-                  physical_size_x_um=px, physical_size_y_um=px)
+                  physical_size_x_um=px, physical_size_y_um=py or px)
         if source is not None:
             pm["physical_size_x_source"] = pm["physical_size_y_source"] = source
         np.savez_compressed(os.path.join(meta, base + ".proj.npz"),
@@ -396,6 +396,9 @@ class RenderNamesThePixelSizeSource(unittest.TestCase):
         self.assertEqual({b["physical_size_x_source"] for b in bars}, {"vendor"})
         self.assertTrue(text["PixelSize_source"].startswith("vendor ("))
         self.assertIn("vendor metadata value", text["ScaleBar_calibration"])
+        self.assertEqual((text["PixelSize_um"], text["PixelSize_y_um"]), ("0.5", "0.5"))
+        text = self.render("not_square", 0.5, "vendor", py=0.75)[2]                              # known issue 298: only X was there
+        self.assertEqual((text["PixelSize_um"], text["PixelSize_y_um"]), ("0.5", "0.75"))
 
     def test_bioformats_source_is_named(self):
         bars, _, text = self.render("bf", 0.5, "bioformats")
@@ -746,11 +749,11 @@ class VendorPixelSizeReaders(unittest.TestCase):
                                                (3, 10, 9 * 1e-6, "m")]))
         self.assertAlmostEqual(v["x_um"], 0.2, places=12)
         self.assertEqual(v["convention"], LIF_PIXEL_SIZE_CONVENTION)
-        self.assertIn("z", v["not_checked"])                         # Z: Bio-Formats uses another entry
+        self.assertAlmostEqual(v["z_um"], 1.0, places=12)
         info = {"physical_size_x_um": 0.2, "physical_size_y_um": 0.2, "physical_size_z_um": 1.0}
         chk = check_pixel_size(info, v, ".lif")
         self.assertEqual(chk["outcome"], "ok")
-        self.assertEqual([chk["axes"][a]["outcome"] for a in "xyz"], ["ok", "ok", "not_checked"])
+        self.assertEqual([chk["axes"][a]["outcome"] for a in "xyz"], ["ok", "ok", "ok"])
         # the other convention (length / N) differs by 1 / (N - 1), about 0.2 % at 512 pixels: a mismatch
         other = dict(v, x_um=511 * 0.2 / 512, y_um=511 * 0.2 / 512)
         chk = check_pixel_size(info, other, ".lif")
@@ -764,7 +767,7 @@ class VendorPixelSizeReaders(unittest.TestCase):
         self.assertIn("element", v["not_checked"]["x"])
         self.assertIn("no Y, Z or T", v["not_checked"]["y"])
         v = lif_vendor_pixel_size(las_x_image([(1, 64, 1.0, "Ks"), (2, 64, -1e-5, "m")]))
-        self.assertIn("unit", v["not_checked"]["x"])
+        self.assertIn("unit", v["no_length"]["x"])
         self.assertIn("not positive", v["not_checked"]["y"])
 
     def test_an_xz_scan_takes_its_y_from_z_as_bio_formats_does(self):
@@ -784,14 +787,14 @@ class VendorPixelSizeReaders(unittest.TestCase):
         # taking DimID 2 (the stack axis of this scan) as Y would give 5.039354e-06 m / 22: 39 % off
         self.assertNotAlmostEqual(v["y_um"], 5.039354e-06 * 1e6 / 22, places=3)
         v = lif_vendor_pixel_size(las_x_image([(1, 64, 1e-5, "m"), (4, 20, 10.07, "s")]))     # XT scan
-        self.assertIn("XT scan", v["not_checked"]["y"])
+        self.assertIn("XT scan", v["no_length"]["y"])
         self.assertNotIn("y_um", v)
         v = lif_vendor_pixel_size(las_x_image([(1, 64, 1e-5, "m"), (2, 64, 1e-5, "m"), (3, 5, 4e-6, "m")]))
         self.assertEqual(v["y_dimension"], "DimID 2 (Y)")                       # an XY image: Y is DimID 2
 
-    def test_the_tolerance_is_measured_for_lif_and_vsi_and_provisional_otherwise(self):
+    def test_the_tolerance_is_measured_or_provisional(self):
         from lmproc.verify import (PIXEL_SIZE_REL_TOLERANCE, check_pixel_size, pixel_size_tolerance)
-        for ext in (".LIF", ".vsi"):
+        for ext in (".LIF", ".vsi", ".czi", ".nd2", ".lsm", ".oif", ".oib", ".oir"):
             tol, why = pixel_size_tolerance(ext)
             self.assertEqual(tol, 1e-9)
             self.assertIn("measured", why)
@@ -801,14 +804,14 @@ class VendorPixelSizeReaders(unittest.TestCase):
         self.assertNotIn("no public .vsi", why_vsi)                                # public .vsi files exist
         self.assertIn("licence of these files was not established", why_vsi)
         self.assertIn("TODO", why_vsi)
-        tol, why = pixel_size_tolerance(".czi")                                    # a format without a measurement
+        tol, why = pixel_size_tolerance(".tif")                                    # a format without a measurement
         self.assertEqual(tol, PIXEL_SIZE_REL_TOLERANCE)
         self.assertIn("TODO", why)
         info = {"physical_size_x_um": 0.5, "physical_size_y_um": 0.5, "physical_size_z_um": None}
         near = {"x_um": 0.5 * (1 + 1e-6), "y_um": 0.5}             # 1e-6: beyond the measured tolerances
         self.assertEqual(check_pixel_size(info, near, ".lif")["outcome"], "mismatch")
         self.assertEqual(check_pixel_size(info, near, ".vsi")["outcome"], "mismatch")
-        self.assertEqual(check_pixel_size(info, near, ".czi")["outcome"], "ok")
+        self.assertEqual(check_pixel_size(info, near, ".tif")["outcome"], "ok")
         chk = check_pixel_size(info, near, ".lif", tolerance=1e-3)
         self.assertEqual((chk["outcome"], chk["tolerance_relative"], chk["tolerance_reason"]),
                          ("ok", 1e-3, "given by the caller"))
@@ -824,6 +827,36 @@ class VendorPixelSizeReaders(unittest.TestCase):
         e = vsi_enrichment({"physical_size_x_um": None, "physical_size_z_um": None, "size_z": 1}, smd)
         self.assertEqual((e["physical_size_x_um"], e["physical_size_y_um"]), (0.3225, 0.3226))   # as before
 
+    def test_the_unit_of_a_vsi_calibration_is_read(self):
+        """Bio-Formats 8.0.0 takes the number for micrometres, whatever the unit (KNOWN_ISSUES 146)."""
+        from lmproc.catalog import vsi_enrichment
+        info = {"physical_size_x_um": 322.5, "physical_size_z_um": 200.0, "size_z": 5}
+        for unit, um in (("10^-6m^1", 1.0), ("10^-9m^1", 1e-3), ("10^-3m^1", 1e3), ("m", 1e6)):
+            v = vsi_enrichment(info, {"Calibration": "(322.5, 322.5)", "Calibration units": unit, "Z incrementValue": "-200.0",
+                                      "Z incrementUnits": unit})["vendor_pixel_size"]
+            self.assertEqual((v["x_um"], v["y_um"], v["z_um"]), (322.5 * um, 322.5 * um, 200.0 * um), unit)
+        for unit in ("pixel", "s", ""):
+            v = vsi_enrichment(info, {"Calibration": "(322.5, 322.5)", "Calibration units": unit})["vendor_pixel_size"]
+            self.assertEqual(sorted(v["no_length"]), ["x", "y"], unit)
+            self.assertNotIn("x_um", v)
+        # an empty Z is filled from the number and its unit, never from the digits of the unit
+        empty = {**info, "physical_size_z_um": None}
+        self.assertEqual(vsi_enrichment(empty, {"Z incrementValue": "200", "Z incrementUnits": "10^-9m^1"})["physical_size_z_um"], 0.2)
+        self.assertNotIn("physical_size_z_um", vsi_enrichment(empty, {"Z incrementValue": "200", "Z incrementUnits": "pixel"}))
+
+    def test_z_of_a_lif_is_compared_only_with_the_planes_that_it_describes(self):
+        from lmproc.catalog import lif_size_of_series, lif_vendor_pixel_size
+        from lmproc.verify import check_pixel_size
+        stated = lif_vendor_pixel_size(las_x_image([(1, 64, 63e-7, "m"), (2, 64, 63e-7, "m"), (3, 10, -9e-6, "m")]))
+        info = {"physical_size_x_um": 0.1, "physical_size_y_um": 0.1, "physical_size_z_um": 1.0000004, "size_z": 10}
+        self.assertEqual(check_pixel_size(info, lif_size_of_series(stated, info), ".lif")["axes"]["z"]["outcome"], "ok")
+        info["physical_size_z_um"] = 0.9                                     # length / N
+        self.assertEqual(check_pixel_size(info, lif_size_of_series(stated, info), ".lif")["axes"]["z"]["outcome"], "mismatch")
+        for planes, why in ((1, "a single plane"), (4, "describes 10 planes")):
+            v = lif_size_of_series(stated, {**info, "size_z": planes})
+            self.assertNotIn("z_um", v)
+            self.assertIn(why, v["not_checked"]["z"])
+
     def test_every_outcome_of_the_comparison(self):
         from lmproc.verify import check_pixel_size, pixel_size_tolerance
         info = {"physical_size_x_um": 0.5, "physical_size_y_um": 0.5, "physical_size_z_um": None}
@@ -834,10 +867,9 @@ class VendorPixelSizeReaders(unittest.TestCase):
         self.assertEqual(chk["outcome"], "mismatch")
         self.assertEqual((chk["axes"]["y"]["bioformats_um"], chk["axes"]["y"]["vendor_um"]), (0.5, 0.52))
         self.assertEqual(chk["tolerance_reason"], pixel_size_tolerance(".vsi")[1])
-        for ext, word in ((".oif", "TODO"), (".czi", "no vendor value")):
-            chk = check_pixel_size(info, None, ext)
-            self.assertEqual(chk["outcome"], "not_checked")
-            self.assertIn(word, chk["axes"]["x"]["reason"])
+        chk = check_pixel_size(info, None, ".czi")
+        self.assertEqual(chk["outcome"], "not_checked")
+        self.assertIn("no vendor value", chk["axes"]["x"]["reason"])
         chk = check_pixel_size(dict(info, physical_size_x_um=None), {"x_um": 0.5, "y_um": 0.5}, ".vsi")
         self.assertEqual(chk["axes"]["x"]["outcome"], "not_checked")
         self.assertEqual(chk["outcome"], "ok")
@@ -998,7 +1030,7 @@ class PixelSizeAgreementTool(unittest.TestCase):
             rec = dict(base, series=i, path=os.path.join(self.tmp, f"{self.SECRET}_{i}{r.get('ext', '.lif')}"))
             rec.update(r)
             v = rec.pop("vendor", None)
-            rec["enrich"] = json.dumps({"vendor_pixel_size": {"x_um": v, "y_um": 0.5}} if v is not None else {})
+            rec["enrich"] = json.dumps({"vendor_pixel_size": v if isinstance(v, dict) else {"x_um": v, "y_um": 0.5}} if v is not None else {})
             recs.append(rec)
         p = os.path.join(self.tmp, name)
         pd.DataFrame(recs).to_csv(p, index=False)
@@ -1056,6 +1088,12 @@ class PixelSizeAgreementTool(unittest.TestCase):
         code, printed = self.run_tool("--catalog", cat, "--out", out)
         self.assertEqual(code, 1)
         self.assertIn("NOT VERIFIED", printed)
+        # a value that can only show an error (a level of an .ims, without h5py) agrees with nothing
+        only = dict(x_um=0.5, y_um=0.5, only_differs={"x": "not read", "y": "not read"})
+        for x, says in ((0.5, "NOT VERIFIED"), (0.25, "MISMATCH: 1 series")):
+            cat = self.catalog([dict(ext=".ims", physical_size_x_um=x, vendor=only)], name=f"level_{x}.csv")
+            code, printed = self.run_tool("--catalog", cat, "--out", out)
+            self.assertEqual((code, says in printed), (1, True), printed)
         repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         self.assertEqual(self.run_tool("--catalog", cat, "--out", os.path.join(repo, "px_out"))[0], 2)
         self.assertFalse(os.path.exists(os.path.join(repo, "px_out")))

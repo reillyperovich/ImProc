@@ -65,7 +65,7 @@ says why. They come in this order; then, by default, the four keys of the run bl
 | `repository` | `"https://github.com/reillyperovich/ImProc"` | constant |
 | `license` | `"Apache-2.0"` (licence of the code) | constant |
 | `schema` | `"improc-provenance/2"` | constant |
-| `conversion_id` | conversions only (LmProc `convert`, SEmProc `convert`): SHA-256 of the canonical JSON of the SHA-256 of each source file (by file name), the series and the version | derived from the bytes of the source, the series and the version only |
+| `conversion_id` | conversions only (LmProc `convert`, SEmProc `convert`): SHA-256 of the canonical JSON of the SHA-256 of each source file (by file name; for a Hitachi micrograph the image and, since 1.5, its text file), the series and the version | derived from the bytes of the source, the series and the version only |
 
 Deliberately absent: anything that identifies the machine or the person (see Guarantees), file contents,
 data values, the configuration itself, file paths, and (since 1.2.0) anything that differs between two runs other
@@ -85,6 +85,7 @@ source. Before 1.2.0 it was random.
 | `install_id` | random UUID version 4, created on first use and kept in the per-user configuration folder (see below); `null` if that folder cannot be written |
 | `created_utc` | start time of the run, ISO 8601 in UTC, e.g. `"2026-12-07T09:30:00+00:00"` |
 | `config_sha256` | SHA-256 of the bytes of the configuration file given with `--config`; `null` if there is none. The same only for the same configuration file |
+| `settings_sha256` | manifest only, since 1.4.1: SHA-256 of all settings of the run, as JSON with sorted keys: the configuration as it is used (with the default values and, for LmProc, the analysis settings of the file named in `analysis_config`) and the options of the command line (without `--jobs`). It changes when `config_sha256` stays and one of these is changed. The folders are part of it. For SEmProc the default values are in it since 1.5; vEmProc hashes the configuration as it is written, so there a default value that is written out gives another hash. Tables that a person fills in (`sessions.csv`, the study tables of `lmproc.qc`) are not. Not there when a command has no settings, or they could not be read |
 
 These values differ between runs by design. They are written into `improc_manifest.json` (key `run`, which also holds
 `identical_bytes`: whether the run asked for identical bytes), and, unless the run asked for
@@ -103,7 +104,7 @@ run), and finished files of an earlier run that no manifest lists (`from_earlier
 {
  "manifest_schema": "improc-manifest/2",
  "record": { "...": "the record above" },
- "run": {"run_id": "...", "install_id": "...", "created_utc": "...", "config_sha256": "...", "identical_bytes": false},
+ "run": {"run_id": "...", "install_id": "...", "created_utc": "...", "config_sha256": "...", "settings_sha256": "...", "identical_bytes": false},
  "hash_algorithm": "sha256",
  "n_files": 3,
  "classes": {"data": "must match this manifest; the same bytes in two runs ... only ... with --identical-bytes",
@@ -118,13 +119,17 @@ run), and finished files of an earlier run that no manifest lists (`from_earlier
  ],
  "from_earlier_runs": [],
  "embedding_enabled": true,
- "statement": "Provenance is written to metadata and to this manifest only. ..."
+ "statement": "Provenance is written to metadata and to this manifest only. ...",
+ "replaces": "_superseded/20300101T101500Z_1a2b3c__improc_manifest.json"
 }
 ```
 
 * `path` is relative to the folder holding the manifest, with `/` separators. No absolute path is written.
+* `step_status` (since 1.5; vEmProc and SEmProc) says how the steps of the run ended: `ok`, `FAILED`, `NOT VERIFIED` or `NOT RUN`; for
+  vEmProc, whose steps have a manifest each, one word, for SEmProc one per step. The files of a step that `FAILED` match the manifest all the same;
+  `python -m improc verify` therefore names each step that did not end with `ok`, and its exit code is 1.
 * `moved_aside` (since 1.4.0) lists the files that the run moved to a `_superseded/` folder, with their earlier and their
-  new place: what it wrote again, and what LmProc `render` and `analyse` did not make again; also what an earlier run
+  new place: what it wrote again, and what LmProc `render` and `analyse` and (since 1.5) SEmProc `convert`, `render` and `analyse` and vEmProc `session-read` did not make again; also what an earlier run
   moved that was stopped before it wrote its manifest, when the very file that the last manifest lists (size and SHA-256)
   lies in that folder. A run that only moved files writes a manifest without files.
 * `stopped` (since 1.4.0) is `true` in the manifest of a run that was stopped (Ctrl+C, a power cut, a process that is ended
@@ -182,7 +187,10 @@ run), and finished files of an earlier run that no manifest lists (`from_earlier
 * Files unchanged by the run (for example series skipped because already converted, unless no manifest lists them),
   previous versions moved to `_superseded/`, and the folders `_staging/` and `_unfinished/` are not listed. `python -m improc verify <folder>` still checks
   the unchanged files, against the manifest of the run that wrote them (kept in `_superseded/`).
-* A previous manifest is never overwritten: it is moved to `_superseded/<UTC time>_<random>__improc_manifest.json`.
+* A previous manifest is never overwritten: it is moved to `_superseded/<UTC time>_<random>__improc_manifest.json`, and
+  `replaces` (since 1.4.1) names it in the new one ("" when there was none). **Keep the folders `_superseded/`, or at least the
+  manifests in them, and copy them with the archive**: a manifest lists only what its own run made, so the others are needed to
+  check the rest.
 
 Output folders per command line:
 
@@ -266,12 +274,13 @@ against the newest manifest that lists it:
   SHA-256 of its manifest.
 * A PNG, a figure or a table that a later LmProc run moved to the `_superseded/` folder beside its place and did not write
   again, because the image has no such channel any more, for example, is not looked for either (since 1.4.0). This holds
-  only when the manifest of a later run lists the move (`moved_aside`). A run that was stopped lists none, so what
+  only when the manifest of a later run lists the move (`moved_aside`). The same holds for `mrc/mrc_crosscheck.csv` of vEmProc, which a
+  later run without `crosscheck: true` moves aside, and for `earlier_images.csv` of LmProc, which `convert` moves aside when it begins and does not write again when no image has an earlier name any more (since 1.4.1), and for the OME-TIFFs, pictures and histograms that SEmProc does not make again (since 1.5). A run that was stopped lists none, so what
   it moved is MISSING until the next complete run of the step for the same series, which writes the file again or lists the
   move. What a stopped run had made again and noted is CHANGED until the next run in that folder begins, which writes the
   manifest of the stopped one (`stopped`, above). What it had not noted yet, the PNGs of a `render` that was stopped or the
   tables of `report`, for example, is CHANGED until that step has run to its end. A line `NOTE` says so when there are notes
-  of a run below the folder: it was stopped, or it goes on. The OME-TIFF and the record of a series are always looked for.
+  of a run below the folder: it was stopped, or it goes on. The OME-TIFF and the record of a series of LmProc are always looked for.
   When such a file is there again and no run says that it made it, somebody has put it back: its listed content is accepted, and another one
   is CHANGED, also after later runs, until a run makes the file again (`--force`). A run lists a file that it finds in no manifest
   only when none lists it, not even as moved aside.
@@ -279,6 +288,9 @@ against the newest manifest that lists it:
   none. When the file lies in the `_superseded/` folder beside its place with the listed SHA-256, the line says so:
   `(a later run moved it to ...)`. A copy that the manifests list as moved by the run that wrote the file, or by an
   earlier one, is an earlier file with the same bytes and is not named.
+* What no manifest can tell: vEmProc writes one manifest into each step folder and none above them, so a step folder that is gone takes its manifest
+  with it. A line `NOTE` names the step folders that were checked, and the steps that the same runs were asked for and that are not there (gone, or
+  skipped because the configuration has no such section); the exit code does not change. Links to folders are not followed, and a line `NOT CHECKED` names them (both since 1.5).
 * Paths are resolved against the output folder of their own manifest, so a file of `work_dir` and a file of
   `output_root` with the same relative path are two files, each checked once.
 * Which manifest is newer: a current manifest is newer than every superseded one. The superseded manifests are ordered
@@ -293,12 +305,13 @@ against the newest manifest that lists it:
   written before classes).
 
 With `--include-superseded` every manifest, current and superseded, is checked in full and in its own right
-instead: this also reports, as CHANGED, every file that a later run replaced on purpose, and reads the archived
-copies in `_superseded/<UTC time>/`. Use it to ask what an earlier run wrote, not whether the folder is intact.
+instead: this also reports, as CHANGED, every data file that a later run replaced on purpose, and reads the archived
+copies in `_superseded/<UTC time>/`. A run record that a later run wrote again, and that is as the last run left it, is named and not counted; the same holds for
+a manifest in `_superseded/` that is given with its path (`<output folder>/_superseded/<name>`). Use it to ask what an earlier run wrote, not whether the folder is intact.
 Up to 1.2.0 the default checked the current manifests only (known issue 43).
 
 It prints, per manifest, the number of files of each class, then one line per file that is not as
-listed, with its class:
+listed, with its class (a record that was edited, damaged or emptied after the run is `CHANGED` too, and the last line counts it as `run-record file(s) damaged or edited`, since 1.4.1):
 
 ```
 manifest improc_manifest.json: 14 files (13 data, 1 run-record)
@@ -319,21 +332,37 @@ verify: 2 manifest(s), 15 files; 1 data file(s) changed, 0 missing; 0 run-record
 ```
 
 Files that no manifest lists cannot be checked. Given a folder, the command counts those below it (since 1.4.0), before the
-last line, and names the first three. They were made by a run that was stopped or by a tool that writes no manifest
+last line, and names the first three. Since 1.4.1 the last line then ends with `OK for the files checked; n file(s) NOT CHECKED`. They were made by a run that was stopped or by a tool that writes no manifest
 (`crosscheck_lif --out`, for example), or somebody put them there, like the input tables in a folder of `lmproc.qc`. This
-does not change the exit code. Files in `_superseded/`, `_staging/` and `_unfinished/`, temporary files (`.<random>.tmp`) and the files that
+does not change the exit code, with one exception (since 1.4.1): when the manifest that a present one names under `replaces` is
+gone, because `_superseded/` was deleted or not copied, it is reported as MISSING, and the exit code is 1. Up to 1.4.0 the result was
+OK in that case, and manifests of 1.4.0 or earlier cannot show it. Files in `_superseded/`, `_staging/` and `_unfinished/`, temporary files (`.<random>.tmp`) and the files that
 Windows and macOS put into a folder (`Thumbs.db`, `desktop.ini`, `.DS_Store`) are not counted.
 
 ```
-NOT CHECKED: 8 file(s) that no manifest below this folder lists: 2030_01_01_Ab_test/meta/a.conversion.json, 2030_01_01_Ab_test/meta/a.original_metadata.json, 2030_01_01_Ab_test/meta/a.proj.npz, ... (made by a run that was stopped or by a tool that writes no manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one)
+NOT CHECKED: 8 file(s) that no manifest below this folder lists: 2030_01_01_Ab_test/meta/a.conversion.json, 2030_01_01_Ab_test/meta/a.original_metadata.json, 2030_01_01_Ab_test/meta/a.proj.npz, ... (made by a run that was stopped or by a tool that writes no manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one; or the folder _superseded/ is not there, which holds the manifests of earlier runs)
 ```
 
-Exit code: **0** every file of class `data` matches and none is missing; **1** a file of class `data` differs or
-a listed file of any class is missing; **2** wrong command line, a path that does not exist, a folder without a manifest
+A step of vEmProc or SEmProc that did not end well has a line of its own (since 1.5), although its files match: their hashes were
+taken from what the step left. The words are those of `step_status`, and `NOT FINISHED` for a step whose mark in `_unfinished/` is still
+there. For SEmProc the newest run that names a step decides. For vEmProc it is the newest manifest of the step, and an earlier one as long
+as files are there that no newer manifest lists. A manifest without `step_status` (LmProc, and versions before 1.5) says nothing about
+steps, and gives the result that it gave before.
+
+```
+  STEP     FAILED       mrc  (in mrc/: the step, or one of the files that it read, ended with an error: outputs can be missing, cut short or of an earlier run. Read its messages, and run it again)
+verify: 10 manifest(s), 32 files; 0 data file(s) changed, 0 missing; 0 run-record file(s) changed (not counted); 1 step(s) did not end well: the files match their manifests, but NOT EVERY STEP ENDED WELL
+```
+
+Exit code: **0** every file matches (but for the three below), none is missing, and no step is named as above; **1** a file differs,
+a listed file is missing, or a step did not end well; **2** wrong command line, a path that does not exist, a folder without a manifest
 or only with manifests that list no file, or a manifest that cannot be read. When the first run in a folder was stopped, there
-is no manifest until the next run, and a line `NOTE` says so (since 1.4.0). A changed file of class `run-record` is
-shown, marked as expected, and does not change the exit code: some of these files are rewritten by a later command in the
-same folder (`run.log`).
+is no manifest until the next run, and a line `NOTE` says so (since 1.4.0). Three
+files of class `run-record` are changed by a later command in the same folder: a log (`run.log`), `source_hashes.csv` and
+`run_config.used.yaml`. A change of one of them is shown, marked as expected, and does not change the exit code, unless the file
+is empty. Every other file of this class, such as `<name>.conversion.json` with the checks of an image, is listed again by the run
+that writes it again. Since 1.4.1 one that is not as listed is therefore given as `CHANGED` and counts (up to 1.4.0 it was
+"expected to differ", also when it was empty: known issue 189).
 
 ## Two classes of output
 
@@ -343,7 +372,8 @@ Every file listed in a manifest has a class:
   same bytes only when both were made with `--identical-bytes`; without it, a file that carries the embedded record
   (PNG, OME-TIFF, PDF) differs in the run keys of that record.
 * `run-record`: describes the run (a log, a clock time, a duration, the folders or the command line); expected to
-  differ between runs, and may be rewritten by a later command in the same folder.
+  differ between runs, and may be rewritten by a later command in the same folder. Whether such a file is as its own
+  run left it is still checked (see the exit codes above).
 
 A file is of class `run-record` when its path relative to the manifest's folder (or its file name) matches one of
 these patterns (`improc.provenance.RUN_RECORD_PATTERNS`); every other file is `data`:
@@ -351,7 +381,7 @@ these patterns (`improc.provenance.RUN_RECORD_PATTERNS`); every other file is `d
 | pattern | files | why it differs |
 | --- | --- | --- |
 | `run.log`, `*.log` | the LmProc run log and other logs | clock times and durations; `run.log` is appended to by every later run in the same `work_dir` |
-| `*_log.csv`, `*_log_*.csv` | LmProc `conversion_log.csv`; `lmproc.qc` `render_log.csv`, `render_log_round2.csv`, `avg_build_log.csv`, `_log.csv` (thumbnails), `intensity_metrics_log.csv` | run times per item and paths of the run |
+| `conversion_log.csv`, `render_log.csv`, `render_log_round2.csv`, `avg_build_log.csv`, `_log.csv`, `intensity_metrics_log.csv`, `retrieval_log.csv` (whole names) | LmProc `report`; `lmproc.qc` `review-sheets`, `avg-build`, `avg-thumbnails`, `intensity-metrics` and `references` | run times per item and paths of the run |
 | `*.conversion.json` | LmProc `convert`: one per converted series | conversion time (`converted_utc`), run times, paths of source and output |
 | `*.verify.json` | LmProc `verify`: one per checked file | start time of the step (`started_utc`), run times, paths of the files checked |
 | `run_config.used.yaml` | LmProc `work_dir` | the configuration and the command line of the run; differs when a setting differs (for example the thread count) |
@@ -359,7 +389,9 @@ these patterns (`improc.provenance.RUN_RECORD_PATTERNS`); every other file is `d
 | `run_info.json` | SEmProc `report/` | the time the report was written and the command line |
 | `_cache/*.json` | `lmproc.qc intensity-metrics` | the resumable per-item cache holds the run time of each item |
 
-Manifests written before 1.2.0 have no `class` field; `verify` then classes each file by the same patterns.
+Manifests written before 1.2.0 have no `class` field; `verify` then classes each file by the same patterns. In a manifest of 1.2.0 to 1.4.0
+the tables of an image or a session with `_log_` in its name have the class `run-record` (known issue 140). `verify` takes that class from
+a manifest only when the patterns say so too, so a change of such a table counts, and older archives can be checked again.
 
 ## Two runs, the same bytes
 
@@ -403,6 +435,7 @@ What was removed from data outputs in 1.2.0, in both modes unless the table says
 | `lmproc.qc intensity-flags` | `created_utc` of `flag_counts.json` | removed |
 | `lmproc.qc intensity-report` | the time in the "Generated by" line and the run time in `INTENSITY_METHODS.md` | removed (run times per item in `intensity_metrics_log.csv`) |
 | `lmproc.qc flim-flags` (`lmproc/qc/lifetime.py`) | the time in the header of its CSV tables | removed |
+| `lmproc.qc references` (since 1.4.1) | the time in `references.bib` (online runs), each `*.csv.meta.json`, `register_additions.json`, `lifetime_summary.json` and `REFERENCES_NOTES.md` | left out with the switch (`generated`: null) |
 
 What still makes two runs differ, by design or not yet changed:
 
@@ -415,10 +448,6 @@ What still makes two runs differ, by design or not yet changed:
 * **Code and libraries.** The LmProc OME-TIFF records the git commit of the code when it runs from a clone, and
   the Bio-Formats version. Compressed outputs (PNG, compressed TIFF, `.npz`) depend on the zlib library of the
   environment. Use the pinned environment files for byte-for-byte comparisons between machines.
-* **`python -m lmproc.qc references`** writes the time of the run into `references.bib` (online runs),
-  each `*.csv.meta.json`, `register_additions.json`, `lifetime_summary.json` and `REFERENCES_NOTES.md`. These are
-  data outputs not made identical in 1.2.0, so two runs of this step differ in these five kinds of file. TODO:
-  move the time into a run-record file.
 * With `SOURCE_DATE_EPOCH` set, PDFs carry that time (two runs with the same value give the same bytes).
 
 ## The install id
@@ -469,11 +498,33 @@ unchanged).
 
 ## Sharing outputs
 
-The record and the manifest hold no absolute path, user name or host name. Some other files that a run writes do,
-because they record what was read and how: in an lmproc `work_dir`, `run_config.used.yaml` (the configuration as
-used, the command line, the location of the Bio-Formats jar) and `run.log`; the `lif_path` field of each
-`*__flim_summary.json`; and the console output of every command. Check these before sharing a run folder outside
-your group.
+The record and the manifest hold no absolute path, user name or host name. Many other files that a run writes do hold
+the absolute path of the source file or of the output, with every folder name in it, because they record what was read and how
+(up to 1.4.0 this section named `run_config.used.yaml`, `run.log`, `*__flim_summary.json` and the console output only):
+
+* LmProc, in `work_dir`: `run_config.used.yaml` (the configuration as used, the command line, the location of the Bio-Formats
+  jar), `run.log`, and the tables, such as `catalog_files.csv`, `catalog_series.csv`, `conversion_log.csv`, `display_ranges.csv`,
+  `scale_bars.csv`, `scale_bar_missing.csv`, `source_checks.csv`, `source_hashes.csv`, `folder_date_issues.csv`, `analysis_index.csv`,
+  `spectral_missing.csv`, `worked_up_images.csv` and `qa_combined_pdfs.csv`, also where a copy lies in `reports/`, and
+  `reports/summary.json`. The tables of `qa_full_run` in `reports/`, such as `qa_scale_bars.csv`, and `qa_summary.json`. The table that `lmproc.tools.check_sources --out` writes.
+* LmProc, beside the images: every OME-TIFF (the comment annotation `lmproc/provenance`), every PNG of `render` (the text chunks
+  `Source` and `OME-TIFF`), `*.conversion.json`, `*__analysis.json`, `*_intensity.json`, `*__z_profile.json`, `*__t_profile.json`,
+  `*__rgb_histogram.json`, `*__emission_profile.json`,
+  `*__spectral_windows.json` and `*__flim_summary.json` (`lif_path`). **Every combined PDF (`*__analysis_ALL.pdf`): its cover prints the path of the source file.**
+* `lmproc.qc`: the table of the items (`*_control_assignment*.csv`, also the copy that `dup-apply` keeps), `review_key*_UNBLINDED.csv`, `flim_flags.csv` and the other FLIM tables, `_cache/`.
+* SEmProc: the tables in `catalog/` and `convert/`, `errors.csv` of every step, and `acquisition_table.csv`, `run_info.json` and `summary.md` in `report/`.
+* vEmProc: the tables in `inventory/`, `mrc/` and `versions/`, `morphometrics_comparison.csv` and `export_log.txt`. The tables in `truez/` hold a folder of the microscope PC (`source_dir`).
+* The console output of every command.
+
+The metadata that the microscope wrote are kept too, and they can hold the name of the person who recorded the image, and
+paths of the microscope PC: in the OME-TIFF, in `*.original_metadata.json` and, in SEmProc, in `metadata_long.csv` and
+`micrographs.csv` of `catalog/`. SmartSEM writes the name of the account and a folder under the keys `sv_user_name` and
+`sv_image_path`; with `convert.write_original_metadata: false` SEmProc leaves the vendor keys out of the OME-TIFF, not out of the tables. Check all of these before sharing a run folder outside your group.
+
+A run on a copy of the data, with sources, outputs and settings in folders whose paths say nothing (for example `data` and
+`results` on a second drive), keeps the names of your folders out. Two things stay. Some of the files above, such as
+`*.conversion.json`, the `.json` files of `analyse` and `run_config.used.yaml`, also name the folders of Python and of ImProc, and these
+often lie below a folder with your user name. And the metadata of the microscope do not change.
 
 A manifest lists every file that was created or changed in its folder during the run, whatever wrote it, because
 files are attributed by comparing the folder before and after the run. Keep other programs' files out of an output
@@ -487,11 +538,9 @@ well as under the name given above.
   each file would have broken its two-folder determinism test, and `python -m lmproc.qc` wrote no manifest. Since
   1.2.0 both are done: SEmProc embeds the record, its determinism test passes with `--identical-bytes`, and every
   QC step writes a manifest.
-* Not checked: the tables that LmProc `catalog` and `report` write into `work_dir` (catalogue tables,
-  `content_hashes.csv`, `reports/`) were not compared between two runs, because `catalog` reads vendor formats
-  only and the tests generate no vendor file; a reading of the code found no clock value in them (TODO: a two-run
-  test on a synthetic vendor file). The FLIM part of `analyse` and the `lmproc.qc` steps
-  `flim-flags`, `dup-hash`, `dup-apply` and `references` were not run twice by a test either.
+* Checked by tests, each with two runs on made-up files: all steps of LmProc with a small `.lif` that holds
+  a lifetime image, and so the tables that `catalog` and `report` write into `work_dir` and the FLIM part of `analyse`;
+  and the `lmproc.qc` steps `flim-flags`, `dup-hash`, `dup-apply` and `references`.
 * Not checked: the two-run tests ran on Linux; whether a run on Windows and a run on Linux give the same bytes
   was not compared (the ZIP headers of `.npz` files are made the same; other differences between platforms were
   not searched for). Readers outside this repository that look for `run_id` inside a file find it by default, as
@@ -509,5 +558,7 @@ well as under the name given above.
 * Since 1.4.0, the manifest has two more lists, `moved_aside` and `from_earlier_runs`, and `stopped` in that of a run that was
   stopped. The name of the schema stays `improc-manifest/2`: no field that was there has changed, and a manifest without
   them is read as before.
+* Since 1.4.1, the manifest holds `replaces`, the place of the manifest that it replaces (`""` when there was none), and the block `run` holds `settings_sha256`, the hash of all settings.
+* Since 1.5, the manifests of vEmProc and SEmProc hold `step_status`, how the steps of the run ended, and `moved_aside` also names the files that SEmProc and vEmProc `session-read` do not make again.
 
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060

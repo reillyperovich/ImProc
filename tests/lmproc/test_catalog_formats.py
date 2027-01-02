@@ -32,8 +32,10 @@ Covered
 None of these tests needs Java.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import contextlib
 import datetime as dt
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -318,6 +320,32 @@ class TestDedupeE(unittest.TestCase):
         self.assertEqual(f.loc[p2, "canonical_copy"], p1)
         self.assertEqual(f.loc[p1, "duplicate_relation"], "")
 
+    def test_the_further_files_of_a_long_oir_are_a_part_of_its_content(self):
+        """KNOWN_ISSUES 265: up to 1.4.1 only the .oir itself was compared. A whole recording could be called the copy of one that lacks a further file."""
+        def recording(folder, name="long", parts=(b"P" * 30, b"Q" * 10)):
+            path = os.path.join(self.R1, folder, name + ".oir")
+            write(path, b"O" * 50)
+            for i, data in enumerate(parts, 1):
+                write(os.path.join(self.R1, folder, f"{name}_{i:05d}"), data)
+            return path
+        whole, renamed = recording("a"), recording("bb", "other_name")
+        cut = recording("c", parts=(b"P" * 30,))                              # its path is as short as that of `whole`
+        changed = recording("dd", parts=(b"P" * 30, b"R" * 10))                # as large as `whole`, one part differs
+        exchanged = recording("ee", parts=(b"Q" * 10, b"P" * 30))              # the same parts in another order
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            f = self.classify().set_index("path")
+        warned = [x for x in out.getvalue().splitlines() if "begin with the same file" in x]
+        self.assertEqual(len(warned), 1, out.getvalue())
+        self.assertIn("WARNING: 4 .oir recordings", warned[0])                 # the copy of `whole` is not among them
+        self.assertIn(f"{whole} (2 further file(s), 90 bytes in all)", warned[0])
+        self.assertIn(f"{cut} (1 further file(s), 80 bytes in all)", warned[0])
+        self.assertNotIn(renamed, warned[0])
+        self.assertIn("can be incomplete", f.loc[cut, "reason"])
+        self.assertEqual([f.loc[p, "file_class"] for p in (whole, renamed, cut, changed, exchanged)], ["raw", "duplicate", "raw", "raw", "raw"])
+        self.assertEqual(f.loc[renamed, "canonical_copy"], whole)
+        self.assertEqual([int(f.loc[p, "payload_bytes"]) for p in (whole, cut)], [90, 80])
+
     def test_vsi_same_pixels_different_header(self):
         """cellSens re-saved .vsi: header bytes differ, .ets identical -> one copy."""
         s1 = os.path.join(self.R1, "labdata2", "dec_19_2028", "slide1")
@@ -460,6 +488,71 @@ class TestDedupeE(unittest.TestCase):
         self.assertEqual(f2.loc[b, "duplicate_relation"], "same-decoded-pixels")
         self.assertEqual(f2.loc[b, "canonical_copy"], a)
         self.assertEqual(f2.loc[c, "file_class"], "raw")
+
+    def test_a_copy_with_another_pixel_size_is_converted_too(self):
+        """Same pixels, but a copy was calibrated again: both are converted and named. Up to 1.4.2 one was left out, and up to 1.4.1 without a word (KNOWN_ISSUES 269)."""
+        both = {".vsi": (cat.decoded_series_duplicates, "decoded_series_sha256"), ".lif": (cat.lif_series_duplicates, "lif_block_sha256")}
+        for ext, (find, digest) in both.items():
+            a, b = (os.path.join(self.R1, d, "c_01" + ext) for d in ("x", "y_longer"))
+            files = pd.DataFrame(dict(path=[a, b], root_priority=[0, 0]))
+            for here, there, said in (((0.2, 0.2, None), (0.1, 0.1, None), "X 0.2 um here, 0.1 um there; Y 0.2 um here, 0.1 um there"),
+                                      ((None, 0.1, 1.0), (0.1, 0.1, 1.0), "X none here, 0.1 um there"), ((0.1, 0.1, 2.0), (0.1, 0.1, 1.0), "Z 2 um here, 1 um there"),
+                                      ((0.1, 0.1, 1.0), (0.1, 0.1 * (1 + 1e-9), 1.0), ""), ((None,) * 3, (None,) * 3, "")):
+                rows = [dict(path=p, name="n", ext=ext, file_class="raw", action="convert", series=0, size_x=8, size_y=8, size_z=2, size_c=1, size_t=1, lif_uuid="u",
+                             lif_index=0, pixel_type="uint16", acquisition_date="2029-09-22T19:16:56", **{f"physical_size_{ax}_um": v for ax, v in zip("xyz", um)})
+                        for p, um in ((a, there), (b, here))]
+                logs = []
+                with self.subTest(ext=ext, here=here, there=there), mock.patch.object(cat, digest, return_value="same"):
+                    out = find(pd.DataFrame(rows), files, self.cfg, log=logs.append)
+                    self.assertEqual(list(out.action), ["convert", "convert" if said else "skip:duplicate-series"])
+                    warned = [x for x in logs if x.startswith("WARNING")]
+                    self.assertEqual(len(warned), bool(said), logs)
+                    self.assertEqual(out.duplicate_of[1].startswith("SAME-PIXELS-OTHER-SIZE: same pixels as " + a), bool(said))
+                    self.assertEqual(out.duplicate_check[0], "")
+                    self.assertEqual(out.duplicate_check[1].endswith(": " + said) if said else out.duplicate_check[1] == "", True, out.duplicate_check[1])
+                    if said:
+                        self.assertIn(f"{b} series 0: same pixels, but another pixel size than {a} series 0: {said}. Both are converted", warned[0])
+                        row = cat.duplicate_series_csv(out).iloc[0]
+                        self.assertEqual((row.duplicate_relation, row.reason), ("same-pixels-OTHER-PIXEL-SIZE (kept)", out.duplicate_check[1]))
+                        kept = cat.mark_duplicate_containers(files.assign(file_class="raw", reason="", duplicate_relation="", canonical_copy=""), out)
+                        self.assertEqual(list(kept.file_class), ["raw", "raw"])
+
+    def test_of_four_copies_with_two_sizes_two_are_converted(self):
+        """a 0.1, b 0.2, c 0.2, d 0.1 um: a and b are converted; c is a copy of b, and d of a."""
+        for ext, find, digest, end in ((".vsi", cat.decoded_series_duplicates, "decoded_series_sha256", "::s0"), (".lif", cat.lif_series_duplicates, "lif_block_sha256", "::n")):
+            paths = [os.path.join(self.R1, d, "c_01" + ext) for d in ("x", "y_longer", "z_much_longer", "z_the_longest_one")]
+            rows = [dict(path=p, name="n", ext=ext, file_class="raw", action="convert", series=0, size_x=8, size_y=8, size_z=2, size_c=1, size_t=1, lif_uuid="u", lif_index=0,
+                         pixel_type="uint16", acquisition_date="2029-09-22T19:16:56", physical_size_x_um=um) for p, um in zip(paths, (.1, .2, .2, .1))]
+            with self.subTest(ext=ext), mock.patch.object(cat, digest, return_value="same"):
+                out = find(pd.DataFrame(rows), pd.DataFrame(dict(path=paths, root_priority=0)), self.cfg, log=lambda *x: None)
+                self.assertEqual(list(out.action), ["convert", "convert", "skip:duplicate-series", "skip:duplicate-series"])
+                self.assertEqual(list(out.duplicate_of[2:]), [paths[1] + end, paths[0] + end])
+
+    def test_a_copy_with_other_channels_is_named(self):
+        """Same pixels, but the dye was corrected in one of the files: nothing said that names and colours differ (known issue 452)."""
+        def channels(*its):
+            return json.dumps([dict(index=k, name=n, dye=d, role="FP", colour=c, rule="any") for k, (n, d, c) in enumerate(its)])
+        green, red = ("AF488", "Alexa Fluor 488", "green"), ("AF647", "Alexa Fluor 647", "magenta")
+        a, b = (os.path.join(self.R1, d, "c_01.lif") for d in ("x", "y_longer"))
+        files = pd.DataFrame(dict(path=[a, b], root_priority=[0, 0]))
+        for here, there, um, said in ((channels(green), channels(green), 0.1, []), (None, channels(green), 0.1, []),
+                                      (channels(red), channels(green), 0.1, ["channel 0 is AF647, Alexa Fluor 647, magenta here, AF488, Alexa Fluor 488, green there"]),
+                                      (channels(green, red), channels(green, ("AF647", None, None)), 0.1, ["channel 1 is AF647, Alexa Fluor 647, magenta here, AF647 there"]),
+                                      (channels(red), channels((None, None, None)), 0.1, ["magenta here, no name there"])):
+            rows = [dict(path=p, name="n", ext=".lif", file_class="raw", action="convert", series=0, size_x=8, size_y=8, size_z=2, size_c=1, size_t=1, lif_uuid="u", lif_index=0,
+                         pixel_type="uint16", acquisition_date="2029-09-22T19:16:56", physical_size_x_um=x, channels=c) for p, x, c in ((a, 0.1, there), (b, um, here))]
+            logs = []
+            with self.subTest(said=said), mock.patch.object(cat, "lif_block_sha256", return_value="same"):
+                out = cat.lif_series_duplicates(pd.DataFrame(rows), files, self.cfg, log=logs.append)
+                self.assertEqual(list(out.action), ["convert", "skip:duplicate-series"])            # as before
+                warned = [x for x in logs if x.startswith("WARNING")]
+                self.assertEqual(len(warned), len(said), logs)
+                for line, words in zip(warned, said):
+                    self.assertIn(words + ". The ", line)
+                    self.assertIn(words, out.duplicate_check[1])
+                if said:
+                    self.assertIn(f"same pixels, but other channels than {a} series 0, which is converted: channel", warned[-1])
+                    self.assertIn("The names and colours of the channels are those of the converted file", warned[-1])
 
     def test_process_name_never_canonical(self):
         """Identical pixels in block_*.vsi and Process_*.vsi (cellSens processing output) -> block_* kept."""
@@ -890,6 +983,20 @@ class TestExclusionAndCache(unittest.TestCase):
         self.assertEqual(c.get(p), hashlib.sha256(b"abc").hexdigest())
         c2 = dd.HashCache(os.path.join(tmp, "cache.csv"))      # persisted with integer mtime_ns
         self.assertIn((p, 3, os.stat(p).st_mtime_ns), c2.d)
+
+    def test_copies_are_found_while_the_hash_cache_is_locked(self):
+        """Known issue 261: the cache is open in another program. Up to 1.4.1 the log said "cannot hash" the source file, and both copies were
+        converted."""
+        with tempfile.TemporaryDirectory() as tmp:
+            files = [os.path.join(tmp, f) for f in ("a.czi", "b.czi")]
+            for p in files:
+                write(p, b"the same")
+            df = pd.DataFrame(dict(path=files, file_class="raw", payload_bytes=8, root_priority=0))
+            said, unhashed = [], []
+            with mock.patch.object(dd, "add_hash_row", side_effect=PermissionError(13, "Permission denied")):
+                out = dd.find_content_duplicates(df, {"raw"}, {}, os.path.join(tmp, "content_hashes.csv"), log=said.append, unhashed=unhashed)
+            self.assertEqual((len(out), unhashed), (1, []), said)
+            self.assertEqual(len([x for x in said if "content_hashes.csv cannot be written" in x]), 1, said)
 
     def test_a_part_of_a_row_in_the_hash_cache(self):
         """A full disk or a power cut can leave one: it is passed over, and the next row gets a line of its own. Up to 1.3.1

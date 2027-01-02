@@ -21,6 +21,7 @@ How to run (repository root)
     python -m unittest discover -s tests/emproc/vem -v
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import csv
 import contextlib
 import importlib.util
 import io
@@ -29,6 +30,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -41,7 +43,7 @@ for _p in (str(ROOT), str(Path(__file__).resolve().parent)):
         sys.path.insert(0, _p)
 
 import synth  # noqa: E402
-from emproc.vem import cli  # noqa: E402
+from emproc.vem import caifz, cli  # noqa: E402
 
 MACRO = ROOT / "macros" / "emproc" / "dragonfly_export_session.py"
 
@@ -262,6 +264,147 @@ class MacroStandInTests(unittest.TestCase):
         self.assertEqual(rows["class_b ROI"]["status"], "skipped (file exists)")      # safe to re-run
         self.assertEqual(rows["image 1"]["status"], "exported")
 
+    def test_a_second_run_writes_changed_objects_again_and_keeps_the_counts(self):
+        """Known issue 484: every file that was there was left as it was, also with a voxel size that had been corrected in Dragonfly, and the counts were lost."""
+        by_title = {o.title: o for o in install_stand_in(self.scene)}
+        roi, labelled = by_title["class_b ROI"], by_title["labels 1"]
+        roi.getTotalVoxelCount = lambda: 1                                     # Dragonfly's own count disagrees with the array
+        mod, one = self._run()
+        self.assertIs(one["class_b ROI"]["counts_match"], False)
+        kept = (self.out / mod.MANIFEST_NAME).read_text(encoding="utf-8")
+        _mod, two = self._run()
+        self.assertEqual({r["status"] for r in two.values()}, {"skipped (file exists)", "skipped (time series, not handled)"})
+        self.assertIs(two["class_b ROI"]["counts_match"], False)               # the mismatch is still told
+        self.assertEqual(two["labels 1"]["label_names"], one["labels 1"]["label_names"])
+        log = (self.out / mod.LOG_NAME).read_text(encoding="utf-8")
+        self.assertIn("export finished: 0 exported, 0 error(s), 1 voxel-count mismatch(es), 5 file(s) of an earlier run left as they are", log)
+        self.assertEqual(kept.count("\n"), (self.out / mod.MANIFEST_NAME).read_text(encoding="utf-8").count("\n"))
+        # a corrected voxel size, a new name of a label, a voxel more: these files are written again, the others are left
+        labelled.names = {**labelled.names, 1: "another name"}
+        by_title["image 1"].spacing = (7e-9, 7e-9, 9e-9)
+        by_title["object 2"].array = by_title["object 2"].array.copy()
+        by_title["object 2"].array.flat[0] = 1 - by_title["object 2"].array.flat[0]
+        mod, three = self._run()
+        self.assertEqual({t for t, r in three.items() if r["status"] == "exported"}, {"labels 1", "image 1", "object 2"})
+        with tifffile.TiffFile(self.out / three["image 1"]["output_file"]) as tif:
+            self.assertEqual(json.loads(tif.pages[0].description)["spacing_z"], 9e-9)
+        self.assertEqual(json.loads(three["labels 1"]["label_names"]),
+                         {str(k): v for k, v in labelled.names.items()})
+
+    def test_voxels_moved_to_another_label_and_changed_grey_values_are_written_again(self):
+        """Known issue 484: both changes keep the total number of labelled voxels, the grid and the names."""
+        by_title = {o.title: o for o in install_stand_in(self.scene)}
+        self._run()
+        labelled, image = by_title["labels 1"], by_title["image 1"]
+        labelled.array, image.array = labelled.array.copy(), image.array.copy()
+        first, second = sorted(labelled.names)[:2]
+        total = labelled.getTotalVoxelCount()
+        labelled.array[tuple(np.argwhere(labelled.array == first)[0])] = second
+        self.assertEqual(labelled.getTotalVoxelCount(), total)
+        image.array[-1, -1, -1] ^= 1
+        _mod, two = self._run()
+        self.assertEqual({t for t, r in two.items() if r["status"] == "exported"}, {"labels 1", "image 1"})
+        for obj in (labelled, image):
+            np.testing.assert_array_equal(tifffile.imread(self.out / two[obj.title]["output_file"]), obj.array)
+
+    def test_the_file_of_a_former_name_does_not_stay_beside_the_new_one(self):
+        """Known issue 497: the name of a file holds the title and the place of the object in the list."""
+        by_title = {o.title: o for o in install_stand_in(self.scene)}
+        mod, one = self._run()
+        image, former = by_title["image 1"], one["image 1"]["output_file"]
+        guid = image.getGUID()
+        image.getGUID, image.title, image.spacing = (lambda: guid), "image renamed", (7e-9, 7e-9, 9e-9)
+        stray = self.out / "roi_009_of_another_session_0123ABCD.tif"
+        for path in (stray, self.out / "mine.tif"):
+            path.write_bytes((self.out / former).read_bytes())
+        _mod, two = self._run()
+        self.assertEqual({p.name for p in self.out.glob("*.tif")}, {r["output_file"] for r in two.values() if r["output_file"]} | {stray.name, "mine.tif"})
+        self.assertEqual([p.name.partition("__")[2] for p in (self.out / "_superseded").iterdir()], [former])
+        log = (self.out / mod.LOG_NAME).read_text(encoding="utf-8")
+        self.assertIn(f"1 file(s) of an earlier run hold objects of this run under another name; they are now in _superseded/: {former}", log)
+        self.assertIn(f"WARNING: 1 TIFF(s) in the folder are in no row of export_manifest.csv: this run could not tell that they hold an object as it is now. Look what they are before you use them: {stray.name}", log)
+        _mod, three = self._run(TITLE_MUST_CONTAIN="class_b")                          # an export in parts: nothing of the rest is moved
+        self.assertEqual(len(list((self.out / "_superseded").iterdir())), 1)
+        self.assertEqual(three["class_b ROI"]["status"], "skipped (file exists)")
+
+    def test_an_export_in_parts_keeps_the_rows_of_the_parts_before(self):
+        """Known issue 506: each part deleted the counts, the label names and a mismatch that the parts before had found."""
+        by_title = {o.title: o for o in install_stand_in(self.scene)}
+        labelled = by_title["labels 1"]
+        labelled.getTotalVoxelCount = lambda: 1                                          # a mismatch
+        _mod, one = self._run(EXPORT_CHANNELS=False, EXPORT_ROIS=False)
+        self.assertEqual(str(one["labels 1"]["counts_match"]), "False")
+        for part in (dict(TITLE_MUST_CONTAIN="class_b"), dict(EXPORT_MULTIROIS=False, EXPORT_ROIS=False), dict(SKIP_TITLE_PREFIXES=("labels",))):
+            with self.subTest(**part):
+                mod, _rows = self._run(**part)
+                man = pd.read_csv(self.out / mod.MANIFEST_NAME, dtype=str).fillna("").set_index("title").loc["labels 1"]
+                self.assertEqual((man.status, man.counts_match, man.output_file), ("skipped (file exists)", "False", one["labels 1"]["output_file"]))
+                self.assertEqual(man.label_names, one["labels 1"]["label_names"])
+        log = (self.out / mod.LOG_NAME).read_text(encoding="utf-8")
+        self.assertNotIn("are in no row", log)
+        self.assertIn("1 voxel-count mismatch(es)", log.splitlines()[-1])
+        labelled.spacing = (7e-9, 7e-9, 9e-9)                                            # changed since: the file is of no object any more
+        mod, _rows = self._run(TITLE_MUST_CONTAIN="class_b")
+        man = pd.read_csv(self.out / mod.MANIFEST_NAME, dtype=str).fillna("").set_index("title").loc["labels 1"]
+        self.assertEqual((man.status, man.output_file), ("skipped (title filter)", ""))
+        self.assertIn(one["labels 1"]["output_file"], (self.out / mod.LOG_NAME).read_text(encoding="utf-8").split("are in no row")[1])
+
+    def test_an_error_of_a_part_before_stays_in_the_manifest(self):
+        """Known issue 506."""
+        labelled = {o.title: o for o in install_stand_in(self.scene)}["labels 1"]
+        real, labelled.getXSize = labelled.getXSize, lambda: 99
+        _mod, one = self._run(EXPORT_CHANNELS=False, EXPORT_ROIS=False)
+        self.assertEqual(one["labels 1"]["status"], "ERROR")
+        for part in (dict(EXPORT_MULTIROIS=False), dict(TITLE_MUST_CONTAIN="class_b")):
+            mod, two = self._run(**part)
+            self.assertEqual((two["labels 1"]["status"], two["labels 1"]["error"]), ("ERROR", one["labels 1"]["error"]))
+            self.assertIn("1 error(s)", (self.out / mod.LOG_NAME).read_text(encoding="utf-8").splitlines()[-1])
+        labelled.getXSize = real                                                         # exported at last
+        self.assertEqual(self._run()[1]["labels 1"]["status"], "exported")
+
+    def test_the_manifest_of_a_label_image_with_thousands_of_labels_is_read(self):
+        """Known issue 506: Python reads cells of up to 131072 characters only, so the manifest counted as missing."""
+        labelled = {o.title: o for o in install_stand_in(self.scene)}["labels 1"]
+        real = labelled.getLabelName
+        labelled.getLabelName = lambda n: f"{real(n)} " + "x" * 150000
+        self._run()
+        limit = csv.field_size_limit()
+        _mod, two = self._run()
+        self.assertEqual({r["status"] for r in two.values() if r["output_file"]}, {"skipped (file exists)"})
+        self.assertEqual(csv.field_size_limit(), limit)
+
+    def test_a_second_run_that_is_stopped_keeps_the_rows_of_the_first(self):
+        """Known issue 484."""
+        mod, _rows = self._run()
+        before = pd.read_csv(self.out / mod.MANIFEST_NAME, dtype=str).fillna("")
+
+        def stop(*_a):
+            raise KeyboardInterrupt
+        objects = {o.title: o for o in install_stand_in(self.scene)}
+        objects["class_b ROI"].getTitle = stop
+        with self.assertRaises(KeyboardInterrupt):
+            self._run()
+        after = pd.read_csv(self.out / mod.MANIFEST_NAME, dtype=str).fillna("")
+        self.assertEqual(sorted(after.guid), sorted(before.guid))
+
+    def test_a_file_that_was_cut_short_is_not_left_for_the_next_run(self):
+        """Up to 1.4.1 the part of the file stayed under the final name, and the next run left it as it was: "skipped (file exists)"."""
+        real = tifffile.imwrite
+
+        def full(path, array, **options):
+            Path(path).write_bytes(b"II*\0 a part of a file")
+            raise OSError(28, "No space left on device")
+        with mock.patch.object(tifffile, "imwrite", full):
+            _mod, rows = self._run()
+        self.assertEqual(rows["image 1"]["status"], "ERROR")
+        self.assertIn("No space left", rows["image 1"]["error"])
+        self.assertEqual(sorted(p.suffix for p in self.out.iterdir()), [".csv", ".txt"])
+        self.assertIs(tifffile.imwrite, real)
+        _mod, rows = self._run()
+        self.assertEqual(rows["image 1"]["status"], "exported")
+        np.testing.assert_array_equal(tifffile.imread(self.out / rows["image 1"]["output_file"]), self.scene["image"])
+        self.assertEqual({p.suffix for p in self.out.iterdir()}, {".csv", ".txt", ".tif"})
+
     def test_error_is_recorded_not_fatal(self):
         bad = _ROI("bad shape", "CxvVolume_ROI", np.zeros((2, 3, 4), np.uint8))
         bad.getXSize = lambda: 99                         # the array is then not (nz, ny, nx)
@@ -292,15 +435,34 @@ class ReaderExportTests(unittest.TestCase):
         cls.work = base / "work"
         cls.export = cls.work / "session_read" / "export_synthetic"      # written by session_read, under work_dir
         cls.config = synth.write_config(cls.dataset, cls.work, base / "config.yaml", export=True)
-        cls.code, cls.console = run_cli(["--config", str(cls.config), "--steps", "session-read,export-compare"])
+        cls.own = run_cli(["--config", str(cls.config), "--steps", "session-read,export-compare"])
+        cls.own_table = pd.read_csv(cls.work / "export_compare" / "reader_vs_export_dragonfly_export.csv")
+        synth.as_dragonfly(cls.export)
+        cls.code, cls.console = run_cli(["--config", str(cls.config), "--steps", "export-compare"])
 
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
+    def test_files_of_the_reader_itself_verify_nothing(self):
+        code, console = self.own
+        self.assertEqual(code, 1, console)
+        self.assertEqual(set(self.own_table.result), {"written by this reader (not compared)", "not in the export (not compared)"})
+        self.assertNotIn(True, self.own_table.identical.tolist())
+        self.assertIn("summary: session-read ok, export-compare NOT VERIFIED", console)
+        self.assertIn("written by this reader itself, not compared: 4", console)
+
     def test_export_then_compare_is_identical(self):
         self.assertEqual(self.code, 0, self.console)
         table = pd.read_csv(self.work / "export_compare" / "reader_vs_export_dragonfly_export.csv")
+        # Every other object of the session has a row that says that it was not compared (since 1.5, known issue 375).
+        absent = table[table.result == "not in the export (not compared)"]
+        self.assertEqual(len(table), sum(o["cls"] in (caifz.CLASS_CHANNEL, caifz.CLASS_ROI, caifz.CLASS_MULTIROI) for o in caifz.load_session(self.dataset["session"]["path"])[2]))
+        self.assertLessEqual({"class_c ROI", "object 1", "object 2", "sparse labels"}, set(absent.title))
+        self.assertFalse(absent.identical.any())
+        self.assertEqual(set(absent.diagnosis.str.split(";").str[0]), {"no row in the manifest"})
+        self.assertRegex(self.console, r"WARNING: \d+ object\(s\) of the session were not compared with an export")
+        table = table[table.result != "not in the export (not compared)"]
         self.assertEqual(sorted(table.title), ["class_b ROI", "frame 1", "image 1", "labels 1"])
         self.assertTrue(table.identical.all())
         self.assertTrue((table.result == "identical").all())
@@ -396,7 +558,8 @@ class ReaderExportTests(unittest.TestCase):
         manifest.to_csv(folder / "export_manifest.csv", index=False)
         code, console, table = self._compare(folder, "only_runtime")
         self.assertEqual(code, 1, console)
-        self.assertEqual(table.result.tolist(), ["runtime-only (not compared)"])
+        self.assertEqual(table.result.tolist(), ["runtime-only (not compared)"] + ["not in the export (not compared)"] * (len(table) - 1))
+        self.assertIn("status in the manifest: skipped (title filter)", set(table.diagnosis))
         self.assertIn("summary: export-compare NOT VERIFIED", console)
 
     def test_no_manifest_means_nothing_compared_and_not_verified(self):
