@@ -56,8 +56,10 @@ For every series with action == 'convert' in catalog_series.csv:
        which says what each reader shares with Bio-Formats. Other formats, an
        image or series the second decoder does not give as the same planes, or the key
        second_decoder.enabled: false are recorded as "not compared" with the
-       reason, which neither passes nor fails (but an .ims that h5py did not
-       compare can fail: lmproc.verify.ims_not_confirmed).
+       reason, which neither passes nor fails. A series with planes that it
+       finds damaged in the source file fails (status DAMAGED, unless
+       convert.on_incomplete_source: convert). (Of the others, an .ims that h5py did not
+       compare can fail, too: lmproc.verify.ims_not_confirmed.)
     f. (since after 1.1.0) the check of the pixel size against the vendor
        metadata: the Bio-Formats value of X and Y against the value the
        catalogue read from the vendor metadata (.lif: the LAS X dimension description,
@@ -1135,6 +1137,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
                                       enabled=second_on, n_series=n_named,
                                       imaris_cache=getattr(src, "imaris_cache", None),
                                       bioformats=versions.get("bioformats"), source_facts=facts)
+        refuse_damaged_planes(second, cfg)
         ver["second_decoder"] = second
         if unchanged is not None:
             unchanged()                     # the last reading of the source is over
@@ -1212,6 +1215,15 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     # whole, or not there (never a part); from here on the next run takes the series as done, so its files are noted first
     write_json_atomic(report_path, report, [final, *series_records(meta_dir, base)[1:]], indent=1, default=str)
     return report
+
+
+def refuse_damaged_planes(second: dict, cfg: dict) -> None:
+    """A series of which the second decoder found planes whose data are damaged in the source file does not pass (UPGRADING, entry 404): Bio-Formats can give wrong
+    pixels for them without an error. The status becomes "DAMAGED". With convert.on_incomplete_source: convert the series is converted and named in a WARNING, as it was
+    with every setting before. second: what verify.second_decoder_check gave, changed in place."""
+    if second.get("planes_unreadable") and second.get("passed") is None and (cfg.get("convert") or {}).get("on_incomplete_source", "refuse") == "refuse":
+        second.update(status="DAMAGED", passed=False, reason=f"{second.get('reason')}. Bio-Formats gives pixels for such planes without an error, and they can be wrong. Copy the file "
+                      "again from where the microscope saved it. If no good copy exists, convert.on_incomplete_source: convert converts it all the same")
 
 
 def failure_reason(ver: dict, earlier_catalogue: bool = False) -> str:
@@ -2067,7 +2079,7 @@ def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = 
 # is "not compared" passes when every other check passes: the second decode exists for the formats of
 # verify.SECOND_DECODERS only, and can be switched off. These statuses are counted apart, so that "passed" is not read
 # as "compared and equal".
-SECOND_DECODE_STATUSES = ("identical", "MISMATCH", "not compared")
+SECOND_DECODE_STATUSES = ("identical", "MISMATCH", "DAMAGED", "not compared")
 SECOND_DECODE_NOT_RECORDED = "not recorded"          # a record written before the second decode, or unreadable
 
 

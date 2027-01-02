@@ -1939,6 +1939,13 @@ Also in 1.4.1 and earlier. When the tail fit of a channel worked, or another cha
 
 Not corrected; also in 1.4.1 and earlier. The phasor is divided by that of the instrument response, which is exact only over a whole period. Calculated without noise for 80 MHz and 128 bins of 97 ps, where 0.9 of a bin is missing: 4.0 ns gives 4.03 ns by phase (+0.8 %), and 8.0 ns gives 8.44 ns (+5.5 %). With a pulse late in the window it is more: 4.14 and 9.08 ns. This concerns `tau_phase_ns`, `tau_modulation_ns` and the phasor plots and maps. The fitted lifetimes are not concerned: use these.
 
+#### 598. LmProc `convert`: an image with damaged planes had the status `ok`
+
+- The second decoder found planes whose data are damaged in the source file, and only a `WARNING` and the column `second_decoder_reason` said so. The status was `ok`, and the exit code 0. Every release before this check said nothing at all.
+- Bio-Formats can give wrong pixels for such planes without an error, so a figure or a measurement could rest on them.
+- Corrected: such an image fails (UPGRADING, entry 404).
+- Up to 1.4.2: no step finds such planes in `.czi`, `.lsm`, `.oib`, `.oif`, `.oir` and `.vsi` files. Look at the images.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.4.2" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.1

@@ -102,8 +102,9 @@ convert:
   on_pixel_size_mismatch: refuse
   # A source file that is shorter than its own tables say (a copy or a download that stopped; .lif, .lsm, .czi, .nd2,
   # .ims, .oir, the .ets files of a .vsi and the .tif files of an .oif are checked, lmproc/complete.py), or a .vsi of
-  # which Bio-Formats would mix images or leave some out:
-  #   refuse   none of its series is converted and the run ends with exit code 1 (default)
+  # which Bio-Formats would mix images or leave some out; also an image of which the second decoder finds planes whose data are damaged:
+  #   refuse   none of its series is converted and the run ends with exit code 1 (default). Of a file with damaged planes only the
+  #            images that hold them are refused: they go to tif/_failed/
   #   convert  they are converted as Bio-Formats reads them, with a WARNING in run.log and in the record: planes can be
   #            black, scrambled or missing. For a file of which no complete copy exists
   on_incomplete_source: refuse

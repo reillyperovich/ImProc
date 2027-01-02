@@ -613,7 +613,7 @@ def not_decoded_twice(rows: list) -> dict:
 
 def damaged_planes(rows: list) -> list:
     """["<out_folder>/<out_base> (<planes> of <planes of the series>)", ...]: the converted series of which the second decoder could not decode a plane, because
-    its data are damaged in the source file. Bio-Formats can give wrong pixels for such data without an error. From the conversion records."""
+    its data are damaged in the source file, and that were converted all the same (convert.on_incomplete_source: convert; the others fail, convert.refuse_damaged_planes). From the conversion records."""
     from .convert import recorded_conversion
     out = []
     for r in rows:

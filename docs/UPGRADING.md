@@ -1026,6 +1026,7 @@ bright pixels in averaged documents (entry 305). An analysis that is done is not
 | 276 | LmProc `analyse` | [A lifetime with a large error is not `ok`](#276-a-lifetime-with-a-large-error-is-not-ok) | | | `quality` `poor` instead of `ok` in the table of the fits and in the figure |
 | 402 | LmProc | [A lifetime is poor when a refused model fits clearly better](#402-a-lifetime-is-poor-when-a-refused-model-fits-clearly-better) |  |  | flag, text |
 | 403 | LmProc `catalog` | [Equal pixels with two pixel sizes: both files are converted](#403-equal-pixels-with-two-pixel-sizes-both-files-are-converted) |  |  | more images; a WARNING |
+| 404 | LmProc `convert` | [An image with damaged planes is not ok](#404-an-image-with-damaged-planes-is-not-ok) | 0 → 1 for such images | the image goes to `tif/_failed/` | status |
 
 ### 58. Python 3.12
 
@@ -1478,7 +1479,7 @@ This is in 1.4.2 already: see entry 210. From 1.4.2 nothing changes.
 
 **What changed.** Zeros in the middle of the compressed data of a tile show that a part was lost (known issue 365). Such planes are now reported as damaged.
 
-**What you see.** The usual `WARNING` for damaged data at the end of `convert`, with the image and the planes. `second_decoder` is `not compared`.
+**What you see.** The image fails, with the planes in the reason (entry 404).
 
 **What to do.** Compare the file with the one that the microscope saved, and copy it again. Do not measure in these planes.
 
@@ -2007,6 +2008,14 @@ Now the error of the headline lifetime (`headline_lifetime_ns_se_sys`) is asked 
 **What you see.** `WARNING <file> series N: same pixels, but another pixel size than <other file> series N: X 0.082 um here, 0.041 um there. Both are converted ...`. `duplicates.csv` has the relation `same-pixels-OTHER-PIXEL-SIZE (kept)`. `convert` then also names the two images as a group with exactly the same pixels. An image that was converted before keeps its name and its folder, unless both files lie in folders that give the same output name.
 
 **What to do.** Find out which size is right, add the other file to `exclude_files`, and run `--steps catalog,convert`, then the other steps. Until then count the recording once.
+
+### 404. An image with damaged planes is not ok
+
+**What changed.** The second decoder can find that the data of some planes are damaged in the source file. Bio-Formats gives pixels for such planes without an error, and they can be wrong. The image had the status `ok` with a `WARNING`. It now fails.
+
+**What you see.** `FAILED_VERIFICATION` and exit code 1. `second_decoder` in `conversion_log.csv` is `DAMAGED`, and `second_decoder_reason` names the planes. The other images of the file are converted. None of the public files that were tried is such a case.
+
+**What to do.** Copy the file again from where the microscope saved it. When no good copy exists, set `convert.on_incomplete_source: convert`: the image is then converted, with the `WARNING` of before. Do not measure in the planes that it names.
 
 # From 1.4.1 to 1.4.2
 

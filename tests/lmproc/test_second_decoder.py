@@ -947,6 +947,25 @@ class ConvertRunsTheSecondDecoder(unittest.TestCase):
         self.assertFalse([names for names in jobs.not_decoded_twice(rows).values() if names[0].endswith("/n_old")])
         self.assertEqual([n.split("/")[-1] for n in jobs.damaged_planes(rows)], ["n_old (2 of 12 planes)"])
 
+    def test_an_image_with_damaged_planes_is_not_ok(self):
+        """The reader meets damaged data in one of the planes: up to now the image was `ok` with a WARNING (known issue 598)."""
+        from lmproc import convert as cv
+        from lmproc import jobs
+        for setting, status, second_status in ((None, "FAILED_VERIFICATION", "DAMAGED"), ("refuse", "FAILED_VERIFICATION", "DAMAGED"), ("convert", "ok", "not compared")):
+            with self.subTest(setting=setting):
+                cfg = dict(self.cfg, **({"convert": {"on_incomplete_source": setting}} if setting else {}))
+                found = dict(decoder="liffile x", status="not compared", passed=None, planes_unreadable=1, reason="1 of the 4 planes cannot be decoded by liffile, their data are damaged: Z 0")
+                with mock.patch.object(cv, "second_decoder_check", return_value=found):
+                    rep = self.convert(f"damaged_{setting}", self.data, cfg=cfg)
+                row = dict(series_row(os.path.join(self.tmp, "out", f"damaged_{setting}"), base=f"damaged_{setting}"), path=self.src_path, ext=".lif")
+                second = rep["verification"]["second_decoder"]
+                self.assertEqual((rep["status"], second["status"], second["passed"]), (status, second_status, False if status != "ok" else None))
+                self.assertEqual(os.path.exists(row["out_tif"]), status == "ok")
+                self.assertEqual(len(jobs.damaged_planes([row])), status == "ok")
+                if status != "ok":
+                    self.assertIn("1 of the 4 planes cannot be decoded by liffile, their data are damaged: Z 0. Bio-Formats gives pixels", rep["reason"])
+                    self.assertIn("Copy the file again", rep["reason"])
+
     def test_a_disagreement_ends_the_run_with_exit_code_1(self):
         import yaml
         from lmproc import channels as ch
