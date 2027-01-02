@@ -860,9 +860,9 @@ Entries 121 and 577 name others. Seen with 1.4.1, too; earlier releases were not
 
 #### 625. `lmproc.qc`: a class of positive controls must begin with "positive control"
 
-- What happens: `vocabulary.positive_control_class` can be changed, and `validate` accepts any text. When it does not begin with these words, `consolidate`, `review-select` and the averages count the positive controls as references. A treatment that begins with "positive control" but has no `reference_class` gets no averaged document. Seen with 1.4.1, too; earlier releases were not tried.
-- What the user sees: the report says "No positive control among the independent acquisitions". The flags in `intensity_flags.csv` are right.
-- What to do: keep the text of the example configuration, and do not begin the name of a treatment with these words.
+- What happens: `vocabulary.positive_control_class` can be set to any text, and `validate` says nothing about its first words. `intensity-flags` compares the whole text, but later steps look at the beginning only. When it does not begin with "positive", `consolidate`, `review-select` and the averages count the positive controls as references. When it begins with "positive" but not with "positive control", only `avg-build` shows them as a group of references. A treatment that begins with "positive control" but has no `reference_class` gets no averaged document. Seen with 1.4.1, too; earlier releases were not tried.
+- What the user sees: when the text does not begin with "positive", the report says "No positive control among the independent acquisitions". In the other case there is no message. The flags in `intensity_flags.csv` are right.
+- What to do: keep the text of the example configuration, and do not begin the name of a treatment with "positive control".
 
 #### 630. `lmproc.qc intensity-flags`: chance with several expected channels, and "candidate"
 
